@@ -337,7 +337,7 @@ pub struct KernelSection {
 ///
 /// Each variant maps to exactly one structural failure mode; see the table
 /// in the crate-level docs for the full mapping.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ManifestError {
     /// The file [`parse_path`] was given is longer than `limit` bytes
     /// ([`MAX_MANIFEST_BYTES`]).
@@ -606,6 +606,169 @@ fn unknown_backend_message(table: &str, backend: &str, suggestion: Option<&str>)
         .map(|name| format!("`{name}`"))
         .collect();
     format!("{subject}; its backends are {}", names.join(", "))
+}
+
+/// The longest error `Debug` form is the same as the longest message.
+///
+/// `derive(Debug)` would print every field in full, and `Debug` reaches logs
+/// as readily as `Display` does (`unwrap`, `{:?}` in a wrapping error). So it
+/// is written out: the same text derive gave, then bounded like the message.
+impl std::fmt::Debug for ManifestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // `{:#?}` lays fields out over lines; those newlines are ours.
+        let pretty = f.alternate();
+        let text = if pretty {
+            format!("{:#?}", Fields(self))
+        } else {
+            format!("{:?}", Fields(self))
+        };
+        f.write_str(&bounded(text, pretty))
+    }
+}
+
+/// What `derive(Debug)` would print, before bounding.
+struct Fields<'a>(&'a ManifestError);
+
+impl std::fmt::Debug for Fields<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use ManifestError as E;
+        // No wildcard arm: a new variant does not compile until it is here.
+        match self.0 {
+            E::FileTooLarge { limit } => f
+                .debug_struct("FileTooLarge")
+                .field("limit", limit)
+                .finish(),
+            E::TomlSyntax(value) => f.debug_tuple("TomlSyntax").field(value).finish(),
+            E::TooDeeplyNested { limit } => f
+                .debug_struct("TooDeeplyNested")
+                .field("limit", limit)
+                .finish(),
+            E::DottedKeyTooLong { limit } => f
+                .debug_struct("DottedKeyTooLong")
+                .field("limit", limit)
+                .finish(),
+            E::UnknownKey {
+                table,
+                key,
+                suggestion,
+            } => f
+                .debug_struct("UnknownKey")
+                .field("table", table)
+                .field("key", key)
+                .field("suggestion", suggestion)
+                .finish(),
+            E::NotATable { table, array } => f
+                .debug_struct("NotATable")
+                .field("table", table)
+                .field("array", array)
+                .finish(),
+            E::UnknownBackend {
+                table,
+                backend,
+                suggestion,
+            } => f
+                .debug_struct("UnknownBackend")
+                .field("table", table)
+                .field("backend", backend)
+                .field("suggestion", suggestion)
+                .finish(),
+            E::MissingField { section, field } => f
+                .debug_struct("MissingField")
+                .field("section", section)
+                .field("field", field)
+                .finish(),
+            E::InvalidPackageName(value) => {
+                f.debug_tuple("InvalidPackageName").field(value).finish()
+            }
+            E::InvalidComponentName(value) => {
+                f.debug_tuple("InvalidComponentName").field(value).finish()
+            }
+            E::InvalidKernelVersion(value) => {
+                f.debug_tuple("InvalidKernelVersion").field(value).finish()
+            }
+            E::InvalidSemverString(value) => {
+                f.debug_tuple("InvalidSemverString").field(value).finish()
+            }
+            E::UnsupportedVersionRequirement {
+                dependency,
+                requirement,
+            } => f
+                .debug_struct("UnsupportedVersionRequirement")
+                .field("dependency", dependency)
+                .field("requirement", requirement)
+                .finish(),
+            E::InvalidInitialWindowSize { width, height } => f
+                .debug_struct("InvalidInitialWindowSize")
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            E::InvalidDisplayName(value) => {
+                f.debug_tuple("InvalidDisplayName").field(value).finish()
+            }
+            E::InvalidBundleIdentifier(value) => f
+                .debug_tuple("InvalidBundleIdentifier")
+                .field(value)
+                .finish(),
+            E::InvalidLayoutRule(value) => f.debug_tuple("InvalidLayoutRule").field(value).finish(),
+            E::InvalidStylePath(value) => f.debug_tuple("InvalidStylePath").field(value).finish(),
+            E::InvalidStyleVersion(value) => {
+                f.debug_tuple("InvalidStyleVersion").field(value).finish()
+            }
+            E::InvalidHostEffectSymbol(value) => f
+                .debug_tuple("InvalidHostEffectSymbol")
+                .field(value)
+                .finish(),
+            E::InvalidHostEffectKind(value) => {
+                f.debug_tuple("InvalidHostEffectKind").field(value).finish()
+            }
+            E::InvalidHostEffectInclude(value) => f
+                .debug_tuple("InvalidHostEffectInclude")
+                .field(value)
+                .finish(),
+            E::InvalidHostAssetPath { field, value } => f
+                .debug_struct("InvalidHostAssetPath")
+                .field("field", field)
+                .field("value", value)
+                .finish(),
+            E::InvalidHostEffectTarget(value) => f
+                .debug_tuple("InvalidHostEffectTarget")
+                .field(value)
+                .finish(),
+            E::RegexCompileError { rule, message } => f
+                .debug_struct("RegexCompileError")
+                .field("rule", rule)
+                .field("message", message)
+                .finish(),
+            E::RegexMatchError {
+                rule,
+                resource,
+                message,
+            } => f
+                .debug_struct("RegexMatchError")
+                .field("rule", rule)
+                .field("resource", resource)
+                .field("message", message)
+                .finish(),
+            E::HostEffectWildcardBackend { section } => f
+                .debug_struct("HostEffectWildcardBackend")
+                .field("section", section)
+                .finish(),
+            E::DuplicateHostEffectFile { backend, target } => f
+                .debug_struct("DuplicateHostEffectFile")
+                .field("backend", backend)
+                .field("target", target)
+                .finish(),
+            E::DuplicateHostEffectHandler { backend } => f
+                .debug_struct("DuplicateHostEffectHandler")
+                .field("backend", backend)
+                .finish(),
+            E::HostEffectFileWithoutHandler { backend, source } => f
+                .debug_struct("HostEffectFileWithoutHandler")
+                .field("backend", backend)
+                .field("source", source)
+                .finish(),
+        }
+    }
 }
 
 impl std::fmt::Display for ManifestError {
