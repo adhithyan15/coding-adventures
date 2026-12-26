@@ -66,6 +66,13 @@ func CheckLocations(repoRoot string, list Lister) error {
 	problems := make(map[string]string)
 	manifests := make(map[string]bool)
 
+	// A walk does not follow a root that is itself a symbolic link: it would
+	// look at the link, find nothing and pass. Walk what the link names.
+	repoRoot, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return errors.New("looking for " + ManifestName + ": " + err.Error())
+	}
+
 	if list != nil {
 		listed, err := list()
 		if err == nil {
@@ -80,12 +87,16 @@ func CheckLocations(repoRoot string, list Lister) error {
 			list = nil
 		}
 	}
-	walkFrom := adjRoot
+	// The ADJ tree is always walked from its own path, so that a linked code/
+	// or code/packages/ above it is followed, as discovery follows code/.
+	walkFrom := []string{adjRoot}
 	if list == nil {
-		walkFrom = "."
+		walkFrom = append(walkFrom, ".")
 	}
-	if err := walk(repoRoot, walkFrom, manifests, problems); err != nil {
-		return err
+	for _, from := range walkFrom {
+		if err := walk(repoRoot, from, manifests, problems); err != nil {
+			return err
+		}
 	}
 
 	for name := range manifests {

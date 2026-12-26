@@ -112,3 +112,33 @@ func TestSymlinkInTheAdjTreeIsRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// With no listing the tree is walked, and a walk does not enter a linked
+// directory: a linked root, or a linked code/, must not mean "nothing found".
+func TestLinkedRootAndLinkedCodeDirectoryAreStillChecked(t *testing.T) {
+	const manifest = "code/packages/adj/facts/a/adj-package.json"
+	real := tree(t, manifest)
+	for _, linked := range []string{"", "code"} {
+		link := filepath.Join(t.TempDir(), "link")
+		if linked != "" {
+			link = filepath.Join(t.TempDir(), linked)
+		}
+		if err := os.Symlink(filepath.Join(real, linked), link); err != nil {
+			t.Skipf("cannot create a symbolic link: %v", err)
+		}
+		root := link
+		if linked != "" {
+			root = filepath.Dir(link)
+		}
+		var unbuildable *UnbuildableError
+		if err := CheckLocations(root, nil); !errors.As(err, &unbuildable) || !strings.Contains(err.Error(), manifest) {
+			t.Fatalf("linked %q: err = %v, want a refusal naming %s", linked, err, manifest)
+		}
+	}
+}
+
+func TestMissingRootIsAnError(t *testing.T) {
+	if err := CheckLocations(filepath.Join(t.TempDir(), "absent"), nil); err == nil {
+		t.Fatal("want an error")
+	}
+}
