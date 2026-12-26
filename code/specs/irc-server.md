@@ -70,7 +70,21 @@ NICK and USER can arrive in either order. Registration completes when both have 
 - The first user to join a channel becomes a channel operator (`@` prefix in NAMES).
 - A channel is destroyed when its last member PARTs or QUITs.
 - Channel names must start with `#` or `&` (`&` is for local channels; `#` is the
-  standard). Every command treats the two alike.
+  standard). Every command treats the two alike. A name may not contain a
+  space, a comma or BEL (`0x07`) (RFC 2811 §2.1).
+
+### Casemapping
+
+Nicks, channel names and ban masks are compared after Unicode lowercasing
+(Rust `to_lowercase`), applied the same way everywhere. This is a **deliberate
+deviation** from RFC 1459 / RFC 2812 §2.2 casemapping, which also treats
+`{}|^` as the lower case of `[]\~`: here those are different characters.
+
+### Unregistered connections
+
+A connection that has not completed `NICK` + `USER` holds its nick (nobody else
+can take it) but is nobody yet: `PRIVMSG`, `WHOIS` and `INVITE` answer
+`401 ERR_NOSUCHNICK` for it, and a `NOTICE` to it is dropped.
 
 ### Operator Model
 
@@ -350,14 +364,18 @@ for that channel:
 
 | Check | Reply |
 |---|---|
-| no ban mask matches the joiner's `nick!user@host` | `474 ERR_BANNEDFROMCHAN` |
+| no ban mask matches the joiner's `nick!user@host`, or the nick has an invitation | `474 ERR_BANNEDFROMCHAN` |
 | `+i`: the nick has an invitation | `473 ERR_INVITEONLYCHAN` |
 | `+k`: the key given equals the channel key, byte for byte | `475 ERR_BADCHANNELKEY` |
 | `+l`: the channel has fewer members than the limit | `471 ERR_CHANNELISFULL` |
 
-An invitation lifts **only** `+i`. It does not override `+b`, `+k` or `+l`:
-neither this spec nor RFC 2811/2812 says it should. A refused `JOIN` keeps the
-invitation.
+An invitation lifts `+i`, and also `+b`: RFC 2811 §4.3.1 lets a banned user
+who carries an invitation sent by a channel operator join. (Checked against a
+machine-extracted copy of the RFC, `tex2e/rfc-translater`.) Only operators'
+invitations are recorded, so another member's lifts nothing. The ban itself
+stays: the user who joins this way still cannot send to the channel unless
+voiced or made an operator. An invitation does **not** lift `+k` or `+l`. A
+refused `JOIN` keeps the invitation.
 
 ### Ban masks
 
@@ -418,8 +436,9 @@ records nothing.
 - An invitation is recorded only when the inviter is an operator of the
   channel. A member who is not can still send `INVITE` on a channel that is not
   `+i`, but that must not let the target in if an operator sets `+i` later.
-- A recorded nick may `JOIN` the channel while it is `+i`. Any other `JOIN` to
-  a `+i` channel is refused with `473 ERR_INVITEONLYCHAN`.
+- A recorded nick may `JOIN` the channel while it is `+i`, or while a ban mask
+  matches it. Any other `JOIN` to a `+i` channel is refused with
+  `473 ERR_INVITEONLYCHAN`.
 - A successful `JOIN` uses the invitation up, whether or not the channel is
   `+i` at the time.
 - An invitation belongs to the client that received it. It is dropped when
@@ -627,7 +646,7 @@ the sender is told why, except for `NOTICE`, which is dropped in silence.
 | any command or param containing CR or NUL (the framer already splits on LF) | none allowed | server `NOTICE` |
 | username (`USER`) | 1 to 64 bytes, usable as a middle param | `NOTICE` |
 | real name (`USER`) | at most 128 bytes | `417` |
-| channel name (`JOIN`, `INVITE`) | 1 to 50 bytes, starting `#` or `&`, usable as a middle param | `403` |
+| channel name (`JOIN`, `INVITE`) | 1 to 50 bytes, starting `#` or `&`, usable as a middle param, no BEL | `403` |
 | names in one `JOIN` | empty ones are skipped; the first 10 are acted on (CWE-400) | one `407` for the rest |
 | topic, away text, part, kick and quit reasons | at most 300 bytes | `417` |
 | `PRIVMSG`, `NOTICE`, `PING`, `MODE` whose relayed line would exceed 512 bytes | 512 with CRLF | `417` |
