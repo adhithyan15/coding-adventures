@@ -72,8 +72,8 @@ warrant css_lexer v1
     tokenize_css(b"31652b") == Ok(2)
   example escaped_identifier:
     tokenize_css(b"6d645c3a666c6578") == Ok(1)
-  example unterminated_comment_is_refused:
-    tokenize_css(b"2f2a61") == Err(CssLexError.UNEXPECTED_TEXT)
+  example unterminated_comment_is_dropped:
+    tokenize_css(b"612f2a62") == Ok(1)
   example stray_dollar_is_refused:
     tokenize_css(b"24") == Err(CssLexError.UNEXPECTED_TEXT)
   example unterminated_string_is_refused:

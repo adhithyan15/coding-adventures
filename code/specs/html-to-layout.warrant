@@ -20,8 +20,8 @@
 --     but not measured by a harness;
 --   * the shared grid engine records occupancy per cell, so layout time grows
 --     with the square of the track limit (issue #23123).
---   * a `:visited` rule sets colours only, and open dialogs sit above every
---     authored z-index; neither is expressible over these operations, so both
+--   * history (`is_visited`) changes colours only, including where the work
+--     budget runs out, and open dialogs sit above every authored z-index; neither is expressible over these operations, so both
 --     are pinned by tests (cwe_200, cwe_451).
 -- Weakness classes: code/specs/html-to-layout.hardening.json.
 warrant html_to_layout v1

@@ -165,13 +165,28 @@ fn cwe_789_control_an_ordinary_span_is_honoured_and_a_huge_one_clamped() {
     assert_eq!(span_of(".i{grid-column:span 4000000000;}"), 1_000);
 }
 
-/// The specificity count as it was: a `u16` of classes.
+/// Each longhand is in range on its own; together the start and the span run
+/// past the last grid line. Only the clamp over both keeps them inside.
 #[test]
-fn cwe_190_control_a_sixteen_bit_count_wraps() {
-    let selector = ".a".repeat(80_000);
-    let unguarded = selector
-        .split('.')
-        .skip(1)
-        .fold(0u16, |count, _| count.wrapping_add(1));
-    assert!(u32::from(unguarded) < 80_000);
+fn cwe_789_a_span_from_the_last_line_stays_inside_the_grid() {
+    let layout = render(
+        "<div class=i>Target</div>",
+        ".i{grid-column-start:1000;grid-column-end:span 1000;\
+         grid-row-start:999;grid-row-end:span 1000;}",
+    );
+    let mut nodes = vec![&layout];
+    let mut seen = Vec::new();
+    while let Some(node) = nodes.pop() {
+        if let Some(ExtValue::Map(grid)) = node.ext.get("grid") {
+            let int = |key: &str| match grid.get(key) {
+                Some(ExtValue::Int(value)) => Some(*value),
+                _ => None,
+            };
+            if int("columnStart") == Some(1_000) {
+                seen.push((int("columnSpan"), int("rowStart"), int("rowSpan")));
+            }
+        }
+        nodes.extend(&node.children);
+    }
+    assert_eq!(seen, [(Some(1), Some(999), Some(2))]);
 }

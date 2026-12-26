@@ -46,9 +46,6 @@ pub const SOURCE_TOO_LARGE_MESSAGE: &str = "CSS source is larger than the suppor
 /// The `message` of the [`LexerError`] for a source over the token limit.
 pub const TOO_MANY_TOKENS_MESSAGE: &str = "CSS source has more tokens than the supported limit";
 
-/// The message of the error for a comment with no `*/`.
-pub const UNTERMINATED_COMMENT_MESSAGE: &str = "CSS comment is not terminated";
-
 /// How much input [`try_tokenize_css_with_options`] accepts. The default is
 /// [`MAX_CSS_SOURCE_BYTES`] and [`MAX_CSS_TOKENS`].
 ///
@@ -137,26 +134,26 @@ const URL_PATTERN: &str = r#"url\((?:[^)'"(\\]|\\[\s\S])*\)"#;
 /// ```
 ///
 /// An unterminated comment is therefore matched once, to the end of the
-/// input, and refused. The comment pattern that is skipped is tried first, so
-/// this one only ever matches a comment that is not closed. A URL stops at
-/// the next `(`, which every later `url(` brings with it.
+/// input, and dropped like any other comment (CSS Syntax 4.3.2 ends a comment
+/// at end of file, and browsers keep the rules before it). The closed comment
+/// pattern is tried first, so this one only ever matches a comment that is not
+/// closed. A URL stops at the next `(`, which every later `url(` brings with
+/// it.
 fn bound_rescans(grammar: &mut TokenGrammar) {
     for definition in &mut grammar.definitions {
         if definition.name == "URL_TOKEN" {
             definition.pattern = URL_PATTERN.to_string();
         }
     }
-    grammar.definitions.insert(
-        0,
-        TokenDefinition {
-            name: UNTERMINATED_COMMENT.to_string(),
-            pattern: r"/\*[\s\S]*".to_string(),
-            is_regex: true,
-            line_number: 0,
-            alias: None,
-            guard: Default::default(),
-        },
-    );
+    // Last, so that a closed comment is taken first.
+    grammar.skip_definitions.push(TokenDefinition {
+        name: UNTERMINATED_COMMENT.to_string(),
+        pattern: r"/\*[\s\S]*".to_string(),
+        is_regex: true,
+        line_number: 0,
+        alias: None,
+        guard: Default::default(),
+    });
 }
 
 fn narrow_to_ascii(grammar: &mut TokenGrammar) {
@@ -194,16 +191,6 @@ pub fn try_tokenize_css_with_options(
         return Err(limit_error(SOURCE_TOO_LARGE_MESSAGE));
     }
     let tokens = create_css_lexer(source).tokenize()?;
-    if let Some(open) = tokens
-        .iter()
-        .find(|token| token.type_name.as_deref() == Some(UNTERMINATED_COMMENT))
-    {
-        return Err(LexerError {
-            message: UNTERMINATED_COMMENT_MESSAGE.to_string(),
-            line: open.line,
-            column: open.column,
-        });
-    }
     // The lexer always ends with EOF, which is not counted. Subtracting it
     // cannot overflow, whatever the limit.
     if tokens.len().saturating_sub(1) > options.max_tokens {
@@ -298,7 +285,6 @@ pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
 mod tests {
     use super::*;
     const PATTERNS: &[&str] = &[
-        "UNTERMINATED_COMMENT",
         "STRING_DQ",
         "STRING_SQ",
         "SCIENTIFIC_DIMENSION",
@@ -364,7 +350,18 @@ mod tests {
             .collect();
         assert_eq!(names.len(), PATTERNS.len(), "{names:?}");
         assert_eq!(names, PATTERNS);
-        for definition in grammar.definitions.iter().filter(|d| d.is_regex) {
+        let skipped: Vec<&str> = grammar
+            .skip_definitions
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect();
+        assert_eq!(skipped, ["COMMENT", "WHITESPACE", "UNTERMINATED_COMMENT"]);
+        for definition in grammar
+            .definitions
+            .iter()
+            .chain(&grammar.skip_definitions)
+            .filter(|d| d.is_regex)
+        {
             // The engine is an automaton (no backtracking, no lookaround), and
             // no pattern can stand still.
             let pattern = regex::Regex::new(&format!("^(?:{})$", definition.pattern))
@@ -373,8 +370,8 @@ mod tests {
         }
     }
 
-    /// The control for the two rescans: the grammar as written reads an
-    /// unclosed comment as three tokens, having searched to the end for each.
+    /// The control for the comment rescan: the grammar as written reads an
+    /// unclosed comment as tokens, having searched to the end at each `/*`.
     #[test]
     fn cwe_1333_control_the_unbounded_grammar_rescans() {
         let unguarded = _grammar::token_grammar();
@@ -382,7 +379,7 @@ mod tests {
             .tokenize()
             .expect("the unguarded grammar accepts it");
         assert_eq!(tokens.len(), 10);
-        assert!(try_tokenize_css("/*a/*a/*a").is_err());
+        assert_eq!(try_tokenize_css("/*a/*a/*a").unwrap().len(), 1);
     }
 
     #[test]

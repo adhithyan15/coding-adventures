@@ -456,6 +456,30 @@ impl<'a> Cascade<'a> {
     }
 
     /// Record the declarations of every selector of one kind that matches.
+    ///
+    /// # History must not be observable (CWE-200)
+    ///
+    /// A page must not learn which links were visited, so the one thing an
+    /// `is_visited` answer may change is a colour. That is more than dropping
+    /// the other declarations: the work budget is shared by the whole document,
+    /// and when it runs out later rules are not applied. If the answer changed
+    /// what matching cost, it would change *where* the budget ran out, and a
+    /// visited link could move an unrelated box.
+    ///
+    /// So a selector that says `:visited` is matched twice:
+    ///
+    /// 1. **The metered match** pretends every link is visited. It charges the
+    ///    shared budget, and its outcome and cost depend on the document and
+    ///    the sheets alone. `:visited` cannot be negated here, so this match
+    ///    succeeds whenever any real answer could.
+    /// 2. **The real match** asks `is_visited`, on a private budget no larger
+    ///    than what the metered match was charged. It can neither stop nor skip
+    ///    another rule. Over all rules these private budgets add up to at most
+    ///    the shared limit, so a page gains no more than a factor of two.
+    ///
+    /// A real match that needs more than the metered one (a "no" from the
+    /// nearest candidate sends the search further up) stops at the cap and the
+    /// link is painted unvisited.
     #[allow(clippy::too_many_arguments)]
     fn collect<F>(
         &self,
@@ -464,7 +488,7 @@ impl<'a> Cascade<'a> {
         ancestors: &[&BrowserRenderNode],
         position: Option<NodePosition>,
         is_visited: &F,
-        winners: &mut HashMap<String, (CascadePriority, Vec<String>)>,
+        winners: &mut CascadeWinners,
         order: &mut usize,
     ) where
         F: Fn(&str) -> bool + ?Sized,
@@ -473,28 +497,51 @@ impl<'a> Cascade<'a> {
             if self.work.exhausted() {
                 break;
             }
-            // A rule that asks about history pays before it is matched, so
-            // its price does not depend on the answer.
-            let history = active.selector.uses_history();
-            if history && !self.work.charge(active.cost) {
+            let selector = active.selector;
+            if !selector.uses_history() {
+                if selector.matches(node, ancestors, position, is_visited, &self.work)
+                    && self.work.charge(active.cost)
+                {
+                    record_declarations(
+                        &mut winners.plain,
+                        active.declarations,
+                        selector.specificity,
+                        order,
+                    );
+                }
+                continue;
+            }
+            // Charged whether or not the rule ends up painting anything.
+            if !self.work.charge(active.cost) {
                 break;
             }
-            if active
-                .selector
-                .matches(node, ancestors, position, is_visited, &self.work)
-                && (history || self.work.charge(active.cost))
-            {
-                record_declarations(
-                    winners,
+            let before = self.work.spent();
+            if !selector.matches(node, ancestors, position, &|_: &str| true, &self.work) {
+                continue;
+            }
+            let private = WorkBudget::new(self.work.spent().saturating_sub(before));
+            if selector.matches(node, ancestors, position, is_visited, &private) {
+                record_history_declarations(
+                    &mut winners.history,
                     active.declarations,
-                    active.selector.specificity,
+                    selector.specificity,
                     order,
-                    history,
                 );
             }
         }
     }
 }
+
+/// The cascade's winning declarations for one element.
+#[derive(Default)]
+struct CascadeWinners {
+    /// Everything that does not depend on history. It alone decides the box.
+    plain: Winners,
+    /// Colours from `:visited` rules that matched, painted over the result.
+    history: Winners,
+}
+
+type Winners = HashMap<String, (CascadePriority, Vec<String>)>;
 
 pub(crate) fn convert_tree<F>(
     render_tree: &BrowserRenderTree,
@@ -1580,7 +1627,7 @@ where
     if node.role == "link" {
         let href = node.resolved_href.as_deref().or(node.href.as_deref());
         style.color = if href.is_some_and(is_visited) {
-            theme.visited_link_color
+            repaint(theme.link_color, theme.visited_link_color)
         } else {
             theme.link_color
         };
@@ -1677,7 +1724,7 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
             }
             for selector in &rule.selectors {
                 if selector.matches_virtual_body() {
-                    record_declarations(&mut winners, &rule.declarations, selector.specificity, &mut order, false);
+                    record_declarations(&mut winners, &rule.declarations, selector.specificity, &mut order);
                 }
             }
         }
@@ -1703,17 +1750,17 @@ fn apply_author_cascade<F>(
 ) where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let mut winners = HashMap::new();
+    let mut winners = CascadeWinners::default();
     let mut order = 0;
     cascade.collect(
         None, node, ancestors, position, is_visited, &mut winners, &mut order,
     );
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
-            record_declarations(&mut winners, &declarations, Specificity::INLINE, &mut order, false);
+            record_declarations(&mut winners.plain, &declarations, Specificity::INLINE, &mut order);
         }
     }
-    apply_declaration_winners(style, winners, cascade.context);
+    apply_cascade_winners(style, winners, cascade.context);
 }
 
 fn style_for_pseudo<F>(
@@ -1742,7 +1789,7 @@ where
     style.counter_reset.clear();
     style.counter_set.clear();
     style.counter_increment.clear();
-    let mut winners = HashMap::new();
+    let mut winners = CascadeWinners::default();
     let mut order = 0;
     cascade.collect(
         Some(pseudo),
@@ -1753,7 +1800,7 @@ where
         &mut winners,
         &mut order,
     );
-    apply_declaration_winners(&mut style, winners, cascade.context);
+    apply_cascade_winners(&mut style, winners, cascade.context);
     style
 }
 
@@ -1764,32 +1811,139 @@ fn is_colour_property(property: &str) -> bool {
 }
 
 fn record_declarations(
-    winners: &mut HashMap<String, (CascadePriority, Vec<String>)>,
+    winners: &mut Winners,
     declarations: &[Declaration],
     specificity: Specificity,
     order: &mut usize,
-    colours_only: bool,
 ) {
     for declaration in declarations {
         for (property, value) in expand_declaration(declaration) {
-            // Whether a link was visited may change its colours and nothing
-            // that could be measured, as in browsers (CWE-200).
-            if colours_only && !is_colour_property(&property) {
-                continue;
-            }
-            let priority = CascadePriority {
-                important: declaration.important,
-                specificity,
-                order: *order,
-            };
-            *order = order.saturating_add(1);
-            let should_replace = winners
-                .get(&property)
-                .is_none_or(|(current, _)| priority >= *current);
-            if should_replace {
-                winners.insert(property, (priority, value));
+            record(winners, property, value, declaration.important, specificity, order);
+        }
+    }
+}
+
+/// Keep only what a `:visited` rule may change: the colour longhands and the
+/// colour inside a `background` shorthand. A value with no colour in it is
+/// ignored, so it cannot hide a weaker rule that has one.
+fn record_history_declarations(
+    winners: &mut Winners,
+    declarations: &[Declaration],
+    specificity: Specificity,
+    order: &mut usize,
+) {
+    for declaration in declarations {
+        for (property, value) in expand_declaration(declaration) {
+            let paints = property == "background" || is_colour_property(&property);
+            // A `var()` is only known once custom properties are.
+            let readable = value.iter().any(|token| token.eq_ignore_ascii_case("var("))
+                || visited_colour(&property, &value).is_some();
+            if paints && readable {
+                record(winners, property, value, declaration.important, specificity, order);
             }
         }
+    }
+}
+
+fn record(
+    winners: &mut Winners,
+    property: String,
+    value: Vec<String>,
+    important: bool,
+    specificity: Specificity,
+    order: &mut usize,
+) {
+    let priority = CascadePriority {
+        important,
+        specificity,
+        order: *order,
+    };
+    *order = order.saturating_add(1);
+    let should_replace = winners
+        .get(&property)
+        .is_none_or(|(current, _)| priority >= *current);
+    if should_replace {
+        winners.insert(property, (priority, value));
+    }
+}
+
+/// The colour a `:visited` declaration asks for. In a `background` shorthand
+/// it is the first colour that is not inside a function such as `url(`.
+fn visited_colour(property: &str, value: &[String]) -> Option<Color> {
+    if property != "background" {
+        return parse_color(value);
+    }
+    let mut depth = 0usize;
+    value.iter().find_map(|token| {
+        if token.ends_with('(') {
+            depth = depth.saturating_add(1);
+        } else if token == ")" {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 {
+            return parse_color(std::slice::from_ref(token));
+        }
+        None
+    })
+}
+
+/// `visited` in the opacity of `unvisited`, as Chromium paints it: history
+/// chooses a hue, never whether something is there to see.
+fn repaint(unvisited: Color, visited: Color) -> Color {
+    Color {
+        a: unvisited.a,
+        ..visited
+    }
+}
+
+/// Compute the style from what does not depend on history, then repaint it.
+fn apply_cascade_winners(
+    style: &mut HtmlComputedStyle,
+    winners: CascadeWinners,
+    context: &HtmlStyleContext,
+) {
+    let CascadeWinners { plain, mut history } = winners;
+    // A visited colour must still win the ordinary cascade.
+    history.retain(|property, (priority, _)| {
+        let shorthand = (property == "background-color").then_some("background");
+        let longhand = (property == "background").then_some("background-color");
+        [Some(property.as_str()), shorthand, longhand]
+            .into_iter()
+            .flatten()
+            .filter_map(|name| plain.get(name))
+            .all(|(other, _)| *priority > *other)
+    });
+    apply_declaration_winners(style, plain, context);
+    paint_history(style, history);
+}
+
+fn paint_history(style: &mut HtmlComputedStyle, history: Winners) {
+    // Weakest first, so `background` and `background-color` settle by priority.
+    let mut history = history.into_iter().collect::<Vec<_>>();
+    history.sort_by_key(|(_, (priority, _))| *priority);
+    for (property, (_, raw_value)) in history {
+        let Some(colour) = resolve_css_value(&raw_value, &style.custom_properties)
+            .and_then(|value| visited_colour(&property, &value))
+        else {
+            continue;
+        };
+        let side = match property.as_str() {
+            "color" => {
+                style.color = repaint(style.color, colour);
+                continue;
+            }
+            "background" | "background-color" => {
+                style.background = style.background.map(|old| repaint(old, colour));
+                continue;
+            }
+            "border-top-color" => EdgeSide::Top,
+            "border-right-color" => EdgeSide::Right,
+            "border-bottom-color" => EdgeSide::Bottom,
+            "border-left-color" => EdgeSide::Left,
+            _ => continue,
+        };
+        // An unset border colour is the text colour, opacity included.
+        let old = side.of(&style.border_color).unwrap_or(style.color);
+        *side.of_mut(&mut style.border_color) = Some(repaint(old, colour));
     }
 }
 
@@ -4553,6 +4707,7 @@ mod tests {
     mod branches;
     mod cascade;
     mod complexity;
+    mod history;
     mod limit_boundaries;
     mod sat_bounds;
 

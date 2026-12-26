@@ -115,9 +115,18 @@ cargo clippy -p html-to-layout --all-targets -- -D warnings
 
 ## History and the top layer
 
-A rule with `:visited` in its selector may set colours only (`color` and the
-`*-color` longhands), so whether a link was visited cannot change anything
-measurable. Open dialogs sit above any `z-index` a page can write.
+`is_visited` may change a colour and nothing else:
+
+- A rule with `:visited` in its selector sets only `color`, the `*-color`
+  longhands and the colour inside a `background` shorthand. As in Chromium it
+  repaints what the unvisited style already has, at the unvisited opacity: it
+  cannot add a background. A value with no readable colour is ignored.
+- Such a selector is charged to the shared work budget by a match that treats
+  every link as visited, so the budget runs out at the same place whatever the
+  history. The real question is asked on a private budget no larger than that
+  charge; if it runs out, the link is painted unvisited.
+
+Open dialogs sit above any `z-index` a page can write.
 
 ## Weakness classes
 

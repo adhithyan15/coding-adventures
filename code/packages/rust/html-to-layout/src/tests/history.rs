@@ -1,0 +1,236 @@
+//! What `is_visited` may change: colours, and nothing else (CWE-200).
+//!
+//! The dangerous path is indirect. Rules that say `:visited` set colours only,
+//! but matching them costs work, and the work budget is shared. These tests
+//! compare a page under different histories at every budget, including the
+//! ones that run out part way through.
+
+use super::super::*;
+use coding_adventures_html_parser::parse_browser_render_tree;
+use std::cell::Cell;
+
+/// A linear congruential generator: the same seed gives the same cases.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        ((self.0 >> 33) as usize) % bound
+    }
+
+    fn pick<'a>(&mut self, choices: &[&'a str]) -> &'a str {
+        choices[self.below(choices.len())]
+    }
+}
+
+const SELECTORS: &[&str] = &[
+    "a:visited",
+    "q a:visited",
+    "div a:visited",
+    "div > a:visited",
+    "a:visited span",
+    "div a:visited > span",
+    "a:visited::before",
+    "a",
+    "a:link",
+    "span",
+    "div div",
+    ".c a",
+    "#probe",
+];
+
+const DECLARATIONS: &[&str] = &[
+    "color:red",
+    "color:blue !important",
+    "width:123px",
+    "display:none",
+    "padding:3px",
+    "background-color:green",
+    "background:url(x.png) teal",
+    "border:2px solid navy",
+    "border-color:maroon",
+    "--c:red",
+    "color:var(--c,purple)",
+    "content:\"s\"",
+    "text-shadow:1px 1px",
+    "position:fixed",
+];
+
+fn sheet(rng: &mut Rng) -> String {
+    let mut css = String::new();
+    for _ in 0..1 + rng.below(8) {
+        css.push_str(rng.pick(SELECTORS));
+        for _ in 0..rng.below(3) {
+            css.push(',');
+            css.push_str(rng.pick(SELECTORS));
+        }
+        css.push('{');
+        for _ in 0..1 + rng.below(3) {
+            css.push_str(rng.pick(DECLARATIONS));
+            css.push(';');
+        }
+        css.push('}');
+    }
+    css
+}
+
+fn page(rng: &mut Rng) -> String {
+    let mut html = String::from("<base href='https://e.test/'>");
+    let depth = rng.below(6);
+    for _ in 0..depth {
+        html.push_str(rng.pick(&["<div>", "<div class=c>", "<q>"]));
+    }
+    for _ in 0..1 + rng.below(4) {
+        html.push_str(rng.pick(&[
+            "<a href=a>one <span>two</span></a>",
+            "<a href=b style='border:1px solid red'>three</a>",
+            "<div><a href=c><span>four</span></a></div>",
+            "<p id=probe>five</p>",
+        ]));
+    }
+    html
+}
+
+/// The layout with every hue removed. Opacity and presence stay, so a colour
+/// that appears, disappears or changes strength still shows.
+fn colourless(mut node: LayoutNode) -> LayoutNode {
+    fn value(v: &mut ExtValue) {
+        match v {
+            ExtValue::Map(map) => {
+                for (key, child) in map.iter_mut() {
+                    if matches!(key.as_str(), "r" | "g" | "b") {
+                        *child = ExtValue::Int(0);
+                    } else {
+                        value(child);
+                    }
+                }
+            }
+            ExtValue::List(list) => list.iter_mut().for_each(value),
+            _ => {}
+        }
+    }
+    if let Some(Content::Text(text)) = &mut node.content {
+        text.color = Color {
+            a: text.color.a,
+            ..rgb(0, 0, 0)
+        };
+    }
+    node.ext.values_mut().for_each(value);
+    node.children = node.children.into_iter().map(colourless).collect();
+    node
+}
+
+fn context(css: &str) -> HtmlStyleContext {
+    HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), [css]).unwrap()
+}
+
+#[test]
+fn cwe_200_history_changes_no_geometry_at_any_budget() {
+    let mut rng = Rng(7);
+    let (mut exhausted, mut repainted) = (0u32, 0u32);
+    for case in 0..60 {
+        let (html, css) = (page(&mut rng), sheet(&mut rng));
+        let tree = parse_browser_render_tree(&html).unwrap();
+        let context = context(&css);
+        let full = convert_tree(&tree, &context, &|_: &str| false, u64::MAX).1.match_work;
+        let limits = (0..12)
+            .map(|step| full * step / 12)
+            .chain([full.saturating_sub(1), full, u64::MAX]);
+        for limit in limits {
+            let random = Cell::new(Rng(case));
+            let never = convert_tree(&tree, &context, &|_: &str| false, limit);
+            let always = convert_tree(&tree, &context, &|_: &str| true, limit);
+            let mixed = convert_tree(
+                &tree,
+                &context,
+                &|_: &str| {
+                    let mut state = random.replace(Rng(0));
+                    let answer = state.below(2) == 0;
+                    random.set(state);
+                    answer
+                },
+                limit,
+            );
+            exhausted += u32::from(limit < full);
+            repainted += u32::from(never.0 != always.0);
+            for other in [&always, &mixed] {
+                assert_eq!(never.1.match_work, other.1.match_work, "{html}\n{css}\n{limit}");
+                assert_eq!(
+                    colourless(never.0.clone()),
+                    colourless(other.0.clone()),
+                    "{html}\n{css}\n{limit}"
+                );
+            }
+        }
+    }
+    // The generator reaches both regimes, and history does paint something.
+    assert!(exhausted > 100 && repainted > 100, "{exhausted} {repainted}");
+}
+
+/// The reported attack: a link 100 elements deep and sheets full of
+/// `q a:visited`. A visited link sent the matcher up all 100 ancestors, the
+/// budget ran out sooner, and a later, unrelated rule was dropped, so the
+/// width of `#probe` told the page its history.
+#[test]
+fn cwe_200_budget_exhaustion_does_not_reveal_history() {
+    let html = format!(
+        "<base href='https://e.test/'>{}<a href=x>link</a>{}<p id=probe>probe</p>",
+        "<div>".repeat(100),
+        "</div>".repeat(100),
+    );
+    // The HTML parser recurses once per element, with large frames in debug
+    // builds, so it gets room. The converter's own limit is tested elsewhere.
+    let tree = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || parse_browser_render_tree(&html).unwrap())
+        .unwrap()
+        .join()
+        .unwrap();
+    let rule = format!("{}q a:visited{{color:red}}", "q a:visited,".repeat(40_000));
+    let big = HtmlAuthorStylesheet::parse(&rule).unwrap();
+    let probe = HtmlAuthorStylesheet::parse("#probe{width:123px}").unwrap();
+    let sheets = |copies: usize| {
+        let mut context = HtmlStyleContext::new(mosaic_html_theme());
+        context.author_stylesheets = std::iter::repeat_n(big.clone(), copies)
+            .chain([probe.clone()])
+            .collect();
+        context
+    };
+    let width = |copies: usize, visited: bool| {
+        let (layout, stats) = convert_tree(
+            &tree,
+            &sheets(copies),
+            &|_: &str| visited,
+            limits::MAX_MATCH_WORK,
+        );
+        fn probe_width(node: &LayoutNode) -> Option<Option<SizeValue>> {
+            if node
+                .children
+                .iter()
+                .any(|child| matches!(&child.content, Some(Content::Text(t)) if t.value == "probe"))
+            {
+                return Some(node.width);
+            }
+            node.children.iter().find_map(probe_width)
+        }
+        (probe_width(&layout).unwrap(), stats.match_work)
+    };
+    let one = convert_tree(&tree, &sheets(1), &|_: &str| false, u64::MAX).1.match_work;
+    let fits = usize::try_from(limits::MAX_MATCH_WORK / one).unwrap();
+    assert!((2..16).contains(&fits), "{fits}");
+    // At the boundary the probe is still styled; past it, not. Either way the
+    // two histories agree, on the width and on the work spent.
+    for (copies, expected) in [
+        (fits, Some(SizeValue::Fixed(123.0))),
+        (fits + 1, Some(SizeValue::Fill)),
+        (16, Some(SizeValue::Fill)),
+    ] {
+        let unvisited = width(copies, false);
+        assert_eq!(unvisited.0, expected, "{copies} sheets");
+        assert_eq!(width(copies, true), unvisited, "{copies} sheets");
+    }
+}
+

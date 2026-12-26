@@ -215,7 +215,9 @@ mod tests {
             .stack_size(1024 * 1024)
             .spawn(|| {
                 for (open, close) in [("@media{", "}"), ("a{", "}"), ("p{a:f(", ")}")] {
-                    for depth in [160, 100_000] {
+                    // 40,000 levels fit under the token limit, so only the
+                    // depth guard stands between them and the stack.
+                    for depth in [160, 40_000, 100_000] {
                         let _ = parse_to_json(&format!("{}{}", open.repeat(depth), close.repeat(depth)));
                     }
                 }
@@ -230,21 +232,20 @@ mod tests {
     #[test]
     fn cwe_407_unclosed_openers_are_not_rescanned() {
         let started = std::time::Instant::now();
-        assert!(parse_to_json(&"/*a".repeat(100_000)).is_err());
+        assert!(parse_to_json(&"/*a".repeat(100_000)).is_ok());
         assert!(parse_to_json(&"url(a ".repeat(40_000)).is_err());
         assert!(started.elapsed() < std::time::Duration::from_secs(60));
     }
 
     #[test]
-    fn cwe_1333_an_unterminated_comment_is_one_refusal() {
-        let error = parse_to_json("a{} /* b /* c").unwrap_err();
-        assert!(error.contains("not terminated") && error.contains("1:5"), "{error}");
-        assert!(parse_to_json("a{} /* b */").is_ok());
+    fn cwe_1333_an_unterminated_comment_is_one_dropped_match() {
+        let closed = parse_to_json("a{} /* b */").unwrap();
+        assert_eq!(parse_to_json("a{} /* b /* c").unwrap(), closed);
     }
 
     #[test]
     fn cwe_252_a_truncated_sheet_is_never_shortened_silently() {
-        for source in ["a{b:c} d{e:f", "a{b:c} /* d", "a{b:c} \"d", "a{b:c} @e"] {
+        for source in ["a{b:c} d{e:f", "a{b:c /* d", "a{b:c} \"d", "a{b:c} @e"] {
             assert!(parse_to_json(source).is_err(), "{source:?}");
         }
     }
@@ -298,10 +299,12 @@ mod tests {
 
     #[test]
     fn cwe_130_openers_without_closers_are_refused() {
-        for source in ["a{", "a{b:f(", "@media{a{}", "a[b", "a{b:\"c", "a{}/*"] {
+        for source in ["a{", "a{b:f(", "@media{a{}", "a[b", "a{b:\"c"] {
             assert!(parse_to_json(source).is_err(), "{source:?}");
         }
         assert!(parse_to_json("a{b:f()}").is_ok());
+        // A comment is the one opener that may stay open at the end.
+        assert!(parse_to_json("a{}/*").is_ok());
     }
 
     #[test]

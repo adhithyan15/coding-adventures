@@ -125,7 +125,8 @@ A leading `+` is still a separate PLUS token.
 
 ### Unterminated comments and unquoted URLs
 
-A comment with no `*/` is refused with an error at its `/*`. An unquoted URL
+A comment with no `*/` runs to the end of the input and is dropped, as in CSS
+Syntax 4.3.2 and Chromium: every rule before it still applies. An unquoted URL
 may not hold an unescaped `(`; `url(a(b)` is a function call, not a URL token.
 Both rules also keep lexing linear: before them each `/*` or `url(` without
 its closer searched the rest of the sheet again (issue #23271). The Rust lexer

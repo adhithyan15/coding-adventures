@@ -10,9 +10,9 @@
     {"id": 400, "status": "discharged", "control": "reference-succeeds"},
     {"id": 674, "status": "discharged", "control": "reference-succeeds"},
     {"id": 20, "status": "discharged", "control": "none", "control_reason": "the attack is the hostile input itself; there is no single guard to remove"},
-    {"id": 1333, "status": "discharged", "control": "none", "control_reason": "the bound is wall time over a large input; no unguarded copy of the engine fits in a test"}
+    {"id": 1333, "status": "open", "issue": 22201}
   ],
   "collaborators": [],
   "expects": [],
-  "scope": "shared-CI classes only; Venture ships Rust"
+  "scope": "shared-CI classes only. Venture does not ship these Ruby packages. The Ruby lexer is quadratic (#22201), so 1333 is open; the parser lexes before its nesting check."
 }
