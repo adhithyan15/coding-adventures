@@ -8,8 +8,7 @@ description = "Strict in-repo machine for the textual LLVM IR the LLVM back end 
 # end it checks.
 [dependencies]
 
-# Test-only (tests/independence.rs lists them): the counting allocator behind
-# tests/memory.rs, and the hash behind tests/shim_digest.rs.
+# Test-only (tests/independence.rs lists it): the counting allocator behind
+# tests/memory.rs.
 [dev-dependencies]
-coding_adventures_sha256 = { path = "../sha256" }
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

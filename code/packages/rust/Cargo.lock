@@ -9562,6 +9562,7 @@ dependencies = [
  "clr-simulator",
  "cobol-iir-compiler",
  "coding-adventures-macrooct-iir-compiler",
+ "coding_adventures_sha256",
  "dartmouth-basic-iir-compiler",
  "dynval-runtime",
  "flow-matic-iir-compiler",
@@ -9994,7 +9995,6 @@ dependencies = [
 name = "llvm-ir-machine"
 version = "0.1.0"
 dependencies = [
- "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
 ]
 
