@@ -17,6 +17,7 @@ pushed before a full security review at that exact head (§7, BC31).
 | It matches an issue | Add your repro there as a comment. Do not open a second issue. |
 | You want to fix it | Post `claim v1` and re-read the issue (§5). The earliest valid claim wins. |
 | You are working on it | Follow the work-item lifecycle (§2a). Renew the claim at least every 4 hours, with a progress note. |
+| Your PR merged | Delete its leftover branches and its worktree (BC32). |
 | You stop, or hand off | Post `claim-release v1` with what you learned. |
 | You know you are about to pause for usage | Renew once, up to the reset time plus 1 hour, for at most 12 hours (BC24). |
 | A claim expired and its session is gone | Take it over under BC21–BC23. |
@@ -118,15 +119,26 @@ BC32. **Delete branches once their work is on `main`.** The repository deletes a
 - a parent shelf folded into a child that merged;
 - any local branch and worktree for that work (CLAUDE.md, Workflow).
 
-A branch is deleted only when every change it carries is on `main`, checked one of two ways:
-- `git diff <branch> origin/main -- <the paths the branch touched>` is empty;
-- a merged PR's head SHA equals the branch tip.
+A branch is deleted only when **every** condition holds:
+1. **Nothing depends on it.** No open PR has it as head or base, and no live claim (BC15) names it.
+2. **Local and remote agree.** `git rev-parse <branch>` equals `git ls-remote origin refs/heads/<branch>`, and its worktree's `git status --porcelain` is empty. Call that commit `T`.
+3. **`T` is on `main`**, shown by one of these:
+   - A PR merged **into `main`** whose head SHA is `T`, or has `T` as an ancestor (`git merge-base --is-ancestor T <head SHA>`; fetch `refs/pull/<n>/head`).
+   - An empty `git diff --no-renames T M -- $(git diff --no-renames --name-only "$(git merge-base T M)" T)`. Here `M` is `origin/main`, or the `merge_commit_sha` of the PR that landed the work. A path list that is empty, or built any other way, does not count.
+
+If no check in condition 3 passes, the branch holds unmerged work, whatever its name says. A check that could not be run is not a pass.
 
 A branch that holds unmerged work is never deleted to save space.
 - Abandoned work is released under BC18 first.
 - Its branch is deleted only after the owner agrees on the claim's issue.
 
-Delete with `git push origin --delete <branch>`, at most 2 refs per push, and confirm with `git ls-remote`.
+To delete a branch:
+1. Post the branch name and `T` on the issue or the merged PR, so the commit can be found again.
+2. Run `git ls-remote` again. Stop if the tip is no longer `T`.
+3. Run `git push origin --delete <branch>`, at most 2 refs per push, never a tag and never with force. Confirm with `git ls-remote`.
+4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 3 passed; a squash merge makes `-d` refuse.
+
+A session deletes only branches it pushed. If that session is gone (BC21: archived, failed or not found), the coordinator may delete them under the same conditions. This tightens CI-S19's "Stale warehouse branches" failure-mode row, which is amended in the same release.
 
 ## 3. Filing a bug
 
@@ -339,6 +351,7 @@ It changes nothing else. Any session may do the same sweep for an issue it wants
 | A bug is never filed | BC01–BC04. A review that finds an unfiled bug reports that as a finding. |
 | A repro leaks a secret or path | BC06: the secret check applies before posting. |
 | An exploitable bug leaks through its fix | BC05: it is handled in an advisory, and nothing is pushed until the owner says so. |
+| A merged branch is left behind, or an unmerged one is deleted | BC32: three conditions, and the tip is recorded before deletion. |
 | Unreviewed code is pushed | BC27, BC28, BC31. Any reviewer that notices reports it as a finding. |
 
 ## 9. Verification
