@@ -293,3 +293,54 @@ fn a_focus_only_safe_grant_cannot_redirect_a_persons_enter() {
         [("onCancel".to_owned(), "Person".to_owned())]
     );
 }
+
+/// Even with a grant that may aim focus, the press that follows is not a
+/// plain `Person`: the person chose the key, not the target.
+#[test]
+fn a_key_on_agent_placed_focus_says_so_until_the_person_moves() {
+    let (mut ui, sink, cancel, delete) = two_buttons();
+    let mut grant = narrow(
+        vec![ActionKind::Invoke, ActionKind::Focus],
+        RiskClass::Irreversible,
+    );
+    let mut focus = |ui: &mut TwoButtons, id| {
+        assert_eq!(
+            ui.act(&mut grant, id, ActionKind::Focus),
+            Ok(ActOutcome::Done)
+        );
+    };
+    let enter = |ui: &mut TwoButtons, key| {
+        ui.host_mut().key::<AgentStamp>(key).unwrap();
+        let by = ui.host().log().last().unwrap().by;
+        (sink.0.borrow().last().unwrap().1.clone(), by)
+    };
+    let marked = (
+        "PersonAtAgentFocus".to_owned(),
+        RecordedBy::PersonAtAgentFocus(GrantId(9)),
+    );
+    let person = ("Person".to_owned(), RecordedBy::Person);
+
+    focus(&mut ui, delete);
+    assert_eq!(enter(&mut ui, Key::Enter), marked);
+    // Still where the agent put it.
+    assert_eq!(enter(&mut ui, Key::Space), marked);
+    // Asking again changes nothing.
+    focus(&mut ui, delete);
+    assert_eq!(enter(&mut ui, Key::Enter), marked);
+    // A pointer names its own target.
+    ui.host_mut().press::<AgentStamp>(cancel).unwrap();
+    assert_eq!(ui.host().log().last().unwrap().by, RecordedBy::Person);
+    assert_eq!(enter(&mut ui, Key::Enter), marked);
+    // The person moves focus: the choice is theirs again.
+    ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
+    assert_eq!(enter(&mut ui, Key::Enter), person);
+    // Focus where the person already is was not placed by the agent.
+    focus(&mut ui, cancel);
+    assert_eq!(enter(&mut ui, Key::Enter), person);
+    // Losing the focused element forgets who put focus there.
+    focus(&mut ui, delete);
+    ui.host_mut().set_disabled(delete, true).unwrap();
+    ui.host_mut().set_disabled(delete, false).unwrap();
+    ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
+    assert_eq!(enter(&mut ui, Key::Enter), person);
+}

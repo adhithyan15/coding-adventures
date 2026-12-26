@@ -389,12 +389,10 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
         self.audit
             .write(&record)
             .map_err(|_| ActFault::Unrecorded)?;
+        let actor = Actor::Agent(AgentStamp::new(grant.spec().id));
         let performed = match plan {
-            Plan::Focus => self.host.focus(target),
-            Plan::Invoke(event) => {
-                let actor = Actor::Agent(AgentStamp::new(grant.spec().id));
-                self.host.dispatch(target, &event, &actor)
-            }
+            Plan::Focus => self.host.focus(target, &actor),
+            Plan::Invoke(event) => self.host.dispatch(target, &event, &actor),
         };
         let outcome = match performed {
             Ok(()) => Recorded::Outcome(ActOutcome::Done),

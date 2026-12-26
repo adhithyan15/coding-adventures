@@ -74,7 +74,8 @@ impl AgentHost for Host {
         self.events.get(&id).cloned()
     }
 
-    fn focus(&mut self, id: NodeId) -> Result<(), HostFault> {
+    fn focus(&mut self, id: NodeId, actor: &Actor<AgentStamp>) -> Result<(), HostFault> {
+        assert!(matches!(actor, Actor::Agent(_)));
         if self.refuse {
             return Err(HostFault);
         }
@@ -92,7 +93,7 @@ impl AgentHost for Host {
             return Err(HostFault);
         }
         let who = match actor {
-            Actor::Person => None,
+            Actor::Person | Actor::PersonAtAgentFocus => None,
             Actor::Agent(stamp) => Some(stamp.grant().0),
         };
         self.sent.push((id, event.as_str().to_owned(), who));
