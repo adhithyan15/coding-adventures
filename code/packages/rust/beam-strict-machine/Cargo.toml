@@ -1,0 +1,9 @@
+[package]
+name = "beam-strict-machine"
+version = "0.1.0"
+edition = "2021"
+description = "Strict in-repo machine for the .beam files the BEAM back end ships: chunk reader, register checker, interpreter (LANG110)"
+
+# Deliberately empty (LANG110 SM20): the machine shares no code with the back
+# end it checks, not even the `ir-to-beam` encoder the back end writes with.
+[dependencies]

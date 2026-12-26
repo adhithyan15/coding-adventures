@@ -917,6 +917,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "beam-strict-machine"
+version = "0.1.0"
+
+[[package]]
 name = "bezier2d"
 version = "0.1.0"
 dependencies = [
