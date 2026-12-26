@@ -1,0 +1,33 @@
+{
+  "schema": "venture-hardening-v1",
+  "package": "rust/state-machine-tokenizer",
+  "kinds": ["decoder"],
+  "limits_type": null,
+  "api_shape": "streaming",
+  "aggregate_budget": "caller",
+  "cwe": [
+    { "id": 20, "status": "discharged", "control": "limit-exceeded" },
+    { "id": 129, "status": "discharged", "control": "reference-succeeds" },
+    { "id": 172, "status": "discharged", "control": "none",
+      "control_reason": "the property is equality across every split point; the guard-deletion check removes the CR handling and the test fails" },
+    { "id": 190, "status": "open" },
+    { "id": 197, "status": "discharged", "control": "unguarded-twin" },
+    { "id": 248, "status": "discharged", "control": "none",
+      "control_reason": "the attack is random machines and every prefix; there is no single guard to remove" },
+    { "id": 369, "status": "open" },
+    { "id": 400, "status": "discharged", "control": "limit-exceeded" },
+    { "id": 407, "status": "discharged", "control": "unguarded-twin" },
+    { "id": 416, "status": "excluded", "reason": "forbid-unsafe" },
+    { "id": 674, "status": "discharged", "control": "none",
+      "control_reason": "the runtime is iterative; there is no recursion to guard" },
+    { "id": 770, "status": "discharged", "control": "limit-exceeded" },
+    { "id": 789, "status": "discharged", "control": "none",
+      "control_reason": "reserving the caller's cap up front would abort the test itself" },
+    { "id": 834, "status": "discharged", "control": "limit-exceeded" },
+    { "id": 1335, "status": "open" }
+  ],
+  "collaborators": [
+    { "trait": "WorkMeter", "kind": "observer", "enumerated": false, "seeded": false, "lies": false }
+  ],
+  "expects": []
+}

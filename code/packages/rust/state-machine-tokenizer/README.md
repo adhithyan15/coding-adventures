@@ -154,6 +154,34 @@ with `Tokenizer::with_normalized_carriage_returns`. That maps CRLF pairs and
 bare carriage returns to a single LF before transition matching while keeping
 raw byte/scalar offsets moving across skipped LF bytes.
 
+## Cost and limits
+
+The input is untrusted, so the work is linear in it (issue #23619):
+
+- `Tokenizer::new` compiles the machine into a per-state dispatch table and
+  parsed actions. A step is a couple of lookups and allocates nothing by
+  itself; heap use comes from the tokens and diagnostics.
+- A transition that loops on its state and only copies input (text, names,
+  attribute values, comments) takes a whole run at once when fed a chunk.
+  Feeding one character per `push` gives the same result, without runs.
+- Compiling costs time proportional to the definition, once per tokenizer. For
+  the HTML machine that is about half a millisecond on top of building the
+  machine itself, which matters for very small inputs.
+- Tracing is off by default. `with_trace(max_entries)` records up to that many
+  transitions and counts the rest in `trace_dropped()`.
+- `Tokenizer::with_meter` takes a `WorkMeter` that is charged for every unit of
+  work; the tests use it to show linear growth without reading a clock.
+- There is no built-in limit on total input. A caller that needs one bounds
+  what it pushes, and drains tokens as it goes.
+
+Weakness classes and their exploit tests are declared in
+[`state-machine-tokenizer.hardening.json`](../../../specs/state-machine-tokenizer.hardening.json);
+the contract is in
+[`state-machine-tokenizer.warrant`](../../../specs/state-machine-tokenizer.warrant).
+
+`tests/differential_test.rs` compares the runtime with the previous one, kept
+verbatim in `tests/reference/`, on random machines.
+
 ## Development
 
 ```bash

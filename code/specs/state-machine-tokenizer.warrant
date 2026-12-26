@@ -1,0 +1,39 @@
+-- F08 -- the tokenizer runtime (rust/state-machine-tokenizer).
+--
+-- The runtime executes a statically linked machine over untrusted text. This
+-- document states what holds of that execution whatever the text is. The
+-- machine definition is trusted code: the constants below are those of the
+-- markup machine in the crate's tests (tests/support/mod.rs), and a definition
+-- with more effects per transition has larger ones.
+--
+-- Exercised by tests/cwe_test.rs (cwe_407_*, cwe_834_*, cwe_248_*) and
+-- tests/cwe_memory_test.rs (cwe_400_*). No evidence is generated from this
+-- file yet: Warrant has no construct for a stateful tokenizer, so `tokenize`
+-- stands for `push` of the whole input followed by `finish`, and its result
+-- is the number of input bytes consumed. "steps" are work-meter units.
+--
+-- Weakness classes are declared in state-machine-tokenizer.hardening.json.
+warrant state_machine_tokenizer v1
+  error TokenizerError = REFUSED
+
+  op tokenize(data: Bytes) -> Result<Nat, TokenizerError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels tokenize:
+    data public
+
+  input tokenize.data:
+    hostile
+    ensures no_panic, terminates
+
+  bound tokenize:
+    steps <= 8 * len(data) + 64
+    heap <= 256 * len(data) + 131072
+    depth <= 8
+
+  example tokenize_empty:
+    tokenize(b"") == Ok(0)

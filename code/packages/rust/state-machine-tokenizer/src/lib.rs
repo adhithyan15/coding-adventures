@@ -3,12 +3,61 @@
 //! The core `state-machine` crate owns the generic transition engine. This
 //! crate owns tokenizer-specific state: buffers, current token construction,
 //! diagnostics, source positions, and action interpretation.
+//!
+//! # Performance contract
+//!
+//! Tokenizing is linear in the input. The machine is compiled once into a
+//! dispatch table (see `program.rs`), so a step costs a constant amount of
+//! work and allocates nothing by itself; heap use comes from the tokens and
+//! diagnostics the input produces. Transition tracing is off unless a caller
+//! asks for it with [`Tokenizer::with_trace`], and is then capped. A
+//! [`WorkMeter`] can be injected to count the work done, which is how the
+//! tests show linearity without reading a clock.
+
+#![forbid(unsafe_code)]
 
 use std::collections::{HashSet, VecDeque};
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 
-use state_machine::{EffectfulInput, EffectfulStateMachine};
+use state_machine::EffectfulStateMachine;
+
+mod program;
+
+use program::{Op, Program, RunTarget, StateId, StateRef};
+
+/// Counts the units of work a tokenizer does.
+///
+/// A unit is one transition step, one effect, one transition candidate
+/// examined for a non-ASCII character, one input byte copied by a run, or one
+/// element touched when a tag's attribute index is updated or cleared. The
+/// total grows linearly with the input.
+pub trait WorkMeter {
+    /// Charge `units` of work. Called from the tokenizer's inner loop, so it
+    /// should be cheap.
+    fn charge(&mut self, units: usize);
+}
+
+/// The default meter: counts nothing and costs nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NoMeter;
+
+impl WorkMeter for NoMeter {
+    #[inline]
+    fn charge(&mut self, _units: usize) {}
+}
+
+/// Above this capacity the duplicate-attribute index is replaced rather than
+/// cleared. Clearing a hash table costs time proportional to its capacity, so
+/// one tag with very many attributes would otherwise make every later tag pay
+/// for it.
+const REUSABLE_ATTRIBUTE_INDEX: usize = 64;
+
+/// Tags with fewer attributes than this are checked for duplicates by scanning
+/// them; larger ones build the hash index. The scan is bounded, so the check
+/// stays linear.
+const SCANNED_ATTRIBUTES: usize = 8;
 
 /// Parsed token emitted by the tokenizer profile runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +216,20 @@ pub struct SourcePosition {
     pub column: usize,
 }
 
+impl SourcePosition {
+    /// Move past one consumed character.
+    fn advance(&mut self, ch: char) {
+        self.byte_offset = self.byte_offset.saturating_add(ch.len_utf8());
+        self.char_offset = self.char_offset.saturating_add(1);
+        if ch == '\n' {
+            self.line = self.line.saturating_add(1);
+            self.column = 1;
+        } else {
+            self.column = self.column.saturating_add(1);
+        }
+    }
+}
+
 impl Default for SourcePosition {
     fn default() -> Self {
         Self {
@@ -176,6 +239,15 @@ impl Default for SourcePosition {
             column: 1,
         }
     }
+}
+
+const MISSING_SEMICOLON: &str = "missing-semicolon-after-character-reference";
+
+/// A self-looping transition that has just fired and may take more input.
+#[derive(Clone, Copy)]
+struct Run {
+    target: RunTarget,
+    index: usize,
 }
 
 /// Recoverable tokenizer diagnostic.
@@ -288,23 +360,34 @@ impl Error for TokenizerError {}
 pub type Result<T> = std::result::Result<T, TokenizerError>;
 
 /// Tokenizer profile runtime.
-pub struct Tokenizer {
+///
+/// `M` is the injected [`WorkMeter`]; the default counts nothing.
+pub struct Tokenizer<M: WorkMeter = NoMeter> {
+    /// Kept only to answer "is this state final?" at end of input. Stepping
+    /// is done by `program`, so the machine never records a trace.
     machine: EffectfulStateMachine,
+    program: Arc<Program>,
+    state: StateId,
+    meter: M,
     text_buffer: String,
     temporary_buffer: String,
     current_token: Option<CurrentToken>,
     current_attribute: Option<Attribute>,
     /// The names already on the current start tag, so the duplicate check is
     /// a lookup rather than a scan: scanning made a tag with N attributes cost
-    /// N² (30,000 attributes in 739 KB took 7.6 s). Rebuilt from the tag
-    /// whenever the counts disagree, so a tag created or seeded anywhere is
-    /// covered.
+    /// N² (30,000 attributes in 739 KB took 7.6 s).
     attribute_names: HashSet<String>,
-    return_state: Option<String>,
+    /// How many of the current tag's attributes are in `attribute_names`.
+    /// Attributes beyond this count (seeded ones, or ones committed without
+    /// the duplicate check) are added before the next lookup, each once.
+    indexed_attributes: usize,
+    return_state: Option<StateId>,
     last_start_tag: Option<String>,
     tokens: VecDeque<PositionedToken>,
     diagnostics: Vec<Diagnostic>,
     trace: Vec<TokenizerTraceEntry>,
+    trace_limit: usize,
+    trace_dropped: usize,
     position: SourcePosition,
     max_steps_per_input: usize,
     normalize_carriage_returns: bool,
@@ -315,24 +398,67 @@ pub struct Tokenizer {
 impl Tokenizer {
     /// Create a tokenizer from a statically linked effectful state machine.
     pub fn new(machine: EffectfulStateMachine) -> Self {
+        Self::with_meter(machine, NoMeter)
+    }
+}
+
+impl<M: WorkMeter> Tokenizer<M> {
+    /// Create a tokenizer that reports its work to `meter`.
+    pub fn with_meter(machine: EffectfulStateMachine, meter: M) -> Self {
+        let program = Arc::new(Program::compile(&machine));
         Self {
+            state: program.start,
             machine,
+            program,
+            meter,
             text_buffer: String::new(),
             temporary_buffer: String::new(),
             current_token: None,
             attribute_names: HashSet::new(),
+            indexed_attributes: 0,
             current_attribute: None,
             return_state: None,
             last_start_tag: None,
             tokens: VecDeque::new(),
             diagnostics: Vec::new(),
             trace: Vec::new(),
+            trace_limit: 0,
+            trace_dropped: 0,
             position: SourcePosition::default(),
             max_steps_per_input: 64,
             normalize_carriage_returns: false,
             skip_line_feed_after_carriage_return: false,
             finished: false,
         }
+    }
+
+    /// The injected work meter.
+    pub fn meter(&self) -> &M {
+        &self.meter
+    }
+
+    /// Record up to `max_entries` transitions, for tests and debugging.
+    ///
+    /// Tracing is off by default: it costs several allocations per character
+    /// and its size is set by the input. Once the cap is reached, further
+    /// transitions are only counted (see [`Self::trace_dropped`]). A cap of
+    /// zero turns tracing off.
+    pub fn with_trace(mut self, max_entries: usize) -> Self {
+        self.set_trace_limit(max_entries);
+        self
+    }
+
+    /// Change the trace cap. Entries already recorded are kept up to the new
+    /// cap.
+    pub fn set_trace_limit(&mut self, max_entries: usize) {
+        self.trace_limit = max_entries;
+        self.trace.truncate(max_entries);
+    }
+
+    /// How many transitions were not recorded because the trace was full.
+    /// Zero while tracing is off.
+    pub fn trace_dropped(&self) -> usize {
+        self.trace_dropped
     }
 
     /// Set the per-input step limit used to catch non-consuming transition loops.
@@ -359,9 +485,8 @@ impl Tokenizer {
 
     /// Force the tokenizer into one of the machine's declared states.
     pub fn set_initial_state(&mut self, state: &str) -> Result<()> {
-        self.machine
-            .set_current_state(state.to_string())
-            .map_err(TokenizerError::Machine)
+        self.state = self.state_id(state)?;
+        Ok(())
     }
 
     /// Seed the last emitted start-tag name used by HTML tokenizer submodes.
@@ -393,7 +518,7 @@ impl Tokenizer {
             attributes: seed.attributes,
             self_closing: seed.self_closing,
         });
-        self.attribute_names.clear();
+        self.forget_attribute_names();
         self.current_attribute = seed.current_attribute;
     }
 
@@ -491,10 +616,7 @@ impl Tokenizer {
 
     /// Store the tokenizer return state used by continuation states.
     pub fn set_return_state(&mut self, state: &str) -> Result<()> {
-        if !self.machine.has_state(state) {
-            return Err(TokenizerError::Machine(format!("Unknown state '{state}'")));
-        }
-        self.return_state = Some(state.to_string());
+        self.return_state = Some(self.state_id(state)?);
         Ok(())
     }
 
@@ -509,8 +631,14 @@ impl Tokenizer {
             return Err(TokenizerError::AlreadyFinished);
         }
 
-        for ch in chunk.chars() {
-            self.process_source_code_point(ch)?;
+        let program = Arc::clone(&self.program);
+        let mut chars = chunk.chars();
+        while let Some(ch) = chars.next() {
+            if let Some(run) = self.process_source_code_point(&program, ch)? {
+                let rest = chars.as_str();
+                let taken = self.consume_run(&program, run, rest);
+                chars = rest.get(taken..).unwrap_or_default().chars();
+            }
         }
         Ok(())
     }
@@ -522,33 +650,43 @@ impl Tokenizer {
         }
         self.skip_line_feed_after_carriage_return = false;
 
+        let program = Arc::clone(&self.program);
         for _ in 0..self.max_steps_per_input {
-            let before = self.position;
-            let from = self.machine.current_state().to_string();
-            let step = self
-                .machine
-                .process(EffectfulInput::end())
-                .map_err(TokenizerError::Machine)?;
-            self.apply_actions(&step.effects, None, before, &from)?;
-            self.trace.push(TokenizerTraceEntry {
-                position: before,
-                from,
-                input: None,
-                to: self.machine.current_state().to_string(),
-                actions: step.effects,
-                consume: step.consume,
-            });
-            if self.machine.is_final() {
+            self.step(&program, None)?;
+            if self.is_final_state() {
                 self.finished = true;
                 return Ok(());
             }
         }
 
         Err(TokenizerError::StepLimitExceeded {
-            state: self.machine.current_state().to_string(),
+            state: program.name(self.state).to_string(),
             position: self.position,
             limit: self.max_steps_per_input,
         })
+    }
+
+    fn is_final_state(&mut self) -> bool {
+        self.machine
+            .set_current_state(self.program.name(self.state))
+            .is_ok()
+            && self.machine.is_final()
+    }
+
+    fn state_id(&self, name: &str) -> Result<StateId> {
+        self.program
+            .id(name)
+            .ok_or_else(|| TokenizerError::Machine(format!("Unknown state '{name}'")))
+    }
+
+    fn enter(&mut self, state: &StateRef) -> Result<()> {
+        match state {
+            Ok(state) => {
+                self.state = *state;
+                Ok(())
+            }
+            Err(name) => Err(TokenizerError::Machine(format!("Unknown state '{name}'"))),
+        }
     }
 
     /// Drain all currently queued tokens.
@@ -573,7 +711,7 @@ impl Tokenizer {
 
     /// Current state name from the underlying machine.
     pub fn current_state(&self) -> &str {
-        self.machine.current_state()
+        self.program.name(self.state)
     }
 
     /// Current source position.
@@ -586,14 +724,14 @@ impl Tokenizer {
         &self.diagnostics
     }
 
-    /// Tokenizer transition trace.
+    /// Recorded transitions. Empty unless [`Self::with_trace`] asked for them.
     pub fn trace(&self) -> &[TokenizerTraceEntry] {
         &self.trace
     }
 
     /// Reset the tokenizer to its initial state.
     pub fn reset(&mut self) {
-        self.machine.reset();
+        self.state = self.program.initial;
         self.text_buffer.clear();
         self.temporary_buffer.clear();
         self.current_token = None;
@@ -603,588 +741,541 @@ impl Tokenizer {
         self.tokens.clear();
         self.diagnostics.clear();
         self.trace.clear();
+        self.trace_dropped = 0;
+        self.forget_attribute_names();
         self.position = SourcePosition::default();
         self.skip_line_feed_after_carriage_return = false;
         self.finished = false;
     }
 
-    fn process_source_code_point(&mut self, ch: char) -> Result<()> {
+    fn process_source_code_point(&mut self, program: &Program, ch: char) -> Result<Option<Run>> {
         if !self.normalize_carriage_returns {
-            return self.process_code_point(ch);
+            return self.process_code_point(program, ch);
         }
 
         if self.skip_line_feed_after_carriage_return {
             self.skip_line_feed_after_carriage_return = false;
             if ch == '\n' {
                 self.advance_skipped_line_feed_after_carriage_return();
-                return Ok(());
+                return Ok(None);
             }
         }
 
         if ch == '\r' {
             self.skip_line_feed_after_carriage_return = true;
-            return self.process_code_point('\n');
+            // No run may start here: a following `\n` must still be skipped.
+            self.process_code_point(program, '\n')?;
+            return Ok(None);
         }
 
-        self.process_code_point(ch)
+        self.process_code_point(program, ch)
     }
 
-    fn process_code_point(&mut self, ch: char) -> Result<()> {
-        let event = ch.to_string();
+    /// Run transitions until one consumes `ch`. Returns a [`Run`] when the
+    /// characters that follow may be consumed in bulk.
+    fn process_code_point(&mut self, program: &Program, ch: char) -> Result<Option<Run>> {
         let mut steps = 0;
         loop {
             if steps >= self.max_steps_per_input {
                 return Err(TokenizerError::StepLimitExceeded {
-                    state: self.machine.current_state().to_string(),
+                    state: program.name(self.state).to_string(),
                     position: self.position,
                     limit: self.max_steps_per_input,
                 });
             }
-            steps += 1;
+            steps = steps.saturating_add(1);
 
-            let before = self.position;
-            let from = self.machine.current_state().to_string();
-            let step = self
-                .machine
-                .process(EffectfulInput::event(&event))
-                .map_err(TokenizerError::Machine)?;
-            self.apply_actions(&step.effects, Some(ch), before, &from)?;
-            self.trace.push(TokenizerTraceEntry {
-                position: before,
-                from,
-                input: Some(ch),
-                to: self.machine.current_state().to_string(),
-                actions: step.effects,
-                consume: step.consume,
-            });
+            let from = self.state;
+            let (index, consume) = self.step(program, Some(ch))?;
 
-            if step.consume {
+            if consume {
                 self.advance(ch);
-                return Ok(());
+                let run = program
+                    .transitions
+                    .get(index)
+                    .and_then(|transition| transition.run)
+                    // A run needs one trace entry per character, so it is
+                    // only taken when nothing is being recorded.
+                    .filter(|_| self.trace_limit == 0 && self.state == from)
+                    .map(|target| Run { target, index });
+                return Ok(run);
             }
         }
     }
 
-    fn apply_actions(
+    /// Take one transition: look it up, move to its target state, apply its
+    /// effects and, if asked, record it. Returns the transition's index and
+    /// whether it consumed the input.
+    fn step(&mut self, program: &Program, input: Option<char>) -> Result<(usize, bool)> {
+        let before = self.position;
+        let from = self.state;
+        let (found, examined) = match input {
+            Some(ch) => program.on_char(from, ch),
+            None => (program.on_end(from), 1),
+        };
+        self.meter.charge(examined);
+        let found = found.and_then(|index| usize::try_from(index).ok());
+        let Some((index, transition)) =
+            found.and_then(|index| Some((index, program.transitions.get(index)?)))
+        else {
+            return Err(TokenizerError::Machine(program.miss(from, input)));
+        };
+
+        self.state = transition.target;
+        for (op, action) in transition.ops.iter().zip(&*transition.effects) {
+            self.meter.charge(1);
+            self.apply_action(program, op, action, input, before, from)?;
+        }
+
+        if self.trace_limit > 0 {
+            if self.trace.len() < self.trace_limit {
+                self.trace.push(TokenizerTraceEntry {
+                    position: before,
+                    from: program.name(from).to_string(),
+                    input,
+                    to: program.name(self.state).to_string(),
+                    actions: transition.effects.to_vec(),
+                    consume: transition.consume,
+                });
+            } else {
+                self.trace_dropped = self.trace_dropped.saturating_add(1);
+            }
+        }
+        Ok((index, transition.consume))
+    }
+
+    /// Consume the longest prefix of `rest` on which `run`'s transition would
+    /// fire again and again, appending it in one piece. Returns its length in
+    /// bytes. The first character of the run has already gone through
+    /// [`Self::step`], which proved that the effect can be applied.
+    fn consume_run(&mut self, program: &Program, run: Run, rest: &str) -> usize {
+        let Ok(wanted) = u32::try_from(run.index) else {
+            return 0;
+        };
+        let mut position = self.position;
+        let mut length = rest.len();
+        for (offset, ch) in rest.char_indices() {
+            // `\r` needs the input-stream preprocessing of the slow path.
+            if (ch == '\r' && self.normalize_carriage_returns)
+                || program.on_char(self.state, ch).0 != Some(wanted)
+            {
+                length = offset;
+                break;
+            }
+            position.advance(ch);
+        }
+        let Some(text) = rest.get(..length) else {
+            return 0;
+        };
+        let (buffer, lowercase) = match run.target {
+            RunTarget::Text => (Some(&mut self.text_buffer), false),
+            RunTarget::AttributeValue => (
+                self.current_attribute
+                    .as_mut()
+                    .map(|attribute| &mut attribute.value),
+                false,
+            ),
+            RunTarget::Comment => (
+                match self.current_token.as_mut() {
+                    Some(CurrentToken::Comment { data }) => Some(data),
+                    _ => None,
+                },
+                false,
+            ),
+            RunTarget::TagName { lowercase } => (
+                match self.current_token.as_mut() {
+                    Some(CurrentToken::StartTag { name, .. } | CurrentToken::EndTag { name }) => {
+                        Some(name)
+                    }
+                    _ => None,
+                },
+                lowercase,
+            ),
+            RunTarget::AttributeName { lowercase } => (
+                self.current_attribute
+                    .as_mut()
+                    .map(|attribute| &mut attribute.name),
+                lowercase,
+            ),
+        };
+        let Some(buffer) = buffer else {
+            return 0;
+        };
+        if lowercase {
+            for ch in text.chars() {
+                push_lowercase(buffer, ch);
+            }
+        } else {
+            buffer.push_str(text);
+        }
+        self.position = position;
+        self.meter.charge(length);
+        length
+    }
+
+    fn apply_action(
         &mut self,
-        actions: &[String],
+        program: &Program,
+        op: &Op,
+        action: &str,
         current: Option<char>,
         position: SourcePosition,
-        state: &str,
+        from: StateId,
     ) -> Result<()> {
-        for action in actions {
-            match action.as_str() {
-                "append_text(current)" => self.text_buffer.push(current.ok_or_else(|| {
-                    TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    }
-                })?),
-                "append_text_replacement" => self.text_buffer.push('\u{FFFD}'),
-                "append_attribute_value_replacement" => {
-                    self.attribute_mut(action)?.value.push('\u{FFFD}');
-                }
-                "flush_text" => self.flush_text(position),
-                "emit_current_as_text" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.text_buffer.push(ch);
-                    self.flush_text(position);
-                }
-                "create_start_tag" => {
-                    self.current_token = Some(CurrentToken::StartTag {
-                        name: String::new(),
-                        attributes: Vec::new(),
-                        self_closing: false,
-                    });
-                    self.attribute_names.clear();
+        let state = program.name(from);
+        let need_current = || {
+            current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
+                action: action.to_string(),
+            })
+        };
+        match op {
+            Op::AppendTextCurrent => self.text_buffer.push(need_current()?),
+            Op::AppendTextReplacement => self.text_buffer.push('\u{FFFD}'),
+            Op::AppendAttributeValueReplacement => {
+                self.attribute_mut(action)?.value.push('\u{FFFD}');
+            }
+            Op::FlushText => self.flush_text(position),
+            Op::EmitCurrentAsText => {
+                let ch = need_current()?;
+                self.text_buffer.push(ch);
+                self.flush_text(position);
+            }
+            Op::CreateStartTag => {
+                self.current_token = Some(CurrentToken::StartTag {
+                    name: String::new(),
+                    attributes: Vec::new(),
+                    self_closing: false,
+                });
+                self.forget_attribute_names();
+                self.current_attribute = None;
+            }
+            Op::CreateEndTag => {
+                self.current_token = Some(CurrentToken::EndTag {
+                    name: String::new(),
+                });
+                self.current_attribute = None;
+            }
+            Op::CreateComment => {
+                self.current_token = Some(CurrentToken::Comment {
+                    data: String::new(),
+                });
+                self.current_attribute = None;
+            }
+            Op::ConvertTemporaryBufferToComment => {
+                let mut data = String::from("?");
+                data.push_str(&std::mem::take(&mut self.temporary_buffer));
+                self.current_token = Some(CurrentToken::Comment { data });
+                self.current_attribute = None;
+            }
+            Op::FinalizeProcessingInstructionTarget => {
+                let target = std::mem::take(&mut self.temporary_buffer);
+                if target.eq_ignore_ascii_case("xml")
+                    || target.eq_ignore_ascii_case("xml-stylesheet")
+                {
+                    let mut data = String::from("?");
+                    data.push_str(&target);
+                    self.current_token = Some(CurrentToken::Comment { data });
                     self.current_attribute = None;
-                }
-                "create_end_tag" => {
-                    self.current_token = Some(CurrentToken::EndTag {
-                        name: String::new(),
-                    });
-                    self.current_attribute = None;
-                }
-                "create_comment" => {
-                    self.current_token = Some(CurrentToken::Comment {
+                    self.diagnose("disallowed-processing-instruction-target", position, state);
+                    self.state = self.state_id("bogus_comment")?;
+                } else {
+                    self.current_token = Some(CurrentToken::ProcessingInstruction {
+                        target,
                         data: String::new(),
                     });
                     self.current_attribute = None;
                 }
-                "convert_temporary_buffer_to_comment" => {
-                    let mut data = String::from("?");
-                    data.push_str(&std::mem::take(&mut self.temporary_buffer));
-                    self.current_token = Some(CurrentToken::Comment { data });
-                    self.current_attribute = None;
-                }
-                "finalize_processing_instruction_target" => {
-                    let target = std::mem::take(&mut self.temporary_buffer);
-                    if target.eq_ignore_ascii_case("xml")
-                        || target.eq_ignore_ascii_case("xml-stylesheet")
-                    {
-                        let mut data = String::from("?");
-                        data.push_str(&target);
-                        self.current_token = Some(CurrentToken::Comment { data });
-                        self.current_attribute = None;
-                        self.diagnostics.push(Diagnostic {
-                            code: "disallowed-processing-instruction-target".to_string(),
-                            position,
-                            state: state.to_string(),
-                        });
-                        self.machine
-                            .set_current_state("bogus_comment".to_string())
-                            .map_err(TokenizerError::Machine)?;
-                    } else {
-                        self.current_token = Some(CurrentToken::ProcessingInstruction {
-                            target,
-                            data: String::new(),
-                        });
-                        self.current_attribute = None;
-                    }
-                }
-                "create_doctype" => {
-                    self.current_token = Some(CurrentToken::Doctype {
-                        name: None,
-                        public_identifier: None,
-                        system_identifier: None,
-                        force_quirks: false,
-                    });
-                    self.current_attribute = None;
-                }
-                "append_tag_name(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_tag_name(action, ch, false)?;
-                }
-                "append_tag_name(current_lowercase)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_tag_name(action, ch, true)?;
-                }
-                "append_tag_name_replacement" => {
-                    self.append_tag_name(action, '\u{FFFD}', false)?;
-                }
-                "start_attribute" => {
-                    self.current_attribute = Some(Attribute {
-                        name: String::new(),
-                        value: String::new(),
-                    });
-                }
-                "append_attribute_name(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_attribute_name(action, ch, false)?;
-                }
-                "append_attribute_name(current_lowercase)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_attribute_name(action, ch, true)?;
-                }
-                "append_attribute_name_replacement" => {
-                    self.append_attribute_name(action, '\u{FFFD}', false)?;
-                }
-                "append_attribute_value(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_attribute_value(action, ch)?;
-                }
-                "commit_attribute" => self.commit_attribute(action)?,
-                "commit_attribute_dedup" => self.commit_attribute_dedup(action, position, state)?,
-                "mark_self_closing" => self.mark_self_closing(action)?,
-                "append_comment(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_comment(action, ch, false)?;
-                }
-                "append_comment(current_lowercase)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_comment(action, ch, true)?;
-                }
-                "append_comment_replacement" => {
-                    self.append_comment(action, '\u{FFFD}', false)?;
-                }
-                "append_processing_instruction_data(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.processing_instruction_data_mut(action)?.push(ch);
-                }
-                "append_doctype_name(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_doctype_name(action, ch, false)?;
-                }
-                "append_doctype_name(current_lowercase)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_doctype_name(action, ch, true)?;
-                }
-                "append_doctype_name_replacement" => {
-                    self.append_doctype_name(action, '\u{FFFD}', false)?;
-                }
-                "set_doctype_public_identifier_empty" => {
-                    self.set_doctype_public_identifier_empty(action)?
-                }
-                "append_doctype_public_identifier(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_doctype_public_identifier(action, ch)?;
-                }
-                "append_doctype_public_identifier_replacement" => {
-                    self.append_doctype_public_identifier(action, '\u{FFFD}')?;
-                }
-                "set_doctype_system_identifier_empty" => {
-                    self.set_doctype_system_identifier_empty(action)?
-                }
-                "append_doctype_system_identifier(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    self.append_doctype_system_identifier(action, ch)?;
-                }
-                "append_doctype_system_identifier_replacement" => {
-                    self.append_doctype_system_identifier(action, '\u{FFFD}')?;
-                }
-                "mark_force_quirks" => self.mark_force_quirks(action)?,
-                "clear_temporary_buffer" => self.temporary_buffer.clear(),
-                "append_temporary_buffer(current)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
+            }
+            Op::CreateDoctype => {
+                self.current_token = Some(CurrentToken::Doctype {
+                    name: None,
+                    public_identifier: None,
+                    system_identifier: None,
+                    force_quirks: false,
+                });
+                self.current_attribute = None;
+            }
+            Op::AppendTagNameCurrent { lowercase } => {
+                let ch = need_current()?;
+                self.append_tag_name(action, ch, *lowercase)?;
+            }
+            Op::AppendTagNameReplacement => {
+                self.append_tag_name(action, '\u{FFFD}', false)?;
+            }
+            Op::StartAttribute => {
+                self.current_attribute = Some(Attribute {
+                    name: String::new(),
+                    value: String::new(),
+                });
+            }
+            Op::AppendAttributeNameCurrent { lowercase } => {
+                let ch = need_current()?;
+                self.append_attribute_name(action, ch, *lowercase)?;
+            }
+            Op::AppendAttributeNameReplacement => {
+                self.append_attribute_name(action, '\u{FFFD}', false)?;
+            }
+            Op::AppendAttributeValueCurrent => {
+                let ch = need_current()?;
+                self.append_attribute_value(action, ch)?;
+            }
+            Op::CommitAttribute => self.commit_attribute(action)?,
+            Op::CommitAttributeDedup => self.commit_attribute_dedup(action, position, state)?,
+            Op::MarkSelfClosing => self.mark_self_closing(action)?,
+            Op::AppendCommentCurrent { lowercase } => {
+                let ch = need_current()?;
+                self.append_comment(action, ch, *lowercase)?;
+            }
+            Op::AppendCommentReplacement => {
+                self.append_comment(action, '\u{FFFD}', false)?;
+            }
+            Op::AppendProcessingInstructionDataCurrent => {
+                let ch = need_current()?;
+                self.processing_instruction_data_mut(action)?.push(ch);
+            }
+            Op::AppendDoctypeNameCurrent { lowercase } => {
+                let ch = need_current()?;
+                self.append_doctype_name(action, ch, *lowercase)?;
+            }
+            Op::AppendDoctypeNameReplacement => {
+                self.append_doctype_name(action, '\u{FFFD}', false)?;
+            }
+            Op::SetDoctypePublicIdentifierEmpty => {
+                self.set_doctype_public_identifier_empty(action)?
+            }
+            Op::AppendDoctypePublicIdentifierCurrent => {
+                let ch = need_current()?;
+                self.append_doctype_public_identifier(action, ch)?;
+            }
+            Op::AppendDoctypePublicIdentifierReplacement => {
+                self.append_doctype_public_identifier(action, '\u{FFFD}')?;
+            }
+            Op::SetDoctypeSystemIdentifierEmpty => {
+                self.set_doctype_system_identifier_empty(action)?
+            }
+            Op::AppendDoctypeSystemIdentifierCurrent => {
+                let ch = need_current()?;
+                self.append_doctype_system_identifier(action, ch)?;
+            }
+            Op::AppendDoctypeSystemIdentifierReplacement => {
+                self.append_doctype_system_identifier(action, '\u{FFFD}')?;
+            }
+            Op::MarkForceQuirks => self.mark_force_quirks(action)?,
+            Op::ClearTemporaryBuffer => self.temporary_buffer.clear(),
+            Op::AppendTemporaryBufferCurrent { lowercase } => {
+                let ch = need_current()?;
+                if *lowercase {
+                    push_lowercase(&mut self.temporary_buffer, ch);
+                } else {
                     self.temporary_buffer.push(ch);
                 }
-                "append_temporary_buffer(current_lowercase)" => {
-                    let ch = current.ok_or_else(|| TokenizerError::MissingCurrentCodePoint {
-                        action: action.clone(),
-                    })?;
-                    push_lowercase(&mut self.temporary_buffer, ch);
-                }
-                "append_temporary_buffer_to_text" => {
+            }
+            Op::AppendTemporaryBufferToText => {
+                self.text_buffer.push_str(&self.temporary_buffer);
+                self.temporary_buffer.clear();
+            }
+            Op::AppendTemporaryBufferToAttributeValue => {
+                let temporary_buffer = std::mem::take(&mut self.temporary_buffer);
+                self.attribute_mut(action)?
+                    .value
+                    .push_str(&temporary_buffer);
+            }
+            Op::AppendNumericReferenceToText => {
+                let reference = numeric_character_reference(&self.temporary_buffer);
+                self.temporary_buffer.clear();
+                self.text_buffer.push(reference.character);
+                self.record_diagnostics(reference.diagnostics, position, state);
+            }
+            Op::AppendNumericReferenceToAttributeValue => {
+                let reference = numeric_character_reference(&self.temporary_buffer);
+                self.temporary_buffer.clear();
+                self.attribute_mut(action)?.value.push(reference.character);
+                self.record_diagnostics(reference.diagnostics, position, state);
+            }
+            Op::AppendNamedReferenceToText => {
+                let replacement =
+                    named_character_reference(&self.temporary_buffer).unwrap_or("\u{FFFD}");
+                self.temporary_buffer.clear();
+                self.text_buffer.push_str(replacement);
+            }
+            Op::AppendNamedReferenceToAttributeValue => {
+                let replacement =
+                    named_character_reference(&self.temporary_buffer).unwrap_or("\u{FFFD}");
+                self.temporary_buffer.clear();
+                self.attribute_mut(action)?.value.push_str(replacement);
+            }
+            Op::AppendNamedReferenceOrBufferToText => {
+                if let Some(reference) =
+                    consume_named_character_reference(&self.temporary_buffer, false)
+                {
+                    let missing_semicolon = reference.missing_semicolon;
+                    self.text_buffer.push_str(reference.replacement);
+                    self.text_buffer.push_str(reference.remainder);
+                    self.temporary_buffer.clear();
+                    if missing_semicolon {
+                        self.diagnose(MISSING_SEMICOLON, position, state);
+                    }
+                } else {
                     self.text_buffer.push_str(&self.temporary_buffer);
                     self.temporary_buffer.clear();
                 }
-                "append_temporary_buffer_to_attribute_value" => {
-                    let temporary_buffer = std::mem::take(&mut self.temporary_buffer);
-                    self.attribute_mut(action)?
-                        .value
-                        .push_str(&temporary_buffer);
-                }
-                "append_numeric_character_reference_to_text" => {
-                    let reference = numeric_character_reference(&self.temporary_buffer);
-                    self.temporary_buffer.clear();
-                    self.text_buffer.push(reference.character);
-                    self.record_diagnostics(reference.diagnostics, position, state);
-                }
-                "append_numeric_character_reference_to_attribute_value" => {
-                    let reference = numeric_character_reference(&self.temporary_buffer);
-                    self.temporary_buffer.clear();
-                    self.attribute_mut(action)?.value.push(reference.character);
-                    self.record_diagnostics(reference.diagnostics, position, state);
-                }
-                "append_named_character_reference_to_text" => {
-                    let replacement =
-                        named_character_reference(&self.temporary_buffer).unwrap_or("\u{FFFD}");
-                    self.temporary_buffer.clear();
-                    self.text_buffer.push_str(replacement);
-                }
-                "append_named_character_reference_to_attribute_value" => {
-                    let replacement =
-                        named_character_reference(&self.temporary_buffer).unwrap_or("\u{FFFD}");
-                    self.temporary_buffer.clear();
-                    self.attribute_mut(action)?.value.push_str(replacement);
-                }
-                "append_named_character_reference_or_temporary_buffer_to_text" => {
-                    if let Some(reference) =
-                        consume_named_character_reference(&self.temporary_buffer, false)
-                    {
-                        let remainder = reference.remainder.to_string();
-                        let missing_semicolon = reference.missing_semicolon;
-                        self.text_buffer.push_str(reference.replacement);
-                        self.text_buffer.push_str(&remainder);
-                        self.temporary_buffer.clear();
-                        if missing_semicolon {
-                            self.diagnostics.push(Diagnostic {
-                                code: "missing-semicolon-after-character-reference".to_string(),
-                                position,
-                                state: state.to_string(),
-                            });
-                        }
-                    } else {
-                        self.text_buffer.push_str(&self.temporary_buffer);
-                        self.temporary_buffer.clear();
-                    }
-                }
-                "append_named_character_reference_or_temporary_buffer_to_attribute_value" => {
-                    if let Some(reference) =
-                        consume_named_character_reference(&self.temporary_buffer, true)
-                    {
-                        let remainder = reference.remainder.to_string();
-                        let replacement = reference.replacement;
-                        let missing_semicolon = reference.missing_semicolon;
-                        self.temporary_buffer.clear();
-                        self.attribute_mut(action)?.value.push_str(replacement);
-                        self.attribute_mut(action)?.value.push_str(&remainder);
-                        if missing_semicolon {
-                            self.diagnostics.push(Diagnostic {
-                                code: "missing-semicolon-after-character-reference".to_string(),
-                                position,
-                                state: state.to_string(),
-                            });
-                        }
-                    } else {
-                        let temporary_buffer = std::mem::take(&mut self.temporary_buffer);
-                        self.attribute_mut(action)?
-                            .value
-                            .push_str(&temporary_buffer);
-                    }
-                }
-                "recover_named_character_reference_to_text" => {
-                    if let Some(reference) =
-                        consume_named_character_reference(&self.temporary_buffer, false)
-                    {
-                        let remainder = reference.remainder.to_string();
-                        self.text_buffer.push_str(reference.replacement);
-                        self.text_buffer.push_str(&remainder);
-                        self.temporary_buffer.clear();
-                        self.diagnostics.push(Diagnostic {
-                            code: "missing-semicolon-after-character-reference".to_string(),
-                            position,
-                            state: state.to_string(),
-                        });
-                    } else {
-                        self.text_buffer.push_str(&self.temporary_buffer);
-                        self.temporary_buffer.clear();
-                    }
-                }
-                "recover_named_character_reference_to_attribute_value" => {
-                    if is_ambiguous_attribute_named_character_reference(
-                        &self.temporary_buffer,
-                        current,
-                    ) {
-                        let temporary_buffer = std::mem::take(&mut self.temporary_buffer);
-                        self.attribute_mut(action)?
-                            .value
-                            .push_str(&temporary_buffer);
-                    } else if let Some(reference) =
-                        consume_named_character_reference(&self.temporary_buffer, true)
-                    {
-                        let remainder = reference.remainder.to_string();
-                        let replacement = reference.replacement;
-                        self.temporary_buffer.clear();
-                        self.attribute_mut(action)?.value.push_str(replacement);
-                        self.attribute_mut(action)?.value.push_str(&remainder);
-                        self.diagnostics.push(Diagnostic {
-                            code: "missing-semicolon-after-character-reference".to_string(),
-                            position,
-                            state: state.to_string(),
-                        });
-                    } else {
-                        let temporary_buffer = std::mem::take(&mut self.temporary_buffer);
-                        self.attribute_mut(action)?
-                            .value
-                            .push_str(&temporary_buffer);
-                    }
-                }
-                "discard_current_token" => {
-                    self.current_token = None;
-                    self.current_attribute = None;
-                }
-                "switch_to_return_state" => {
-                    let return_state = self.return_state.clone().ok_or_else(|| {
-                        TokenizerError::MissingReturnState {
-                            action: action.clone(),
-                        }
-                    })?;
-                    self.machine
-                        .set_current_state(return_state)
-                        .map_err(TokenizerError::Machine)?;
-                }
-                _ if action.starts_with("switch_to_if_temporary_buffer_equals(")
-                    && action.ends_with(')') =>
-                {
-                    let arguments = action
-                        .trim_start_matches("switch_to_if_temporary_buffer_equals(")
-                        .trim_end_matches(')');
-                    let parts = arguments.split(',').map(str::trim).collect::<Vec<_>>();
-                    if parts.len() != 3 || parts.iter().any(|part| part.is_empty()) {
-                        return Err(TokenizerError::UnknownAction(action.clone()));
-                    }
-                    let target = if self.temporary_buffer == parts[0] {
-                        parts[1]
-                    } else {
-                        parts[2]
-                    };
-                    self.machine
-                        .set_current_state(target.to_string())
-                        .map_err(TokenizerError::Machine)?;
-                }
-                "emit_current_token" => self.emit_current_token(action, position)?,
-                "emit_rcdata_end_tag_or_text" => {
-                    self.emit_rcdata_end_tag_or_text(action, position, state)?
-                }
-                "emit_rcdata_end_tag_with_trailing_solidus_or_text" => {
-                    self.emit_rcdata_end_tag_with_trailing_solidus_or_text(action, position, state)?
-                }
-                "emit_rcdata_end_tag_with_whitespace_or_text" => {
-                    self.emit_rcdata_end_tag_with_whitespace_or_text(action, position, state)?
-                }
-                "emit_rcdata_end_tag_with_attributes_or_text" => {
-                    self.emit_rcdata_end_tag_with_attributes_or_text(action, position, state)?
-                }
-                "emit(EOF)" => self.tokens.push_back(PositionedToken {
-                    token: Token::Eof,
-                    position,
-                }),
-                _ if action.starts_with("set_return_state(") && action.ends_with(')') => {
-                    let state = action
-                        .trim_start_matches("set_return_state(")
-                        .trim_end_matches(')');
-                    if !self.machine.has_state(state) {
-                        return Err(TokenizerError::Machine(format!("Unknown state '{state}'")));
-                    }
-                    self.return_state = Some(state.to_string());
-                }
-                _ if action.starts_with("switch_to(") && action.ends_with(')') => {
-                    let state = action
-                        .trim_start_matches("switch_to(")
-                        .trim_end_matches(')');
-                    self.machine
-                        .set_current_state(state.to_string())
-                        .map_err(TokenizerError::Machine)?;
-                }
-                _ if action.starts_with("append_text(") && action.ends_with(')') => {
-                    let literal = action
-                        .trim_start_matches("append_text(")
-                        .trim_end_matches(')');
-                    self.text_buffer.push_str(literal);
-                }
-                _ if action.starts_with("append_attribute_name(") && action.ends_with(')') => {
-                    let literal = action
-                        .trim_start_matches("append_attribute_name(")
-                        .trim_end_matches(')');
-                    self.attribute_mut(action)?.name.push_str(literal);
-                }
-                _ if action.starts_with("append_attribute_value(") && action.ends_with(')') => {
-                    let literal = action
-                        .trim_start_matches("append_attribute_value(")
-                        .trim_end_matches(')');
-                    self.attribute_mut(action)?.value.push_str(literal);
-                }
-                _ if action.starts_with("append_comment(") && action.ends_with(')') => {
-                    let literal = action
-                        .trim_start_matches("append_comment(")
-                        .trim_end_matches(')');
-                    self.comment_data_mut(action)?.push_str(literal);
-                }
-                _ if action.starts_with("append_processing_instruction_data(")
-                    && action.ends_with(')') =>
-                {
-                    let literal = action
-                        .trim_start_matches("append_processing_instruction_data(")
-                        .trim_end_matches(')');
-                    self.processing_instruction_data_mut(action)?
-                        .push_str(literal);
-                }
-                _ if action.starts_with("append_doctype_name(") && action.ends_with(')') => {
-                    let literal = action
-                        .trim_start_matches("append_doctype_name(")
-                        .trim_end_matches(')');
-                    self.doctype_name_mut(action)?.push_str(literal);
-                }
-                _ if action.starts_with("append_doctype_public_identifier(")
-                    && action.ends_with(')') =>
-                {
-                    let literal = action
-                        .trim_start_matches("append_doctype_public_identifier(")
-                        .trim_end_matches(')');
-                    self.doctype_public_identifier_mut(action)?
-                        .push_str(literal);
-                }
-                _ if action.starts_with("append_doctype_system_identifier(")
-                    && action.ends_with(')') =>
-                {
-                    let literal = action
-                        .trim_start_matches("append_doctype_system_identifier(")
-                        .trim_end_matches(')');
-                    self.doctype_system_identifier_mut(action)?
-                        .push_str(literal);
-                }
-                _ if action.starts_with("append_temporary_buffer(") && action.ends_with(')') => {
-                    let literal = action
-                        .trim_start_matches("append_temporary_buffer(")
-                        .trim_end_matches(')');
-                    self.temporary_buffer.push_str(literal);
-                }
-                // `switch_to_if_appropriate_end_tag(yes, no)`: the HTML
-                // text-mode end tag states (RCDATA, RAWTEXT, script data)
-                // decide at the first whitespace or `/` after `</name` whether
-                // this is a real end tag (the name matches the last start tag)
-                // or just text. The decision is a state branch, like
-                // `switch_to_if_temporary_buffer_equals`:
-                //
-                //   <title>a</title >   title = title  → yes: a tag, keep lexing it
-                //   <title>a</tit >     tit ≠ title    → no:  "</tit " is text
-                _ if action.starts_with("switch_to_if_appropriate_end_tag(")
-                    && action.ends_with(')') =>
-                {
-                    let arguments = action
-                        .trim_start_matches("switch_to_if_appropriate_end_tag(")
-                        .trim_end_matches(')');
-                    let parts = arguments.split(',').map(str::trim).collect::<Vec<_>>();
-                    if parts.len() != 2 || parts.iter().any(|part| part.is_empty()) {
-                        return Err(TokenizerError::UnknownAction(action.clone()));
-                    }
-                    let target = if self.current_end_tag_matches_last_start_tag() {
-                        parts[0]
-                    } else {
-                        parts[1]
-                    };
-                    self.machine
-                        .set_current_state(target.to_string())
-                        .map_err(TokenizerError::Machine)?;
-                }
-                _ if action.starts_with("parse_error_if_appropriate_end_tag(")
-                    && action.ends_with(')') =>
-                {
-                    let code = action
-                        .trim_start_matches("parse_error_if_appropriate_end_tag(")
-                        .trim_end_matches(')')
-                        .to_string();
-                    if self.current_end_tag_matches_last_start_tag() {
-                        self.diagnostics.push(Diagnostic {
-                            code,
-                            position,
-                            state: state.to_string(),
-                        });
-                    }
-                }
-                _ if action.starts_with("parse_error(") && action.ends_with(')') => {
-                    let code = action
-                        .trim_start_matches("parse_error(")
-                        .trim_end_matches(')')
-                        .to_string();
-                    self.diagnostics.push(Diagnostic {
-                        code,
-                        position,
-                        state: state.to_string(),
-                    });
-                }
-                _ => return Err(TokenizerError::UnknownAction(action.clone())),
             }
+            Op::AppendNamedReferenceOrBufferToAttributeValue => {
+                let buffer = std::mem::take(&mut self.temporary_buffer);
+                if let Some(reference) = consume_named_character_reference(&buffer, true) {
+                    let value = &mut self.attribute_mut(action)?.value;
+                    value.push_str(reference.replacement);
+                    value.push_str(reference.remainder);
+                    if reference.missing_semicolon {
+                        self.diagnose(MISSING_SEMICOLON, position, state);
+                    }
+                } else {
+                    self.attribute_mut(action)?.value.push_str(&buffer);
+                }
+            }
+            Op::RecoverNamedReferenceToText => {
+                if let Some(reference) =
+                    consume_named_character_reference(&self.temporary_buffer, false)
+                {
+                    self.text_buffer.push_str(reference.replacement);
+                    self.text_buffer.push_str(reference.remainder);
+                    self.temporary_buffer.clear();
+                    self.diagnose(MISSING_SEMICOLON, position, state);
+                } else {
+                    self.text_buffer.push_str(&self.temporary_buffer);
+                    self.temporary_buffer.clear();
+                }
+            }
+            Op::RecoverNamedReferenceToAttributeValue => {
+                let ambiguous = is_ambiguous_attribute_named_character_reference(
+                    &self.temporary_buffer,
+                    current,
+                );
+                let buffer = std::mem::take(&mut self.temporary_buffer);
+                let reference = if ambiguous {
+                    None
+                } else {
+                    consume_named_character_reference(&buffer, true)
+                };
+                if let Some(reference) = reference {
+                    let value = &mut self.attribute_mut(action)?.value;
+                    value.push_str(reference.replacement);
+                    value.push_str(reference.remainder);
+                    self.diagnose(MISSING_SEMICOLON, position, state);
+                } else {
+                    self.attribute_mut(action)?.value.push_str(&buffer);
+                }
+            }
+            Op::DiscardCurrentToken => {
+                self.current_token = None;
+                self.current_attribute = None;
+            }
+            Op::SwitchToReturnState => {
+                self.state =
+                    self.return_state
+                        .ok_or_else(|| TokenizerError::MissingReturnState {
+                            action: action.to_string(),
+                        })?;
+            }
+            Op::SwitchToIfTemporaryBufferEquals {
+                value,
+                equal,
+                fallback,
+            } => {
+                let target = if *self.temporary_buffer == **value {
+                    equal
+                } else {
+                    fallback
+                };
+                self.enter(target)?;
+            }
+            Op::EmitCurrentToken => self.emit_current_token(action, position)?,
+            Op::EmitRcdataEndTagOrText => {
+                self.emit_rcdata_end_tag_or_text(action, position, state)?
+            }
+            Op::EmitRcdataEndTagWithTrailingSolidusOrText => {
+                self.emit_rcdata_end_tag_with_trailing_solidus_or_text(action, position, state)?
+            }
+            Op::EmitRcdataEndTagWithWhitespaceOrText => {
+                self.emit_rcdata_end_tag_with_whitespace_or_text(action, position, state)?
+            }
+            Op::EmitRcdataEndTagWithAttributesOrText => {
+                self.emit_rcdata_end_tag_with_attributes_or_text(action, position, state)?
+            }
+            Op::EmitEof => self.tokens.push_back(PositionedToken {
+                token: Token::Eof,
+                position,
+            }),
+            Op::SetReturnState(target) => match target {
+                Ok(target) => self.return_state = Some(*target),
+                Err(name) => {
+                    return Err(TokenizerError::Machine(format!("Unknown state '{name}'")))
+                }
+            },
+            Op::SwitchTo(target) => self.enter(target)?,
+            Op::AppendTextLit(literal) => self.text_buffer.push_str(literal),
+            Op::AppendAttributeNameLit(literal) => {
+                self.attribute_mut(action)?.name.push_str(literal);
+            }
+            Op::AppendAttributeValueLit(literal) => {
+                self.attribute_mut(action)?.value.push_str(literal);
+            }
+            Op::AppendCommentLit(literal) => {
+                self.comment_data_mut(action)?.push_str(literal);
+            }
+            Op::AppendProcessingInstructionDataLit(literal) => {
+                self.processing_instruction_data_mut(action)?
+                    .push_str(literal);
+            }
+            Op::AppendDoctypeNameLit(literal) => {
+                self.doctype_name_mut(action)?.push_str(literal);
+            }
+            Op::AppendDoctypePublicIdentifierLit(literal) => {
+                self.doctype_public_identifier_mut(action)?
+                    .push_str(literal);
+            }
+            Op::AppendDoctypeSystemIdentifierLit(literal) => {
+                self.doctype_system_identifier_mut(action)?
+                    .push_str(literal);
+            }
+            Op::AppendTemporaryBufferLit(literal) => self.temporary_buffer.push_str(literal),
+            Op::SwitchToIfAppropriateEndTag { yes, no } => {
+                let target = if self.current_end_tag_matches_last_start_tag() {
+                    yes
+                } else {
+                    no
+                };
+                self.enter(target)?;
+            }
+            Op::ParseErrorIfAppropriateEndTag(code) => {
+                if self.current_end_tag_matches_last_start_tag() {
+                    self.diagnose(code, position, state);
+                }
+            }
+            Op::ParseError(code) => self.diagnose(code, position, state),
+            Op::Unknown => return Err(TokenizerError::UnknownAction(action.to_string())),
         }
         Ok(())
+    }
+
+    fn diagnose(&mut self, code: &str, position: SourcePosition, state: &str) {
+        self.diagnostics.push(Diagnostic {
+            code: code.to_string(),
+            position,
+            state: state.to_string(),
+        });
+    }
+
+    /// Empty the duplicate-attribute index, in time proportional to what the
+    /// previous tag actually put in it.
+    fn forget_attribute_names(&mut self) {
+        if self.attribute_names.capacity() > REUSABLE_ATTRIBUTE_INDEX {
+            self.attribute_names = HashSet::new();
+        }
+        // Clearing a hash table touches its whole capacity.
+        self.meter.charge(self.attribute_names.capacity());
+        self.attribute_names.clear();
+        self.indexed_attributes = 0;
     }
 
     fn flush_text(&mut self, position: SourcePosition) {
@@ -1272,25 +1363,38 @@ impl Tokenizer {
             }
         })?;
         let names = &mut self.attribute_names;
-        let token = self
-            .current_token
-            .as_mut()
-            .ok_or_else(|| TokenizerError::MissingCurrentToken {
-                action: action.to_string(),
-            })?;
+        let indexed = &mut self.indexed_attributes;
+        let meter = &mut self.meter;
+        let token =
+            self.current_token
+                .as_mut()
+                .ok_or_else(|| TokenizerError::MissingCurrentToken {
+                    action: action.to_string(),
+                })?;
         let duplicate = match token {
             CurrentToken::StartTag { attributes, .. } => {
-                if names.len() != attributes.len() {
-                    names.clear();
-                    names.extend(attributes.iter().map(|existing| existing.name.clone()));
-                }
-                if names.contains(&attribute.name) {
-                    true
+                // A handful of attributes (nearly every real tag) is cheaper
+                // to scan than to hash, and needs no copy of the name.
+                let duplicate = if attributes.len() < SCANNED_ATTRIBUTES {
+                    meter.charge(attributes.len());
+                    attributes
+                        .iter()
+                        .any(|existing| existing.name == attribute.name)
                 } else {
-                    names.insert(attribute.name.clone());
+                    let unindexed = attributes.get(*indexed..).unwrap_or_default();
+                    meter.charge(unindexed.len());
+                    names.extend(unindexed.iter().map(|existing| existing.name.clone()));
+                    *indexed = attributes.len();
+                    let duplicate = !names.insert(attribute.name.clone());
+                    if !duplicate {
+                        *indexed = indexed.saturating_add(1);
+                    }
+                    duplicate
+                };
+                if !duplicate {
                     attributes.push(attribute);
-                    false
                 }
+                duplicate
             }
             // Dropped, as in `commit_attribute`.
             CurrentToken::EndTag { .. } => false,
@@ -1652,23 +1756,14 @@ impl Tokenizer {
         &mut self,
         state: &str,
     ) -> Result<()> {
-        if state.starts_with("script_data_escaped")
-            && self.temporary_buffer.ends_with("--")
-            && self.machine.has_state("script_data")
-        {
-            self.machine
-                .set_current_state("script_data".to_string())
-                .map_err(TokenizerError::Machine)?;
+        if state.starts_with("script_data_escaped") && self.temporary_buffer.ends_with("--") {
+            self.state = self.program.id("script_data").unwrap_or(self.state);
         }
         Ok(())
     }
 
     fn switch_to_data_state_after_matching_end_tag(&mut self) -> Result<()> {
-        if self.machine.has_state("data") {
-            self.machine
-                .set_current_state("data".to_string())
-                .map_err(TokenizerError::Machine)?;
-        }
+        self.state = self.program.id("data").unwrap_or(self.state);
         Ok(())
     }
 
@@ -1748,19 +1843,13 @@ impl Tokenizer {
     }
 
     fn advance(&mut self, ch: char) {
-        self.position.byte_offset += ch.len_utf8();
-        self.position.char_offset += 1;
-        if ch == '\n' {
-            self.position.line += 1;
-            self.position.column = 1;
-        } else {
-            self.position.column += 1;
-        }
+        self.position.advance(ch);
     }
 
     fn advance_skipped_line_feed_after_carriage_return(&mut self) {
-        self.position.byte_offset += '\n'.len_utf8();
-        self.position.char_offset += 1;
+        let position = &mut self.position;
+        position.byte_offset = position.byte_offset.saturating_add('\n'.len_utf8());
+        position.char_offset = position.char_offset.saturating_add(1);
     }
 }
 
@@ -1982,16 +2071,12 @@ fn consume_named_character_reference(
     in_attribute: bool,
 ) -> Option<ConsumedNamedCharacterReference<'_>> {
     let body = buffer.strip_prefix('&').unwrap_or(buffer);
-    for end in body
-        .char_indices()
-        .map(|(index, _)| index)
-        .chain(std::iter::once(body.len()))
+    // Every prefix that ends on a character boundary, longest first.
+    for end in std::iter::once(body.len())
+        .chain(body.char_indices().rev().map(|(index, _)| index))
         .filter(|end| *end > 0)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
     {
-        let candidate = &body[..end];
+        let candidate = body.get(..end)?;
         let (name, missing_semicolon) = match candidate.strip_suffix(';') {
             Some(name) => (name, false),
             None => (candidate, true),
@@ -2002,7 +2087,7 @@ fn consume_named_character_reference(
         let Some(replacement) = named_character_reference_name(name) else {
             continue;
         };
-        let remainder = &body[end..];
+        let remainder = body.get(end..)?;
 
         if missing_semicolon
             && in_attribute

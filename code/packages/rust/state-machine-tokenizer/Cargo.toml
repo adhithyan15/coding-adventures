@@ -6,3 +6,33 @@ description = "Tokenizer profile runtime on top of effectful state machines"
 
 [dependencies]
 state-machine = { path = "../state-machine" }
+
+# BR10 §3.9: the static sets. `unsafe_code` is "deny" rather than "forbid"
+# only so that the allocator test binary (tests/cwe_memory_test.rs) can allow
+# it; the library root forbids it.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+get_unwrap = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+exit = "deny"
+let_underscore_must_use = "deny"
+mem_forget = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+float_cmp = "deny"
