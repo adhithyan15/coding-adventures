@@ -32018,9 +32018,6 @@ fn python_float_rows_run_with_only_main_interpreted_by_the_jit() {
     use jit_core::GenericCirJit;
     use std::sync::{Arc, Mutex};
 
-    // A row of this corpus may print only `inf` or `nan`, which the
-    // interpreted `main` and entry helper write alone.
-    let mut rows_that_ran_compiled = 0;
     for program in python_rows_of("py-float-print") {
         let mut module = prog_iir(program, "main").unwrap();
         lower_dynamic_for_generic_engine(&mut module);
@@ -32042,7 +32039,17 @@ fn python_float_rows_run_with_only_main_interpreted_by_the_jit() {
         assert_eq!(compiled, helpers, "{:?}@{:?}: the JIT's share", program.case, program.release);
         let outcome = jit.execute(&mut vm, &mut module, "main", &[]);
         assert!(error_slot.lock().expect("JIT error slot").take().is_none());
-        rows_that_ran_compiled += usize::from(!ran_compiled(&jit).is_empty());
+        // Every row prints through compiled code, except the one that traps
+        // before its first print.
+        let traps_first = program.case == Some("py-float-print/div_zero_inside_argument");
+        assert_eq!(
+            ran_compiled(&jit).is_empty(),
+            traps_first,
+            "{:?}@{:?}: {:?} ran compiled",
+            program.case,
+            program.release,
+            ran_compiled(&jit)
+        );
         let stdout = String::from_utf8(printed.lock().unwrap().clone()).unwrap();
         let want = match (&program.expect, outcome) {
             (Expect::Stdout(want), Ok(_)) => *want,
@@ -32054,7 +32061,6 @@ fn python_float_rows_run_with_only_main_interpreted_by_the_jit() {
         };
         assert_eq!(stdout.trim_end(), want, "{:?}@{:?}", program.case, program.release);
     }
-    assert!(rows_that_ran_compiled > 0, "no row ran compiled code");
 }
 
 /// LANG84 7b slice 2: the Python rows are the `py-int-print` corpus on the
