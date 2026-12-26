@@ -38,6 +38,10 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 | `hooks/coverage-guard.mjs` | fails the run if any listed source file is missing from the coverage report, or is below 95 % |
 | `hooks/refuse-coverage-directives.mjs` | fails the run if a source of the package holds a `node:coverage` comment, which would hide code from the figures |
 | `tests/coverage-guard.test.ts` | shows that both gates can fail |
+| `tests/graph-model.ts` | generated graphs (operation lists replayed on a fresh graph) and a brute-force reference model |
+| `tests/property.test.ts` | the contract's claims that the package meets today, each on 400 generated graphs (VER31d F5a) |
+| `tests/fuzz.test.ts` | coverage-guided fuzzing of operation sequences over hostile names (VER31d F5b) |
+| `tests/sat-order.test.ts` | a SAT solver as an independent judge of whether a graph has an order (VER31d F5d) |
 
 The guard exists because Node treats a coverage report that matched no files as
 100 %, and leaves a file nothing imports out of the report altogether. The guard
