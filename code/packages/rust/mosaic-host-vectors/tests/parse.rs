@@ -12,7 +12,7 @@ use mosaic_host_vectors::JsonValue;
 const SMALL: &str = r#"{"schema":1,"vector":"v","profiles":["all"],
 "fixture":{"app":"a/b","state":{}},"steps":[],
 "expect":{"dispatched":[],"portCalls":[],"props":{}},
-"realizable":true,"drive":"input","origin":"profile"}"#;
+"realizable":true,"drive":"both","origin":"profile"}"#;
 
 fn replace(from: &str, to: &str) -> String {
     assert!(SMALL.contains(from), "test bug: {from}");
@@ -103,8 +103,15 @@ fn drive_requires_the_right_modes() {
         assert_eq!(drive.requires(DriveMode::Input), input);
         assert_eq!(drive.requires(DriveMode::Agent), agent);
     }
-    assert!(parse(replace("\"input\"", "\"agent\"").as_bytes()).is_ok());
-    assert!(parse(replace("\"input\"", "\"both\"").as_bytes()).is_ok());
+    // A UI vector may narrow `drive`; a core vector may not.
+    for drive in ["input", "agent", "both"] {
+        let field = format!("\"realizable\": false, \"drive\": \"{drive}\",");
+        assert!(parse(full("\"realizable\": false,", &field).as_bytes()).is_ok());
+    }
+    for drive in ["input", "agent"] {
+        let text = replace("\"both\"", &format!("\"{drive}\""));
+        refused(&text, ErrorKind::Contradiction, "$.drive");
+    }
 }
 
 #[test]
@@ -150,6 +157,17 @@ fn vocabulary_owned_by_later_bricks_is_refused() {
 }
 
 #[test]
+fn a_vector_cannot_mix_core_steps_and_ui_steps() {
+    let act = r#"{"act":{"role":"button","name":"Save","action":"invoke"}}"#;
+    let event = r#"{"event":{"name":"e"}}"#;
+    let back = r#"{"back":{}}"#;
+    for steps in [[event, act], [act, event], [event, back], [back, event]] {
+        let text = replace("\"steps\":[]", &format!("\"steps\":[{}]", steps.join(",")));
+        refused(&text, ErrorKind::MixedClasses, "$.steps[1]");
+    }
+}
+
+#[test]
 fn an_event_step_needs_an_app_core() {
     refused(
         &full("{ \"back\": {} }", "{ \"event\": { \"name\": \"e\" } }"),
@@ -159,13 +177,34 @@ fn an_event_step_needs_an_app_core() {
 }
 
 #[test]
-fn core_mode_follows_from_the_fixture_and_never_replaces_the_others() {
-    for (source, core) in [(SMALL, true), (FULL, false)] {
-        let vector = parse(source.as_bytes()).unwrap();
-        assert_eq!(vector.requires(DriveMode::Core), core);
-        assert!(vector.requires(DriveMode::Input));
+fn a_vectors_class_follows_from_its_steps_then_its_fixture() {
+    let class = |text: &str| {
+        let vector = parse(text.as_bytes()).unwrap();
+        let class = vector.class();
+        assert_eq!(vector.requires(DriveMode::Core), class == Class::Core);
+        assert_eq!(vector.requires(DriveMode::Input), class == Class::Ui);
+        assert_eq!(vector.requires(DriveMode::Agent), class == Class::Ui);
+        class
+    };
+    let app = |steps: &str| replace("\"steps\":[]", &format!("\"steps\":[{steps}]"));
+    let component = |steps: &str| {
+        app(steps).replace(
+            "\"app\":\"a/b\",\"state\":{}",
+            "\"component\":\"C\",\"props\":{}",
+        )
+    };
+    let act = r#"{"act":{"role":"button","name":"Save","action":"invoke"}}"#;
+    let event = r#"{"event":{"name":"e"}}"#;
+    let neutral = r#"{"advance":{"millis":1}},{"lifecycle":"opened"}"#;
+    for steps in ["", neutral] {
+        assert_eq!(class(&app(steps)), Class::Core);
+        assert_eq!(class(&component(steps)), Class::Ui);
     }
-    assert!(parse(replace("\"input\"", "\"core\"").as_bytes()).is_err());
+    assert_eq!(class(&app(event)), Class::Core);
+    assert_eq!(class(&app(act)), Class::Ui);
+    assert_eq!(class(&app(r#"{"back":{}}"#)), Class::Ui);
+    assert_eq!(class(&component(act)), Class::Ui);
+    assert!(parse(replace("\"both\"", "\"core\"").as_bytes()).is_err());
     for drive in [Drive::Input, Drive::Agent, Drive::Both] {
         assert!(!drive.requires(DriveMode::Core));
     }
@@ -392,7 +431,7 @@ fn a_typo_in_any_word_or_name_is_refused() {
         BadName,
         "$.vector",
     );
-    refused(&replace("\"input\"", "\"imput\""), UnknownWord, "$.drive");
+    refused(&replace("\"both\"", "\"imput\""), UnknownWord, "$.drive");
 }
 
 #[test]

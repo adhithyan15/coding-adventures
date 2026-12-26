@@ -185,22 +185,15 @@ fn run_core(vector: &Vector, driver: &mut CounterDriver) -> Report {
 }
 
 #[test]
-fn the_counter_vectors_pass_at_the_core_and_are_not_live_for_input_and_agents() {
+fn the_counter_vectors_pass_as_core_vectors() {
     let mut driver = CounterDriver::default();
     for (name, source) in COUNTER {
         let vector = parse(source.as_bytes()).unwrap();
         let report = run_core(&vector, &mut driver);
-        assert_eq!(report.core, Some(Status::Pass), "{name}: {report}");
-        // A vector with events cannot be pressed; one without steps could,
-        // once something exists to press it with.
-        let why = if vector.steps.is_empty() {
-            NotLive::NoDriver
-        } else {
-            NotLive::StepNotInMode
-        };
-        assert_eq!(report.input, Some(Status::NotLive(why)), "{name}");
-        assert_eq!(report.agent, Some(Status::NotLive(why)), "{name}");
-        assert_eq!(report.status, Status::NotLive(why), "{name}");
+        assert_eq!(report.status, Status::Pass, "{name}: {report}");
+        assert_eq!(report.core, Some(Status::Pass), "{name}");
+        // A core vector asks nothing of input or an agent, and says so.
+        assert_eq!((report.input, report.agent), (None, None), "{name}");
     }
 }
 

@@ -19,6 +19,5 @@
     "props": { "count": 7, "platform": "linux", "status": "dispatched", "awaitedEffects": 0 }
   },
   "realizable": true,
-  "drive": "both",
   "origin": "profile"
 }

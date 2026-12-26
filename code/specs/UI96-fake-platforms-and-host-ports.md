@@ -1292,17 +1292,24 @@ above leaves open, made narrowly:
   compared exactly, because an app core has no tree. `tree` asserts that an
   exact node is `present`, or that one is `absent`.
 - Profile names are exactly those listed in §6.2.
-- **`core` mode.** An app-core fixture is also run by handing its events
-  straight to the core. This is not input and not an agent (rule F11), never
-  replaces either, and is not a value of `drive`. An `event` step can only run
-  in `core` mode; `act` and `back` can only run through input or the agent.
+- **Classes and `core` mode.** A vector whose steps include `act` or `back` is
+  a **UI vector**: it requires input and agent, and `core` is not run. A vector
+  whose steps include `event` is a **core vector**: it requires `core` only,
+  which hands events straight to the app core. Mixing the two kinds is refused
+  when the file is parsed. A vector with only `advance` or `lifecycle` steps,
+  or none, is a UI vector for a component fixture and a core vector for an app.
+- `core` is not input and not an agent (rule F11) and is not a value of
+  `drive`; a core vector may not set `drive` to `input` or `agent`. Every
+  report and summary carries the class, and a core pass is never counted as
+  input or agent coverage.
 - A required mode that did not run makes the whole vector `not-live`. Every
   dispatched event must carry the actor of the mode that drove it.
 
-**Brick 1's exit.** The three counter vectors pass in `core` mode. Input and
-agent are reported `not-live`, so no vector passes overall, until the kit
-(brick 7) and the agent surface (brick 8) exist. §15's "can be driven by input
-or by agent" is met by the format and the runner, not yet by a driver.
+**Brick 1's exit.** The three counter vectors are core vectors and pass in
+`core` mode. No input or agent coverage is claimed: there is no committed UI
+vector until the kit (brick 7) and the agent surface (brick 8) exist. §15's
+"can be driven by input or by agent" is met by the format and the runner, not
+yet by a driver.
 
 ### 10.2 Who runs it
 

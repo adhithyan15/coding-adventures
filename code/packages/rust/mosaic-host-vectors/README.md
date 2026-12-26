@@ -40,7 +40,6 @@ JSON, read by the repository's own bounded parser.
                "status": "dispatched", "awaitedEffects": 0 }
   },
   "realizable": true,
-  "drive": "both",
   "origin": "profile"
 }
 ```
@@ -56,7 +55,7 @@ JSON, read by the repository's own bounded parser.
 | `expect.props` | optional, the whole object |
 | `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
 | `realizable` | boolean |
-| `drive` | `input`, `agent` or `both` (default) |
+| `drive` | `input`, `agent` or `both` (default). UI vectors only: a core vector may not narrow it |
 | `origin` | `profile` or `escape #<issue>` |
 
 Unknown fields, unknown words and duplicate keys are errors.
@@ -80,20 +79,34 @@ let report = run(&vector, Profile::NativeLinux, Drivers::default(), &Stopped,
 assert_eq!(report.status, Status::NotLive(NotLive::NoDriver));
 ```
 
-There are three modes:
+Every vector has a **class**, taken from its steps and fixture:
 
-| mode | applies steps by | actor | steps |
-|---|---|---|---|
-| `core` | handing them to the app core (app fixtures only) | `Core` | event, advance, lifecycle |
-| `input` | simulated pointer and keys | `Person` | act, back, advance, lifecycle |
-| `agent` | the agent surface | `Agent` | act, back, advance, lifecycle |
+| steps include | class | required modes |
+|---|---|---|
+| `act` or `back` | UI | input and agent (or what `drive` says); `core` is not run |
+| `event` | core | `core` only |
+| neither (only `advance`, `lifecycle`, or none) | UI for a component fixture, core for an app | as above |
+
+A vector with both `event` and `act`/`back` is refused (`MixedClasses`).
+
+| mode | applies steps by | actor |
+|---|---|---|
+| `core` | handing them to the app core | `Core` |
+| `input` | simulated pointer and keys | `Person` |
+| `agent` | the agent surface | `Agent` |
 
 A vector passes only if every mode it needs ran and agreed. A missing or stub
 driver, or a step the mode cannot apply, gives `NotLive`, never `Pass`.
 
-Today the counter vectors **pass in `core` mode only**. Input waits for the
-kit (UI96 brick 7) and agent for the agent surface (brick 8), so both report
-`NotLive` and so does each vector overall. See `tests/counter.rs`.
+`Report.class` says which kind passed. **A core pass is never input or agent
+coverage.** Rank results with `Report::standing()`, which reads
+`Report.status` only and keeps "not asked of this profile" (`OffProfile`)
+apart from "required but did not run" (`NotLive`). `Summary` counts the two
+classes separately.
+
+The three counter vectors are **core** vectors and pass as such
+(`tests/counter.rs`). There are no committed UI vectors yet: input waits for
+the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 
 ## Weakness matrix (UI96 rule F13)
 
@@ -143,7 +156,7 @@ kit (UI96 brick 7) and agent for the agent surface (brick 8), so both report
 - A driver that reports exactly what was expected without doing anything cannot
   be detected here. Real drivers need their own negative controls.
 - A caught driver panic still prints its message through the panic hook.
-- Input and agent runs are **not live** for every vector so far.
+- No committed vector gives input or agent coverage yet.
 - Accessibility and agent parity are **shaped** here (equal input and agent slots,
   semantic targets, closed roles and actions) but not exercised: there is no
   `Kit`, semantic tree or agent surface yet.
