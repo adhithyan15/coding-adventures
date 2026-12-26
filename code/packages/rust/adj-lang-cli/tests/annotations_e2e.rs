@@ -347,6 +347,37 @@ fn adj_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Replace a temporary tree's path with `ROOT`, in every spelling a run prints.
+///
+/// Some programs end in an import error that names files by absolute path, and
+/// the two trees live at different paths. That is not a difference made by
+/// annotations. The message quotes the path once (`Debug`) and the JSON report
+/// quotes the message again, so where the separator is `\\`, as on Windows, one
+/// separator prints as one, two or four backslashes. The most escaped spelling
+/// is replaced first.
+fn without_root(output: &str, root: &str) -> String {
+    [4, 2, 1].iter().fold(output.to_string(), |text, &count| {
+        text.replace(&root.replace('\\', &"\\".repeat(count)), "ROOT")
+    })
+}
+
+#[test]
+fn the_root_remover_handles_escaped_windows_paths_and_nothing_else() {
+    for (a, b) in [(r"\\?\C:\t\a", r"\\?\C:\t\b"), ("/t/a", "/t/b")] {
+        let report = |root: &str| {
+            let message = format!("{:?} escapes", Path::new(root).join("x.adj"));
+            let json = serde_json::json!({ "error": message }).to_string();
+            format!("{root} {message} {json}")
+        };
+        assert_eq!(without_root(&report(a), a), without_root(&report(b), b));
+        // A real difference next to the path is still seen.
+        assert_ne!(
+            without_root(&format!("{} 1", report(a)), a),
+            without_root(&format!("{} 2", report(b)), b)
+        );
+    }
+}
+
 /// Run every program of `relative` under `original` and under `stripped` with
 /// `runner`, and return the ones whose outcomes differ.
 ///
@@ -368,9 +399,9 @@ fn differing<'a>(
                     while let Some(path) = relative.get(next.fetch_add(1, Ordering::Relaxed)) {
                         // Temporary roots appear in some error messages.
                         let one =
-                            runner(original, path).replace(&*original.to_string_lossy(), "ROOT");
+                            without_root(&runner(original, path), &original.to_string_lossy());
                         let two =
-                            runner(stripped, path).replace(&*stripped.to_string_lossy(), "ROOT");
+                            without_root(&runner(stripped, path), &stripped.to_string_lossy());
                         if one != two {
                             found.push(path.as_path());
                         }
