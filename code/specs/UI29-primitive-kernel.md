@@ -613,6 +613,19 @@ may have at most 4 parts. Brackets, braces and the dots of dotted keys all
 count, against one budget, since each is another level (a real manifest
 reaches three). Deeper text is refused before it is parsed.
 
+The `backend` of a `[[host_assets.*]]` or `[[host_effects.*]]` entry is one
+of the names below. Any other value would match no backend, so it is refused,
+with the closest accepted name under the same distance rule.
+
+<!-- manifest-backends:begin -->
+`react`, `electron`, `swiftui`, `qt`, `webcomponent`, `html`, `xaml`,
+`flutter`, `compose`, `compose-android`
+<!-- manifest-backends:end -->
+
+All but the last are the builder's `--backend` names. `compose-android`
+(UI89 §3.12) is accepted only in `host_effects`. `host_assets.files` also
+accepts `*`, every backend; no other table does.
+
 A table written as anything but a table is refused too (`kernel = ["1"]`),
 since its values would carry no key names to check. Error messages are at
 most 1024 bytes, however large the offending key or value is.
