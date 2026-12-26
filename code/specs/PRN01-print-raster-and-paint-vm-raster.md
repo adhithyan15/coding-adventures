@@ -97,6 +97,7 @@ pub enum RasterError {
     WrongLayout { expected: PixelLayout, actual: PixelLayout },
     UnsupportedLayout(PixelLayout),
     EndedEarly { rows: u32 },
+    TooManyRows { rows: u32 },  // a row past the declared height
     Producer(&'static str),     // a RowSource failed to make a row
     AllocationFailed,
 }
@@ -114,6 +115,16 @@ pub enum RasterError {
   asks whoever made it for a new source.
 - A consumer treats `Ok(false)` before `height` rows as `EndedEarly`, never as a
   short page.
+- `collect` makes exactly one more call after `height` rows, into a scratch row:
+  `Ok(true)` is `TooManyRows { rows: height }` (never a silently cut page), and an
+  error is returned as it is. A scratch row longer than `max_bytes` (possible
+  only when `height == 0`) is `TooLarge` before anything is allocated.
+- For a row of 0 bytes (`width == 0`) `collect` returns the empty page without
+  calling the source at all, so nothing about that source's rows is checked.
+- Rows carry bytes, not a width. When the claimed and real widths take the same
+  number of bytes, `collect` detects a source wider than it claims only if a dot
+  is marked past the claimed width (`PaddingBitsSet`). A source narrower than it
+  claims is **not detected**.
 - Streaming is bounded by `width` and `height`, not by `max_bytes`: only one row
   is held.
 

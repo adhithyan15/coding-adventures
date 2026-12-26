@@ -183,24 +183,101 @@ fn a_refused_allocation_is_typed_and_recoverable() {
     assert!(Raster::new(RasterSpec::mono(8, 1, 300), anything).is_ok());
 }
 
-/// A source that never says it is done cannot make `collect` read or grow past
-/// the height it declared.
-#[test]
-fn a_source_that_never_ends_is_bounded_by_its_height() {
-    struct Endless(u32);
-    impl RowSource for Endless {
-        fn spec(&self) -> RasterSpec {
-            RasterSpec::mono(8, 3, 300)
-        }
-        fn next_row(&mut self, out: &mut [u8]) -> Result<bool, RasterError> {
-            self.0 += 1;
-            out.fill(0xF0);
-            Ok(true)
-        }
+/// Says `Ok(true)` for ever, and counts how often it is asked. It gives up
+/// loudly after a few calls, so a reader that loops over rows fails at once
+/// instead of running for billions of them.
+struct Endless {
+    spec: RasterSpec,
+    calls: u32,
+}
+
+impl RowSource for Endless {
+    fn spec(&self) -> RasterSpec {
+        self.spec
     }
-    let mut source = Endless(0);
-    assert_eq!(collect(&mut source, L).unwrap().as_bytes(), [0xF0; 3]);
-    assert_eq!(source.0, 3);
+    fn next_row(&mut self, out: &mut [u8]) -> Result<bool, RasterError> {
+        self.calls += 1;
+        assert!(self.calls <= 16, "pulled more rows than any test declares");
+        out.fill(0xF0);
+        Ok(true)
+    }
+}
+
+/// A source with more rows than it declared is refused, never cut short, after
+/// exactly one call past the declared height.
+#[test]
+fn a_source_that_never_ends_is_refused_after_one_extra_row() {
+    for height in [0, 3] {
+        let mut source = Endless {
+            spec: RasterSpec::mono(8, height, 300),
+            calls: 0,
+        };
+        assert_eq!(
+            collect(&mut source, L),
+            Err(RasterError::TooManyRows { rows: height })
+        );
+        assert_eq!(source.calls, height + 1);
+    }
+    // The same from the fake, and a source of the right length then succeeds.
+    let spec = RasterSpec::mono(8, 2, 300);
+    let mut long = ScriptedRows::new(spec, vec![vec![1]; 3], FaultPlan::new());
+    assert_eq!(
+        collect(&mut long, L),
+        Err(RasterError::TooManyRows { rows: 2 })
+    );
+    let mut right = ScriptedRows::new(spec, vec![vec![1]; 2], FaultPlan::new());
+    assert_eq!(collect(&mut right, L).unwrap().as_bytes(), [1, 1]);
+}
+
+/// A failure on the extra call is not swallowed.
+#[test]
+fn an_error_after_the_last_row_is_reported() {
+    let mut plan = FaultPlan::new();
+    plan.queue_after(RowOp::Row, 2, RowEffect::Fail);
+    let spec = RasterSpec::mono(8, 2, 300);
+    let mut source = ScriptedRows::new(spec, vec![vec![0]; 2], plan);
+    assert_eq!(
+        collect(&mut source, L),
+        Err(RasterError::Producer("scripted failure"))
+    );
+}
+
+/// A page 0 dots wide holds no bytes, so its source is never asked for a row,
+/// however many it declares.
+#[test]
+fn a_zero_width_source_is_not_pulled() {
+    let tall = RasterLimits {
+        max_height: u32::MAX,
+        ..L
+    };
+    let mut source = Endless {
+        spec: RasterSpec::mono(0, u32::MAX, 300),
+        calls: 0,
+    };
+    let page = collect(&mut source, tall).unwrap();
+    assert_eq!(page.spec(), source.spec);
+    assert!(page.as_bytes().is_empty());
+    assert_eq!(source.calls, 0);
+}
+
+/// Rows carry bytes, not a width. A source wider than it claims (same bytes per
+/// row) is caught when a dot lands in the padding; a narrower one cannot be.
+#[test]
+fn a_width_mismatch_with_equal_row_bytes() {
+    let source = |claimed: u32, bytes: [u8; 2]| {
+        ScriptedRows::new(
+            RasterSpec::mono(claimed, 1, 300),
+            vec![bytes.to_vec()],
+            FaultPlan::new(),
+        )
+    };
+    // Really 12 dots wide, claims 9: dot 11 is outside the claim.
+    assert_eq!(
+        collect(&mut source(9, [0, 0x10]), L),
+        Err(RasterError::PaddingBitsSet)
+    );
+    // Really 9 wide, claims 12: indistinguishable from three white dots.
+    assert!(collect(&mut source(12, [0, 0x80]), L).is_ok());
 }
 
 /// The fake keeps the `RowSource` contract itself: once done, done for ever.
@@ -221,4 +298,30 @@ fn the_scripted_source_stays_done() {
     let mut thin = ScriptedRows::new(empty, vec![vec![]], plan);
     assert_eq!(thin.next_row(&mut []), Ok(true));
     assert_eq!(thin.next_row(&mut []), Ok(false));
+}
+
+/// With no rows the page holds no bytes, so only the width limit bounds a row.
+/// The scratch row for the extra call must still respect `max_bytes`.
+#[test]
+fn the_extra_row_buffer_respects_max_bytes() {
+    let narrow = RasterLimits {
+        max_width: u32::MAX,
+        max_bytes: 4,
+        ..L
+    };
+    let mut source = Endless {
+        spec: RasterSpec::mono(33, 0, 300),
+        calls: 0,
+    };
+    assert_eq!(
+        collect(&mut source, narrow),
+        Err(RasterError::TooLarge { bytes: 5, max: 4 })
+    );
+    assert_eq!(source.calls, 0);
+    // A row of exactly `max_bytes` is still probed.
+    source.spec = RasterSpec::mono(32, 0, 300);
+    assert_eq!(
+        collect(&mut source, narrow),
+        Err(RasterError::TooManyRows { rows: 0 })
+    );
 }

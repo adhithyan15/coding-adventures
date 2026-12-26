@@ -3,11 +3,13 @@
 //!
 //! ## How the mutants work
 //!
-//! A property is only worth something if a plausible bug fails it. [`Sheet`]
-//! is a second copy of the drawing code with one switch per bug. With
-//! [`Bug::None`] it must pass every property (so the copy is faithful); with a
-//! bug switched on, that one changed line must make the named property fail.
-//! The crate itself carries no test switches.
+//! A property is only worth something if a plausible bug fails it. For RA-P1
+//! to RA-P4, [`Sheet`] is a second copy of the drawing code with one switch per
+//! bug. With [`Bug::None`] it must pass (so the copy is faithful); with a bug
+//! switched on, that one changed line must make the named property fail.
+//! RA-P5 and RA-P6 use stand-in models instead, not copies of `collect` or of
+//! the size check: a hand-written row source and read loop, and separate size
+//! arithmetic. The crate itself carries no test switches.
 
 use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;

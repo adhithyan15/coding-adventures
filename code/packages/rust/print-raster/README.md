@@ -37,8 +37,11 @@ assert!(rows.next_row(&mut row).unwrap());
 | RA-P5 | `collect(rows())` is the identity | source stops early or repeats; `collect` skips the last row | tested (E3, E4) |
 | RA-P6 | a constructor errs or holds `row bytes x height` | 32-bit multiply; long data accepted | tested (E3, E4) |
 
-Each mutant is one changed line in a test-local copy of the drawing code; the
-unchanged copy must pass the same property. RA-P7..P9 are for operations not
+For RA-P1 to RA-P4 each mutant is one changed line in a test-local copy of the
+drawing code, and the unchanged copy must pass the same property. RA-P5
+(`collect`) and RA-P6 (sizes) use **stand-in models**, not copies of the crate's
+code: a hand-written row source and read loop for RA-P5, and separate size
+arithmetic for RA-P6. RA-P7..P9 are for operations not
 built yet. `span_mask` is checked exhaustively (`tests/hostile.rs`); it is a
 Warrant candidate, not proved.
 
@@ -52,7 +55,13 @@ The only injectable dependency is the row producer (`ScriptedRows`, feature
 | producer error mid-page | `Producer` | a new source |
 | producer ends early | `EndedEarly`, never a short page | a new source |
 | row with padding bits set | `PaddingBitsSet` | a new source |
-| spec disagrees with rows | `EndedEarly` or `RowBuffer` | fix the producer |
+| producer has more rows than declared | `TooManyRows`, after one extra call; an error on that call is returned | fix the producer |
+| spec height disagrees with rows | `EndedEarly` or `TooManyRows` | fix the producer |
+| spec width disagrees, different row bytes | `RowBuffer` (the fake) | fix the producer |
+| spec narrower than rows, same row bytes | `PaddingBitsSet` if a dot is marked past the claimed width; otherwise **not detected** | fix the producer |
+| spec wider than rows, same row bytes | **not detected** (the extra dots read white) | fix the producer |
+
+A source 0 dots wide is not asked for rows, so none of these apply to it.
 
 ## Weakness matrix
 
@@ -81,7 +90,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 94 | Code Injection / Eval | excluded | Rust has no eval; no dynamic loading (analyzer) |
 | 116 | Improper Output Encoding | excluded | no output in any language is produced |
 | 117 | Log Injection | excluded | `required_capabilities.json` is empty; effect certificate has no declared effects |
-| 400 | Uncontrolled Resource Consumption | tested | `RasterLimits` bounds width, height and bytes before `try_reserve_exact`; drawing loops depend on the clipped area only; `collect` calls its source once per declared row, at most `max_height` |
+| 400 | Uncontrolled Resource Consumption | tested | `RasterLimits` bounds width, height and bytes before `try_reserve_exact`; drawing loops depend on the clipped area only; `collect` calls its source once per declared row and once more, at most `max_height + 1`, and not at all for a 0-wide page |
 | 409 | Decompression Bomb | excluded | nothing is decompressed |
 | 674 | Uncontrolled Recursion | tested | no recursion (source review; no call-graph proof) |
 | 1333 | Inefficient Regular Expression (ReDoS) | excluded | no regular expressions |
@@ -115,10 +124,10 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 `tests/properties.rs`, `tests/hostile.rs` and `tests/fuzz_targets.rs`
 (`fuzz_from_rows` and `fuzz_ops`, 20,000 cases each, bounded input).
 
-Measured 2026-12-25 with `cargo llvm-cov --branch` (nightly): 97.8% of lines,
-95.3% of branches. What is missed is unreachable while `Mono1` is the only
-layout that can be built (`blit`'s layout check) or is a defensive `else` in
-`blit`. `BUILD` does not enforce a coverage floor.
+Measured 2026-12-25 with `cargo llvm-cov --branch` (nightly): 97.6% of lines,
+95.6% of branches. What is missed is unreachable while `Mono1` is the only
+layout that can be built (`blit`'s layout check), a defensive `else` in `blit`, or the refusal of
+`collect`'s one-row scratch buffer. `BUILD` does not enforce a coverage floor.
 
 `BUILD` also compiles the crate for `thumbv7em-none-eabihf`, which has no
 `std`.

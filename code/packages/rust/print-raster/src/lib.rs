@@ -180,6 +180,10 @@ pub enum RasterError {
     EndedEarly {
         rows: u32,
     },
+    /// A row source had a row after the `rows` it declared.
+    TooManyRows {
+        rows: u32,
+    },
     /// A row source failed to make a row.
     Producer(&'static str),
     AllocationFailed,
@@ -470,11 +474,23 @@ impl RowSource for RasterRows<'_> {
     }
 }
 
-/// Reads a whole source into memory. A source that stops early is an error,
-/// never a short page; a row with padding bits set is refused.
+/// Reads a whole source into memory. It fails closed:
+///
+/// * a source that stops early is an error, never a short page;
+/// * a source with a row past its declared height is an error, never a cut
+///   page (found by exactly one extra call, into a scratch row);
+/// * a row with padding bits set is refused. Rows carry no width, so this is
+///   the only sign of a source wider than it claims when both widths take the
+///   same number of bytes, and a source *narrower* than it claims cannot be
+///   told from one with white dots on the right.
+///
+/// A page 0 dots wide holds no bytes, so its source is not asked for any rows.
 pub fn collect(source: &mut dyn RowSource, limits: RasterLimits) -> Result<Raster, RasterError> {
     let mut page = Raster::new(source.spec(), limits)?;
     let (stride, width) = (page.stride, page.spec.width);
+    if stride == 0 {
+        return Ok(page);
+    }
     for y in 0..page.spec.height {
         let start = y as usize * stride;
         let row = &mut page.data[start..start + stride];
@@ -484,6 +500,24 @@ pub fn collect(source: &mut dyn RowSource, limits: RasterLimits) -> Result<Raste
         if padding_set(row, width) {
             return Err(RasterError::PaddingBitsSet);
         }
+    }
+    // With no rows the page is empty whatever its width, so `max_bytes` has
+    // not yet been applied to a row.
+    if stride > limits.max_bytes {
+        return Err(RasterError::TooLarge {
+            bytes: stride as u64,
+            max: limits.max_bytes,
+        });
+    }
+    let mut scratch = Vec::new();
+    scratch
+        .try_reserve_exact(stride)
+        .map_err(|_| RasterError::AllocationFailed)?;
+    scratch.resize(stride, 0);
+    if source.next_row(&mut scratch)? {
+        return Err(RasterError::TooManyRows {
+            rows: page.spec.height,
+        });
     }
     Ok(page)
 }
