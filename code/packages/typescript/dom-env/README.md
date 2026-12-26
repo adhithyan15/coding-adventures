@@ -99,8 +99,9 @@ absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
 change leaves the tree as it was. `DomRefusedError` is for `script`.
 `DomError` carries a browser's `DOMException` name (`HierarchyRequestError`,
 and so on) without being one. The defaults are in
-[`src/budget.ts`](src/budget.ts). `maxDispatchDepth` bounds how deeply
-listeners can nest dispatches, not how many they make in total.
+[`src/budget.ts`](src/budget.ts). Dispatches are bounded in depth
+(`maxDispatchDepth`) and in number under one outermost dispatch
+(`maxDispatchesPerTask`). `maxListeners`, like `maxNodes`, counts one tree.
 
 ## Where it differs from a browser
 
@@ -119,7 +120,7 @@ differences known by design.
 | `timeStamp` numbers the dispatch; it is not a time | no clock |
 | No constraint validation; the `form` attribute throws | slice 4 |
 | `new EventTarget()` is refused | a target belongs to an environment |
-| `maxNodes` and `maxTreeBytes` are per tree, not per document lifetime | live nodes cannot be counted |
+| `maxNodes`, `maxTreeBytes` and `maxListeners` are per tree, not per document lifetime | live nodes cannot be counted |
 
 The reservations guard against mistakes, not intent: `Object.defineProperty`
 on an instance can shadow a reserved member (React does this to `value`), though

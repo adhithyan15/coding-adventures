@@ -40,10 +40,12 @@ export class Realm {
   readonly #step: Step;
   /** True while the injected meter runs. */
   #metering = false;
-  /** Listeners registered now, on every target of this environment. */
-  listeners = 0;
   /** Dispatches on the stack now. */
   depth = 0;
+  /** Dispatches not yet finished, their default actions included. */
+  running = 0;
+  /** Dispatches made since the outermost one of these began. */
+  dispatched = 0;
   /** Events dispatched so far; stands in for `timeStamp` without a clock. */
   sequence = 0;
   focused: Element | null = null;

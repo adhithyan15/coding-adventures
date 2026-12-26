@@ -131,6 +131,66 @@ describe("CWE-674 and CWE-835: a listener that dispatches", () => {
   });
 });
 
+/**
+ * A listener that dispatches to itself **twice** each time it runs, to
+ * `maxDispatchDepth` levels: 2^depth - 1 dispatches if nothing else stops it.
+ */
+function doubling(budget: { maxDispatchDepth?: number; maxDispatchesPerTask?: number }): {
+  calls: number[];
+  errors: Set<string>;
+} {
+  const made = reporting(budget);
+  const body = made.document.body!;
+  let count = 0;
+  body.addEventListener("go", () => {
+    count++;
+    body.dispatchEvent(new made.Event("go"));
+    body.dispatchEvent(new made.Event("go"));
+  });
+  // Twice: each outermost dispatch begins its own count.
+  const calls = [0, 1].map(() => {
+    count = 0;
+    body.dispatchEvent(new made.Event("go"));
+    return count;
+  });
+  return { calls, errors: new Set(names(made.errors)) };
+}
+
+describe("CWE-400: a listener that dispatches twice", () => {
+  it("is stopped at maxDispatchesPerTask, well short of 2^64", () => {
+    const max = DEFAULT_DOM_ENV_BUDGET.maxDispatchesPerTask;
+    const flood = doubling({});
+    expect(flood.calls).toEqual([max, max]);
+    expect(flood.errors.has("maxDispatchesPerTask")).toBe(true);
+  });
+
+  it("negative control: with that cap raised, only the depth stops it", () => {
+    const flood = doubling({ maxDispatchDepth: 14, maxDispatchesPerTask: 100_000 });
+    expect(flood.calls).toEqual([2 ** 14 - 1, 2 ** 14 - 1]);
+    expect([...flood.errors]).toEqual(["maxDispatchDepth"]);
+  });
+
+  it("counts default actions in the task that caused them", () => {
+    const made = reporting({ maxDispatchesPerTask: 2 });
+    const box = made.document.body!.appendChild(made.document.createElement("input")) as HTMLInputElement;
+    box.setAttribute("type", "checkbox");
+    // click and input fit; change is the third.
+    expect(() => box.dispatchEvent(new made.MouseEvent("click"))).toThrow("maxDispatchesPerTask");
+    expect(box.checked).toBe(true);
+    expect(box.dispatchEvent(new made.Event("go"))).toBe(true);
+  });
+
+  it("refuses a focus change before it moves anything", () => {
+    const made = reporting({ maxDispatchesPerTask: 1 });
+    const body = made.document.body!;
+    const button = body.appendChild(made.document.createElement("button"));
+    body.addEventListener("go", () => button.focus());
+    body.dispatchEvent(new made.Event("go"));
+    expect(names(made.errors)).toEqual(["maxDispatchesPerTask"]);
+    expect(made.document.activeElement).toBe(body);
+  });
+});
+
 describe("CWE-770 and CWE-400: listener floods", () => {
   /** How many of `count` distinct listeners a target takes. */
   function accepted(budget: { maxListenersPerTarget?: number; maxListeners?: number }, count: number): [number, string] {
@@ -158,25 +218,81 @@ describe("CWE-770 and CWE-400: listener floods", () => {
     expect(accepted({ maxListenersPerTarget: max + 1 }, max + 1)).toEqual([max + 1, "all"]);
   });
 
-  it("bounds the listeners of one environment, and gives places back", () => {
+  it("bounds the listeners of one tree, and gives places back", () => {
     const made = env({ maxListeners: 3 });
     const { document } = made;
     const body = document.body!;
     const listen = (): void => {};
-    made.addEventListener("a", listen);
     document.addEventListener("a", listen);
+    document.head!.addEventListener("a", listen);
     body.addEventListener("a", listen, { once: true });
-    expect(() => document.head!.addEventListener("a", listen)).toThrow("maxListeners");
-    expect(() => (document.head!.onclick = listen)).toThrow("maxListeners");
-    expect(document.head!.onclick).toBeNull();
+    expect(() => body.addEventListener("b", listen)).toThrow("maxListeners");
+    expect(() => (body.onclick = listen)).toThrow("maxListeners");
+    expect(body.onclick).toBeNull();
     body.addEventListener("a", listen, { once: true }); // a duplicate takes no place
     body.dispatchEvent(new made.Event("a")); // once: the place comes back
     body.onclick = listen;
     expect(() => body.addEventListener("b", listen)).toThrow("maxListeners");
     body.onclick = null;
-    made.removeEventListener("a", listen);
+    expect(() => body.addEventListener("b", listen)).not.toThrow();
+  });
+
+  it("does not let trees that were dropped count against new ones", () => {
+    const made = env({ maxListeners: 4 });
+    const body = made.document.body!;
+    const root = (): InstanceType<typeof made.HTMLElement> => {
+      const div = made.document.createElement("div");
+      for (const type of ["a", "b", "c", "d"]) div.addEventListener(type, () => {});
+      return div;
+    };
+    for (let i = 0; i < 100; i++) {
+      const div = body.appendChild(root());
+      expect(() => div.addEventListener("e", () => {})).toThrow("maxListeners");
+      if (i % 2 === 0) body.removeChild(div);
+      else body.textContent = "";
+    }
+    // A detached tree keeps its own count, and is still full.
+    const kept = body.appendChild(root());
+    body.removeChild(kept);
+    expect(() => kept.addEventListener("e", () => {})).toThrow("maxListeners");
+    expect(() => body.addEventListener("e", () => {})).not.toThrow();
+  });
+
+  it("carries a subtree's count when it moves, and refuses a tree with too many", () => {
+    const made = env({ maxListeners: 3 });
+    const { document } = made;
+    const body = document.body!;
+    const listen = (): void => {};
+    const div = document.createElement("div");
+    const inner = div.appendChild(document.createElement("i"));
+    inner.addEventListener("a", listen);
+    inner.addEventListener("b", listen);
+    body.addEventListener("a", listen);
     body.addEventListener("b", listen);
-    expect(() => body.addEventListener("c", listen)).not.toThrow();
+    expect(() => body.appendChild(div)).toThrow("maxListeners");
+    expect([div.parentNode, body.childNodes.length]).toEqual([null, 0]);
+    body.removeEventListener("b", listen);
+    body.appendChild(div);
+    expect(() => document.head!.addEventListener("a", listen)).toThrow("maxListeners");
+    // Moving within the tree adds nothing; leaving it takes the count along.
+    document.head!.appendChild(inner);
+    div.appendChild(inner);
+    div.removeChild(inner);
+    body.addEventListener("b", listen);
+    body.addEventListener("c", listen);
+    expect(() => body.appendChild(inner)).toThrow("maxListeners");
+    inner.removeEventListener("a", listen);
+    inner.removeEventListener("b", listen);
+    expect(() => body.appendChild(inner)).not.toThrow();
+  });
+
+  it("counts the window's listeners on their own", () => {
+    const made = env({ maxListeners: 2 });
+    made.document.addEventListener("a", () => {});
+    made.document.addEventListener("b", () => {});
+    made.addEventListener("a", () => {});
+    made.addEventListener("b", () => {});
+    expect(() => made.addEventListener("c", () => {})).toThrow("maxListeners");
   });
 
   it("bounds the length of a type it stores", () => {

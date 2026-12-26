@@ -19,10 +19,11 @@
  *
  * ## Bounded
  *
- * A target holds at most `maxListenersPerTarget`, and an environment at most
- * `maxListeners` (CWE-770). A removed, `once` or aborted listener gives its
- * place back. A listener on a node that is simply dropped does not: a library
- * cannot know that the node is gone.
+ * A target holds at most `maxListenersPerTarget`, and one tree at most
+ * `maxListeners` (CWE-770), counted as `maxNodes` is: a node's listeners move
+ * with it, so a tree that is dropped takes its count with it. A removed,
+ * `once` or aborted listener gives its place back. The window is in no tree
+ * and counts its own.
  */
 import { DomBudgetError } from "./errors.js";
 import { cancel } from "./events.js";
@@ -91,6 +92,12 @@ function readOptions(options: unknown): Pick<Listener, "capture" | "once" | "pas
   return read;
 }
 
+/**
+ * How a target in a tree counts a listener in or out. It throws, before
+ * anything changes, if the tree has no room.
+ */
+export type Tally = (target: EventTarget, delta: 1 | -1) => void;
+
 /** The environment a target belongs to, or `null` for anything else. */
 export let realmIfTarget: (value: unknown) => Realm | null;
 export let realmOf: (target: EventTarget) => Realm;
@@ -104,6 +111,7 @@ export let setHandler: (target: EventTarget, type: string, value: unknown) => vo
 export class EventTarget {
   readonly #realm: Realm;
   readonly #face: object;
+  readonly #tally: Tally | null;
   #listeners: Map<string, Listener[]> | null = null;
   #handlers: Map<string, Listener> | null = null;
   #count = 0;
@@ -177,10 +185,11 @@ export class EventTarget {
     };
   }
 
-  constructor(key: typeof CONSTRUCT, realm: Realm, face?: object) {
+  constructor(key: typeof CONSTRUCT, realm: Realm, face?: object, tally?: Tally) {
     if (key !== CONSTRUCT) throw new TypeError("Illegal constructor");
     this.#realm = realm;
     this.#face = face ?? this;
+    this.#tally = tally ?? null;
   }
 
   addEventListener(type: string, callback: EventListenerValue, options?: boolean | ListenerOptions): void {
@@ -222,13 +231,13 @@ export class EventTarget {
     if (this.#count >= maxListenersPerTarget) {
       throw new DomBudgetError("maxListenersPerTarget", maxListenersPerTarget);
     }
-    if (realm.listeners >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
+    if (this.#tally !== null) this.#tally(this, 1);
+    else if (this.#count >= maxListeners) throw new DomBudgetError("maxListeners", maxListeners);
     this.#listeners ??= new Map();
     const list = this.#listeners.get(type);
     if (list === undefined) this.#listeners.set(type, [listener]);
     else list.push(listener);
     this.#count++;
-    realm.listeners++;
   }
 
   /**
@@ -242,7 +251,7 @@ export class EventTarget {
     if (list.length === 0) this.#listeners!.delete(type);
     listener.removed = true;
     this.#count--;
-    this.#realm.listeners--;
+    this.#tally?.(this, -1);
   }
 }
 

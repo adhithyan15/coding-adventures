@@ -15,8 +15,19 @@
  *
  * No step recurses: the path is an array. A listener may dispatch again, which
  * does nest, so the number of dispatches on the stack is budgeted (CWE-674,
- * CWE-835). The budget bounds depth, not the total number of dispatches a
- * listener that dispatches twice can cause; the injected meter can stop that.
+ * CWE-835).
+ *
+ * Depth alone is not enough: a listener that dispatches twice at each of 64
+ * levels asks for 2^64 dispatches (CWE-400). So one **task**, meaning an
+ * outermost dispatch with everything nested in it and its default actions, may
+ * make only `maxDispatchesPerTask`.
+ *
+ * ```text
+ *   click (task begins, 1)
+ *     listener ──► dispatch (2) ──► dispatch (3)
+ *     default action: input (4), change (5)
+ *   (task ends; the next outermost dispatch counts from 1 again)
+ * ```
  */
 import { DomBudgetError, DomError } from "./errors.js";
 import { stateOf } from "./events.js";
@@ -27,10 +38,16 @@ import type { Event, EventState } from "./events.js";
 import type { Realm } from "./realm.js";
 import type { EventTarget } from "./target.js";
 
-/** Refuse before anything changes if one more dispatch would nest too deep. */
+/**
+ * Refuse, before anything changes, a dispatch that would nest too deep or be
+ * one too many for the task under way.
+ */
 export function roomToDispatch(realm: Realm): void {
-  const { maxDispatchDepth } = realm.budget;
+  const { maxDispatchDepth, maxDispatchesPerTask } = realm.budget;
   if (realm.depth >= maxDispatchDepth) throw new DomBudgetError("maxDispatchDepth", maxDispatchDepth);
+  if (realm.running > 0 && realm.dispatched >= maxDispatchesPerTask) {
+    throw new DomBudgetError("maxDispatchesPerTask", maxDispatchesPerTask);
+  }
 }
 
 /**
@@ -71,38 +88,46 @@ export function dispatch(
   realm.work(path.length);
   const activation = state.mouse && state.type === "click" ? activationFor(realm, path, state.bubbles) : null;
 
-  state.realm = realm;
-  if (state.timeStamp === 0) state.timeStamp = ++realm.sequence;
-  state.dispatching = true;
-  state.target = faceOf(target);
-  state.path = path.map(faceOf);
-  realm.depth++;
-  let delivered = false;
+  if (realm.running === 0) realm.dispatched = 0;
+  realm.dispatched++;
+  // Held across the default action too, so that what it dispatches is counted.
+  realm.running++;
   try {
-    // A checkbox is toggled before its listeners see it.
-    activation?.before();
-    for (let i = path.length - 1; i >= 0; i--) {
-      state.phase = i === 0 ? 2 : 1;
-      invoke(path[i], event as Event, state, true);
+    state.realm = realm;
+    if (state.timeStamp === 0) state.timeStamp = ++realm.sequence;
+    state.dispatching = true;
+    state.target = faceOf(target);
+    state.path = path.map(faceOf);
+    realm.depth++;
+    let delivered = false;
+    try {
+      // A checkbox is toggled before its listeners see it.
+      activation?.before();
+      for (let i = path.length - 1; i >= 0; i--) {
+        state.phase = i === 0 ? 2 : 1;
+        invoke(path[i], event as Event, state, true);
+      }
+      for (let i = 0; i < path.length && (i === 0 || state.bubbles); i++) {
+        state.phase = i === 0 ? 2 : 3;
+        invoke(path[i], event as Event, state, false);
+      }
+      delivered = true;
+    } finally {
+      realm.depth--;
+      state.dispatching = false;
+      state.phase = 0;
+      state.currentTarget = null;
+      state.path = [];
+      state.stop = false;
+      state.immediate = false;
+      // Undone when cancelled, and when the meter stopped the dispatch.
+      if (!delivered || state.canceled) activation?.cancelled();
     }
-    for (let i = 0; i < path.length && (i === 0 || state.bubbles); i++) {
-      state.phase = i === 0 ? 2 : 3;
-      invoke(path[i], event as Event, state, false);
-    }
-    delivered = true;
+    if (!state.canceled) activation?.activate();
+    return !state.canceled;
   } finally {
-    realm.depth--;
-    state.dispatching = false;
-    state.phase = 0;
-    state.currentTarget = null;
-    state.path = [];
-    state.stop = false;
-    state.immediate = false;
-    // Undone when cancelled, and when the meter stopped the dispatch.
-    if (!delivered || state.canceled) activation?.cancelled();
+    realm.running--;
   }
-  if (!state.canceled) activation?.activate();
-  return !state.canceled;
 }
 
 for (const exported of [roomToDispatch, pathOf, accept, dispatch]) Object.freeze(exported);

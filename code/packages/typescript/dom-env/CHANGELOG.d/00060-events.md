@@ -10,8 +10,9 @@
 - Focus (`focus`, `blur`, `activeElement`, `tabIndex`) and `resetDocument`.
 - The window's `addEventListener`, `removeEventListener` and `dispatchEvent`,
   returned by `createDomEnvironment`, and an injectable `reportError`.
-- Budgets `maxListenersPerTarget`, `maxListeners` and `maxDispatchDepth`
-  (CWE-400, CWE-674, CWE-770, CWE-835).
+- Budgets `maxListenersPerTarget`, `maxListeners` (per tree),
+  `maxDispatchDepth` and `maxDispatchesPerTask` (CWE-400, CWE-674, CWE-770,
+  CWE-835).
 
 ### Fixed
 

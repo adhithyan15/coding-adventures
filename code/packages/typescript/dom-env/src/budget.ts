@@ -19,8 +19,9 @@
  *
  * The values are BR04's (`dom-port`), whose depth is the one Blink allows.
  * | `maxListenersPerTarget` | 1,024 | listeners and `on…` handlers on one target | 770 |
- * | `maxListeners` | 200,000 | those of one environment, counted until removed | 400, 770 |
+ * | `maxListeners` | 200,000 | those of one tree, counted as `maxNodes` is | 400, 770 |
  * | `maxDispatchDepth` | 64 | a listener that dispatches, again and again | 674, 835 |
+ * | `maxDispatchesPerTask` | 10,000 | listeners that dispatch more than once each | 400 |
  *
  * Later slices add their own fields (selectors, markup, records).
  *
@@ -42,6 +43,7 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxListenersPerTarget: 1024,
   maxListeners: 200_000,
   maxDispatchDepth: 64,
+  maxDispatchesPerTask: 10_000,
 });
 
 /** Every limit of one environment. */
@@ -57,6 +59,7 @@ export interface DomEnvBudget {
   readonly maxListenersPerTarget: number;
   readonly maxListeners: number;
   readonly maxDispatchDepth: number;
+  readonly maxDispatchesPerTask: number;
 }
 
 /**

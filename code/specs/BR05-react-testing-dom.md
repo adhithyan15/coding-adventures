@@ -737,8 +737,9 @@ Building events changed or settled this spec as follows.
 
 **Settled behaviour.**
 
-- §5.1: listeners are snapshotted per node and per pass, as the DOM standard
-  does. A listener added to a node the event has not reached yet does run.
+- §5.1: listeners are snapshotted per node and per pass, as §5.1 and the DOM
+  standard say. Only an addition to the node being visited waits for the next
+  event; a listener added to a node the event has not reached yet does run.
   `load` does not travel from the document to the window.
 - §5.1: a listener's error is passed to an injected `reportError`, whose
   default rethrows it as an unhandled promise rejection.
@@ -765,13 +766,22 @@ Building events changed or settled this spec as follows.
 - §7.4: `resetDocument` also keeps the listeners on `head` and `body`
   themselves, which are the same elements afterwards.
 
-**Budget (§3).** `maxListenersPerTarget` 1,024, `maxListeners` 200,000 and
-`maxDispatchDepth` 64. `maxListeners` counts registrations until they are
-removed: a listener on a node that is merely dropped keeps its place, because
-a library cannot know the node is gone. Dispatch **depth** is bounded; the
-total number of dispatches a listener can cause by dispatching twice at each
-level is not, and only the injected meter stops that.
+**Budget (§3).** `maxListenersPerTarget` 1,024, `maxListeners` 200,000,
+`maxDispatchDepth` 64 and `maxDispatchesPerTask` 10,000.
 
-**Still open for slice 8.** `window.EventTarget` cannot be constructed with
-`new`, and it replaces Node's (§7.3). The conformance run must show that no
-library needs `new EventTarget()`.
+- `maxListeners` counts **one tree**, as `maxNodes` does since slice 2: a
+  node's listeners move with it, and a move that would overfill a tree is
+  refused. A dropped tree takes its count with it, so a long test run does not
+  drift towards the limit. The window is in no tree and counts its own.
+- `maxDispatchesPerTask` counts every dispatch under one outermost
+  `dispatchEvent`, nested ones and default actions included. Depth alone does
+  not bound work: a listener that dispatches twice at each of 64 levels asks
+  for 2^64 dispatches (CWE-400). A `focus()`, `blur()` or `reset()` called
+  outside any dispatch starts a task with each event it fires.
+
+**Not recognised.** An event that was never dispatched, and the injected
+`window` of another environment, cannot be told apart from one's own.
+
+**To be verified by slice 8.** `new EventTarget()` is refused, because a
+target belongs to an environment, and §7.3 has this class replace Node's. The
+conformance run must show that no library constructs one.

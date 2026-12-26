@@ -52,6 +52,7 @@
  */
 import { DomBudgetError, DomError, DomRefusedError } from "./errors.js";
 import { CONSTRUCT, EventTarget, realmOf } from "./target.js";
+import type { Tally } from "./target.js";
 import type { DomEnvBudget } from "./budget.js";
 import type { Realm } from "./realm.js";
 import { LiveList, makeLive } from "./lists.js";
@@ -88,6 +89,8 @@ export let following: (node: Node, root: Node) => Node | null;
 export let parentOf: (node: Node) => Node | null;
 /** The top of a node's tree, read from the private links. */
 export let rootOf: (node: Node) => Node;
+/** Count a listener into or out of a node and everything above it. */
+let tallyListeners: Tally;
 
 export class Node extends EventTarget {
   readonly #type: NodeType;
@@ -106,6 +109,8 @@ export class Node extends EventTarget {
   #own = 0;
   /** Those bytes for the whole subtree rooted here. */
   #bytes = 0;
+  /** Listeners registered in the subtree rooted here. */
+  #listening = 0;
   /** The child last read by index, and that index. */
   #cursor: Node | null = null;
   #cursorIndex = 0;
@@ -129,6 +134,14 @@ export class Node extends EventTarget {
     parentOf = (node) => node.#parent;
     rootOf = (node) => Node.#rootOf(node);
     work = (node, amount) => node.#realm.work(amount);
+    tallyListeners = (target, delta) => {
+      const node = target as Node;
+      const { maxListeners } = node.#budget;
+      if (delta > 0 && Node.#rootOf(node).#listening >= maxListeners) {
+        throw new DomBudgetError("maxListeners", maxListeners);
+      }
+      for (let at: Node | null = node; at !== null; at = at.#parent) at.#listening += delta;
+    };
     charge = (node, delta) => {
       node.#realm.refuseWhileMetering();
       const { maxTreeBytes } = node.#budget;
@@ -145,7 +158,7 @@ export class Node extends EventTarget {
 
   /** `document` is `null` for the document itself. */
   constructor(key: typeof CONSTRUCT, type: NodeType, document: Node | null, realm: Realm) {
-    super(key, realm);
+    super(key, realm, undefined, tallyListeners);
     this.#type = type;
     this.#document = document ?? this;
     this.#realm = realm;
@@ -341,6 +354,10 @@ export class Node extends EventTarget {
       if (root.#size + child.#size > maxNodes) throw new DomBudgetError("maxNodes", maxNodes);
       const { maxTreeBytes } = this.#budget;
       if (root.#bytes + child.#bytes > maxTreeBytes) throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
+      const { maxListeners } = this.#budget;
+      if (root.#listening + child.#listening > maxListeners) {
+        throw new DomBudgetError("maxListeners", maxListeners);
+      }
     }
 
     // Inserting a node before itself means "leave it where it is".
@@ -397,7 +414,7 @@ export class Node extends EventTarget {
     if (before === null) this.#last = child;
     else before.#previous = child;
     this.#shiftCursorForInsert(previous, before);
-    this.#changed(1, child.#size, child.#bytes);
+    this.#changed(1, child.#size, child.#bytes, child.#listening);
   }
 
   /** A child was linked in between `previous` and `before`. */
@@ -432,7 +449,7 @@ export class Node extends EventTarget {
     if (child.#next === null) this.#last = child.#previous;
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
-    this.#changed(-1, -child.#size, -child.#bytes);
+    this.#changed(-1, -child.#size, -child.#bytes, -child.#listening);
   }
 
   /**
@@ -448,7 +465,7 @@ export class Node extends EventTarget {
     }
   }
 
-  #changed(children: number, nodes: number, bytes: number): void {
+  #changed(children: number, nodes: number, bytes: number, listeners: number): void {
     this.#count += children;
     this.#walked = 0;
     this.#snapshot = null;
@@ -456,6 +473,7 @@ export class Node extends EventTarget {
       node.#height = 0;
       node.#size += nodes;
       node.#bytes += bytes;
+      node.#listening += listeners;
     }
   }
 
@@ -564,6 +582,7 @@ Object.freeze(work);
 Object.freeze(budgetOf);
 Object.freeze(parentOf);
 Object.freeze(rootOf);
+Object.freeze(tallyListeners);
 for (const exported of [NodeList, Node, Text]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);
