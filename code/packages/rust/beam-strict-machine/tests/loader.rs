@@ -126,6 +126,27 @@ fn labels() {
         m.function("g", 0);
         ret(m);
     });
+    // Two trailing labels load, as they do on real `erl` (OTP 27).
+    let two = main0(|m| {
+        ret(m);
+        m.op(LABEL, &[u(5)]);
+        m.op(LABEL, &[u(6)]);
+        m.function("g", 0);
+        ret(m);
+    });
+    assert!(load(&two).is_ok());
+    // An odd number, targeted or not, is what real `erl` refuses.
+    refuses(LoadCode::Label, |m| {
+        ret(m);
+        m.op(LABEL, &[u(5)]);
+        m.function("g", 0);
+        ret(m);
+    });
+    refuses(LoadCode::Label, |m| {
+        ret(m);
+        m.op(JUMP, &[f(5)]);
+        m.op(LABEL, &[u(5)]);
+    });
     // Falling into int_code_end.
     refuses(LoadCode::Label, |m| m.op(MOVE, &[i(1), x(0)]));
 }

@@ -242,6 +242,9 @@ fn functions(code: &[Insn], offsets: &[usize], atoms: &[String]) -> Result<Vec<F
     if code.last() != Some(&Insn::IntCodeEnd) || code.iter().filter(|i| **i == Insn::IntCodeEnd).count() != 1 {
         return reject(LoadCode::Function, 0, "the code must end with one int_code_end");
     }
+    if odd_trailing_labels(&code[..code.len() - 1]) {
+        return reject(LoadCode::Label, offsets[code.len() - 2], "a function ends in an odd number of labels");
+    }
     let mut all: Vec<Function> = Vec::new();
     let mut seen = HashSet::new();
     for (pc, insn) in code.iter().enumerate() {
@@ -261,6 +264,9 @@ fn functions(code: &[Insn], offsets: &[usize], atoms: &[String]) -> Result<Vec<F
             let name = &atoms[function as usize];
             return reject(LoadCode::Function, at, format!("{name}/{arity} is defined twice"));
         }
+        if odd_trailing_labels(&code[..pc - 1]) {
+            return reject(LoadCode::Label, offsets[pc - 2], "a function ends in an odd number of labels");
+        }
         if let Some(last) = all.last_mut() {
             last.end = pc - 1;
             if last.end <= last.entry() {
@@ -273,6 +279,17 @@ fn functions(code: &[Insn], offsets: &[usize], atoms: &[String]) -> Result<Vec<F
         return reject(LoadCode::Function, 0, "code outside any function");
     }
     Ok(all)
+}
+
+/// Does `body` end in an odd number of labels?
+///
+/// OTP 27's loader refuses such a module (`op func_info a a u: no specific
+/// operation found`) and loads one where the number is even, whether or not
+/// anything jumps to those labels. Measured for 0 to 5 labels before another
+/// function and before `int_code_end`; it is how the loader consumes labels,
+/// not something the file format says.
+fn odd_trailing_labels(body: &[Insn]) -> bool {
+    body.iter().rev().take_while(|i| matches!(i, Insn::Label(_))).count() % 2 == 1
 }
 
 /// Check every operand of one function that names something else, and turn

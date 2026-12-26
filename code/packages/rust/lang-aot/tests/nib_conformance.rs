@@ -135,6 +135,187 @@ fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, committed:
     cells
 }
 
+// ---------------------------------------------------------------------------
+// sim/beam: the shipping module bytes on the in-repo machine (LANG110)
+// ---------------------------------------------------------------------------
+
+/// What `sim/beam` saw for one program, or for one row (the program and its
+/// static observers).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Sim {
+    /// `main/0` returned this integer.
+    Value(i64),
+    /// It returned something else: a void `main`.
+    Void,
+    /// The row's result and statics equal the oracle's.
+    Pass,
+    /// It ran, and the result or a static differs.
+    WrongResult(String),
+    /// The frontend or the emitter refused: the stage as the ledger spells it.
+    Refused(&'static str),
+    /// The machine's loader rejected the emitted bytes.
+    LoadRejected(String),
+    /// An error, or a frontend panic.
+    Died(String),
+    /// Not modelled, or a limit: no verdict, never agrees with anything.
+    NoVerdict(String),
+}
+
+/// The source and `lang-aot` entry point the `beam` column gives `erl`, run on
+/// `beam-strict-machine` instead.
+fn sim_beam(src: &str) -> Sim {
+    use beam_strict_machine::{load, Host, Limits, LoadError, Outcome, Value};
+    use nib_conformance::runners::FrontendFailure;
+    let module = match nib_conformance::runners::frontend(src) {
+        Ok(m) => m,
+        Err(FrontendFailure::Refused(_)) => return Sim::Refused("stage frontend"),
+        Err(FrontendFailure::Panicked(why)) => return Sim::Died(why),
+    };
+    let Ok(bytes) = lang_aot::compile_iir_to_beam(module, "nibconf") else {
+        return Sim::Refused("stage beam-emit");
+    };
+    let program = match load(&bytes) {
+        Ok(p) => p,
+        Err(e @ LoadError::Rejected { .. }) => return Sim::LoadRejected(e.to_string()),
+        Err(e) => return Sim::NoVerdict(e.to_string()),
+    };
+    let (mut input, mut stdout): (&[u8], Vec<u8>) = (b"", Vec::new());
+    let report = program.run(
+        "main",
+        &[],
+        Host { stdin: &mut input, stdout: &mut stdout },
+        Limits { steps: 50_000_000, memory: 512 << 20, frames: 100_000 },
+    );
+    match report.outcome {
+        Outcome::Returned(Value::Int(v)) => i64::try_from(v).map_or_else(|_| Sim::Died(format!("{v}")), Sim::Value),
+        Outcome::Returned(Value::Atom(a)) if a == "true" => Sim::Value(1),
+        Outcome::Returned(Value::Atom(a)) if a == "false" => Sim::Value(0),
+        Outcome::Returned(_) => Sim::Void,
+        Outcome::Raised(why) => Sim::Died(why),
+        Outcome::Fault(f) => Sim::Died(format!("{f:?} in {}", report.function)),
+        other => Sim::NoVerdict(format!("{other:?}")),
+    }
+}
+
+/// Fold a row's runs the way `ledger::eval_run` folds the real column's: the
+/// original program first, then each observer (which returns 0 when it agrees
+/// with the oracle). A rejection or a missing verdict is never folded away.
+fn sim_row(want: i64, main_void: bool, original: Sim, observers: impl IntoIterator<Item = Sim>) -> Sim {
+    let mut wrong = match original {
+        Sim::Value(v) if v == want => None,
+        Sim::Void if main_void => None,
+        Sim::Value(v) => Some(format!("want {want}, got {v}")),
+        Sim::Void => Some(format!("want {want}, got no value")),
+        failed => return failed,
+    };
+    for observer in observers {
+        match observer {
+            Sim::Value(0) => {}
+            Sim::Value(k) => {
+                wrong.get_or_insert(format!("observer returned {k}"));
+            }
+            hard @ (Sim::LoadRejected(_) | Sim::NoVerdict(_)) => return hard,
+            failed if wrong.is_none() => return failed,
+            _ => {}
+        }
+    }
+    wrong.map_or(Sim::Pass, Sim::WrongResult)
+}
+
+/// Does the machine's verdict agree with what real `erl` recorded? By class,
+/// never by "both failed".
+fn agrees(sim: &Sim, class: &str, detail: &str) -> bool {
+    match sim {
+        Sim::Pass => class == "pass",
+        Sim::WrongResult(_) => class == "wrong-result",
+        Sim::Refused(stage) => class == "compile-error" && detail.starts_with(stage),
+        Sim::Died(_) => class == "crash",
+        Sim::Value(_) | Sim::Void | Sim::LoadRejected(_) | Sim::NoVerdict(_) => false,
+    }
+}
+
+/// The rows whose emitted module the machine's loader rejects. Each must be a
+/// row real `erl` also refused to load, and the list must match exactly. All
+/// are one back-end defect (#21475): an `if` whose arms both return leaves a
+/// label at the end of the function.
+const SIM_BEAM_LOAD_REJECTED: &[&str] = &[
+    "audit-ifelse-both-return-main",
+    "issue21475-ifelse-both-return",
+    "issue21475-ifelse-both-return-low",
+    "issue21475-ifelse-nested-return",
+    "spec-n10-functions-04",
+];
+
+/// Run rows where `sim/beam` agrees with the ledger by class, and how many of
+/// those are passes. Changes only with the corpus or the ledger.
+const SIM_BEAM_AGREE_AND_PASS: (usize, usize) = (425, 374);
+
+/// `sim/beam` reaches the verdict class the committed ledger records for real
+/// `erl`, on every run row. It needs no toolchain. It is not yet a ledger
+/// column.
+#[test]
+fn sim_beam_reaches_the_recorded_beam_verdict_on_every_run_row() {
+    let entries = corpus::load();
+    let prepared = prepare_all(&entries);
+    let committed: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(corpus::data_dir().join(RESULTS)).expect("ledger"),
+    )
+    .expect("ledger json");
+    let (mut agree, mut passes, mut disagree) = (0usize, 0usize, Vec::new());
+    let mut rejected = Vec::new();
+    for e in entries.iter().filter(|e| e.kind == Kind::Run) {
+        let p = &prepared[&e.id];
+        let want = if p.main_void { 0 } else { i64::from(p.r) };
+        let sim = sim_row(want, p.main_void, sim_beam(&e.src), p.observers.iter().map(|o| sim_beam(o)));
+        let cell = &committed["programs"][e.id.as_str()]["cells"]["beam"];
+        let class = cell["class"].as_str().unwrap_or("absent");
+        let detail = cell["detail"].as_str().unwrap_or("");
+        if matches!(sim, Sim::LoadRejected(_)) && class == "compile-error" && detail.starts_with("stage beam-load") {
+            rejected.push(e.id.clone());
+        } else if agrees(&sim, class, detail) {
+            agree += 1;
+            passes += usize::from(sim == Sim::Pass);
+        } else {
+            disagree.push(format!("{}: ledger {class} ({detail}), sim {sim:?}", e.id));
+        }
+    }
+    eprintln!(
+        "sim/beam: {agree} rows agree with the ledger by class ({passes} pass), {} load-rejected \
+         (listed, not counted), {} disagree",
+        rejected.len(),
+        disagree.len()
+    );
+    assert!(disagree.is_empty(), "{disagree:#?}");
+    rejected.sort();
+    assert_eq!(rejected, SIM_BEAM_LOAD_REJECTED);
+    // Exact counts: a row that stops being run or compared must be noticed.
+    assert_eq!((agree, passes), SIM_BEAM_AGREE_AND_PASS);
+}
+
+/// Negative controls for the comparison itself.
+#[test]
+fn sim_beam_agreement_is_by_class() {
+    let why = String::new;
+    let classes = ["pass", "wrong-result", "compile-error", "crash"];
+    let only = |sim: Sim, class: &str| {
+        for c in classes {
+            assert_eq!(agrees(&sim, c, "stage frontend"), c == class, "{sim:?} vs {c}");
+        }
+    };
+    only(Sim::Pass, "pass");
+    only(Sim::WrongResult(why()), "wrong-result");
+    only(Sim::Refused("stage frontend"), "compile-error");
+    only(Sim::Died(why()), "crash");
+    assert!(!agrees(&Sim::Refused("stage beam-emit"), "compile-error", "stage beam-load"));
+    for never in [Sim::LoadRejected(why()), Sim::NoVerdict(why())] {
+        only(never.clone(), "");
+        assert_eq!(sim_row(1, false, Sim::Value(2), [never.clone()]), never);
+    }
+    assert_eq!(sim_row(1, false, Sim::Value(1), [Sim::Value(0)]), Sim::Pass);
+    assert!(matches!(sim_row(1, false, Sim::Value(1), [Sim::Value(3)]), Sim::WrongResult(_)));
+    assert!(matches!(sim_row(1, false, Sim::Void, []), Sim::WrongResult(_)));
+}
+
 /// The edge programs mirrored on disk, as `(relative path, text)`.
 fn edge_files() -> Vec<(String, String)> {
     nib_conformance::edge::programs()
