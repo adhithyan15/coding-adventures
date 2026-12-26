@@ -21,6 +21,7 @@
 //! | `Save` | accepted | |
 //! | (empty) | [`TextError::Empty`] | a nameless element |
 //! | only spaces, zero-width or format characters, combining marks, private use | [`TextError::Invisible`] | looks and reads as nameless |
+//! | tag characters U+E0000 to U+E007F, annotation controls U+FFF9 to U+FFFB | [`TextError::Forbidden`] | carry text that no one sees |
 //! | a noncharacter such as U+FFFF | [`TextError::Forbidden`] | never valid text |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
 //! | U+2028, U+2029 | [`TextError::Forbidden`] | line breaks (CWE-117) |
@@ -110,7 +111,8 @@ impl std::error::Error for TextError {}
 const fn is_forbidden(c: u32) -> bool {
     matches!(
         c,
-        0x00..=0x1F | 0x7F..=0x9F | 0x061C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x206F | 0xFDD0..=0xFDEF
+        0x00..=0x1F | 0x7F..=0x9F | 0x061C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x206F | 0xFDD0..=0xFDEF | 0xFFF9..=0xFFFB
+            | 0xE0000..=0xE007F
     ) || (c & 0xFFFE) == 0xFFFE
 }
 
@@ -152,7 +154,7 @@ const fn is_invisible(c: u32) -> bool {
             | 0xFE00..=0xFE0F
             | 0xFEFF
             | 0xFFA0
-            | 0xFFF0..=0xFFFB
+            | 0xFFF0..=0xFFF8
             | 0xE000..=0xF8FF
             | 0xF0000..=0x10FFFF
             | 0x13430..=0x1343F
