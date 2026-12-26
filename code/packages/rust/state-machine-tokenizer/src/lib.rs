@@ -10,6 +10,9 @@ use std::fmt;
 
 use state_machine::{EffectfulInput, EffectfulStateMachine};
 
+mod meter;
+pub use meter::{Work, WorkMeter};
+
 /// Parsed token emitted by the tokenizer profile runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
@@ -310,6 +313,7 @@ pub struct Tokenizer {
     normalize_carriage_returns: bool,
     skip_line_feed_after_carriage_return: bool,
     finished: bool,
+    meter: Option<Box<dyn WorkMeter>>,
 }
 
 impl Tokenizer {
@@ -332,6 +336,7 @@ impl Tokenizer {
             normalize_carriage_returns: false,
             skip_line_feed_after_carriage_return: false,
             finished: false,
+            meter: None,
         }
     }
 
@@ -641,6 +646,7 @@ impl Tokenizer {
                 });
             }
             steps += 1;
+            self.meter(Work::Scanned, ch.len_utf8());
 
             let before = self.position;
             let from = self.machine.current_state().to_string();
@@ -673,6 +679,7 @@ impl Tokenizer {
         state: &str,
     ) -> Result<()> {
         for action in actions {
+            let lengths = self.metered_lengths();
             match action.as_str() {
                 "append_text(current)" => self.text_buffer.push(current.ok_or_else(|| {
                     TokenizerError::MissingCurrentCodePoint {
@@ -1183,6 +1190,7 @@ impl Tokenizer {
                 }
                 _ => return Err(TokenizerError::UnknownAction(action.clone())),
             }
+            self.meter_buffers(lengths);
         }
         Ok(())
     }
@@ -1272,6 +1280,7 @@ impl Tokenizer {
             }
         })?;
         let names = &mut self.attribute_names;
+        let mut compared = 0;
         let token = self
             .current_token
             .as_mut()
@@ -1283,7 +1292,9 @@ impl Tokenizer {
                 if names.len() != attributes.len() {
                     names.clear();
                     names.extend(attributes.iter().map(|existing| existing.name.clone()));
+                    compared += attributes.len();
                 }
+                compared += 1;
                 if names.contains(&attribute.name) {
                     true
                 } else {
@@ -1302,6 +1313,7 @@ impl Tokenizer {
                 })
             }
         };
+        self.meter(Work::NameComparisons, compared);
         if duplicate {
             self.diagnostics.push(Diagnostic {
                 code: "duplicate-attribute".to_string(),
