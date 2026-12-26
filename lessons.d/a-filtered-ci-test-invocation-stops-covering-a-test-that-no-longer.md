@@ -30,7 +30,7 @@ per-file.
 The same failure later recurred in `lang-aot/BUILD`: the exact filter
 `javascript_rows_compile_and_run_on_the_jit_without_its_interpreter_fallback`
 matched zero tests after the test was renamed to
-`javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit`.
+`javascript_rows_run_with_only_main_interpreted_by_the_jit`.
 The JIT assertion still compiled, but no longer executed in the filtered CI
 run. This is why an exact name is only safe when the selected test inventory
 is also checked against the compiled test listing.

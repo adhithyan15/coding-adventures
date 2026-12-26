@@ -24,7 +24,7 @@
 //! | `pr7f_dynamic_values_run_on_the_tagged_word_backends` | LANG83 PR7f: the dynamic-value primitives are lowered exactly on the three tagged-word backends (native x86-64 and AArch64, LLVM) and refused, before any pass runs, everywhere else; the PR7f case runs on LLVM and native x86-64 whenever they are present |
 //! | `float_digits_table_matches_host_python3` | the PR7b expected digits are host `python3`'s `repr` split at the digits, whenever it is installed |
 //! | `pr5a_string_failures_are_registered_traps_on_every_column` | LANG83 PR5a: an out-of-range `str_index` / `str_slice` is `Trap.Bounds` and a `str_concat` past the module's string ceiling is `Trap.Overflow`, with the exact bytes written before the trap, in a foldable (literal) and an opaque (parameter) form, on every executable column; the 64-bit edges (2³², 2³² + 1, `i64::MIN`/`MAX`) included |
-//! | `the_core_io_prelude_runs_the_same_on_every_column_with_host_ops` | LANG83 A3: the rich I/O forms, lowered by `lower_core_io` onto the shipped prelude IIR, give the same bytes and traps on every column with host ops; on the JIT, every case without strings, with its call-free prelude functions compiled |
+//! | `the_core_io_prelude_runs_the_same_on_every_column_with_host_ops` | LANG83 A3: the rich I/O forms, lowered by `lower_core_io` onto the shipped prelude IIR, give the same bytes and traps on every column with host ops; on the JIT, every case without strings, with every function compiled |
 //! | `flush_before_trap_is_proven_on_every_executable_column` | a program that writes (unflushed) output and then traps keeps that output, and the trap kind is observed, on every column that can run it |
 //!
 //! # The case corpus is IIR, not source
@@ -42,7 +42,7 @@
 //! |--------|----------------|------------|
 //! | WASM | compile + execute (in-process `wasm-runtime`) | never |
 //! | VM | execute (`vm-core`) | never |
-//! | JIT | execute (`jit-core`), and every call-free function (`main`, or a layout helper's digit functions) must really be JIT-compiled | never (cases whose ops the JIT refuses are not JIT cases) |
+//! | JIT | execute (`jit-core`), and every function must really be JIT-compiled (exceptions named) | never (cases whose ops the JIT refuses are not JIT cases) |
 //! | LLVM | compile + `clang` + execute | `clang` absent |
 //! | native | compile + link + execute (Linux host) | not Linux |
 //! | JVM | compile + `java` (verifier on) + execute | `java`/`javac` absent |
@@ -1735,6 +1735,27 @@ fn cases() -> Vec<Case> {
             },
             expect: Expect::Stdout("0 -121\n-9223372036854775808 9223372036854775807"),
         },
+        // ── Calls ───────────────────────────────────────────────────────────
+        // `a - b` tells the two argument orders apart.
+        Case {
+            name: "call passes arguments in order",
+            build: || {
+                let mut module = program(vec![
+                    int("a", 50),
+                    int("b", 8),
+                    IIRInstr::new("call", Some("d".into()), vec![var("difference"), var("a"), var("b")], "i64"),
+                    print_i64("d"),
+                ]);
+                let params = vec![("x".into(), "i64".into()), ("y".into(), "i64".into())];
+                let body = vec![
+                    op("sub", "r", &["x", "y"], "i64"),
+                    IIRInstr::new("ret", None, vec![var("r")], "i64"),
+                ];
+                module.add_or_replace(IIRFunction::new("difference", params, "i64", body));
+                module
+            },
+            expect: Expect::Stdout("42"),
+        },
         // ── Strings ─────────────────────────────────────────────────────────
         Case {
             name: "str_len counts bytes",
@@ -2498,18 +2519,30 @@ fn run_vm_here(module: IIRModule, stdin: &[u8]) -> RunResult {
     }
 }
 
-/// The JIT column. Only cases whose every op the JIT declares `Lowered` reach
-/// here, so every call-free function (`main`, unless the case prints with a
-/// compiler's layout helper) must genuinely be JIT-compiled — asserting it is
-/// what stops the interpreter fallback from passing as JIT support.
+/// Cases with functions the JIT leaves to the interpreter, by case name.
 ///
-/// `main` is compiled explicitly with `JITCore::compile` rather than left to
-/// `execute_with_jit`'s eager phase, because that phase only compiles
+/// A compiled `call` carries `Int` and `Bool` arguments. These cases' `main`
+/// passes floats to a float-printing helper, so `main` stays on the interpreter tier
+/// (the helper and everything below it compile).
+const JIT_INTERPRETED: &[(&str, &[&str])] = &[
+    ("Python's repr helper prints every finite table value (PR7e)", &["main"]),
+    ("Python's repr helper prints the infinities and NaN (PR7e)", &["main"]),
+    ("JavaScript's Number::toString helper prints every finite table value (PR7e)", &["main"]),
+    ("JavaScript's Number::toString helper prints the infinities and NaN (PR7e)", &["main"]),
+    ("the layout helpers print computed floats, not only constants (PR7e)", &["main"]),
+    ("the layout helpers share one ordered stream with write_i64, print_i64 and putchar (PR7e)", &["main"]),
+];
+
+/// The JIT column. Only cases whose every op the JIT declares `Lowered` reach
+/// here, so every function must genuinely be JIT-compiled ([`JIT_INTERPRETED`]
+/// names the exceptions) — asserting it is what stops the interpreter fallback
+/// from passing as JIT support.
+///
+/// Functions are compiled explicitly with `JITCore::compile` rather than left
+/// to `execute_with_jit`'s eager phase, because that phase only compiles
 /// `FullyTyped` functions and `infer_type_status` does not count `"void"` as a
-/// concrete type — so any function containing a `call_builtin … : void` (every
-/// function that prints) is `PartiallyTyped` and would silently run on the
-/// interpreter tier. (That is also true of the `lang_matrix` JIT column today;
-/// LANG83 records it as a follow-up.)
+/// concrete type — so any function containing a `call_builtin … : void` is
+/// `PartiallyTyped` and would silently run on the interpreter tier.
 fn run_jit(module: IIRModule, case: &Case) -> RunResult {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
@@ -2527,43 +2560,27 @@ fn run_jit(module: IIRModule, case: &Case) -> RunResult {
     assert_runner_builtins_name_no_language("Jit", backend.builtin_names().iter().map(String::as_str));
     assert_runner_builtins_name_no_language("Jit (interpreter tier)", vm.builtins_mut().names());
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    // Every function without a `call` must be JIT-compiled. The generic JIT
-    // has no bytecode for `call`, so a function that makes one (`main` of a
-    // case that prints with a compiler's layout helper, the helper itself)
-    // runs on the interpreter tier and calls the compiled ones — the split
-    // the `lang_matrix` Python and JavaScript rows have (LANG83 PR7c).
-    let call_free: Vec<String> = module
-        .functions
-        .iter()
-        .filter(|f| f.instructions.iter().all(|i| i.op != "call"))
-        .map(|f| f.name.clone())
-        .collect();
-    assert!(
-        !call_free.is_empty(),
-        "Jit: case `{}` must have a call-free function for the JIT to compile",
-        case.name
-    );
-    for name in &call_free {
-        let compiled = jit.compile(&mut vm, &module, name);
-        assert!(
-            matches!(compiled, Ok(true)) && jit.is_compiled(name),
-            "Jit: case `{}` uses only JIT-Lowered ops, so `{name}` must be JIT-compiled ({compiled:?})",
-            case.name
-        );
+    // Every function must be JIT-compiled, `main` and its callers included
+    // (#23695). The exceptions are named here: a caller that reads a result no
+    // register can hold.
+    let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
+    let mut refused: Vec<&str> = Vec::new();
+    for name in &names {
+        match jit.compile(&mut vm, &module, name) {
+            Ok(true) => assert!(jit.is_compiled(name), "Jit: case `{}`: `{name}`", case.name),
+            _ => refused.push(name),
+        }
     }
+    let expected: &[&str] = JIT_INTERPRETED
+        .iter()
+        .find(|(case_name, _)| *case_name == case.name)
+        .map_or(&[], |(_, functions)| functions);
+    assert_eq!(refused, expected, "Jit: case `{}` functions left to the interpreter", case.name);
     let result = jit.execute(&mut vm, &mut module, "main", &[]);
-    // A compiled function that ran really ran as JIT code: `main` when it is
-    // call-free, otherwise the helpers it reaches. A layout helper reaches
-    // its compiled digit writer for every finite non-zero value, so a case
-    // whose output holds a digit must have run one; `inf`, `nan` and the
-    // zeros are written by the (interpreted) entry helper alone.
-    let prints_a_digit = case.expect.out_text().bytes().any(|b| b.is_ascii_digit());
-    if !call_free.iter().any(|n| n == "main") && prints_a_digit {
-        let stats = jit.cache_stats();
-        let ran_compiled = call_free.iter().any(|n| {
-            stats.get(n).and_then(|s| s.get("exec_count")).and_then(|c| c.parse::<u64>().ok()).is_some_and(|c| c > 0)
-        });
-        assert!(ran_compiled, "Jit: case `{}` never ran a compiled function ({stats:?})", case.name);
+    // A compiled function that ran really ran as JIT code.
+    if !refused.contains(&"main") {
+        let ran = jit.cache_stats().get("main").and_then(|s| s["exec_count"].parse::<u64>().ok());
+        assert!(ran.is_some_and(|c| c > 0), "Jit: case `{}` never ran `main` compiled", case.name);
     }
     let leftover = error_slot.lock().expect("jit error slot").take();
     assert!(
@@ -4177,10 +4194,9 @@ fn prelude_cases() -> Vec<Case> {
 
 /// Every column that lowers the host byte ops runs the shipped prelude IIR
 /// and gets the same bytes and the same traps. The JIT takes every case
-/// without strings: [`run_jit`] asserts that each call-free prelude function
-/// (`putchar`, `write_i64`, `next_byte`, `input_more`) is really compiled.
-/// The functions that `call` them run on the interpreter tier, and the string
-/// forms (`print_str`, `input_str`) need ops the JIT refuses.
+/// without strings: [`run_jit`] asserts that every prelude function
+/// and its callers, `main` included, are really compiled. The string forms
+/// (`print_str`, `input_str`) need ops the JIT refuses.
 #[test]
 fn the_core_io_prelude_runs_the_same_on_every_column_with_host_ops() {
     let clr_tools = tool_ok("dotnet", "--version").then(clr_support::find_ilasm).flatten();

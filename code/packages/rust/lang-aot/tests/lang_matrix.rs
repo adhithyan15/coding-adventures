@@ -115,7 +115,7 @@ enum Backend {
     /// Source → IIR (`compile_source_to_iir`) → the **generic JIT** (`jit_core::JITCore`
     /// driving the language-agnostic `GenericCirJit` backend) over the shared IIR
     /// (Phase I). `execute_with_jit` eagerly compiles every fully-typed function to JIT
-    /// bytecode and installs a native handler, falling back to the `VMCore` interpreter
+    /// bytecode (`call` included, #23695) and registers it with the VM, falling back to the `VMCore` interpreter
     /// for anything the backend can't yet lower — so a program runs *through the JIT
     /// pipeline* and produces the same observable result. Like `Vm`, this consumes the
     /// same `IIRModule` as every other backend with **zero** language-specific code: a
@@ -14726,7 +14726,7 @@ fn run_vm(p: &Prog) -> Option<RunResult> {
 /// This is the execution-time sibling of [`run_vm`]: same shared `IIRModule`, but
 /// driven by `jit_core::JITCore` over the language-agnostic `GenericCirJit` backend
 /// instead of the bare interpreter. `execute_with_jit` eagerly compiles every
-/// fully-typed function to JIT bytecode (installing a native handler) and interprets
+/// fully-typed function to JIT bytecode (registering it with the VM) and interprets
 /// the rest, so the program runs *through the JIT pipeline*. A compiled function with
 /// parameters — e.g. Nib's `double(x)` — reads its arguments because `GenericCirJit`
 /// pre-binds params to registers `0..n` and `JITCore` seeds those registers from the
@@ -16516,7 +16516,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         "javascript_rows_run_on_every_available_backend",
         "javascript_rows_agree_with_the_host_node_oracle",
         "javascript_rows_pass_the_lang83_check_on_all_nine_backends",
-        "javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit",
+        "javascript_rows_run_with_only_main_interpreted_by_the_jit",
         "javascript_reference_errors_trap_after_output_on_every_available_backend",
         "javascript_rows_run_their_corpus_case",
         "jvm_runtime_helper_artifacts_match_and_remain_private",
@@ -31996,23 +31996,31 @@ fn python_float_prints_lower_on_beam_once_the_arithmetic_is_gone() {
     assert!(stripped > 0 && helpers > 0, "{stripped} {helpers}");
 }
 
-/// The matrix's JIT column drives `execute_with_jit`, which compiles the
-/// fully typed functions eagerly and interprets the rest. Since LANG83
-/// PR7c-py a float print `call`s the module's `__py_write_float`, and the
-/// generic JIT has no `call` bytecode, so `main`, `__py_write_float` and the
-/// recursive `__py_write_uint` run on the interpreter tier (as LANG83
-/// "Per-backend lowering" anticipates). The two call-free helpers,
-/// `__py_digit_count` and the prelude's `__prelude_putchar`, are integer
-/// code the JIT compiles (`__py_write_digits` `call`s `putchar` since it is a
-/// prelude function). This test pins exactly that split for every `py-float-print`
-/// row, then runs `main` with those two compiled: the row's stdout (and
-/// trap) is unchanged, so every byte the compiled `putchar` wrote is right.
+/// The functions whose compiled code really ran, so the interpreter tier
+/// cannot have produced their part of the result on its own.
+fn ran_compiled(jit: &jit_core::core::JITCore) -> Vec<String> {
+    jit.cache_stats()
+        .iter()
+        .filter(|(_, s)| s["exec_count"] != "0")
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// Since #23695 the generic JIT compiles `call`, so every float helper of
+/// every `py-float-print` row compiles, their callers of each other included.
+/// `main` passes floats in its calls, which a compiled `call` does not carry,
+/// so it alone stays interpreted. This test pins that split: the interpreted
+/// `main` calls the compiled `__py_write_float`, and the row's stdout (and
+/// trap) is unchanged.
 #[test]
-fn python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit() {
+fn python_float_rows_run_with_only_main_interpreted_by_the_jit() {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
     use std::sync::{Arc, Mutex};
 
+    // A row of this corpus may print only `inf` or `nan`, which the
+    // interpreted `main` and entry helper write alone.
+    let mut rows_that_ran_compiled = 0;
     for program in python_rows_of("py-float-print") {
         let mut module = prog_iir(program, "main").unwrap();
         lower_dynamic_for_generic_engine(&mut module);
@@ -32030,21 +32038,11 @@ fn python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit(
                 compiled.push(name);
             }
         }
-        // A row that also prints an int links `__prelude_write_i64`, which
-        // calls nothing and compiles too.
-        let mut expected = vec!["__py_digit_count", "__prelude_putchar"];
-        if names.iter().any(|name| name == "__prelude_write_i64") {
-            expected.push("__prelude_write_i64");
-        }
-        assert_eq!(
-            compiled,
-            expected,
-            "{:?}@{:?}: the JIT's share of {names:?}",
-            program.case,
-            program.release
-        );
+        let helpers: Vec<&String> = names.iter().filter(|name| *name != "main").collect();
+        assert_eq!(compiled, helpers, "{:?}@{:?}: the JIT's share", program.case, program.release);
         let outcome = jit.execute(&mut vm, &mut module, "main", &[]);
         assert!(error_slot.lock().expect("JIT error slot").take().is_none());
+        rows_that_ran_compiled += usize::from(!ran_compiled(&jit).is_empty());
         let stdout = String::from_utf8(printed.lock().unwrap().clone()).unwrap();
         let want = match (&program.expect, outcome) {
             (Expect::Stdout(want), Ok(_)) => *want,
@@ -32056,6 +32054,7 @@ fn python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit(
         };
         assert_eq!(stdout.trim_end(), want, "{:?}@{:?}", program.case, program.release);
     }
+    assert!(rows_that_ran_compiled > 0, "no row ran compiled code");
 }
 
 /// LANG84 7b slice 2: the Python rows are the `py-int-print` corpus on the
@@ -32282,19 +32281,12 @@ fn javascript_prints_lower_on_beam_once_the_arithmetic_is_gone() {
     assert!(stripped > 0);
 }
 
-/// The matrix's JIT column drives `execute_with_jit`, which compiles the
-/// fully typed functions eagerly and interprets the rest. Since LANG83
-/// PR7c-js a row's `main` `call`s the module's `__js_write_number`, and the
-/// generic JIT has no `call` bytecode, so `main` runs on the interpreter tier
-/// (LANG83 "Per-backend lowering": "Where the JIT refuses a helper's `call`,
-/// that function falls back to the interpreter"). So do `__js_write_number`
-/// and the recursive `__js_write_uint`. The two call-free helpers,
-/// `__js_digit_count` and the prelude's `__prelude_putchar`, are integer code
-/// the JIT compiles. This test pins exactly that split for every row, then
-/// runs `main` with those two compiled: every byte goes through the compiled
-/// `putchar`, and the row's stdout is unchanged.
+/// Since #23695 the generic JIT compiles `call`, so every number helper of
+/// every JavaScript row compiles. `main` passes floats in its calls, which a
+/// compiled `call` does not carry, so it alone stays interpreted. This test
+/// pins that split, and that the compiled `__js_write_number` ran.
 #[test]
-fn javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit() {
+fn javascript_rows_run_with_only_main_interpreted_by_the_jit() {
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
     use std::sync::{Arc, Mutex};
@@ -32315,16 +32307,12 @@ fn javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit()
                 compiled.push(name);
             }
         }
-        assert_eq!(
-            compiled,
-            ["__js_digit_count", "__prelude_putchar"],
-            "{:?}@{:?}: the JIT's share of {names:?}",
-            program.case,
-            program.release
-        );
+        let helpers: Vec<&String> = names.iter().filter(|name| *name != "main").collect();
+        assert_eq!(compiled, helpers, "{:?}@{:?}: the JIT's share", program.case, program.release);
         jit.execute(&mut vm, &mut module, "main", &[])
             .unwrap_or_else(|e| panic!("{:?}@{:?}: {e:?}", program.case, program.release));
         assert!(error_slot.lock().expect("JIT error slot").take().is_none());
+        assert!(ran_compiled(&jit).contains(&"__js_write_number".to_string()));
         let stdout = String::from_utf8(printed.lock().unwrap().clone()).unwrap();
         let Expect::Stdout(want) = program.expect else { panic!("{:?}", program.expect) };
         assert_eq!(stdout.trim(), want, "{:?}@{:?}", program.case, program.release);

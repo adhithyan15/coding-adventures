@@ -1984,7 +1984,9 @@ Divergences from this spec in 5b/7b slice 2:
    `console.log` argument calls it. The `-0` test is
    `f64_signbit x > f64_class x`. `main` now calls a function, so it runs on
    the JIT's interpreter tier; the JIT test above became
-   `javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit`.
+   `javascript_rows_run_with_only_main_interpreted_by_the_jit`.
+   (#23695: the generic JIT compiles `call`, so the helpers compile; `main`
+   passes floats in its calls and stays interpreted.)
    The rows' output and columns are unchanged (LANG83 "What PR7c-js
    landed"). LANG83 PR7e then removed `write_f64_js` from the registry and
    all nine backends; the rows did not change (LANG83 "What PR7e landed").
@@ -2949,7 +2951,8 @@ classes. The 38 float rows print what they printed before on every column
 they ran on (828 Python cells locally, 372 trapping, as above) and keep
 their columns. A float row's `main` now calls a function, so it runs on
 the JIT's interpreter tier; the two call-free helpers compile
-(`python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit`).
+(`python_float_rows_run_with_only_main_interpreted_by_the_jit`).
+Since #23695 the generic JIT compiles `call`, so every helper compiles.
 The release runner's step budget is now derived from the IIR limit and a
 measured 700-step dearest print (LANG83 "What PR7c-py landed"). LANG83 PR7e
 then removed `write_f64_py` from the registry and all nine backends; no row

@@ -273,6 +273,26 @@ fn a_call_of_a_missing_function_fails_alike() {
     assert!(seen.ending.starts_with("error"), "{seen:?}");
 }
 
+/// A compiled `call` carries no float argument: the caller is refused, so
+/// the bits are never passed as an integer.
+#[test]
+fn a_float_argument_refuses_the_caller() {
+    let take = function("take", &["x"], "void", vec![act("ret_void", vec![])]);
+    for x in [def("x", "const", vec![Operand::Float(65.5)], "f64"), def("x", "const", vec![int(1)], "i64")] {
+        let float = matches!(x.srcs[0], Operand::Float(_));
+        let main = function(
+            "main",
+            &[],
+            "void",
+            vec![x, call("", "take", &[var("x")]), act("ret_void", vec![])],
+        );
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        let m = module(vec![main, take.clone()]);
+        assert_eq!(jit.compile(&mut vm, &m, "main").unwrap(), !float);
+    }
+}
+
 // ── Traps and budgets ─────────────────────────────────────────────────────
 
 /// Writes `!`, then traps two calls down.

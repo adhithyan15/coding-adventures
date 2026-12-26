@@ -2362,9 +2362,11 @@ formatter byte for byte.
   tier. `__js_digit_count` and `__js_write_digits` compile, and
   `execute_with_jit` compiles them eagerly. The 6e test that every row's
   `main` compiles is replaced by
-  `javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit`,
+  `javascript_rows_run_with_only_main_interpreted_by_the_jit`,
   which pins that split and checks that the compiled tier writes the
   significant digits.
+  **Since #23695** the generic JIT compiles `call`, so every helper of
+  these modules compiles; `main`, which passes floats in its calls, does not.
 - `write_f64_js` stays registered and lowered everywhere, and the `lang_matrix`
   VM and JIT harnesses keep their sinks. They are removed in PR7e.
   `run_module` registers only `putchar`.
@@ -2433,9 +2435,11 @@ PR6a `python_repr` and with host `python3` byte for byte.
 - *JIT.* As for JavaScript, `main`, `__py_write_float` and
   `__py_write_uint` contain a `call` and run on the interpreter tier;
   `__py_digit_count` and `__py_write_digits` compile.
-  `python_float_rows_run_with_their_call_free_float_helpers_compiled_by_the_jit`
+  `python_float_rows_run_with_only_main_interpreted_by_the_jit`
   pins that split for every float row and checks that the compiled tier
   writes the significant digits.
+  **Since #23695** the generic JIT compiles `call`, so every helper of
+  these modules compiles; `main`, which passes floats in its calls, does not.
 - `write_f64_py` stays registered and lowered everywhere, and the
   `lang_matrix` VM and JIT harnesses keep their sinks; PR7e removes them.
   `run_module` registers only `print_i64` and `putchar`. The LANG79 pilot
@@ -2603,6 +2607,7 @@ column.
     with `write_i64` (`-Infinity` is `2 0 0 1`, `-0` is `0 0 0 1`), which
     keeps their `main` call-free, so the JIT column still runs the IEEE ops
     as compiled bytecode. The backends' own PR6c tests do the same.
+    **Since #23695** the generic JIT compiles `call`; callers compile too.
 - *Frontend oracles.* The JavaScript and Python crates compared their
   helpers, over 1,200 and 1,248 values, with vm-core's `format_f64` /
   `python_repr`. Each now carries the layout as a small Rust oracle over
@@ -2760,6 +2765,7 @@ the frontends.
   result, so its caller already contained a call. The helper functions
   contain `jmp`/`label`, so they are `PartiallyTyped` and run on the
   interpreter tier too.
+    **Since #23695** the generic JIT compiles `call`; callers compile too.
 - *Removed everywhere.* `__dyn_truthy`, `__dyn_not`, `__dyn_equal` and
   `__dyn_to_exit_code` leave `dynval_runtime.c` (and its golden test); the
   four rows leave the x86-64 and AArch64 `V1_BUILTINS` and iir-to-llvm's
