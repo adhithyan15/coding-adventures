@@ -262,8 +262,7 @@ fn scenarios() -> [Vec<&'static [u8]>; 4] {
 
 type Outcome = Result<HttpResponse, HttpClientError>;
 
-fn exchange(net: &Net, post: bool) -> Outcome {
-    let client = HttpClient::new();
+fn exchange(client: &HttpClient, net: &Net, post: bool) -> Outcome {
     if post {
         client.post_form_with(net, &Still, SECRET_URL, b"SECRET=1")
     } else {
@@ -271,14 +270,23 @@ fn exchange(net: &Net, post: bool) -> Outcome {
     }
 }
 
-fn run(plan: Plan, responses: &[&'static [u8]], post: bool) -> (Net, Outcome) {
+/// One exchange; the client and the connector come back to be used again.
+fn run(plan: Plan, responses: &[&'static [u8]], post: bool) -> (HttpClient, Net, Outcome) {
+    let client = HttpClient::new();
     let net = Net::new(plan, responses);
-    let outcome = exchange(&net, post);
-    (net, outcome)
+    let outcome = exchange(&client, &net, post);
+    (client, net, outcome)
 }
 
 /// G2-G8 for one finished run.
-fn check(net: &Net, outcome: &Outcome, plan: Plan, responses: &[&'static [u8]], post: bool) {
+fn check(
+    client: &HttpClient,
+    net: &Net,
+    outcome: &Outcome,
+    plan: Plan,
+    responses: &[&'static [u8]],
+    post: bool,
+) {
     let world = net.0.borrow();
     let context = format!("{plan:?} post={post} {:?} {:?}", world.injected, world.trace);
     assert_eq!(world.open, 0, "G4: {context}");
@@ -321,15 +329,22 @@ fn check(net: &Net, outcome: &Outcome, plan: Plan, responses: &[&'static [u8]], 
     if let Err(error) = outcome {
         assert!(!format!("{error} {error:?}").contains("SECRET"), "G7: {context}");
     }
+    let trace = world.trace.clone();
     drop(world);
 
-    // G5: the next exchange, unfaulted, succeeds.
-    let (_, after) = run(Plan::Clean, responses, post);
-    assert!(after.is_ok(), "G5: {context}");
+    // G5: the same client, over the same connector, then succeeds unfaulted.
+    {
+        let mut world = net.0.borrow_mut();
+        world.plan = Plan::Clean;
+        world.connections = 0;
+    }
+    let after = exchange(client, net, post);
+    assert!(after.is_ok(), "G5: {context}: {after:?}");
+    assert_eq!(net.0.borrow().open, 0, "G5: {context}");
 
     // G8: the same plan makes the same calls and gets the same answer.
-    let (again, repeat) = run(plan, responses, post);
-    assert_eq!(again.0.borrow().trace, net.0.borrow().trace, "G8: {context}");
+    let (_, again, repeat) = run(plan, responses, post);
+    assert_eq!(again.0.borrow().trace, trace, "G8: {context}");
     assert_eq!(format!("{repeat:?}"), format!("{outcome:?}"), "G8: {context}");
 }
 
@@ -339,7 +354,7 @@ fn enumerate(operations: &[&str]) -> BTreeSet<Site> {
     let mut reached = BTreeSet::new();
     for responses in scenarios() {
         for post in [false, true] {
-            let (clean, outcome) = run(Plan::Clean, &responses, post);
+            let (_, clean, outcome) = run(Plan::Clean, &responses, post);
             assert!(outcome.is_ok(), "{outcome:?}");
             let trace = clean.0.borrow().trace.clone();
             for (call, site) in trace.into_iter().enumerate() {
@@ -349,8 +364,8 @@ fn enumerate(operations: &[&str]) -> BTreeSet<Site> {
                 reached.insert(site);
                 for fault in catalogue(site.0) {
                     let plan = Plan::FailAt { call, fault };
-                    let (net, outcome) = run(plan, &responses, post);
-                    check(&net, &outcome, plan, &responses, post);
+                    let (client, net, outcome) = run(plan, &responses, post);
+                    check(&client, &net, &outcome, plan, &responses, post);
                 }
             }
         }
@@ -389,10 +404,11 @@ fn fault_connection_seeded_schedules() {
                         seed,
                         rate_per_1024,
                     };
-                    let (net, outcome) = run(plan, &responses, post);
-                    check(&net, &outcome, plan, &responses, post);
-                    outcomes[usize::from(outcome.is_ok())] += 1;
+                    let (client, net, outcome) = run(plan, &responses, post);
+                    // `check` reuses the connector, so count first.
                     most_faults = most_faults.max(net.0.borrow().injected.len());
+                    check(&client, &net, &outcome, plan, &responses, post);
+                    outcomes[usize::from(outcome.is_ok())] += 1;
                 }
             }
         }
@@ -470,22 +486,72 @@ fn fault_connection_a_stream_that_never_ends_meets_a_limit() {
     ));
 }
 
-/// A connector that hands back a stream to someone else cannot be detected
-/// without TLS. What holds: the request still names the authority that was
-/// asked for, and carries nothing from the earlier hop.
+/// What a lying connector hands over in place of the stream asked for.
+#[derive(Debug, Clone, Copy)]
+enum Lie {
+    /// A connection to the first hop's server, which answers as itself again.
+    WrongAuthority,
+    /// A pooled stream with the tail of an earlier response still in it.
+    Stale,
+    /// A stream that was already closed.
+    Closed,
+}
+
+const AWAY: &[u8] = b"HTTP/1.0 302 Found\r\nLocation: http://other.test/x\r\n\r\n";
+
+/// Tells the truth on the first connect and lies on every later one.
+struct Liar {
+    lie: Lie,
+    fake: support::Fake,
+}
+
+impl Connector for Liar {
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        options: &ConnectOptions,
+    ) -> Result<Box<dyn Connection>, TcpError> {
+        if !self.fake.0.borrow().hosts.is_empty() {
+            let answer: &[u8] = match self.lie {
+                Lie::WrongAuthority => AWAY,
+                Lie::Stale => b"of the last body\r\n\r\nHTTP/1.0 200 OK\r\n\r\nold",
+                Lie::Closed => b"",
+            };
+            self.fake.0.borrow_mut().responses = [answer.to_vec()].into();
+        }
+        self.fake.connect(host, port, options)
+    }
+}
+
+/// Without TLS a stream cannot be told from the one asked for. What holds under
+/// each lie: a typed end, one connect per hop up to the redirect limit, and
+/// each request naming the authority the client meant, with nothing from the
+/// first hop's body or URL.
 #[test]
-fn fault_connector_a_stream_for_the_wrong_authority_gets_no_more_than_asked() {
-    let fake = support::Fake::serving(&[
-        b"HTTP/1.0 302 Found\r\nLocation: http://other.test/x\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nwrong!",
-    ]);
-    let got = HttpClient::new()
-        .post_form_with(&fake, &fake, "http://example.test/", b"SECRET")
-        .unwrap();
-    assert_eq!(got.final_url, "http://other.test/x");
-    let request = String::from_utf8(fake.0.borrow().requests[1].clone()).unwrap();
-    assert!(request.starts_with("GET /x HTTP/1.0\r\nHost: other.test\r\n"));
-    assert!(!request.contains("SECRET") && !request.contains("example.test"));
+fn fault_connector_a_stream_that_is_not_the_one_asked_for() {
+    for lie in [Lie::WrongAuthority, Lie::Stale, Lie::Closed] {
+        let liar = Liar {
+            lie,
+            fake: support::Fake::serving(&[AWAY]),
+        };
+        let client = HttpClient::new();
+        let got = client.post_form_with(&liar, &liar.fake, "http://example.test/", b"SECRET");
+        let hops = match (lie, got) {
+            // The wrong server redirects "back": bounded, not followed forever.
+            (Lie::WrongAuthority, Err(HttpClientError::TooManyRedirects { limit: 5 })) => 6,
+            (Lie::Stale, Err(HttpClientError::Http(_))) => 2,
+            (Lie::Closed, Err(HttpClientError::IncompleteResponseHead)) => 2,
+            (lie, got) => panic!("{lie:?}: {got:?}"),
+        };
+        let script = liar.fake.0.borrow();
+        assert_eq!(script.requests.len(), hops, "{lie:?}");
+        for request in &script.requests[1..] {
+            let request = String::from_utf8(request.clone()).unwrap();
+            assert!(request.starts_with("GET /x HTTP/1.0\r\nHost: other.test\r\n"));
+            assert!(!request.contains("SECRET") && !request.contains("example.test"));
+        }
+    }
 }
 
 // ── The clock ────────────────────────────────────────────────────────────────
@@ -548,26 +614,185 @@ fn fault_clock_stalls_leaps_and_saturation() {
     assert!(on_time_or_late(vec![seconds(500), seconds(100), Duration::ZERO]));
 }
 
-/// Seeded jitter: random forward and backward steps.
+/// What happens to the clock at one reading.
+#[derive(Debug, Clone, Copy)]
+enum ClockFault {
+    /// From this reading on it is an hour ahead.
+    Leap,
+    /// From this reading on it repeats the one before.
+    Stall,
+    /// From this reading on it is 1000 s behind, and still running.
+    StepBack,
+}
+
+/// One second a reading, with one fault from reading `at` on.
+struct Ticking {
+    fault: Option<(usize, ClockFault)>,
+    calls: RefCell<usize>,
+}
+
+impl Clock for Ticking {
+    fn now(&self) -> Duration {
+        let call = *self.calls.borrow();
+        *self.calls.borrow_mut() += 1;
+        let plain = |call: usize| Duration::from_secs(10_000 + call as u64);
+        match self.fault {
+            Some((at, fault)) if call >= at => match fault {
+                ClockFault::Leap => plain(call) + Duration::from_secs(3600),
+                ClockFault::Stall => plain(at.saturating_sub(1)),
+                ClockFault::StepBack => plain(call) - Duration::from_secs(1000),
+            },
+            _ => plain(call),
+        }
+    }
+}
+
+fn ticking(
+    fault: Option<(usize, ClockFault)>,
+    responses: &[&'static [u8]],
+    post: bool,
+) -> (Net, Outcome, usize) {
+    let net = Net::new(Plan::Clean, responses);
+    let clock = Ticking {
+        fault,
+        calls: RefCell::new(0),
+    };
+    let client = HttpClient::new();
+    let outcome = if post {
+        client.post_form_with(&net, &clock, SECRET_URL, b"SECRET=1")
+    } else {
+        client.get_with(&net, &clock, SECRET_URL)
+    };
+    let calls = *clock.calls.borrow();
+    (net, outcome, calls)
+}
+
+/// A leap, a stall and a step back at every reading of every scenario (BR10
+/// §4.5). A leap after the first reading ends the call at that reading; a
+/// leap at the first only moves the origin; a stall or a step back changes
+/// nothing.
+#[test]
+fn fault_clock_every_reading() {
+    for responses in scenarios() {
+        for post in [false, true] {
+            let (clean, outcome, readings) = ticking(None, &responses, post);
+            assert!(outcome.is_ok(), "{outcome:?}");
+            let body = outcome.unwrap().body;
+            let calls = clean.0.borrow().trace.clone();
+            for at in 0..readings {
+                for fault in [ClockFault::Leap, ClockFault::Stall, ClockFault::StepBack] {
+                    let context = format!("{fault:?} at {at} post={post}");
+                    let (net, outcome, read) = ticking(Some((at, fault)), &responses, post);
+                    assert_eq!(net.0.borrow().open, 0, "G4: {context}");
+                    let trace = net.0.borrow().trace.clone();
+                    if matches!(fault, ClockFault::Leap) && at > 0 {
+                        assert!(
+                            matches!(outcome, Err(HttpClientError::DeadlineExceeded { .. })),
+                            "{context}: {outcome:?}"
+                        );
+                        assert_eq!(read, at + 1, "no reading after: {context}");
+                        assert!(calls.starts_with(&trace), "{context}");
+                    } else {
+                        assert_eq!(outcome.expect("on time").body, body, "{context}");
+                        assert_eq!((read, trace), (readings, calls.clone()), "{context}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Seeded jitter: random forward and backward steps. The expected end of each
+/// schedule is worked out here: the call fails at the first reading by which
+/// the forward steps add up to the limit.
 #[test]
 fn fault_clock_seeded_schedules() {
+    // The readings a successful call makes, taken on a clock that stands still.
+    let still = {
+        let clock = Times {
+            steps: vec![Duration::ZERO],
+            next: RefCell::new(0),
+        };
+        let net = Net::new(Plan::Clean, &[HOP, OK]);
+        HttpClient::new()
+            .get_with(&net, &clock, SECRET_URL)
+            .unwrap();
+        let readings = *clock.next.borrow();
+        readings
+    };
     let mut ends = [0, 0];
     for seed in 0..32u64 {
         let mut rng = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
         let mut now = 1_000u64;
-        let steps = (0..40)
+        let steps: Vec<u64> = (0..still)
             .map(|_| {
                 now = match rng.below(8) {
                     0 => now.saturating_sub(rng.below(100) as u64),
                     1 => now + rng.below(400) as u64,
                     _ => now + rng.below(8) as u64,
                 };
-                Duration::from_secs(now)
+                now
             })
             .collect();
-        ends[usize::from(on_time_or_late(steps))] += 1;
+        let mut spent = 0;
+        let late_at = (1..steps.len()).find(|&i| {
+            spent += steps[i].saturating_sub(steps[i - 1]);
+            spent >= DEFAULT_TOTAL_TIMEOUT.as_secs()
+        });
+        let clock = Times {
+            steps: steps.iter().map(|&s| Duration::from_secs(s)).collect(),
+            next: RefCell::new(0),
+        };
+        let net = Net::new(Plan::Clean, &[HOP, OK]);
+        let outcome = HttpClient::new().get_with(&net, &clock, SECRET_URL);
+        let readings = *clock.next.borrow();
+        match late_at {
+            Some(at) => {
+                assert!(
+                    matches!(outcome, Err(HttpClientError::DeadlineExceeded { .. })),
+                    "seed {seed}: {outcome:?}"
+                );
+                assert_eq!(readings, at + 1, "seed {seed}");
+            }
+            None => {
+                assert!(outcome.is_ok(), "seed {seed}: {outcome:?}");
+                assert_eq!(readings, still, "seed {seed}");
+            }
+        }
+        assert_eq!(net.0.borrow().open, 0, "seed {seed}");
+        ends[usize::from(late_at.is_none())] += 1;
     }
     assert!(ends[0] > 0 && ends[1] > 0, "{ends:?}");
+}
+
+/// After a step back the clock counts again at once: the deadline does not
+/// wait for the clock to pass where it was.
+#[test]
+fn fault_clock_after_a_step_back_time_still_counts() {
+    /// Reads 1000 s, then 710 s and one second more each time.
+    struct SetBack(RefCell<u64>);
+    impl Clock for SetBack {
+        fn now(&self) -> Duration {
+            let call = *self.0.borrow();
+            *self.0.borrow_mut() += 1;
+            Duration::from_secs(if call == 0 { 1000 } else { 709 + call })
+        }
+    }
+    let client = HttpClient {
+        total_timeout: Duration::from_secs(10),
+        ..HttpClient::new()
+    };
+    let clock = SetBack(RefCell::new(0));
+    // A byte a read, so there are far more than ten readings to go.
+    let fake = support::Fake::serving(&[OK]);
+    fake.0.borrow_mut().segment = 1;
+    let got = client.get_with(&fake, &clock, SECRET_URL);
+    assert!(matches!(
+        got,
+        Err(HttpClientError::DeadlineExceeded { .. })
+    ));
+    // The origin, the step back, then the ten seconds, one a reading.
+    assert_eq!(*clock.0.borrow(), 12);
 }
 
 /// A clock that steps back must not hand time back: the socket timeouts of
