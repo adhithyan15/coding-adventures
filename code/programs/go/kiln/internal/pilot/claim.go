@@ -237,8 +237,10 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 // declaredInputs holds a pack to the declared inputs.  The one addition is to
 // a "dep:" action, whose dependency lists its own files: they may only lie
 // under a directory outside the package that the declaration already names.
-// An input such as "../tsconfig.base.json" names no such directory: its own is
-// "..", which holds every package beside this one (CWE-22).
+// Such a directory is exactly "../<name>", one package beside this one. An input
+// such as "../tsconfig.base.json" names none, and neither does a longer spelling
+// such as "../../typescript/tsconfig.base.json", whose directory holds every
+// package beside this one (CWE-22).
 func declaredInputs(d kp.Declared, inputs []string) bool {
 	if !strings.HasPrefix(d.Name, "dep:") || len(inputs) <= len(d.Inputs) {
 		return same(d.Inputs, inputs)
@@ -250,13 +252,20 @@ func declaredInputs(d kp.Declared, inputs []string) bool {
 		under := false
 		for _, in := range d.Inputs {
 			dir := path.Dir(in)
-			under = under || (strings.HasPrefix(in, "../") && path.Base(dir) != ".." && strings.HasPrefix(added, dir+"/"))
+			under = under || (sibling(dir) && strings.HasPrefix(added, dir+"/"))
 		}
 		if !under || pattern(added) || path.Clean(added) != added {
 			return false
 		}
 	}
 	return true
+}
+
+// sibling reports whether dir is "../<name>", with one clean component that
+// names a directory beside this package.
+func sibling(dir string) bool {
+	name, ok := strings.CutPrefix(dir, "../")
+	return ok && name != "" && name != "." && name != ".." && !strings.Contains(name, "/")
 }
 
 func same(a, b []string) bool {
