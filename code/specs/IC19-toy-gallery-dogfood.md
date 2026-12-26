@@ -114,6 +114,12 @@ The **support matrix** (`support.json`: format x mode x supported) is what stops
 never back without review. An `unsupported` verdict for a mode marked supported
 is a `false-refusal`.
 
+A supported case is a valid file, so a reference that calls it damaged is
+broken or merely warning. Such a case is `inconclusive`, which fails the run,
+whatever our decoder did: otherwise a reference that always fails would turn
+every refusal of ours into `rejected`. "Reference reports damage" can pass only
+for a case the manifest does not mark supported.
+
 ## 3. Oracles
 
 ### 3a. Differential testing
@@ -167,6 +173,12 @@ be reported as a mismatch; that is a decoder gap, not an oracle one.
 `djpeg` exit 1 (gave up) and exit 2 (decoded with warnings) both mean "the
 reference says damaged", never `inconclusive`. A file `djpeg -rgb` cannot
 convert at all (CMYK, for example) therefore counts as damaged too.
+
+The same statuses also come from a tool that cannot run properly at all (a
+wrong program, an unknown flag). So before "damaged" is believed, the same
+program with the same arguments must read a small known-good file that the
+oracle carries. If that control run fails, the answer is "unavailable" and the
+case is `inconclusive`.
 
 **Comparison rules** (in `image-oracle`, one table, reviewed):
 
@@ -391,8 +403,14 @@ matrix, 4:2:0 by both.
 
 **The known-mismatch list must only shrink.** P0 merges while the decoders on
 main are still wrong, so the mismatches that exist then are listed in
-`known.tsv`, one row per (case, check), each naming the PR that fixes it. The
-cases still run. A row whose mismatch no longer reproduces fails the run, so the
+`known.tsv`, one row per (case, check), each naming the PR that fixes it. A row
+is `case, check, verdict, detail, link`. The detail pins how bad the failure
+is: numbers such as `max=2 sum=12 samples=8` or `bad=4 max=255 sum=27` are
+ceilings, any other text (a refusal message) must match exactly, and `-` means
+there is none. A failure with another verdict, a larger number or another
+message is not covered and fails the run. The prefix check tries every prefix
+and reports the worst verdict (`crash`, then `mismatch`, then `false-accept`),
+so a known accepted prefix cannot hide a wrong one. The cases still run. A row whose mismatch no longer reproduces fails the run, so the
 change that fixes a decoder must delete its rows in the same pull request
 (whichever of the two merges second does it). Adding a row needs review and an
 issue or PR link; a mismatch with no row fails the run.
@@ -418,11 +436,21 @@ After UI88 and a `files.open` that returns bytes.
 ### What P0 built differently
 
 - M7 compares a prefix flagged as damaged with the full decode by dimensions
-  only, not row by row. A panic on the full file is `crash`.
+  only, not row by row. A panic on the full file is `crash`. Follow-up (P1):
+  once a decoder reports how many rows of a damaged result are valid, compare
+  those rows with the full decode.
 - The support matrix in P0 is the `supported` column of the fixture manifest;
   `support.json`, goldens and the finding directories of section 6 are later
   work, and the reviewed list is `known.tsv`.
 - `check` reads committed reference pixels unless a decoder path is given.
+- The directory store checks a name, then the canonical parent, then opens.
+  It does not open relative to a directory handle (the standard library has no
+  safe way to), so another process that can already write the gallery
+  directory could swap a parent in between. Outsiders cannot: names are
+  restricted and links are refused. The open itself does not block on a pipe
+  swapped in, and the opened file must be the one that was checked.
+- A decoder program runs in its own process group, and a run that times out
+  kills the group (Unix only).
 - P0 exports PNG only and never re-reads its own export as evidence.
 - A declared-size guard runs before any decoder, because the decoders on main
   allocate from the header.
