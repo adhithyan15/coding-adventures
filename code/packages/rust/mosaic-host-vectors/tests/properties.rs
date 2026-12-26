@@ -48,11 +48,15 @@ fn awkward(rng: &mut SplitMix64) -> String {
     out
 }
 
-/// An awkward string that is still an acceptable accessible name: the one
-/// piece the name rule refuses, a bidi override, is taken out. Payloads keep
-/// it.
+/// An awkward string that is still an acceptable accessible name: what the
+/// name rule refuses is taken out (a bidi override, and since brick 7 a space
+/// at the end or two in a row). Payloads keep all of it.
 fn label(rng: &mut SplitMix64) -> String {
-    awkward(rng).replace('\u{202e}', "_")
+    awkward(rng)
+        .replace('\u{202e}', "_")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The JSON of a random vector, with the model it should parse to.

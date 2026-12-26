@@ -5,9 +5,11 @@ edition = "2021"
 description = "UI96 shared test vectors for Mosaic hosts: the vector schema, a bounded parser and the runner."
 license = "MIT"
 
-# One in-repo, zero-dependency JSON parser. Nothing else: no serde.
+# In-repo, zero-dependency crates only: no serde.
 [dependencies]
 coding_adventures_bounded_json = { path = "../bounded-json" }
+# The one accessible-name rule (UI96 brick 7). No other use.
+mosaic-semantics = { path = "../mosaic-semantics" }
 
 # The last two are the real counter app and its runtime, for tests/counter.rs.
 [dev-dependencies]

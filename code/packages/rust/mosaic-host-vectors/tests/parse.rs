@@ -607,7 +607,6 @@ fn an_accessible_name_can_be_seen_and_cannot_reorder_text() {
         "a\u{206f}",
         "a\u{061c}",
         "a\u{200b}",
-        "a\u{200d}",
         "a\u{200e}",
         "a\u{200f}",
         "a\u{00ad}",
@@ -637,6 +636,8 @@ fn an_accessible_name_can_be_seen_and_cannot_reorder_text() {
         "e\u{0301}",
         "Save \u{1f4be}",
         "a\u{00a0}b",
+        // A trailing joiner was refused here before brick 7.
+        "a\u{200d}",
     ] {
         assert!(parse(named(good).as_bytes()).is_ok(), "{good}");
     }
@@ -645,7 +646,7 @@ fn an_accessible_name_can_be_seen_and_cannot_reorder_text() {
 /// ZWNJ and ZWJ spell real words and join real emoji, between two visible
 /// characters and nowhere else.
 #[test]
-fn a_joiner_is_allowed_only_between_two_visible_characters() {
+fn a_joiner_needs_a_visible_character_before_it() {
     let named = |name: &str| {
         full(
             "\"name\": \"Save\", \"action\"",
@@ -662,21 +663,24 @@ fn a_joiner_is_allowed_only_between_two_visible_characters() {
         "\u{915}\u{94d}\u{200d}\u{937}",
         "\u{9b0}\u{200d}\u{9cd}\u{9af}",
         "\u{2764}\u{fe0f}\u{200d}\u{1f525}",
+        // Words end in joiners (Malayalam chillu, Bengali khanda-ta), so the
+        // semantic tree's rule, adopted in brick 7, allows it. Before that
+        // this parser refused these four.
+        "ab\u{200d}",
+        "ab\u{200c}",
+        "a\u{200d}\u{301}",
+        "a\u{200d} b",
     ] {
         assert!(parse(named(good).as_bytes()).is_ok(), "{good:?}");
     }
     for bad in [
         "\u{200d}ab",
-        "ab\u{200d}",
         "a\u{200d}\u{200d}b",
         "\u{200c}ab",
-        "ab\u{200c}",
         "a\u{200c}\u{200d}b",
         "a\u{200d}\u{301}\u{200d}b",
         "a \u{200d}b",
-        "a\u{200d} b",
         "\u{301}\u{200d}b",
-        "a\u{200d}\u{301}",
         "a\u{200d}\u{3164}",
         "\u{200d}",
         // Still refused: tag characters and interlinear annotation.
@@ -688,5 +692,37 @@ fn a_joiner_is_allowed_only_between_two_visible_characters() {
         "a\u{200b}b",
     ] {
         refused(&named(bad), ErrorKind::BadName, "$.steps[1].act.name");
+    }
+}
+
+/// The vector parser and the semantic tree judge a name identically, so the
+/// two crates cannot diverge (UI96 brick 7). Every case here is one where the
+/// parser's former copy of the rule said otherwise.
+#[test]
+fn a_vector_name_is_judged_by_the_semantic_tree_rule() {
+    let named = |name: &str| {
+        full(
+            "\"name\": \"Save\", \"action\"",
+            &format!("\"name\": \"{name}\", \"action\""),
+        )
+    };
+    for name in [
+        "ab\u{200d}",
+        "ab\u{200c}",
+        " Save",
+        "Save ",
+        "a  b",
+        "a\u{e000}",
+        "a\u{fffc}",
+        "a\u{34f}",
+        "\u{301}a",
+        "a\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}",
+        "a\u{fe0f}\u{fe0f}",
+    ] {
+        assert_eq!(
+            parse(named(name).as_bytes()).is_ok(),
+            mosaic_semantics::check_accessible_name(name).is_ok(),
+            "{name:?}"
+        );
     }
 }

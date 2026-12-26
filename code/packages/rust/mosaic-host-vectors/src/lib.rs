@@ -33,8 +33,6 @@
 pub mod corpus;
 #[cfg(doctest)]
 mod growth;
-mod marks;
-mod names;
 pub mod parse;
 pub mod run;
 pub mod schema;
