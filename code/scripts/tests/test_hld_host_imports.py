@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -113,6 +114,62 @@ class TokenizerTests(unittest.TestCase):
         found, _ = hld.check_source("src/a.ts", "#!/usr/bin/env node\nx = .5e+3 + 1_000;\n\nfetch();\n")
         self.assertEqual(found, {"fetch": 4})
         self.assertEqual(hld.tokenize("#!only"), [])
+
+    def test_every_line_terminator_ends_a_line_comment(self):
+        for end in ("\n", "\r", "\u2028", "\u2029"):
+            with self.subTest(end=repr(end)):
+                self.assertEqual(breaches(f'// x{end}import fs from "node:fs";'), {"node:fs"})
+                self.assertEqual(breaches(f"// x{end}process.exit(1);"), {"process.exit"})
+                self.assertEqual(breaches(f"#!/bin/node{end}process.exit(1);"), {"process.exit"})
+
+    def test_an_unterminated_string_does_not_backtrack(self):
+        for quote in ("'", '"'):
+            for newline in ("\n", "\r\n"):
+                text = quote + ("\\" + newline) * 60
+                started = time.monotonic()
+                with self.assertRaises(hld.ScanError):
+                    hld.tokenize(text)
+                self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(hld.tokenize("'a\\\r\nb'")[0].value, "ab")
+
+    def test_a_slash_after_a_value_is_not_a_regex(self):
+        cases = {
+            "let a = i++ / 2; process.exit(1) / 2;": "process.exit",
+            "a = i-- / 2; fetch(u) / 1;": "fetch",
+            "o.in / 2; fetch(u) / 1;": "fetch",
+            "o?.of / 2; fetch(u) / 1;": "fetch",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(breaches(text), {expected})
+        # The control: after a prefix operator or a real keyword it is a regex.
+        self.assertEqual(breaches("x = ++/fetch/.lastIndex; return /fetch/;"), set())
+
+    def test_more_globals_and_their_holders(self):
+        for text, expected in {
+            "window.fetch(u)": "fetch",
+            "self.process.pid": "process.pid",
+            "new XMLHttpRequest()": "XMLHttpRequest",
+            "navigator.userAgent": "navigator",
+            'window["fetch"](u)': "fetch",
+        }.items():
+            with self.subTest(text=text):
+                self.assertEqual(breaches(text), {expected})
+        # `window` and `self` are also ordinary local names.
+        self.assertEqual(breaches("const window = a.slice(); window.every(f); self[0]; g(self);"), set())
+
+    def test_relative_imports_that_leave_src(self):
+        self.assertEqual(breaches('import x from "../local-deps.mjs";'), {"outside-src:local-deps.mjs"})
+        self.assertEqual(
+            breaches('await import("../../tests/a.js");', "src/sub/a.ts"), {"outside-src:tests/a.js"}
+        )
+        self.assertEqual(breaches('import x from "../a.js"; export * from "..";', "src/sub/a.ts"), set())
+
+    def test_host_wrapper_packages(self):
+        for specifier, expected in (("fs-extra", "fs-extra"), ("node-fetch", "node-fetch"), ("glob/sync", "glob")):
+            with self.subTest(specifier=specifier):
+                self.assertEqual(breaches(f'import x from "{specifier}";'), {expected})
+        self.assertEqual(breaches('import x from "@scope/glob"; import y from "globby-like";'), set())
 
     def test_what_cannot_be_read_is_not_clean(self):
         for text in ("/* open", "const a = 'open", "const a = `open", "`${ 1"):

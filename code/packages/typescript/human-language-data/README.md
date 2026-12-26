@@ -459,7 +459,10 @@ const read = fs.readFs(); // a reader gets no writing method
 
 `code/scripts/hld_host_imports.py` fails on new direct host access in `src/`.
 The access that already exists is listed in
-`tests/support/host-violators.json`, which may only shrink.
+`tests/support/host-violators.json`, which may only shrink. It reads tokens, so
+it is not a sandbox: of third-party packages that wrap the host it knows only
+the obvious ones it names (`fs-extra`, `node-fetch` and the like), and a new
+wrapper dependency needs a reviewer's eye.
 
 **Recorded generation gap:** the ports are hand-written interim bridges, to be
 generated from capability contracts. They take host paths, so they do not

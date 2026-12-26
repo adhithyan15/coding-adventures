@@ -475,6 +475,13 @@ listed as gaps until A4.
 * Rule (c) and rule (b) outside the package read only files that mention the
   package name. Not seen: an alias of `Date` or another global, `eval`, a path
   alias that hides the name, and a computed specifier outside the package.
+* Also refused in `src/`: a relative import that leaves `src/`, the globals
+  `XMLHttpRequest` and `navigator` (bare or through `globalThis`, `global`,
+  `window` or `self`; a bare `window` or `self` is an ordinary local name and
+  is not flagged), and the obvious third-party host wrappers named in the
+  checker's `HOST_WRAPPERS` (`fs-extra`, `node-fetch` and the like).
+* Not seen: any other third-party wrapper, and files outside the package that
+  `git grep -I` treats as binary. After `}` a `/` is read as a regex.
 * Still to do: "the workflow runs the base ref's copy" of the checker
   (section 5.1) can only be wired once this copy has merged.
 * `verbatimModuleSyntax` (section 9) was tried on `src/`: no findings, so no

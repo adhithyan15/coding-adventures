@@ -46,8 +46,12 @@ capability contracts later. It runs ``git`` and reads tracked files; only the
 **Coverage gaps, known and accepted.** This reads tokens, not a type-checked
 program. It does not see: an alias (``const D = Date; D.now()``), ``eval`` or
 ``new Function``, a ``tsconfig``/bundler path alias that hides the package name,
-or a computed specifier in a file *outside* the package. A clean run means none
-of the listed shapes was found, not that no host access is possible.
+or a computed specifier in a file *outside* the package. Third-party packages
+that wrap the host are caught only if named in ``HOST_WRAPPERS``; any other
+wrapper passes. Outside the package, candidates come from ``git grep -I``, which
+skips files git considers binary. After ``}`` a ``/`` is read as a regex, never
+a division. A clean run means none of the listed shapes was found, not that no
+host access is possible.
 
 Usage::
 
@@ -103,8 +107,22 @@ TIMERS = frozenset(
     ["setTimeout", "setInterval", "setImmediate", "clearTimeout", "clearInterval", "clearImmediate"]
 )
 #: Globals that are a breach by being mentioned at all.
-BARE_GLOBALS = TIMERS | {"performance", "crypto", "fetch", "WebSocket", "EventSource"}
-GLOBAL_OBJECTS = frozenset(["globalThis", "global"])
+BARE_GLOBALS = TIMERS | {
+    "performance", "crypto", "fetch", "WebSocket", "EventSource", "XMLHttpRequest", "navigator",
+}
+GLOBAL_OBJECTS = frozenset(["globalThis", "global", "window", "self"])
+#: Node has no ``window`` or ``self``, and both are ordinary variable names, so
+#: only a host name read *through* them counts (``window.fetch``), never the
+#: bare word.
+LOCAL_NAMES_TOO = frozenset(["window", "self"])
+#: Well-known third-party packages that are the host under another name. A
+#: short list of the obvious ones, not a complete one (see "Coverage gaps").
+HOST_WRAPPERS = frozenset(
+    [
+        "axios", "cross-spawn", "execa", "fast-glob", "fs-extra", "glob", "got",
+        "graceful-fs", "node-fetch", "rimraf", "shelljs", "undici", "ws",
+    ]
+)
 DYNAMIC = "dynamic-specifier"
 
 
@@ -124,11 +142,16 @@ class Token:
     line: int
 
 
-_ESCAPE = re.compile(r"\\(u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))", re.DOTALL)
+#: JavaScript ends a ``//`` or ``#!`` line at any of these, not only at ``\n``.
+_LINE_END = re.compile("[\n\r\u2028\u2029]")
+_ESCAPE = re.compile(r"\\(u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
 _SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
 _NAME = re.compile(r"(?:[^\W\d]|[$#]|\\u\{[0-9a-fA-F]+\}|\\u[0-9a-fA-F]{4})(?:[\w$]|\\u\{[0-9a-fA-F]+\}|\\u[0-9a-fA-F]{4}|\u200c|\u200d)*")
 _NUMBER = re.compile(r"\.?\d(?:[\w.]|(?<=[eE])[+-])*")
-_STRING = re.compile(r"\"(?:\\\r?\n|\\.|[^\"\\\n])*\"|'(?:\\\r?\n|\\.|[^'\\\n])*'", re.DOTALL)
+#: A backslash-CRLF is one continuation; every other escape is two characters.
+#: The alternatives must not overlap, or an unterminated string backtracks
+#: exponentially.
+_STRING = re.compile(r"\"(?:\\\r\n|\\.|[^\"\\\n])*\"|'(?:\\\r\n|\\.|[^'\\\n])*'", re.DOTALL)
 _REGEX = re.compile(r"/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/[a-z]*")
 #: After these words a ``/`` starts a regular expression, not a division.
 _REGEX_AFTER = frozenset(
@@ -146,19 +169,33 @@ def _unescape(body: str) -> str:
             value = int(code, 16)
             return chr(value) if value <= 0x10FFFF else match.group(0)
         char = match.group(5)
-        return "" if char in "\r\n" else _SIMPLE.get(char, char)
+        return "" if char in ("\r\n", "\r", "\n") else _SIMPLE.get(char, char)
 
     return _ESCAPE.sub(one, body)
 
 
-def _is_value(token: Token | None) -> bool:
-    """Would a ``/`` after this token be a division?"""
+def _is_value(tokens: list[Token], last: int) -> bool:
+    """Would a ``/`` after ``tokens[last]`` be a division?
 
-    if token is None:
+    **Ambiguity kept on purpose:** after ``}`` this says "regex". A ``}`` may
+    close a block (a regex may follow) or an object literal (only a division
+    may), and telling them apart needs a parser. Dividing an object literal is
+    meaningless code, and a regex cannot run past its own line.
+    """
+
+    if last < 0:
         return False
+    token = tokens[last]
     if token.kind == "punct":
+        if token.value in ("++", "--"):
+            return _is_value(tokens, last - 1)  # postfix only after a value
+        if token.value == "!":
+            return _is_value(tokens, last - 1)  # TypeScript's `x!`
         return token.value in (")", "]")
-    return token.kind != "name" or token.value not in _REGEX_AFTER
+    if token.kind != "name" or token.value not in _REGEX_AFTER:
+        return True
+    # `o.in`, `o?.of`: a property that happens to be spelled like a keyword.
+    return last > 0 and tokens[last - 1].value in (".", "?.")
 
 
 def tokenize(text: str, *, strict: bool = True) -> list[Token]:
@@ -172,8 +209,13 @@ def tokenize(text: str, *, strict: bool = True) -> list[Token]:
     #: One entry per open template substitution: how many ``{`` are open in it.
     templates: list[int] = []
     position, line, length = 0, 1, len(text)
+
+    def line_end(start: int) -> int:
+        found = _LINE_END.search(text, start)
+        return found.start() if found else length
+
     if text.startswith("#!"):
-        position = text.find("\n") if "\n" in text else length
+        position = line_end(0)
 
     def emit(kind: str, value: str) -> None:
         tokens.append(Token(kind, value, line))
@@ -200,8 +242,7 @@ def tokenize(text: str, *, strict: bool = True) -> list[Token]:
             line += char == "\n"
             position += 1
         elif text.startswith("//", position):
-            end = text.find("\n", position)
-            position = length if end < 0 else end
+            position = line_end(position)
         elif text.startswith("/*", position):
             end = text.find("*/", position + 2)
             if end < 0:
@@ -230,7 +271,7 @@ def tokenize(text: str, *, strict: bool = True) -> list[Token]:
                 emit("punct", "(")
             line += text.count("\n", position, end)
             position = end
-        elif char == "/" and not _is_value(_before_slash(tokens)) and (
+        elif char == "/" and not _is_value(tokens, len(tokens) - 1) and (
             match := _REGEX.match(text, position)
         ):
             emit("regex", match.group(0))
@@ -246,23 +287,12 @@ def tokenize(text: str, *, strict: bool = True) -> list[Token]:
         else:
             if templates and char in "{}":
                 templates[-1] += 1 if char == "{" else -1
-            value = next((p for p in ("...", "?.") if text.startswith(p, position)), char)
+            value = next((p for p in ("...", "?.", "++", "--") if text.startswith(p, position)), char)
             emit("punct", value)
             position += len(value)
     if templates:
         raise ScanError(f"line {line}: unterminated template substitution")
     return tokens
-
-
-def _before_slash(tokens: list[Token]) -> Token | None:
-    """The token that decides what ``/`` means; sees through TypeScript's ``x!``."""
-
-    if not tokens:
-        return None
-    last = tokens[-1]
-    if last.value == "!" and len(tokens) > 1 and _is_value(tokens[-2]):
-        return tokens[-2]
-    return last
 
 
 # ---------------------------------------------------------------------------
@@ -462,7 +492,8 @@ def ambient_uses(tokens: list[Token], clause: set[int]) -> list[tuple[str, int]]
         if token.value in GLOBAL_OBJECTS:
             member, _ = cursor.member_after(index)
             if member is None:
-                uses.append((token.value, token.line))
+                if token.value not in LOCAL_NAMES_TOO:
+                    uses.append((token.value, token.line))
                 continue
             # Judge `globalThis.X` as if X had been written bare. The member
             # token sits two places on, after `.`, `?.` or `[` (and `?.[`
@@ -534,7 +565,15 @@ def check_source(relative: str, text: str) -> tuple[dict[str, int], list[str]]:
             ):
                 breach(module, item.line)
             continue
+        parts = item.specifier.split("/")
+        package = "/".join(parts[:2]) if item.specifier.startswith("@") else parts[0]
+        if package in HOST_WRAPPERS:
+            breach(package, item.line)
+            continue
         target = _target(relative, item.specifier)
+        # A relative path that leaves src/ reaches code this check never reads.
+        if item.specifier.startswith(".") and target != "src" and not target.startswith("src/"):
+            breach(f"outside-src:{target}", item.line)
         own = f"{PACKAGE_NAME}/"
         if own in target:
             target = target.split(own, 1)[1]
