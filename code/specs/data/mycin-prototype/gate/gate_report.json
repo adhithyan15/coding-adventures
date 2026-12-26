@@ -1,6 +1,6 @@
 {
  "summary": {
-  "object": "cas/objects/286c17aaf48ff32d.json",
+  "object": "cas/objects/62953cc660c2faf3.json",
   "clauses": 14,
   "accepted_at_declared_tier": 8,
   "flagged_downgraded_to_inferred": [
@@ -31,7 +31,7 @@
    "key": "bacterial_meningitis::csf_gram_stain(positive)",
    "lr": 85,
    "status": "ACCEPT",
-   "earned_trust": "consensus",
+   "earned_trust": "multi_society",
    "reason": "byte_quote entails the LR (reader majority)",
    "votes": [
     "ENTAILED",
