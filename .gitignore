@@ -193,6 +193,7 @@ build_output.txt
 /code/packages/rust/mosaic-app-bindings/CHANGELOG.md
 /code/packages/rust/mosaic-package-resolver/CHANGELOG.md
 /code/packages/rust/mosaic-package-manifest/CHANGELOG.md
+/code/packages/rust/mosaic-compile/CHANGELOG.md
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md

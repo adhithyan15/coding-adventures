@@ -10911,6 +10911,7 @@ dependencies = [
 name = "mosaic-package-manifest"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "regex",
  "regex-engine",

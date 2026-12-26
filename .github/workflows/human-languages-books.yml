@@ -165,6 +165,7 @@ jobs:
               'code/packages/rust/mosaic-app-bindings/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-package-resolver/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-package-manifest/CHANGELOG.d/*.md'
+              'code/packages/rust/mosaic-compile/CHANGELOG.d/*.md'
               'code/packages/rust/moslayout-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
               'code/packages/rust/dom-core/CHANGELOG.d/*.md'
@@ -367,6 +368,7 @@ jobs:
             code/packages/rust/mosaic-app-bindings/CHANGELOG.md \
             code/packages/rust/mosaic-package-resolver/CHANGELOG.md \
             code/packages/rust/mosaic-package-manifest/CHANGELOG.md \
+            code/packages/rust/mosaic-compile/CHANGELOG.md \
             code/packages/rust/moslayout-compiler/CHANGELOG.md \
             code/packages/rust/html-parser/CHANGELOG.md \
             code/packages/rust/dom-core/CHANGELOG.md \
