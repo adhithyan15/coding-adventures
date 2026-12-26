@@ -1,0 +1,2 @@
+# Changelog — flat-image-conformance
+

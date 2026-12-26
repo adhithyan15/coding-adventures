@@ -23,6 +23,9 @@ sys.path.insert(0, str(ROOT / "code" / "scripts"))
 import iir_sim_targets as checker
 
 TABLE = json.loads((ROOT / checker.TABLE).read_text("utf-8"))
+TABLE_ENTRY_TEST = (
+    "code/packages/rust/flat-image-conformance/tests/entry_point_on_simulator.rs"
+)
 
 
 class CommittedTable(unittest.TestCase):
@@ -60,6 +63,32 @@ class CommittedTable(unittest.TestCase):
         self.assert_reports(
             self.mutate("ibm704", execution_test=planted),
             "does not use ibm704_simulator",
+        )
+
+    def test_an_entry_point_test_that_skips_lang_aot_fails(self):
+        # Runs the back end on the simulator, but never lays out an image.
+        planted = "code/packages/rust/z80-backend/tests/test_backend.rs"
+        self.assert_reports(
+            self.mutate("z80", entry_point_test=planted), "does not use lang_aot"
+        )
+
+    def test_an_entry_point_test_for_another_machine_fails(self):
+        # The flat-image test never touches the GE-225 simulator or back end.
+        planted = TABLE_ENTRY_TEST
+        self.assert_reports(
+            self.mutate("ge225", entry_point_test=planted), "uses neither"
+        )
+
+    def test_a_missing_entry_point_test_fails(self):
+        planted = "code/packages/rust/z80-backend/tests/no_such_test.rs"
+        self.assert_reports(
+            self.mutate("z80", entry_point_test=planted), "does not exist"
+        )
+
+    def test_entry_point_tests_are_listed(self):
+        self.assertIn(
+            ("flat-image-conformance", "entry_point_on_simulator"),
+            checker.test_targets(ROOT, TABLE),
         )
 
     def test_verified_without_a_test_fails(self):

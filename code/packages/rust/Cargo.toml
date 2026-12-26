@@ -37,6 +37,7 @@ members = [
     "x86_64-backend",
     "twig-aot",
     "lang-aot",
+    "flat-image-conformance",
     "nib-iir-compiler",
     "actionscript-compiler",
     "javascript-iir-compiler",
