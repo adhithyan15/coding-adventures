@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/print-raster",
-  "source_digest": "9b11daf99c90672e82f5ab18a5016ba34fcb72f719ed18b872a309b18a2ec2c2",
+  "source_digest": "4da4f4bdda3469c1dc92333a1da0c123a27c7d50e42d3c95f30066eb52558809",
   "manifest_digest": "c7e471768f85a2d5b1f2723fbc67e3574f7fd8d304003ce590f9b5685c93b816",
   "declared_effects": [],
   "entry_points": [

@@ -145,3 +145,60 @@ fn span_masks_exhaustively() {
         }
     }
 }
+
+/// A caller who raises the height limit can make a page 0 dots wide and four
+/// billion rows tall: it holds no bytes, so nothing may loop over its rows.
+/// (Before the early return in `blit` this test ran for minutes.)
+#[test]
+fn blit_of_a_zero_area_does_no_work() {
+    let tall = RasterLimits {
+        max_height: u32::MAX,
+        ..L
+    };
+    let src = Raster::new(RasterSpec::mono(0, u32::MAX, 300), tall).unwrap();
+    for width in [0, 8] {
+        let height = if width == 0 { u32::MAX } else { 1 };
+        let mut dst = Raster::new(RasterSpec::mono(width, height, 300), tall).unwrap();
+        let before = dst.clone();
+        dst.blit(&src, 0, 0, BlitOp::Replace).unwrap();
+        assert_eq!(dst, before);
+    }
+}
+
+/// The allocator refusing is a typed error, not an abort, and the next,
+/// reasonable, request succeeds.
+#[test]
+fn a_refused_allocation_is_typed_and_recoverable() {
+    let anything = RasterLimits {
+        max_width: u32::MAX,
+        max_height: u32::MAX,
+        max_bytes: usize::MAX,
+    };
+    // 2^29 bytes a row times 2^32 rows: more than any address space we run on.
+    let huge = RasterSpec::mono(u32::MAX, u32::MAX, 300);
+    assert_eq!(
+        Raster::new(huge, anything),
+        Err(RasterError::AllocationFailed)
+    );
+    assert!(Raster::new(RasterSpec::mono(8, 1, 300), anything).is_ok());
+}
+
+/// A source that never says it is done cannot make `collect` read or grow past
+/// the height it declared.
+#[test]
+fn a_source_that_never_ends_is_bounded_by_its_height() {
+    struct Endless(u32);
+    impl RowSource for Endless {
+        fn spec(&self) -> RasterSpec {
+            RasterSpec::mono(8, 3, 300)
+        }
+        fn next_row(&mut self, out: &mut [u8]) -> Result<bool, RasterError> {
+            self.0 += 1;
+            out.fill(0xF0);
+            Ok(true)
+        }
+    }
+    let mut source = Endless(0);
+    assert_eq!(collect(&mut source, L).unwrap().as_bytes(), [0xF0; 3]);
+    assert_eq!(source.0, 3);
+}

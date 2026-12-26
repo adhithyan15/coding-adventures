@@ -391,6 +391,11 @@ impl Raster {
         }
         let (x0, x1) = clip(x, u64::from(src.spec.width), self.spec.width);
         let (y0, y1) = clip(y, u64::from(src.spec.height), self.spec.height);
+        // A page 0 dots wide holds no bytes, so it may be billions of rows tall.
+        // Walking its rows would be work for an area of nothing.
+        if x0 >= x1 {
+            return Ok(());
+        }
         for dy in y0..y1 {
             for dx in x0..x1 {
                 // `x0 >= x`, so the source position is not negative.
