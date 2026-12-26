@@ -16,7 +16,7 @@ With the `testing` feature:
 
 - `testing::conformance::check_dialect` is the kit every dialect must pass:
   DI-P1 to DI-P7, reply meanings, completion, model, refusals, the gate and a
-  page that fails part way through the job. Its module documentation has the table; `tests/conformance.rs`
+  page that fails part way through the job or its second copy. Its module documentation has the table; `tests/conformance.rs`
   shows a fixture and one broken dialect per check that the kit rejects.
 - `testing::toy` is `ToyDialect`, a tiny fully specified printer language
   (PRN03) with a configurable status model, its gate and a reply builder.

@@ -22,9 +22,11 @@
 //! | DI-P6 | a failed encoder repeats its error, a finished one stays finished |
 //! | DI-P7 | a page with fewer or more rows than accepted is never ended |
 //!
-//! Source, DI-P6 and DI-P7 are probed on the first page and on the last, the
-//! latter only after job bytes have left the encoder: an encoder that starts
-//! the job again after a failure would print those bytes twice. A fixture
+//! Source, DI-P6 and DI-P7 are probed on the first page and on the last, on
+//! the first opening of the page and, with two copies, on its second. Rows
+//! fail at the first, the middle and the last. On the last page and in the
+//! second copy the fault must come after job bytes have left the encoder: an
+//! encoder that starts the job again would print those bytes twice. A fixture
 //! whose pages are too small for that to happen is refused.
 //!
 //! Each dialect's tests also wrap it in deliberately broken versions and
@@ -69,6 +71,10 @@ pub struct Violation {
     pub check: Check,
     pub detail: &'static str,
 }
+
+/// How often a failed encoder is asked again. An encoder that repeats its
+/// error a few times and then starts over must not pass.
+const LATER_CALLS: usize = 16;
 
 /// The gate's verdict on a whole job: its summary if it accepts the bytes.
 fn judged<V: ValidatorFactory>(gate: &V, expect: &Expectations, job: &[u8]) -> Option<JobSummary> {
@@ -118,6 +124,18 @@ pub struct Passed {
     pub refusals: usize,
 }
 
+/// The "page done" and "job done" replies a printer can send. The kit
+/// requires each to mean that under [`Completion::Reported`] and never
+/// otherwise.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum CompletionReplies {
+    /// Every such reply. An empty list is refused.
+    Sends(Vec<Vec<u8>>),
+    /// The fixture states that the printer has no such reply, so there is
+    /// nothing to probe. Refused under [`Completion::Reported`].
+    PrinterHasNone,
+}
+
 /// One dialect, described for the kit.
 pub struct Fixture<D: StreamDialect, V> {
     /// A dialect in its initial state.
@@ -133,11 +151,9 @@ pub struct Fixture<D: StreamDialect, V> {
     /// Replies the printer really sends, with their meaning. Must include an
     /// error, and a completion if the status model reports one.
     pub replies: Vec<(Vec<u8>, Verdict)>,
-    /// Every "page done" and "job done" reply the printer can send, whether
-    /// or not the status model says they are reported. The kit requires each
-    /// to mean that under [`Completion::Reported`] and never otherwise. Empty
-    /// only for a printer that has no such reply.
-    pub completion_replies: Vec<Vec<u8>>,
+    /// The printer's completion replies, whether or not the status model
+    /// says they are reported.
+    pub completion_replies: CompletionReplies,
     /// A well-formed reply from a different model.
     pub other_model: Vec<u8>,
     /// Where each command of a job ends, by a decoder of the fixture's own.
@@ -173,20 +189,43 @@ enum Fault {
     Reshaped,
     /// The page cannot be opened.
     OpenFails,
-    /// The middle row cannot be read; a later read would go on after it.
-    RowFails,
-    /// The source ends at the middle row, short of the declared height.
-    EndsEarly,
+    /// A row cannot be read; a later read would go on after it.
+    RowFails(RowAt),
+    /// The source ends at this row, short of the declared height.
+    EndsEarly(RowAt),
     /// The source has one row more than it declared.
     ExtraRow,
 }
 
+/// Which row of a page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowAt {
+    First,
+    Middle,
+    Last,
+}
+
+impl RowAt {
+    /// The fixture's pages have at least two rows.
+    fn index(self, rows: usize) -> usize {
+        match self {
+            RowAt::First => 0,
+            RowAt::Middle => rows / 2,
+            RowAt::Last => rows - 1,
+        }
+    }
+}
+
 /// In this order: a whole page first, then faults inside one.
-const FAULTS: [Fault; 5] = [
+const FAULTS: [Fault; 9] = [
     Fault::Reshaped,
     Fault::OpenFails,
-    Fault::RowFails,
-    Fault::EndsEarly,
+    Fault::RowFails(RowAt::First),
+    Fault::RowFails(RowAt::Middle),
+    Fault::RowFails(RowAt::Last),
+    Fault::EndsEarly(RowAt::First),
+    Fault::EndsEarly(RowAt::Middle),
+    Fault::EndsEarly(RowAt::Last),
     Fault::ExtraRow,
 ];
 
@@ -195,6 +234,8 @@ struct Faulty {
     pages: Vec<Raster>,
     page: u32,
     fault: Fault,
+    /// Openings of that page that are still to go well.
+    sound: u32,
 }
 
 impl DeviceJob for Faulty {
@@ -206,6 +247,10 @@ impl DeviceJob for Faulty {
     }
     fn open_page(&mut self, index: u32) -> Result<PageData, JobSourceError> {
         if index != self.page {
+            return self.inner.open_page(index);
+        }
+        if let Some(left) = self.sound.checked_sub(1) {
+            self.sound = left;
             return self.inner.open_page(index);
         }
         if self.fault == Fault::OpenFails {
@@ -220,7 +265,7 @@ impl DeviceJob for Faulty {
             .filter_map(|y| page.row(y).map(<[u8]>::to_vec))
             .collect();
         let middle = rows.len() / 2;
-        // The fixture's pages have at least two rows.
+        let height = rows.len();
         if matches!(self.fault, Fault::Reshaped | Fault::ExtraRow) {
             rows.push(rows[middle].clone());
         }
@@ -231,8 +276,14 @@ impl DeviceJob for Faulty {
             spec,
             rows,
             at: 0,
-            fails_at: (self.fault == Fault::RowFails).then_some(middle),
-            ends_at: (self.fault == Fault::EndsEarly).then_some(middle),
+            fails_at: match self.fault {
+                Fault::RowFails(at) => Some(at.index(height)),
+                _ => None,
+            },
+            ends_at: match self.fault {
+                Fault::EndsEarly(at) => Some(at.index(height)),
+                _ => None,
+            },
         })))
     }
 }
@@ -572,11 +623,16 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             "completion replies do not match the status model",
         )?;
         self.check_completion(model.completion == Completion::Reported)?;
+        let busy = self.replies.iter().any(|(_, v)| *v == Verdict::Busy);
         ensure(
-            !dialect.completion_needs_busy()
-                || self.replies.iter().any(|(_, v)| *v == Verdict::Busy),
+            !dialect.completion_needs_busy() || busy,
             Check::Completion,
             "completion needs a busy report the printer never sends",
+        )?;
+        ensure(
+            dialect.completion_needs_busy() || !busy || model.completion != Completion::Reported,
+            Check::Completion,
+            "the printer says busy, yet completion does not wait for it",
         )?;
         ensure(
             self.replies.iter().any(|(_, v)| *v == Verdict::Error),
@@ -588,11 +644,24 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
     /// PRN03 contract 6, probed with the printer's own completion replies in
     /// every phase: only a reported completion confirms a job by itself.
     fn check_completion(&self, reported: bool) -> Checked {
-        ensure(
-            !reported || !self.completion_replies.is_empty(),
-            Check::Completion,
-            "no completion reply to probe",
-        )?;
+        let probes: &[Vec<u8>] = match &self.completion_replies {
+            CompletionReplies::Sends(all) => {
+                ensure(
+                    !all.is_empty(),
+                    Check::Completion,
+                    "no completion reply to probe",
+                )?;
+                all
+            }
+            CompletionReplies::PrinterHasNone => {
+                ensure(
+                    !reported,
+                    Check::Completion,
+                    "completion is reported, by no reply",
+                )?;
+                &[]
+            }
+        };
         let phases = [
             JobPhase::Idle,
             JobPhase::Preflight,
@@ -604,8 +673,8 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         ];
         let samples = self.replies.iter().map(|(reply, _)| reply);
         for phase in phases {
-            for (probe, reply) in (self.completion_replies.iter().map(|r| (true, r)))
-                .chain(samples.clone().map(|r| (false, r)))
+            for (probe, reply) in
+                (probes.iter().map(|r| (true, r))).chain(samples.clone().map(|r| (false, r)))
             {
                 let got = self.reports_in(reply, reply.len(), phase)?;
                 completion_means(&got, probe, reported)?;
@@ -639,7 +708,8 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         Ok(())
     }
 
-    /// Every fault on the first page and on the last.
+    /// Every fault on the first page and on the last, in the first copy and
+    /// in the second.
     fn check_source(&self) -> Checked {
         ensure(
             self.pages.iter().all(|page| page.spec().height >= 2),
@@ -647,37 +717,50 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             "a page is too short to fail in the middle",
         )?;
         let last = self.pages.len() as u32 - 1;
-        for page in [0, last] {
-            for fault in FAULTS {
-                self.check_fault(page, fault, page == last)?;
+        for copies in [1, 2] {
+            for page in [0, last] {
+                for fault in FAULTS {
+                    self.check_fault(page, fault, copies)?;
+                }
             }
         }
         Ok(())
     }
 
-    /// One encoder, one fault: it must stop without ending the page, and
-    /// then stay stopped with the same error.
-    fn check_fault(&self, page: u32, fault: Fault, mid_job: bool) -> Checked {
+    /// One encoder, one fault, on the page's last opening of `copies`: it
+    /// must stop without ending that copy of the page, and then stay stopped
+    /// with the same error.
+    fn check_fault(&self, page: u32, fault: Fault, copies: u16) -> Checked {
+        let mid_job = copies > 1 || page > 0;
         let check = match fault {
-            Fault::EndsEarly | Fault::ExtraRow => Check::DiP7,
-            Fault::Reshaped | Fault::OpenFails | Fault::RowFails => Check::Source,
+            Fault::EndsEarly(_) | Fault::ExtraRow => Check::DiP7,
+            Fault::Reshaped | Fault::OpenFails | Fault::RowFails(_) => Check::Source,
         };
         let (mut encoder, expect) = self
-            .begin(&self.specs(), &JobTicket::default())
+            .begin(
+                &self.specs(),
+                &JobTicket {
+                    copies,
+                    ..JobTicket::default()
+                },
+            )
             .map_err(|_| violation(Check::Fixture, "the sample job was refused"))?;
         let mut job = Faulty {
             inner: self.job(),
             pages: self.pages.clone(),
             page,
             fault,
+            sound: u32::from(copies) - 1,
         };
+        let mut ended = 0;
         let mut out = vec![0; MIN_CHUNK];
         let mut sent = Vec::new();
         let mut first = None;
         for _ in 0..100_000 {
             match encoder.next(&mut job, &mut out) {
                 Ok(Emit::Bytes { len, boundary }) => {
-                    ensure(!ends_page(boundary, page), check, "a faulty page was ended")?;
+                    ended += u16::from(ends_page(boundary, page));
+                    ensure(ended < copies, check, "a faulty page was ended")?;
                     let bytes = out
                         .get(..len)
                         .ok_or(violation(check, "an overlong chunk"))?;
@@ -703,10 +786,8 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
         )?;
         // Later calls, with the faulty job and with a sound one.
         let mut sound = self.job();
-        for (call, size) in [MIN_CHUNK, 4096, MIN_CHUNK, 1 << 16]
-            .into_iter()
-            .enumerate()
-        {
+        let sizes = [MIN_CHUNK, 4096, MIN_CHUNK, 1 << 16];
+        for (call, size) in sizes.into_iter().cycle().take(LATER_CALLS).enumerate() {
             let mut out = vec![0; size];
             let again = if call % 2 == 0 {
                 encoder.next(&mut sound, &mut out)

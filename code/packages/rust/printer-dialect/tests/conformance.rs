@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use command_stream::validate::{JobSummary, JobValidator, ValidationError};
 use print_raster::{Raster, RasterError, RasterLimits, RasterSpec, RowSource};
-use printer_dialect::testing::conformance::{check_dialect, Check, Fixture};
+use printer_dialect::testing::conformance::{check_dialect, Check, CompletionReplies, Fixture};
 use printer_dialect::testing::drain_encoder;
 use printer_dialect::testing::toy::*;
 use printer_dialect::*;
@@ -80,7 +80,10 @@ fn fixture<D: StreamDialect, V: ValidatorFactory>(
         pages: vec![page(40), page(7)],
         refused_page: RasterSpec::mono(TOY_WIDTH_PX + 1, 8, TOY_DPI),
         replies: replies(completion),
-        completion_replies: vec![reply(event::PAGE_DONE, 0), reply(event::JOB_DONE, 0)],
+        completion_replies: CompletionReplies::Sends(vec![
+            reply(event::PAGE_DONE, 0),
+            reply(event::JOB_DONE, 0),
+        ]),
         other_model: toy_reply(TOY_MODEL + 1, event::CONTINUE, 0, TOY_WIDTH_MM).to_vec(),
         command_ends: toy_command_ends,
     }
@@ -156,6 +159,12 @@ const CHANGES_ITS_ERROR: u8 = 34;
 const READS_THE_WHOLE_JOB_FIRST: u8 = 35;
 const CLAIMS_COMPLETION_UNREPORTED: u8 = 36;
 const CLAIMS_LOADED_WIDTH: u8 = 37;
+const STICKS_FOR_FOUR_CALLS: u8 = 38;
+const RESTARTS_IN_THE_SECOND_COPY: u8 = 39;
+const PADS_A_LOST_LAST_ROW: u8 = 40;
+const PADS_AN_EMPTY_PAGE: u8 = 41;
+const NEEDS_NO_BUSY_REPORT: u8 = 42;
+const DONE_ONLY_WHILE_AWAITING: u8 = 43;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -194,6 +203,7 @@ impl<const FLAW: u8> DeviceJob for Watch<'_, FLAW> {
                 }
                 Ok(PageData::Rows(Box::new(WatchRows::<FLAW> {
                     left: rows.spec().height,
+                    padding: false,
                     rows,
                     seen: self.seen.clone(),
                 })))
@@ -209,6 +219,8 @@ impl<const FLAW: u8> DeviceJob for Watch<'_, FLAW> {
 struct WatchRows<const FLAW: u8> {
     /// Rows still owed by the declared height.
     left: u32,
+    /// The source gave no row at all, and blank ones stand in.
+    padding: bool,
     rows: Box<dyn RowSource>,
     seen: Rc<Seen>,
 }
@@ -223,6 +235,14 @@ impl<const FLAW: u8> RowSource for WatchRows<FLAW> {
         }
         let got = self.rows.next_row(out);
         if FLAW == PADS_SHORT_PAGES && got == Ok(false) && self.left > 0 {
+            self.left -= 1;
+            return Ok(true);
+        }
+        self.padding |= self.left == self.rows.spec().height && got == Ok(false);
+        if (FLAW == PADS_A_LOST_LAST_ROW && got == Ok(false) && self.left == 1)
+            || (FLAW == PADS_AN_EMPTY_PAGE && self.padding && self.left > 0)
+        {
+            out.fill(0);
             self.left -= 1;
             return Ok(true);
         }
@@ -271,6 +291,24 @@ struct BrokenEncoder<const FLAW: u8> {
     held: Option<u8>,
     failed: bool,
     done: bool,
+    /// The error being repeated, and how often it has been.
+    latched: Option<(EncodeError, u32)>,
+    /// Page ends written so far.
+    ends: usize,
+}
+
+impl<const FLAW: u8> BrokenEncoder<FLAW> {
+    /// Forgets everything and writes the job from the start.
+    fn restart(&mut self, tag: JobTag) {
+        let header = JobHeader {
+            tag: &tag,
+            page_count: self.specs.len() as u32,
+            page_specs: &self.specs,
+        };
+        self.inner = ToyDialect::default()
+            .begin_job(&header, &media(), &self.ticket)
+            .expect("accepted before");
+    }
 }
 
 impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
@@ -319,6 +357,13 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
             self.owed = None;
             return Err(EncodeError::Source(JobSourceError::Unavailable));
         }
+        if let Some((error, repeats)) = self.latched.take() {
+            if repeats < 4 {
+                self.latched = Some((error, repeats + 1));
+                return Err(error);
+            }
+            self.restart(*job.tag());
+        }
         let size = out.len();
         let mut watched = Watch::<FLAW> {
             job: &mut *job,
@@ -334,15 +379,22 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
             && (FLAW == RESTARTS_AFTER_ERROR
                 || (FLAW == STICKS_ON_OPEN_ONLY && !self.seen.open_failed.get()))
         {
-            let tag = *job.tag();
-            let header = JobHeader {
-                tag: &tag,
-                page_count: self.specs.len() as u32,
-                page_specs: &self.specs,
-            };
-            self.inner = ToyDialect::default()
-                .begin_job(&header, &media(), &self.ticket)
-                .expect("accepted before");
+            self.restart(*job.tag());
+        }
+        if let Err(error) = got {
+            if FLAW == STICKS_FOR_FOUR_CALLS {
+                self.latched = Some((error, 0));
+            }
+            if FLAW == RESTARTS_IN_THE_SECOND_COPY && self.ends >= self.specs.len() {
+                self.restart(*job.tag());
+            }
+        }
+        if let Ok(Emit::Bytes {
+            boundary: Boundary::PageEnd { .. },
+            ..
+        }) = got
+        {
+            self.ends += 1;
         }
         let fresh = !self.failed;
         self.failed |= got.is_err();
@@ -442,14 +494,26 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
         "broken"
     }
     fn completion_needs_busy(&self) -> bool {
-        FLAW != CLAIMS_COMPLETION_UNREPORTED && self.0.completion_needs_busy()
+        ![
+            CLAIMS_COMPLETION_UNREPORTED,
+            NEEDS_NO_BUSY_REPORT,
+            DONE_ONLY_WHILE_AWAITING,
+        ]
+        .contains(&FLAW)
+            && self.0.completion_needs_busy()
     }
     fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities {
         self.0.capabilities(id)
     }
     fn status_model(&self, id: &DeviceIdentity) -> StatusModel {
         let mut model = self.0.status_model(id);
-        if FLAW == DENIES_COMPLETION || FLAW == CLAIMS_COMPLETION_UNREPORTED {
+        if [
+            DENIES_COMPLETION,
+            CLAIMS_COMPLETION_UNREPORTED,
+            DONE_ONLY_WHILE_AWAITING,
+        ]
+        .contains(&FLAW)
+        {
             model.completion = Completion::None;
         }
         model
@@ -507,6 +571,12 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
             }
             ANY_MODEL => report.model = ModelMatch::Expected,
             REFUSES_OWN_MODEL => report.model = ModelMatch::Other,
+            DONE_ONLY_WHILE_AWAITING
+                if !matches!(phase, JobPhase::Awaiting { .. })
+                    && matches!(report.verdict, Verdict::PageDone | Verdict::JobDone) =>
+            {
+                report.verdict = Verdict::Continue
+            }
             _ => {}
         }
         report
@@ -544,6 +614,8 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
             held: None,
             failed: false,
             done: false,
+            latched: None,
+            ends: 0,
         })
     }
     fn expectations(
@@ -607,6 +679,11 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<CHANGES_ITS_ERROR>(), Check::DiP6),
         // Not wrong, but then no fault can come after a byte: refused.
         (rejected::<READS_THE_WHOLE_JOB_FIRST>(), Check::Fixture),
+        (rejected::<STICKS_FOR_FOUR_CALLS>(), Check::DiP6),
+        (rejected::<RESTARTS_IN_THE_SECOND_COPY>(), Check::DiP6),
+        (rejected::<PADS_A_LOST_LAST_ROW>(), Check::DiP7),
+        (rejected::<PADS_AN_EMPTY_PAGE>(), Check::DiP7),
+        (rejected::<NEEDS_NO_BUSY_REPORT>(), Check::Completion),
     ];
     for (i, (got, want)) in got.into_iter().enumerate() {
         assert_eq!(got, want, "control {i}");
@@ -667,14 +744,21 @@ fn a_fixture_that_gives_nothing_to_check_is_rejected() {
         Check::Completion
     );
     // Nothing to probe completion with, or something that is not one.
-    assert_eq!(run(|f| f.completion_replies.clear()), Check::Completion);
     assert_eq!(
-        run(|f| f.completion_replies = vec![reply(event::IDLE, 0)]),
+        run(|f| f.completion_replies = CompletionReplies::Sends(Vec::new())),
+        Check::Completion
+    );
+    assert_eq!(
+        run(|f| f.completion_replies = CompletionReplies::PrinterHasNone),
+        Check::Completion
+    );
+    assert_eq!(
+        run(|f| f.completion_replies = CompletionReplies::Sends(vec![reply(event::IDLE, 0)])),
         Check::Completion
     );
     // A "completion reply" that is no reply at all.
     assert_eq!(
-        run(|f| f.completion_replies = vec![Vec::new()]),
+        run(|f| f.completion_replies = CompletionReplies::Sends(vec![Vec::new()])),
         Check::Completion
     );
     // A status model that reports, with no completion to show.
@@ -810,4 +894,75 @@ fn a_gate_that_miscounts_lines_is_rejected() {
         Completion::Reported,
     ));
     assert_eq!(got.unwrap_err().check, Check::Gate);
+}
+
+/// Under a model that reports no completion, "done" in one phase only is still
+/// "done"; and leaving the probes out is not a way round the check.
+#[test]
+fn done_without_reported_completion_is_found_in_any_phase() {
+    let f = fixture(
+        broken::<DONE_ONLY_WHILE_AWAITING>,
+        ToyGate,
+        Completion::None,
+    );
+    assert_eq!(
+        check_dialect(&f).expect_err("passed").check,
+        Check::Completion
+    );
+    let mut f = fixture(
+        broken::<CLAIMS_COMPLETION_UNREPORTED>,
+        ToyGate,
+        Completion::None,
+    );
+    f.completion_replies = CompletionReplies::Sends(Vec::new());
+    assert_eq!(
+        check_dialect(&f).expect_err("passed").check,
+        Check::Completion
+    );
+}
+
+/// A dialect that says what is loaded is refused even where the gate takes no
+/// notice of it.
+#[test]
+fn a_claimed_loaded_width_is_refused_whatever_the_gate_does() {
+    let f = fixture(
+        broken::<CLAIMS_LOADED_WIDTH>,
+        NeverChecks,
+        Completion::Reported,
+    );
+    assert_eq!(check_dialect(&f).expect_err("passed").check, Check::Gate);
+}
+
+struct NeverChecks;
+struct Unchecked(<ToyGate as ValidatorFactory>::Validator);
+
+impl JobValidator for Unchecked {
+    fn push(&mut self, bytes: &[u8]) -> Result<(), ValidationError> {
+        self.0.push(bytes)
+    }
+    fn finish(&mut self) -> Result<JobSummary, ValidationError> {
+        self.0.finish().map(|s| JobSummary {
+            media_checked: false,
+            ..s
+        })
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
+impl ValidatorFactory for NeverChecks {
+    type Validator = Unchecked;
+    fn for_job(&self, expect: &Expectations) -> Result<Unchecked, ValidationError> {
+        ToyGate.for_job(expect).map(Unchecked)
+    }
+}
+
+/// Saying outright that there is no completion reply is allowed where none is
+/// reported.
+#[test]
+fn a_printer_with_no_completion_reply_may_say_so() {
+    let mut f = fixture(unreported, ToyGate, Completion::None);
+    f.completion_replies = CompletionReplies::PrinterHasNone;
+    assert!(check_dialect(&f).is_ok());
 }

@@ -225,10 +225,14 @@ exist exactly when the status model says `Reported`, that another model is told
 apart, that impossible jobs are refused, that the gate accepts the encoder's
 job and refuses damaged ones and another page count, and that neither the
 dialect nor the gate claims a media check. It fails one page at a time (will
-not open, changes shape, loses a row, ends early, has a row over) on the first
-page and, after bytes have left, on the last: the encoder must stop without
-ending that page and return the same error from then on (contract item 7,
-DI-P7). The kit runs DI-P1 to DI-P7. DI-P8 is run in part (page counts, not
+not open, changes shape, loses or ends at its first, middle or last row, has a
+row over) on the first page and on the last, on the first opening and, with two
+copies, on the second: the encoder must stop without ending that copy of the
+page and return the same error from then on, however often it is asked
+(contract item 7, DI-P7). Under `Reported`, a dialect whose printer says busy
+must set `completion_needs_busy`. The fixture lists the completion replies
+(`CompletionReplies::Sends`) or states `PrinterHasNone`; an empty list is
+refused. The kit runs DI-P1 to DI-P7. DI-P8 is run in part (page counts, not
 raster lines, which not every gate counts) and DI-P9 not at all: it cannot know
 a dialect's unknown bits. Both are shown on the toy only, and each dialect owes
 its own tests of them.
