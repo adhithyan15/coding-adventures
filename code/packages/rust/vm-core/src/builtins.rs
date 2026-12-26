@@ -700,12 +700,12 @@ mod tests {
     }
 
     #[test]
-    fn dyn_arith_computes_and_wraps() {
+    fn dyn_arith_computes_and_traps() {
         let reg = BuiltinRegistry::new();
         assert_eq!(reg.call("+", &[Value::Int(20), Value::Int(22)]).unwrap(), Value::Int(42));
         assert_eq!(reg.call("-", &[Value::Int(50), Value::Int(8)]).unwrap(), Value::Int(42));
         assert_eq!(reg.call("*", &[Value::Int(6), Value::Int(7)]).unwrap(), Value::Int(42));
-        // Integer overflow wraps (the i64 tagged-value model), never panics.
+        // Integer overflow traps (LANG83 A1), never panics or wraps.
         for (sym, a, b) in [("+", i64::MAX, 1), ("-", i64::MIN, 1), ("*", i64::MAX, 2)] {
             assert!(
                 matches!(reg.call(sym, &[Value::Int(a), Value::Int(b)]),
