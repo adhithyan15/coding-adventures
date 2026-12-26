@@ -2,6 +2,7 @@
 //! is not performed. Late coming back, or never coming back: it is in doubt.
 //! Either way the machine is told, and the driver never tries again.
 
+#[path = "../src/test_support.rs"]
 mod support;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};

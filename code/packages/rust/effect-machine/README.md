@@ -14,10 +14,10 @@ and the client core are built as machines on top.
 | Item | What it is |
 |---|---|
 | `Machine` | `handle(input, now, &mut Outbox)` and `lapsed(..)`; its effects are `Timed` |
-| `Outbox` | `effect(e) -> EffectId`, `event(e)`, `wake_at(t)` |
+| `Outbox` | `effect(e) -> EffectId`, `event(e)`, `wake_at(t)`, `cancel(id) -> bool` |
 | `Driver` | how one host performs effects and waits |
 | `run_blocking` | runs a machine on the calling thread, with a step budget |
-| `Lapsed` | why an effect has no result: `NotStarted`, `InDoubt`, `Abandoned` |
+| `Lapsed` | why an effect has no result: `NotStarted`, `InDoubt`, `Abandoned`, `Cancelled` |
 | `TableMachine` | a compiled control table and its data as a `Machine`; you write `TableData`, no `handle` |
 
 ## What the blocking driver promises
@@ -33,15 +33,16 @@ when `handle` returns.** Each property is tested against a deliberate defect.
 | EM-P4 | a due timer and a waiting effect take turns, so neither starves |
 | EM-P5 | a wake-up stays pending until the clock reaches it, even if a wait returns early |
 | EM-P6 | `TableMachine` handles every state, event and guard answer: the listed step, or `rejected` |
-| EM-P7 | every id issued by a handled or torn step gets exactly one committed report: its result, `NotStarted`, `InDoubt` or `Abandoned` |
+| EM-P7 | every id issued by a handled or torn step gets exactly one committed report: its result, `NotStarted`, `InDoubt`, `Abandoned` or `Cancelled` |
 | EM-P8 | a step commits when `handle` returns, and the commit is field writes only |
 | EM-P9 | only effects queued by committed steps are performed, each at most once |
 | EM-P10 | what a torn step queued is `Abandoned`: never performed, and the driver does not ask for it again |
-| EM-P11 | `NotStarted` and `Abandoned` mean `perform` was not called; once it is, only the result or `InDoubt` follows. Nothing is performed at or after its deadline |
+| EM-P11 | `NotStarted`, `Abandoned` and `Cancelled` mean `perform` was not called; once it is, only the result or `InDoubt` follows. Nothing is performed at or after its deadline |
 | EM-P12 | after any return or unwind `first` is untouched, accepted or torn, and a handled `first` is never handled again |
 | EM-P13 | owed reports and waiting events go before `first` |
 | EM-P14 | an event leaves only after the sink returns (at least once, in order); `accepted` is written before delivery |
 | EM-P15 | a wake-up is cleared only in the write that hands its timer to a step; a torn timer step owes it again |
+| EM-P16 | exactly the effects cancelled by a committed step (or between calls) are `Cancelled`: never performed, never asked for again by the driver |
 
 **Resending.** Look at `first` after a return or a caught panic:
 
@@ -57,6 +58,13 @@ reports it; asking for a new effect is a person's decision. A result that was
 being handled when `handle` panicked comes back as `InDoubt`, and so goes to a
 person.
 
+**Cancelling.** `out.cancel(id)` takes a queued effect back, for instance the
+rest of a job whose first part is in doubt. Inside `handle` it is part of the
+step: it applies when `handle` returns, and a torn step cancels nothing (its
+input is owed again, so the machine can cancel again). It returns `false` for an
+effect that is no longer queued, and while an unwound call has not yet been
+sorted out by the next one.
+
 **Deadlines.** Every effect of a `Machine` implements `Timed`; make the
 deadline with `mono_clock`'s `Wait::after`, so it is never early. It is reached
 when `now >= deadline`. Every machine says what `Lapsed` means to it:
@@ -65,6 +73,7 @@ when `now >= deadline`. Every machine says what `Lapsed` means to it:
 |---|---|
 | the deadline was reached while the effect was queued | `NotStarted` |
 | the step that queued it did not return | `Abandoned` |
+| a step cancelled it while it was queued | `Cancelled` |
 | `perform` returned at or after the deadline | `InDoubt` with the late result |
 | an unwind lost the result, and the host caught it | `InDoubt` with no result, on the next run with the same `Outbox` |
 
@@ -72,7 +81,9 @@ The blocking driver cannot interrupt a `perform` that never returns, so
 `Driver::perform` must honour the deadline itself. A clock that stalls expires
 nothing; the step budget ends the run and the work stays in the outbox.
 `next_effect` and `take_effects` take effects by hand and give up every promise
-above (they give nothing while a step is running or torn).
+above (they give nothing while a step is running or torn). A shell driver that
+uses them must supply its own deadlines, its own report of an effect in doubt
+and its own handling of a step that unwound.
 
 **Limits.** This is memory, not a journal: a process crash, abort or power cut
 loses the outbox. Where that matters, write a durable `Began` before the effect

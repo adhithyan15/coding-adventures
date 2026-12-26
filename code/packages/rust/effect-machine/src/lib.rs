@@ -41,7 +41,13 @@
 //!
 //! [`run_blocking`] performs effects one at a time on the calling thread. The
 //! other driver is a C ABI, where a shell performs them and reports back; it
-//! lives in another crate and needs nothing from this one beyond [`Outbox`].
+//! lives in another crate.
+//!
+//! **A shell driver gets none of [`run_blocking`]'s guarantees from this
+//! crate.** It takes effects by hand ([`Outbox::next_effect`]), which checks
+//! no deadline, records nothing in flight and has no recovery: it must supply
+//! its own deadlines, its own report of an effect in doubt and its own
+//! handling of a step that unwound.
 //!
 //! ```
 //! use effect_machine::{run_blocking, Driver, EffectId, End, Lapsed, Machine, Outbox, Timed};
@@ -86,7 +92,7 @@
 //! ```
 
 #![forbid(unsafe_code)]
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
 
@@ -100,6 +106,17 @@ use alloc::vec::Vec;
 
 use mono_clock::{Ticks, Wait};
 use state_machine::table::{ErrorOf, TableRun, TableSpec};
+
+// The unit tests that switch on a deliberate defect of the loop live in the
+// crate, under `cfg(test)`, so that no build of a dependent can reach one.
+#[cfg(test)]
+extern crate self as effect_machine;
+#[cfg(test)]
+mod properties;
+#[cfg(test)]
+mod sweep;
+#[cfg(test)]
+mod test_support;
 
 /// The largest id an [`Outbox`] hands out: the largest integer a JSON double
 /// holds exactly, because a shell written in JavaScript must send it back
@@ -128,6 +145,7 @@ pub trait Timed {
 /// ```text
 ///   queued ──(deadline reached)──────────────► NotStarted   nothing happened
 ///   queued by a step that unwound ───────────► Abandoned    nothing happened
+///   queued, then cancelled by a step ────────► Cancelled    nothing happened
 ///   queued ──► performing ──(returns late)───► InDoubt      may have happened
 ///                        └──(unwinds, caught)► InDoubt      may have happened
 ///   result ──► handle unwinds ───────────────► InDoubt      may have happened
@@ -151,6 +169,12 @@ pub enum Lapsed<Input> {
     /// be half updated, and the input it was handling may come again. A person
     /// decides.
     Abandoned {
+        /// The effect.
+        id: EffectId,
+    },
+    /// The machine cancelled it with [`Outbox::cancel`]; it was never
+    /// performed. Do not ask again on your own.
+    Cancelled {
         /// The effect.
         id: EffectId,
     },
@@ -230,6 +254,7 @@ enum Outcome {
     NotStarted,
     InDoubt,
     Abandoned,
+    Cancelled,
 }
 
 /// Reports owed to the machine for the ids `first..=last`, all with one
@@ -241,11 +266,11 @@ struct Owed {
     outcome: Outcome,
 }
 
-/// A deliberate defect of the loop, for the negative controls in the tests.
-/// Nothing can set one unless the test-only feature `mutants` is on.
-#[doc(hidden)]
+/// A deliberate defect of the loop, for the negative controls in the unit
+/// tests. Outside them nothing can switch one on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Flaw {
+#[cfg_attr(not(test), allow(dead_code))]
+enum Flaw {
     DueFirst,
     ForgetsEarly,
     SkipsExpired,
@@ -255,6 +280,8 @@ pub enum Flaw {
     AcceptAfterDeliver,
     ClearWakeBeforeWait,
     KeepAboveMark,
+    CancelAtOnce,
+    CancelIgnored,
 }
 
 /// What a machine asked for and said, waiting for the host to take it.
@@ -274,9 +301,13 @@ pub struct Outbox<Effect, Event> {
     owed: VecDeque<Owed>,
     accepted: u64,
     torn: u64,
+    /// Ids the running step has cancelled; applied only if it commits.
+    cancelling: Vec<EffectId>,
+    /// A step unwound and the next call has not yet sorted out what it left.
+    unwound: bool,
     /// The defect under test, if any.
-    #[cfg(feature = "mutants")]
-    pub flaw: Option<Flaw>,
+    #[cfg(test)]
+    flaw: Option<Flaw>,
 }
 
 impl<Effect, Event> Default for Outbox<Effect, Event> {
@@ -303,7 +334,9 @@ impl<Effect, Event> Outbox<Effect, Event> {
             owed: VecDeque::new(),
             accepted: 0,
             torn: 0,
-            #[cfg(feature = "mutants")]
+            cancelling: Vec::new(),
+            unwound: false,
+            #[cfg(test)]
             flaw: None,
         }
     }
@@ -332,6 +365,45 @@ impl<Effect, Event> Outbox<Effect, Event> {
     /// and stays until it is taken.
     pub fn wake_at(&mut self, at: Ticks) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
+    }
+
+    /// Cancels a queued effect: it will not be performed, and it is reported
+    /// [`Lapsed::Cancelled`]. Returns whether `id` was there to cancel (an
+    /// effect already performed, or already cancelled, is not).
+    ///
+    /// Called from [`Machine::handle`] it is part of the step: it takes effect
+    /// when `handle` returns, and a step that unwinds cancels nothing. Refused
+    /// while what an unwound call left has not been sorted out.
+    pub fn cancel(&mut self, id: EffectId) -> bool {
+        let queued = self.effects.iter().any(|(other, _)| *other == id);
+        if self.unwound || !queued || self.cancelling.contains(&id) {
+            return false;
+        }
+        match self.phase {
+            Phase::Performing(_) => return false,
+            Phase::Handling { .. } if !self.has(Flaw::CancelAtOnce) => self.cancelling.push(id),
+            _ => {
+                self.cancelling.push(id);
+                drop(self.apply_cancels());
+            }
+        }
+        true
+    }
+
+    /// Moves the cancelled effects to the owed reports and returns their
+    /// payloads, so that they are dropped after every field is written.
+    fn apply_cancels(&mut self) -> Vec<Effect> {
+        let mut ids = core::mem::take(&mut self.cancelling);
+        ids.sort_unstable();
+        let mut payloads = Vec::with_capacity(ids.len());
+        for id in ids {
+            let at = self.effects.iter().position(|(other, _)| *other == id);
+            if let Some((_, effect)) = at.and_then(|at| self.effects.remove(at)) {
+                self.owe(id.0, id.0, Outcome::Cancelled);
+                payloads.push(effect);
+            }
+        }
+        payloads
     }
 
     /// Takes the oldest queued effect, **by hand**: for testing a machine
@@ -398,9 +470,9 @@ impl<Effect, Event> Outbox<Effect, Event> {
     }
 
     fn has(&self, flaw: Flaw) -> bool {
-        #[cfg(feature = "mutants")]
+        #[cfg(test)]
         return self.flaw == Some(flaw);
-        #[cfg(not(feature = "mutants"))]
+        #[cfg(not(test))]
         {
             let _ = flaw;
             false
@@ -439,6 +511,9 @@ impl<Effect, Event> Outbox<Effect, Event> {
     /// Turns what an unwound call left behind into what is now owed. It calls
     /// nobody until every field is written.
     fn recover(&mut self) {
+        // What a torn step cancelled is not cancelled.
+        self.cancelling.clear();
+        self.unwound = false;
         match core::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Idle => {}
             Phase::Performing(id) => self.owe_first(id, Outcome::InDoubt),
@@ -559,7 +634,7 @@ enum Turn<Input> {
 /// | unwound during | then |
 /// |---|---|
 /// | `perform`, or the clock after it | the effect is [`Lapsed::InDoubt`] |
-/// | `handle` | what it queued is [`Lapsed::Abandoned`], never performed |
+/// | `handle` | what it queued is [`Lapsed::Abandoned`], never performed; what it cancelled stays queued |
 /// | ... handling a result | and that effect is [`Lapsed::InDoubt`] |
 /// | ... handling a report | and the report is given again |
 /// | ... handling a timer | and the wake-up is owed again |
@@ -636,15 +711,17 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         }
         let mark = out.last_id;
         out.phase = Phase::Handling { mark, source };
+        let step = Unwinding(&mut *out);
         let input = match turn {
             Turn::First => first.take(),
             // The report stays owed while the caller's `lapsed` runs.
-            Turn::Report => out.owed.front().map(|owed| {
+            Turn::Report => step.0.owed.front().map(|owed| {
                 let id = EffectId(owed.first);
                 M::lapsed(match owed.outcome {
                     Outcome::NotStarted => Lapsed::NotStarted { id },
                     Outcome::InDoubt => Lapsed::InDoubt { id, late: None },
                     Outcome::Abandoned => Lapsed::Abandoned { id },
+                    Outcome::Cancelled => Lapsed::Cancelled { id },
                 })
             }),
             Turn::Ready(input) => Some(input),
@@ -653,12 +730,14 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
                 late: Some(Box::new(result)),
             })),
         };
-        if out.has(Flaw::PopOwedEarly) && matches!(source, Source::Owed) {
-            out.settle_one();
+        if step.0.has(Flaw::PopOwedEarly) && matches!(source, Source::Owed) {
+            step.0.settle_one();
         }
         if let Some(input) = input {
-            machine.handle(input, now, out);
+            machine.handle(input, now, &mut *step.0);
         }
+        // It returned: nothing unwound.
+        core::mem::forget(step);
         // The commit: field writes only.
         out.phase = Phase::Idle;
         match source {
@@ -667,6 +746,11 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
             Source::Owed if !out.has(Flaw::PopOwedEarly) => out.settle_one(),
             _ => {}
         }
+        if out.has(Flaw::CancelIgnored) {
+            out.cancelling.clear();
+        }
+        // Writes first; the cancelled payloads are dropped last.
+        drop(out.apply_cancels());
     }
     deliver(driver, out);
     out.accepted += uncounted;
@@ -675,6 +759,16 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         End::Idle
     } else {
         End::OutOfSteps
+    }
+}
+
+/// Marks the outbox if the step being handled unwinds, which only a `Drop`
+/// can see.
+struct Unwinding<'a, Effect, Event>(&'a mut Outbox<Effect, Event>);
+
+impl<Effect, Event> Drop for Unwinding<'_, Effect, Event> {
+    fn drop(&mut self) {
+        self.0.unwound = true;
     }
 }
 

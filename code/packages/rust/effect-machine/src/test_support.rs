@@ -122,7 +122,9 @@ impl Machine for Jobs {
             }
             In::Lapsed(lapsed) => {
                 let (id, in_doubt) = match lapsed {
-                    Lapsed::NotStarted { id } | Lapsed::Abandoned { id } => (id, false),
+                    Lapsed::NotStarted { id }
+                    | Lapsed::Abandoned { id }
+                    | Lapsed::Cancelled { id } => (id, false),
                     Lapsed::InDoubt { id, .. } => (id, true),
                 };
                 let job = self.asked.iter().find(|(i, _)| *i == id).expect("asked").1;

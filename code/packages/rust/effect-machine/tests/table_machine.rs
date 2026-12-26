@@ -50,7 +50,9 @@ impl TableData<Spec> for Data {
     fn lapsed(lapsed: Lapsed<Input>) -> Input {
         match lapsed {
             Lapsed::NotStarted { .. } => Input::Expire,
-            Lapsed::InDoubt { .. } | Lapsed::Abandoned { .. } => Input::Doubt,
+            Lapsed::InDoubt { .. } | Lapsed::Abandoned { .. } | Lapsed::Cancelled { .. } => {
+                Input::Doubt
+            }
         }
     }
 

@@ -3,17 +3,15 @@
 //! the property engine with a fixed seed, once against the real code and once
 //! against a deliberately broken mutant that the property must reject.
 
-mod support;
-
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
+use crate::test_support::{Host, In, Job, Jobs, Note, Run};
+use crate::{run_blocking, EffectId, End, Flaw, Outbox};
 use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
-use effect_machine::{run_blocking, EffectId, End, Flaw, Outbox};
 use mono_clock::Ticks;
-use support::{Host, In, Job, Jobs, Note, Run};
 
 const SEED: u64 = 0x0E55_0001;
 
@@ -35,7 +33,7 @@ where
 // --- Mutant loops ----------------------------------------------------------
 //
 // Each mutant is the real loop with one deliberate defect switched on (the
-// test-only feature `mutants`), so it differs from it by exactly that.
+// private field only unit tests have), so it differs from it by exactly that.
 
 fn real(
     j: &mut Jobs,
@@ -47,25 +45,60 @@ fn real(
     run_blocking(j, h, o, f, m)
 }
 
-macro_rules! mutant {
-    ($name:ident, $flaw:ident) => {
-        fn $name(
-            j: &mut Jobs,
-            h: &mut Host,
-            o: &mut Outbox<Job, Note>,
-            f: &mut Option<In>,
-            m: usize,
-        ) -> End {
-            o.flaw = Some(Flaw::$flaw);
-            run_blocking(j, h, o, f, m)
-        }
-    };
+fn extra_step(
+    j: &mut Jobs,
+    h: &mut Host,
+    o: &mut Outbox<Job, Note>,
+    f: &mut Option<In>,
+    m: usize,
+) -> End {
+    o.flaw = Some(Flaw::ExtraStep);
+    run_blocking(j, h, o, f, m)
 }
-mutant!(extra_step, ExtraStep);
-mutant!(due_first, DueFirst);
-mutant!(forgets_early, ForgetsEarly);
-mutant!(skips_expired, SkipsExpired);
-mutant!(accepts_late, AcceptsLate);
+
+fn due_first(
+    j: &mut Jobs,
+    h: &mut Host,
+    o: &mut Outbox<Job, Note>,
+    f: &mut Option<In>,
+    m: usize,
+) -> End {
+    o.flaw = Some(Flaw::DueFirst);
+    run_blocking(j, h, o, f, m)
+}
+
+fn forgets_early(
+    j: &mut Jobs,
+    h: &mut Host,
+    o: &mut Outbox<Job, Note>,
+    f: &mut Option<In>,
+    m: usize,
+) -> End {
+    o.flaw = Some(Flaw::ForgetsEarly);
+    run_blocking(j, h, o, f, m)
+}
+
+fn skips_expired(
+    j: &mut Jobs,
+    h: &mut Host,
+    o: &mut Outbox<Job, Note>,
+    f: &mut Option<In>,
+    m: usize,
+) -> End {
+    o.flaw = Some(Flaw::SkipsExpired);
+    run_blocking(j, h, o, f, m)
+}
+
+fn accepts_late(
+    j: &mut Jobs,
+    h: &mut Host,
+    o: &mut Outbox<Job, Note>,
+    f: &mut Option<In>,
+    m: usize,
+) -> End {
+    o.flaw = Some(Flaw::AcceptsLate);
+    run_blocking(j, h, o, f, m)
+}
 
 /// The one defect that is the host's: it sends a job in doubt again.
 fn retrying_host(

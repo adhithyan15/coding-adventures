@@ -359,7 +359,8 @@ mod waiting {
             match lapsed {
                 Lapsed::NotStarted { id }
                 | Lapsed::InDoubt { id, .. }
-                | Lapsed::Abandoned { id } => Heard::Abandoned(id),
+                | Lapsed::Abandoned { id }
+                | Lapsed::Cancelled { id } => Heard::Abandoned(id),
             }
         }
         fn event(input: &Heard) -> On {

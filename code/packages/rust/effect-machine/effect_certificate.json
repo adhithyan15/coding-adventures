@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-machine",
-  "source_digest": "15393c62bc5ece7ee21af2010cfa992bbe8a7ed52d8cdde2a8f8261ea285613b",
+  "source_digest": "cb80210f024f2520eb78eca961d2449fda026a35e2dbd5dd913af6cfed21597e",
   "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
   "declared_effects": [],
   "entry_points": [
@@ -28,6 +28,11 @@
     {
       "name": "wake_at",
       "signature": "pub fn wake_at(&mut self, at: Ticks)",
+      "effects": []
+    },
+    {
+      "name": "cancel",
+      "signature": "pub fn cancel(&mut self, id: EffectId) -> bool",
       "effects": []
     },
     {

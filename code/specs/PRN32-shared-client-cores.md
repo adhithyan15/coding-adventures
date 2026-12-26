@@ -288,10 +288,11 @@ port. Time arrives with each input.
 pub trait Machine {
     type Input; type Effect; type Event;
     fn handle(&mut self, input: Self::Input, now: Ticks, out: &mut Outbox<Self::Effect, Self::Event>);
-    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed; NotStarted | InDoubt | Abandoned
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed; NotStarted | InDoubt | Abandoned | Cancelled
 }
 pub struct EffectId(pub u64);
 // Outbox::effect(e) -> EffectId      Outbox::event(e)      Outbox::wake_at(ticks)
+// Outbox::cancel(id) -> bool
 ```
 
 A machine asks for work with an effect (`Write{bytes, deadline}`,
@@ -448,24 +449,31 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
 * **No automatic retry.** The driver performs each effect at most once and
   never re-asks an abandoned or doubted one (I-1).
 * **Invariants of `effect-machine`** (each tested with a defect switched on
-  by the test-only feature `mutants`, and by a sweep that makes the Nth, and
+  by a `cfg(test)` switch that no feature or dependent's build can reach (a
+  gate test checks it), and by a sweep that makes the Nth, and
   the Nth and Mth, call into the machine or driver panic): EM-P1 ids increase
   and effects are first in, first out; EM-P2 performed at most once; EM-P3
   work bounded by the step budget; EM-P4 due timers and effects take turns;
   EM-P5 a wake-up is not forgotten before its instant; EM-P6 `TableMachine`
   handles every state, event and guard answer; EM-P7 every issued id gets one
-  committed report (result, `NotStarted`, `InDoubt`, `Abandoned`); EM-P8 the
+  committed report (result, `NotStarted`, `InDoubt`, `Abandoned`,
+  `Cancelled`); EM-P8 the
   commit is field writes only; EM-P9 only effects of committed steps are
   performed; EM-P10 a torn step's effects are `Abandoned`; EM-P11
-  `NotStarted` and `Abandoned` mean never performed, and nothing is performed
+  `NotStarted`, `Abandoned` and `Cancelled` mean never performed, and nothing is performed
   at or after its deadline; EM-P12 `first` is untouched (`Some`), accepted
   (`accepted` up by one) or torn (`None`, `torn` up); EM-P13 owed reports and
   waiting events go before `first`; EM-P14 events leave only after the sink
-  returns; EM-P15 a wake-up is cleared only as its timer is handed to a step.
+  returns; EM-P15 a wake-up is cleared only as its timer is handed to a step;
+  EM-P16 exactly what a committed step cancelled is `Cancelled`.
+* **Cancel.** A step may cancel queued effects (`Outbox::cancel`), so the rest
+  of a job in doubt is not sent. It applies at commit; a torn step cancels
+  nothing.
 * **Deadlines are enforced by the driver.** `Machine::Effect` implements
   `Timed { deadline() -> Ticks }` and `Machine` requires
   `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A shell driver must
-  give the same guarantees itself: `next_effect` and `take_effects` give none.
+  give the same guarantees itself (deadlines, the in-doubt report and torn-step
+  handling): `next_effect` and `take_effects` give none.
 * **The outbox is memory.** A process crash, abort or power cut loses it: that
   needs the durable `Began`/`Ended` ledger of I-1, a restored "sending" state
   mapped to in doubt, and `Outbox::starting_after`.
