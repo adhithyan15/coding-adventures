@@ -25,6 +25,10 @@ request" counts. A reply left over from an earlier probe carries nothing to
 tell it from a new one, so the drain is the only thing that stops it. The request is a
 `StatusQuery`, which cannot be made outside the crate, so this crate cannot ask
 a port to print, feed, cut or set anything. What your port writes is your code.
+
+**Never run `probe_asking` while a print session holds the device.** A printer
+holding half a raster line would take the 3-byte request as job data. The
+crate cannot know who holds a device; the host must.
 `testing::FakeStatusPort` is a fault-injecting port.
 
 ## When it refuses

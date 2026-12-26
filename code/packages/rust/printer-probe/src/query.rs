@@ -88,6 +88,11 @@ pub trait StatusPort {
 
 /// [`probe`], after asking for the status of the printer it would name.
 ///
+/// **Do not call this while a print session holds the device.** A printer
+/// that has received part of a raster line takes the 3 bytes of the request
+/// as job data, which corrupts the job. This crate cannot know who holds a
+/// device; the host must.
+///
 /// Only when exactly one attached device is a printable model in printer mode,
 /// and the host gave no status for it, is anything asked: once, of that
 /// device. A device we do not know is never written to. Its waiting input is

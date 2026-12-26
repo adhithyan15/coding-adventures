@@ -188,6 +188,9 @@ unknown) is `no_reply`, including in a status the host gathered itself. A
 reply left over from an earlier probe cannot be told from a new one: the frame
 carries nothing to match it with, so only the drain stops it.
 
+A host must not ask while a print session holds the device: a printer holding
+half a raster line would absorb the 3-byte request as job data.
+
 It is not preceded by the flush and reset of the print dialect (PRN04), so a
 printer holding half a job may not answer; that reads as `no_reply`. Not yet
 tried on hardware. Longer exchanges stay with the link layer (`device-link`).
