@@ -56,7 +56,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -392,6 +392,17 @@ function main(): void {
   if ("version" in result && !("flags" in result)) {
     process.stdout.write(result.version + "\n");
     process.exit(0);
+  }
+
+  // -e and -f are in the spec but not implemented. Ignoring them would take
+  // the first file name for the pattern and search for the wrong thing.
+  const given = givenFlags(result);
+  for (const [id, name] of [["regexp", "-e (--regexp)"], ["file", "-f (--file)"]]) {
+    if (given.has(id)) {
+      process.stderr.write(`grep: ${name} is not supported\n`);
+      process.exitCode = 2;
+      return;
+    }
   }
 
   const flags = flagValues(result);

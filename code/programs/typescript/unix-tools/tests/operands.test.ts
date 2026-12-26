@@ -334,6 +334,21 @@ describe("xargs does not lose output", { timeout: 60_000 }, () => {
   });
 });
 
+describe("grep refuses -e and -f rather than ignoring them", { timeout: 60_000 }, () => {
+  for (const args of [["-e", "needle", "notes"], ["--file=patterns", "notes"]]) {
+    it(`grep ${args.join(" ")}`, () => {
+      file("notes", "needle\n");
+      file("patterns", "needle\n");
+
+      const result = run("grep", args);
+
+      expect(result.code).toBe(2);
+      expect(result.err).toMatch(/^grep: -[ef] \(--\w+\) is not supported\n$/);
+      expect(result.out).toBe("");
+    });
+  }
+});
+
 describe("xargs passes input to the command, never to a shell", { timeout: 60_000 }, () => {
   // CWE-78. Input lines are data, very often file names that someone else
   // chose. Both payloads would create PWNED if a shell read the command line.
