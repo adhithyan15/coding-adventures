@@ -62,7 +62,7 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 use grid::{apply_grid_line, clamp_placement};
 use limits::*;
-use selectors::{parse_selector, NodePosition, PseudoElement, Selector, Specificity};
+use selectors::{link_target, parse_selector, NodePosition, PseudoElement, Selector, Specificity};
 use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value, resolve_css_value_counted};
 
 pub const VERSION: &str = "0.7.0";
@@ -424,6 +424,8 @@ pub(crate) struct ConversionStats {
     /// Declarations of `:visited` rules resolved, and `var()` steps in them.
     history_resolutions: u64,
     history_var_steps: u64,
+    /// Bytes of link URL hashed to remember what `is_visited` answered.
+    history_url_bytes: u64,
 }
 
 /// What styling one element needs from the whole document: the context, the
@@ -434,9 +436,25 @@ struct Cascade<'a> {
     selectors: [Vec<ActiveSelector<'a>>; 4],
     work: WorkBudget,
     /// What `is_visited` has answered, so that no link is asked about twice.
-    visited: RefCell<HashMap<String, bool>>,
+    visited: RefCell<LinkAnswers>,
     history_resolutions: Cell<u64>,
     history_var_steps: Cell<u64>,
+}
+
+/// The answers `is_visited` has given, found two ways.
+///
+/// A link element is looked up by identity, which costs the same however long
+/// its `href` is. Only the first time is the URL itself read, so that two
+/// elements with one URL ask one question. Hashing is therefore bounded by the
+/// text of the document, not by selectors times elements (CWE-400, #23718).
+#[derive(Default)]
+struct LinkAnswers {
+    /// By element. Every element is borrowed from the one render tree being
+    /// converted, which outlives this map, so an address names one element.
+    elements: HashMap<*const BrowserRenderNode, bool>,
+    urls: HashMap<String, bool>,
+    /// Bytes of URL hashed, counted for tests.
+    url_bytes: u64,
 }
 
 struct ActiveSelector<'a> {
@@ -494,21 +512,35 @@ impl<'a> Cascade<'a> {
         }
     }
 
-    /// Whether `link` was visited, asking at most once per conversion. The
-    /// first question for a link costs one unit. It is asked even when the
-    /// budget is gone: the number of links bounds these questions, and the
-    /// order they are first needed in is the same for every history.
-    fn visited<F>(&self, link: &str, is_visited: &F) -> bool
+    /// Whether the link at `element` was visited, asking at most once per
+    /// URL per conversion. The first question for a URL costs one unit. It is
+    /// asked even when the budget is gone: the number of links bounds these
+    /// questions, and the order they are first needed in is the same for every
+    /// history.
+    fn visited<F>(&self, element: &BrowserRenderNode, is_visited: &F) -> bool
     where
         F: Fn(&str) -> bool + ?Sized,
     {
-        if let Some(answer) = self.visited.borrow().get(link) {
+        let key = std::ptr::from_ref(element);
+        if let Some(answer) = self.visited.borrow().elements.get(&key) {
             return *answer;
         }
-        // Nothing is borrowed here: the callback may convert a page itself.
-        self.work.charge(1);
-        let answer = is_visited(link);
-        self.visited.borrow_mut().insert(link.to_string(), answer);
+        let Some(url) = link_target(element) else {
+            return false;
+        };
+        let known = {
+            let mut answers = self.visited.borrow_mut();
+            answers.url_bytes = answers.url_bytes.saturating_add(budget::units(url.len()));
+            answers.urls.get(url).copied()
+        };
+        let answer = known.unwrap_or_else(|| {
+            // Nothing is borrowed here: the callback may convert a page itself.
+            self.work.charge(1);
+            let answer = is_visited(url);
+            self.visited.borrow_mut().urls.insert(url.to_string(), answer);
+            answer
+        });
+        self.visited.borrow_mut().elements.insert(key, answer);
         answer
     }
 
@@ -567,6 +599,7 @@ impl<'a> Cascade<'a> {
                 break;
             }
             // At most one link per compound.
+            // Compounds match distinct elements, so no element is here twice.
             let mut links = vec![None; selector.compound_count()];
             let mut note = |index: usize, element| {
                 if let Some(link) = links.get_mut(index) {
@@ -576,12 +609,10 @@ impl<'a> Cascade<'a> {
             if !selector.matches(node, ancestors, position, &self.work, &mut note) {
                 continue;
             }
-            let mut links = links.into_iter().flatten().collect::<Vec<_>>();
-            links.sort_unstable();
-            links.dedup();
             // `&` and not `&&`: every link is asked about.
             let visited = links
                 .into_iter()
+                .flatten()
                 .fold(true, |all, link| self.visited(link, is_visited) & all);
             winners.history.push(HistoryMatch {
                 declarations: active.declarations,
@@ -677,6 +708,7 @@ where
     state.stats.match_work = cascade.work.spent();
     state.stats.history_resolutions = cascade.history_resolutions.get();
     state.stats.history_var_steps = cascade.history_var_steps.get();
+    state.stats.history_url_bytes = cascade.visited.borrow().url_bytes;
     (root, state.stats)
 }
 
@@ -1698,9 +1730,8 @@ where
         style.width = Some(320.0);
     }
     if node.role == "link" {
-        let href = node.resolved_href.as_deref().or(node.href.as_deref());
         style.set_color(theme.link_color);
-        if href.is_some_and(|href| cascade.visited(href, is_visited)) {
+        if cascade.visited(node, is_visited) {
             style.visited_color = Some(repaint(theme.link_color, theme.visited_link_color));
         }
         style.decoration = theme.link_decoration;
@@ -1941,20 +1972,24 @@ fn repaint(unvisited: Color, visited: Color) -> Color {
 }
 
 /// The properties a `:visited` rule can paint.
+const PAINTED: [&str; 7] = [
+    "color",
+    "background",
+    "background-color",
+    "border-top-color",
+    "border-right-color",
+    "border-bottom-color",
+    "border-left-color",
+];
+
 fn paints_history(property: &str) -> bool {
-    matches!(
-        property,
-        "color"
-            | "background"
-            | "background-color"
-            | "border-top-color"
-            | "border-right-color"
-            | "border-bottom-color"
-            | "border-left-color"
-    )
+    PAINTED.contains(&property)
 }
 
-type Paints = HashMap<String, (CascadePriority, Color)>;
+/// The winning visited colour for each of [`PAINTED`], in that order. A fixed
+/// array, so that painting a visited link allocates nothing an unvisited one
+/// does not (CWE-200, #23718).
+type Paints = [Option<(CascadePriority, Color)>; PAINTED.len()];
 
 /// Compute the style from what does not depend on history, then repaint it.
 ///
@@ -1976,7 +2011,7 @@ fn apply_cascade_winners(
         .collect();
     apply_declaration_winners(style, plain, cascade.context);
 
-    let (mut used, mut unused) = (Paints::new(), Paints::new());
+    let (mut used, mut unused) = (Paints::default(), Paints::default());
     'matches: for matched in history {
         let mut order = matched.order;
         for (declaration, (property, value)) in matched
@@ -1988,9 +2023,9 @@ fn apply_cascade_winners(
             })
         {
             order = order.saturating_add(1);
-            if !paints_history(&property) {
+            let Some(slot) = PAINTED.iter().position(|painted| *painted == property) else {
                 continue;
-            }
+            };
             let resolution = resolve_css_value_counted(&value, &style.custom_properties);
             let bytes = value
                 .iter()
@@ -2028,8 +2063,10 @@ fn apply_cascade_winners(
                 .filter_map(|name| rivals.get(name))
                 .all(|other| priority > *other);
             let paints = if matched.visited { &mut used } else { &mut unused };
-            if wins && paints.get(&property).is_none_or(|(current, _)| priority >= *current) {
-                paints.insert(property, (priority, colour));
+            if let Some(paint) = paints.get_mut(slot) {
+                if wins && paint.is_none_or(|(current, _)| priority >= current) {
+                    *paint = Some((priority, colour));
+                }
             }
         }
     }
@@ -2038,10 +2075,18 @@ fn apply_cascade_winners(
 
 fn paint_history(style: &mut HtmlComputedStyle, paints: Paints) {
     // Weakest first, so `background` and `background-color` settle by priority.
-    let mut paints = paints.into_iter().collect::<Vec<_>>();
-    paints.sort_by_key(|(_, (priority, _))| *priority);
-    for (property, (_, colour)) in paints {
-        let side = match property.as_str() {
+    // The unstable sort never allocates.
+    let mut paints: [(&str, Option<(CascadePriority, Color)>); PAINTED.len()] =
+        std::array::from_fn(|slot| {
+            let property = PAINTED.get(slot).copied().unwrap_or_default();
+            (property, paints.get(slot).copied().flatten())
+        });
+    paints.sort_unstable_by_key(|(_, paint)| paint.map(|(priority, _)| priority));
+    for (property, paint) in paints {
+        let Some((_, colour)) = paint else {
+            continue;
+        };
+        let side = match property {
             "color" => {
                 style.visited_color = Some(repaint(style.color, colour));
                 continue;

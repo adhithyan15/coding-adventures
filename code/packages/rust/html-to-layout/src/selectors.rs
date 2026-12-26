@@ -102,7 +102,7 @@ enum StructuralPseudo {
 }
 
 /// Where a link leads: what history is asked about.
-fn link_target(node: &BrowserRenderNode) -> Option<&str> {
+pub(crate) fn link_target(node: &BrowserRenderNode) -> Option<&str> {
     node.resolved_href.as_deref().or(node.href.as_deref())
 }
 
@@ -425,11 +425,10 @@ impl Selector {
         &self,
         index: usize,
         element: &'n BrowserRenderNode,
-    ) -> Option<&'n str> {
+    ) -> Option<&'n BrowserRenderNode> {
         let compound = self.compounds.get(index)?;
-        (compound.link_state == Some(LinkState::Visited))
-            .then(|| link_target(element))
-            .flatten()
+        (compound.link_state == Some(LinkState::Visited) && link_target(element).is_some())
+            .then_some(element)
     }
 
     /// Whether matching this selector asks which links were visited.

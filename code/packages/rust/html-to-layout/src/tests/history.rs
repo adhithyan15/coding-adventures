@@ -415,3 +415,18 @@ fn cwe_400_history_work_is_charged_to_the_budget() {
     assert_eq!(through_var.history_var_steps, 3);
     assert!(through_var.match_work >= literal.match_work + through_var.history_var_steps);
 }
+
+/// A long `href` is hashed once for its element, not once for every selector
+/// that reaches the link (CWE-400, #23718).
+#[test]
+fn cwe_400_a_long_href_is_hashed_once_per_element() {
+    let href = format!("https://e.test/{}", "x".repeat(4096));
+    let tree = parse_browser_render_tree(&format!(
+        "<a href={href}>{}</a>",
+        "<span>s</span>".repeat(100)
+    ))
+    .unwrap();
+    let rules = "a:visited span{color:red} ".repeat(50);
+    let stats = convert_tree(&tree, &context(&rules), &never_visited, u64::MAX).1;
+    assert_eq!(stats.history_url_bytes, href.len() as u64);
+}
