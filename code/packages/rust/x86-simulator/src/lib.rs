@@ -13,7 +13,7 @@
 //!   code region, with `step`/`run`.
 //! - [`harness::MachineCodeHarness`] — loads the backend's per-function byte blobs
 //!   + relocations, wires the System V runtime host imports (`__twig_alloc_bytes`
-//!   / `putchar` / `print_i64`), and produces a ready-to-run [`Simulator`] whose
+//!   / `__twig_host_write_byte`), and produces a ready-to-run [`Simulator`] whose
 //!   `run()` returns the program's exit code. This is the piece the LANG-FULL
 //!   matrix uses to execute the x86_64 column locally.
 //!
@@ -55,10 +55,10 @@ pub struct Simulator {
     pub state: CpuState,
     /// The flat address space.
     pub mem: Memory,
-    /// Captured bytes written by host I/O shims (`putchar`/`print_i64`).
+    /// Captured bytes written by host I/O shims (the host byte ops and `__twig_print_i64`).
     pub stdout: Vec<u8>,
-    /// Bytes the program reads via `getchar`, consumed front-to-back; once
-    /// exhausted, `getchar` returns EOF (`-1`). Empty by default.
+    /// Bytes the program reads, consumed front-to-back; once
+    /// exhausted, a read gives its end-of-input value. Empty by default.
     input: Vec<u8>,
     /// How many `input` bytes have been consumed so far.
     input_pos: usize,
@@ -159,28 +159,6 @@ impl Simulator {
                 let ptr = self.mem.alloc(n)?;
                 self.state.set(Reg::Rax, ptr);
             }
-            // `int putchar(int c)` — capture the byte.  The backend emits the
-            // runtime-prefixed `__twig_putchar`; libc-style `putchar` is accepted
-            // too (same shim, like the `print_i64` aliases below).
-            "__twig_putchar" | "putchar" => {
-                let c = self.state.get(Reg::Rdi) as u8;
-                self.stdout.push(c);
-                self.state.set(Reg::Rax, c as u64);
-            }
-            // `int getchar()` — consume the next input byte, or EOF (`-1`) once
-            // the buffer is drained.  Returning `-1` (not 0) matches the libc /
-            // native convention; the Brainfuck IIR clamps a negative `getchar`
-            // to 0 itself, so a `,[.,]` cat loop halts at end-of-input.
-            "__twig_getchar" | "getchar" => {
-                let r = match self.input.get(self.input_pos) {
-                    Some(&b) => {
-                        self.input_pos += 1;
-                        b as u64
-                    }
-                    None => u64::MAX, // EOF (-1)
-                };
-                self.state.set(Reg::Rax, r);
-            }
             // LANG83 A3 host byte ops. `__twig_host_write_byte(v)`: one byte
             // out. A value outside `0..=255` is the registered overflow trap,
             // which this simulator reports as an abort, never a truncation.
@@ -201,8 +179,10 @@ impl Simulator {
                 };
                 self.state.set(Reg::Rax, r);
             }
-            // `void __twig_print_i64(i64)` — print the decimal value.
-            "__twig_print_i64" | "__print_i64" | "print_i64" => {
+            // `void __twig_print_i64(i64)` — the `io_out` port op's helper
+            // (the x86-64 back end calls nothing else for text output; the
+            // I/O builtins are lowered to the host byte ops, LANG108).
+            "__twig_print_i64" => {
                 let v = self.state.get(Reg::Rdi) as i64;
                 self.stdout.extend(v.to_string().into_bytes());
             }

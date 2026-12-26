@@ -452,73 +452,20 @@ fn f64_to_i64_conversion_halts_on_invalid_values() {
 }
 
 #[test]
-fn character_builtins_round_trip_host_bytes_and_preserve_eof() {
-    let echo = vec![
-        ci(
-            "call_builtin",
-            Some("value"),
-            vec![CIROperand::Var("getchar".into())],
-            "i64",
-        ),
-        ci(
-            "call_builtin",
-            None,
-            vec![
-                CIROperand::Var("putchar".into()),
-                CIROperand::Var("value".into()),
-            ],
-            "void",
-        ),
-        ci("ret_void", None, vec![], "void"),
-    ];
-    let echo_binary = compile(&ctx("echo", &[], "void"), &echo).expect("character lowering");
-    let echo_run = run_binary_with_input(&echo_binary, &[], b"Z").expect("character execution");
-    assert!(echo_run.halted);
-    assert_eq!(echo_run.byte_output, b"Z");
-
-    let eof = vec![
-        ci(
-            "call_builtin",
-            Some("value"),
-            vec![CIROperand::Var("getchar".into())],
-            "i64",
-        ),
-        ci("ret_i64", None, vec![CIROperand::Var("value".into())], "i64"),
-    ];
-    let eof_binary = compile(&ctx("eof", &[], "i64"), &eof).expect("getchar lowering");
-    let eof_run = run_binary_with_input(&eof_binary, &[], b"").expect("EOF execution");
-    assert_eq!(eof_run.return_value, -1);
-    assert_eq!(eof_run.return_value_high, u32::MAX);
+fn an_unlowered_io_builtin_is_a_typed_refusal() {
+    // LANG108: the I/O builtins are not this back end's.  Each arrives only
+    // if it skipped the core lowering, and is refused by name.
+    for name in ["print_i64", "putchar", "getchar", "write_i64", "print_str", "input_str"] {
+        let cir = vec![
+            ci("call_builtin", None, vec![CIROperand::Var(name.into())], "void"),
+            ci("ret_void", None, vec![], "void"),
+        ];
+        match compile(&ctx("prints", &[], "void"), &cir) {
+            Err(BackendError::UnsupportedOp(what)) => assert!(what.contains(name), "{what}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
 }
-
-#[test]
-fn print_i64_builtin_writes_signed_pair_values_through_the_host_abi() {
-    let cir = vec![
-        ci(
-            "const_i64",
-            Some("value"),
-            vec![CIROperand::Int(-42)],
-            "i64",
-        ),
-        ci(
-            "call_builtin",
-            None,
-            vec![
-                CIROperand::Var("print_i64".into()),
-                CIROperand::Var("value".into()),
-            ],
-            "void",
-        ),
-        ci("ret_void", None, vec![], "void"),
-    ];
-
-    let binary = compile(&ctx("prints", &[], "void"), &cir).expect("print_i64 lowering");
-    let run = run_binary(&binary, &[]).expect("simulator execution");
-    assert!(run.halted);
-    assert_eq!(run.output, vec![-42]);
-    assert_eq!(run.exit_code, None);
-}
-
 #[test]
 fn executes_large_32_bit_constants() {
     let cir = vec![

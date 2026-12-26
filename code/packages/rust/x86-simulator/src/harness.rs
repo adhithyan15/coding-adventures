@@ -4,7 +4,7 @@
 //! mirrors `wasm-runtime`'s loader: take each function's byte blob + its
 //! relocations, lay the code out in the address space, resolve **internal** calls
 //! (to other functions in the module) by patching their `rel32`, route
-//! **external** calls (`__twig_alloc_bytes`, `putchar`, `print_i64`, …) to host
+//! **external** calls (`__twig_alloc_bytes`, `__twig_host_write_byte`, …) to host
 //! shims, set up a stack with a return sentinel, and point `rip` at the entry.
 
 use std::collections::HashMap;
@@ -59,7 +59,7 @@ impl std::error::Error for BuildError {}
 #[derive(Default)]
 pub struct MachineCodeHarness {
     funcs: Vec<(String, Vec<u8>, Vec<Reloc>)>,
-    /// Bytes the built `Simulator` will hand to `getchar`, in order.
+    /// Bytes the built `Simulator` will hand to `host_read_byte`, in order.
     input: Vec<u8>,
 }
 
@@ -97,9 +97,9 @@ impl MachineCodeHarness {
         self
     }
 
-    /// Supply the bytes the program will read via `getchar` (e.g. a Brainfuck
+    /// Supply the bytes the program will read via `host_read_byte` (e.g. a Brainfuck
     /// `,` program's stdin).  Consumed in order; once drained, `getchar` returns
-    /// EOF.  Defaults to empty (every `getchar` sees EOF) when not called.
+    /// EOF.  Defaults to empty (every read sees the end) when not called.
     pub fn stdin(mut self, input: &[u8]) -> Self {
         self.input = input.to_vec();
         self
