@@ -341,6 +341,8 @@ impl PrinterStatus {
     pub fn is_ready(&self) -> bool;   // Idle and !has_error
 }
 pub fn diff_status(old: &PrinterStatus, new: &PrinterStatus) -> Vec<DeviceKind>;
+// PrinterStatus::apply(&DeviceKind) replays a change; a change of the list's
+// overflow flag is its own kind, emitted after the raises.
 ```
 
 `MediaEnd` (the roll ran out) is apart from `MediaEmpty` (nothing loaded)
@@ -369,7 +371,7 @@ pub enum PrintEvent {
 }
 pub enum DeviceKind { StatusChanged { from: DeviceState, to: DeviceState },
     ReasonRaised(Reason), ReasonCleared(ReasonKind), MediaChanged(Option<Media>),
-    VendorFrame(VendorStatus) }
+    VendorFrame(VendorStatus), ReasonsOverflowed(bool) }
 pub enum JobKind { Queued, Held, Assigned, Started, PageDone(u32), Printed, Sent,
     AwaitingConfirmation, Confirmed(ConfirmSource), ConfirmedNotPrinted(ConfirmSource),
     Failed(FailureKind), InDoubt, Resolved, Cancelled }

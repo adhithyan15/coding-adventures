@@ -17,6 +17,7 @@ pub(crate) struct Flaws {
     pub(crate) trust_length: bool,
     pub(crate) last_severity_wins: bool,
     pub(crate) no_cleared: bool,
+    pub(crate) no_overflow_change: bool,
     pub(crate) lowercase_alias: bool,
     pub(crate) delta_by_age: bool,
     pub(crate) apply_drops_system: bool,

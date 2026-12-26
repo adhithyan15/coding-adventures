@@ -255,6 +255,23 @@ impl PrinterStatus {
                 .any(|r| r.severity == Severity::Error)
     }
 
+    /// Applies one change from [`diff_status`]. Applying all of them, in
+    /// order, to the old status gives the new one.
+    pub fn apply(&mut self, change: &DeviceKind) {
+        match change {
+            DeviceKind::StatusChanged { to, .. } => self.state = *to,
+            DeviceKind::ReasonRaised(r) => {
+                // Removed first, so that a severity can also go down.
+                self.reasons.remove(r.kind);
+                self.reasons.insert(*r);
+            }
+            DeviceKind::ReasonCleared(kind) => self.reasons.remove(*kind),
+            DeviceKind::MediaChanged(media) => self.loaded_media = media.clone(),
+            DeviceKind::VendorFrame(vendor) => self.vendor = *vendor,
+            DeviceKind::ReasonsOverflowed(overflowed) => self.reasons.overflowed = *overflowed,
+        }
+    }
+
     /// Idle, with no error. `Unknown` is not ready.
     pub fn is_ready(&self) -> bool {
         self.state == DeviceState::Idle && !self.has_error()
@@ -280,6 +297,8 @@ pub enum DeviceKind {
     MediaChanged(Option<Media>),
     /// The vendor's own bytes changed.
     VendorFrame(VendorStatus),
+    /// The reason list started, or stopped, leaving reasons out.
+    ReasonsOverflowed(bool),
 }
 
 /// The changes that turn `old` into `new`. Equal statuses give none.
@@ -301,6 +320,10 @@ pub fn diff_status(old: &PrinterStatus, new: &PrinterStatus) -> Vec<DeviceKind> 
         if old.reasons.severity(r.kind) != Some(r.severity) {
             out.push(DeviceKind::ReasonRaised(r));
         }
+    }
+    // After the raises: it has the last word on the flag.
+    if old.reasons.overflowed() != new.reasons.overflowed() && !flawed!(no_overflow_change) {
+        out.push(DeviceKind::ReasonsOverflowed(new.reasons.overflowed()));
     }
     if old.loaded_media != new.loaded_media {
         out.push(DeviceKind::MediaChanged(new.loaded_media.clone()));

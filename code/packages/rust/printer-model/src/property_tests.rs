@@ -263,6 +263,15 @@ fn status(rng: &mut SplitMix64) -> PrinterStatus {
     for _ in 0..pick(rng, &[0, 0, 1, 2, 5]) {
         s.reasons.insert(reason(rng));
     }
+    // More kinds than a list holds, so that overflow comes and goes.
+    if rng.bounded(5) == 0 {
+        for kind in ReasonKind::ALL {
+            s.reasons.insert(Reason {
+                kind,
+                severity: Severity::Report,
+            });
+        }
+    }
     s
 }
 
@@ -271,33 +280,29 @@ fn pm_p4_replaying_differences_rebuilds_the_status() {
     fn gen(rng: &mut SplitMix64) -> Vec<PrinterStatus> {
         (0..2 + rng.bounded(6)).map(|_| status(rng)).collect()
     }
-    holds_and_kills(
-        gen,
-        |sequence| {
-            let mut seen = sequence[0].clone();
-            sequence.windows(2).all(|pair| {
-                let changes = diff_status(&pair[0], &pair[1]);
-                let quiet = pair[0] != pair[1] || changes.is_empty();
-                for change in changes {
-                    match change {
-                        DeviceKind::StatusChanged { to, .. } => seen.state = to,
-                        DeviceKind::ReasonRaised(r) => {
-                            seen.reasons.remove(r.kind);
-                            seen.reasons.insert(r);
-                        }
-                        DeviceKind::ReasonCleared(k) => seen.reasons.remove(k),
-                        DeviceKind::MediaChanged(m) => seen.loaded_media = m,
-                        DeviceKind::VendorFrame(v) => seen.vendor = v,
-                    }
-                }
-                quiet && seen == pair[1]
-            })
-        },
+    fn prop(sequence: &Vec<PrinterStatus>) -> bool {
+        let mut seen = sequence[0].clone();
+        sequence.windows(2).all(|pair| {
+            let changes = diff_status(&pair[0], &pair[1]);
+            let quiet = pair[0] != pair[1] || changes.is_empty();
+            for change in changes {
+                seen.apply(&change);
+            }
+            quiet && seen == pair[1]
+        })
+    }
+    for defect in [
         Flaws {
             no_cleared: true,
             ..Flaws::default()
         },
-    );
+        Flaws {
+            no_overflow_change: true,
+            ..Flaws::default()
+        },
+    ] {
+        holds_and_kills(gen, prop, defect);
+    }
 }
 
 #[test]
