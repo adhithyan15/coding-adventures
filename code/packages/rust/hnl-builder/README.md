@@ -92,16 +92,27 @@ question.
 
 For a taken name, `build` is run again in an empty reference builder that stands where yours does
 (limits, module name, ancestors, depth), and every module it makes is compared body for body.
-Modules it does not make are kept and not compared.  If that run fails, its error is recorded.
+Modules it does not make are kept and not compared.  It may **instantiate** one of them (looked up,
+not copied), which is sound because an instance names its module and a module is never redefined;
+`has_module` and `module` do not see them there.  If that run fails, its error is recorded.
 `has_module` remains for assertions and diagnostics.
 
 Cost: one reference build per reuse, and it is charged.  What the reference builds store adds up,
 over the whole netlist, to at most `Limits::max_reuse_bytes()` (4 x `max_stored_bytes`), and the
 references alive at once hold at most `max_stored_bytes`; past either the error is
-`BuildError::TooMuchReuseWork`.  Asking once per instance is fine at the sizes the netlist limits
-accept (an Ingot-4 ALU farm still stops at its flat-byte limit).  A build that asks for a name
-already being defined is `BuildError::RecursiveDefinition`, and `define_once` calls nest at most
-`max_module_depth` deep.
+`BuildError::TooMuchReuseWork`.  A builder that `build` creates for itself takes the same meter.
+The bound is on charged builder work: other computation in a closure, and builders on threads it
+starts itself, are outside it.  Asking once per instance is fine at the sizes the netlist limits
+accept (an Ingot-4 ALU farm still stops at its flat-byte limit).
+
+Guards.  A build that asks for a name already being defined is `BuildError::RecursiveDefinition`
+(the same holds for `define_module`), and definitions nest at most `max_module_depth` deep.  The
+names in progress are tracked per builder and per thread, so replacing the builder inside a closure
+does not escape; the price is that a builder created on the side cannot reuse a name that is being
+defined around it.  A `build` that replaces its builder is `BadParameter`, and one that panics
+poisons the builder (`Poisoned`).
+
+`BuildError` is `#[non_exhaustive]`.
 
 ## Datapath blocks and cell counts
 

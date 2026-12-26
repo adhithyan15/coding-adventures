@@ -600,7 +600,7 @@ no-op control):
    inputs is too strict for a sequential brick that is only specified on
    reachable states, and too weak a reading for a brick with defined-but-unused
    inputs; the claim's own predicates are the specification of "same".) Mutation
-   score = killed / (total - proven equivalent) = 100%.
+   score = killed / (total - checked equivalent) = 100%.
 3. **Full SAT sweep on the real instance.** The real instance is swept in full by
    SAT, not a sample: VER18 section 12.4.2 is the precedent (2,750 edits on the
    whole-CPU netlist). The twin (small parameters, same generator) carries the

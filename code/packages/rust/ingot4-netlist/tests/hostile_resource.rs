@@ -219,14 +219,20 @@ fn hostile_repeated_module_definitions_are_idempotent() {
     let nl = b.finish().expect("builds");
     assert_eq!(nl.modules.len(), 5, "4 module kinds + top");
 
-    let start = std::time::Instant::now();
+    // The bound is counted in requests, not seconds: the loop below stops at
+    // the refusal, and the refusal must arrive within a few thousand rounds.
     let mut b = NetlistBuilder::new("top");
     let mut rounds = 0;
     while b.is_ok() && rounds < 100_000 {
-        alu_module(&mut b);
-        decode_module(&mut b);
-        acc_cy_module(&mut b);
-        jcn_taken_module(&mut b);
+        // Each helper returns its module's name whether or not it was refused.
+        assert_eq!(alu_module(&mut b), "ingot4_alu", "round {rounds}");
+        assert_eq!(decode_module(&mut b), "ingot4_decoder", "round {rounds}");
+        assert_eq!(acc_cy_module(&mut b), "ingot4_acc_cy", "round {rounds}");
+        assert_eq!(
+            jcn_taken_module(&mut b),
+            "ingot4_jcn_taken",
+            "round {rounds}"
+        );
         rounds += 1;
     }
     assert!((500..5_000).contains(&rounds), "{rounds}");
@@ -235,7 +241,6 @@ fn hostile_repeated_module_definitions_are_idempotent() {
         b.finish().unwrap_err(),
         BuildError::TooMuchReuseWork { limit }
     );
-    assert!(start.elapsed().as_secs() < 120, "{:?}", start.elapsed());
 }
 
 #[test]

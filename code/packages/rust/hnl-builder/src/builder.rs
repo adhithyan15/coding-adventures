@@ -89,7 +89,11 @@
 //! leaf builds for k levels), and no limit would notice.
 //!
 //! So everything a reference builder stores is also added to a **reuse
-//! meter**:
+//! meter**.  So is everything stored by any builder that a `define_once`
+//! build creates for itself (`NetlistBuilder::new` inside the closure): while
+//! a `define_once` is running on this thread, a new builder takes that
+//! netlist's meter and keeps it for life.  Otherwise a build could do
+//! unlimited reuse work in builders of its own.
 //!
 //! ```text
 //!   caller ──┬── reference 1 ──┬── nested reference ...
@@ -104,7 +108,9 @@
 //! [`BuildError::TooMuchReuseWork`].  Three properties follow:
 //!
 //! * **time** spent on reuse is bounded, by that of building four netlists
-//!   of the largest accepted size;
+//!   of the largest accepted size (charged builder work, that is: whatever
+//!   else a closure computes, or builds on a thread it starts itself, is
+//!   outside the bound);
 //! * **memory** held by all the references alive at one moment (they nest,
 //!   and each is suspended while the next one runs) is capped separately at
 //!   `max_stored_bytes`: at most one more storage ledger;
@@ -129,6 +135,14 @@
 //! them is [`BuildError::RecursiveDefinition`], and the stack may be no
 //! deeper than [`Limits::max_module_depth`] (which also stops a build that
 //! invents a fresh name at every level).
+//!
+//! A closure can also *replace* the builder it was given
+//! (`*b = NetlistBuilder::new("top")`), and a new builder remembers nothing.
+//! So the names in progress are kept a second time **per thread**, one stack
+//! for `define_once` and one for `define_module`, with the same two
+//! refusals.  The per-thread stacks see every builder on the thread, so a
+//! builder a closure creates on the side may not reuse a name that is being
+//! defined around it either.
 //!
 //! ## Feedback: pre-allocated Q
 //!
@@ -173,6 +187,7 @@
 //! output, one signal feeding several outputs, or a signal that is already an
 //! output bit.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::mem::size_of;
@@ -741,7 +756,11 @@ pub const HARD_MAX_FLAT_WORK: u64 = MAX_FLAT_WORK;
 /// Why a build failed.  Strings in errors are clipped to 64 characters, and
 /// [`fmt::Display`] escapes every one of them (control characters appear as
 /// `\u{..}` text), whoever constructed the error.
+///
+/// New kinds of refusal may be added, so a `match` outside this crate needs
+/// a wildcard arm.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BuildError {
     /// A name is empty, too long, or has characters outside `[A-Za-z0-9_]`
     /// (or starts with a digit).
@@ -820,11 +839,13 @@ pub enum BuildError {
     /// would hold more than [`Limits::max_stored_bytes`].  `limit` is the
     /// one that was hit.
     TooMuchReuseWork { limit: usize },
-    /// A [`NetlistBuilder::define_once`] build asked for a module whose own
-    /// `define_once` is still in progress.
+    /// A [`NetlistBuilder::define_once`] or
+    /// [`NetlistBuilder::define_module`] closure asked for a module whose own
+    /// definition is still in progress.
     RecursiveDefinition(String),
-    /// A `define_module` closure panicked.  The builder it was called on is
-    /// poisoned: nothing more is built and `finish()` returns this.
+    /// A `define_module` or `define_once` closure panicked.  The builder it
+    /// was called on is poisoned: nothing more is built and `finish()`
+    /// returns this.
     Poisoned,
     /// The finished netlist failed `gate_netlist_format`'s `validate()`;
     /// the (escaped, capped) first message is attached.
@@ -966,7 +987,7 @@ impl fmt::Display for BuildError {
             BuildError::RecursiveDefinition(m) => {
                 write!(f, "module {} is defined in terms of itself", Quoted(m))
             }
-            BuildError::Poisoned => write!(f, "a define_module closure panicked"),
+            BuildError::Poisoned => write!(f, "a define_module or define_once closure panicked"),
             BuildError::Invalid(m) => {
                 write!(f, "netlist failed validation: {}", Shown(m))
             }
@@ -1558,6 +1579,9 @@ impl FlatAcc {
 struct Defs {
     modules: BTreeMap<String, Module>,
     info: BTreeMap<String, Arc<ModInfo>>,
+    /// For a reference build: the modules of the builders it stands in for,
+    /// which [`NetlistBuilder::instance`] may look up (see [`Outer`]).
+    outer: Option<Arc<Outer>>,
     /// Declared net bits over every module (capped at
     /// [`HARD_MAX_TOTAL_BITS`]).
     total_bits: usize,
@@ -1567,15 +1591,14 @@ struct Defs {
     /// Ports over every module: `flatten()` builds a pin table of all of
     /// them, whichever module is the top.
     total_ports: u64,
-    /// The reuse meter: every storage byte any reference builder of this
-    /// netlist has charged.  It is **shared** (one counter behind an `Arc`),
+    /// The reuse meter (see [`Meter`]).  It is **shared** behind an `Arc`,
     /// not copied, so a nested reference, a child module and a build that
-    /// panics all leave their charge behind.  `None` until the first reuse,
-    /// so that a builder costs no allocation for it.
-    reused: Option<Arc<AtomicU64>>,
-    /// Is this the ledger of a reference build, whose charges also go to
-    /// the reuse meter?
-    reference: bool,
+    /// panics all leave their charge behind.  `None` until the first
+    /// `define_once`, so that a builder costs no allocation for it.
+    reused: Option<Arc<Meter>>,
+    /// Do this ledger's charges also go to the reuse meter?  True for a
+    /// reference build and for a builder created inside a `define_once`.
+    metered: bool,
     /// For a reference build: the bytes held by the references suspended
     /// around it (each entered this one, so none of them can grow).
     held: u64,
@@ -1598,23 +1621,220 @@ impl Defs {
     }
 }
 
-/// Holds the builder while a `define_once` build runs, with `name` on the
-/// in-progress stack.  Dropping it (on return, or while unwinding from a
-/// panic the caller will catch) takes the name off again.
+/// The reuse meter of one netlist: the storage bytes charged so far by every
+/// builder whose work counts as reuse, and the most they may add up to.  The
+/// limit travels with the counter, so that a builder with more generous
+/// limits of its own cannot raise it.
+struct Meter {
+    spent: AtomicU64,
+    limit: usize,
+}
+
+impl Meter {
+    fn new(limit: usize) -> Arc<Self> {
+        Arc::new(Meter {
+            spent: AtomicU64::new(0),
+            limit,
+        })
+    }
+}
+
+/// What a reference build may look up, and nothing else: the port tables of
+/// the modules its caller already has, so that it can **instantiate** a module
+/// that was defined before the one being checked.
+///
+/// ```text
+///   reference R2 ── outer ──▶ modules of R1, but not "b"   (R2 checks "b")
+///                               │ outer
+///                               ▼
+///                             modules of top, but not "a"  (R1 checks "a")
+/// ```
+///
+/// Nothing is copied: the caller's table is moved behind an `Arc` for as long
+/// as its reference runs (it cannot change meanwhile) and moved back after.
+/// A builder that never reuses a module pays nothing for this.
+///
+/// Why this is sound.  The module bodies being compared name an instantiated
+/// module only by its name, and a module is never redefined.  So the instance
+/// refers to exactly the module the netlist will emit under that name, which
+/// is also what a first build at this point would instantiate.  Modules the
+/// reference *creates* are still compared body for body; one it merely looks
+/// up is neither rebuilt nor compared, because the build does not claim to
+/// define it.  Each layer hides the name its reference is checking: a first
+/// build could not have instantiated that module before defining it.
+///
+/// `has_module` and `module` do **not** look here.  A build that defines a
+/// dependency only when the name is free therefore still defines it in the
+/// reference, and it is still compared.
+struct Outer {
+    info: Arc<BTreeMap<String, Arc<ModInfo>>>,
+    checking: String,
+    next: Option<Arc<Outer>>,
+}
+
+impl Defs {
+    /// The module `name` as an instance sees it: one of this builder's own,
+    /// or else one visible through the [`Outer`] layers.  (A loop, not
+    /// recursion; there are at most `max_module_depth` layers.)
+    fn lookup(&self, name: &str) -> Option<Arc<ModInfo>> {
+        if let Some(info) = self.info.get(name) {
+            return Some(Arc::clone(info));
+        }
+        let mut layer = self.outer.as_deref();
+        while let Some(o) = layer {
+            if o.checking != name {
+                if let Some(info) = o.info.get(name) {
+                    return Some(Arc::clone(info));
+                }
+            }
+            layer = o.next.as_deref();
+        }
+        None
+    }
+}
+
+/// What the current thread is in the middle of.  A closure can replace its
+/// builder, which forgets everything the builder knew; this survives that.
+#[derive(Default)]
+struct Active {
+    /// Names whose `define_once` is in progress, outermost first.
+    once: Names,
+    /// Names whose `define_module` closure is running, outermost first.
+    module: Names,
+    /// The meter of the outermost `define_once` in progress.
+    meter: Option<Arc<Meter>>,
+}
+
+thread_local! {
+    static ACTIVE: RefCell<Active> = RefCell::new(Active::default());
+}
+
+/// Read or change [`ACTIVE`].  `None` only while the thread is being torn
+/// down (a builder used from another thread-local's destructor), where there
+/// is no build in progress to remember; the builder still never panics.
+fn with_active<T>(f: impl FnOnce(&mut Active) -> T) -> Option<T> {
+    ACTIVE.try_with(|a| f(&mut a.borrow_mut())).ok()
+}
+
+/// One of the two name stacks of [`Active`].
+#[derive(Clone, Copy)]
+enum Stack {
+    Once,
+    Module,
+}
+
+/// A stack of names kept end to end in one buffer, so that entering a
+/// definition allocates nothing once the buffer has grown.
+///
+/// ```text
+///   text  "aluadderfa"      ends  [3, 8, 10]   = ["alu", "adder", "fa"]
+/// ```
+#[derive(Default)]
+struct Names {
+    text: String,
+    ends: Vec<usize>,
+}
+
+impl Names {
+    fn push(&mut self, name: &str) {
+        self.text.push_str(name);
+        self.ends.push(self.text.len());
+    }
+
+    fn pop(&mut self) {
+        self.ends.pop();
+        self.text.truncate(self.ends.last().copied().unwrap_or(0));
+    }
+
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        let mut start = 0;
+        self.ends.iter().any(|&end| {
+            let found = self.text.get(start..end) == Some(name);
+            start = end;
+            found
+        })
+    }
+}
+
+impl Active {
+    fn stack(&mut self, which: Stack) -> &mut Names {
+        match which {
+            Stack::Once => &mut self.once,
+            Stack::Module => &mut self.module,
+        }
+    }
+}
+
+/// A name on one of this thread's stacks, taken off again when dropped (on
+/// return, or while unwinding from a panic the caller will catch).  The frame
+/// that installed the thread's meter removes it too.
+struct Frame {
+    stack: Stack,
+    owns_meter: bool,
+}
+
+impl Frame {
+    fn enter(stack: Stack, name: &str, meter: Option<&Arc<Meter>>) -> Self {
+        let owns_meter = with_active(|a| {
+            a.stack(stack).push(name);
+            match meter {
+                Some(m) if a.meter.is_none() => {
+                    a.meter = Some(Arc::clone(m));
+                    true
+                }
+                _ => false,
+            }
+        })
+        .unwrap_or(false);
+        Frame { stack, owns_meter }
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        with_active(|a| {
+            a.stack(self.stack).pop();
+            if self.owns_meter {
+                a.meter = None;
+            }
+        });
+    }
+}
+
+/// Holds the builder while a `define_once` build runs, with `name` on both
+/// in-progress stacks (the builder's and the thread's).  Dropping it takes
+/// the name off again.  If it is dropped while still `armed`, the build
+/// panicked: the builder is poisoned, as after a panic in `define_module`.
 struct OnceGuard<'a> {
     builder: &'a mut NetlistBuilder,
+    armed: bool,
+    _frame: Frame,
 }
 
 impl<'a> OnceGuard<'a> {
     fn enter(builder: &'a mut NetlistBuilder, name: &str) -> Self {
         builder.defs.defining.push(name.to_string());
-        OnceGuard { builder }
+        let limit = builder.limits.max_reuse_bytes();
+        let meter = builder.defs.reused.get_or_insert_with(|| Meter::new(limit));
+        let frame = Frame::enter(Stack::Once, name, Some(meter));
+        OnceGuard {
+            builder,
+            armed: true,
+            _frame: frame,
+        }
     }
 }
 
 impl Drop for OnceGuard<'_> {
     fn drop(&mut self) {
         self.builder.defs.defining.pop();
+        if self.armed {
+            self.builder.fail(BuildError::Poisoned);
+        }
     }
 }
 
@@ -1751,9 +1971,20 @@ impl NetlistBuilder {
     /// A builder with explicit limits (for example, tighter ones when
     /// building from untrusted parameters).
     pub fn with_limits(name: &str, limits: Limits) -> Self {
-        Self::with_counter(name, limits, &NEXT_ID)
+        let mut b = Self::with_counter(name, limits, &NEXT_ID);
+        // Created while a `define_once` is running on this thread (by the
+        // build itself): what it stores is reuse work of that netlist.
+        if let Some(meter) = with_active(|a| a.meter.clone()).flatten() {
+            b.defs.reused = Some(meter);
+            b.defs.metered = true;
+            b.charge_reuse(b.defs.stored.peak());
+        }
+        b
     }
 
+    /// The builder itself, with no tie to the thread's meter.  `define_module`
+    /// and `define_once` make their child and reference builders with this and
+    /// hand them their own netlist's ledgers.
     fn with_counter(name: &str, limits: Limits, counter: &AtomicU64) -> Self {
         // Hard ceilings so that even a caller who raises the limits cannot
         // make a `usize -> u32` cast truncate or ask for a multi-gigabyte
@@ -1979,7 +2210,7 @@ impl NetlistBuilder {
         // In a reference build the same bytes are reuse work.  `peak()`
         // never falls, so the differences add up to exactly what the
         // reference's own ledger reads.
-        if self.defs.reference {
+        if self.defs.metered {
             if self.defs.held.saturating_add(total.peak()) > self.limits.max_stored_bytes as u64 {
                 self.fail(BuildError::TooMuchReuseWork {
                     limit: self.limits.max_stored_bytes,
@@ -1999,10 +2230,15 @@ impl NetlistBuilder {
     /// rather than being found too large afterwards.
     fn charge_reuse(&mut self, bytes: u64) -> bool {
         // `bytes` is at most one storage ledger, and a builder that fails
-        // here charges nothing more, so the sum cannot wrap.
+        // here charges nothing more, so the sum cannot realistically wrap;
+        // it saturates anyway.
         let limit = self.limits.max_reuse_bytes();
-        let meter = self.defs.reused.get_or_insert_with(Arc::default);
-        let spent = meter.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        let meter = self.defs.reused.get_or_insert_with(|| Meter::new(limit));
+        let limit = meter.limit;
+        let spent = meter
+            .spent
+            .fetch_add(bytes, Ordering::Relaxed)
+            .saturating_add(bytes);
         if spent > limit as u64 {
             self.fail(BuildError::TooMuchReuseWork { limit });
         }
@@ -2745,7 +2981,11 @@ impl NetlistBuilder {
     /// **Only the modules `build` creates are compared.**  Other modules already in this
     /// builder are kept as they are and are not looked at, so this says nothing about them.
     ///
-    /// Reuse is not free.  What the reference build stores is added to a meter shared by the
+    /// `build` may instantiate a module that was defined before, without defining it itself:
+    /// the reference can look it up.  Such a module is not rebuilt and not compared.
+    ///
+    /// Reuse is not free.  What the reference build stores, and what builders that `build`
+    /// creates for itself store, is added to a meter shared by the
     /// whole netlist and capped at [`Limits::max_reuse_bytes`]; past it the error is
     /// [`BuildError::TooMuchReuseWork`].  A helper that asks once per instance is fine at the
     /// sizes the netlist's own limits accept; a loop of hundreds of thousands of requests is
@@ -2753,7 +2993,12 @@ impl NetlistBuilder {
     ///
     /// `build` must not ask, directly or through other modules, for `name` again
     /// ([`BuildError::RecursiveDefinition`]), and `define_once` calls may nest no deeper than
-    /// [`Limits::max_module_depth`] ([`BuildError::ModuleDepth`]).
+    /// [`Limits::max_module_depth`] ([`BuildError::ModuleDepth`]).  Both are tracked per thread
+    /// as well, so replacing the builder does not escape them.
+    ///
+    /// `build` must keep using the builder it is given: replacing it is
+    /// [`BuildError::BadParameter`].  If `build` panics and the panic is caught further up, this
+    /// builder is **poisoned** ([`BuildError::Poisoned`]).
     ///
     /// Returns whether the builder is still free of errors, so `false` also covers an earlier
     /// failure (in which case `build` does not run at all).
@@ -2787,23 +3032,32 @@ impl NetlistBuilder {
         if !self.check_module_name(name) {
             return false;
         }
-        if self.defs.defining.iter().any(|n| n == name) {
+        // The builder's stack follows it across threads; the thread's stack
+        // survives the builder being replaced.  Ask both.
+        let (in_thread, thread_depth) =
+            with_active(|a| (a.once.contains(name), a.once.len())).unwrap_or_default();
+        if in_thread || self.defs.defining.iter().any(|n| n == name) {
             self.fail(BuildError::RecursiveDefinition(clip(name)));
             return false;
         }
-        if self.defs.defining.len() >= self.limits.max_module_depth {
+        if thread_depth.max(self.defs.defining.len()) >= self.limits.max_module_depth {
             self.fail(BuildError::ModuleDepth {
                 limit: self.limits.max_module_depth,
             });
             return false;
         }
         let taken = self.has_module(name);
-        let guard = OnceGuard::enter(self, name);
+        let mut guard = OnceGuard::enter(self, name);
         if taken {
             guard.builder.check_reuse(name, build);
+            guard.armed = false;
         } else {
+            let id = guard.builder.id;
             build(&mut *guard.builder);
-            if guard.builder.is_ok() && !guard.builder.has_module(name) {
+            guard.armed = false;
+            if guard.builder.id != id {
+                guard.builder.fail(replaced_in_once());
+            } else if guard.builder.is_ok() && !guard.builder.has_module(name) {
                 guard.builder.fail(BuildError::UnknownModule(clip(name)));
             }
         }
@@ -2817,16 +3071,23 @@ impl NetlistBuilder {
         // The reference is never finished, so it needs no netlist-level checks.  It stands
         // exactly where `self` stands, so that the name, nesting and re-entry checks of a
         // first build apply to it too.
-        let mut reference = NetlistBuilder::with_limits("reference", self.limits);
+        let mut reference = NetlistBuilder::with_counter("reference", self.limits, &NEXT_ID);
         reference.name = self.name.clone();
         reference.ancestors = self.ancestors.clone();
         reference.depth = self.depth;
         reference.defs.defining = self.defs.defining.clone();
+        let limit = self.limits.max_reuse_bytes();
         reference.defs.reused = Some(Arc::clone(
-            self.defs.reused.get_or_insert_with(Arc::default),
+            self.defs.reused.get_or_insert_with(|| Meter::new(limit)),
         ));
-        reference.defs.reference = true;
-        if self.defs.reference {
+        reference.defs.metered = true;
+        let own = Arc::new(std::mem::take(&mut self.defs.info));
+        reference.defs.outer = Some(Arc::new(Outer {
+            info: Arc::clone(&own),
+            checking: name.to_string(),
+            next: self.defs.outer.clone(),
+        }));
+        if self.defs.metered {
             reference.defs.held = self.defs.held.saturating_add(self.defs.stored.peak());
         }
         // Its own module record was stored before the meter was attached.
@@ -2834,10 +3095,14 @@ impl NetlistBuilder {
         if reference.charge_reuse(reference.defs.stored.peak()) {
             build(&mut reference);
         }
+        // Take the table back.  (If `build` panicked we do not get here; the
+        // builder is then poisoned and never looks a module up again.  The
+        // copy is for a `build` that smuggled the reference builder out,
+        // which is refused below.)
+        reference.defs.outer = None;
+        self.defs.info = Arc::try_unwrap(own).unwrap_or_else(|shared| (*shared).clone());
         if reference.id != id {
-            self.fail(BuildError::BadParameter(
-                "define_once build replaced its builder".to_string(),
-            ));
+            self.fail(replaced_in_once());
             return;
         }
         if let Some(e) = reference.err.take() {
@@ -2867,6 +3132,9 @@ impl NetlistBuilder {
     /// progress around this one, an existing module, or a built-in cell type.
     /// The closure must keep using the builder it is given: replacing it
     /// (`*m = NetlistBuilder::new(..)`) is detected and reported.
+    /// A closure that asks, however indirectly, for a `define_module` of a name
+    /// whose closure is still running on this thread is
+    /// [`BuildError::RecursiveDefinition`], replaced builder or not.
     ///
     /// The child shares the netlist-wide storage ledger: what it stores is
     /// charged to the same budget as everything stored before it.
@@ -2886,7 +3154,15 @@ impl NetlistBuilder {
             self.fail(BuildError::DuplicateName(clip(name)));
             return;
         }
-        if self.depth >= self.limits.max_module_depth {
+        // The two checks above ask the builder, which a closure can replace;
+        // these ask the thread.
+        let (in_thread, thread_depth) =
+            with_active(|a| (a.module.contains(name), a.module.len())).unwrap_or_default();
+        if in_thread {
+            self.fail(BuildError::RecursiveDefinition(clip(name)));
+            return;
+        }
+        if self.depth.max(thread_depth) >= self.limits.max_module_depth {
             self.fail(BuildError::ModuleDepth {
                 limit: self.limits.max_module_depth,
             });
@@ -2902,7 +3178,7 @@ impl NetlistBuilder {
             return;
         }
         let defs = std::mem::take(&mut self.defs);
-        let mut child = NetlistBuilder::with_limits(name, self.limits);
+        let mut child = NetlistBuilder::with_counter(name, self.limits, &NEXT_ID);
         // `with_limits` charged the child's module record to an empty
         // ledger; move that charge onto the shared one.
         let module_cost = child.defs.stored;
@@ -2917,6 +3193,7 @@ impl NetlistBuilder {
             child: Some(child),
         };
         if let Some(c) = guard.child.as_mut() {
+            let _frame = Frame::enter(Stack::Module, name, None);
             f(c);
         }
         // The closure returned: disarm the guard and take the child back.
@@ -2988,7 +3265,7 @@ impl NetlistBuilder {
         if !self.check_name(inst) {
             return out;
         }
-        let Some(info) = self.defs.info.get(module).cloned() else {
+        let Some(info) = self.defs.lookup(module) else {
             self.fail(BuildError::UnknownModule(clip(module)));
             return out;
         };
@@ -3473,6 +3750,11 @@ impl NetlistBuilder {
             self.charge_store(Cost::new(extra, 0, 0));
         }
     }
+}
+
+/// The error for a `define_once` build that swapped the builder it was given.
+fn replaced_in_once() -> BuildError {
+    BuildError::BadParameter("define_once build replaced its builder".to_string())
 }
 
 #[cfg(test)]

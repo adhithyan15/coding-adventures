@@ -10,6 +10,8 @@
   many repeats of these helpers end in `BuildError::TooMuchReuseWork` (about 1 200 rounds of all
   four at the default limits) instead of running unbounded.  The idempotence test now checks 500
   rounds add nothing, and that a 100 000-round loop is refused.
+- Tests only: the refusal loop in `hostile_resource` checks the name each helper returns, and is
+  bounded by its count of requests instead of a 120-second wall clock.
 
 ## Unreleased
 
