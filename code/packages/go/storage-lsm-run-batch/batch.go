@@ -105,8 +105,13 @@ func Execute(store *runstore.Store, inputIDs []runstore.ID, limits Limits) (Rece
 	}
 
 	for _, id := range ids {
-		reader, err := store.Open(id)
+		reader, openReceipt, err := store.OpenWithReceipt(id)
 		if err != nil {
+			if openReceipt.CloseAttempted && openReceipt.CloseError != nil {
+				receipt.Cleanup = append(receipt.Cleanup, CleanupFailure{
+					Kind: CleanupReaderClose, ID: openReceipt.ID, Err: openReceipt.CloseError,
+				})
+			}
 			return failBeforeOutput(err)
 		}
 		readers = append(readers, reader)

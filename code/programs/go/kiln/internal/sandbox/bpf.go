@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/syscallceil"
 )
@@ -325,7 +324,7 @@ func assemble(steps []step) ([]Instruction, error) {
 			}
 			target, ok := at[j.label]
 			if !ok {
-				return nil, fmt.Errorf("seccomp: unknown label %q", j.label)
+				return nil, errUnknownLabel(j.label)
 			}
 			off := target - (i + 1)
 			if off < 0 || off > 255 {

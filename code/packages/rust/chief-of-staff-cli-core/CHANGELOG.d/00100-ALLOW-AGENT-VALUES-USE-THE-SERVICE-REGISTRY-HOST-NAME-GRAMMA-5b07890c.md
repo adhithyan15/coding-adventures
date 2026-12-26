@@ -1,0 +1,1 @@
+- `--allow-agent` values use the service-registry host-name grammar (U-C5).

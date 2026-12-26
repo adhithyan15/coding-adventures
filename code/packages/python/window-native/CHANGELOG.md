@@ -5,6 +5,9 @@ this file.
 
 ## Unreleased
 
+- Tests: ported the test suite off pytest/pytest-cov onto `coding_adventures_test_bootstrap` (zero dependencies); 12 tests, run as a standalone script. Removed `pytest`/`pytest-cov` from `pyproject.toml` and the build recipes (`BUILD`, `BUILD_windows`); the Rust extension is still built and staged before the tests run. Native packages test only their public Python interface.
+- Tests: window tests that monkeypatched private native bindings (`_create_window`, `_close_window`, ...) were removed from the suite because native packages now test only their public Python interface; 15 pytest items became 12 tests.
+- Tests: `scripts/check_staged_extension.py` now runs ruff and then the standalone test file (with `test-bootstrap` on `PYTHONPATH`) instead of pytest.
 - `Window.__enter__` now returns `typing.Self`, and `Window.__del__` swallows
   close errors with `contextlib.suppress` instead of a bare `try/except/pass`.
   ruff 0.17.0 (unpinned in `BUILD`) started reporting `PYI034`, `UP037`,

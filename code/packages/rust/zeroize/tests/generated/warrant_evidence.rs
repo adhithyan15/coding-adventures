@@ -1797,6 +1797,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2967,8 +2973,8 @@ fn neg_prop_zeroizes_the_empty_buffer(fault: Fault) -> Verdict {
     prop_zeroizes_the_empty_buffer(fault).0
 }
 
-fn neg_fuz_zeroizes_the_empty_buffer(fault: Fault) -> Verdict {
-    fuz_zeroizes_the_empty_buffer(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroizes_the_empty_buffer(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroizes_the_empty_buffer(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroizes_every_one_byte_buffer(fault: Fault) -> Verdict {
@@ -2979,8 +2985,8 @@ fn neg_prop_zeroizes_every_one_byte_buffer(fault: Fault) -> Verdict {
     prop_zeroizes_every_one_byte_buffer(fault).0
 }
 
-fn neg_fuz_zeroizes_every_one_byte_buffer(fault: Fault) -> Verdict {
-    fuz_zeroizes_every_one_byte_buffer(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroizes_every_one_byte_buffer(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroizes_every_one_byte_buffer(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroizes_a_sample_of_two_byte_buffers(fault: Fault) -> Verdict {
@@ -2991,8 +2997,8 @@ fn neg_prop_zeroizes_a_sample_of_two_byte_buffers(fault: Fault) -> Verdict {
     prop_zeroizes_a_sample_of_two_byte_buffers(fault).0
 }
 
-fn neg_fuz_zeroizes_a_sample_of_two_byte_buffers(fault: Fault) -> Verdict {
-    fuz_zeroizes_a_sample_of_two_byte_buffers(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroizes_a_sample_of_two_byte_buffers(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroizes_a_sample_of_two_byte_buffers(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroizes_every_byte_of_the_347_buffer_set(fault: Fault) -> Verdict {
@@ -3003,8 +3009,8 @@ fn neg_prop_zeroizes_every_byte_of_the_347_buffer_set(fault: Fault) -> Verdict {
     prop_zeroizes_every_byte_of_the_347_buffer_set(fault).0
 }
 
-fn neg_fuz_zeroizes_every_byte_of_the_347_buffer_set(fault: Fault) -> Verdict {
-    fuz_zeroizes_every_byte_of_the_347_buffer_set(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroizes_every_byte_of_the_347_buffer_set(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroizes_every_byte_of_the_347_buffer_set(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_keeps_the_length(fault: Fault) -> Verdict {
@@ -3015,8 +3021,8 @@ fn neg_prop_keeps_the_length(fault: Fault) -> Verdict {
     prop_keeps_the_length(fault).0
 }
 
-fn neg_fuz_keeps_the_length(fault: Fault) -> Verdict {
-    fuz_keeps_the_length(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_keeps_the_length(fault: Fault) -> (Verdict, Stats) {
+    fuz_keeps_the_length(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_is_idempotent(fault: Fault) -> Verdict {
@@ -3027,8 +3033,8 @@ fn neg_prop_is_idempotent(fault: Fault) -> Verdict {
     prop_is_idempotent(fault).0
 }
 
-fn neg_fuz_is_idempotent(fault: Fault) -> Verdict {
-    fuz_is_idempotent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_is_idempotent(fault: Fault) -> (Verdict, Stats) {
+    fuz_is_idempotent(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroizes_a_sample_of_32_byte_arrays(fault: Fault) -> Verdict {
@@ -3039,8 +3045,8 @@ fn neg_prop_zeroizes_a_sample_of_32_byte_arrays(fault: Fault) -> Verdict {
     prop_zeroizes_a_sample_of_32_byte_arrays(fault).0
 }
 
-fn neg_fuz_zeroizes_a_sample_of_32_byte_arrays(fault: Fault) -> Verdict {
-    fuz_zeroizes_a_sample_of_32_byte_arrays(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroizes_a_sample_of_32_byte_arrays(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroizes_a_sample_of_32_byte_arrays(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroizes_the_edge_u64_values(fault: Fault) -> Verdict {
@@ -3051,8 +3057,8 @@ fn neg_prop_zeroizes_the_edge_u64_values(fault: Fault) -> Verdict {
     prop_zeroizes_the_edge_u64_values(fault).0
 }
 
-fn neg_fuz_zeroizes_the_edge_u64_values(fault: Fault) -> Verdict {
-    fuz_zeroizes_the_edge_u64_values(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroizes_the_edge_u64_values(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroizes_the_edge_u64_values(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_clears_the_vector(fault: Fault) -> Verdict {
@@ -3063,8 +3069,8 @@ fn neg_prop_clears_the_vector(fault: Fault) -> Verdict {
     prop_clears_the_vector(fault).0
 }
 
-fn neg_fuz_clears_the_vector(fault: Fault) -> Verdict {
-    fuz_clears_the_vector(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clears_the_vector(fault: Fault) -> (Verdict, Stats) {
+    fuz_clears_the_vector(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroize_bytes_post(fault: Fault) -> Verdict {
@@ -3075,8 +3081,8 @@ fn neg_prop_zeroize_bytes_post(fault: Fault) -> Verdict {
     prop_zeroize_bytes_post(fault).0
 }
 
-fn neg_fuz_zeroize_bytes_post(fault: Fault) -> Verdict {
-    fuz_zeroize_bytes_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroize_bytes_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroize_bytes_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroize_array32_post(fault: Fault) -> Verdict {
@@ -3087,8 +3093,8 @@ fn neg_prop_zeroize_array32_post(fault: Fault) -> Verdict {
     prop_zeroize_array32_post(fault).0
 }
 
-fn neg_fuz_zeroize_array32_post(fault: Fault) -> Verdict {
-    fuz_zeroize_array32_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroize_array32_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroize_array32_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroize_u64_post(fault: Fault) -> Verdict {
@@ -3099,8 +3105,8 @@ fn neg_prop_zeroize_u64_post(fault: Fault) -> Verdict {
     prop_zeroize_u64_post(fault).0
 }
 
-fn neg_fuz_zeroize_u64_post(fault: Fault) -> Verdict {
-    fuz_zeroize_u64_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroize_u64_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroize_u64_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_zeroize_vec_post(fault: Fault) -> Verdict {
@@ -3111,8 +3117,8 @@ fn neg_prop_zeroize_vec_post(fault: Fault) -> Verdict {
     prop_zeroize_vec_post(fault).0
 }
 
-fn neg_fuz_zeroize_vec_post(fault: Fault) -> Verdict {
-    fuz_zeroize_vec_post(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_zeroize_vec_post(fault: Fault) -> (Verdict, Stats) {
+    fuz_zeroize_vec_post(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3319,13 +3325,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_array32/stale-post", "negctl", "zeroize_array32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zeroizes_a_sample_of_32_byte_arrays", neg_fuz_zeroizes_a_sample_of_32_byte_arrays), ("zeroize_array32/post", neg_fuz_zeroize_array32_post)];
-        let caught: Vec<&str> = attacking("zeroize_array32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("zeroizes_a_sample_of_32_byte_arrays", neg_fuz_zeroizes_a_sample_of_32_byte_arrays), ("zeroize_array32/post", neg_fuz_zeroize_array32_post)];
+        let caught: Vec<&str> = attacking("zeroize_array32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "skip-last-write".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_array32/skip-last-write", "negctl", "zeroize_array32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zeroizes_a_sample_of_32_byte_arrays", neg_fuz_zeroizes_a_sample_of_32_byte_arrays), ("zeroize_array32/post", neg_fuz_zeroize_array32_post)];
-        let caught: Vec<&str> = attacking("zeroize_array32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("zeroizes_a_sample_of_32_byte_arrays", neg_fuz_zeroizes_a_sample_of_32_byte_arrays), ("zeroize_array32/post", neg_fuz_zeroize_array32_post)];
+        let caught: Vec<&str> = attacking("zeroize_array32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/zeroize/negctl/example/zeroize_bytes/stale-post", "negctl", "zeroize_bytes", "") }, || {
@@ -3359,13 +3365,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_bytes/stale-post", "negctl", "zeroize_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("zeroizes_the_empty_buffer", neg_fuz_zeroizes_the_empty_buffer), ("zeroizes_every_one_byte_buffer", neg_fuz_zeroizes_every_one_byte_buffer), ("zeroizes_a_sample_of_two_byte_buffers", neg_fuz_zeroizes_a_sample_of_two_byte_buffers), ("zeroizes_every_byte_of_the_347_buffer_set", neg_fuz_zeroizes_every_byte_of_the_347_buffer_set), ("keeps_the_length", neg_fuz_keeps_the_length), ("is_idempotent", neg_fuz_is_idempotent), ("zeroize_bytes/post", neg_fuz_zeroize_bytes_post)];
-        let caught: Vec<&str> = attacking("zeroize_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 7] = [("zeroizes_the_empty_buffer", neg_fuz_zeroizes_the_empty_buffer), ("zeroizes_every_one_byte_buffer", neg_fuz_zeroizes_every_one_byte_buffer), ("zeroizes_a_sample_of_two_byte_buffers", neg_fuz_zeroizes_a_sample_of_two_byte_buffers), ("zeroizes_every_byte_of_the_347_buffer_set", neg_fuz_zeroizes_every_byte_of_the_347_buffer_set), ("keeps_the_length", neg_fuz_keeps_the_length), ("is_idempotent", neg_fuz_is_idempotent), ("zeroize_bytes/post", neg_fuz_zeroize_bytes_post)];
+        let caught: Vec<&str> = attacking("zeroize_bytes", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "skip-last-write".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_bytes/skip-last-write", "negctl", "zeroize_bytes", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 7] = [("zeroizes_the_empty_buffer", neg_fuz_zeroizes_the_empty_buffer), ("zeroizes_every_one_byte_buffer", neg_fuz_zeroizes_every_one_byte_buffer), ("zeroizes_a_sample_of_two_byte_buffers", neg_fuz_zeroizes_a_sample_of_two_byte_buffers), ("zeroizes_every_byte_of_the_347_buffer_set", neg_fuz_zeroizes_every_byte_of_the_347_buffer_set), ("keeps_the_length", neg_fuz_keeps_the_length), ("is_idempotent", neg_fuz_is_idempotent), ("zeroize_bytes/post", neg_fuz_zeroize_bytes_post)];
-        let caught: Vec<&str> = attacking("zeroize_bytes", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 7] = [("zeroizes_the_empty_buffer", neg_fuz_zeroizes_the_empty_buffer), ("zeroizes_every_one_byte_buffer", neg_fuz_zeroizes_every_one_byte_buffer), ("zeroizes_a_sample_of_two_byte_buffers", neg_fuz_zeroizes_a_sample_of_two_byte_buffers), ("zeroizes_every_byte_of_the_347_buffer_set", neg_fuz_zeroizes_every_byte_of_the_347_buffer_set), ("keeps_the_length", neg_fuz_keeps_the_length), ("is_idempotent", neg_fuz_is_idempotent), ("zeroize_bytes/post", neg_fuz_zeroize_bytes_post)];
+        let caught: Vec<&str> = attacking("zeroize_bytes", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SkipLastWrite))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "skip-last-write")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/zeroize/negctl/example/zeroize_u64/stale-post", "negctl", "zeroize_u64", "") }, || {
@@ -3399,13 +3405,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "cursor-off-by-one")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_u64/stale-post", "negctl", "zeroize_u64", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zeroizes_the_edge_u64_values", neg_fuz_zeroizes_the_edge_u64_values), ("zeroize_u64/post", neg_fuz_zeroize_u64_post)];
-        let caught: Vec<&str> = attacking("zeroize_u64", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("zeroizes_the_edge_u64_values", neg_fuz_zeroizes_the_edge_u64_values), ("zeroize_u64/post", neg_fuz_zeroize_u64_post)];
+        let caught: Vec<&str> = attacking("zeroize_u64", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "cursor-off-by-one".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_u64/cursor-off-by-one", "negctl", "zeroize_u64", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("zeroizes_the_edge_u64_values", neg_fuz_zeroizes_the_edge_u64_values), ("zeroize_u64/post", neg_fuz_zeroize_u64_post)];
-        let caught: Vec<&str> = attacking("zeroize_u64", || runs.iter().find(|(_, f)| is_detected(&f(Fault::CursorOffByOne))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("zeroizes_the_edge_u64_values", neg_fuz_zeroizes_the_edge_u64_values), ("zeroize_u64/post", neg_fuz_zeroize_u64_post)];
+        let caught: Vec<&str> = attacking("zeroize_u64", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::CursorOffByOne))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "cursor-off-by-one")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "example".into(), ..Meta::new("warrant/zeroize/negctl/example/zeroize_vec/stale-post", "negctl", "zeroize_vec", "") }, || {
@@ -3424,8 +3430,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "stale-post")
     });
     reg(&mut suite, Meta { fault: "stale-post".into(), target: "fuzz".into(), ..Meta::new("warrant/zeroize/negctl/fuzz/zeroize_vec/stale-post", "negctl", "zeroize_vec", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("clears_the_vector", neg_fuz_clears_the_vector), ("zeroize_vec/post", neg_fuz_zeroize_vec_post)];
-        let caught: Vec<&str> = attacking("zeroize_vec", || runs.iter().find(|(_, f)| is_detected(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("clears_the_vector", neg_fuz_clears_the_vector), ("zeroize_vec/post", neg_fuz_zeroize_vec_post)];
+        let caught: Vec<&str> = attacking("zeroize_vec", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::StalePost))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "stale-post")
     });
     suite

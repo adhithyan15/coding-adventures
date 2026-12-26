@@ -1,0 +1,15 @@
+{
+  "weights_sha256": "53368ac95e8558ab54dbf5ed459b7f5b5fa35d568bf96f44f919b1c694ff250a",
+  "samples": 60,
+  "distinct_notes": 6,
+  "context_bytes": 128,
+  "scope": "warm model forward+UTF8 decode+CPU alias normalization; excludes model loading, scoring and native ADJ processes",
+  "median_ms": 12.976621997950133,
+  "p95_ms": 16.055200450500706,
+  "peak_rss_bytes": 35045376,
+  "platform": "linux",
+  "numpy": "2.2.6",
+  "jax_loaded": false,
+  "llama_loaded": false,
+  "clinical_validation": false
+}

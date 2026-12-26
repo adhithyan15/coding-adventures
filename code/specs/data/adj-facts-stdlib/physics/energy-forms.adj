@@ -87,47 +87,40 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
+% REMOVED, no replacement sentence was found: (mechanical, tension).
+% One token is no longer verbatim: the motion sentence says "movement", not
+% "moving".
 
 table energy_form_token {
     columns form, token
 
     row (chemical, bonds) {
-        % This sentence was the table's whole envelope, so it also
-        % warranted the seven rows below it.
-        source "Chemical energy is energy stored in the bonds of atoms and molecules."
-    }
-    row (mechanical, tension) {
-        source "Mechanical energy is energy stored in objects by tension."
+        source "Chemical energy is energy stored in the bonds between atoms in molecules."
     }
     row (nuclear, nucleus) {
-        source "Nuclear energy is energy stored in the nucleus of an atom—the energy that holds the nucleus together."
+        source "Nuclear energy is the stored energy of the nucleus, or center, of an atom."
     }
     row (gravitational, height) {
-        source "Gravitational energy is energy stored in an object's height."
+        source "In mechanics, we often talk about gravitational potential energy (due to height) and elastic potential energy (due to stretching or compressing)."
+        locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
     }
     row (radiant, electromagnetic) {
-        source "Radiant energy is electromagnetic energy that travels in transverse waves."
+        source "Radiant energy is the energy of electromagnetic radiation traveling in waves."
     }
     row (thermal, heat) {
-        % Variant head: the page writes "Thermal energy, or heat,
-        % is...", not "Thermal energy is...". A probe that required
-        % the plain form reported this row as having no defining
-        % sentence -- the probe's prefix test, not the page. Same
-        % shape as gravitropism and electrotropism in
-        % biology/plant-tropisms.adj (#15176).
-        source "Thermal energy, or heat, is the energy that comes from atoms and molecules moving in a substance."
+        source "Thermal energy, or heat, is the internal energy in substances caused by atoms and molecules moving and colliding with each other."
     }
     row (motion, moving) {
-        source "Motion energy is energy stored in moving objects."
+        source "Motion energy is the movement of substances and objects from one place to another when a force is applied."
     }
     row (electrical, electrons) {
-        source "Electrical energy is delivered by tiny, charged particles, called electrons, that typically move through a wire."
+        source "Electrical energy is the movement of electrons."
     }
 
-    % The envelope is the FRAMING span -- that energy comes in many
-    % forms at all. It defends the TABLE and warrants no row. Until
-    % #14986 it was the CHEMICAL row's own sentence.
-    source "Many forms of energy exist, but energy is either potential energy or kinetic energy."
-    locator "https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php"
+    source "Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy."
+    locator "https://www.ndstudies.gov/energy/level2/node/32"
     trust authoritative
 }

@@ -2,6 +2,7 @@ package reporter
 
 import (
 	"bytes"
+	"crypto/rand"
 	"strings"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestFormatDurationLarge(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFormatReportEmpty(t *testing.T) {
-	report := FormatReport(map[string]executor.BuildResult{})
+	report := FormatReport(map[string]executor.BuildResult{}, LogGuard{})
 	if !strings.Contains(report, "No packages processed") {
 		t.Fatal("expected 'No packages processed' in empty report")
 	}
@@ -53,7 +54,7 @@ func TestFormatReportSingleBuilt(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"python/pkg-a": {PackageName: "python/pkg-a", Status: "built", Duration: 1.5},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	if !strings.Contains(report, "BUILT") {
 		t.Fatal("expected BUILT in report")
@@ -75,7 +76,7 @@ func TestFormatReportMixed(t *testing.T) {
 		"elixir/pkg-e": {PackageName: "elixir/pkg-e", Status: "unsupported", ReasonCode: "ELIXIR_WINDOWS_NATIVE_UNAVAILABLE"},
 		"elixir/pkg-f": {PackageName: "elixir/pkg-f", Status: "dep-unsupported", ReasonCode: "DEPENDENCY_UNSUPPORTED"},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	// Check all statuses appear.
 	for _, expected := range []string{"BUILT", "SKIPPED", "FAILED", "DEP-SKIP", "UNSUPPORTED", "DEP-UNSUPPORTED"} {
@@ -115,7 +116,7 @@ func TestFormatReportDepSkippedDuration(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"python/pkg-a": {PackageName: "python/pkg-a", Status: "dep-skipped"},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	if !strings.Contains(report, "- (dep failed)") {
 		t.Fatal("dep-skipped should show '- (dep failed)' for duration")
@@ -128,7 +129,7 @@ func TestFormatReportSortedByName(t *testing.T) {
 		"python/aa-pkg": {PackageName: "python/aa-pkg", Status: "built"},
 		"python/mm-pkg": {PackageName: "python/mm-pkg", Status: "built"},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	// aa should appear before mm, mm before zz.
 	aaIdx := strings.Index(report, "python/aa-pkg")
@@ -144,7 +145,7 @@ func TestFormatReportWouldBuild(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"python/pkg-a": {PackageName: "python/pkg-a", Status: "would-build"},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	if !strings.Contains(report, "WOULD-BUILD") {
 		t.Fatal("expected WOULD-BUILD in report")
@@ -164,7 +165,7 @@ func TestPrintReportToWriter(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	PrintReport(results, &buf)
+	PrintReport(results, &buf, LogGuard{})
 
 	output := buf.String()
 	if !strings.Contains(output, "Build Report") {
@@ -173,7 +174,6 @@ func TestPrintReportToWriter(t *testing.T) {
 }
 
 func TestPrintSelectedSuccessOutputPreservesCapturedStreams(t *testing.T) {
-	t.Setenv("GITHUB_ACTIONS", "false")
 	results := map[string]executor.BuildResult{
 		"go/programs/build-tool": {
 			PackageName: "go/programs/build-tool",
@@ -183,7 +183,7 @@ func TestPrintSelectedSuccessOutputPreservesCapturedStreams(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	PrintSelectedSuccessOutput(results, "go/programs/build-tool", &buf)
+	PrintSelectedSuccessOutput(results, "go/programs/build-tool", &buf, LogGuard{})
 
 	want := "\n--- SUCCESS OUTPUT: go/programs/build-tool stdout ---\n" +
 		"test line\n  trailing spaces stay \n" +
@@ -195,7 +195,7 @@ func TestPrintSelectedSuccessOutputPreservesCapturedStreams(t *testing.T) {
 }
 
 func TestPrintSelectedSuccessOutputGuardsWorkflowCommandsInActions(t *testing.T) {
-	t.Setenv("GITHUB_ACTIONS", "true")
+	guard := LogGuard{Actions: true, Random: rand.Reader}
 	results := map[string]executor.BuildResult{
 		"go/test": {
 			PackageName: "go/test",
@@ -205,7 +205,7 @@ func TestPrintSelectedSuccessOutputGuardsWorkflowCommandsInActions(t *testing.T)
 		},
 	}
 	var buf bytes.Buffer
-	PrintSelectedSuccessOutput(results, "go/test", &buf)
+	PrintSelectedSuccessOutput(results, "go/test", &buf, guard)
 	got := buf.String()
 
 	firstLine, remainder, ok := strings.Cut(got, "\n")
@@ -217,7 +217,7 @@ func TestPrintSelectedSuccessOutputGuardsWorkflowCommandsInActions(t *testing.T)
 		t.Fatalf("stop-commands token is not 128-bit lowercase hex: %q", token)
 	}
 	var second bytes.Buffer
-	PrintSelectedSuccessOutput(results, "go/test", &second)
+	PrintSelectedSuccessOutput(results, "go/test", &second, guard)
 	secondFirstLine, _, ok := strings.Cut(second.String(), "\n")
 	if !ok || !strings.HasPrefix(secondFirstLine, "::stop-commands::") || strings.TrimPrefix(secondFirstLine, "::stop-commands::") == token {
 		t.Fatalf("separate payloads did not receive fresh stop tokens: %q and %q", token, secondFirstLine)
@@ -248,7 +248,7 @@ func TestPrintSelectedSuccessOutputSuppressesPayloadWhenGuardTokenFails(t *testi
 		"go/test": {PackageName: "go/test", Status: "built", Stdout: "::warning::must stay suppressed"},
 	}
 	var buf bytes.Buffer
-	printSelectedSuccessOutput(results, "go/test", &buf, true, strings.NewReader("too short"))
+	PrintSelectedSuccessOutput(results, "go/test", &buf, LogGuard{Actions: true, Random: strings.NewReader("too short")})
 	got := buf.String()
 	if !strings.Contains(got, "Selected successful output suppressed:") || strings.Contains(got, "must stay suppressed") || strings.Contains(got, "::") {
 		t.Fatalf("failed guard generation did not suppress payload safely: %q", got)
@@ -265,7 +265,7 @@ func TestPrintSelectedSuccessOutputOnlyShowsBuiltExactTarget(t *testing.T) {
 	for _, selected := range []string{"", "go/absent", "go/failed", "go/skipped", "go/dry"} {
 		t.Run(selected, func(t *testing.T) {
 			var buf bytes.Buffer
-			PrintSelectedSuccessOutput(results, selected, &buf)
+			PrintSelectedSuccessOutput(results, selected, &buf, LogGuard{})
 			if got := buf.String(); got != "" {
 				t.Fatalf("output for selected %q = %q, want empty", selected, got)
 			}
@@ -273,7 +273,7 @@ func TestPrintSelectedSuccessOutputOnlyShowsBuiltExactTarget(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	PrintSelectedSuccessOutput(results, "go/built", &buf)
+	PrintSelectedSuccessOutput(results, "go/built", &buf, LogGuard{})
 	if got := strings.Count(buf.String(), "must not leak"); got != 1 {
 		t.Fatalf("selected built payload count = %d, want 1; output=%q", got, buf.String())
 	}
@@ -283,7 +283,7 @@ func TestFormatReportHeader(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"python/pkg-a": {PackageName: "python/pkg-a", Status: "built"},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	if !strings.Contains(report, "Build Report") {
 		t.Fatal("expected 'Build Report' header")

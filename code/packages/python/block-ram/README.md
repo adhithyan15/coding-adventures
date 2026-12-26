@@ -86,8 +86,8 @@ pip install coding-adventures-block-ram
 ## Development
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
-pytest
+# Tests run on the zero-dependency coding_adventures_test_bootstrap TAP harness.
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src" python3 tests/run_tests.py
 ruff check src/ tests/
 mypy src/
 ```
