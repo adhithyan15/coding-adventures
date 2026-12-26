@@ -150,10 +150,15 @@ Shipping pre-compiled per-backend bundles beside it is possible later
 | Lane | Trigger | Identity | Gates | Publishes |
 |---|---|---|---|---|
 | `release-task-app.yml` | `workflow_dispatch` (version + tag inputs); `pull_request` runs every job except `publish` | Tag `task-app-v<semver>`. `taskapp_release.py validate` requires strict SemVer and an exact tag match | Dispatched from `main`; CHANGELOG has the release heading; tag and release do not exist, checked once before the build and again just before publishing | `gh release create --latest=false` (plus `--prerelease` when the version has a `-`), with assets, a JSON release manifest naming the commit, and `SHA256SUMS` |
-| `release-engram.yml` | Same shape, `engram-v<semver>`. Its comment explains why dispatch replaced tag push: "a tag push publishes whatever it points at" | Same | Same | Same, via `softprops/action-gh-release` pinned by SHA |
+| `release-engram.yml` | Same shape, `engram-v<semver>`. Its comment explains why dispatch replaced tag push: "a tag push publishes whatever it points at" | Same | Same | Same, via `code/scripts/publish_github_release.py` (the preinstalled `gh`; no third-party action) |
 | `publish.yml` | `release: published` | Tag `<language>/<package>/v<version>` | None beyond tag parsing | PyPI through trusted publishing (OIDC, `environment: pypi`); RubyGems through a long-lived `RUBYGEMS_API_KEY` secret |
 
 No workflow in `.github/workflows/` publishes to crates.io or npm.
+
+No release is published by a third-party action: an action on that path can
+change what users download. `code/scripts/check_release_workflow_actions.py`
+refuses any third-party action in a publishing workflow that is not listed, per
+workflow, in `code/scripts/config/release-third-party-actions.json`.
 
 Pinning varies between lanes. `release-venture.yml` pins every action,
 first-party ones included, to a 40-character SHA. `release-task-app.yml` pins
@@ -772,6 +777,10 @@ mosaic-pkg-toolkit = "0.16.0"                                  # from [sources.d
 mosaic-pkg-sheet   = { version = "0.2.0", source = "default" } # names a [sources.*] table
 my-widgets         = { version = "0.1.0", path = "../my-widgets" }  # explicit path dependency
 ```
+
+**Not implemented yet.** The manifest schema is closed (UI29 §4.2.1), so
+today `[sources]` and an inline-table dependency are refused, not ignored.
+The change that implements them adds them to that table.
 
 **Repository names.** `github-release` has the form `<owner>/<repo>`.
 - `<owner>` must match `^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$`: 1–39

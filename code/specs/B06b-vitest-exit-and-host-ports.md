@@ -233,8 +233,27 @@ A package migrated in this program, and any new package, follows rules 16 to
 - **No module mocking as a substitute.** `vi.mock`, `mock.module`,
   `jest.mock`, monkey-patching of `fs` and loader tricks that swap modules
   are never acceptable. A test that has to mock a module has found a missing
-  capability. `vi.fn` and `vi.spyOn` used as spies on an injected collaborator
-  become recording fakes provided by the simulated host.
+  capability. `vi.fn` and `vi.spyOn` used to stand in for a collaborator
+  become fake implementations of its injected interface.
+- **No spies on real objects (owner, 2026-12-25: "We should always inject.
+  Please do not write any spying tests.").** No `vi.spyOn`, `jest.spyOn`,
+  test-bootstrap `spyOn`, wrapping of an existing method or recording on a real
+  host object or prototype. Every host-facing collaborator is an interface
+  passed as a parameter, wired to the real implementation at the application
+  entry. Tests pass fakes: well-behaved, fault-injecting (a data fault plan,
+  D21a section 6) and, where order matters, recording. A migrated package
+  includes fault tests for every injected interface. See
+  [BR05 section 10](BR05-react-testing-dom.md#10-migration-always-inject-never-spy).
+- **CWE emulation under the faults (owner, 2026-12-25: "Faults should be on top
+  of our attempts to emulate CWE classes of issues and prove to the best of our
+  abilities that our components do not suffer from that").** A migrated
+  package's test deliverables are layered. The base is hostile-input tests for
+  every CWE class that applies to each component, each labelled with its CWE,
+  using the repo's `pbt` and `fuzz` where that fits, with the classes judged not
+  applicable recorded with reasons. Fault-injecting fakes come on top: throw,
+  reject, delay, oversized or malformed results, unavailable API. Tests cannot
+  prove a class absent or the class list complete, and reports say so. See
+  [BR05 section 8.1](BR05-react-testing-dom.md#81-cwe-emulation).
 - **Invert the dependency instead.** Code that needs a collaborator takes a
   dependency on a narrow interface, and a factory or constructor parameter
   supplies the implementation. Production code passes the real one at the
@@ -249,10 +268,10 @@ A package migrated in this program, and any new package, follows rules 16 to
   deterministic fake that the test steps explicitly.
 - **Isolation first, ordering second.** Each component is tested in isolation
   against fakes of its collaborators. When components are composed, tests use
-  spies on the injected collaborators to check that the components call each
-  other in the right order. test-bootstrap provides this as a global
-  invocation sequence recorded on every spy call, plus a call-order assertion
-  across spies.
+  recording fakes to check that the components call each other in the right
+  order; the records are the fakes' own state. test-bootstrap provides a global
+  invocation sequence recorded on every `fn()` call, plus a call-order
+  assertion, which a recording fake may use.
 
 ### Interim bridges
 
@@ -348,10 +367,9 @@ designed here:
 21 of the 43 DOM-touching packages import React, 17 call `createRoot`, and the
 19 manifests that declare `@testing-library/react` are the ones whose tests
 drive components through `jsdom`. React talks to the DOM itself, so neither a
-capability port nor `DomPort` helps it directly. The owner is considering
-retiring React altogether; an inventory of who uses it, and for what, is in
-progress (2026-12-25). Nothing is decided, so Decision 1 stays open. The honest
-options, in the order this spec applies them:
+capability port nor `DomPort` helps it directly. The owner considered retiring
+React and decided to keep it (see the decision after this list). The options
+this spec weighed, in the order it applies them:
 
 1. **Extract the logic.** Most visualizers are a reducer or a view-model
    wrapped in thin components. State transitions, formatting and layout math
@@ -372,6 +390,14 @@ How many end up in bucket 3 is not known until buckets 1 and 2 are tried; the
 spec commits to measuring it at the end of the DOM-consumer waves and
 reporting it to the owner (Decision 1).
 
+**Decided 2026-12-25: keep React, and move its tests to `dom-env`.** This
+replaces option 3 and Decision 1. Tests keep React and Testing Library and run
+on the repo-owned DOM of [BR05](BR05-react-testing-dom.md), pilot first.
+`@testing-library/*` therefore stays on the npm allowlist, so the final step of
+the ratchet and of wave 5 removes `jsdom` but not Testing Library; the ratchet
+script changes to match when that step is reached. Options 1 and 2 remain good
+practice. `jsdom` stays in a React package until its BR05 slice lands.
+
 `vite` remains where it builds or serves an app, as stated above.
 
 ## Wave plan
@@ -388,8 +414,8 @@ migration `be5e369bdb7bd` (Wave 36).
    the inventory and fixes the six recently created `vitest` manifests. They
    do not need the capability lane.
 2. **`vi.*` rewrites. Can start now for packages without host access.** The 27
-   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become test-bootstrap
-   spies on injected collaborators. Fake timers become an injected clock or
+   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become fakes of
+   injected interfaces, with fault tests, never spies on real objects. Fake timers become an injected clock or
    scheduler with a deterministic fake, and the 3 `vi.mock` packages are
    rewritten by adding the missing interface parameter and factory. Where the
    interface stands for a host capability, the package either takes a narrow
@@ -465,7 +491,8 @@ What the ratchet does **not** prove:
 
 ## Decisions required
 
-1. **React remainder.** Accept that interactive React components stay on
+1. **React remainder.** *Decided 2026-12-25: keep React and move its tests to
+   `dom-env` (see [React](#react)).* The question as asked: accept that interactive React components stay on
    `@testing-library/react` and `jsdom` until B06 Phase 4, as named shards, or
    require their migration first.
 2. **Gate placement.** Accept the sibling script, or fold it into

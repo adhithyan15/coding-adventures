@@ -201,7 +201,8 @@ geometry, and top-layer ancestry while the session owns ordering, modal
 containment, scrolling, accessibility state, and focus rings without a new
 host ABI. The
 tracked acceptance backlog is complete; each next phase starts from a fresh
-cross-host audit.
+cross-host audit, and the work it finds is filed as issues labelled
+[`venture`](https://github.com/adhithyan15/coding-adventures/issues?q=is%3Aopen+label%3Aventure).
 
 The latest audit closes the remaining source-copy gap. Browser core retains the
 exact response text while Mosaic renders its title, committed address, raw

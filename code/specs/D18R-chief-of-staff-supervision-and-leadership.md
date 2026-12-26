@@ -305,7 +305,8 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
 - **Pump.** Each owned instance has its own *host-request pump*, a thread
   started with the instance and ended with it. It alone reads the instance's
   record queue, authenticates each frame, applies the per-host request budget
-  and hands the request to the broker relay or the dispatch worker. Request
+  and hands the request to the broker relay or the dispatch worker. It reads
+  no faster than the host's frame budget allows (see **Frame budget**). Request
   service no longer depends on the reconcile cadence. The pump never takes the
   daemon's control-plane lock and never waits on a dispatcher.
 - **No waiting under the control-plane lock** (issue 22138). The daemon calls
@@ -372,6 +373,27 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
   the processes are killed, so they normally finish in milliseconds. A thread
   still running at its bound is left behind.
+- **Frame budget** (issue 22506). The request budget bounds what a host is
+  *served*, not what it costs to listen to it: heartbeats were not charged, and
+  an over-budget request was still decrypted, refused and encrypted again, as
+  fast as the host could write. So every frame the pump reads, of any kind, is
+  also charged to a second token bucket, before it is decrypted (its kind is
+  not known until then). The default is a burst of 256 frames, refilled at 128
+  a second, on the supervisor's clock: twice the request budget, and far above
+  a legitimate host (idle, about five frames a second). A frame over it is not
+  refused and its host is not ended. The pump holds it and waits, through an
+  injected pacer, until a token is there. The bounded queue fills, the reader
+  blocks, the pipe fills and the host's own write blocks.
+  - The wait is taken in slices no longer than the stop flag's poll, so
+    stopping the pump does not wait for a token. Once the host is gone the
+    pump reads what is left unpaced, so ending a host is not held up.
+  - It cannot deadlock against the supervisor's writes, which are only queued
+    to the writer thread, and no deadline depends on the pump: `refresh` ends
+    a host by killing it.
+  - The handshake's one record (the hello) is not charged.
+  - The budget counts frames, not bytes. A host sending frames of the maximum
+    size is bounded to the frame rate, not to a byte rate.
+  - The supervisor counts each host's paced frames, for the audit record.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned
@@ -386,8 +408,9 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   left reported alive.
 - **Liveness.** The supervisor reports as a host's last heartbeat the latest of
   its last heartbeat and its last authenticated frame (a request is proof of
-  life), and *now* while a request of that host is in flight. A host waiting for
-  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  life), and *now* while a request of that host is in flight, up to a bound
+  (below). A host waiting for its answer is blocked on the supervisor, not hung.
+  The supervisor also stamps
   its own clock when it answers, and counts that "last answered" time: otherwise
   liveness would fall back to the request's arrival as soon as the answer was
   sent, and a tick before the host's next frame would stop a healthy host after
@@ -396,11 +419,21 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   tick, a liveness stamp may be a little later than the tick's own clock
   reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
   maximum heartbeat age (more than that is still a `FutureObservation`).
-- **Residual risk.** An in-flight request counts as liveness only for as long
-  as it is unanswered, which the dispatcher's own timeouts bound. A request an
-  external adapter never answers (the manual `pending_data_plane_request`
-  path, tests only) would keep a host alive; production always has a
-  dispatcher.
+- **In-flight bound** (issue 22506). A request counts as *now* only for
+  `max_in_flight` after it arrived, on the supervisor's clock. The
+  dispatcher's own timeouts are not enough: the Ollama timeout applies to each
+  socket step, not to the whole request, so a wedged or trickling dispatch kept
+  its host `Running` for good. Past the bound the reading stays at the arrival
+  plus `max_in_flight` (beside the other readings), so the host ages and goes
+  stale through the ordinary check; there is no separate kill. The default is
+  15 minutes: three times the five minutes an operator may give one Ollama
+  socket step (connect, write and the unstreamed reply), and far above any tool
+  call.
+- **Residual risk.** A dispatch that never returns still occupies its host's
+  dispatch worker after the host is ended, so that host's restart is refused
+  (`DispatchBusy`) until it returns. A tool call does not do this: the
+  dispatch worker waits for it no longer than the tool's deadline (D18S P2.6d-4
+  "Tool deadlines"), though the abandoned handler may keep its tool worker.
 
 ---
 
