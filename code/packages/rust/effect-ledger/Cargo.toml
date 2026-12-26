@@ -5,9 +5,6 @@ edition = "2021"
 description = "Durable record of an effect that cannot be undone: at most once with confirmation, or in doubt until somebody decides"
 license = "MIT"
 
-[features]
-default = []
-
 [dependencies]
 record-log = { path = "../record-log" }
 idempotency-store = { path = "../idempotency-store" }
