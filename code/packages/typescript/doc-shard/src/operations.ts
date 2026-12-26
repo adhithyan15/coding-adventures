@@ -17,7 +17,7 @@
 // instead of touching it. CLAUDE.md rule 18: the smallest authority the
 // operation needs, granted per binding.
 
-import { basename, dirname, isAbsolute, join, normalize, relative as pathRelative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative as pathRelative, resolve, sep } from "node:path";
 import { BACKLOG_PATH, backlogIdentityErrors, nextBacklogIdFrom } from "./backlog.js";
 import {
   type DocShardPlan,
@@ -78,7 +78,9 @@ export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardP
   try {
     const canonicalParent = files.realpath(lexicalParent);
     const inside = pathRelative(files.realpath(resolve(root)), canonicalParent);
-    if (inside !== "" && !inside.startsWith("..") && !isAbsolute(inside)) {
+    // `""` (the parent IS the root, as for the root `CHANGELOG.md`) is inside,
+    // exactly as `safeDocumentPath` decides. `..foo` is a name, not a step up.
+    if (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside)) {
       documents.add(join(canonicalParent, basename(lexical)));
     }
   } catch {
@@ -87,19 +89,23 @@ export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardP
   }
   const shardDirectories = new Set([...documents].map(docShardDirectoryFor));
   const realpathTargets = new Set([root, resolve(root), lexicalParent]);
-  const allowed = (operation: keyof DocShardFiles, path: string): boolean => {
-    // Exact, normalised paths only. `dirname("X.d/..")` is `X.d`, so without
-    // this an entry check would accept `X.d/..` (the document's parent) and
-    // `X.d/.` (the directory itself) as if they were shards.
+  // An entry of a shard directory: a normalised path one step below it.
+  // `dirname("X.d/..")` is `X.d`, so without the normalisation and dot-name
+  // test `X.d/..` (the document's parent) and `X.d/.` (the directory itself)
+  // would pass as if they were shards. The exact-match clauses need no such
+  // test, and must not get one: the caller's own root may legitimately be
+  // spelled `.` or `./repo`.
+  const isShardEntry = (path: string): boolean => {
     const name = basename(path);
-    if (path !== normalize(path) || name === "." || name === "..") return false;
     return (
-      (operation === "realpath" && realpathTargets.has(path)) ||
-      documents.has(path) ||
-      shardDirectories.has(path) ||
-      shardDirectories.has(dirname(path))
+      path === normalize(path) && name !== "." && name !== ".." && shardDirectories.has(dirname(path))
     );
   };
+  const allowed = (operation: keyof DocShardFiles, path: string): boolean =>
+    (operation === "realpath" && realpathTargets.has(path)) ||
+    documents.has(path) ||
+    shardDirectories.has(path) ||
+    isShardEntry(path);
   return scopeDocShardFiles(files, allowed, `the files of ${plan.path}`);
 }
 

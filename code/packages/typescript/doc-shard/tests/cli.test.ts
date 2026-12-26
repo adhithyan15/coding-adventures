@@ -8,7 +8,7 @@
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { BACKLOG_PATH, backlogIdForSubject } from "../src/backlog.js";
@@ -250,6 +250,28 @@ describe("scope", () => {
     expect(() => scoped.list(join(real, "CHANGELOG.d"))).toThrow(/outside the granted scope/);
     // The lexical document stays in scope; `safeDocumentPath` then refuses it.
     expect(() => safeDocumentPath(scoped, root, STORE)).toThrow(/resolves outside the repository root/);
+  });
+
+  it.skipIf(isWindows)("keeps the root-level document in scope when the root is reached through a link", () => {
+    const real = tempRoot("doc-shard-rootlink-");
+    roots.push(real.cleanup);
+    copyShardDirectory(REAL_ROOT, real.root, "CHANGELOG.md");
+    const holder = tempRoot("doc-shard-rootlink-holder-");
+    roots.push(holder.cleanup);
+    const linkedRoot = join(holder.root, "link");
+    symlinkSync(real.root, linkedRoot);
+    expect(run(["--unshard", "CHANGELOG.md"], linkedRoot).code).toBe(0);
+    expect(run(["--check", "CHANGELOG.md"], linkedRoot).code).toBe(0);
+  });
+
+  it("accepts the caller's root however it is spelled", () => {
+    const { root } = storeRoot();
+    const spelled = `${root}/../${basename(root)}`;
+    const scoped = scopeForPlan(files, spelled, STORE_PLAN);
+    expect(scoped.realpath(spelled)).toBe(files.realpath(root));
+    expect(safeDocumentPath(scoped, spelled, STORE)).toBe(join(files.realpath(root), STORE));
+    const dotted = scopeForPlan(files, ".", STORE_PLAN);
+    expect(dotted.realpath(".")).toBe(files.realpath("."));
   });
 
   it("still scopes a plan whose parent directory does not exist", () => {
