@@ -1,0 +1,18 @@
+[package]
+name = "mosaic-kit-fake"
+version = "0.1.0"
+edition = "2021"
+description = "Test-only recording Kit for Mosaic, with the input driver for the shared host vectors (UI96 brick 7)"
+license = "MIT"
+# Test support. It must appear only in other crates' dev-dependencies.
+publish = false
+
+[dependencies]
+mosaic-kit = { path = "../mosaic-kit" }
+mosaic-semantics = { path = "../mosaic-semantics" }
+mosaic-a11y-check = { path = "../mosaic-a11y-check" }
+mosaic-host-vectors = { path = "../mosaic-host-vectors" }
+
+[dev-dependencies]
+# In-repo property, fuzz and allocation harness (no third-party code).
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

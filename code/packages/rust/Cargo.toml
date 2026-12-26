@@ -259,6 +259,7 @@ members = [
     "mosaic-semantics",
     "mosaic-kit",
     "mosaic-a11y-check",
+    "mosaic-kit-fake",
     "html-lexer",
     "html-parser",
     "html-tree-builder",

@@ -11005,6 +11005,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-kit-fake"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mosaic-a11y-check",
+ "mosaic-host-vectors",
+ "mosaic-kit",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-lexer"
 version = "0.1.0"
 dependencies = [
