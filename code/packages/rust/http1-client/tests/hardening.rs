@@ -145,8 +145,9 @@ fn url_length_limit_applies_to_the_resolved_url() {
 #[test]
 fn a_fragment_with_control_characters_is_refused() {
     for control in (0u8..0x20).chain([0x7f]).map(char::from) {
-        // CR and LF are the head's own line breaks.
-        if control != '\r' && control != '\n' {
+        // CR and LF are the head's own line breaks, and NUL in a header value
+        // is SP before the URL is read.
+        if !matches!(control, '\r' | '\n' | '\0') {
             let redirect =
                 format!("HTTP/1.0 302 Found\r\nLocation: /next#a{control}b\r\n\r\n");
             let fake = Fake::serving(&[redirect.as_bytes(), OK]);
@@ -163,6 +164,10 @@ fn a_fragment_with_control_characters_is_refused() {
         assert!(matches!(got, Err(HttpClientError::InvalidRequestTarget)), "{control:?}");
         assert!(fake.0.borrow().requests.is_empty());
     }
+    let redirect = b"HTTP/1.0 302 Found\r\nLocation: /next#a\0b\r\n\r\n";
+    let fake = Fake::serving(&[redirect, OK]);
+    let response = client().get_with(&fake, &fake, "http://example.test/");
+    assert_eq!(response.unwrap().final_url, "http://example.test/next#a b");
     let fake = Fake::serving(&[OK]);
     let url = "http://example.test/#a b%00~\u{e9}";
     let response = client().get_with(&fake, &fake, url).unwrap();

@@ -65,6 +65,12 @@ pub const MAX_USER_AGENT_BYTES: usize = 1024;
 /// Longest URL the client requests, whether given or redirected to.
 pub const MAX_URL_BYTES: usize = 64 * 1024;
 
+/// Most bytes tolerated ahead of the status line, as Chromium's
+/// `HttpUtil::LocateStartOfStatusLine` does. Only CR and LF are tolerated.
+const STATUS_SLOP: usize = 4;
+/// Length of `HTTP/1.1 200`, the part of a status line that must be exact.
+const STATUS_CODE_END: usize = 12;
+
 /// Most bytes the client asks a [`Connection`] for at once.
 const READ_SIZE: usize = 8 * 1024;
 
@@ -292,9 +298,9 @@ impl HttpClient {
         let start = clock.now();
         let deadline = Deadline {
             clock,
-            start,
             limit: self.total_timeout,
-            latest: Cell::new(start),
+            spent: Cell::new(Duration::ZERO),
+            last: Cell::new(start),
         };
         check_url_length(url)?;
         let mut current = Url::parse(url).map_err(HttpClientError::Url)?;
@@ -313,7 +319,10 @@ impl HttpClient {
                 body,
             )?;
             let is_redirect = matches!(response.head.status, 301 | 302);
-            let Some(location) = response.head.header("Location") else {
+            // An empty Location is no redirect, as in Chromium's
+            // `HttpResponseHeaders::IsRedirect`.
+            let Some(location) = response.head.header("Location").filter(|v| !v.is_empty())
+            else {
                 return Ok(response);
             };
             if !is_redirect {
@@ -325,8 +334,9 @@ impl HttpClient {
                 });
             }
 
-            check_url_length(location)?;
-            current = current.resolve(location).map_err(HttpClientError::Url)?;
+            let location = escape_non_ascii(location);
+            check_url_length(&location)?;
+            current = current.resolve(&location).map_err(HttpClientError::Url)?;
             // A short relative reference against a long base can pass it.
             check_url_length(&current.to_url_string())?;
             redirects_followed = redirects_followed.saturating_add(1);
@@ -348,12 +358,16 @@ impl HttpClient {
     ) -> Result<HttpResponse, HttpClientError> {
         validate_url(url)?;
         validate_header_value("User-Agent", &self.user_agent)?;
-        let host = url.host.as_deref().ok_or(HttpClientError::MissingHost)?;
+        let host = url
+            .host
+            .as_deref()
+            .filter(|host| !host.is_empty())
+            .ok_or(HttpClientError::MissingHost)?;
         let port = url.effective_port().ok_or(HttpClientError::MissingPort)?;
         let target = request_target(url);
         validate_request_target(&target)?;
         let host_header = host_header(url, host, port);
-        validate_header_value("Host", &host_header)?;
+        validate_authority(&host_header)?;
         let payload_headers = content_type.map_or_else(String::new, |content_type| {
             format!(
                 "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
@@ -472,6 +486,9 @@ pub enum HttpClientError {
     ResponseBodyTooLarge { limit: usize },
     UnsupportedBodyFraming(BodyKind),
     TooManyRedirects { limit: usize },
+    /// Two `Location` headers that differ, on any response
+    /// (Chromium's `ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION`).
+    MultipleLocation,
     /// A public field of [`HttpClient`] is out of range.
     InvalidConfig { field: &'static str },
     UrlTooLong { limit: usize },
@@ -527,6 +544,7 @@ impl fmt::Display for HttpClientError {
             Self::TooManyRedirects { limit } => {
                 write!(formatter, "HTTP redirect limit exceeded ({limit})")
             }
+            Self::MultipleLocation => formatter.write_str("conflicting Location headers"),
             Self::InvalidConfig { field } => {
                 write!(formatter, "HTTP client setting {field} is out of range")
             }
@@ -607,6 +625,35 @@ fn validate_header_value(name: &'static str, value: &str) -> Result<(), HttpClie
     Ok(())
 }
 
+/// The host, and port if written, as they go to the connector and into
+/// `Host`. Visible ASCII only: a space would name one thing to the resolver
+/// and another to the server. `%` is refused too, because this client does not
+/// decode a percent-encoded host.
+fn validate_authority(authority: &str) -> Result<(), HttpClientError> {
+    if authority
+        .bytes()
+        .any(|byte| !byte.is_ascii_graphic() || byte == b'%')
+    {
+        return Err(HttpClientError::InvalidHeaderValue { name: "Host" });
+    }
+    Ok(())
+}
+
+/// Chromium's `base::EscapeNonASCII` on a `Location`: every byte from 0x80 up
+/// is percent-encoded. A header value holds one `char` per byte (see
+/// `push_text`), so the code point is the byte.
+fn escape_non_ascii(location: &str) -> String {
+    let mut out = String::with_capacity(location.len());
+    for c in location.chars() {
+        if c.is_ascii() {
+            out.push(c);
+        } else {
+            out.push_str(&format!("%{:02X}", u32::from(c)));
+        }
+    }
+    out
+}
+
 fn validate_request_target(target: &str) -> Result<(), HttpClientError> {
     if target.bytes().any(|byte| !byte.is_ascii_graphic()) {
         return Err(HttpClientError::InvalidRequestTarget);
@@ -638,17 +685,22 @@ fn host_header(url: &Url, host: &str, port: u16) -> String {
 /// The one deadline of a call.
 struct Deadline<'a> {
     clock: &'a dyn Clock,
-    start: Duration,
     limit: Duration,
-    /// The latest time seen, so a clock that steps back returns no time.
-    latest: Cell<Duration>,
+    /// The sum of every forward step the clock has shown.
+    spent: Cell<Duration>,
+    /// The previous reading.
+    last: Cell<Duration>,
 }
 
 impl Deadline<'_> {
     /// Time left, or the error once there is none.
     fn remaining(&self) -> Result<Duration, HttpClientError> {
-        self.latest.set(self.latest.get().max(self.clock.now()));
-        let spent = self.latest.get().saturating_sub(self.start);
+        // A step back costs nothing, returns nothing, and the time after it
+        // counts at once.
+        let now = self.clock.now();
+        let step = now.saturating_sub(self.last.replace(now));
+        let spent = self.spent.get().saturating_add(step);
+        self.spent.set(spent);
         match self.limit.checked_sub(spent) {
             Some(left) if !left.is_zero() => Ok(left),
             _ => Err(HttpClientError::DeadlineExceeded { limit: self.limit }),
@@ -688,6 +740,9 @@ impl Incoming<'_> {
         // Everything before `line_start` is complete lines; nothing before
         // `scanned` is a newline still to be looked at.
         let (mut line_start, mut scanned) = (0, 0);
+        // Whether a line with text has been seen: blank lines before it, within
+        // `STATUS_SLOP` bytes, do not end the head.
+        let mut started = false;
         loop {
             while let Some(found) = self
                 .buffered
@@ -700,7 +755,11 @@ impl Incoming<'_> {
                 }
                 let line = self.buffered.get(line_start..end).unwrap_or_default();
                 if line == b"\n" || line == b"\r\n" {
-                    return Ok(self.buffered.drain(..end).collect());
+                    if started || end > STATUS_SLOP {
+                        return Ok(self.buffered.drain(..end).collect());
+                    }
+                } else {
+                    started = true;
                 }
                 line_start = end;
                 scanned = end;
@@ -789,53 +848,66 @@ fn redact(error: Http1ParseError) -> Http1ParseError {
 
 /// The head with one spelling for everything a browser tolerates, so that the
 /// shared parser, the framing checks and the caller all read the same headers
-/// (CWE-444). The rules follow RFC 9112 for a user agent, and Chromium where
-/// the RFC leaves a choice.
+/// (CWE-444). The rules follow Chromium (NET05 has the parity table) and, where
+/// NET05 says so, RFC 9112.
 ///
-/// * A line ends at LF, with or without CR before it (§2.2). The same rule
-///   finds the end of the head, in `Incoming::head`.
-/// * Any other CR becomes SP before anything else looks at the line (§2.2), so
-///   it can neither end a line nor start a header.
+/// Where the head **ends** is decided before this, by `Incoming::head`: at the
+/// first empty line, a line ending at LF with or without one CR before it
+/// (Chromium's `HttpUtil::LocateEndOfHeaders`). Here the head is cut into
+/// **lines** as Chromium's `HttpUtil::AssembleRawHeaders` cuts it:
+///
+/// * Up to `STATUS_SLOP` bytes of CR and LF before the status line are skipped.
+/// * Every CR and every LF ends a line, alone or together; empty pieces are
+///   ignored, so they neither end the head nor close the header above.
 /// * A line that starts with SP or HTAB continues the header above it: the
-///   break and the indent become one SP (§5.2), so a continuation can lengthen
-///   a value but never name a header. With no header above it, it is dropped.
-/// * SP and HTAB before the colon are removed, as Chromium does:
+///   break and the indent become one SP, so a continuation can lengthen a value
+///   but never name a header. With no header above it, it is dropped.
+/// * SP and HTAB before the colon are removed:
 ///   `Content-Length : 2` is a `Content-Length` to framing and caller alike.
-/// * A name that is then not a token is dropped with its continuations, as
-///   Chromium does, so that no looser trimming can turn it into one.
+/// * A name that is then not a token is dropped with its continuations, so that
+///   no looser trimming can turn it into one.
 /// * A line with no colon, or nothing before it, is skipped with its
-///   continuations, as Chromium does. It names no header.
+///   continuations. It names no header.
+/// * NUL in a value or in the reason phrase becomes SP (RFC 9110 §5.5). Other
+///   control bytes are kept, as Chromium keeps them and §5.5 permits.
+/// * Every byte of a value or reason is one `char` with the same code point
+///   (ISO-8859-1), so no byte is refused or replaced for its encoding.
+///
+/// The result has exactly one empty line, its last, so the shared parser cannot
+/// disagree with the reader about where the head ends.
 fn normalize(head: &[u8]) -> Vec<u8> {
     let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+    let newline = |byte: &u8| matches!(byte, b'\r' | b'\n');
+    let slop = head
+        .iter()
+        .take(STATUS_SLOP)
+        .take_while(|&byte| newline(byte))
+        .count();
+    let head = head.get(slop..).unwrap_or_default();
+    // Too many blank lines: there is no status line where one is looked for.
+    if head.first().is_none_or(newline) {
+        return Vec::new();
+    }
     let mut out = Vec::with_capacity(head.len());
-    let mut status_line = true;
+    let mut lines = head.split(newline).filter(|line| !line.is_empty());
+    if let Some(status) = lines.next() {
+        // Up to the status code nothing is rewritten: it must be exact.
+        let (code, reason) = status.split_at(status.len().min(STATUS_CODE_END));
+        push_text(&mut out, code);
+        push_value(&mut out, reason);
+        out.extend_from_slice(b"\r\n");
+    }
     // Whether the last line written is a header that a fold may continue.
     let mut open = false;
-    for line in head.split_inclusive(|&byte| byte == b'\n') {
-        let line = line.strip_suffix(b"\n").unwrap_or(line);
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let line: Vec<u8> = line
-            .iter()
-            .map(|&byte| if byte == b'\r' { b' ' } else { byte })
-            .collect();
-        let line = line.as_slice();
-        if !status_line && line.first().is_some_and(blank) {
+    for line in lines {
+        if line.first().is_some_and(blank) {
             if open {
                 let indent = line.iter().take_while(|&byte| blank(byte)).count();
                 out.truncate(out.len().saturating_sub(2));
                 out.push(b' ');
-                out.extend_from_slice(line.get(indent..).unwrap_or_default());
+                push_value(&mut out, line.get(indent..).unwrap_or_default());
                 out.extend_from_slice(b"\r\n");
             }
-            continue;
-        }
-        // The status line, and the empty line that ends the head, go through
-        // as they are.
-        if status_line || line.is_empty() {
-            status_line = false;
-            open = false;
-            out.extend_from_slice(line);
-            out.extend_from_slice(b"\r\n");
             continue;
         }
         open = false;
@@ -854,10 +926,32 @@ fn normalize(head: &[u8]) -> Vec<u8> {
         }
         open = true;
         out.extend_from_slice(name);
-        out.extend_from_slice(rest);
+        push_value(&mut out, rest);
         out.extend_from_slice(b"\r\n");
     }
+    out.extend_from_slice(b"\r\n");
     out
+}
+
+/// Append `bytes` as UTF-8, one `char` per byte (ISO-8859-1).
+fn push_text(out: &mut Vec<u8>, bytes: &[u8]) {
+    let mut utf8 = [0; 4];
+    for &byte in bytes {
+        out.extend_from_slice(char::from(byte).encode_utf8(&mut utf8).as_bytes());
+    }
+}
+
+/// As [`push_text`], for a value or reason phrase: NUL becomes SP.
+fn push_value(out: &mut Vec<u8>, bytes: &[u8]) {
+    for piece in bytes.split_inclusive(|&byte| byte == 0) {
+        match piece.strip_suffix(&[0]) {
+            Some(text) => {
+                push_text(out, text);
+                out.push(b' ');
+            }
+            None => push_text(out, piece),
+        }
+    }
 }
 
 /// `tchar` of RFC 9110 §5.6.2.
@@ -868,6 +962,9 @@ fn is_token_byte(byte: u8) -> bool {
 /// Parse a head and hold it to what the shared parser is lenient about.
 fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError> {
     let head = normalize(bytes);
+    if head.is_empty() {
+        return Err(HttpClientError::InvalidStatusLine);
+    }
     let parsed = parse_response_head(&head)
         .map_err(|error| HttpClientError::Http(redact(error)))?;
 
@@ -895,6 +992,18 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
             || lengths.any(|other| other != first)
         {
             return Err(HttpClientError::InvalidContentLength);
+        }
+    }
+    // Chromium's `HeadersContainMultipleCopiesOfField`: repeats must agree.
+    let mut locations = parsed
+        .head
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case("Location"))
+        .map(|header| header.value.as_str());
+    if let Some(first) = locations.next() {
+        if locations.any(|other| other != first) {
+            return Err(HttpClientError::MultipleLocation);
         }
     }
     // Two framings at once is how responses are smuggled (RFC 9112 §6.3).

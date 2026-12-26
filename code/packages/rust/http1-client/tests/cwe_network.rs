@@ -61,7 +61,7 @@ fn cwe_444_conflicting_framing_is_refused() {
         ("Transfer-Encoding : gzip\r\n", "coding"),
         ("Transfer-Encoding:\r\n gzip\r\n", "coding"),
         ("Transfer-Encoding: \"chunked\"\r\n", "coding"),
-        ("Content-Length: 2\r5\r\n", "length"),
+        ("Content-Length: 2\rContent-Length: 5\r\n", "length"),
         ("Content-Length: 0x2\r\n", "length"),
         ("Content-Length: 2,2\r\n", "length"),
         ("Content-Length: 2\r\n 5\r\n", "length"),
@@ -100,10 +100,11 @@ fn cwe_789_declared_length_is_not_preallocated() {
 /// still ends the call, in the head and in either kind of body.
 #[test]
 fn cwe_400_a_trickling_server_meets_the_deadline() {
-    let long = "x".repeat(200);
+    // Over 300 s at 29 s a byte, and under the hour the limit can be raised to.
+    let long = "x".repeat(60);
     for response in [
         format!("HTTP/1.0 200 OK\r\nX-Slow: {long}\r\n\r\n"),
-        format!("HTTP/1.0 200 OK\r\nContent-Length: 200\r\n\r\n{long}"),
+        format!("HTTP/1.0 200 OK\r\nContent-Length: 60\r\n\r\n{long}"),
         format!("HTTP/1.0 200 OK\r\n\r\n{long}"),
     ] {
         let fake = Fake::serving(&[response.as_bytes()]);
@@ -116,6 +117,18 @@ fn cwe_400_a_trickling_server_meets_the_deadline() {
             })
         ));
         assert_eq!(fake.0.borrow().now, Duration::from_secs(11 * 29));
+
+        // Control: the same input succeeds once the limit is raised, so it was
+        // the limit that refused it, and it does outlast the default.
+        let roomy = HttpClient {
+            total_timeout: MAX_TIMEOUT,
+            ..client()
+        };
+        let fake = Fake::serving(&[response.as_bytes()]);
+        fake.0.borrow_mut().segment = 1;
+        fake.0.borrow_mut().tick = Duration::from_secs(29);
+        assert_eq!(fake.get(&roomy).unwrap().head.status, 200);
+        assert!(fake.0.borrow().now > DEFAULT_TOTAL_TIMEOUT);
     }
 }
 #[test]
@@ -394,51 +407,90 @@ fn cwe_770_eof_body_limit_is_exact() {
         }
     }
 }
-/// Hostile responses. Each must be refused, without panicking.
+/// Hostile responses. Each is refused with the variant for its own reason.
 #[test]
 fn cwe_248_refuses_the_hostile_corpus() {
+    use http1::Http1ParseError as P;
+    use HttpClientError as E;
     let long_line = [b"HTTP/1.0 200 ".as_slice(), &[b'a'; 70_000]].concat();
     let many_lines = [
         b"HTTP/1.0 200 OK\r\n".as_slice(),
         &b"X-Filler: 0123456789\r\n".repeat(4_000),
     ]
     .concat();
-    let corpus: &[(&str, &[u8])] = &[
-        ("CWE-20 empty stream", b""),
-        ("CWE-20 no status line", b"\r\n\r\n"),
-        ("CWE-20 garbage status line", b"garbage\r\n\r\n"),
-        ("CWE-20 non-numeric status", b"HTTP/1.0 abc OK\r\n\r\n"),
-        ("CWE-20 non-UTF-8 status line", b"HTTP/1.0 200 \xff\r\n\r\n"),
+    type Expected = fn(&E) -> bool;
+    let bad_length: Expected = |e| matches!(e, E::Http(P::InvalidContentLength(_)));
+    let bad_status: Expected = |e| matches!(e, E::Http(P::InvalidStatus(_)));
+    let too_large_head: Expected = |e| {
+        matches!(
+            e,
+            E::ResponseHeadTooLarge {
+                limit: DEFAULT_MAX_HEAD_BYTES
+            }
+        )
+    };
+    let corpus: &[(&str, &[u8], Expected)] = &[
+        ("CWE-20 empty stream", b"", |e| {
+            matches!(e, E::IncompleteResponseHead)
+        }),
+        ("CWE-20 only blank lines", b"\r\n\r\n", |e| {
+            matches!(e, E::IncompleteResponseHead)
+        }),
+        ("CWE-20 too many blank lines", b"\r\n\r\n\r\n", |e| {
+            matches!(e, E::InvalidStatusLine)
+        }),
+        ("CWE-20 garbage status line", b"garbage\r\n\r\n", |e| {
+            matches!(e, E::Http(P::InvalidStartLine(_)))
+        }),
+        ("CWE-20 non-numeric status", b"HTTP/1.0 abc OK\r\n\r\n", bad_status),
+        ("CWE-20 non-ASCII status", b"HTTP/1.0 \xff00 OK\r\n\r\n", bad_status),
         (
             "CWE-20 non-numeric length",
             b"HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n",
+            bad_length,
         ),
         (
             "CWE-20 negative length",
             b"HTTP/1.0 200 OK\r\nContent-Length: -1\r\n\r\n",
+            bad_length,
         ),
         (
             "CWE-190 length overflows usize",
             b"HTTP/1.0 200 OK\r\nContent-Length: 99999999999999999999999999\r\n\r\n",
+            bad_length,
         ),
         (
             "CWE-789 enormous declared length",
             b"HTTP/1.0 200 OK\r\nContent-Length: 4294967295\r\n\r\n",
+            |e| {
+                matches!(
+                    e,
+                    E::ResponseBodyTooLarge {
+                        limit: DEFAULT_MAX_BODY_BYTES
+                    }
+                )
+            },
         ),
         (
             "CWE-130 body shorter than declared",
             b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nabc",
+            |e| {
+                matches!(
+                    e,
+                    E::Tcp(TcpError::UnexpectedEof {
+                        expected: 9,
+                        received: 3
+                    })
+                )
+            },
         ),
-        ("CWE-400 unterminated long line", &long_line),
-        ("CWE-400 unterminated header block", &many_lines),
+        ("CWE-400 unterminated long line", &long_line, too_large_head),
+        ("CWE-400 unterminated header block", &many_lines, too_large_head),
     ];
 
-    for (label, bytes) in corpus {
-        let fake = Fake::serving(&[bytes]);
-        assert!(
-            HttpClient::new().get_with(&fake, &fake, URL).is_err(),
-            "accepted {label}"
-        );
+    for (label, bytes, expected) in corpus {
+        let error = fails_with(bytes, &client());
+        assert!(expected(&error), "{label}: {error:?}");
     }
 }
 /// Seeded fuzzing of the response bytes: whatever arrives, the client returns
@@ -554,28 +606,229 @@ fn cwe_444_a_space_before_the_colon_names_the_same_header() {
     }
 }
 
-/// A bare CR is a space: it ends no line, starts no header and cannot reframe.
+/// A bare CR ends a header line, as in Chromium's `AssembleRawHeaders`, and
+/// does not end the head, as in its `LocateEndOfHeaders`.
 #[test]
-fn cwe_444_a_bare_cr_is_only_a_space() {
-    for (headers, expected) in [
-        ("X: a\rContent-Length: 1\r\n", &[("X", "a Content-Length: 1")][..]),
-        ("X: a\rTransfer-Encoding: gzip\r\n", &[("X", "a Transfer-Encoding: gzip")]),
-        ("X: a\r\rContent-Length: 1\n", &[("X", "a  Content-Length: 1")]),
-        // At the start of a line it is an indent, so the line is a fold.
-        ("X: a\r\n\rContent-Length: 1\r\n", &[("X", "a Content-Length: 1")]),
-        // Alone, it is not the empty line that ends the head.
-        ("X: a\r\n\r\r\nY: b\r\n", &[("X", "a"), ("Y", "b")]),
-        ("Content\rLength: 1\r\n", &[]),
+fn cwe_444_a_bare_cr_ends_a_line_and_not_the_head() {
+    for (headers, expected, body) in [
+        (
+            "X: a\rContent-Length: 1\r\n",
+            &[("X", "a"), ("Content-Length", "1")][..],
+            "o",
+        ),
+        (
+            "X: a\r\rContent-Length: 1\n",
+            &[("X", "a"), ("Content-Length", "1")],
+            "o",
+        ),
+        (
+            "X: a\r\n\rContent-Length: 1\r\n",
+            &[("X", "a"), ("Content-Length", "1")],
+            "o",
+        ),
+        // A fold after a CR; an empty piece does not close the header above.
+        ("X: a\r b\r\n", &[("X", "a b")], "ok"),
+        ("X: a\r\r b\r\n", &[("X", "a b")], "ok"),
+        ("X: a\r\n\r\r\nY: b\r\n", &[("X", "a"), ("Y", "b")], "ok"),
+        ("Content\rLength: 1\r\n", &[("Length", "1")], "ok"),
+        ("Content-Length\r: 1\r\n", &[], "ok"),
     ] {
-        let (got, body) = accepted(&response(headers, b"ok"));
-        assert_eq!(got, pairs(expected), "{headers:?}");
-        assert_eq!(body, b"ok", "{headers:?}");
+        let bytes = response(headers, b"ok");
+        for segment in 0..bytes.len() {
+            let fake = Fake::serving(&[&bytes]);
+            fake.0.borrow_mut().segment = segment;
+            let got = fake.get(&client()).unwrap();
+            let names = got.head.headers.iter();
+            let got_pairs: Vec<_> = names.map(|h| (h.name.clone(), h.value.clone())).collect();
+            assert_eq!(got_pairs, pairs(expected), "{headers:?} {segment}");
+            assert_eq!(got.body, body.as_bytes(), "{headers:?} {segment}");
+        }
     }
-    // Before the colon it is the space it became, for framing and caller alike.
-    let (got, body) = accepted(&response("Content-Length\r: 1\r\n", b"ok"));
+    // It ends the status line too.
+    let (got, body) = accepted(b"HTTP/1.0 200 OK\rContent-Length: 1\r\n\r\nok");
     assert_eq!((got, body), (pairs(&[("Content-Length", "1")]), b"o".to_vec()));
-    // Control: with a real line break the same text does set the length.
-    assert_eq!(accepted(&response("X: a\nContent-Length: 1\r\n", b"ok")).1, b"o");
+    // CR CR is not the empty line that ends a head.
+    assert!(matches!(
+        fails_with(b"HTTP/1.0 200 OK\r\rContent-Length: 1\r\ro", &client()),
+        HttpClientError::IncompleteResponseHead
+    ));
+    // What it splits off is framing like any other line.
+    assert!(matches!(
+        fails_with(&response("X: a\rTransfer-Encoding: gzip\r\n", b"ok"), &client()),
+        HttpClientError::UnsupportedTransferCoding
+    ));
+    // Control: read as a space, the CR would leave the body two bytes long.
+    let unguarded = "X: a\rContent-Length: 1".replace('\r', " ");
+    let line = format!("{unguarded}\r\n");
+    assert_eq!(accepted(&response(&line, b"ok")).1, b"ok");
+}
+
+/// Property: however the lines of a head are broken, CR, LF or both, it reads
+/// as it does with CR LF.
+#[test]
+fn cwe_444_every_line_break_reads_like_crlf() {
+    const LINES: [&str; 8] = [
+        "X: a",
+        " folded",
+        "Content-Length: 2",
+        "Content-Length : 2",
+        "junk",
+        "Bad Name: 1",
+        "\tmore",
+        "Set-Cookie: k=v",
+    ];
+    const BREAKS: [&str; 4] = ["\r\n", "\n", "\r", "\r\r"];
+    let mut rng = Rng(0x1234_5678_9abc_def1);
+    for case in 0..3_000 {
+        let lines: Vec<&str> = (0..rng.below(8))
+            .map(|_| LINES[rng.below(LINES.len())])
+            .collect();
+        let head = |mut next: Box<dyn FnMut() -> &'static str + '_>| {
+            let mut text = String::from("HTTP/1.0 200 OK");
+            for line in &lines {
+                text.push_str(next());
+                text.push_str(line);
+            }
+            text + "\r\n\r\nok"
+        };
+        let plain = head(Box::new(|| "\r\n"));
+        let mixed = head(Box::new(|| BREAKS[rng.below(BREAKS.len())]));
+        // Refusals included: a fold onto a length is one.
+        let read = |text: &str| {
+            let got = Fake::serving(&[text.as_bytes()]).get(&client());
+            format!("{:?}", got.map(|r| (r.head.headers, r.body)))
+        };
+        assert_eq!(read(&mixed), read(&plain), "case {case}: {mixed:?}");
+    }
+}
+
+/// Differing `Location` headers are refused on any response, as Chromium's
+/// `ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION`.
+#[test]
+fn cwe_444_differing_locations_are_refused() {
+    for head in [
+        "302 Found\r\nLocation: /a\r\nLocation: /b\r\n",
+        "302 Found\r\nLocation: /a\rlocation: /b\r\n",
+        "302 Found\r\nLocation:\r\nLocation: /b\r\n",
+        "200 OK\r\nLocation: /a\r\nLocation: /A\r\n",
+        "103 Early Hints\r\nLocation: /a\r\nLocation: /b\r\n",
+    ] {
+        let bytes = format!("HTTP/1.0 {head}\r\n");
+        let fake = Fake::serving(&[bytes.as_bytes(), OK]);
+        let got = fake.get(&client());
+        assert!(
+            matches!(got, Err(HttpClientError::MultipleLocation)),
+            "{head:?}: {got:?}"
+        );
+        assert_eq!(fake.0.borrow().requests.len(), 1, "{head:?}");
+    }
+    // Control: the same one twice is followed.
+    let same = b"HTTP/1.0 302 Found\r\nLocation: /a\r\nLocation: /a\r\n\r\n";
+    let fake = Fake::serving(&[same, OK]);
+    assert!(fake.get(&client()).unwrap().final_url.ends_with("/a"));
+}
+
+/// Up to four bytes of CR and LF before a status line are skipped, as in
+/// Chromium's `LocateStartOfStatusLine`; every split agrees.
+#[test]
+fn cwe_444_blank_lines_before_the_status_line_are_skipped() {
+    for prefix in ["", "\n", "\r\n", "\r", "\r\r", "\r\r\n", "\n\n\n\n", "\r\n\r\n"] {
+        let bytes = [
+            prefix.as_bytes(),
+            INTERIM,
+            prefix.as_bytes(),
+            OK,
+        ]
+        .concat();
+        for segment in 0..bytes.len() {
+            let fake = Fake::serving(&[&bytes]);
+            fake.0.borrow_mut().segment = segment;
+            let got = fake.get(&client()).unwrap();
+            assert_eq!(got.body, b"ok", "{prefix:?} {segment}");
+        }
+        // They count against the head limit.
+        let one = [prefix.as_bytes(), OK].concat();
+        let head = one.len() - 2;
+        for (limit, fits) in [(head - 1, false), (head, true)] {
+            let client = HttpClient {
+                max_head_bytes: limit,
+                ..client()
+            };
+            assert_eq!(Fake::serving(&[&one]).get(&client).is_ok(), fits, "{prefix:?}");
+        }
+    }
+    // Five bytes, or anything else, is not a status line.
+    for prefix in ["\n\n\n\n\n", "\r\n\r\n\r\n", " ", "x", "x\n\r\n"] {
+        let bytes = [prefix.as_bytes(), OK].concat();
+        let got = fails_with(&bytes, &client());
+        assert!(
+            matches!(
+                got,
+                HttpClientError::InvalidStatusLine | HttpClientError::Http(_)
+            ),
+            "{prefix:?}: {got:?}"
+        );
+    }
+}
+
+/// Header bytes are ISO-8859-1: each is the `char` of the same code point, so
+/// none is refused and none is replaced.
+#[test]
+fn cwe_20_every_high_byte_keeps_its_code_point() {
+    let value: Vec<u8> = (0x80..=0xff).collect();
+    let bytes = [
+        b"HTTP/1.0 200 caf\xe9\r\nX: ".as_slice(),
+        &value,
+        b"\r\n\r\nok",
+    ]
+    .concat();
+    let got = Fake::serving(&[&bytes]).get(&client()).unwrap();
+    let back: Vec<u32> = got.head.headers[0].value.chars().map(u32::from).collect();
+    assert_eq!(back, value.iter().map(|&b| u32::from(b)).collect::<Vec<_>>());
+    assert_eq!(got.head.reason, "caf\u{e9}");
+
+    // A high byte in a Location is percent-encoded byte for byte, as
+    // Chromium's `EscapeNonASCII` does.
+    for (location, target) in [
+        (&b"/caf\xe9"[..], "/caf%E9"),
+        (b"/caf\xc3\xa9?q=\xff", "/caf%C3%A9?q=%FF"),
+    ] {
+        let redirect = [b"HTTP/1.0 302 Found\r\nLocation: ".as_slice(), location, b"\r\n\r\n"];
+        let fake = Fake::serving(&[&redirect.concat(), OK]);
+        let got = fake.get(&client()).unwrap();
+        assert_eq!(got.final_url, format!("http://example.test{target}"));
+        let request = fake.0.borrow().requests[1].clone();
+        assert!(request.starts_with(format!("GET {target} HTTP/1.0\r\n").as_bytes()));
+    }
+}
+
+/// NUL becomes SP in a value and in the reason (RFC 9110 §5.5). Other control
+/// bytes are kept, as Chromium keeps them; none can reach a request.
+#[test]
+fn cwe_20_nul_becomes_a_space_and_other_controls_are_kept() {
+    let (got, _) = accepted(&response("A: x\0y\0\r\nB: p\r\n q\0r\r\n", b"ok"));
+    assert_eq!(got, pairs(&[("A", "x y"), ("B", "p q r")]));
+    let fake = Fake::serving(&[b"HTTP/1.0 200 O\0K\r\n\r\n"]);
+    assert_eq!(fake.get(&client()).unwrap().head.reason, "O K");
+
+    let (got, _) = accepted(&response("C: a\u{1}b\u{b}c\u{7f}d\te\r\n", b"ok"));
+    assert_eq!(got, pairs(&[("C", "a\u{1}b\u{b}c\u{7f}d\te")]));
+
+    // A NUL or other control in a name is not a space: the name is no token.
+    for name in ["Content-Length\0", "Content\0Length", "Content-Length\u{1}"] {
+        let (got, body) = accepted(&response(&format!("{name}: 1\r\n"), b"ok"));
+        assert_eq!((got, body), (Vec::new(), b"ok".to_vec()), "{name:?}");
+    }
+    // Nor is one stripped from a length.
+    assert!(matches!(
+        fails_with(&response("Content-Length: \u{b}1\r\n", b"ok"), &client()),
+        HttpClientError::Http(http1::Http1ParseError::InvalidContentLength(_))
+    ));
+    // In the part of the status line that must be exact, NUL is refused.
+    assert!(matches!(
+        fails_with(b"HTTP/1.0\x00200 OK\r\n\r\n", &client()),
+        HttpClientError::Http(_) | HttpClientError::InvalidStatusLine
+    ));
 }
 
 /// Lines with no colon or no name are skipped, folds included.
@@ -639,14 +892,17 @@ fn cwe_93_caller_values_never_add_a_line() {
     assert!(client.get_with(&fake, &fake, URL).is_ok());
 }
 
-/// A folded or LF-only `Location` cannot put a line into the next request.
+/// A folded, LF-only or CR-broken `Location` cannot put a line into the next
+/// request.
 #[test]
 fn cwe_113_a_tolerated_location_cannot_inject() {
-    for head in [
-        "Location: /a\r\n Evil: 1\r\n",
-        "Location: /a\n\tEvil: 1\n",
-        "Location : /a\n",
-        "Location: /a\rEvil: 1\r\n",
+    // A fold leaves a space in the URL, which is refused; a bare CR ends the
+    // line, so `Evil` is a response header of its own.
+    for (head, followed) in [
+        ("Location: /a\r\n Evil: 1\r\n", false),
+        ("Location: /a\n\tEvil: 1\n", false),
+        ("Location : /a\n", true),
+        ("Location: /a\rEvil: 1\r\n", true),
     ] {
         let redirect = format!("HTTP/1.0 302 Found\r\n{head}\r\n");
         let fake = Fake::serving(&[redirect.as_bytes(), OK]);
@@ -655,9 +911,65 @@ fn cwe_113_a_tolerated_location_cannot_inject() {
             assert_clean_request(request, b"");
             assert!(!request.windows(6).any(|w| w == b"\nEvil:"));
         }
-        // A fold leaves a space in the URL, which is refused.
-        assert_eq!(got.is_ok(), !head.contains("Evil"), "{head:?}");
+        assert_eq!(got.is_ok(), followed, "{head:?}");
     }
+}
+
+/// White space, a control byte or `%` in a host is refused before connecting,
+/// so it reaches neither the resolver nor the `Host` header.
+#[test]
+fn cwe_113_a_host_that_is_not_visible_ascii_is_never_connected_to() {
+    for location in [
+        &b"http://a.test /x"[..],
+        b"http://a.test\0/x",
+        b"http://a.test\t.evil/x",
+        b"http://a.test\x0b/x",
+        b"http://a.test\x01/x",
+        b"http://a .test:81/x",
+        b"http://a%20.test/x",
+        b"http://\xe9.test/x",
+    ] {
+        let redirect = [b"HTTP/1.0 302 Found\r\nLocation: ".as_slice(), location, b"\r\n\r\n"];
+        let fake = Fake::serving(&[&redirect.concat(), OK]);
+        let got = fake.get(&client());
+        assert!(
+            matches!(
+                got,
+                Err(HttpClientError::InvalidHeaderValue { name: "Host" })
+            ),
+            "{location:?}: {got:?}"
+        );
+        assert_eq!(fake.0.borrow().hosts.len(), 1, "{location:?}");
+    }
+    for url in ["http://a.test /x", "http://a .test/", "http://a%00.test/"] {
+        let fake = Fake::serving(&[OK]);
+        let got = client().get_with(&fake, &fake, url);
+        assert!(
+            matches!(
+                got,
+                Err(HttpClientError::InvalidHeaderValue { name: "Host" })
+            ),
+            "{url:?}: {got:?}"
+        );
+        assert_eq!(fake.ops(), [], "{url:?}");
+    }
+    // A bare CR ends the Location, so the host is what stands before it.
+    let redirect = b"HTTP/1.0 302 Found\r\nLocation: http://b.test\r/x\r\n\r\n";
+    let fake = Fake::serving(&[redirect, OK]);
+    assert!(fake.get(&client()).is_ok());
+    assert_eq!(fake.0.borrow().hosts[1], ("b.test".to_string(), 80));
+    assert!(fake.0.borrow().requests[1].starts_with(b"GET / HTTP/1.0\r\nHost: b.test\r\n"));
+    // Control: the unchecked header would carry the space.
+    assert!(format!("Host: {}\r\n", "a.test ").contains("a.test \r"));
+}
+
+/// An empty `Location` is no redirect (Chromium's `IsRedirect`).
+#[test]
+fn cwe_835_an_empty_location_is_not_followed() {
+    let bytes = b"HTTP/1.0 302 Found\r\nLocation:\r\n\r\n";
+    let fake = Fake::serving(&[bytes, OK]);
+    assert_eq!(fake.get(&client()).unwrap().head.status, 302);
+    assert_eq!(fake.0.borrow().requests.len(), 1);
 }
 
 /// The arguments the types allow: empty, not a URL, no host, odd schemes and
@@ -716,21 +1028,25 @@ fn cwe_197_wide_numbers_are_not_truncated() {
     ));
 }
 
-/// No number from the network or the caller is used as a shift count: the
-/// library has no shift at all, which this checks on its source.
+/// No number from the network or the caller is used as a shift count.
+///
+/// There is no exploit to attempt and no control: the library has no shift, so
+/// no input reaches one. What follows is only a source scan, a tripwire for a
+/// shift being added. It runs nothing. It is not backed by a lint: the denied
+/// `arithmetic_side_effects` does not reject `1u32 << n` (checked by adding
+/// one and running clippy).
 #[test]
-fn cwe_1335_the_library_has_no_shift() {
-    fn shifts(source: &str) -> usize {
-        let operators = [" << ", " >> ", "<<=", ">>=", "_shl", "_shr"];
-        source
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .filter(|line| operators.iter().any(|op| line.contains(op)))
-            .count()
-    }
-    // Control: a shift is noticed.
-    assert_eq!(shifts("let x = 1 << count;"), 1);
-    assert_eq!(shifts(include_str!("../src/lib.rs")), 0);
+fn cwe_1335_source_scan_finds_no_shift() {
+    let shifts = include_str!("../src/lib.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .filter(|line| {
+            [" << ", " >> ", "<<=", ">>=", "_shl", "_shr"]
+                .iter()
+                .any(|op| line.contains(op))
+        })
+        .count();
+    assert_eq!(shifts, 0);
 }
 
 /// Zero in every setting that may be zero is obeyed, not divided by.
@@ -884,22 +1200,39 @@ impl PublicOnly {
             Some("ula") => "fc00::1",
             Some("zero") => "0.0.0.0",
             Some("mapped") => "::ffff:127.0.0.1",
+            Some("cgnat") => "100.64.0.1",
+            Some("local6") => "fe80::1",
+            Some("nat64") => "64:ff9b::7f00:1",
             _ if literal == "example.test" => "93.184.216.34",
             _ => literal,
         };
         answer.parse().expect("a known name or a literal")
     }
 
+    /// A test's policy, not a complete one.
     fn public(address: IpAddr) -> bool {
         match address {
             IpAddr::V4(v4) => {
-                !(v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified())
+                let [first, second, ..] = v4.octets();
+                !(first == 0
+                    || (first == 100 && (64..128).contains(&second))
+                    || v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_multicast()
+                    || v4.is_broadcast())
             }
             IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
                 Some(v4) => Self::public(v4.into()),
-                None => !(v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.segments()[0] & 0xfe00 == 0xfc00),
+                None => {
+                    let segments = v6.segments();
+                    !(v6.is_loopback()
+                        || v6.is_unspecified()
+                        || v6.is_multicast()
+                        || segments[0] & 0xfe00 == 0xfc00
+                        || segments[0] & 0xffc0 == 0xfe80
+                        || segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0])
+                }
             },
         }
     }
@@ -923,9 +1256,20 @@ impl Connector for PublicOnly {
 fn cwe_918_redirect_to_loopback_and_private_addresses_is_refusable() {
     let literals = [
         "127.0.0.1", "[::1]", "169.254.169.254", "10.0.0.1", "192.168.1.1", "[fc00::1]",
-        "0.0.0.0", "[::ffff:127.0.0.1]",
+        "0.0.0.0", "[::ffff:127.0.0.1]", "0.1.2.3", "100.64.0.1", "100.127.255.255",
+        "224.0.0.1", "239.255.255.250", "255.255.255.255", "[fe80::1]", "[febf::1]",
+        "[ff02::1]", "[64:ff9b::7f00:1]", "[::ffff:10.0.0.1]", "[::ffff:192.168.0.1]",
+        "[::ffff:172.16.0.1]", "[::ffff:169.254.169.254]", "[::ffff:100.64.0.1]",
     ];
-    let names = ["loop", "loop6", "meta", "ten", "lan", "ula", "zero", "mapped"]
+    // Control: the policy lets through what is just outside its ranges.
+    for host in ["1.0.0.1", "100.63.255.255", "100.128.0.1", "[64:ff9c::1]", "[2001:db8::1]"] {
+        let fake = Fake::serving(&[&redirect_to(&format!("http://{host}/")), OK]);
+        let got = client().get_with(&PublicOnly(fake.clone()), &fake, "http://example.test/");
+        assert!(got.is_ok(), "{host}: {got:?}");
+    }
+    let names = [
+        "loop", "loop6", "meta", "ten", "lan", "ula", "zero", "mapped", "cgnat", "local6", "nat64",
+    ]
         .map(|name| format!("{name}.rebind.test"));
     for host in literals.iter().map(|h| h.to_string()).chain(names) {
         let redirect = redirect_to(&format!("http://{host}/admin"));
@@ -1017,12 +1361,13 @@ fn cwe_209_errors_hold_no_userinfo_or_body_bytes() {
         clean(client().post_form_with(&fake, &fake, url, b"SECRET").unwrap_err());
     }
     // Server bytes in every part of the head that can be refused.
-    let attacks: [&[u8]; 6] = [
+    let attacks: [&[u8]; 7] = [
         b"SECRET\r\n\r\n",
         b"HTTP/1.0 SECRET OK\r\n\r\n",
         b"SECRET/1.0 200 OK\r\n\r\n",
         b"HTTP/1.0 200 OK\r\nContent-Length: SECRET\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\nX: SECRET\xff\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nX: SECRET\xff\r\nContent-Length: x\r\n\r\n",
+        b"HTTP/1.0 302 F\r\nLocation: /SECRET\r\nLocation: /x\r\n\r\n",
         b"HTTP/1.0 200 OK\r\nContent-Length: 1\r\nContent-Length: SECRET\r\n\r\n",
     ];
     for bytes in attacks {
