@@ -5,6 +5,9 @@
 //! stale replies that together are exactly a page's own "printing" and "done".
 //! A reply carries no job, so at most one stale reply is put in mid-job.
 
+// A refused start carries the printer's status, as in the library.
+#![allow(clippy::result_large_err)]
+
 mod toy_printer;
 
 use std::cell::RefCell;
