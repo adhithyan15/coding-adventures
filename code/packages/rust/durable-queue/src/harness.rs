@@ -1538,6 +1538,10 @@ where
     if q.owner().is_some() != model.owned {
         return Ok(false);
     }
+    // Whether a loss is listed decides what a claim of the owner tag answers.
+    if q.losses().next().is_some() != model.unseen_loss {
+        return Ok(false);
+    }
     for t in 0..TOPICS {
         if plain_views(q, t) != model.views(t) || plain_dead(q, t) != model.dead(t) {
             return Ok(false);
