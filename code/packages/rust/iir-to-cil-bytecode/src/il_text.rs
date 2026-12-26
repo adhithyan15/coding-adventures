@@ -1279,22 +1279,24 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
     // extract the value instead of parsing whatever happens to be present.
     //
     // The writer is fetched before each `Write` so no local slot is needed, and
-    // the entry call sits between the opening and closing markers.
+    // the entry call sits between the opening and closing markers. The result is
+    // formatted with the invariant culture and written as a string:
+    // `TextWriter.Write(int32)` would use the host's culture, and the runner
+    // parses these characters. Writer, value and culture need three stack slots.
     let _ = writeln!(il, "  .method public static void Run() cil managed {{");
     let _ = writeln!(il, "    .entrypoint");
-    let _ = writeln!(il, "    .maxstack 2");
+    let _ = writeln!(il, "    .maxstack 3");
     let err = "call class [System.Runtime]System.IO.TextWriter \
 [System.Console]System.Console::get_Error()";
     let write_str =
         "callvirt instance void [System.Runtime]System.IO.TextWriter::Write(string)";
-    let write_int =
-        "callvirt instance void [System.Runtime]System.IO.TextWriter::Write(int32)";
     let _ = writeln!(il, "    {err}");
     let _ = writeln!(il, "    ldstr \"<<EXIT>>\"");
     let _ = writeln!(il, "    {write_str}");
     let _ = writeln!(il, "    {err}");
     let _ = writeln!(il, "    call int32 {asm}Program::MccarthyEntry()");
-    let _ = writeln!(il, "    {write_int}");
+    emit_invariant_decimal(&mut il, "int32");
+    let _ = writeln!(il, "    {write_str}");
     let _ = writeln!(il, "    {err}");
     let _ = writeln!(il, "    ldstr \"<</EXIT>>\"");
     let _ = writeln!(il, "    {write_str}");
@@ -2831,6 +2833,10 @@ fn emit_method(
                     // Match the destination width and the permissive numeric
                     // input contract: TryParse writes zero for null or invalid
                     // input. Its success boolean is intentionally discarded.
+                    // `NumberStyles.Integer` (7: surrounding white space and a
+                    // leading sign) with the invariant culture: the two-argument
+                    // overload uses the host's culture, under which `ar_SA` or
+                    // `he_IL` reads `-42` and `+5` as zero.
                     "input_i64" => {
                         let wide = regs.home(dest)?.ty == "int64";
                         let (width, prim, slot) = if wide {
@@ -2839,8 +2845,10 @@ fn emit_method(
                             ("Int32", "int32", input_i32_slot)
                         };
                         let _ = writeln!(il, "    call string {asm}Program::{READ_LINE_METHOD}()");
+                        let _ = writeln!(il, "    ldc.i4.7");
+                        let _ = writeln!(il, "    call class [System.Runtime]System.Globalization.CultureInfo [System.Runtime]System.Globalization.CultureInfo::get_InvariantCulture()");
                         let _ = writeln!(il, "    ldloca {slot}");
-                        let _ = writeln!(il, "    call bool [System.Runtime]System.{width}::TryParse(string, {prim}&)");
+                        let _ = writeln!(il, "    call bool [System.Runtime]System.{width}::TryParse(string, valuetype [System.Runtime]System.Globalization.NumberStyles, class [System.Runtime]System.IFormatProvider, {prim}&)");
                         let _ = writeln!(il, "    pop\n    ldloc {slot}");
                         store_var_from(il, &regs, dest, prim)?;
                     }

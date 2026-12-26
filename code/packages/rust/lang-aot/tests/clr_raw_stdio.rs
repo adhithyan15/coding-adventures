@@ -22,7 +22,7 @@ mod clr_support;
 
 use std::collections::VecDeque;
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
@@ -94,21 +94,20 @@ fn take_line(queue: &Mutex<VecDeque<u8>>) -> Vec<u8> {
     std::iter::from_fn(|| queue.pop_front()).take_while(|&b| b != b'\n').collect()
 }
 
-/// Assemble `module` with real `ilasm`, run it on real `dotnet` with `input` on
-/// stdin and `env` added to the child process, and return its stdout bytes.
+/// Assemble `il` with real `ilasm`, run it on real `dotnet` with `input` on
+/// stdin and `env` added to the child process, and return what it wrote.
 /// `None` means the toolchain is absent.
-fn on_clr(module: IIRModule, input: &[u8], env: &[(&str, &str)]) -> Option<Vec<u8>> {
+fn run_il(il: &str, input: &[u8], env: &[(&str, &str)]) -> Option<Output> {
     let dotnet = Command::new("dotnet").arg("--version").output();
     let ilasm = clr_support::find_ilasm();
     let (true, Some(ilasm)) = (dotnet.is_ok_and(|o| o.status.success()), ilasm) else {
         eprintln!("skipped: dotnet or ilasm is absent");
         return None;
     };
-    let il = compile_iir_to_cil_text(module, "Main").expect("emit .il");
     let dir = tempfile::tempdir().expect("temp dir");
     let il_path = dir.path().join("Main.il");
     let dll = dir.path().join("Main.dll");
-    std::fs::write(&il_path, &il).expect("write .il");
+    std::fs::write(&il_path, il).expect("write .il");
     let asm = Command::new(&ilasm)
         .args(["-dll=false", "-exe"])
         .arg(format!("-output={}", dll.display()))
@@ -139,7 +138,13 @@ fn on_clr(module: IIRModule, input: &[u8], env: &[(&str, &str)]) -> Option<Vec<u
     child.stdin.take().expect("piped stdin").write_all(input).expect("feed stdin");
     let out = child.wait_with_output().expect("collect dotnet output");
     assert!(out.status.success(), "dotnet failed: {}", String::from_utf8_lossy(&out.stderr));
-    Some(out.stdout)
+    Some(out)
+}
+
+/// The stdout bytes of `module` on real CoreCLR.
+fn on_clr(module: IIRModule, input: &[u8], env: &[(&str, &str)]) -> Option<Vec<u8>> {
+    let il = compile_iir_to_cil_text(module, "Main").expect("emit .il");
+    run_il(&il, input, env).map(|out| out.stdout)
 }
 
 /// The CLR and the VM write the same bytes, and they are `expected`.
@@ -212,21 +217,60 @@ fn lines_of_raw_bytes_survive_peeking() {
     assert_same_bytes(module, &input, &expected);
 }
 
-/// `input_i64`, `print_i64` and `write_i64` write ASCII digits, `-` and LF,
-/// whatever the host's locale. A Swedish locale spells the minus sign U+2212
-/// (three bytes of UTF-8), which `Console.WriteLine(long)` would use.
+/// A program that prints the name of the culture .NET chose for the process.
+const CULTURE_PROBE_IL: &str = r#".assembly extern System.Runtime { .publickeytoken = (B0 3F 5F 7F 11 D5 0A 3A) .ver 9:0:0:0 }
+.assembly extern System.Console { .publickeytoken = (B0 3F 5F 7F 11 D5 0A 3A) .ver 9:0:0:0 }
+.assembly Main {}
+.class public auto ansi beforefieldinit MainProgram extends [System.Runtime]System.Object {
+  .method public static void Run() cil managed {
+    .entrypoint
+    .maxstack 1
+    call class [System.Runtime]System.Globalization.CultureInfo [System.Runtime]System.Globalization.CultureInfo::get_CurrentCulture()
+    callvirt instance string [System.Runtime]System.Globalization.CultureInfo::get_Name()
+    call void [System.Console]System.Console::Write(string)
+    ret
+  }
+}
+"#;
+
+/// `input_i64`, `print_i64`, `write_i64` and the launcher's entry result read
+/// and write ASCII digits, signs and LF, whatever the host's locale. A Swedish
+/// locale spells the minus sign U+2212, and `ar_SA` and `he_IL` put an
+/// invisible direction mark before it, so a culture-dependent parse reads
+/// `-42` and `+5` as zero.
+///
+/// The probe first shows that .NET really took the culture from `LC_ALL`.
+/// Without ICU it would not (invariant globalization), and the comparisons
+/// after it would pass while testing nothing.
 #[test]
 fn integers_are_the_same_bytes_in_any_locale() {
     let module = main_module(vec![
         builtin(Some("n"), "input_i64", &[], "i64"),
         builtin(None, "print_i64", &["n"], "void"),
         builtin(None, "write_i64", &["n"], "void"),
-        IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
-        IIRInstr::new("ret", None, vec![var("z")], "i64"),
+        builtin(Some("m"), "input_i64", &[], "i64"),
+        builtin(None, "print_i64", &["m"], "void"),
+        IIRInstr::new("ret", None, vec![var("n")], "i64"),
     ]);
-    let (input, expected) = (b"-42\n", b"-42\n-42");
+    let (input, expected) = (b"-42\n+5\n", b"-42\n-425\n");
     assert_eq!(on_vm(module.clone(), input), expected, "VM, the reference");
-    if let Some(clr) = on_clr(module, input, &[("LC_ALL", "sv_SE.UTF-8"), ("LANG", "sv_SE.UTF-8")]) {
-        assert_eq!(clr, expected, "CLR under a Swedish locale");
+    let il = compile_iir_to_cil_text(module, "Main").expect("emit .il");
+
+    for (locale, culture) in [("sv_SE", "sv-SE"), ("ar_SA", "ar-SA"), ("he_IL", "he-IL")] {
+        let posix = format!("{locale}.UTF-8");
+        let env = [
+            ("LC_ALL", posix.as_str()),
+            ("LANG", posix.as_str()),
+            ("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "0"),
+        ];
+        let Some(probe) = run_il(CULTURE_PROBE_IL, b"", &env) else {
+            return;
+        };
+        assert_eq!(String::from_utf8_lossy(&probe.stdout), culture, "culture in effect");
+
+        let out = run_il(&il, input, &env).expect("the probe ran, so the toolchain is present");
+        assert_eq!(out.stdout, expected, "CLR stdout under {locale}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("<<EXIT>>-42<</EXIT>>"), "CLR result under {locale}: {err:?}");
     }
 }
