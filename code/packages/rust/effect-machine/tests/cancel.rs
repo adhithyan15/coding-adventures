@@ -82,6 +82,7 @@ impl Machine for Job {
             }
             In::Lapsed(Lapsed::Abandoned { id }) => self.heard.push(Heard::Abandoned(id.0)),
             In::Lapsed(Lapsed::Cancelled { id }) => self.heard.push(Heard::Cancelled(id.0)),
+            In::Lapsed(Lapsed::CommandLost) => unreachable!("no command is torn here"),
         }
     }
 }
@@ -206,4 +207,147 @@ fn cancel_between_calls_takes_effect_at_once() {
     assert_eq!((out.queued_effects(), out.owed_reports()), (1, 1));
     run_blocking(&mut job, &mut printer, &mut out, &mut first, 20);
     assert_eq!(printer.sent, [1]);
+}
+
+/// Queues two chunks and cancels the second when told to stop: by the `Stop`
+/// command, by a timer, or on being told a command was lost. The first step
+/// that cancels unwinds, `tears` times.
+#[derive(Default)]
+struct Stoppable {
+    timer: bool,
+    tears: u32,
+    second: Option<EffectId>,
+    lost: u32,
+}
+
+enum Say {
+    Start,
+    Stop,
+    Timer,
+    Done,
+    CommandLost,
+    Other,
+}
+
+impl Machine for Stoppable {
+    type Input = Say;
+    type Effect = Chunk;
+    type Event = ();
+
+    fn lapsed(lapsed: Lapsed<Say>) -> Say {
+        match lapsed {
+            Lapsed::CommandLost => Say::CommandLost,
+            _ => Say::Other,
+        }
+    }
+
+    fn handle(&mut self, input: Say, now: Ticks, out: &mut Outbox<Chunk, ()>) {
+        match input {
+            Say::Start => {
+                out.effect(Chunk(1, Ticks(u64::MAX)));
+                self.second = Some(out.effect(Chunk(2, Ticks(u64::MAX))));
+                if self.timer {
+                    out.wake_at(now);
+                }
+                return;
+            }
+            Say::Done | Say::Other => return,
+            Say::CommandLost => self.lost += 1,
+            Say::Stop | Say::Timer => {}
+        }
+        out.cancel(self.second.expect("queued"));
+        if self.tears > 0 {
+            self.tears -= 1;
+            panic!("injected: after the cancel");
+        }
+    }
+}
+
+struct Press(Vec<u32>);
+
+impl Driver<Stoppable> for Press {
+    fn now(&mut self) -> Ticks {
+        Ticks(1)
+    }
+    fn perform(&mut self, _: EffectId, chunk: Chunk) -> Say {
+        self.0.push(chunk.0);
+        Say::Done
+    }
+    fn wait_until(&mut self, _: Ticks) -> Say {
+        Say::Timer
+    }
+    fn event(&mut self, _: &()) {}
+}
+
+/// Handles `Start`, then tears the step that is to stop the job `tears` times,
+/// and returns what was sent in the end.
+fn stop_and_tear(
+    timer: bool,
+    tears: u32,
+    mut command: Option<Say>,
+) -> (Vec<u32>, Stoppable, Outbox<Chunk, ()>) {
+    let mut job = Stoppable {
+        timer,
+        ..Stoppable::default()
+    };
+    let (mut press, mut out) = (Press(vec![]), Outbox::new());
+    run_blocking(&mut job, &mut press, &mut out, &mut Some(Say::Start), 1);
+    job.tears = tears;
+    loop {
+        let end = catch_unwind(AssertUnwindSafe(|| {
+            run_blocking(&mut job, &mut press, &mut out, &mut command, 20)
+        }));
+        match end {
+            Ok(end) => {
+                assert_eq!(end, End::Idle);
+                return (press.0, job, out);
+            }
+            Err(_) => assert!(press.0.is_empty(), "sent before the step"),
+        }
+    }
+}
+
+/// The command is gone, but the machine hears so before anything is sent.
+#[test]
+fn a_torn_stop_command_still_stops_the_job() {
+    for tears in 1..4 {
+        let (sent, job, out) = stop_and_tear(false, tears, Some(Say::Stop));
+        assert_eq!(sent, [1], "{tears}");
+        assert_eq!((out.accepted(), out.torn_steps()), (1, u64::from(tears)));
+        // The first tear is the command; the later ones are the notice.
+        assert_eq!(job.lost, tears);
+    }
+}
+
+#[test]
+fn a_torn_timer_step_is_given_again_before_anything_is_sent() {
+    for tears in 1..4 {
+        let (sent, job, _) = stop_and_tear(true, tears, None);
+        assert_eq!(sent, [1], "{tears}");
+        assert_eq!(job.lost, 0);
+    }
+}
+
+/// Between an unwound `handle` and the next call a cancel is refused; after
+/// [`Outbox::recover`] it can be made by hand.
+#[test]
+fn a_torn_step_refuses_a_cancel_until_recover() {
+    let mut job = Stoppable::default();
+    let (mut press, mut out) = (Press(vec![]), Outbox::new());
+    run_blocking(&mut job, &mut press, &mut out, &mut Some(Say::Start), 1);
+    let second = job.second.expect("queued");
+    job.tears = 1;
+    let mut stop = Some(Say::Stop);
+    let end = catch_unwind(AssertUnwindSafe(|| {
+        run_blocking(&mut job, &mut press, &mut out, &mut stop, 20)
+    }));
+    assert!(end.is_err());
+    // The first chunk, which the torn step did not touch: only the unwound
+    // step itself can be why this is refused.
+    let first = EffectId(second.0 - 1);
+    assert!(!out.cancel(first));
+    out.recover();
+    assert!(out.cancel(first));
+    assert!(out.cancel(second));
+    assert_eq!((out.queued_effects(), out.torn_steps()), (0, 1));
 }

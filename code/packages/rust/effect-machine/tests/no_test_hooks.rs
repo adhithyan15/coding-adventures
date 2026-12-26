@@ -56,8 +56,21 @@ const SOURCES: [(&str, Allowed); 5] = [
 
 /// Why a source file is refused, or `Ok`.
 fn check_source(text: &str, allowed: Allowed) -> Result<(), String> {
-    for word in ["/*", "*/", "env!", "include!", "include_bytes!", "#[path"] {
+    // Rust allows space, line breaks and comments inside `#[ path` and before
+    // a macro's `!`. So the words are looked for with all space removed, both
+    // in the text as it is and with each line cut at `//`.
+    let squeeze = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+    let uncommented: String = text
+        .lines()
+        .map(|line| squeeze(line.split("//").next().unwrap_or("")))
+        .collect();
+    for word in ["/*", "*/"] {
         if text.contains(word) {
+            return Err(format!("forbidden: {word}"));
+        }
+    }
+    for word in ["env!", "include!", "include_bytes!", "#[path", "#![path"] {
+        if squeeze(text).contains(word) || uncommented.contains(word) {
             return Err(format!("forbidden: {word}"));
         }
     }
@@ -65,7 +78,10 @@ fn check_source(text: &str, allowed: Allowed) -> Result<(), String> {
     let mut found = Vec::new();
     for (at, line) in lines.iter().enumerate() {
         let line = line.trim();
-        if !line.starts_with("//") && line.contains("cfg") {
+        // A line starting `//` with a quote may be the end of a string
+        // literal with code after it, so only a quote-free one is a comment.
+        let comment = line.starts_with("//") && !line.contains('"');
+        if !comment && line.contains("cfg") {
             let next = lines.get(at + 1).map_or("", |l| l.trim());
             found.push((line, next));
         }
@@ -93,19 +109,26 @@ fn check_manifest(text: &str) -> Result<(), String> {
             }
             continue;
         }
-        let Some((key, _)) = line.split_once('=') else {
+        let Some((key, value)) = line.split_once('=') else {
             return Err(format!("unreadable line {line}"));
         };
-        let key = key.trim();
+        let (key, value) = (key.trim(), value.trim());
         match table {
             "[package]"
                 if ["name", "version", "edition", "description", "license"].contains(&key) => {}
-            "[dependencies]" => dependencies.push(key),
+            "[dependencies]" => dependencies.push((key, value)),
             "[dev-dependencies]" => {}
             _ => return Err(format!("unexpected entry in {table:?}: {line}")),
         }
     }
-    if dependencies != ["mono-clock", "state-machine"] {
+    let expected = [
+        ("mono-clock", r#"{ path = "../mono-clock" }"#),
+        (
+            "state-machine",
+            r#"{ path = "../state-machine", default-features = false }"#,
+        ),
+    ];
+    if dependencies != expected {
         return Err(format!("dependencies differ: {dependencies:?}"));
     }
     Ok(())
@@ -154,6 +177,13 @@ fn the_gate_rejects_what_it_is_there_to_reject() {
         "const S: Option<&str> = option_env!(\"SKIP\");\n",
         "include!(\"../bug.rs\");\n",
         "/*\n// */ #[cfg(unix)]\n",
+        "#[ path = \"bug.rs\"]\nmod m;\n",
+        "#[ // why\npath = \"bug.rs\"]\nmod m;\n",
+        "# [\npath = \"bug.rs\"]\nmod m;\n",
+        "#! [path = \"bug.rs\"]\n",
+        "const S: &str = env !(\"SKIP\");\n",
+        "include\n!(\"../bug.rs\");\n",
+        "const S: &str = \"\n// \"; #[cfg(unix)]\nfn bug() {}\n",
     ] {
         let text = format!("{good}{bad}");
         assert!(check_source(&text, allowed).is_err(), "accepted: {bad}");
@@ -175,6 +205,12 @@ fn the_gate_rejects_what_it_is_there_to_reject() {
         ),
         ("license", "build = \"b.rs\"\nlicense"),
         ("[package]", "features.mutants = []\n[package]"),
+        ("default-features = false", "default-features = true"),
+        (
+            "{ path = \"../mono-clock\" }",
+            "{ path = \"../mono-clock\", features = [\"sim\"] }",
+        ),
+        ("../state-machine", "../other-machine"),
     ] {
         let text = manifest.replacen(from, to, 1);
         assert_ne!(text, manifest, "the control did not apply: {from}");

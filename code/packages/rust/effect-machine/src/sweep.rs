@@ -20,6 +20,8 @@ struct Bomb {
     /// An injected panic is on its way up: a `drop` it passes must not add
     /// another, which would abort the test.
     unwinding: bool,
+    /// A step was torn and no step has committed since.
+    torn_open: bool,
 }
 
 thread_local! {
@@ -35,6 +37,7 @@ fn probe(site: &'static str) {
         let dies = bomb.at.contains(&bomb.calls);
         if dies {
             bomb.unwinding = true;
+            bomb.torn_open |= matches!(site, "handle entry" | "handle exit" | "lapsed");
             bomb.fired.push(site);
         }
         dies
@@ -84,7 +87,8 @@ enum Report {
 }
 
 const ENDLESS: Ticks = Ticks(u64::MAX);
-const PER_STEP: u64 = 4;
+// Four effects, and the notice of a lost command.
+const PER_STEP: u64 = 5;
 
 /// A two-page print with a command, a slow effect and a brief one, a due
 /// timer and a later one. It keeps the ground truth as it goes.
@@ -105,6 +109,7 @@ struct Script {
     rest: Option<u64>,
     first_entered: bool,
     first_returned: bool,
+    lost_commands: u32,
 }
 
 impl Script {
@@ -135,6 +140,7 @@ impl Machine for Script {
         probe("handle entry");
         let (mut report, mut wake, mut timer) = (None, None, None);
         let mut cancel = None;
+        let mut lost = 0;
         match input {
             In::Start => {
                 self.ask(Kind::Page(0), ENDLESS, out);
@@ -165,6 +171,7 @@ impl Machine for Script {
             }
             In::Lapsed(Lapsed::Cancelled { id }) => report = Some((id.0, Report::Cancelled)),
             In::Lapsed(Lapsed::Abandoned { id }) => report = Some((id.0, Report::Abandoned)),
+            In::Lapsed(Lapsed::CommandLost) => lost = 1,
             In::Timer => {
                 timer = Some(now);
                 if !std::mem::replace(&mut self.armed_later, true) {
@@ -179,6 +186,8 @@ impl Machine for Script {
         probe("handle exit");
         // Past the last probe: this step commits.
         self.pending.clear();
+        BOMB.with(|bomb| bomb.borrow_mut().torn_open = false);
+        self.lost_commands += lost;
         self.reports.extend(report);
         self.cancelled.extend(cancel);
         self.wakes_wanted.extend(wake);
@@ -194,6 +203,7 @@ struct Press {
     received: Vec<u32>,
     gave_up: bool,
     sent_late: bool,
+    sent_unheard: bool,
 }
 
 impl Driver<Script> for Press {
@@ -206,6 +216,7 @@ impl Driver<Script> for Press {
         let kind = work.0;
         self.performed.push(id.0);
         self.sent_late |= Ticks(self.now) >= work.1;
+        self.sent_unheard |= BOMB.with(|bomb| bomb.borrow().torn_open);
         self.now += if kind == Kind::Slow { 10 } else { 1 };
         probe("perform, after");
         drop(work);
@@ -256,6 +267,10 @@ fn after_each_call(
     sent.dedup();
     ensure(sent.len() == press.performed.len(), "P9 performed once")?;
     ensure(!press.sent_late, "P11 nothing performed at its deadline")?;
+    ensure(
+        !press.sent_unheard,
+        "P17 nothing performed after a torn step",
+    )?;
     // What the outbox holds stays bounded (part of EM-P13; the order it is
     // drained in is checked by the named tests, not here).
     ensure(out.pending_events() <= 1, "backlog: one step's events")?;
@@ -301,6 +316,11 @@ fn at_idle(script: &Script, press: &Press) -> Result<(), String> {
             "P16 the rest is not sent after doubt",
         )?;
     }
+    let torn_command = script.first_entered && !script.first_returned;
+    ensure(
+        script.lost_commands == u32::from(torn_command),
+        "P17 a torn command is reported once",
+    )?;
     let mut received = press.received.clone();
     received.dedup();
     ensure(received == script.emitted, "P14 every event, in order")?;
@@ -388,6 +408,8 @@ fn the_sweep_notices_each_deliberate_defect() {
         Flaw::SkipsExpired,
         Flaw::CancelAtOnce,
         Flaw::CancelIgnored,
+        Flaw::ForgetsCommand,
+        Flaw::ForgetsTornTimer,
     ] {
         let found = all(Some(flaw));
         assert!(found.is_err(), "{flaw:?} went unnoticed");

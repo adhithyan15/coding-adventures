@@ -342,6 +342,7 @@ mod waiting {
         Start,
         Finished,
         Abandoned(EffectId),
+        CommandLost,
     }
 
     #[derive(Default)]
@@ -361,19 +362,25 @@ mod waiting {
                 | Lapsed::InDoubt { id, .. }
                 | Lapsed::Abandoned { id }
                 | Lapsed::Cancelled { id } => Heard::Abandoned(id),
+                Lapsed::CommandLost => Heard::CommandLost,
             }
         }
         fn event(input: &Heard) -> On {
             match input {
                 Heard::Start => On::Start,
                 Heard::Finished => On::Finished,
-                Heard::Abandoned(_) => On::Abandoned,
+                Heard::Abandoned(_) | Heard::CommandLost => On::Abandoned,
             }
         }
         fn guard(name: Check) -> fn(&Self, &Heard) -> bool {
             match name {
                 Check::Current => {
-                    |job, input| matches!(input, Heard::Abandoned(id) if job.current == Some(*id))
+                    |job, input| match input {
+                        Heard::Abandoned(id) => job.current == Some(*id),
+                        // Whatever is under way, a person looks.
+                        Heard::CommandLost => true,
+                        _ => false,
+                    }
                 }
             }
         }
@@ -390,7 +397,7 @@ mod waiting {
             input: &Heard,
             _: &mut Outbox<Named, &'static str>,
         ) {
-            let stale = matches!(input, Heard::Abandoned(_));
+            let stale = matches!(input, Heard::Abandoned(_) | Heard::CommandLost);
             self.notes.push(if stale {
                 "stale or unexpected lapse"
             } else {

@@ -312,6 +312,7 @@ impl Machine for Pager {
             Print::Lapsed(Lapsed::NotStarted { .. }) => self.ask(Ticks(u64::MAX), out),
             Print::Lapsed(Lapsed::InDoubt { .. }) => self.needs_person = true,
             Print::Lapsed(Lapsed::Abandoned { .. } | Lapsed::Cancelled { .. }) | Print::Other => {}
+            Print::Lapsed(Lapsed::CommandLost) => self.needs_person = true,
         }
     }
 }
@@ -536,8 +537,9 @@ fn a_report_that_always_tears_grows_torn_steps_and_accepts_nothing() {
         Printer::default(),
         Outbox::<Page, ()>::new(),
     );
-    // The first command is torn, which leaves its effect to be reported; that
-    // report then tears every time, ahead of any new command.
+    // The first command is torn, which leaves the notice of it and its effect
+    // to be reported; the notice then tears every time, ahead of any new
+    // command.
     for call in 1..=50u64 {
         let mut first = Some(Print::Start { expired: false });
         let died = catch_unwind(AssertUnwindSafe(|| {
@@ -546,8 +548,10 @@ fn a_report_that_always_tears_grows_torn_steps_and_accepts_nothing() {
         assert!(died.is_err(), "call {call}");
         assert_eq!(first.is_some(), call > 1, "call {call}");
         assert_eq!((out.torn_steps(), out.accepted()), (call, 0));
-        // Every id issued before this call is owed; nothing was performed.
-        assert_eq!((tray.printed, out.owed_reports()), (0, call - 1));
+        // Every id issued before this call is owed, and the notice that the
+        // command was lost; nothing was performed.
+        let owed = if call == 1 { 0 } else { call };
+        assert_eq!((tray.printed, out.owed_reports()), (0, owed));
     }
 }
 

@@ -149,6 +149,7 @@ pub trait Timed {
 ///   queued ──► performing ──(returns late)───► InDoubt      may have happened
 ///                        └──(unwinds, caught)► InDoubt      may have happened
 ///   result ──► handle unwinds ───────────────► InDoubt      may have happened
+///   command ──► handle unwinds ──────────────► CommandLost  not replayed
 /// ```
 ///
 /// **This is memory, not a journal.** The last row holds only for a panic the
@@ -178,6 +179,10 @@ pub enum Lapsed<Input> {
         /// The effect.
         id: EffectId,
     },
+    /// The step handling a command (`first`) did not return. The command is
+    /// not replayed, and it may have been the one that was to cancel queued
+    /// effects: the machine hears this before any of them is performed.
+    CommandLost,
     /// It was performed and the deadline passed, or its result was lost to
     /// an unwind. Only a person may decide to do it again.
     InDoubt {
@@ -210,7 +215,9 @@ pub trait Machine {
     /// catches it, nothing the call queued with `out` is performed; each such
     /// effect is reported [`Lapsed::Abandoned`]. A report it was handling is
     /// given again, with the machine's own state possibly half updated; a
-    /// result it was handling comes again as [`Lapsed::InDoubt`].
+    /// result it was handling comes again as [`Lapsed::InDoubt`]; a timer is
+    /// given again, and a command is reported [`Lapsed::CommandLost`]. Nothing
+    /// queued before is performed until the machine has had that input.
     fn handle(
         &mut self,
         input: Self::Input,
@@ -255,6 +262,9 @@ enum Outcome {
     InDoubt,
     Abandoned,
     Cancelled,
+    /// Not about an effect: the step handling `first` was torn. Its range is
+    /// the id 0, which is never issued.
+    CommandLost,
 }
 
 /// Reports owed to the machine for the ids `first..=last`, all with one
@@ -280,6 +290,8 @@ enum Flaw {
     AcceptAfterDeliver,
     ClearWakeBeforeWait,
     KeepAboveMark,
+    ForgetsCommand,
+    ForgetsTornTimer,
     CancelAtOnce,
     CancelIgnored,
 }
@@ -303,6 +315,8 @@ pub struct Outbox<Effect, Event> {
     torn: u64,
     /// Ids the running step has cancelled; applied only if it commits.
     cancelling: Vec<EffectId>,
+    /// The timer of a torn step, to be given again before anything else.
+    retimer: Option<Ticks>,
     /// A step unwound and the next call has not yet sorted out what it left.
     unwound: bool,
     /// The defect under test, if any.
@@ -335,6 +349,7 @@ impl<Effect, Event> Outbox<Effect, Event> {
             accepted: 0,
             torn: 0,
             cancelling: Vec::new(),
+            retimer: None,
             unwound: false,
             #[cfg(test)]
             flaw: None,
@@ -508,9 +523,15 @@ impl<Effect, Event> Outbox<Effect, Event> {
         }
     }
 
-    /// Turns what an unwound call left behind into what is now owed. It calls
-    /// nobody until every field is written.
-    fn recover(&mut self) {
+    /// Turns what an unwound call left behind into what is now owed.
+    /// [`run_blocking`] does this on entry; a caller does it to
+    /// [`cancel`](Outbox::cancel) by hand before calling again. It does nothing
+    /// when nothing unwound, in particular from inside [`Machine::handle`].
+    /// It calls nobody until every field is written.
+    pub fn recover(&mut self) {
+        if matches!(self.phase, Phase::Handling { .. }) && !self.unwound {
+            return;
+        }
         // What a torn step cancelled is not cancelled.
         self.cancelling.clear();
         self.unwound = false;
@@ -525,8 +546,16 @@ impl<Effect, Event> Outbox<Effect, Event> {
                 let at = at.filter(|_| !self.has(Flaw::KeepAboveMark));
                 let abandoned = at.map(|at| self.effects.split_off(at));
                 match source {
-                    Source::Timer(at) => self.wake_at(at),
+                    Source::Timer(at) => {
+                        self.wake_at(at);
+                        if !self.has(Flaw::ForgetsTornTimer) {
+                            self.retimer = Some(at);
+                        }
+                    }
                     Source::Performed(id) => self.owe_first(id, Outcome::InDoubt),
+                    Source::First if !self.has(Flaw::ForgetsCommand) => {
+                        self.owe_first(EffectId(0), Outcome::CommandLost);
+                    }
                     Source::Owed | Source::First => {}
                 }
                 if let Some(queue) = &abandoned {
@@ -610,6 +639,7 @@ enum Turn<Input> {
 /// | waiting                  | input                             |
 /// |--------------------------|-----------------------------------|
 /// | a lapse not yet handled  | [`Lapsed`]                        |
+/// | else the timer of a torn step | the timer                    |
 /// | else `first`             | `first`                           |
 /// | else a wake-up now due \* | the timer                         |
 /// | else a queued effect past its deadline | [`Lapsed::NotStarted`] |
@@ -637,8 +667,8 @@ enum Turn<Input> {
 /// | `handle` | what it queued is [`Lapsed::Abandoned`], never performed; what it cancelled stays queued |
 /// | ... handling a result | and that effect is [`Lapsed::InDoubt`] |
 /// | ... handling a report | and the report is given again |
-/// | ... handling a timer | and the wake-up is owed again |
-/// | ... handling `first` | and `first` is gone, not accepted |
+/// | ... handling a timer | and the timer is given again, before `first` and any effect |
+/// | ... handling `first` | and `first` is gone, not accepted; the machine hears [`Lapsed::CommandLost`] |
 /// | the event sink | the event is offered again (at least once) |
 ///
 /// **`first`** tells the caller which of three things happened, after a return
@@ -665,6 +695,12 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         let (source, now, turn) = loop {
             if !out.owed.is_empty() {
                 break (Source::Owed, driver.now(), Turn::Report);
+            }
+            if let Some(at) = out.retimer {
+                out.timer_jumped = !out.effects.is_empty();
+                let before = driver.now();
+                let timer = wait(driver, out, before);
+                break (Source::Timer(at), driver.now(), Turn::Ready(timer));
             }
             if first.is_some() {
                 break (Source::First, driver.now(), Turn::First);
@@ -722,6 +758,7 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
                     Outcome::InDoubt => Lapsed::InDoubt { id, late: None },
                     Outcome::Abandoned => Lapsed::Abandoned { id },
                     Outcome::Cancelled => Lapsed::Cancelled { id },
+                    Outcome::CommandLost => Lapsed::CommandLost,
                 })
             }),
             Turn::Ready(input) => Some(input),
@@ -740,6 +777,9 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         core::mem::forget(step);
         // The commit: field writes only.
         out.phase = Phase::Idle;
+        if matches!(source, Source::Timer(_)) {
+            out.retimer = None;
+        }
         match source {
             Source::First if out.has(Flaw::AcceptAfterDeliver) => uncounted = 1,
             Source::First => out.accepted += 1,
@@ -755,6 +795,7 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
     deliver(driver, out);
     out.accepted += uncounted;
     let settled = out.effects.is_empty() && out.owed.is_empty() && out.wake.is_none();
+    let settled = settled && out.retimer.is_none();
     if settled && first.is_none() {
         End::Idle
     } else {

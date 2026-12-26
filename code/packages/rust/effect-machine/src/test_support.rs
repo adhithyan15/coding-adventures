@@ -120,12 +120,15 @@ impl Machine for Jobs {
                     Reply::Unknown => Note::NeedsPerson(job),
                 });
             }
+            // Only the command was lost; there is no job to report.
+            In::Lapsed(Lapsed::CommandLost) => {}
             In::Lapsed(lapsed) => {
                 let (id, in_doubt) = match lapsed {
                     Lapsed::NotStarted { id }
                     | Lapsed::Abandoned { id }
                     | Lapsed::Cancelled { id } => (id, false),
                     Lapsed::InDoubt { id, .. } => (id, true),
+                    Lapsed::CommandLost => unreachable!("matched above"),
                 };
                 let job = self.asked.iter().find(|(i, _)| *i == id).expect("asked").1;
                 self.outstanding.retain(|&j| j != job);

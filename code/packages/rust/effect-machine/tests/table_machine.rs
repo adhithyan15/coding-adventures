@@ -53,6 +53,8 @@ impl TableData<Spec> for Data {
             Lapsed::InDoubt { .. } | Lapsed::Abandoned { .. } | Lapsed::Cancelled { .. } => {
                 Input::Doubt
             }
+            // What was lost may have been a cancel: a person decides.
+            Lapsed::CommandLost => Input::Doubt,
         }
     }
 

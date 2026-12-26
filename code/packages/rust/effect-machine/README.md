@@ -17,7 +17,7 @@ and the client core are built as machines on top.
 | `Outbox` | `effect(e) -> EffectId`, `event(e)`, `wake_at(t)`, `cancel(id) -> bool` |
 | `Driver` | how one host performs effects and waits |
 | `run_blocking` | runs a machine on the calling thread, with a step budget |
-| `Lapsed` | why an effect has no result: `NotStarted`, `InDoubt`, `Abandoned`, `Cancelled` |
+| `Lapsed` | why an effect has no result: `NotStarted`, `InDoubt`, `Abandoned`, `Cancelled`; also `CommandLost` |
 | `TableMachine` | a compiled control table and its data as a `Machine`; you write `TableData`, no `handle` |
 
 ## What the blocking driver promises
@@ -43,6 +43,7 @@ when `handle` returns.** Each property is tested against a deliberate defect.
 | EM-P14 | an event leaves only after the sink returns (at least once, in order); `accepted` is written before delivery |
 | EM-P15 | a wake-up is cleared only in the write that hands its timer to a step; a torn timer step owes it again |
 | EM-P16 | exactly the effects cancelled by a committed step (or between calls) are `Cancelled`: never performed, never asked for again by the driver |
+| EM-P17 | after a torn step no previously queued effect is performed until the machine has reacted: a torn timer step is given a timer again, and a torn command is reported `CommandLost`, both before `first` and any effect |
 
 **Resending.** Look at `first` after a return or a caught panic:
 
@@ -60,10 +61,15 @@ person.
 
 **Cancelling.** `out.cancel(id)` takes a queued effect back, for instance the
 rest of a job whose first part is in doubt. Inside `handle` it is part of the
-step: it applies when `handle` returns, and a torn step cancels nothing (its
-input is owed again, so the machine can cancel again). It returns `false` for an
-effect that is no longer queued, and while an unwound call has not yet been
-sorted out by the next one.
+step: it applies when `handle` returns, and a torn step cancels nothing. The
+machine gets to cancel again before anything queued is performed: a torn report
+or result is reported again, a torn timer is given again, and a torn command
+(which is not replayed) is reported `Lapsed::CommandLost`. A machine that
+cannot tell what the lost command wanted should cancel what it has queued or
+ask a person. `cancel` returns `false` for an effect that is no longer queued,
+and after an unwound `handle` until `out.recover()` (which `run_blocking` also
+does on entry) has sorted it out; call that to cancel by hand before running
+again.
 
 **Deadlines.** Every effect of a `Machine` implements `Timed`; make the
 deadline with `mono_clock`'s `Wait::after`, so it is never early. It is reached
@@ -74,6 +80,7 @@ when `now >= deadline`. Every machine says what `Lapsed` means to it:
 | the deadline was reached while the effect was queued | `NotStarted` |
 | the step that queued it did not return | `Abandoned` |
 | a step cancelled it while it was queued | `Cancelled` |
+| the step handling a command did not return | `CommandLost` (no effect id) |
 | `perform` returned at or after the deadline | `InDoubt` with the late result |
 | an unwind lost the result, and the host caught it | `InDoubt` with no result, on the next run with the same `Outbox` |
 

@@ -288,11 +288,11 @@ port. Time arrives with each input.
 pub trait Machine {
     type Input; type Effect; type Event;
     fn handle(&mut self, input: Self::Input, now: Ticks, out: &mut Outbox<Self::Effect, Self::Event>);
-    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed; NotStarted | InDoubt | Abandoned | Cancelled
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed; NotStarted | InDoubt | Abandoned | Cancelled | CommandLost
 }
 pub struct EffectId(pub u64);
 // Outbox::effect(e) -> EffectId      Outbox::event(e)      Outbox::wake_at(ticks)
-// Outbox::cancel(id) -> bool
+// Outbox::cancel(id) -> bool       Outbox::recover()
 ```
 
 A machine asks for work with an effect (`Write{bytes, deadline}`,
@@ -465,10 +465,14 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   (`accepted` up by one) or torn (`None`, `torn` up); EM-P13 owed reports and
   waiting events go before `first`; EM-P14 events leave only after the sink
   returns; EM-P15 a wake-up is cleared only as its timer is handed to a step;
-  EM-P16 exactly what a committed step cancelled is `Cancelled`.
+  EM-P16 exactly what a committed step cancelled is `Cancelled`;
+  EM-P17 after a torn step no previously queued effect is performed until the
+  machine has reacted.
 * **Cancel.** A step may cancel queued effects (`Outbox::cancel`), so the rest
   of a job in doubt is not sent. It applies at commit; a torn step cancels
-  nothing.
+  nothing, so a torn timer step is given a timer again and a torn command
+  (not replayed) is reported `Lapsed::CommandLost`, both ahead of any effect.
+  `Outbox::recover` lets a caller cancel by hand after an unwind.
 * **Deadlines are enforced by the driver.** `Machine::Effect` implements
   `Timed { deadline() -> Ticks }` and `Machine` requires
   `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A shell driver must
