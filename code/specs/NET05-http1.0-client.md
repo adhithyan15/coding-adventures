@@ -263,6 +263,9 @@ pub enum HttpClientError {
     /// Two `Location` headers that differ.
     MultipleLocation,
 
+    /// A NUL byte in a response head.
+    NulInResponseHead,
+
     /// The URL scheme is not "http". HTTPS is out of scope for NET05.
     UnsupportedScheme(String),
 
@@ -305,9 +308,11 @@ pub enum HttpClientError {
     `Content-Length` both to framing and in the returned headers.
   * A name that is then not a token is dropped with its folds. A line with no
     colon, or an empty name, is skipped with its folds.
-  * NUL in a value or reason phrase becomes SP (RFC 9110 §5.5). Other control
-    bytes are kept: §5.5 lets a recipient retain them, Chromium does, and none
-    can reach a request (URL and host checks refuse them).
+  * A NUL anywhere in a head, interim ones included, refuses the whole
+    response (`NulInResponseHead`), as Chromium does; RFC 9110 §5.5 permits
+    it. Other control bytes are kept: §5.5 lets a recipient retain them,
+    Chromium does, and none can reach a request (URL and host checks refuse
+    them).
   * Values and the reason phrase are ISO-8859-1: each byte is the `char` with
     the same code point. No header byte is refused for its encoding. (In the
     reason phrase the shared parser then collapses runs of white space, bytes
@@ -343,7 +348,7 @@ Compared with the Chromium source, `main` at
 | Up to 4 bytes before the status line | `http_util.cc`, `HttpUtil::LocateStartOfStatusLine` | CR and LF only; other junk refused (stricter) |
 | No status line found | `http_stream_parser.cc`, `ParseResponseHeaders`: HTTP/0.9 | refused (stricter) |
 | Status line spelling | `http_response_headers.cc`, `ParseVersion`, `ParseStatusLine`, `ParseStatus`: lenient, missing code is 200 | exact `HTTP/1.x 3DIGIT` (stricter) |
-| NUL in the head | `http_response_headers.cc`, `HttpResponseHeaders::TryToCreate`: whole response refused | **differs, more lenient:** SP in values and reason (RFC 9110 §5.5 allows either); a name holding NUL is dropped |
+| NUL in the head | `http_response_headers.cc`, `HttpResponseHeaders::TryToCreate`: whole response refused | same, `NulInResponseHead` |
 | Other control bytes in values | kept (`TryToCreate`, `HeadersIterator`) | same |
 | Differing `Content-Length` | `http_stream_parser.cc`, `ParseResponseHeaders`, and `http_util.cc`, `HeadersContainMultipleCopiesOfField`: `ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_LENGTH` unless chunked | same, `InvalidContentLength`; refused when chunked too |
 | `Content-Length: 2,2` | `http_response_headers.cc`, `AddHeaderContainingCommas`: two equal values, accepted | refused (stricter) |

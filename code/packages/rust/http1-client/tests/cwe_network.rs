@@ -802,32 +802,48 @@ fn cwe_20_every_high_byte_keeps_its_code_point() {
     }
 }
 
-/// NUL becomes SP in a value and in the reason (RFC 9110 §5.5). Other control
-/// bytes are kept, as Chromium keeps them; none can reach a request.
+/// NUL anywhere in a head refuses the whole response, as in Chromium's
+/// `HttpResponseHeaders::TryToCreate`.
 #[test]
-fn cwe_20_nul_becomes_a_space_and_other_controls_are_kept() {
-    let (got, _) = accepted(&response("A: x\0y\0\r\nB: p\r\n q\0r\r\n", b"ok"));
-    assert_eq!(got, pairs(&[("A", "x y"), ("B", "p q r")]));
-    let fake = Fake::serving(&[b"HTTP/1.0 200 O\0K\r\n\r\n"]);
-    assert_eq!(fake.get(&client()).unwrap().head.reason, "O K");
+fn cwe_20_nul_in_a_response_head_is_refused() {
+    for head in [
+        "HTTP/1.0\x00200 OK\r\n\r\n",
+        "HTTP/1.0 200 O\0K\r\n\r\n",
+        "\0HTTP/1.0 200 OK\r\n\r\n",
+        "HTTP/1.0 200 OK\r\nA: x\0y\r\n\r\n",
+        "HTTP/1.0 200 OK\r\nA: x\r\n y\0\r\n\r\n",
+        "HTTP/1.0 200 OK\r\nContent-Length\0: 1\r\n\r\n",
+        "HTTP/1.0 200 OK\r\njunk\0\r\n\r\n",
+        "HTTP/1.1 103 Early Hints\r\nLink: \0\r\n\r\nHTTP/1.0 200 OK\r\n\r\n",
+        "HTTP/1.0 302 Found\r\nLocation: http://a.test\0/x\r\n\r\n",
+    ] {
+        let fake = Fake::serving(&[head.as_bytes(), OK]);
+        let got = fake.get(&client());
+        assert!(
+            matches!(got, Err(HttpClientError::NulInResponseHead)),
+            "{head:?}: {got:?}"
+        );
+        assert_eq!(fake.0.borrow().requests.len(), 1, "{head:?}");
+    }
+    // Control: a body may hold NUL.
+    let (_, body) = accepted(&response("", b"a\0b"));
+    assert_eq!(body, b"a\0b");
+}
 
+/// Other control bytes are kept, as Chromium keeps them; none can reach a
+/// request.
+#[test]
+fn cwe_20_other_controls_are_kept() {
     let (got, _) = accepted(&response("C: a\u{1}b\u{b}c\u{7f}d\te\r\n", b"ok"));
     assert_eq!(got, pairs(&[("C", "a\u{1}b\u{b}c\u{7f}d\te")]));
 
-    // A NUL or other control in a name is not a space: the name is no token.
-    for name in ["Content-Length\0", "Content\0Length", "Content-Length\u{1}"] {
-        let (got, body) = accepted(&response(&format!("{name}: 1\r\n"), b"ok"));
-        assert_eq!((got, body), (Vec::new(), b"ok".to_vec()), "{name:?}");
-    }
+    // One in a name is not a space: the name is no token.
+    let (got, body) = accepted(&response("Content-Length\u{1}: 1\r\n", b"ok"));
+    assert_eq!((got, body), (Vec::new(), b"ok".to_vec()));
     // Nor is one stripped from a length.
     assert!(matches!(
         fails_with(&response("Content-Length: \u{b}1\r\n", b"ok"), &client()),
         HttpClientError::Http(http1::Http1ParseError::InvalidContentLength(_))
-    ));
-    // In the part of the status line that must be exact, NUL is refused.
-    assert!(matches!(
-        fails_with(b"HTTP/1.0\x00200 OK\r\n\r\n", &client()),
-        HttpClientError::Http(_) | HttpClientError::InvalidStatusLine
     ));
 }
 
@@ -921,7 +937,6 @@ fn cwe_113_a_tolerated_location_cannot_inject() {
 fn cwe_113_a_host_that_is_not_visible_ascii_is_never_connected_to() {
     for location in [
         &b"http://a.test /x"[..],
-        b"http://a.test\0/x",
         b"http://a.test\t.evil/x",
         b"http://a.test\x0b/x",
         b"http://a.test\x01/x",

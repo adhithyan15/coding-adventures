@@ -489,6 +489,9 @@ pub enum HttpClientError {
     /// Two `Location` headers that differ, on any response
     /// (Chromium's `ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION`).
     MultipleLocation,
+    /// A NUL byte anywhere in a response head, interim ones included.
+    /// Chromium refuses the whole response (`HttpResponseHeaders::TryToCreate`).
+    NulInResponseHead,
     /// A public field of [`HttpClient`] is out of range.
     InvalidConfig { field: &'static str },
     UrlTooLong { limit: usize },
@@ -545,6 +548,7 @@ impl fmt::Display for HttpClientError {
                 write!(formatter, "HTTP redirect limit exceeded ({limit})")
             }
             Self::MultipleLocation => formatter.write_str("conflicting Location headers"),
+            Self::NulInResponseHead => formatter.write_str("NUL byte in the HTTP response head"),
             Self::InvalidConfig { field } => {
                 write!(formatter, "HTTP client setting {field} is out of range")
             }
@@ -868,8 +872,8 @@ fn redact(error: Http1ParseError) -> Http1ParseError {
 ///   no looser trimming can turn it into one.
 /// * A line with no colon, or nothing before it, is skipped with its
 ///   continuations. It names no header.
-/// * NUL in a value or in the reason phrase becomes SP (RFC 9110 §5.5). Other
-///   control bytes are kept, as Chromium keeps them and §5.5 permits.
+/// * A head holding NUL never gets here: `parse_head` refuses it. Other control
+///   bytes are kept, as Chromium keeps them and RFC 9110 §5.5 permits.
 /// * Every byte of a value or reason is one `char` with the same code point
 ///   (ISO-8859-1), so no byte is refused or replaced for its encoding.
 ///
@@ -894,7 +898,7 @@ fn normalize(head: &[u8]) -> Vec<u8> {
         // Up to the status code nothing is rewritten: it must be exact.
         let (code, reason) = status.split_at(status.len().min(STATUS_CODE_END));
         push_text(&mut out, code);
-        push_value(&mut out, reason);
+        push_text(&mut out, reason);
         out.extend_from_slice(b"\r\n");
     }
     // Whether the last line written is a header that a fold may continue.
@@ -905,7 +909,7 @@ fn normalize(head: &[u8]) -> Vec<u8> {
                 let indent = line.iter().take_while(|&byte| blank(byte)).count();
                 out.truncate(out.len().saturating_sub(2));
                 out.push(b' ');
-                push_value(&mut out, line.get(indent..).unwrap_or_default());
+                push_text(&mut out, line.get(indent..).unwrap_or_default());
                 out.extend_from_slice(b"\r\n");
             }
             continue;
@@ -926,7 +930,7 @@ fn normalize(head: &[u8]) -> Vec<u8> {
         }
         open = true;
         out.extend_from_slice(name);
-        push_value(&mut out, rest);
+        push_text(&mut out, rest);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"\r\n");
@@ -941,19 +945,6 @@ fn push_text(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-/// As [`push_text`], for a value or reason phrase: NUL becomes SP.
-fn push_value(out: &mut Vec<u8>, bytes: &[u8]) {
-    for piece in bytes.split_inclusive(|&byte| byte == 0) {
-        match piece.strip_suffix(&[0]) {
-            Some(text) => {
-                push_text(out, text);
-                out.push(b' ');
-            }
-            None => push_text(out, piece),
-        }
-    }
-}
-
 /// `tchar` of RFC 9110 §5.6.2.
 fn is_token_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
@@ -961,6 +952,11 @@ fn is_token_byte(byte: u8) -> bool {
 
 /// Parse a head and hold it to what the shared parser is lenient about.
 fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError> {
+    // As Chromium's `HttpResponseHeaders::TryToCreate`: the whole head, names
+    // and status line included.
+    if bytes.contains(&0) {
+        return Err(HttpClientError::NulInResponseHead);
+    }
     let head = normalize(bytes);
     if head.is_empty() {
         return Err(HttpClientError::InvalidStatusLine);

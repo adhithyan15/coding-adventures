@@ -17,7 +17,7 @@
 -- document does not model.  The crate does not decode chunked bodies; it
 -- refuses them.
 warrant http1_client v1
-  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET | TRANSFER_CODING | OUT_OF_MEMORY | MULTIPLE_LOCATION
+  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET | TRANSFER_CODING | OUT_OF_MEMORY | MULTIPLE_LOCATION | NUL_IN_HEAD
 
   record Response(status: U32, body: Bytes)
 
@@ -29,8 +29,8 @@ warrant http1_client v1
   op check_config(max_redirects: U64, max_head_bytes: U64, max_body_bytes: U64, max_interim: U64, agent_bytes: U64, total_ms: U64, connect_ms: U64, read_ms: U64, write_ms: U64, buffer_size: U64) -> Result<Bool, HttpError>
   op check_url_length(bytes: U64) -> Result<Bool, HttpError>
   -- The fragment of a URL, given or redirected to.  It is never sent, but it
-  -- returns in final_url.  (A NUL in a Location header is already SP by the
-  -- time the URL is read.)  check_url_length applies to a given URL, to a
+  -- returns in final_url.  (A NUL in a Location header never gets this far:
+  -- the head is refused.)  check_url_length applies to a given URL, to a
   -- Location and to the URL the Location resolves to.
   op check_fragment(fragment: Bytes) -> Result<Bool, HttpError>
 
@@ -168,6 +168,8 @@ warrant http1_client v1
     get(b"0d0a0d0a485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
   example five_blank_lines_first:
     get(b"0a0a0a0a0a485454502f312e3020323030204f4b0d0a0d0a") == Err(HttpError.STATUS_LINE)
+  example nul_in_a_value:
+    get(b"485454502f312e3020323030204f4b0d0a583a206100620d0a0d0a6f6b") == Err(HttpError.NUL_IN_HEAD)
   example high_byte_in_a_value:
     get(b"485454502f312e3020323030204f4b0d0a583a20ff0d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
   example line_without_colon_is_skipped:

@@ -5,13 +5,14 @@
 - A bare CR now ends a header line, as in Chromium, so
   `X: a\rContent-Length: 1` sets the length. It used to read as a space.
 - New variant `MultipleLocation`: differing `Location` headers are refused.
+- New variant `NulInResponseHead`: a NUL anywhere in a response head refuses
+  the whole response, as in Chromium.
 
 ### Changed
 
 - Up to 4 bytes of CR and LF before a status line are skipped.
 - Header values and the reason phrase are ISO-8859-1. Non-UTF-8 bytes used to
   fail the response; UTF-8 text now arrives one `char` per byte.
-- NUL in a value or reason phrase becomes a space.
 - An empty `Location` is not followed. Bytes from 0x80 up in a `Location` are
   percent-encoded.
 

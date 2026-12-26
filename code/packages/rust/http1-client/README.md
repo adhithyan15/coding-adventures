@@ -60,8 +60,8 @@ CWE classes, exploit tests and fault injection:
 
 The head is read as Chromium reads it: a bare CR ends a header line, folded
 lines and white space before a colon are accepted, up to 4 bytes of blank lines
-may precede the status line, and header bytes are ISO-8859-1 (NUL reads as a
-space). Differing `Location` headers are refused. NET05 has the parity table,
+may precede the status line, and header bytes are ISO-8859-1. A NUL in a head,
+or differing `Location` headers, refuse the response. NET05 has the parity table,
 including where this client differs. Chunked bodies are not decoded, so a
 response with both `Content-Length` and `Transfer-Encoding`, or with another
 coding and no length, is refused too. A host that is not visible ASCII is never
