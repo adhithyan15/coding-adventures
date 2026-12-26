@@ -237,3 +237,42 @@ fn lowering_twice_is_lowering_once() {
     fake.instructions.truncate(1);
     assert!(matches!(lower_core_io(&mut forged), Err(CoreIoError::ReservedName { .. })));
 }
+
+/// A module that already holds a shipped prelude function takes the "already
+/// lowered" path. That path accepts the pass's own calls and nothing else in
+/// the reserved namespace.
+#[test]
+fn a_lowered_looking_module_still_cannot_use_reserved_names() {
+    use interpreter_ir::{IIRExport, IIRImport};
+    let shipped = interpreter_ir::core_prelude::function("__prelude_next_byte").unwrap();
+    let hand_built = |body: Vec<IIRInstr>| {
+        let mut m = module(body);
+        m.add_or_replace(shipped.clone());
+        m
+    };
+    // The pass's own shape is accepted, and left as it is.
+    let mut own = hand_built(vec![IIRInstr::new(
+        "call", Some("c".into()), vec![var("__prelude_next_byte")], "i64",
+    )]);
+    let names: Vec<String> = own.functions.iter().map(|f| f.name.clone()).collect();
+    lower_core_io(&mut own).unwrap();
+    assert_eq!(own.function_names(), names);
+
+    let store = IIRInstr::new("global_store", None, vec![Operand::Str("__prelude_peek".into()), var("x")], "void");
+    let load = IIRInstr::new("global_load", Some("p".into()), vec![Operand::Str("__prelude_peek".into())], "i64");
+    let call = IIRInstr::new("call", None, vec![var("__prelude_no_such")], "void");
+    let via_builtin = builtin("__prelude_next_byte", Some("c"), vec![], "i64");
+    for instr in [store, load, call, via_builtin] {
+        let mut m = hand_built(vec![instr.clone()]);
+        assert!(
+            matches!(lower_core_io(&mut m), Err(CoreIoError::ReservedName { .. })),
+            "{instr:?}"
+        );
+    }
+    let mut exported = hand_built(vec![]);
+    exported.exports.push(IIRExport::new("__prelude_next_byte"));
+    assert!(matches!(lower_core_io(&mut exported), Err(CoreIoError::ReservedName { .. })));
+    let mut imported = hand_built(vec![]);
+    imported.imports.push(IIRImport::new("other", "__prelude_peek_helper", "i64"));
+    assert!(matches!(lower_core_io(&mut imported), Err(CoreIoError::ReservedName { .. })));
+}

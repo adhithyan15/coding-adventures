@@ -111,7 +111,20 @@ fn rich_form(instr: &IIRInstr) -> Option<(&'static Form, &[Operand])> {
 }
 
 /// Refuse a module that already uses the reserved namespace.
-fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
+///
+/// `lowered` says the module is this pass's own output (see [`is_lowered`]).
+/// Such a module holds the shipped `__prelude_*` functions, and its own code
+/// `call`s them; that, and nothing else, is then allowed. Its imports,
+/// exports and every other use of a reserved name are still refused:
+///
+/// | use of a `__prelude_` name by the module's own code | fresh | lowered |
+/// |-----------------------------------------------------|-------|---------|
+/// | defines a function                                  | no    | shipped only |
+/// | `call` of a shipped prelude function                | no    | yes     |
+/// | `call` of another reserved name, `call_builtin`     | no    | no      |
+/// | `global_load` / `global_store`                      | no    | no      |
+/// | import or export                                    | no    | no      |
+fn check_reserved(module: &IIRModule, lowered: bool) -> Result<(), CoreIoError> {
     let reserved = |name: &str| -> Result<(), CoreIoError> {
         if name.starts_with(prelude::PRELUDE_PREFIX) {
             Err(CoreIoError::ReservedName { name: name.into() })
@@ -128,9 +141,15 @@ fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
         reserved(export.alias.as_deref().unwrap_or_default())?;
     }
     for func in &module.functions {
+        // The shipped bodies use prelude globals and call each other.
+        // `is_lowered` has already compared them byte for byte.
+        if lowered && func.name.starts_with(prelude::PRELUDE_PREFIX) {
+            continue;
+        }
         reserved(&func.name)?;
         for instr in &func.instructions {
             let named = match (instr.op.as_str(), instr.srcs.first()) {
+                ("call", Some(Operand::Var(n))) if lowered && prelude::function(n).is_some() => None,
                 ("call" | "call_builtin", Some(Operand::Var(n))) => Some(n),
                 ("global_load" | "global_store", Some(Operand::Str(n) | Operand::Var(n))) => Some(n),
                 _ => None,
@@ -194,11 +213,13 @@ fn same_code(a: &IIRFunction, b: &IIRFunction) -> bool {
 pub fn lower_core_io(module: &mut IIRModule) -> Result<(), CoreIoError> {
     // Running the pass at a second boundary must change nothing, so a module
     // that is already lowered is returned before the reserved-name check (its
-    // `__prelude_*` names are the pass's own).
+    // `__prelude_*` names are the pass's own). The module's own code is still
+    // checked, so one shipped function pasted into a hand-built module does
+    // not open the namespace to it.
     if is_lowered(module) {
-        return Ok(());
+        return check_reserved(module, true);
     }
-    check_reserved(module)?;
+    check_reserved(module, false)?;
 
     let peeks = module
         .functions
