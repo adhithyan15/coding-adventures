@@ -122,7 +122,7 @@ use crate::cir::CIRInstr;
 use crate::errors::{JITError, UnspecializableError};
 use crate::optimizer::CIROptimizer;
 use crate::report::{FunctionReport, JitReport, RefusalReason, TierLimit, JIT_REPORT_VERSION};
-use crate::specialise::specialise;
+use crate::specialise::{label_operand, specialise};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -381,6 +381,31 @@ fn duplicate_label(f: &IIRFunction) -> Option<&str> {
         .filter(|i| i.op == "label")
         .filter_map(|i| i.srcs.first().and_then(Operand::as_var))
         .find(|name| !seen.insert(*name))
+}
+
+/// The op of a `label` or branch whose label operand is not a `Var`, if any.
+///
+/// The interpreter reads a label name only from an `Operand::Var`
+/// (`label_index`, and the `jmp` handlers):
+///
+/// ```text
+///   label Str("L")        →  a no-op that defines nothing
+///   jmp Str("L")          →  the error "jmp missing label"
+///   jmp_if_* c, Str("L")  →  the same error, taken or not
+/// ```
+///
+/// The lift to CIR turns a `Str` into a `Var`, so a backend would read each of
+/// these as a real name. Reachability does not matter: such a function is
+/// malformed and is not compiled.
+fn malformed_label(f: &IIRFunction) -> Option<&str> {
+    f.instructions
+        .iter()
+        .find(|i| {
+            label_operand(&i.op)
+                .and_then(|at| i.srcs.get(at))
+                .is_some_and(|operand| operand.as_var().is_none())
+        })
+        .map(|i| i.op.as_str())
 }
 
 /// Can some path from the entry of `f` run past its last instruction?
@@ -968,7 +993,14 @@ impl JITCore {
             return false;
         }
 
-        // First, because every later label lookup assumes one per name.
+        // First, because every later label lookup assumes a label is a `Var`.
+        if let Some(op) = malformed_label(fn_) {
+            let op = op.to_string();
+            self.refuse(fn_, RefusalReason::MalformedLabel { op }, t0);
+            return false;
+        }
+
+        // Next, because every later label lookup assumes one per name.
         if let Some(name) = duplicate_label(fn_) {
             let name = name.to_string();
             self.refuse(fn_, RefusalReason::DuplicateLabel { name }, t0);

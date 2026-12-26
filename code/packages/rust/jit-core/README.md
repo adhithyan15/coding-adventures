@@ -139,6 +139,9 @@ path from the entry can run past the last instruction is not compiled
 provably of the declared return kind (`ReturnKindMismatch`), because compiled
 code converts the result to that kind. A function that repeats a label name
 is not compiled either (`DuplicateLabel`): the interpreter jumps to the first.
+Nor is one whose `label`, `jmp` or `jmp_if_*` names its label with anything but
+a variable operand (`MalformedLabel`): to the interpreter a string there defines
+no label, and a branch on it is an error.
 
 `GenericCirJit` applies no backward-jump cap by default, as the interpreter
 applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,
