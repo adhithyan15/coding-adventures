@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   generateElectronWrapper,
@@ -556,10 +557,14 @@ async function pagesServer(rival?: string) {
   const script = runScripts(workflow).at(-1)!;
   const server = path.join(repoRoot, "server");
   const bare = path.join(server, "o", "r.git");
+  // An empty file isolates git from the runner's own configuration.  Git for
+  // Windows cannot open os.devNull (\\.\nul), so a real file is used.
+  const gitConfig = path.join(repoRoot, "gitconfig");
+  fs.writeFileSync(gitConfig, "");
   const env = {
     PATH: process.env.PATH,
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_GLOBAL: gitConfig,
   };
   const git = (...args: string[]): string => {
     const result = spawnSync("git", args, { encoding: "utf8", env });
@@ -567,30 +572,30 @@ async function pagesServer(rival?: string) {
     return result.stdout;
   };
   git("init", "--quiet", "--bare", bare);
-  if (rival !== undefined) {
-    fs.writeFileSync(
-      path.join(bare, "hooks", "update"),
-      [
-        "#!/usr/bin/env bash",
-        "set -e",
-        "[ -e rival-pushed ] && exit 0",
-        "touch rival-pushed",
-        'export GIT_INDEX_FILE="$PWD/rival-index" GIT_AUTHOR_NAME=r GIT_AUTHOR_EMAIL=r@x',
-        "export GIT_COMMITTER_NAME=r GIT_COMMITTER_EMAIL=r@x",
-        'git read-tree "$2"',
-        "blob=$(echo rival | git hash-object -w --stdin)",
-        `git update-index --add --cacheinfo "100644,$blob,${rival}"`,
-        'git update-ref "$1" "$(git commit-tree -p "$2" -m rival "$(git write-tree)")"',
-        "exit 1",
-      ].join("\n"),
-    );
-  }
+  const hookPath = path.join(bare, "hooks", "update");
+  const rivalHook =
+    [
+      "#!/usr/bin/env bash",
+      "set -e",
+      "[ -e rival-pushed ] && exit 0",
+      "touch rival-pushed",
+      'export GIT_INDEX_FILE="$PWD/rival-index" GIT_AUTHOR_NAME=r GIT_AUTHOR_EMAIL=r@x',
+      "export GIT_COMMITTER_NAME=r GIT_COMMITTER_EMAIL=r@x",
+      'git read-tree "$2"',
+      "blob=$(echo rival | git hash-object -w --stdin)",
+      `git update-index --add --cacheinfo "100644,$blob,${rival}"`,
+      'git update-ref "$1" "$(git commit-tree -p "$2" -m rival "$(git write-tree)")"',
+      "exit 1",
+    ].join("\n");
   let runs = 0;
   return {
+    // The hook is installed or removed, not chmod-ed: Git for Windows ignores
+    // the executable bit and would run a "disabled" hook.
     hook: (on: boolean): void => {
-      fs.chmodSync(path.join(bare, "hooks", "update"), on ? 0o755 : 0o644);
+      if (on) fs.writeFileSync(hookPath, rivalHook, { mode: 0o755 });
+      else fs.rmSync(hookPath, { force: true });
     },
-    publish: (files: Record<string, string>, links: Record<string, string> = {}, extraPath = "") => {
+    publish: (files: Record<string, string>, links: Record<string, string> = {}, standIns = "") => {
       const work = path.join(repoRoot, `run-${(runs += 1)}`);
       fs.mkdirSync(path.join(work, "site"), { recursive: true });
       for (const [name, text] of Object.entries(files)) {
@@ -598,15 +603,22 @@ async function pagesServer(rival?: string) {
         fs.writeFileSync(path.join(work, "site", name), text);
       }
       for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(work, "site", name));
-      return spawnSync("bash", ["-c", script], {
+      // Run from a file, as Actions does.  Stand-ins are put on PATH inside
+      // bash, because Git for Windows' bash.exe prepends its own directories to
+      // the PATH it inherits.
+      fs.writeFileSync(
+        path.join(work, "publish.sh"),
+        ['if [ -n "$STAND_INS" ]; then PATH="$(cd "$STAND_INS" && pwd):$PATH"; fi', script, ""].join("\n"),
+      );
+      return spawnSync("bash", ["publish.sh"], {
         cwd: work,
         encoding: "utf8",
         env: {
           ...env,
-          PATH: extraPath === "" ? env.PATH : `${extraPath}${path.delimiter}${env.PATH}`,
+          STAND_INS: standIns,
           GH_TOKEN: "secret-token",
           DESTINATION_DIR: "code39",
-          GITHUB_SERVER_URL: `file://${server}`,
+          GITHUB_SERVER_URL: pathToFileURL(server).href,
           GITHUB_REPOSITORY: "o/r",
           GITHUB_ACTOR: "octo",
           GITHUB_SHA: "a".repeat(40),
@@ -688,12 +700,17 @@ describe("generated Pages publishing script", () => {
     const real = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
     fs.writeFileSync(
       path.join(bin, "git"),
-      ["#!/usr/bin/env bash", `"${real}" "$@" || exit $?`, '[ "$1" != push ] || exit 1'].join("\n"),
+      [
+        "#!/usr/bin/env bash",
+        `"${real}" "$@" || exit $?`,
+        '[ "$1" != push ] || { : > "${0%/*}/push-failed"; exit 1; }',
+      ].join("\n"),
       { mode: 0o755 },
     );
 
     const run = server.publish({ "index.html": "1" }, {}, bin);
 
+    expect(fs.existsSync(path.join(bin, "push-failed"))).toBe(true);
     expect(run.status).toBe(0);
     expect(run.stdout).not.toContain("another deploy");
   });
