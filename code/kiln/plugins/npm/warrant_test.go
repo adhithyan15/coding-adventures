@@ -217,3 +217,30 @@ func TestWarrantFailuresAreSortedAndCapped(t *testing.T) {
 		t.Fatal(stray.Failures[0])
 	}
 }
+
+// The gate's question: do the declared tests stand for every block?
+func TestCoversContract(t *testing.T) {
+	declared := map[string]kp.Declared{
+		"unit":     {Tests: []string{"s > warrant example one"}},
+		"property": {Tests: []string{"warrant claim all", "warrant claim extra"}},
+	}
+	covered, err := New().CoversContract([]byte(fakeWarrant), declared)
+	if err != nil || !covered {
+		t.Fatal(covered, err)
+	}
+	for _, more := range []string{"  example two:\n    true\n", "  claim more:\n    true\n"} {
+		if covered, err := New().CoversContract([]byte(fakeWarrant+more), declared); err != nil || covered {
+			t.Error(more, covered, err)
+		}
+	}
+	// An example is met by unit's tests only.
+	swapped := map[string]kp.Declared{"unit": declared["property"], "property": declared["unit"]}
+	if covered, err := New().CoversContract([]byte(fakeWarrant), swapped); err != nil || covered {
+		t.Error(covered, err)
+	}
+	for _, text := range []string{"warrant x v1\n", fakeWarrant + "example two:\n", fakeWarrant + "  example one:\n"} {
+		if _, err := New().CoversContract([]byte(text), declared); err == nil {
+			t.Error("read", text)
+		}
+	}
+}

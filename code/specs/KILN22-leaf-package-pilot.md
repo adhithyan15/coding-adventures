@@ -260,7 +260,8 @@ reachability adds one.
   `pilot/revoke-<sha256>.json`, `_meta.md` and `<digits>-<name>.md`.
 - An action's `inputs` are exact paths. Each one inside the package must be a
   live `@file:` key. One outside it (the Warrant file, `tsconfig.base.json`) is
-  an exact path too.
+  an exact path too, and the only ones allowed are the judge's (§5.1) and the
+  package's own contract.
 - An action's `outputs` are exact paths. A file written and not listed fails the
   action; so does a listed file that was not written.
 - A fetch's `node_modules/**` is the one pattern allowed, in the `outputs` of
@@ -789,6 +790,36 @@ So records enter only through pull requests that leave the judge alone. After
 an engine change every action is unrecorded and runs until such a pull request
 records it.
 
+**A package's contract is read from both trees.** The contract is neither the
+package's nor the judge's: a pull request may change it, and it decides what
+the tests must show. So it is the one input outside both that a judged package
+may declare, under these terms:
+
+- The path is `code/specs/contracts/<pkg>/<pkg>.warrant`, where `<pkg>` is the
+  package directory's name, spelled exactly in the declaration
+  (`../../../specs/contracts/<pkg>/<pkg>.warrant`). No pattern, no directory,
+  no other file under `contracts/`. It is an input only, never an output, and
+  not of a `dep:` action.
+- It must be tracked at that path and open as a regular file through the reader
+  every other input uses, which refuses a link. A link standing for one of its
+  directories is tracked under the link's name, so the path is not (CWE-59).
+- The rule applies when base's declarations or head's name it. The gate reads
+  **base's copy and head's copy**, and the head's declared tests must stand for
+  the union: each `example` of either copy has a `warrant example <name>` test
+  in `unit`, and each `claim` a `warrant claim <name>` test in `property`.
+  Base's copy stops a change from weakening its own contract (dropping a block,
+  its test, or the declaration itself). Head's copy stops a contract change from
+  landing without tests that meet it. A contract that is new at head has no
+  base copy.
+- The contract is read as lines of text for block names; nothing in it runs.
+  The failures are `contract-unreadable` and `contract-untested`, in fixed
+  text that carries nothing from the file.
+
+One consequence: **the gate passes no change that removes or renames a block**
+of a declared contract, since base's copy still asks for the old name and the
+head's run-time check (§10.4) refuses a test that the head's copy does not
+name. Doing that needs a further rule, which is not written yet.
+
 ### 5.2 The engine digest
 
 Every action digest includes `engine`: the SHA-256 over the sorted
@@ -1071,6 +1102,9 @@ And it reads **base's declarations** as well as head's:
    unless the head declaration lists the name in `removed_tests` with a reason,
    or the marker lists the action in `removed_actions`. Both lists are in the
    diff and in the job summary.
+9. Where base or head declares the package's contract, every block of base's
+   copy and of head's has a declared test (§5.1). `removed_tests` does not
+   excuse one.
 
 `code/BUILD-EXEMPTIONS` is **not** used. An `EXCLUDED` or `PENDING` line
 silences the check; a marker moves it to another gate.
@@ -1156,7 +1190,8 @@ takes two pull requests, the validator first.
    at those paths, the validator also refuses a head path that is another
    spelling of one (`judge-path-alias`: letter case, trailing dots or spaces,
    a `~` beside a judge path), a declared input or output outside both the
-   package and the judge (`input-outside-judge`), a directory dependency
+   package and the judge (`input-outside-judge`; the package's own contract is
+   the one input let in, and §5.1 holds it to both trees), a directory dependency
    outside the judge (`dependency-outside-judge`) and a base directory
    dependency that head no longer takes from the same place
    (`dependency-replaced`). The package is still head's, its tests included: a
@@ -1291,7 +1326,8 @@ spec scans learn the `contracts/` path as separate work.
 
 **Acceptance.** Every `example` runs as a `unit` test named
 `warrant example <name>`, and every `claim` as a `property` test named
-`warrant claim <name>`. The file is an input of both actions, and the gate
+`warrant claim <name>`. The file is an input of both actions, read by the gate
+from base and head as §5.1 says, and the gate
 fails if its set of names differs from the set that ran. Negative controls: an
 example added without a test fails; an implementation change that breaks one
 example fails `unit`. If the TypeScript Warrant compiler cannot express the

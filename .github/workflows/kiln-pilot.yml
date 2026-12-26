@@ -54,6 +54,8 @@ jobs:
             code/packages/go
             code/packages/typescript/lz77
             code/packages/typescript/test-bootstrap
+            code/packages/typescript/pbt
+            code/packages/typescript/fuzz
             code/specs/contracts
 
       # On a push, HEAD^1 is the previous commit of main only when the push
@@ -90,6 +92,8 @@ jobs:
             code/packages/go
             code/packages/typescript/lz77
             code/packages/typescript/test-bootstrap
+            code/packages/typescript/pbt
+            code/packages/typescript/fuzz
             code/specs/contracts
 
       # No build cache: a cache written by a run of some change must not feed

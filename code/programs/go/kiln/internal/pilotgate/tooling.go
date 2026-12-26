@@ -11,7 +11,9 @@ package pilotgate
 //	  stage over base's test-bootstrap/... (CWE-427)
 //	declares ../elsewhere/... as an input or an output,    input-outside-judge
 //	  which puts a head directory beside the package
-//	  in the action's tree (CWE-22)
+//	  in the action's tree (CWE-22); the one exception
+//	  is an input that is the package's own contract,
+//	  which [contractRules] holds to base
 //	takes a base tooling dependency from another           dependency-outside-judge,
 //	  directory, or from a registry (CWE-427)              dependency-replaced
 //
@@ -88,12 +90,20 @@ func judgeAliases(files, prefixes []string) []string {
 }
 
 // stagedRules holds what an action's tree can hold besides the package itself
-// to the judge's sources.  Only declared inputs and outputs are staged.
+// to the judge's sources and the package's one contract.  Only declared inputs
+// and outputs are staged.
+//
+// The contract is let in as an input only, spelled exactly, and not into a
+// "dep:" action: a pack may add files beside an outside input of one of those.
 func stagedRules(v *Validation, name string, prefixes []string, got pilot.Inspection) {
+	contract := contractInput(got.Dir)
 	for _, action := range sortedDeclared(got.Declared) {
 		d := got.Declared[action]
-		for _, list := range [][]string{d.Inputs, d.Outputs} {
+		for listed, list := range [][]string{d.Inputs, d.Outputs} {
 			for _, rel := range list {
+				if listed == 0 && rel == contract && !strings.HasPrefix(action, "dep:") {
+					continue
+				}
 				full := path.Join(got.Dir, rel)
 				if !strings.HasPrefix(full, got.Dir+"/") && !underJudge(full, prefixes) {
 					v.fail("input-outside-judge", name+": "+action+" names "+rel+

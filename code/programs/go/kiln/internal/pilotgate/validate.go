@@ -15,6 +15,8 @@ package pilotgate
 //	  7   a test file that no test action runs
 //	  8   a required action, its rule or one of its test names dropped without
 //	      saying so
+//	  9   a block of the package's contract, as base or head states it, that no
+//	      declared test stands for
 
 import (
 	"errors"
@@ -220,6 +222,7 @@ func inspectPackage(v *Validation, p *PackagePlan, in Input, overlay Tree, inBas
 		}
 	}
 	keptRules(v, p, base.Declared, head.Declared, h.RemovedActions)
+	contractRules(v, p.Name, in, head, base)
 }
 
 // keptRules is rule 8: what base required and tested is still required and

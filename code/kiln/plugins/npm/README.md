@@ -216,3 +216,7 @@ failures and then how many more. Only an action that
 declares the file may have a `warrant ...` test, and once the package has one,
 `unit` and `property` must declare it. The check compares
 names only; it cannot tell whether a test's body says what its block says.
+
+`CoversContract` answers the pilot gate's narrower question for one copy of a
+contract: does every block have its declared test? The gate asks it of base's
+copy and of the head's (KILN22 section 5.1).

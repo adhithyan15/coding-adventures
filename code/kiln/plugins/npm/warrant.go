@@ -30,6 +30,7 @@ package npm
 // file (KILN22 section 14, Q7).
 
 import (
+	"errors"
 	"regexp"
 	"sort"
 	"strconv"
@@ -98,10 +99,38 @@ func packageWarrants(actions []kp.Declared, files map[string]string) []string {
 	return sortedKeys(seen)
 }
 
+// CoversContract reports whether the declared tests stand for every block of a
+// Warrant contract: each "example" among unit's tests and each "claim" among
+// property's.  The gate asks it of base's copy and of the head's (KILN22
+// section 10.4), so it is told nothing but the bytes.
+//
+// The contract is read as lines of text; nothing in it is run.  An error means
+// it cannot be read as a contract (a line that may be a block and cannot be
+// parsed, a name used twice, no block at all), and the error says nothing of
+// what the file holds.
+func (Pack) CoversContract(contract []byte, declared map[string]kp.Declared) (bool, error) {
+	covered, stated := true, 0
+	for _, action := range sortedKeys(warrantKinds) {
+		var read kp.Verdict
+		read.Passed = true
+		want := map[string]bool{}
+		warrantBlocks(&read, "contract", string(contract), warrantKinds[action], want)
+		if !read.Passed {
+			return false, errors.New("the contract cannot be read")
+		}
+		have := warrantTests(declared[action].Tests)
+		covered = covered && len(oneSided(want, have)) == 0
+		stated += len(want)
+	}
+	if stated == 0 {
+		return false, errors.New("the contract states no block")
+	}
+	return covered, nil
+}
+
 // warrantBlocks adds the names of one kind of block in a file to want.
 func warrantBlocks(v *kp.Verdict, file, text, kind string, want map[string]bool) {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	found := 0
 	var bad []string // in the order of the file's lines
 	for i, line := range strings.Split(text, "\n") {
 		at := file + " line " + strconv.Itoa(i+1)
@@ -125,12 +154,8 @@ func warrantBlocks(v *kp.Verdict, file, text, kind string, want map[string]bool)
 			bad = append(bad, at+": two blocks are named "+name)
 		}
 		want[name] = true
-		found++
 	}
 	failWarrant(v, file, bad)
-	if found == 0 {
-		v.Fail("warrant-names", file+" has no "+kind+" block")
-	}
 }
 
 // warrantTests are the action's tests that claim to stand for a block: each
@@ -186,7 +211,17 @@ func judgeWarrant(v *kp.Verdict, a kp.Action, read kp.Reader) {
 			v.Fail("source-unreadable", err.Error())
 			return
 		}
-		warrantBlocks(v, file, string(data), kind, want)
+		own := map[string]bool{}
+		warrantBlocks(v, file, string(data), kind, own)
+		if len(own) == 0 {
+			v.Fail("warrant-names", file+" has no "+kind+" block")
+		}
+		for _, name := range sortedKeys(own) {
+			if want[name] {
+				v.Fail("warrant-names", file+": two blocks are named "+name)
+			}
+			want[name] = true
+		}
 	}
 	var wrong []string
 	for _, name := range oneSided(want, have) {
