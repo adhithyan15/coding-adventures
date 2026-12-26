@@ -1,0 +1,1 @@
+- Added response framing through the shared `http1` and `http-core` contracts.

@@ -215,6 +215,7 @@ build_output.txt
 /code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/rust/capability-os-sandbox/CHANGELOG.md
 /code/packages/rust/capability-runtime-conformance/CHANGELOG.md
+/code/packages/rust/http1-client/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md
 /code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md

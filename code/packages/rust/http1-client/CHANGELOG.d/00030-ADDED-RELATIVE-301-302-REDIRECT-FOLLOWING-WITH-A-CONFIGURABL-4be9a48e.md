@@ -1,0 +1,1 @@
+- Added relative 301/302 redirect following with a configurable limit.
