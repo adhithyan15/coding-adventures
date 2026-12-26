@@ -48,17 +48,29 @@ An old run never replaces a newer one
 each publish also writes ``.forme/publish-order/<owner>.json``, in the same
 commit, naming the workflow file and its ``GITHUB_RUN_NUMBER``. That number
 rises with every new run and stays the same on a re-run. A run whose number is
-lower than the recorded one publishes nothing and says so (exit 0).
+lower than the recorded one publishes nothing and warns (exit 0).
+
+There is one record per site owner. Run numbers are only comparable within one
+workflow file, so a run whose workflow differs from the recorded one is refused:
+otherwise, after a rename, a re-run of the old file could roll the site back.
 
 Why this and not "is my commit still the newest on main?": it needs no history
 and no second copy of each workflow's path filters, it also orders manual and
 scheduled runs, and it is checked against the very commit the push builds on.
 
-To roll a site back on purpose, revert on ``main``: that is a new run. A
-renamed workflow file starts a new count, so its first run is accepted.
+To roll a site back on purpose, revert on ``main``: that is a new run.
 
-Because the record changes with every new run, a new run commits even when the
-site's files are unchanged. Only a re-run of the last run publishes nothing.
+Recovery: deleting ``.forme/publish-order/<owner>.json`` on ``gh-pages`` resets
+the guard, and the next run to publish is accepted. Do that after renaming a
+workflow file, or if the record is damaged or holds a number no run can reach.
+
+Because the record changes with every new run, a new run commits (and triggers a
+Pages build) even when the site's files are unchanged. Only a re-run of the last
+run publishes nothing, unless the branch was since changed under it, which it
+repairs.
+
+The guard lives in the workflow that runs. A re-run of a run created before this
+publisher replaced ``forme deploy`` uses the old workflow, without the guard.
 
 What it leaves out
 ==================
@@ -301,7 +313,10 @@ def serialise_order(owner: str, run: Run) -> bytes:
 
 
 def newer_run(data: bytes, owner: str, run: Run) -> int | None:
-    """The recorded run number if it is above this run's, else ``None``."""
+    """The recorded run number if it is above this run's, else ``None``.
+
+    A record written by another workflow file raises ``DeployError``.
+    """
     record = parse_json(data, f"{ORDER}{owner}.json")
     number = record.get("runNumber")
     if (
@@ -312,9 +327,15 @@ def newer_run(data: bytes, owner: str, run: Run) -> int | None:
         or number < 1
     ):
         raise DeployError(f"unusable publish-order record: {ORDER}{owner}.json")
-    if record["workflow"] == run.workflow and number > run.number:
-        return number
-    return None
+    if record["workflow"] != run.workflow:
+        # ``!r``: the text comes from the branch, and must not start a line of
+        # its own in the log, where GitHub would read it as a command.
+        raise DeployError(
+            f"publish-order record belongs to workflow {record['workflow']!r}; "
+            f"if the workflow was renamed, delete {ORDER}{owner}.json "
+            f"on {BRANCH} to reset"
+        )
+    return number if number > run.number else None
 
 
 def plan(
@@ -433,7 +454,7 @@ def deploy(
         return records
 
     def superseded(entries: Mapping[str, tuple[str, str]]) -> bool:
-        """True, with a notice, if a newer run has already published."""
+        """True, with a warning, if a newer run has already published."""
         if order_path not in entries:
             return False
         mode, sha = entries[order_path]
@@ -443,7 +464,7 @@ def deploy(
         if number is None:
             return False
         log(
-            f"::notice::{owner}: not publishing. Run {number} of this workflow "
+            f"::warning::{owner}: not publishing. Run {number} of this workflow "
             f"already published, and this is the older run {run.number}. "
             "Start a new run to deploy again."
         )
@@ -538,17 +559,20 @@ def deploy(
             return True
         if tip and tip != base:
             moved = tree(tip)
-            if (
-                moved.get(record_path) == ("100644", record_sha)
-                and moved.get(order_path) == ("100644", order_sha)
-            ):  # it landed, and another writer has since added to the branch
+            # Everything we write is there: our push landed and another writer
+            # has since added to the branch. Our two records alone would not
+            # show that, because ``base`` may already have held both while a
+            # file of ours had been changed by hand.
+            if all(moved.get(path) == ("100644", sha) for path, sha in added):
                 log(f"{owner}: published to {BRANCH}")
                 return True
             if superseded(moved):
                 return False
             # Another site may move the branch; a deploy of *this* site that
-            # carries no run number must not be overwritten.
-            if moved.get(record_path) != entries.get(record_path):
+            # carries no run number must not be overwritten. Our own record
+            # means only files changed since, and building again restores them.
+            ours_or_base = (entries.get(record_path), ("100644", record_sha))
+            if moved.get(record_path) not in ours_or_base:
                 raise DeployError(f"another deploy of {owner} got there first")
             base, ours = tip, ""
         if attempt < ATTEMPTS:

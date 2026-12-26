@@ -297,6 +297,14 @@ class HostileInputTests(Fixture):
         self.write_manifest(folder, {name: {**entry["blog/ok"], "outputPath": name}})
         self.refused(folder, "unsafe output path")
 
+    def test_an_owner_that_is_a_path(self) -> None:
+        for owner in ("../x", "a/b", "Blog", ""):
+            with self.subTest(owner=owner):
+                self.refused(
+                    self.bundle({"blog/a": b"x"}), "unsafe deployment owner",
+                    owner=owner,
+                )
+
     def test_names_forme_reserves(self) -> None:
         # The rules of validateOutputPath in forme-deploy-runner-core.
         for name in (
@@ -366,7 +374,7 @@ class RunOrderTests(Fixture):
         )
         self.assertFalse(published)
         self.assertEqual(self.tip(), before)
-        self.assertTrue(said[-1].startswith("::notice::"), said)
+        self.assertTrue(said[-1].startswith("::warning::"), said)
 
     def test_the_same_run_again_and_a_later_run_publish(self) -> None:
         self.assertTrue(self.publish_run(8, b"eight"))
@@ -380,9 +388,39 @@ class RunOrderTests(Fixture):
         self.assertFalse(self.publish_run(9, b"between"))
         self.assertEqual(self.branch()["blog/index.html"], "same")
 
-    def test_a_renamed_workflow_starts_again(self) -> None:
+    def test_another_workflow_is_refused_until_the_record_is_deleted(self) -> None:
+        renamed = "o/r/.github/workflows/publish-blog.yml"
         self.assertTrue(self.publish_run(80, b"old name"))
-        self.assertTrue(self.publish_run(1, b"new name", workflow="o/r/new.yml"))
+        # Lower, equal and higher numbers: they are not comparable, so none pass.
+        for number in (1, 80, 81):
+            with self.subTest(number=number):
+                self.refused(
+                    self.bundle({"blog/index.html": b"new name"}),
+                    f"belongs to workflow {WORKFLOW!r}; if the workflow was "
+                    f"renamed, delete {ORDER} on gh-pages to reset",
+                    run=Run(renamed, number),
+                )
+        self.git("pull", "--quiet", self.remote, "gh-pages", cwd=self.seed)
+        (self.seed / ORDER).unlink()
+        self.commit({})
+        self.assertTrue(self.publish_run(1, b"new name", workflow=renamed))
+        # The old file's re-run can no longer roll the site back.
+        self.refused(
+            self.bundle({"blog/index.html": b"old name"}), "belongs to workflow",
+            run=Run(WORKFLOW, 80),
+        )
+
+    def test_a_symlink_at_the_order_path_is_refused(self) -> None:
+        # The link's target is a well-formed older record, so only the mode
+        # check stands between it and a publish.
+        link = self.seed / ORDER
+        link.parent.mkdir(parents=True)
+        link.symlink_to(SCRIPT["serialise_order"]("blog", Run(WORKFLOW, 1)).decode())
+        self.commit({})
+        self.refused(
+            self.bundle({"blog/index.html": b"new"}),
+            "unexpected publish-order entry",
+        )
 
     def test_a_newer_run_that_wins_the_race_is_kept(self) -> None:
         done = []
@@ -458,6 +496,38 @@ class PushFailureTests(Fixture):
         )
         self.assertEqual(len(pushed), 1)
         self.assertEqual(self.branch()["arithmetic/new.html"], "theirs")
+
+    def another_site_publishes(self) -> None:
+        self.git("pull", "--quiet", self.remote, "gh-pages", cwd=self.seed)
+        self.commit({"arithmetic/new.html": b"theirs"})
+
+    def test_a_failed_repair_is_not_reported_as_published(self) -> None:
+        # The branch already holds both of this run's records; only a file was
+        # changed by hand. The records at the new tip prove nothing.
+        folder = self.bundle({"blog/index.html": b"ours"})
+        self.publish(folder)
+        self.git("pull", "--quiet", self.remote, "gh-pages", cwd=self.seed)
+        self.commit({"blog/index.html": b"defaced"})
+        git, pushed = self.flaky(
+            lands=False, fetch_fails=False, meanwhile=self.another_site_publishes
+        )
+        self.assertTrue(self.publish(folder, git=git))
+        self.assertEqual(len(pushed), 2)
+        self.assertNotEqual(pushed[0], pushed[1])  # rebuilt on the new tip
+        self.assertEqual(self.branch()["blog/index.html"], "ours")
+        self.assertEqual(self.branch()["arithmetic/new.html"], "theirs")
+
+    def test_landed_then_one_of_our_files_was_changed(self) -> None:
+        def meanwhile() -> None:
+            self.git("pull", "--quiet", self.remote, "gh-pages", cwd=self.seed)
+            self.commit({"blog/index.html": b"defaced"})
+
+        git, pushed = self.flaky(lands=True, fetch_fails=False, meanwhile=meanwhile)
+        self.assertTrue(
+            self.publish(self.bundle({"blog/index.html": b"ours"}), git=git)
+        )
+        self.assertEqual(len(pushed), 2)
+        self.assertEqual(self.branch()["blog/index.html"], "ours")
 
     def test_gives_up_when_every_push_fails(self) -> None:
         def git(arguments, cwd, environment):
