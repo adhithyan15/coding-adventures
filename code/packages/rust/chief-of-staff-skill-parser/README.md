@@ -21,6 +21,14 @@ Capability bullets use `category:action:target`, optionally followed by
 Wildcards, IP literals and a missing port are refused, by the same check the
 agent manifest applies (D18V V-A0).
 
+`net:listen` is refused (`UnsupportedCapability`): skills cannot listen yet.
+There is no listen grammar, and Deno's `--allow-net` would also grant outbound
+connections.
+
+In the derived flags, `--allow-net` names the `net:connect` targets only. A
+`net:dns` declaration adds nothing, because a port-less entry would allow every
+port and a connect grant already resolves its own host name.
+
 Tool bullets are D18D tool identifiers, one per line, and become manifest
 `allowed_tools`. Use `- none` for an explicit empty tool surface. Identifiers
 must be namespaced (`artifact.write`, never `artifact`): a bare namespace names

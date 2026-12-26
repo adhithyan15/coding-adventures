@@ -77,7 +77,7 @@ validates a manifest, so a package that declares a bad one is not admitted
 |---|---|
 | `net:dns` | `name`: one exact DNS name |
 | `net:connect` | `name:port`: the port is decimal digits, 1 through 65535, with no sign |
-| `net:listen` | **not validated**: Chief of Staff defines no listen grammar |
+| `net:listen` | **not validated** by the manifest codec: Chief of Staff defines no listen grammar. The `SKILL.md` parser refuses it |
 
 A `name` is dot-separated labels of 1 through 63 ASCII letters, digits, `-` or
 `_`, not starting or ending with `-`, at most 253 bytes in all, with at most one

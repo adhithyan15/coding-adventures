@@ -1220,6 +1220,49 @@ mod tests {
     }
 
     #[test]
+    fn refuses_alternate_ipv4_spellings_and_look_alike_dots() {
+        for host in [
+            // Octal, hexadecimal and short forms that resolvers read as IPv4.
+            "0177.0.0.1",
+            "1.2.3.0x4",
+            "0X7F000001",
+            "192.168.1",
+            // An ideographic full stop, which IDNA maps to `.`.
+            "example\u{3002}com",
+        ] {
+            assert_target_refused("dns", host);
+            assert_target_refused("connect", &format!("{host}:443"));
+        }
+    }
+
+    #[test]
+    fn refuses_a_zero_port_with_padding_and_a_second_host_after_the_port() {
+        for target in ["example.com:00000", "example.com:443,evil.com:80"] {
+            assert_target_refused("connect", target);
+        }
+    }
+
+    #[test]
+    fn a_dns_name_may_be_253_bytes_and_no_longer() {
+        let label = "a".repeat(63);
+        for (last, admitted) in [(61, true), (62, false)] {
+            let name = [&label[..], &label, &label, &label[..last]].join(".");
+            assert_eq!(name.len(), if admitted { 253 } else { 254 });
+            assert_eq!(valid_net_target("dns", &name), admitted);
+            assert_eq!(
+                valid_net_target("connect", &format!("{name}:443")),
+                admitted
+            );
+        }
+    }
+
+    #[test]
+    fn there_is_no_net_bind_capability() {
+        assert!(!valid_net_target("bind", "example.com"));
+        assert!(!valid_net_target("bind", "example.com:443"));
+    }
+
+    #[test]
     fn a_hand_built_wildcard_target_fails_validation_and_rendering() {
         let mut manifest =
             parse_manifest(&with_net_target("connect", "api.weather.gov:443")).unwrap();

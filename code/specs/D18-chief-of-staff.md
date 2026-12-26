@@ -196,8 +196,14 @@ identity defaults. Optional `---` frontmatter may override `agent`, `description
 `privilege_tier`, `reads`, `writes`, `message_schema_versions`, and
 `restart_policy`; unknown or duplicate keys fail closed. The parser emits the
 schema-v3 `agent_manifest.json` shape and
-sorted, deduplicated Deno permission arguments. Time and standard-stream
-capabilities remain manifest declarations but do not widen Deno OS permissions.
+sorted, deduplicated Deno permission arguments. `--allow-net` is built from
+`net:connect` targets only, each an exact `name:port`. A `net:dns` declaration
+adds nothing to it: Deno reads a port-less entry as every port of that host, and
+a connect grant already covers resolving its own host name. A `SKILL.md` that
+declares `net:listen` is refused: there is no listen grammar yet, and
+`--allow-net` would also grant outbound connections, so skills cannot listen.
+Time and standard-stream capabilities remain manifest declarations but do not
+widen Deno OS permissions.
 The shared manifest codec continues to accept installed schema-v1 packages and
 rejects malformed JSON, duplicate or unknown fields, and invalid nested
 capability declarations before a package can participate in discovery or

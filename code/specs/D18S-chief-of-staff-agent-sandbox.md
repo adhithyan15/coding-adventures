@@ -685,7 +685,9 @@ Three rules keep this defence in depth rather than defence instead of:
    can disagree is a worse position than one. `chief-of-staff-skill-parser`
    already does this — `deno_permissions()` lowers the same
    `Capability{category, action, ...}` values into `--allow-read`,
-   `--allow-net`, `--allow-run`, `--allow-ffi`.
+   `--allow-net`, `--allow-run`, `--allow-ffi`. Only `net:connect` targets
+   reach `--allow-net`
+   ([D18](D18-chief-of-staff.md#level-1-skillmd-contract)).
 2. **It may only subtract.** The in-runtime layer is never wider than the OS
    plan, and its presence **never** justifies relaxing the OS plan. A Deno agent
    does not get a looser Layer 7 because Deno is watching. That inversion is how

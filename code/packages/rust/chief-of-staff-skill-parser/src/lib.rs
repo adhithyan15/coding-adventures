@@ -21,7 +21,8 @@ pub struct ParsedSkill {
     pub instructions: String,
     /// Generated typed agent manifest.
     pub manifest: AgentManifest,
-    /// Sorted and deduplicated Deno permission arguments.
+    /// Sorted and deduplicated Deno permission arguments. `--allow-net` names
+    /// only the `net:connect` targets, each an exact `name:port`.
     pub deno_permissions: Vec<String>,
 }
 
@@ -60,6 +61,8 @@ pub enum SkillParseError {
     AmbiguousCapabilitiesSection,
     /// A capability bullet is malformed or outside the taxonomy.
     InvalidCapability(String),
+    /// A well-formed capability that a skill cannot be granted: `net:listen`.
+    UnsupportedCapability(String),
     /// The required tool section is absent.
     MissingToolsSection,
     /// The tool section has no list.
@@ -155,6 +158,12 @@ impl Display for SkillParseError {
             }
             Self::InvalidCapability(value) => {
                 write!(formatter, "invalid SKILL.md capability: {value}")
+            }
+            Self::UnsupportedCapability(value) => {
+                write!(
+                    formatter,
+                    "unsupported SKILL.md capability: {value} (skills cannot listen yet)"
+                )
             }
             Self::DuplicateCapability(value) => {
                 write!(formatter, "duplicate SKILL.md capability: {value}")
@@ -635,6 +644,15 @@ fn parse_capabilities(
         {
             return Err(SkillParseError::InvalidCapability(value));
         }
+        // Refused, not silently dropped: a declaration that grants nothing
+        // would mislead its author and whoever signs the manifest. There is no
+        // listen grammar and no listen-only Deno flag (`--allow-net` also
+        // permits outbound connections).
+        if category == "net" && action == "listen" {
+            return Err(SkillParseError::UnsupportedCapability(format!(
+                "{category}:{action}:{target}"
+            )));
+        }
         let key = format!("{category}:{action}:{target}");
         if !seen.insert(key.clone()) {
             return Err(SkillParseError::DuplicateCapability(key));
@@ -671,13 +689,29 @@ fn valid_capability(category: &str, action: &str) -> bool {
     )
 }
 
+/// Lower the declared capabilities into Deno permission flags.
+///
+/// A projection may only narrow what was declared, which matters for `net`
+/// because one Deno flag, `--allow-net`, covers several things:
+///
+/// ```text
+///   declared                      projected
+///   net:connect:api.example:443   --allow-net=api.example:443
+///   net:dns:api.example           nothing: a port-less entry would allow every
+///                                 port, and a connect grant already resolves
+///                                 its own host name
+///   net:listen:anything           nothing: the flag also permits outbound
+///                                 connections (the parser refuses it first)
+/// ```
 fn deno_permissions(capabilities: &[Capability]) -> Vec<String> {
     let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for capability in capabilities {
         let flag = match (capability.category.as_str(), capability.action.as_str()) {
             ("fs", "read" | "list") => Some("--allow-read"),
             ("fs", _) => Some("--allow-write"),
-            ("net", _) => Some("--allow-net"),
+            // Never widen this arm: `connect` targets are the only ones that
+            // are validated as an exact `name:port`.
+            ("net", "connect") => Some("--allow-net"),
             ("proc", _) => Some("--allow-run"),
             ("env", _) => Some("--allow-env"),
             ("ffi", _) => Some("--allow-ffi"),
@@ -852,7 +886,7 @@ mod tests {
         assert_eq!(
             skill.deno_permissions,
             [
-                "--allow-net=api.weather.gov,api.weather.gov:443",
+                "--allow-net=api.weather.gov:443",
                 "--allow-read=/tmp/cache",
                 "--allow-write=/tmp/cache",
             ]
@@ -874,6 +908,63 @@ mod tests {
         assert!(json.contains("\"agent\": \"greeter\""));
         assert!(json.contains("\"capabilities\": []"));
         assert!(json.ends_with('\n'));
+    }
+
+    /// A skill that declares exactly `bullets` as its capabilities.
+    fn skill_with_capabilities(bullets: &str) -> String {
+        format!(
+            "# Net Agent\n\nExercises the projection of network capabilities.\n\n## Capabilities needed\n{bullets}\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n"
+        )
+    }
+
+    #[test]
+    fn a_dns_target_never_widens_an_exact_connect_grant() {
+        // A port-less `--allow-net` entry allows every port of that host.
+        let source = skill_with_capabilities(
+            "- net:dns:example.com\n- net:connect:example.com:443\n- net:dns:other.example\n",
+        );
+        let skill = parse_skill(&source).unwrap();
+        assert_eq!(skill.deno_permissions, ["--allow-net=example.com:443"]);
+        // The declarations themselves stay in the signed manifest.
+        assert_eq!(skill.manifest.capabilities.len(), 3);
+    }
+
+    #[test]
+    fn a_dns_only_skill_gets_no_net_flag() {
+        let source = skill_with_capabilities("- net:dns:example.com\n");
+        let skill = parse_skill(&source).unwrap();
+        assert!(skill.deno_permissions.is_empty());
+    }
+
+    #[test]
+    fn refuses_net_listen_by_name() {
+        // `--allow-net` covers outbound connections too, so there is no flag a
+        // listen declaration could safely become. That holds for any target.
+        for target in ["example.com", "127.0.0.1:8080", "0.0.0.0", "*:8080"] {
+            let source = skill_with_capabilities(&format!("- net:listen:{target}\n"));
+            let error = parse_skill(&source).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "unsupported SKILL.md capability: net:listen:{target} (skills cannot listen yet)"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn only_connect_is_projected_to_allow_net() {
+        // The projection is checked directly as well, so that it stays narrow
+        // even if the parser's refusal of `listen` is ever relaxed.
+        let capabilities = ["listen", "dns"]
+            .map(|action| Capability {
+                category: "net".to_string(),
+                action: action.to_string(),
+                target: "example.com".to_string(),
+                justification: "Not an outbound connection grant.".to_string(),
+            })
+            .to_vec();
+        assert!(deno_permissions(&capabilities).is_empty());
     }
 
     #[test]
