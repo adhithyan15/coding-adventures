@@ -641,3 +641,52 @@ fn an_accessible_name_can_be_seen_and_cannot_reorder_text() {
         assert!(parse(named(good).as_bytes()).is_ok(), "{good}");
     }
 }
+
+/// ZWNJ and ZWJ spell real words and join real emoji, between two visible
+/// characters and nowhere else.
+#[test]
+fn a_joiner_is_allowed_only_between_two_visible_characters() {
+    let named = |name: &str| {
+        full(
+            "\"name\": \"Save\", \"action\"",
+            &format!("\"name\": \"{name}\", \"action\""),
+        )
+    };
+    for good in [
+        // Persian "I want": mi, ZWNJ, khaham.
+        "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+        // A family: man, ZWJ, woman, ZWJ, girl.
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+        // Marks and variation selectors belong to the character before them:
+        // a Devanagari half form, a Bengali ra with ya-phala, a heart on fire.
+        "\u{915}\u{94d}\u{200d}\u{937}",
+        "\u{9b0}\u{200d}\u{9cd}\u{9af}",
+        "\u{2764}\u{fe0f}\u{200d}\u{1f525}",
+    ] {
+        assert!(parse(named(good).as_bytes()).is_ok(), "{good:?}");
+    }
+    for bad in [
+        "\u{200d}ab",
+        "ab\u{200d}",
+        "a\u{200d}\u{200d}b",
+        "\u{200c}ab",
+        "ab\u{200c}",
+        "a\u{200c}\u{200d}b",
+        "a\u{200d}\u{301}\u{200d}b",
+        "a \u{200d}b",
+        "a\u{200d} b",
+        "\u{301}\u{200d}b",
+        "a\u{200d}\u{301}",
+        "a\u{200d}\u{3164}",
+        "\u{200d}",
+        // Still refused: tag characters and interlinear annotation.
+        "a\u{e0000}",
+        "a\u{e0041}",
+        "a\u{e007f}",
+        "a\u{fff9}b",
+        "a\u{fffb}",
+        "a\u{200b}b",
+    ] {
+        refused(&named(bad), ErrorKind::BadName, "$.steps[1].act.name");
+    }
+}

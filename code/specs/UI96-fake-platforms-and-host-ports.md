@@ -1310,9 +1310,12 @@ above leaves open, made narrowly:
 a written reason in the crate's exception table, checked by the crate's tests.
 
 **Names.** A target's or node's name has no control, format or bidirectional
-character and at least one visible one. The semantic tree (brick 6) has its
-own rule; the two must converge, and until then this one is the stricter (it
-refuses the zero-width joiner too).
+character and at least one visible one. The zero-width joiner and non-joiner
+are allowed only between two visible characters (a combining mark or variation
+selector counting as part of the one before it), because Persian and Indic
+words and joined emoji need them. The semantic tree (brick 6) has its own rule,
+which also allows the joiners; the two converge fully when the vectors crate
+adopts `mosaic-semantics`' `Name` in brick 7.
 
 **The actor is not yet evidence.** In brick 1 the driver reports the actor, so
 checking it detects a mis-wired or mislabelled driver and nothing more. In

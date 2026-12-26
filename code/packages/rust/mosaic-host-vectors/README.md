@@ -113,7 +113,7 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 
 | CWE | Where | Defence | Test (in `tests/`) | Negative control: remove this and the test fails |
 |---|---|---|---|---|
-| 451, 1007, 176 deceptive or unseeable names | `act`, `present` and `absent` names | no control, format (Cf) or bidi character, no noncharacter, and at least one visible character | `parse.rs`: `an_accessible_name_can_be_seen_and_cannot_reorder_text` | either test in `names.rs` |
+| 451, 1007, 176 deceptive or unseeable names | `act`, `present` and `absent` names | no control, format (Cf) or bidi character (ZWNJ and ZWJ only between two visible characters), no noncharacter, and at least one visible character | `parse.rs`: `an_accessible_name_can_be_seen_and_cannot_reorder_text`, `a_joiner_is_allowed_only_between_two_visible_characters` | any of the three tests in `names.rs` |
 | 20, 1284 improper input | every field | schema version, closed vocabularies, spelling rules, unknown and duplicate keys refused | `parse.rs`: `a_typo_in_any_word_or_name_is_refused`, `unknown_missing_duplicate_and_mistyped_fields_are_refused`, `contradictions_are_refused` | the unknown-field check; the duplicate-key check |
 | 400, 770 exhaustion | file, strings, lists | 64 KiB, 1024, 64 | `parse.rs`: `each_budget_holds_at_its_boundary`; `budgets.rs` | each budget comparison |
 | 400, 770 exhaustion | a driver's report | record, node, value and string budgets | `run.rs`: `an_oversized_observation_is_refused_before_it_is_compared` | `within_budget` |
@@ -158,9 +158,10 @@ grow, so match them with a `_` arm. `src/growth.rs` checks this.
 
 ## Known gaps
 
-- The name rule (`src/names.rs`) and `mosaic-semantics`' rule must converge
-  into one. This one is stricter: it also refuses every format character,
-  including the zero-width joiner and non-joiner.
+- The name rule (`src/names.rs`) and `mosaic-semantics`' rule agree that ZWNJ
+  and ZWJ are allowed in names. They converge fully when this crate adopts
+  `mosaic-semantics`' `Name` in UI96 brick 7. Until then this rule also refuses
+  other format characters and misplaced joiners.
 - **CWE-346 and CWE-290 (forged actor) are not defended.** The actor and the
   slot's mode are what the driver says they are, so one input implementation
   can be relabelled as an agent. Brick 8 must read the actor from the host
