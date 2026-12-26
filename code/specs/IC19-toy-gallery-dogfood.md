@@ -548,5 +548,7 @@ After UI88 and a `files.open` that returns bytes.
 - **Not met:** cases are not isolated in child processes. A decoder that aborts
   or overflows its stack ends the run (it fails, and the last `file` line names
   the input), and the files after it are not checked until it is fixed.
-- There is no nightly known list: while the decoders on main have open bugs,
-  the lane is red.
+- There is no nightly known list. The nightly is expected to be red until
+  pull requests #23315 (JPEG) and #23304 (GIF) land. By owner direction that is
+  acceptable (nothing is deployed from main), so this lane does not wait for
+  them.
