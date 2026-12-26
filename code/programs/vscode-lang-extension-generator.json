@@ -49,7 +49,7 @@
     {
       "id": "output-dir",
       "long": "output-dir",
-      "description": "Directory to create the extension package in (must be empty or non-existent)",
+      "description": "Directory to create the extension package in (must not exist yet)",
       "type": "string"
     },
     {

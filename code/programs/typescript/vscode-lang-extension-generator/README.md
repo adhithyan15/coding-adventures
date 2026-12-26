@@ -104,7 +104,7 @@ vscode-lang-extension-generator \
 | `--language-id` | when no spec | Internal slug (e.g. `twig`).  Matches `^[a-z][a-z0-9-]*$`. |
 | `--language-name` | when no spec | Display name (e.g. `Twig`). |
 | `--file-extensions` | when no spec | Comma-separated, leading dots: `.twig,.tw`. |
-| `--output-dir` | yes | Directory to create.  Errors if non-empty. |
+| `--output-dir` | yes | Directory to create.  Errors if anything is already there, including an empty directory or a link. |
 | `--lsp-binary` | * | Name of LSP server binary (e.g. `twig-lsp-server`). |
 | `--dap-binary` | * | Name of DAP adapter binary (e.g. `twig-dap`). |
 | `--line-comment` | | Override the spec's line-comment marker. |
@@ -156,6 +156,17 @@ Pylance.
   generate a richer grammar in a separate package.
 - Marketplace metadata (publisher, icon, repository URL).  Edit
   `package.json` after generation.
+
+## Safety
+
+- `--output-dir` must not exist.  Files are written to a staging directory
+  beside it and renamed into place, so the package appears whole or not at all.
+  A symbolic link or junction there is refused.  Links higher up the path are
+  followed, as they are part of your own layout.
+- `--language-name` is at most 64 letters, digits, spaces and `_ . + # -`,
+  starting with a letter or digit.
+- A language spec is at most 1 MiB and 10,000 keywords; each keyword and
+  comment marker is at most 256 characters.
 
 ## Determinism
 

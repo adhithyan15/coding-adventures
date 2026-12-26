@@ -13,6 +13,9 @@ import { assertProperty, describe, expect, Gen, it } from "@coding-adventures/te
 import {
   buildDapTs,
   buildLanguageConfiguration,
+  buildReadme,
+  DEFAULT_LIMITS,
+  escapeMarkdown,
   buildLspTs,
   buildTextMateGrammar,
   generate,
@@ -228,19 +231,210 @@ describe("CWE-1333 and CWE-674: long and deep hostile input ends", () => {
   });
 });
 
-describe("CWE-367 and CWE-59: a file planted after the emptiness check is not overwritten", () => {
-  it("CWE-367: the exclusive write fails and the planted content survives", () => {
+describe("CWE-59: the output path is never followed through a link", () => {
+  it("CWE-59: a link at the destination is refused and nothing is touched", () => {
     const disk = new MemoryFiles();
-    const planted = `${OUT}/package.json`;
-    disk.seed(planted, "planted");
-    // A racing writer: the listing still says the directory is empty.
-    const racing = {
-      listEntries: () => [],
-      createDirectory: (dir: string) => disk.createDirectory(dir),
-      writeNewFile: (file: string, content: string) => disk.writeNewFile(file, content),
-    };
-    expect(() => generate(options(), racing)).toThrow(/EEXIST/);
-    expect(disk.readText(planted)).toBe("planted");
+    disk.dirs.add("/work");
+    disk.links.add(OUT);
+    expect(() => generate(options(), disk)).toThrow(/symbolic link or junction/);
+    expect(disk.mutations).toEqual([]);
+  });
+
+  for (const spelled of [`${OUT}/`, `${OUT}//`, "/work/./out"]) {
+    it(`CWE-59: ... also when spelled ${spelled}`, () => {
+      const disk = new MemoryFiles();
+      disk.dirs.add("/work");
+      disk.links.add(OUT);
+      expect(() => generate(options({ outputDir: spelled }), disk)).toThrow(/symbolic link/);
+      expect(disk.mutations).toEqual([]);
+    });
+  }
+
+  it("CWE-59: a parent swapped for a link while being created is refused", () => {
+    const disk = new MemoryFiles();
+    const create = disk.createDirectory.bind(disk);
+    const swapping = Object.assign(failingOn(disk, "kind", "unused", Infinity), {
+      createDirectory: (dir: string) => {
+        disk.links.add(dir);
+        create(dir);
+      },
+    });
+    expect(() => generate(options(), swapping)).toThrow(/became a symbolic link/);
+    expect([...disk.files.keys()]).toEqual([]);
+  });
+});
+
+describe("CWE-367: what appears between the check and the write is not overwritten", () => {
+  it("CWE-367: a destination created during writing is refused and kept", () => {
+    const disk = new MemoryFiles();
+    const write = disk.writeNewFile.bind(disk);
+    const racing = Object.assign(failingOn(disk, "kind", "unused", Infinity), {
+      writeNewFile: (file: string, content: string) => {
+        if (!disk.files.has(`${OUT}/theirs`)) disk.seed(`${OUT}/theirs`, "theirs");
+        write(file, content);
+      },
+    });
+    expect(() => generate(options(), racing)).toThrow(/already exists/);
+    expect([...disk.files]).toEqual([[`${OUT}/theirs`, "theirs"]]);
+  });
+
+  it("CWE-367: a squatted staging name fails and the squatter's directory is kept", () => {
+    const disk = new MemoryFiles();
+    disk.seed("/work/.out.staging-1/theirs", "theirs");
+    expect(() => generate(options(), disk)).toThrow(/EEXIST/);
+    expect([...disk.files]).toEqual([["/work/.out.staging-1/theirs", "theirs"]]);
+    expect(disk.mutations.filter((m) => m.startsWith("remove"))).toEqual([]);
+  });
+
+  it("CWE-367: an existing empty directory is refused", () => {
+    const disk = new MemoryFiles();
+    disk.dirs.add("/work");
+    disk.dirs.add(OUT);
+    expect(() => generate(options(), disk)).toThrow(/already exists/);
+    expect(disk.mutations).toEqual([]);
+  });
+
+  it("CWE-367: a parent someone else creates first is accepted", () => {
+    const disk = new MemoryFiles();
+    const create = disk.createDirectory.bind(disk);
+    const beaten = Object.assign(failingOn(disk, "kind", "unused", Infinity), {
+      createDirectory: (dir: string) => {
+        if (dir === "/work") disk.dirs.add(dir);
+        create(dir);
+      },
+    });
+    generate(options(), beaten);
+    expect(disk.files.has(`${OUT}/package.json`)).toBe(true);
+  });
+});
+
+describe("CWE-703: a failed generation leaves nothing behind", () => {
+  // 14 files: the first, a middle one, the last; then the other operations.
+  const faults = [
+    ["writeNewFile", 1],
+    ["writeNewFile", 7],
+    ["writeNewFile", 14],
+    ["createDirectory", 3],
+    ["rename", 1],
+  ] as const;
+  for (const [operation, nth] of faults) {
+    it(`CWE-703: ${operation} fails on call ${nth}: no output, no staging`, () => {
+      const disk = new MemoryFiles();
+      disk.seed("/work/neighbour", "mine");
+      expect(() => generate(options(), failingOn(disk, operation, "ENOSPC", nth))).toThrow(
+        /ENOSPC/,
+      );
+      expect([...disk.files]).toEqual([["/work/neighbour", "mine"]]);
+      expect(disk.kind(OUT)).toBe("absent");
+      expect(disk.mutations.filter((m) => m.startsWith("remove"))).toEqual([
+        "remove /work/.out.staging-1",
+      ]);
+    });
+  }
+
+  it("CWE-703: when cleanup also fails, both errors and the leftover are named", () => {
+    const disk = new MemoryFiles();
+    const files = failingOn(failingOn(disk, "writeNewFile", "ENOSPC", 3), "removeTree", "EBUSY");
+    expect(() => generate(options(), files)).toThrow(/ENOSPC.*staging-1.*could not be removed: EBUSY/);
+    expect(disk.kind(OUT)).toBe("absent");
+  });
+
+  it("CWE-703: a parent that cannot be created surfaces that error", () => {
+    const disk = new MemoryFiles();
+    expect(() => generate(options(), failingOn(disk, "createDirectory", "EROFS"))).toThrow(/EROFS/);
+    expect([...disk.files.keys()]).toEqual([]);
+  });
+});
+
+describe("CWE-400 and CWE-770: untrusted input has ceilings", () => {
+  const words = (n: number): string[] => Array.from({ length: n }, (_, i) => `k${i}`);
+
+  it("CWE-400: a spec over 1 MiB is refused before it is parsed", async () => {
+    // Not JSON at all: a parser that ran would say so instead.
+    const { code, host } = await runWithSpec("{".repeat(DEFAULT_LIMITS.maxSpecBytes + 1));
+    expect(code).toBe(1);
+    expect(host.err.join("")).toMatch(/larger than 1048576 bytes/);
+    expect(host.disk.mutations).toEqual([]);
+  });
+
+  it("CWE-400: the limit counts bytes, not characters", () => {
+    const disk = new MemoryFiles();
+    disk.seed("/s", `{"languageName":"${"é".repeat(40)}"}`);
+    const limits = { ...DEFAULT_LIMITS, maxSpecBytes: 90 };
+    expect(() => loadLanguageSpec("/s", disk, limits)).toThrow(/larger than 90 bytes/);
+  });
+
+  it("CWE-400: the reader is told where to stop", () => {
+    const asked: number[] = [];
+    loadLanguageSpec("/s", { readText: (_p, max) => (asked.push(max), "{}") });
+    expect(asked).toEqual([1_048_576]);
+  });
+
+  it("CWE-770: exactly 10,000 keywords pass and one more is refused", () => {
+    validateOptions(options({ keywords: words(10_000) }));
+    expect(() => validateOptions(options({ keywords: words(10_001) }))).toThrow(
+      /more than 10000 keywords/,
+    );
+  });
+
+  it("CWE-770: a spec with too many keywords writes nothing", async () => {
+    const { code, host } = await runWithSpec(JSON.stringify({ ...base, keywords: words(10_001) }));
+    expect(code).toBe(1);
+    expect(host.err.join("")).toMatch(/more than 10000 keywords/);
+    expect(host.disk.mutations).toEqual([]);
+  });
+
+  for (const field of ["keywords", "lineComment", "blockCommentStart", "blockCommentEnd"] as const) {
+    it(`CWE-770: ${field} is capped at 256 characters`, () => {
+      const value = (n: number) =>
+        options({ [field]: field === "keywords" ? ["k".repeat(n)] : ";".repeat(n) });
+      validateOptions(value(256));
+      expect(() => validateOptions(value(257))).toThrow(/longer than 256 characters/);
+    });
+  }
+
+  it("CWE-770: a host can tighten the limits", async () => {
+    const host = fakeHost(CLI_SPEC, { limits: { maxKeywords: 1 } });
+    const argv = [
+      "--language-id", "x", "--language-name", "X", "--file-extensions", ".x",
+      "--keywords", "a,b", "--dap-binary", "d", "--output-dir", OUT,
+    ];
+    expect(await main(argv, host)).toBe(1);
+    expect(host.err.join("")).toMatch(/more than 1 keywords/);
+  });
+});
+
+describe("CWE-79: a language name cannot carry markup", () => {
+  const payloads = [
+    "<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)>",
+    "[click](javascript:alert(1))",
+    "![x](https://example.invalid/p.png)",
+    "Twig &lt;b&gt;",
+    "Twig | a |",
+    " Twig",
+    "T".repeat(65),
+  ];
+  for (const payload of payloads) {
+    it(`CWE-79: refuses ${JSON.stringify(payload.slice(0, 40))}`, () => {
+      const disk = new MemoryFiles();
+      expect(() => generate(options({ languageName: payload }), disk)).toThrow(/languageName/);
+      expect(disk.mutations).toEqual([]);
+    });
+  }
+
+  it("CWE-79: real language names are accepted", () => {
+    for (const name of ["Twig", "C++", "F#", "Objective-C", "Visual Basic.NET", "T".repeat(64)]) {
+      validateOptions(options({ languageName: name }));
+    }
+  });
+
+  it("CWE-79: the README escapes markup even if validation were bypassed", () => {
+    const readme = buildReadme(options({ languageName: "<script>[a](b)`c`</script>" }));
+    expect(readme).not.toContain("<script>");
+    expect(readme).not.toContain("[a](b)");
+    expect(readme).toContain("&lt;script&gt;\\[a\\]\\(b\\)\\`c\\`");
+    expect(escapeMarkdown("a_b#c & d")).toBe("a\\_b\\#c &amp; d");
   });
 });
 
@@ -250,7 +444,7 @@ describe("CWE-703: failing collaborators end in a message and exit status 1", ()
     "--dap-binary", "d", "--output-dir", OUT,
   ];
   const faults = [
-    ["listEntries", "EACCES", 1],
+    ["kind", "EACCES", 1],
     ["createDirectory", "EROFS", 1],
     ["writeNewFile", "ENOSPC", 1],
     ["writeNewFile", "EIO", 5],

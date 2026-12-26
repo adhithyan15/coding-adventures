@@ -50,6 +50,73 @@ describe("entry point", () => {
     const second = run(...args);
     expect(second.status).toBe(1);
     expect(second.stderr).toContain("refusing to clobber");
+    expect(fs.readdirSync(root).sort()).toEqual(["x-vscode", "x.spec.json"]);
+  });
+
+  const flags = (out: string): string[] => [
+    "--language-id", "x", "--language-name", "X", "--file-extensions", ".x",
+    "--dap-binary", "d", "--output-dir", out,
+  ];
+
+  for (const [shape, suffix] of [["a link", ""], ["a link spelled with a slash", "/"]]) {
+    it(`CWE-59: refuses ${shape} and leaves the outside file byte-identical`, () => {
+      const outside = path.join(root, "outside");
+      fs.mkdirSync(outside);
+      const bytes = Buffer.from([0, 255, 10, 13, 65]);
+      fs.writeFileSync(path.join(outside, "package.json"), bytes);
+      const link = path.join(root, "out");
+      // "junction" matters on Windows only.
+      fs.symlinkSync(outside, link, "junction");
+
+      const result = run(...flags(link + suffix));
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("symbolic link or junction");
+      expect(fs.readdirSync(outside)).toEqual(["package.json"]);
+      expect(fs.readFileSync(path.join(outside, "package.json")).equals(bytes)).toBe(true);
+      expect(fs.readdirSync(root).sort()).toEqual(["out", "outside"]);
+    });
+  }
+
+  it("CWE-59: refuses a link to an empty directory and a dangling link", () => {
+    fs.mkdirSync(path.join(root, "empty"));
+    for (const target of ["empty", "nowhere"]) {
+      const link = path.join(root, `to-${target}`);
+      fs.symlinkSync(path.join(root, target), link, "junction");
+      expect(run(...flags(link)).status).toBe(1);
+    }
+    expect(fs.readdirSync(path.join(root, "empty"))).toEqual([]);
+    expect(fs.existsSync(path.join(root, "nowhere"))).toBe(false);
+  });
+
+  it("creates missing parents and leaves no staging directory", () => {
+    const out = path.join(root, "a", "b", "x-vscode");
+    expect(run(...flags(out)).status).toBe(0);
+    expect(fs.readdirSync(path.dirname(out))).toEqual(["x-vscode"]);
+  });
+
+  it("refuses an output path below a file", () => {
+    fs.writeFileSync(path.join(root, "f"), "mine");
+    const result = run(...flags(path.join(root, "f", "out")));
+    expect(result.status).toBe(1);
+    expect(fs.readFileSync(path.join(root, "f"), "utf-8")).toBe("mine");
+  });
+
+  it("CWE-400: the real reader stops at 1 MiB", () => {
+    const spec = path.join(root, "big.json");
+    fs.writeFileSync(spec, " ".repeat(1024 * 1024 + 1));
+    const result = run("--language-spec", spec, "--output-dir", path.join(root, "out"));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("larger than 1048576 bytes");
+  });
+
+  it("CWE-703: a real failed write removes the staging directory", () => {
+    // An extension too long for a file name: the last write fails for real.
+    const args = flags(path.join(root, "out"));
+    args[args.indexOf(".x")] = `.${"x".repeat(300)}`;
+    const result = run(...args);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("ENAMETOOLONG");
+    expect(fs.readdirSync(root)).toEqual([]);
   });
 
   it("prints help", () => {

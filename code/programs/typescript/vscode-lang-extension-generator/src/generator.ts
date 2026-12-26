@@ -98,17 +98,27 @@ export interface GeneratorOptions {
 
 /** Read one text file.  Used for the `--language-spec` document. */
 export interface ReadText {
-  readText(path: string): string;
+  /** MUST throw, without reading further, if the file exceeds `maxBytes`. */
+  readText(path: string, maxBytes: number): string;
 }
 
-/** The three filesystem operations `generate` needs, and no more. */
+/** What is at a path, looking at the path itself and not through a link. */
+export type PathKind = "absent" | "directory" | "symlink" | "other";
+
+/** The filesystem operations `generate` needs, and no more. */
 export interface ExtensionFiles {
-  /** Names in `dir`, or `null` when `dir` does not exist. */
-  listEntries(dir: string): string[] | null;
-  /** Create `dir` and any missing parents; no error if it is there. */
-  createDirectory(dir: string): void;
+  /** `lstat`: a symbolic link or junction is `"symlink"`, wherever it points. */
+  kind(path: string): PathKind;
+  /** Create one directory.  MUST throw if anything is already at `path`. */
+  createDirectory(path: string): void;
   /** Create a file.  MUST throw if anything already exists at `path`. */
   writeNewFile(path: string, content: string): void;
+  /** Move the directory `from` to `to`. */
+  rename(from: string, to: string): void;
+  /** Delete a directory and its contents, removing links, not their targets. */
+  removeTree(path: string): void;
+  /** A fresh, hard-to-guess name part for the staging directory. */
+  stagingSuffix(): string;
 }
 
 /** Where the command's messages go. */
@@ -124,6 +134,51 @@ export interface CliHost {
   report: Reporter;
   /** The text of `vscode-lang-extension-generator.json`. */
   readCliSpec(): string;
+  /** Overrides of `DEFAULT_LIMITS`. */
+  limits?: Partial<Limits>;
+}
+
+// =========================================================================
+// Limits
+// =========================================================================
+
+/**
+ * Ceilings on untrusted input.  The defaults are far above any real language:
+ * a spec dump is a few kilobytes with tens of keywords.
+ */
+export interface Limits {
+  /** Size of a `--language-spec` document, in UTF-8 bytes. */
+  maxSpecBytes: number;
+  maxKeywords: number;
+  /** Length of one keyword or comment marker. */
+  maxTokenLength: number;
+}
+
+export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
+  maxSpecBytes: 1024 * 1024,
+  maxKeywords: 10_000,
+  maxTokenLength: 256,
+});
+
+/** Refuse a keyword list or comment marker that is over its ceiling. */
+function checkTokenLimits(
+  keywords: readonly unknown[],
+  markers: readonly string[],
+  limits: Readonly<Limits>,
+): void {
+  if (keywords.length > limits.maxKeywords) {
+    throw new ValidationError(`more than ${limits.maxKeywords} keywords`);
+  }
+  const long = (v: unknown): boolean =>
+    typeof v === "string" && v.length > limits.maxTokenLength;
+  if (keywords.some(long)) {
+    throw new ValidationError(`a keyword is longer than ${limits.maxTokenLength} characters`);
+  }
+  if (markers.some(long)) {
+    throw new ValidationError(
+      `a comment marker is longer than ${limits.maxTokenLength} characters`,
+    );
+  }
 }
 
 // =========================================================================
@@ -185,6 +240,13 @@ const BINARY_NAME_RE = /^[A-Za-z0-9_./-]+$/;
 const FREE_TEXT_FORBIDDEN_RE = /["'`\\\r\n]|\$\{/;
 
 /**
+ * A display name is shown in the VS Code UI and written into Markdown, JSON
+ * and TypeScript.  Only what real language names need: "Twig", "C++", "F#",
+ * "Objective-C", "Visual Basic.NET".  The length cap is part of the pattern.
+ */
+const LANGUAGE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.+#-]{0,63}$/;
+
+/**
  * The line terminators of JavaScript.  A comment marker containing one would
  * end the comment it opens in the generated sample file, so whatever follows
  * would be read as code.
@@ -195,7 +257,16 @@ const LINE_BREAK_RE = /[\r\n\u2028\u2029]/;
  * Throws `ValidationError` if `opts` violates any spec rule.  Otherwise
  * returns silently.  Pure — does not touch the filesystem.
  */
-export function validateOptions(opts: GeneratorOptions): void {
+export function validateOptions(
+  opts: GeneratorOptions,
+  limits: Readonly<Limits> = DEFAULT_LIMITS,
+): void {
+  // Sizes first, so that no later check works on an oversized value.
+  checkTokenLimits(
+    opts.keywords,
+    [opts.lineComment, opts.blockCommentStart, opts.blockCommentEnd],
+    limits,
+  );
   if (!opts.languageId) {
     throw new ValidationError("languageId is required");
   }
@@ -208,10 +279,10 @@ export function validateOptions(opts: GeneratorOptions): void {
   if (!opts.languageName) {
     throw new ValidationError("languageName is required");
   }
-  if (FREE_TEXT_FORBIDDEN_RE.test(opts.languageName)) {
+  if (!LANGUAGE_NAME_RE.test(opts.languageName)) {
     throw new ValidationError(
-      `languageName must not contain quotes, backticks, backslashes, ` +
-        `newlines, or template-substitution syntax`,
+      `languageName must be at most 64 characters matching ${LANGUAGE_NAME_RE} ` +
+        `(letters, digits, spaces and _ . + # -, starting with a letter or digit)`,
     );
   }
   if (opts.description && FREE_TEXT_FORBIDDEN_RE.test(opts.description)) {
@@ -315,6 +386,19 @@ function defaultDescription(opts: GeneratorOptions): string {
   if (opts.lspBinary) features.push("language intelligence");
   if (opts.dapBinary) features.push("debugging");
   return `${opts.languageName} ${features.join(" and ")} for VS Code`;
+}
+
+/**
+ * Make `text` inert in Markdown: it renders as the characters themselves,
+ * never as markup or HTML.  Validation already refuses these characters in a
+ * language name apart from `_`, `#` and `+`; this is the second lock.
+ */
+export function escapeMarkdown(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\\`*_{}\[\]()#|~!]/g, "\\$&");
 }
 
 // =========================================================================
@@ -846,9 +930,9 @@ function buildGitignore(): string {
   ].join("\n");
 }
 
-function buildReadme(opts: GeneratorOptions): string {
+export function buildReadme(opts: GeneratorOptions): string {
   const id = opts.languageId;
-  const name = opts.languageName;
+  const name = escapeMarkdown(opts.languageName);
   const hasLsp = opts.lspBinary !== "";
   const hasDap = opts.dapBinary !== "";
 
@@ -915,7 +999,7 @@ generator with the same inputs produces byte-identical output.
 function buildChangelog(opts: GeneratorOptions): string {
   return `# Changelog
 
-All notable changes to the ${opts.languageName} VS Code extension are
+All notable changes to the ${escapeMarkdown(opts.languageName)} VS Code extension are
 documented in this file.
 
 ## ${opts.extensionVersion} - Initial release
@@ -973,29 +1057,47 @@ ${cmt} to get language intelligence${
 // =========================================================================
 
 /**
- * Write a complete extension package to `opts.outputDir`.  Validates
- * inputs, refuses to clobber a non-empty directory, then emits each
- * file.
+ * Write a complete extension package to `opts.outputDir`, which must not
+ * exist yet.
  *
- * The work is in two phases.  First every file's content is built in memory;
- * only then is anything written.  A builder that rejects its input therefore
- * leaves the disk untouched, instead of a half-written package that the next
- * run would refuse as "not empty".  (A failing *write* can still leave a
- * partial directory; the error is passed to the caller.)
+ * The package appears whole or not at all:
+ *
+ *   1. every file's content is built in memory;
+ *   2. the files are written into a new *staging* directory beside the
+ *      destination;
+ *   3. the staging directory is renamed to the destination.
+ *
+ * If step 2 or 3 fails, the staging directory -- and nothing else -- is
+ * removed.  Parent directories created on the way are left in place.
+ *
+ * Links: the destination must not be a symbolic link or junction (nor
+ * anything else), and neither may a parent directory this function creates.
+ * A link *already above* the destination is followed: it is the user's own
+ * layout (`/tmp` itself is one on macOS).
  */
-export function generate(opts: GeneratorOptions, files: ExtensionFiles): void {
-  validateOptions(opts);
+export function generate(
+  opts: GeneratorOptions,
+  files: ExtensionFiles,
+  limits: Readonly<Limits> = DEFAULT_LIMITS,
+): void {
+  validateOptions(opts, limits);
 
-  // Refuse to write into a non-empty directory.  This protects against
-  // the common case of the user accidentally pointing at an existing
-  // package and losing data.
-  const entries = files.listEntries(opts.outputDir);
-  if (entries !== null && entries.length > 0) {
-    throw new Error(
-      `output directory '${opts.outputDir}' is not empty ` +
-        `(${entries.length} entries); refusing to clobber`,
-    );
-  }
+  // `lstat("link/")` looks through the link, so drop trailing separators.
+  // A backslash is an ordinary file-name character outside Windows.
+  const trailing = path.sep === "/" ? /(?<=[^/])\/+$/ : /(?<=[^\\:])\\+$/;
+  const target = path.normalize(opts.outputDir).replace(trailing, "");
+  const refuseExisting = (): void => {
+    const kind = files.kind(target);
+    if (kind === "symlink") {
+      throw new Error(
+        `output directory '${target}' is a symbolic link or junction; refusing to follow it`,
+      );
+    }
+    if (kind !== "absent") {
+      throw new Error(`output directory '${target}' already exists; refusing to clobber`);
+    }
+  };
+  refuseExisting();
 
   // Phase 1: build.  Top-level files first.
   const outputs: Array<[string, string]> = [
@@ -1023,14 +1125,65 @@ export function generate(opts: GeneratorOptions, files: ExtensionFiles): void {
   // examples/ -- a stub source file demonstrating the file extension.
   outputs.push([`examples/sample${opts.fileExtensions[0]}`, buildSampleSource(opts)]);
 
-  // Phase 2: write.
-  files.createDirectory(opts.outputDir);
-  for (const [rel, content] of outputs) {
-    const full = path.join(opts.outputDir, rel);
-    files.createDirectory(path.dirname(full));
-    // `writeNewFile` is exclusive: a file planted between the empty-directory
-    // check and this write becomes a loud error, never a silent overwrite.
-    files.writeNewFile(full, content);
+  // Phase 2: write into a staging directory, then move it into place.
+  createParents(path.dirname(target), files);
+  const staging = path.join(
+    path.dirname(target),
+    `.${path.basename(target)}.staging-${files.stagingSuffix()}`,
+  );
+  // Exclusive: if this throws, the path is not ours and is left alone.
+  files.createDirectory(staging);
+  try {
+    const made = new Set<string>(["."]);
+    for (const [rel, content] of outputs) {
+      const dir = path.dirname(rel);
+      if (!made.has(dir)) {
+        files.createDirectory(path.join(staging, dir));
+        made.add(dir);
+      }
+      files.writeNewFile(path.join(staging, rel), content);
+    }
+    // Look again: something may have appeared while we were writing.
+    refuseExisting();
+    files.rename(staging, target);
+  } catch (error) {
+    try {
+      files.removeTree(staging);
+    } catch (cleanup) {
+      throw new Error(
+        `${describe(error)}; the staging directory '${staging}' could not be ` +
+          `removed: ${describe(cleanup)}`,
+      );
+    }
+    throw error;
+  }
+}
+
+/** The message of whatever was thrown. */
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Create the missing parents of the destination, one at a time. */
+function createParents(parent: string, files: ExtensionFiles): void {
+  const missing: string[] = [];
+  for (let dir = parent; files.kind(dir) === "absent"; dir = path.dirname(dir)) {
+    missing.unshift(dir);
+    if (path.dirname(dir) === dir) break;
+  }
+  for (const dir of missing) {
+    let failure: unknown;
+    try {
+      files.createDirectory(dir);
+    } catch (error) {
+      failure = error;
+    }
+    // Whether we made it or someone beat us to it, it must be a real directory.
+    const kind = files.kind(dir);
+    if (kind === "symlink") {
+      throw new Error(`'${dir}' became a symbolic link or junction; refusing to follow it`);
+    }
+    if (kind !== "directory") throw failure ?? new Error(`'${dir}' is not a directory`);
   }
 }
 
@@ -1080,13 +1233,20 @@ export interface LanguageSpecJson {
 export function loadLanguageSpec(
   specPath: string,
   source: ReadText,
+  limits: Readonly<Limits> = DEFAULT_LIMITS,
 ): Partial<GeneratorOptions> {
   let raw: string;
   try {
-    raw = source.readText(specPath);
+    raw = source.readText(specPath, limits.maxSpecBytes);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(`failed to read --language-spec ${specPath}: ${msg}`);
+  }
+  // The reader is asked to stop at the limit; check what it gave us anyway.
+  if (new TextEncoder().encode(raw).length > limits.maxSpecBytes) {
+    throw new Error(
+      `--language-spec ${specPath} is larger than ${limits.maxSpecBytes} bytes`,
+    );
   }
   let parsed: LanguageSpecJson;
   try {
@@ -1116,6 +1276,11 @@ export function loadLanguageSpec(
     );
   }
 
+  // Count before copying or mapping any list.
+  if (Array.isArray(parsed.keywords)) {
+    checkTokenLimits(parsed.keywords, [], limits);
+  }
+
   const patch: Partial<GeneratorOptions> = {};
   if (typeof parsed.languageId === "string") patch.languageId = parsed.languageId;
   if (typeof parsed.languageName === "string") patch.languageName = parsed.languageName;
@@ -1143,6 +1308,7 @@ export function loadLanguageSpec(
  */
 export async function main(userArgv: string[], host: CliHost): Promise<number> {
   const { files, source, report } = host;
+  const limits: Limits = { ...DEFAULT_LIMITS, ...host.limits };
   // cli-builder's parser is designed against `process.argv` and strips the
   // first two entries (node + script).  Synthesise that prefix so callers
   // can pass user-args directly: main(["--language-id", "twig", ...]).
@@ -1192,7 +1358,7 @@ export async function main(userArgv: string[], host: CliHost): Promise<number> {
   let specPatch: Partial<GeneratorOptions> = {};
   if (specPath) {
     try {
-      specPatch = loadLanguageSpec(specPath, source);
+      specPatch = loadLanguageSpec(specPath, source, limits);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       report.err(`vscode-lang-extension-generator: ${msg}\n`);
@@ -1242,7 +1408,7 @@ export async function main(userArgv: string[], host: CliHost): Promise<number> {
   }
 
   try {
-    generate(opts, files);
+    generate(opts, files, limits);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     report.err(`vscode-lang-extension-generator: ${msg}\n`);

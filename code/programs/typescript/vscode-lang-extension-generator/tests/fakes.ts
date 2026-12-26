@@ -7,38 +7,70 @@
  * disk would.
  */
 import * as path from "node:path";
-import type { CliHost, ExtensionFiles, ReadText } from "../src/generator.js";
+import type { CliHost, ExtensionFiles, PathKind, ReadText } from "../src/generator.js";
 
 export class MemoryFiles implements ExtensionFiles, ReadText {
   readonly files = new Map<string, string>();
-  readonly dirs = new Set<string>(["/"]);
+  readonly dirs = new Set<string>(["/", "."]);
+  /** Links by path; the fake never follows them, `kind` just reports them. */
+  readonly links = new Set<string>();
   /** Every mutating call, so a test can assert that nothing was touched. */
   readonly mutations: string[] = [];
+  private staged = 0;
 
-  listEntries(dir: string): string[] | null {
-    if (this.files.has(dir)) throw new Error(`ENOTDIR: ${dir}`);
-    if (!this.dirs.has(dir)) return null;
-    return [...this.files.keys(), ...this.dirs]
-      .filter((p) => p !== dir && path.dirname(p) === dir)
-      .map((p) => path.basename(p));
+  kind(p: string): PathKind {
+    if (this.links.has(p)) return "symlink";
+    if (this.dirs.has(p)) return "directory";
+    return this.files.has(p) ? "other" : "absent";
   }
 
   createDirectory(dir: string): void {
     this.mutations.push(`mkdir ${dir}`);
-    for (let d = dir; !this.dirs.has(d); d = path.dirname(d)) {
-      if (this.files.has(d)) throw new Error(`EEXIST: ${d}`);
-      this.dirs.add(d);
-      if (path.dirname(d) === d) break;
-    }
+    if (this.kind(dir) !== "absent") throw new Error(`EEXIST: ${dir}`);
+    if (!this.dirs.has(path.dirname(dir))) throw new Error(`ENOENT: ${dir}`);
+    this.dirs.add(dir);
   }
 
   writeNewFile(file: string, content: string): void {
     this.mutations.push(`write ${file}`);
-    if (this.files.has(file) || this.dirs.has(file)) throw new Error(`EEXIST: ${file}`);
+    if (this.kind(file) !== "absent") throw new Error(`EEXIST: ${file}`);
+    if (!this.dirs.has(path.dirname(file))) throw new Error(`ENOENT: ${file}`);
     this.files.set(file, content);
   }
 
-  readText(file: string): string {
+  rename(from: string, to: string): void {
+    this.mutations.push(`rename ${from} ${to}`);
+    if (this.kind(to) !== "absent") throw new Error(`ENOTEMPTY: ${to}`);
+    const moved = (p: string): string => to + p.slice(from.length);
+    for (const dir of [...this.dirs]) {
+      if (dir === from || dir.startsWith(`${from}/`)) {
+        this.dirs.delete(dir);
+        this.dirs.add(moved(dir));
+      }
+    }
+    for (const [file, content] of [...this.files]) {
+      if (file.startsWith(`${from}/`)) {
+        this.files.delete(file);
+        this.files.set(moved(file), content);
+      }
+    }
+  }
+
+  removeTree(root: string): void {
+    this.mutations.push(`remove ${root}`);
+    for (const dir of [...this.dirs]) {
+      if (dir === root || dir.startsWith(`${root}/`)) this.dirs.delete(dir);
+    }
+    for (const file of [...this.files.keys()]) {
+      if (file.startsWith(`${root}/`)) this.files.delete(file);
+    }
+  }
+
+  stagingSuffix(): string {
+    return String(++this.staged);
+  }
+
+  readText(file: string, _maxBytes?: number): string {
     const content = this.files.get(file);
     if (content === undefined) throw new Error(`ENOENT: ${file}`);
     return content;
@@ -71,9 +103,12 @@ export function failingOn(
     if (name === operation && ++calls >= nth) throw new Error(message);
   };
   return {
-    listEntries: (dir) => (gate("listEntries"), files.listEntries(dir)),
+    kind: (p) => (gate("kind"), files.kind(p)),
     createDirectory: (dir) => (gate("createDirectory"), files.createDirectory(dir)),
     writeNewFile: (file, content) => (gate("writeNewFile"), files.writeNewFile(file, content)),
+    rename: (from, to) => (gate("rename"), files.rename(from, to)),
+    removeTree: (dir) => (gate("removeTree"), files.removeTree(dir)),
+    stagingSuffix: () => (gate("stagingSuffix"), files.stagingSuffix()),
   };
 }
 

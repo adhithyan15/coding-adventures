@@ -122,9 +122,9 @@ crates are the runtime source of truth.
 |---|---|---|
 | `--language-spec <path>` | spec-driven flow | Path to a JSON spec produced by `<lang>-spec-dump`.  When set, languageId/Name/extensions/keywords/lineComment/blockComment are read from this file. |
 | `--language-id <id>` | when no spec | Internal slug (e.g. `twig`). Lowercase, `[a-z0-9-]+`. |
-| `--language-name <name>` | when no spec | Display name (e.g. `Twig`). |
+| `--language-name <name>` | when no spec | Display name (e.g. `Twig`); see the safety checks. |
 | `--file-extensions <list>` | when no spec | Comma-separated, leading dots: `.twig,.tw`. |
-| `--output-dir <path>` | yes | Directory to create. Errors if non-empty. |
+| `--output-dir <path>` | yes | Directory to create. Errors if anything is already there. |
 | `--lsp-binary <name>` | optional* | Name of LSP server binary (e.g. `twig-lsp-server`). |
 | `--dap-binary <name>` | optional* | Name of DAP adapter binary (e.g. `twig-dap`). |
 | `--line-comment <str>` | optional | Override the spec's lineComment. |
@@ -274,9 +274,18 @@ Registers a `DebugAdapterDescriptorFactory` that returns a
 
 The generator MUST:
 
-1. Refuse to write to a non-empty `--output-dir` (overwriting risk).
+1. `--output-dir` must not exist: an existing directory (even empty), file,
+   symbolic link or junction is refused, as is a link appearing where the
+   generator creates a parent directory. Files are written into an exclusively
+   created staging directory beside it, which is renamed into place; on failure
+   only the staging directory is removed. (Changed from "non-empty": the rename
+   needs a destination that is not there.)
 2. Emit identical files for identical inputs (sort dependency lists,
    sort keys with deterministic stringify).
+   `--language-name` matches `^[A-Za-z0-9][A-Za-z0-9 _.+#-]{0,63}$` and is
+   escaped where written into Markdown. A spec file is at most 1 MiB, with at
+   most 10,000 keywords; each keyword and comment marker is at most 256
+   characters. The limits are injectable.
 3. Validate that `--language-id` matches `^[a-z][a-z0-9-]*$`.
 4. Validate that each `--file-extensions` entry starts with `.` and
    contains no whitespace.

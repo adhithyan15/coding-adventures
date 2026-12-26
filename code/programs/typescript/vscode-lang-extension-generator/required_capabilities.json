@@ -7,19 +7,31 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "Reads its CLI spec (vscode-lang-extension-generator.json) and the file named by --language-spec."
+      "justification": "Reads its CLI spec (vscode-lang-extension-generator.json) and the file named by --language-spec, and inspects (lstat) --output-dir and its parents."
     },
     {
       "category": "fs",
-      "action": "list",
+      "action": "write",
       "target": "*",
-      "justification": "Lists --output-dir to refuse a directory that is not empty."
+      "justification": "Renames the finished staging directory to --output-dir."
     },
     {
       "category": "fs",
       "action": "create",
       "target": "*",
-      "justification": "Creates directories and new files under --output-dir; files are opened exclusively."
+      "justification": "Creates a staging directory beside --output-dir, its missing parents, and new files inside it; all creation is exclusive."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "Removes the staging directory it created, and only that, when generation fails."
+    },
+    {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "Draws an unguessable suffix for the staging directory name."
     },
     {
       "category": "stdout",
