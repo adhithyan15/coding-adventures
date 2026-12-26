@@ -9,6 +9,25 @@ export function env(budget?: Partial<DomEnvBudget>): DomEnvironment {
   return createDomEnvironment(budget === undefined ? { window: {} } : { window: {}, budget });
 }
 
+/**
+ * A fake meter. It counts, and past `fuel` it throws, so a test of a cost that
+ * has turned quadratic fails at once instead of running for hours.
+ */
+export class CountingMeter {
+  total = 0;
+  fuel = Infinity;
+
+  step(amount: number): void {
+    this.total += amount;
+    if (this.total > this.fuel) throw new Error("out of fuel");
+  }
+}
+
+export function metered(budget: Partial<DomEnvBudget> = {}): DomEnvironment & { meter: CountingMeter } {
+  const meter = new CountingMeter();
+  return { ...createDomEnvironment({ window: {}, budget, meter }), meter };
+}
+
 /** A compact picture of a tree, written without recursion. */
 export function outline(root: Node): string {
   const out: string[] = [];

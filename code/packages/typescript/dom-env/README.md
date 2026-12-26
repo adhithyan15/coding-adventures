@@ -38,6 +38,16 @@ Limits can be changed per environment:
 createDomEnvironment({ window: {}, budget: { maxDepth: 64 } });
 ```
 
+A meter can be injected to hear the work done inside: sibling links followed,
+subtree nodes measured and `class` characters split. Each environment reports
+only to its own, and by default nothing listens. A meter that throws stops the
+operation before the tree changes.
+
+```ts
+let steps = 0;
+createDomEnvironment({ window: {}, meter: { step: (n) => (steps += n) } });
+```
+
 ## What is here
 
 | Family (BR05 §4) | Members |

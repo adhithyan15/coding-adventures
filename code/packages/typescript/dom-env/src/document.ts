@@ -11,6 +11,7 @@
  */
 import { HTML_NAMESPACE, htmlClassFor, SVG_NAMESPACE, SVGElement, HTMLElement } from "./element.js";
 import type { DomEnvBudget } from "./budget.js";
+import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
 import { DomError, DomRefusedError } from "./errors.js";
 import { EVENT_HANDLERS, reserve } from "./later.js";
@@ -29,8 +30,8 @@ function refuseScript(localName: string): void {
 export class Document extends Node {
   readonly #defaultView: object;
 
-  constructor(key: typeof CONSTRUCT, budget: DomEnvBudget, defaultView: object) {
-    super(key, 9, null, budget);
+  constructor(key: typeof CONSTRUCT, budget: DomEnvBudget, defaultView: object, step: Step) {
+    super(key, 9, null, budget, step);
     this.#defaultView = defaultView;
     const html = this.createElement("html");
     html.appendChild(this.createElement("head"));

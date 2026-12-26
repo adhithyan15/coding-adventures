@@ -47,7 +47,9 @@
  */
 import { DomBudgetError, DomError } from "./errors.js";
 import { reserve } from "./later.js";
+import { NO_STEP } from "./meter.js";
 import type { DomEnvBudget } from "./budget.js";
+import type { Step } from "./meter.js";
 import { LiveList, makeLive } from "./lists.js";
 import { utf8LengthUpTo, withinBytes } from "./names.js";
 
@@ -82,12 +84,7 @@ export let budgetOf: (node: Node) => DomEnvBudget;
  * changes if its tree would pass `maxTreeBytes`.
  */
 export let charge: (node: Node, delta: number) => void;
-/**
- * Sibling links followed, subtree nodes walked and class characters split in
- * one document. Tests bound this instead of timing anything.
- */
-export let workDone: (node: Node) => number;
-/** Add to that count. */
+/** Report work to the meter of a node's environment (see `meter.ts`). */
 export let work: (node: Node, amount: number) => void;
 /** Remove every child of a node. */
 let removeAllChildren: (node: Node) => void;
@@ -120,8 +117,8 @@ export class Node extends EventTarget {
   #cursorIndex = 0;
   /** Levels in this subtree when last measured; 0 once anything below changes. */
   #height = 0;
-  /** Kept on the document only; see {@link workDone}. */
-  #work = 0;
+  /** The environment's meter; read from the document node only. */
+  readonly #step: Step;
   #list: NodeList | null = null;
 
   static {
@@ -133,10 +130,7 @@ export class Node extends EventTarget {
       return null;
     };
     budgetOf = (node) => node.#budget;
-    workDone = (node) => node.#document.#work;
-    work = (node, amount) => {
-      node.#document.#work += amount;
-    };
+    work = (node, amount) => node.#document.#step(amount);
     charge = (node, delta) => {
       const { maxTreeBytes } = node.#budget;
       if (delta > 0 && Node.#rootOf(node).#bytes + delta > maxTreeBytes) {
@@ -150,12 +144,19 @@ export class Node extends EventTarget {
     };
   }
 
-  /** `document` is `null` for the document itself. */
-  constructor(key: typeof CONSTRUCT, type: NodeType, document: Node | null, budget: DomEnvBudget) {
+  /** `document` is `null` for the document itself, which alone takes a meter. */
+  constructor(
+    key: typeof CONSTRUCT,
+    type: NodeType,
+    document: Node | null,
+    budget: DomEnvBudget,
+    step: Step = NO_STEP,
+  ) {
     super(key);
     this.#type = type;
     this.#document = document ?? this;
     this.#budget = budget;
+    this.#step = step;
   }
 
   // ── Identity ────────────────────────────────────────────────────────────
@@ -219,11 +220,12 @@ export class Node extends EventTarget {
       node = this.#cursor;
       at = this.#cursorIndex;
     }
-    work(this, Math.abs(index - at));
+    const distance = Math.abs(index - at);
     for (; at < index; at++) node = node.#next!;
     for (; at > index; at--) node = node.#previous!;
     this.#cursor = node;
     this.#cursorIndex = index;
+    work(this, distance);
     return node;
   }
 
@@ -349,12 +351,15 @@ export class Node extends EventTarget {
    */
   #fitsIn(levels: number): boolean {
     if (this.#size <= levels) return true;
-    if (this.#height === 0) this.#height = this.#measure();
-    return this.#height <= levels;
+    if (this.#height !== 0) return this.#height <= levels;
+    const { deepest, visited } = this.#measure();
+    this.#height = deepest;
+    work(this, visited);
+    return deepest <= levels;
   }
 
   /** Levels in this subtree, counted without recursion. */
-  #measure(): number {
+  #measure(): { deepest: number; visited: number } {
     let level = 1;
     let deepest = 1;
     let visited = 1;
@@ -373,8 +378,7 @@ export class Node extends EventTarget {
       }
       visited++;
     }
-    work(this, visited);
-    return deepest;
+    return { deepest, visited };
   }
 
   #attach(child: Node, before: Node | null): void {
@@ -537,7 +541,6 @@ reserve(EventTarget.prototype, 3, ["addEventListener", "removeEventListener", "d
 Object.freeze(following);
 Object.freeze(charge);
 Object.freeze(work);
-Object.freeze(workDone);
 Object.freeze(budgetOf);
 for (const exported of [EventTarget, NodeList, Node, Text]) {
   Object.freeze(exported.prototype);

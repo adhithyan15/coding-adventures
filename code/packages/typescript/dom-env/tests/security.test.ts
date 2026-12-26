@@ -31,8 +31,7 @@ import {
   SVG_NAMESPACE,
 } from "../src/index.js";
 import type { DomEnvBudget, Element, Node } from "../src/index.js";
-import { workDone } from "../src/node.js";
-import { env, outline } from "./support.js";
+import { env, metered, outline } from "./support.js";
 
 /** The limit a `DomBudgetError` names, or what else happened. */
 function limit(fn: () => unknown): string {
@@ -264,13 +263,14 @@ describe("CWE-400 and CWE-770 wide trees, attribute floods and huge strings", ()
 
   it("keeps indexed reads cheap while children are removed (CWE-407)", () => {
     for (const at of [1, 10_000]) {
-      const { document } = env();
+      const { document, meter } = metered();
       const list = document.createElement("ul");
       for (let i = 0; i < 20_000; i++) list.appendChild(document.createElement("li"));
-      const before = workDone(list);
+      const before = meter.total;
+      meter.fuel = before + 20_000;
       while (list.childNodes.length > at) list.removeChild(list.childNodes[at]);
       expect(list.childNodes.length).toBe(at);
-      expect(workDone(list) - before).toBeLessThanOrEqual(20_000);
+      expect(meter.total - before).toBeLessThanOrEqual(20_000);
     }
   });
 
@@ -302,18 +302,19 @@ describe("CWE-400 and CWE-770 wide trees, attribute floods and huge strings", ()
   });
 
   it("measures a wide subtree once, however often it moves (CWE-407)", () => {
-    const { document } = env();
+    const { document, meter } = metered();
     const wide = document.createElement("ul");
     for (let i = 0; i < 50_000; i++) wide.appendChild(document.createElement("li"));
     const shallow = document.body!.appendChild(document.createElement("div"));
     const deep = shallow.appendChild(document.createElement("div")).appendChild(document.createElement("div"));
-    const before = workDone(document);
+    const before = meter.total;
+    meter.fuel = before + 100_000;
     for (let i = 0; i < 500; i++) {
       deep.appendChild(wide);
       shallow.appendChild(wide);
       shallow.removeChild(wide);
     }
-    expect(workDone(document) - before).toBeLessThanOrEqual(100_000);
+    expect(meter.total - before).toBeLessThanOrEqual(100_000);
   });
 
   it("measures again once a moved subtree has grown deeper", () => {
@@ -330,45 +331,42 @@ describe("CWE-400 and CWE-770 wide trees, attribute floods and huge strings", ()
     expect(wide.parentNode).toBe(document.body);
   });
 
-  it("remembers a short class split until class is set or removed (CWE-770)", () => {
-    const { document } = env();
+  it("remembers a class split until class is set or removed (CWE-770)", () => {
+    const { document, meter } = metered();
     const div = document.createElement("div");
     const cost = (read: () => unknown): number => {
-      const before = workDone(document);
+      const before = meter.total;
       read();
-      return workDone(document) - before;
+      return meter.total - before;
     };
     div.className = "a b";
     expect(cost(() => div.classList.length)).toBe(3);
     expect(cost(() => div.classList.length)).toBe(0);
     div.removeAttribute("CLASS");
+    expect(div.classList.length).toBe(0);
     div.setAttribute("class", "a b");
     expect(cost(() => div.classList.length)).toBe(3);
     div.setAttribute("class", "a b");
     expect(cost(() => div.classList.length)).toBe(3);
+    div.setAttribute("title", "other attributes leave it alone");
+    expect(cost(() => div.classList.length)).toBe(0);
   });
 
-  it("does not keep the split of a class value over 4 KiB", () => {
-    const { document } = env();
+  it("reads a 1 MiB class value item by item in linear work (CWE-407)", () => {
+    const { document, meter } = metered();
     const div = document.createElement("div");
-    const cost = (read: () => unknown): number => {
-      const before = workDone(document);
-      read();
-      return workDone(document) - before;
-    };
-    for (const [size, again] of [[4096, 0], [4097, 4097]]) {
-      div.className = "x".repeat(size);
-      expect(cost(() => div.classList.length)).toBe(size);
-      expect(cost(() => div.classList.length)).toBe(again);
-    }
-    // Iterating a large list still splits it once.
-    const names = Array.from({ length: 2000 }, (_, i) => `c${i}`);
+    const names: string[] = [];
+    for (let i = 0, length = 0; (length += `c${i} `.length) <= 1024 * 1024; i++) names.push(`c${i}`);
     div.className = names.join(" ");
     const size = div.className.length;
-    expect(cost(() => expect([...div.classList]).toEqual(names))).toBe(size);
-    const seen: string[] = [];
-    expect(cost(() => div.classList.forEach((name) => seen.push(name)))).toBe(size);
-    expect(seen).toEqual(names);
+    expect(size).toBeGreaterThan(1024 * 1024 - 16);
+    meter.fuel = meter.total + size;
+    const before = meter.total;
+    const list = div.classList;
+    let wrong = 0;
+    for (let i = 0; i < list.length; i++) if (list[i] !== names[i] || list.item(i) !== names[i]) wrong++;
+    expect([wrong, list.length, [...list].length]).toEqual([0, names.length, names.length]);
+    expect(meter.total - before).toBe(size);
   });
 
   it("bounds attributes per element", () => {
@@ -571,6 +569,36 @@ describe("CWE-693: an instance cannot talk its way past a limit", () => {
     const div = document.createElement("div");
     for (let i = 0; i < 2; i++) shadow(div.appendChild(document.createTextNode("abcd")), "nodeValue", "");
     expect(limit(() => div.textContent)).toBe("maxTextOutputBytes");
+  });
+});
+
+describe("the injected meter (BR05 §3)", () => {
+  it("hears only its own environment", () => {
+    const one = metered();
+    const two = metered();
+    const quiet = one.meter.total;
+    two.document.body!.className = "a b c";
+    expect(two.document.body!.classList.length).toBe(3);
+    expect([one.meter.total - quiet, two.meter.total]).toEqual([0, 5]);
+  });
+
+  it("can stop a move before anything changes", () => {
+    const { document, meter } = metered({ maxDepth: 8 });
+    const wide = document.createElement("ul");
+    for (let i = 0; i < 20; i++) wide.appendChild(document.createElement("li"));
+    const body = document.body!; // looked up first: that reads by index too
+    meter.fuel = meter.total;
+    expect(() => body.appendChild(wide)).toThrow("out of fuel");
+    expect([wide.parentNode, body.childNodes.length]).toEqual([null, 0]);
+  });
+
+  it("must have a step method", () => {
+    for (const meter of [null, 1, {}, { step: 1 }]) {
+      expect(() => createDomEnvironment({ window: {}, meter: meter as never })).toThrow(TypeError);
+    }
+    // Only a meter the caller put on the options counts.
+    const inherited = Object.assign(Object.create({ meter: null }), { window: {} }) as { window: object };
+    expect(createDomEnvironment(inherited).document.body!.classList.length).toBe(0);
   });
 });
 

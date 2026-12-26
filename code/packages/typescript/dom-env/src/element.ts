@@ -114,7 +114,8 @@ export class Element extends Node {
   get classList(): DOMTokenList {
     this.#classList ??= createTokenList(
       Object.freeze({
-        read: () => this.getAttribute("class"),
+        // The stored value itself: what is cached must be what is counted.
+        read: () => this.#attributes.find("class")?.value ?? null,
         write: (value: string) => this.setAttribute("class", value),
         worked: (characters: number) => work(this, characters),
       }),

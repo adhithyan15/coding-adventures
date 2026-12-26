@@ -14,6 +14,7 @@ export type { Node, NodeList, Text } from "./node.js";
 export type { DomEnvBudget } from "./budget.js";
 export type { DomEnvironment, DomEnvironmentOptions } from "./environment.js";
 export type { DomErrorName } from "./errors.js";
+export type { DomEnvMeter } from "./meter.js";
 export { HTML_NAMESPACE, SVG_NAMESPACE } from "./element.js";
 export { createDomEnvironment } from "./environment.js";
 export { DomBudgetError, DomError, DomNotImplementedError, DomRefusedError } from "./errors.js";

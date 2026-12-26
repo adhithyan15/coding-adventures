@@ -112,6 +112,12 @@ stores it as data. This is required: React 19 replaces a script URL in `href`
 with its own `javascript:throw ...` string and sets it through `setAttribute`.
 The refusal is in the **parser**, where a string would become structure.
 
+`createDomEnvironment` also takes an optional `meter`, `{ step(n) }`, that
+hears the work done inside one environment (sibling links followed, subtree
+nodes measured, `class` characters split). The default does nothing. It is how
+tests hold a cost linear without timing it, and a meter that throws stops the
+operation before the tree changes.
+
 The limits are about `dom-env` only. Test code runs in Node with Node's full
 authority. `dom-env` is not a sandbox. Components must take `fetch` and
 storage as injected interfaces anyway (§10.1), so a component test never needs
@@ -704,4 +710,5 @@ Building the tree and document changed this spec as follows.
   prefixed names; `Comment` moved to slice 6 and `DocumentFragment` to first
   need (§7.3).
 - §7.4 and §9: `resetDocument` belongs to slice 3.
+- §3: an injected, per-environment `meter` counts work.
 

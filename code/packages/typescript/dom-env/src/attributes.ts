@@ -154,43 +154,15 @@ export interface TokenHost {
   worked(characters: number): void;
 }
 
-/** The largest `class` value, in UTF-8 bytes, whose split is remembered. */
-const MAX_CACHED_CLASS_BYTES = 4 * 1024;
 
 const hosts = new WeakMap<object, { host: TokenHost; tokens: () => string[] }>();
 
 /**
  * `classList`: the `class` attribute seen as a set of words. The attribute is
  * the only store, so `className`, `setAttribute` and `classList` cannot
- * disagree. The split of a short value is remembered until the attribute is
- * set or removed, so reading it item by item stays linear (CWE-407). A value
- * over 4 KiB is split again on each call and never kept: no budget would
- * count the copy (CWE-770). Iteration and `forEach` hold one split for their
- * own duration, so they stay linear at any size.
+ * disagree.
  */
 export class DOMTokenList extends LiveList<string> {
-  override *[Symbol.iterator](): IterableIterator<string> {
-    const { host, tokens } = hosts.get(this)!;
-    let text: string | null = null;
-    let list: string[] = [];
-    // Live: a change to the attribute during the loop is seen. The same
-    // string is not split again.
-    const current = (): string[] => {
-      const now = host.read() ?? "";
-      if (now !== text) {
-        text = now;
-        list = tokens();
-      }
-      return list;
-    };
-    for (let i = 0; i < current().length; i++) yield list[i];
-  }
-
-  override forEach(callback: (value: string, index: number, list: this) => void, thisArg?: unknown): void {
-    let index = 0;
-    for (const value of this) Reflect.apply(callback, thisArg, [value, index++, this]);
-  }
-
   contains(value: string): boolean {
     return hosts.get(this)!.tokens().includes(`${value}`);
   }
@@ -250,23 +222,27 @@ function update(host: TokenHost, tokens: Set<string>): void {
   host.write([...tokens].join(" "));
 }
 
-/** A live token list, and the way to drop what it remembers. */
+/**
+ * A live token list, and `forget`, which the element calls whenever `class`
+ * is set or removed.
+ *
+ * The split is kept until then, so reading a list of any size item by item
+ * splits it once (CWE-407). No budget counts the copy, and none has to: it
+ * lives only while the value it came from does, and its words are distinct
+ * pieces of that value, at most one for every two characters. So it is at
+ * most a constant times bytes that `maxTreeBytes` already counts (CWE-770).
+ */
 export function createTokenList(host: TokenHost): { list: DOMTokenList; forget: () => void } {
-  let text: string | null = null;
-  let split: string[] = [];
+  let split: string[] | null = null;
   const forget = Object.freeze((): void => {
-    text = null;
-    split = [];
+    split = null;
   });
   const tokens = (): string[] => {
-    const now = host.read() ?? "";
-    if (now === text) return split;
-    host.worked(now.length);
-    const found = words(now);
-    if (utf8LengthUpTo(now, MAX_CACHED_CLASS_BYTES) <= MAX_CACHED_CLASS_BYTES) {
-      text = now;
-      split = found;
-    }
+    if (split !== null) return split;
+    const value = host.read() ?? "";
+    const found = words(value);
+    split = found;
+    host.worked(value.length);
     return found;
   };
   const list = makeLive(new DOMTokenList(), {
