@@ -54,7 +54,8 @@ committed:
 - an independent security review has passed;
 - the PR title and body are written and stored as in section 3.2.
 
-An item that reaches this bar SHOULD be parked on `origin` at once (3.3).
+An item that reaches this bar SHOULD be parked on `origin` at once (3.3),
+unless it is private (3.2).
 Releasing it should need no thought beyond merging main. Work that is not
 ready yet is work in progress, not warehouse stock.
 
@@ -98,8 +99,24 @@ done
 This relies on every item having a note before anything is stacked on it, which
 the ready bar guarantees.
 
-**Second copy.** Notes are not fetched or pushed by default, so the body MUST
-also be in the root commit's message, which travels with the branch. Draft the
+**Private items.** Some work must not be published before it is released, for
+example the fix for an unreported vulnerability. Such an item MUST NOT get a
+`warehouse` note: that ref is pushed as a whole, with every item's note in it.
+Keep its body outside git, or under a ref that is never pushed, and add that
+note when the item is created, because it is also what marks the item private:
+
+```bash
+git notes --ref=warehouse-private add -F body.md "$ROOT"
+```
+
+A private item is never parked, and nothing stacked on it may be parked either,
+since pushing a child publishes its parent's commits. Never use `git push
+--mirror` or push `refs/notes/*`. When it is released, read its title and body
+from `warehouse-private` in section 7. `git notes remove` does not undo a
+mistake: the notes ref keeps its history.
+
+**Second copy.** Notes are not fetched or pushed by default, so except for private items the body
+MUST also be in the root commit's message, which travels with the branch. Draft the
 body before making the first commit and use it as that commit's message (with
 any attribution trailers):
 
@@ -217,22 +234,44 @@ trigger is narrowed.
 - The branch MUST NOT have an open PR. Once it has one, a push runs CI and
   section 8 applies.
 - Never force-push a parked branch. Push no tags: some workflows fire on them.
-- Push the branch, and the notes ref where your push permissions allow it:
+- The security review MUST also cover the notes that will be pushed, which
+  include other items' notes (`git log -p refs/notes/warehouse`).
+- Park with this block. It refuses any branch outside `claude/` and `codex/`,
+  any branch that contains a private item, and a notes ref that has ever held a
+  private item's note:
 
   ```bash
-  git push -u origin HEAD
-  git push origin refs/notes/warehouse
+  (
+    set -euo pipefail
+    die() { echo "not parked: $*" >&2; exit 1; }
+    branch=$(git symbolic-ref --short HEAD)
+    case $branch in
+      claude/*|codex/*) ;;
+      *) die "'$branch' is not under claude/ or codex/" ;;
+    esac
+    history=$(git rev-list HEAD)
+    noted=$(git log --format= --name-only refs/notes/warehouse | tr -d /)
+    private=$(git notes --ref=warehouse-private list | awk '{ print $2 }')
+    for c in $private; do
+      if grep -qx "$c" <<<"$history"; then die "branch contains private item $c"; fi
+      if grep -qx "$c" <<<"$noted"; then die "public notes mention private item $c"; fi
+    done
+    git push -u origin HEAD
+    git push origin refs/notes/warehouse   # omit if you may not push notes
+  )
   ```
 
-  If another clone pushed notes first, the push is rejected. Merge, never force:
+  If another clone pushed notes first, the notes push is rejected. Merge, never
+  force, then run the block again:
 
   ```bash
-  git fetch origin refs/notes/warehouse:refs/notes/incoming
-  git notes --ref=warehouse merge refs/notes/incoming
+  git fetch origin +refs/notes/warehouse:refs/notes/incoming &&
+    git notes --ref=warehouse merge refs/notes/incoming
   ```
 
-  If you may not push notes, the copy in the commit message (3.2) still travels
-  with the branch.
+  The `+` only lets the local scratch ref `incoming` be overwritten. If you may
+  not push notes, the copy in the commit message (3.2) still travels with the
+  branch.
 
 ### 3.4 Disk is the limit
 
@@ -240,10 +279,10 @@ trigger is narrowed.
 - Use sparse checkouts. A full checkout is several gigabytes.
 
   ```bash
-  git worktree add --no-checkout -b claude/<item> .claude/worktrees/<item> origin/main
-  cd .claude/worktrees/<item>
-  git sparse-checkout set <dirs>
-  git checkout
+  git worktree add --no-checkout -b "claude/${ITEM:?}" ".claude/worktrees/$ITEM" origin/main &&
+    cd ".claude/worktrees/$ITEM" &&
+    git sparse-checkout set ${DIRS:?} &&
+    git checkout
   ```
 
 - Delete regenerable build output (for example `target-local/`) after testing.
@@ -279,17 +318,28 @@ opened only when **all** of these hold.
    may share one GitHub account, so count by your branch prefix or ledger:
 
    ```bash
-   R=repos/adhithyan15/coding-adventures
-   gh api --paginate "$R/pulls?state=open&per_page=100" --jq \
-     '.[] | select(.head.ref | startswith("claude/<your-prefix>-")) | .head.sha' |
-   while read -r sha; do
-     gh api --paginate "$R/commits/$sha/check-runs?per_page=100" \
-       --jq '.check_runs[].status' |
-       awk '$0 != "completed" { w = 1 } END { exit !(w || NR == 0) }' && echo "$sha"
-   done | wc -l
+   (
+     set -euo pipefail
+     : "${PREFIX:?set PREFIX to your branch prefix, for example claude/cos-}"
+     case $PREFIX in *'<'*) echo "PREFIX is still a placeholder" >&2; exit 1 ;; esac
+     export PREFIX
+     R=repos/adhithyan15/coding-adventures
+     shas=$(gh api --paginate "$R/pulls?state=open&per_page=100" \
+       --jq '.[] | select(.head.ref | startswith(env.PREFIX)) | .head.sha')
+     count=0
+     for sha in $shas; do
+       states=$(gh api --paginate "$R/commits/$sha/check-runs?per_page=100" \
+         --jq '.check_runs[].status')
+       if [ -z "$states" ] || grep -qvx completed <<<"$states"; then
+         count=$((count + 1))
+       fi
+     done
+     echo "$count"
+   )
    ```
 
-   A PR with no check runs yet counts as waiting.
+   A PR with no check runs yet counts as waiting. No number means the count
+   failed: treat the gate as closed.
 
 3. **One release at a time:** open one PR, then re-measure.
 
@@ -361,8 +411,9 @@ what is releasable: B is now the base with work built on it, so B goes before D.
      grep -iE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? *(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https://github\.com/[^ ]+/issues/[0-9]+)'
    ```
 
-6. Bring the parked branch up to date while it still has no PR:
-   `git push -u origin HEAD`.
+6. Bring the parked branch up to date while it still has no PR, using the block
+   in 3.3. A private item is first published here: once its release is cleared,
+   push it with `git push -u origin HEAD`.
 7. Open the PR **ready for review**, with title and body from the note. These
    are REST calls, which also work in sessions where GraphQL (and so
    `gh pr create`) is blocked:
@@ -396,20 +447,41 @@ changed, a plain merge of main conflicts with the child's own base. Record the
 squash commit as already merged, **after proving** it holds nothing new:
 
 ```bash
-P=$(gh api repos/adhithyan15/coding-adventures/pulls/<parent-pr> --jq .head.sha)
-S=$(gh api repos/adhithyan15/coding-adventures/pulls/<parent-pr> --jq .merge_commit_sha)
-git fetch origin main
-git merge --no-edit "$P"        # the parent's final head
-git merge --no-edit "$S^"       # main just before the squash
-[ "$(git merge-tree --write-tree "$S^" "$P")" = "$(git rev-parse "$S^{tree}")" ] &&
+(
+  set -euo pipefail
+  die() { echo "stopped: $*" >&2; exit 1; }
+  R=repos/adhithyan15/coding-adventures
+  PR="${PARENT_PR:?set PARENT_PR to the parent PR number}"
+  dirty=$(git status --porcelain --untracked-files=all)
+  [ -z "$dirty" ] || die "the worktree is not clean"
+  merged=$(gh api "$R/pulls/$PR" --jq .merged)
+  [ "$merged" = true ] || die "PR $PR is not merged"
+  P=$(gh api "$R/pulls/$PR" --jq .head.sha)             # the parent's final head
+  S=$(gh api "$R/pulls/$PR" --jq .merge_commit_sha)     # the squash commit
+  git fetch origin main
+  git merge --no-edit "$P"
+  git merge --no-edit "$S^"                             # main just before the squash
+  expected=$(git merge-tree --write-tree "$S^" "$P")
+  actual=$(git rev-parse "$S^{tree}")
+  [ "$expected" = "$actual" ] || die "the squash is not exactly the parent's changes"
+  git merge-base --is-ancestor "$P" HEAD || die "the parent head was never merged"
   git merge -s ours --no-edit "$S"
-git merge --no-edit origin/main
+  git merge --no-edit origin/main
+)
 ```
 
-`P` must be available locally: it is the parent's local branch, so keep that
-branch until its children have merged it. If the `merge-tree` comparison fails,
-do **not** use `-s ours`; merge main normally and resolve by hand. Afterwards
-`git diff origin/main...HEAD` shows only the child's own changes.
+The block stops at the first failure. Keep it as one block: run line by line, a
+merge that aborts (an untracked file in the way, say) would be skipped over, and
+`-s ours` would then record the parent as merged when it never arrived, silently
+reverting it. `merged` must be checked because on an unmerged PR
+`merge_commit_sha` is only a test merge.
+
+If a merge stops on conflicts, resolve them, commit and run the block again. If
+the `merge-tree` comparison fails, do **not** use `-s ours`; merge main normally
+and resolve by hand. `P` must be available locally: it is the parent's local
+branch, so keep that branch until its children have merged it (section 9 checks
+this). Afterwards `git diff origin/main...HEAD` shows only the child's own
+changes.
 
 ### 7.2 Changelog shard ranks
 
@@ -441,27 +513,58 @@ A squash merge leaves the branch looking unmerged to git, and GitHub usually
 deletes the remote branch. So compare against what the PR actually merged. Do
 not `git fetch` the branch.
 
-```bash
-git -C <path> status --porcelain                         # must print nothing
-gh api repos/adhithyan15/coding-adventures/pulls/<n> --jq '.merged, .head.sha'
-git -C <path> rev-parse HEAD                             # must equal head.sha
-```
-
-Only if the PR reports `true`, the status is empty and the two SHAs match, run
-from the main checkout:
+First look at what removal would destroy. `git worktree remove` also deletes
+**ignored** files, so move anything you want to keep:
 
 ```bash
-git worktree remove <path>     # no --force unless the only dirt is regenerable output
-git worktree prune
-git branch -D <branch>         # -D: a squash merge leaves it "unmerged"
+git -C "${WT:?}" status --porcelain --ignored
 ```
 
-If they differ, something is on your machine or on the PR that the other side
-does not have. Find out what before deleting. Never remove a worktree that is
-locked, has an open PR or is in use by another session.
+Then, from the main checkout, with `PR`, `BRANCH`, `ROOT` (the item's root
+commit) and `WT` (its worktree) set:
 
-A parked remote branch is released the same way, after its PR merges:
-`git push origin --delete <branch>` if GitHub did not already delete it.
+```bash
+(
+  set -euo pipefail
+  die() { echo "stopped: $*" >&2; exit 1; }
+  R=repos/adhithyan15/coding-adventures
+  : "${PR:?}" "${BRANCH:?}" "${ROOT:?}" "${WT:?}"
+  merged=$(gh api "$R/pulls/$PR" --jq .merged)
+  [ "$merged" = true ] || die "PR $PR is not merged"
+  head=$(gh api "$R/pulls/$PR" --jq .head.sha)
+  local_tip=$(git rev-parse --verify "refs/heads/$BRANCH")
+  [ "$local_tip" = "$head" ] || die "local $BRANCH differs from what was merged"
+  checked_out=$(git -C "$WT" symbolic-ref --short HEAD)
+  [ "$checked_out" = "$BRANCH" ] || die "$WT does not hold $BRANCH"
+  dirty=$(git -C "$WT" status --porcelain --untracked-files=all)
+  [ -z "$dirty" ] || die "$WT is not clean"
+  holders=$(git for-each-ref --contains "$ROOT" --format='%(refname:short)' refs/heads)
+  for b in $holders; do
+    git merge-base --is-ancestor "$head" "$b" || die "$b still needs $BRANCH"
+  done
+  remote=$(git ls-remote origin "refs/heads/$BRANCH")
+  if [ -n "$remote" ]; then
+    git push --force-with-lease="refs/heads/$BRANCH:$head" origin ":refs/heads/$BRANCH"
+  fi
+  git worktree remove "$WT"      # no --force unless the only dirt is regenerable output
+  git worktree prune
+  git branch -D "$BRANCH"        # -D: a squash merge leaves it "unmerged"
+)
+```
+
+The lease form deletes the remote branch only if it still points at the merged
+head, in one atomic step, so a commit pushed there after the merge is not lost.
+Despite the option's name it is not a force-push of content: it uploads nothing
+and overwrites nothing.
+
+A **shared** warehouse worktree is never removed. There, switch it off the
+branch (`git switch --detach origin/main`), then make the same checks and run
+the same commands without the `$WT` lines.
+
+If a check stops the block, something is on your machine or on `origin` that the
+merged PR does not have, or a child still needs the branch. Find out what before
+deleting. Never remove a worktree that is locked, has an open PR or is in use by
+another session.
 
 ## 10. The ledger
 
