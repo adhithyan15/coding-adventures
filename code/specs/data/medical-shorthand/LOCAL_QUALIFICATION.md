@@ -39,7 +39,7 @@ Standard CI instead runs the following without Python site packages, using its
 own fresh native binary epoch:
 
 ```sh
-python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source layout_repair.test_data -v
+python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine layout_repair.test_data test_evidence_storage -v
 ```
 
 This verifies byte/data/domain/engine contracts and real native fixture replay.
