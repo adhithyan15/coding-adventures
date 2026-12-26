@@ -471,7 +471,15 @@ not see it.
 **As built** (`test-bootstrap-cli` 0.1.0). Where this differs from the text above:
 
 - The host file and `bin/cli.mjs` also link `bin/resolve-ts.mjs`, a resolve hook, because
-  `cli-builder`, `state-machine` and `directed-graph` ship TypeScript sources.
+  `cli-builder`, `state-machine` and `directed-graph` ship TypeScript sources. The hook is
+  process-wide, but only in the CLI process: test files run in a child `node` that does not load it.
+- The adapter does not refuse a list of pattern characters, as §9.4 says above: that missed
+  `@(..)`, `+(..)`, `!(..)` and backslash escapes, so tests could silently not run. It allows only
+  `A-Z a-z 0-9 . _ - @ + = , ~` and space in each part of the whole absolute path (on Windows also
+  `\` and a leading drive letter), and a refusal is a usage error (exit 2).
+- The exit status is the only verdict. Child output is untrusted (terminal escapes, `::` commands,
+  forged TAP) and must not be parsed for a verdict.
+- `--self-corpus` with test files is a usage error, and a set `TF_CORPUS` is the only corpus read.
 - "The operating system's own directories" on Windows are read from the composer's `SYSTEMDRIVE`,
   `SYSTEMROOT` and `WINDIR` (as KILN22 §4 does); Node offers no other source. The rest are empty.
 - `NODE_V8_COVERAGE`, which Node's `child_process` adds by itself, is set empty when the parent

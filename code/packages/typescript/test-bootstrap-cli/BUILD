@@ -18,6 +18,8 @@ npm run build
 node --experimental-strip-types --import ./bin/resolve-ts.mjs --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=dist/coverage.lcov --test tests/cli.test.ts tests/host.test.ts tests/e2e.test.ts
 # Every src/ file reaches 95% of lines and of branches on its own.
 node ../test-bootstrap/tests/coverage_gate.mjs dist/coverage.lcov
+# Test files always follow `--`, so a file named like a flag stays a file.
+node bin/cli.mjs -- tests/fixtures/passing.ts >/dev/null
 node bin/cli.mjs --help >/dev/null
 node bin/cli.mjs --version >/dev/null
 node bin/cli.mjs --self-corpus >/dev/null

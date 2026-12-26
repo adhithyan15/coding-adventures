@@ -55,7 +55,7 @@ The CLI is defined declaratively using `CliSpec`:
 
 | Argument ID | Type | Variadic | Description |
 |---|---|---|---|
-| `files` | `string` | `true` (0 or more) | Paths of test files to execute (`.js`, `.ts`, `.mjs`, `.mts`, `.cjs`, `.cts`; no `* ? [ {`) |
+| `files` | `string` | `true` (0 or more) | Paths of test files to execute (`.js`, `.ts`, `.mjs`, `.mts`, `.cjs`, `.cts`; full path only `A-Z a-z 0-9 . _ - @ + = , ~`, space and separators) |
 
 ---
 
@@ -69,13 +69,20 @@ The CLI is defined declaratively using `CliSpec`:
 
 2. **Target Dispatch**:
    - With `--self-corpus`, or with no files: the TFV v1 self-corpus
-     (`buildSelfCorpusSuite`). The corpus is the first of: `TF_CORPUS`, the one
-     beside the checkout, `specs/...` and `code/specs/...` under the working
-     directory. A corpus with no cases fails.
+     (`buildSelfCorpusSuite`). `--self-corpus` with files is a usage error.
+     When `TF_CORPUS` is set it is the only corpus read, and a missing one
+     fails. Otherwise the corpus is the first of: the one beside the checkout,
+     `specs/...` and `code/specs/...` under the working directory. A corpus
+     with no cases fails.
    - With files: `node --experimental-strip-types --test` on them, by absolute
      path, with an **empty environment** (VER38 section 9.4), a 10 minute limit
      and 16 MiB of output per stream. `--sabotage never-pass` adds the preload;
      no other mode applies to files.
+   - Put files after `--` in scripts. A path with any other character than
+     those listed in section 2 is a usage error, because `node --test` reads it
+     as a glob.
+   - The exit status is the only verdict. Child output is untrusted (terminal
+     escapes, `::` commands, forged TAP) and must not be parsed for one.
    - `--reporter`, `--filter`, `--bail` and `--timeout` are accepted and have no
      effect. The seed orders the self-corpus and does not reach test files.
 

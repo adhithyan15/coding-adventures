@@ -32,6 +32,9 @@ if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 node ../test-bootstrap/tests/coverage_gate.mjs dist/coverage.lcov
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
+node bin/cli.mjs -- tests/fixtures/passing.ts >nul
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
 node bin/cli.mjs --help >nul
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 

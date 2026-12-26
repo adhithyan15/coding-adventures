@@ -237,6 +237,8 @@ export interface Runner {
   /** The Node executable, by absolute path: no `PATH` is searched. */
   readonly program: string;
   readonly cwd: string;
+  /** `process.platform`: it says what separates the parts of a path. */
+  readonly platform: string;
   /** The `--import` URL that makes every assertion fail. */
   readonly neverPass: string;
   readonly env: Readonly<Record<string, string>>;
@@ -247,8 +249,24 @@ export interface Runner {
   readonly stderr: (bytes: Uint8Array) => void;
 }
 
-/** `node --test` reads these in an argument as a pattern, not as a name. */
-const PATTERN = /[*?[{]/;
+/**
+ * `node --test` reads each file argument as a glob pattern, not as a name, and
+ * a pattern that matches nothing runs nothing and succeeds.  Its syntax is
+ * large (`*`, `?`, `[..]`, `{..}`, the extended `@(..)`, `+(..)`, `!(..)`, and
+ * on POSIX the backslash escape), so the characters that cannot spell a pattern
+ * are listed, and every other one is refused.
+ */
+const PLAIN_PART = /^[A-Za-z0-9._\-@+=,~ ]*$/;
+
+/**
+ * Whether every part of an absolute path, parent directories included, is
+ * plain.  Only Windows separates parts with `\` too and starts with a drive.
+ */
+export function plainPath(path: string, platform: string): boolean {
+  const windows = platform === "win32";
+  const rest = windows ? path.replace(/^[A-Za-z]:/, "") : path;
+  return rest.split(windows ? /[\\/]/ : "/").every((part) => PLAIN_PART.test(part));
+}
 /** What Node can run as a test file.  The manifest grants these and no others. */
 const RUNNABLE = /\.(?:[cm]?js|[cm]?ts)$/;
 
@@ -318,7 +336,7 @@ export function bindTestRunner(granted: ReadonlyMap<string, string>, runner: Run
         if (files.length === 0) throw new PortError<TestRunErrorCode>("NO_FILES");
         const chosen = paths(files);
         // An absolute path can also never be taken for a flag (CWE-88).
-        if (chosen.some((path) => PATTERN.test(path) || !RUNNABLE.test(path))) {
+        if (chosen.some((path) => !plainPath(path, runner.platform) || !RUNNABLE.test(path))) {
           throw new PortError<TestRunErrorCode>("NOT_GRANTED");
         }
         if (!chosen.every((path) => runner.isFile(path))) throw new PortError<TestRunErrorCode>("NOT_FOUND");
@@ -391,22 +409,25 @@ export function nodeHost(): NodeHost {
 }
 
 /**
- * Where the self-corpus may be, most specific first; the names sort in that
- * order.  `TF_CORPUS` is read here only to decide what to grant, and must name a
- * `.tfv` file, so that the variable cannot point the reader at anything else.
+ * Where the self-corpus may be.  When `TF_CORPUS` is set, to anything, it is
+ * the only place: a wrong value fails the run and never falls back to another
+ * copy.  It is read here only to decide what to grant, and must name a `.tfv`
+ * file, so that it cannot point the reader at anything else.  Otherwise the
+ * checkout places are granted, most specific first; the names sort in that
+ * order.
  */
 export function corpusGrant(host: Pick<NodeHost, "env" | "here" | "cwd">): Map<string, string> {
-  const tail = "specs/fixtures/test-bootstrap-v1/cases.tfv";
-  const granted = new Map<string, string>();
   const override = host.env["TF_CORPUS"];
-  if (override) {
+  if (override !== undefined) {
     if (!override.endsWith(".tfv")) throw new Error("TF_CORPUS must name a .tfv file");
-    granted.set("corpus/0-TF_CORPUS", resolve(host.cwd(), override));
+    return new Map([["corpus/0-TF_CORPUS", resolve(host.cwd(), override)]]);
   }
-  granted.set("corpus/1-checkout", resolve(host.here, "../../../..", tail));
-  granted.set("corpus/2-cwd", resolve(host.cwd(), tail));
-  granted.set("corpus/3-cwd-code", resolve(host.cwd(), "code", tail));
-  return granted;
+  const tail = "specs/fixtures/test-bootstrap-v1/cases.tfv";
+  return new Map([
+    ["corpus/1-checkout", resolve(host.here, "../../../..", tail)],
+    ["corpus/2-cwd", resolve(host.cwd(), tail)],
+    ["corpus/3-cwd-code", resolve(host.cwd(), "code", tail)],
+  ]);
 }
 
 /** The test files the plan names, each as one absolute path. */
@@ -426,6 +447,7 @@ export async function main(host: NodeHost = nodeHost()): Promise<number> {
       corpus: bindTextReader(chosen.kind === "self-corpus" ? corpusGrant(host) : new Map(), host.readFs),
       tests: bindTestRunner(testGrant(chosen, host.cwd), {
         program: host.program,
+        platform: host.platform,
         cwd: chosen.kind === "files" ? host.cwd() : host.here,
         neverPass: chosen.kind === "files" && chosen.sabotage === "NeverPass" ? host.neverPass() : "",
         env: testEnvironment(host.platform, host.env),

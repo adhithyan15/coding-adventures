@@ -49,7 +49,7 @@
       "category": "fs",
       "action": "read",
       "target": "**/*.tfv",
-      "justification": "The self-corpus, test-bootstrap-v1/cases.tfv, at up to four fixed places, one of which TF_CORPUS names. The adapter refuses a TF_CORPUS that is not a .tfv file."
+      "justification": "The self-corpus, test-bootstrap-v1/cases.tfv, at the one place TF_CORPUS names when it is set, otherwise at three fixed places. The adapter refuses a TF_CORPUS that is not a .tfv file."
     },
     {
       "category": "env",

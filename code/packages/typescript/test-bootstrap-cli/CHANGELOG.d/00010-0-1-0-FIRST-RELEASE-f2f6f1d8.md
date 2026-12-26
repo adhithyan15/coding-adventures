@@ -10,8 +10,13 @@ Changes from the command as it was in `test-bootstrap`:
 - A run that cannot start, or is ended by a signal, now fails. A spawn that
   failed used to exit 0.
 - A run is limited to 10 minutes and 16 MiB of output.
-- A test file must be a `.js` or `.ts` family file whose path holds no
-  `* ? [ {`. `TF_CORPUS` must name a `.tfv` file.
+- A test file must be a `.js` or `.ts` family file, and every part of its full
+  path may hold only `A-Z a-z 0-9 . _ - @ + = , ~` and space, because
+  `node --test` reads other characters as a glob and can silently run nothing.
+  A refusal is a usage error (CWE-754, CWE-88).
+- `--self-corpus` with test files is a usage error.
+- `TF_CORPUS` must name a `.tfv` file, and when set it is the only corpus read.
+- The exit status is the only verdict; child output is untrusted.
 - A self-corpus with no cases fails.
 - Diagnostics are one escaped line each, prefixed `problem: ` or `info: `;
   usage error codes are CLI Builder's.

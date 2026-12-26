@@ -25,11 +25,9 @@ describe("plan", () => {
 
   it("runs the self-corpus when no file is named or it is forced", () => {
     assert.deepEqual(plan([]), { kind: "self-corpus", seed: 0n, alwaysPass: false });
-    assert.deepEqual(plan(["--self-corpus", "a.ts", "--seed", "7"]), {
-      kind: "self-corpus",
-      seed: 7n,
-      alwaysPass: false,
-    });
+    assert.deepEqual(plan(["--self-corpus", "--seed", "7"]), { kind: "self-corpus", seed: 7n, alwaysPass: false });
+    // Files that would not run make it a usage error (CWE-754).
+    assert.equal(plan(["--self-corpus", "a.ts"]).kind, "usage");
     assert.deepEqual(plan(["--sabotage", "always-pass"]), { kind: "self-corpus", seed: 0n, alwaysPass: true });
   });
 
@@ -86,11 +84,11 @@ describe("execute", () => {
     }
   });
 
-  it("turns every runner error into a failure with a message", async () => {
+  it("turns every runner error into a failure with a message; a refused path is usage", async () => {
     const expected: [string, string[], RegExp][] = [
       ["NOT_FOUND", ["a.ts"], /^test file not found: a\.ts$/],
       ["NOT_FOUND", ["a.ts", "b.ts"], /^test file not found among: a\.ts, b\.ts$/],
-      ["NOT_GRANTED", ["a[.ts"], /path holds no/],
+      ["NOT_GRANTED", ["a[.ts"], /may hold only/],
       ["TIMED_OUT", ["a.ts"], /took too long/],
       ["OUTPUT_LIMIT_EXCEEDED", ["a.ts"], /wrote too much/],
       ["KILLED", ["a.ts"], /failed: KILLED/],
@@ -102,7 +100,7 @@ describe("execute", () => {
           throw new PortError(code);
         },
       });
-      assert.deepEqual(await execute(plan(files), ports), { status: 1 });
+      assert.deepEqual(await execute(plan(files), ports), { status: code === "NOT_GRANTED" ? 2 : 1 });
       assert.match(seen.problem[0]!, message);
     }
   });

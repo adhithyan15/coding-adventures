@@ -3,6 +3,7 @@
  * adapters take.  Each is a plain object passed in; nothing in Node or in
  * another package is replaced or spied on.
  */
+import process from "node:process";
 import type { Ports } from "../dist/cli.js";
 import type { NodeHost, ReadFs, Spawn, SpawnResult } from "../dist/cli.host.js";
 import { PortError } from "../dist/host-ports.js";
@@ -129,7 +130,7 @@ export function fakeHost(changes: Partial<NodeHost> = {}): { host: NodeHost; out
   const host: NodeHost = {
     args: [],
     env: {},
-    platform: "linux",
+    platform: process.platform === "win32" ? "win32" : "linux",
     program: "/node",
     cwd: () => "/work",
     here: "/repo/code/packages/typescript/test-bootstrap-cli/dist",

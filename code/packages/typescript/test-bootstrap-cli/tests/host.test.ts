@@ -15,6 +15,7 @@ import {
   MAX_LINE_BYTES,
   MAX_OUTPUT_BYTES,
   nodeHost,
+  plainPath,
   testEnvironment,
   testGrant,
 } from "../dist/cli.host.js";
@@ -150,6 +151,7 @@ describe("TestRunner adapter", () => {
     const bound: Runner = {
       program: "/opt/node",
       cwd: "/work",
+      platform: "linux",
       neverPass: "file:///lib/never-pass.js",
       env: {},
       spawn: spawned.spawn,
@@ -223,6 +225,36 @@ describe("TestRunner adapter", () => {
     assert.equal(spawned.calls.length, 0);
   });
 
+  // `node --test` 22.23.5 reads each of these as a glob: the reviewer saw it
+  // run nothing and exit 0, skip the file beside a good one, or run another.
+  const GLOBS = ["/w/a@(b).js", "/w/c+(d).js", "/w/g\\h.js", "/w/x+(y)/bad.js", "/w/a!(b).js"];
+  // What the check used to be.
+  const OLD_PATTERN = /[*?[{]/;
+
+  it("refuses every glob spelling before starting anything (CWE-754)", async () => {
+    const { bound, spawned } = runner();
+    const others = ["/w/a(b).js", "/w/a|b.js", "/w/a}.js", "/w/a].js", "/w/a\n.js", "/w/a\0.js", "/w/\u00e9.js", "C:/w/a.js"];
+    for (const path of [...GLOBS, ...others]) {
+      const port = bindTestRunner(new Map([["good", "/w/ok.js"], ["a", path]]), bound);
+      await assert.rejects(port.run(["good", "a"], 0n, "Off"), { code: "NOT_GRANTED" }, JSON.stringify(path));
+    }
+    assert.equal(spawned.calls.length, 0);
+  });
+
+  it("the old deny-list let those cases through: the control for the test above (CWE-754)", () => {
+    for (const path of GLOBS) assert.equal(OLD_PATTERN.test(path), false, path);
+  });
+
+  it("allows the listed characters, and Windows separators only on Windows (CWE-754)", () => {
+    assert.equal(plainPath("/a b/Az09._-@+=,~/t.test.ts", "linux"), true);
+    assert.equal(plainPath("C:\\work\\a~1\\t.ts", "win32"), true);
+    assert.equal(plainPath("c:/work/t.ts", "win32"), true);
+    assert.equal(plainPath("C:\\work\\t.ts", "linux"), false);
+    assert.equal(plainPath("C:\\x+(y)\\t.ts", "win32"), false);
+    assert.equal(plainPath("C:\\work\\D:\\t.ts", "win32"), false);
+    assert.equal(plainPath("/a:b/t.ts", "linux"), false);
+  });
+
   it("narrows to some of the files and cannot widen again", async () => {
     const { bound } = runner();
     const narrowed = bindTestRunner(granted, bound).narrow(["a"]);
@@ -265,8 +297,11 @@ describe("grants", () => {
     const names = [...corpusGrant({ env: { TF_CORPUS: "c.tfv" }, here, cwd: () => "/work" })];
     assert.deepEqual(names.map(([name]) => name), [...names.map(([name]) => name)].sort());
     assert.equal(names[0]![1], resolve("/work/c.tfv"));
-    assert.equal(names[1]![1], resolve("/repo/code/specs/fixtures/test-bootstrap-v1/cases.tfv"));
+    const [first] = [...corpusGrant({ env: {}, here, cwd: () => "/work" }).values()];
+    assert.equal(first, resolve("/repo/code/specs/fixtures/test-bootstrap-v1/cases.tfv"));
+    assert.equal(names.length, 1, "a set TF_CORPUS is the only place (CWE-754)");
     assert.equal(corpusGrant({ env: {}, here, cwd: () => "/work" }).size, 3);
+    assert.throws(() => corpusGrant({ env: { TF_CORPUS: "" }, here, cwd: () => "/work" }), /\.tfv/);
     assert.throws(() => corpusGrant({ env: { TF_CORPUS: "/etc/passwd" }, here, cwd: () => "/work" }), /\.tfv/);
   });
 });
@@ -291,7 +326,7 @@ describe("main", () => {
     assert.equal(program, "/node");
     assert.deepEqual(args.slice(1, 4), ["--import", "file:///never-pass.js", "--test"]);
     assert.equal(options.cwd, "/work");
-    assert.deepEqual(options.env, {});
+    assert.deepEqual(options.env, testEnvironment(host.platform, host.env));
     assert.equal(out(), "TAP");
     assert.equal(err(), "noise");
   });
@@ -302,6 +337,16 @@ describe("main", () => {
     const { host, out } = fakeHost({ env: { TF_CORPUS: "c.tfv" }, readFs });
     assert.equal(await main(host), 0);
     assert.match(out(), /^TAP version 14\n# tf-lane: typescript\n# tf-seed: 0\n1\.\.85\n/);
+  });
+
+  it("fails on a missing TF_CORPUS although the checkout copy exists (CWE-754)", async () => {
+    const here = "/repo/code/packages/typescript/test-bootstrap-cli/dist";
+    const [checkout] = [...corpusGrant({ env: {}, here, cwd: () => "/work" }).values()];
+    const readFs = fakeReadFs({ [checkout!]: { content: bytes("never read") } });
+    const { host, out, err } = fakeHost({ env: { TF_CORPUS: "absent.tfv" }, readFs });
+    assert.equal(await main(host), 1);
+    assert.equal(out(), "");
+    assert.match(err(), /could not be found/);
   });
 
   it("reports an unexpected error on one line and fails", async () => {

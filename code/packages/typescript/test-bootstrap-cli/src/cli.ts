@@ -18,6 +18,10 @@
  * | 1      | a test failed, or the run could not be made          |
  * | 2      | the command line was wrong                           |
  *
+ * The exit status is the only verdict.  What a test run writes comes from the
+ * tests themselves and is untrusted: it may hold terminal escapes, `::` CI
+ * commands or a forged TAP document, and must not be parsed for a verdict.
+ *
  * A test run passes its own status through, so a runner that reports a failure
  * is never turned into success.
  */
@@ -91,7 +95,11 @@ export function plan(args: readonly string[]): Plan {
   const seed = BigInt(seedFlag);
   const sabotage = String(flags["sabotage"]);
 
-  if (files.length > 0 && flags["self-corpus"] !== true) {
+  // Running only the corpus would report success for files that never ran.
+  if (files.length > 0 && flags["self-corpus"] === true) {
+    return usage("usage error: --self-corpus takes no test files");
+  }
+  if (files.length > 0) {
     // Test files understand only `never-pass`.  Running them unsabotaged
     // under another name would claim a check that was not made.
     if (sabotage !== "none" && sabotage !== "never-pass") {
@@ -112,7 +120,10 @@ function runProblem(code: TestRunErrorCode, files: readonly string[]): string {
     case "NOT_FOUND":
       return files.length === 1 ? `test file not found: ${named}` : `test file not found among: ${named}`;
     case "NOT_GRANTED":
-      return "test file refused: name a .js or .ts file (or .cjs, .mjs, .cts, .mts) whose path holds no * ? [ or {";
+      return (
+        "usage error: test file refused: name a .js or .ts file (or .cjs, .mjs, .cts, .mts); every part of its " +
+        "full path, parent directories included, may hold only A-Z a-z 0-9 . _ - @ + = , ~ and space"
+      );
     case "TIMED_OUT":
       return "the test run was stopped: it took too long";
     case "OUTPUT_LIMIT_EXCEEDED":
@@ -130,7 +141,8 @@ async function runFiles(chosen: Extract<Plan, { kind: "files" }>, ports: Ports):
   } catch (error) {
     if (!(error instanceof PortError)) throw error;
     ports.report.problem(runProblem(error.code as TestRunErrorCode, chosen.files));
-    return { status: FAILURE_EXIT };
+    // A refused path is a wrong command line: nothing was started.
+    return { status: error.code === "NOT_GRANTED" ? USAGE_EXIT : FAILURE_EXIT };
   }
 }
 

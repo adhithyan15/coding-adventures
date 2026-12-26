@@ -5,7 +5,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -60,6 +60,43 @@ describe("negative controls", () => {
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^problem: test file not found: tests[\\/]fixtures[\\/]absent\.ts$/m);
     assert.equal(cli(["--nope"]).status, 2);
+  });
+
+  it("a passing file beside a glob-shaped one is refused, not half run (CWE-754)", () => {
+    // Made here, under dist/, so that every parent directory is the checkout's.
+    const scratch = mkdtempSync(join(PACKAGE, "dist", "glob-"));
+    try {
+      const failing = 'import { test } from "node:test";\ntest("must run", () => { throw new Error("ran"); });\n';
+      mkdirSync(join(scratch, "x+(y)"));
+      const names = ["a@(b).js", "c+(d).js", join("x+(y)", "bad.js"), "ab.js"];
+      // A backslash is part of a name only on POSIX.
+      if (process.platform !== "win32") names.push("g\\h.js");
+      for (const name of names) writeFileSync(join(scratch, name), failing);
+      for (const name of names.filter((each) => each !== "ab.js")) {
+        for (const files of [[join(scratch, name)], [fixture("passing.ts"), join(scratch, name)]]) {
+          const result = cli(["--", ...files]);
+          assert.equal(result.status, 2, `${name}: ${result.stdout}${result.stderr}`);
+          assert.equal(result.stdout, "", name);
+          assert.match(result.stderr, /^problem: usage error: test file refused/);
+          assert.ok(!result.stderr.includes(scratch) && !result.stderr.includes("bad.js"), "no path is echoed");
+        }
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("after --, a flag's name is a file and cannot short-circuit the run (CWE-88)", () => {
+    for (const name of ["--version", "--help"]) {
+      const result = cli(["--", fixture("failing.ts"), name]);
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /test file refused/);
+      assert.equal(result.stdout, "");
+    }
+  });
+
+  it("--self-corpus with a test file is a usage error (CWE-754)", () => {
+    assert.equal(cli(["--self-corpus", fixture("failing.ts")]).status, 2);
   });
 
   it("a test sees none of the caller's environment", () => {

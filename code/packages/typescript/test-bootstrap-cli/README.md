@@ -16,8 +16,8 @@ bin/cli.mjs --> cli.host.ts  builds the four ports  --> cli.ts  plan() + execute
 ## Usage
 
 ```sh
-test-bootstrap tests/a.test.ts tests/b.test.ts      # run test files
-test-bootstrap --sabotage never-pass tests/a.test.ts # must fail (negative control)
+test-bootstrap -- tests/a.test.ts tests/b.test.ts      # run test files
+test-bootstrap --sabotage never-pass -- tests/a.test.ts # must fail (negative control)
 test-bootstrap                                       # run the self-corpus
 test-bootstrap --sabotage always-pass                # must fail (TF01 section 6)
 test-bootstrap --help
@@ -26,8 +26,15 @@ test-bootstrap --help
 From a checkout: `node code/packages/typescript/test-bootstrap-cli/bin/cli.mjs`.
 Node 22.18 or later.
 
+In a script, always put test files after `--`, so that a file named `--version`
+stays a file.
+
 Exit status: `0` passed, `1` a test failed or the run could not be made, `2`
 the command line was wrong.
+
+**The exit status is the only verdict.** What a test run writes is produced by
+the tests and is untrusted: it may hold terminal escapes, `::` CI commands or a
+forged TAP document. Do not parse it for a verdict.
 
 `--reporter`, `--filter`, `--bail` and `--timeout` are accepted and have no
 effect, as before the command moved here.
@@ -38,11 +45,17 @@ effect, as before the command moved here.
   option adds it back. A test that needs a value receives it by injection. A
   test that starts a program by bare name will not find it.
 - A test file is named by path (`.js`, `.ts`, `.mjs`, `.mts`, `.cjs`, `.cts`).
-  A path holding `* ? [ {` is refused, because `node --test` reads it as a
-  pattern.
+- `node --test` reads a file argument as a glob pattern and can silently run
+  nothing, or another file. So every part of the file's full path, parent
+  directories included, may hold only `A-Z a-z 0-9 . _ - @ + = , ~` and space
+  (on Windows also `\` as a separator and a leading drive letter). Anything else
+  is a usage error. A checkout under such a directory, for example
+  `Program Files (x86)` or one with non-ASCII letters, cannot be tested.
+- `--self-corpus` takes no test files.
 - A run is stopped after 10 minutes or 16 MiB of output. Stopping it ends the
   `node --test` process; a grandchild it started may outlive it.
-- `TF_CORPUS` may name another copy of the self-corpus (a `.tfv` file).
+- `TF_CORPUS` may name another copy of the self-corpus (a `.tfv` file). When it
+  is set, no other copy is read: if it is missing, the run fails.
 
 ## Ports
 
