@@ -92,16 +92,32 @@ container. The durable record is therefore the branches themselves.
   | `Warehouse-Base: <full sha>` | for a stacked branch: the base tip it was built on, needed to replay it after a squash merge (§6.2) |
   | `Warehouse-Closes: #<issue>` | issues the PR closes |
 
+  Git reads trailers only from a message's **last paragraph**. Keep the
+  `Warehouse-*` lines in the same block as any attribution lines, with no
+  blank line between them. A `Warehouse-*` line anywhere else is ignored by
+  git, so the script blocks such a branch until a later commit states the
+  same key and value correctly.
+
+  A branch's **own commits** are `origin/main..<branch>`, less everything
+  reachable from its `Warehouse-Base`. Without that exclusion a stacked
+  branch would inherit its base's title, dependencies and age.
+
+  `Warehouse-Base: none` clears an earlier base. Use it after replaying a
+  stacked branch whose base was rewritten before it merged (§9).
+
   The PR body comes from the branch's own commit messages, oldest first:
   `git log --reverse --format=%B origin/main..<branch>`. So commit
   messages must already explain what changed and why. CLAUDE.md asks for
-  that anyway.
+  that anyway. Merge commits are left out of the body, and so are the
+  `Warehouse-*` trailers; `Warehouse-Closes` becomes `Closes #n` lines at
+  the end.
 - **W3. Warehoused branches are exactly the agent branches with no PR.**
   An agent finds them by listing `refs/remotes/origin/claude/*` (or its
   own prefix) and dropping each branch that has a PR, open or merged
   (`GET /repos/{o}/{r}/pulls?head=<owner>:<branch>&state=all`). There is
   no separate list to keep in sync. This also follows CLAUDE.md rule 9: a
   shared markdown table would conflict exactly like the old `lessons.md`.
+  A branch with no commits of its own holds no work and is not listed.
 - **W4. A scratch log is optional and never authoritative.** An agent may
   keep notes, such as what it verified and when, but git and the GitHub
   API are the truth.
@@ -260,15 +276,49 @@ one.
 
 Phase 1 is this convention, followed by hand. Phase 2 moves it into
 `code/scripts/ci_warehouse.py`, with unit tests that inject the GitHub
-API (CI-S16: no monkey patching). It will offer these commands:
+API, git and the clock (CI-S16: no monkey patching). It offers these
+commands:
 
 | Command | Does |
 |---|---|
-| `status` | queue depth (zombies excluded), running runs, age of the oldest live queued run, this agent's PRs in flight |
-| `can-release` | exit 0 when Q1 and Q3 allow one release |
-| `list` | warehoused branches (W3) with their trailers and whether each is releasable (O1, O3) |
-| `next` | the branch FIFO picks (O1, O2) |
-| `release <branch>` | O4–O6, stopping at the first failure |
+| `status [--mine <PR>]...` | queue depth (zombies excluded), running runs, age of the oldest live queued run, and which of the named PRs are in flight |
+| `can-release` | exit 0 when Q1 and Q3 allow one release, 1 otherwise |
+| `list [--prefix claude/]` | warehoused branches (W3) with their trailers, age, and whether each is releasable (O1, O3) |
+| `next [--prefix claude/]` | the branch FIFO picks (O1); O2 concerns pushes to open PRs, so it does not apply here |
+| `release <branch> [--dry-run]` | the mechanical part of O6 only |
+
+Exit status 2 means `git` or `gh` failed. `list` and `next` read the clone
+as it is, so fetch first. `release` fetches by itself.
+
+**Q3 is stateless.** To check for back pressure, pass the previous reading
+to `can-release` or `release`:
+`--previous-oldest-min <N> --elapsed-min <M>`. It is back pressure when the
+oldest live queued run aged by at least `M` minutes, less a 2 minute
+tolerance. `M` must exceed the tolerance. Without both values Q3 is not
+checked.
+
+**What `release` does.** It refuses unless all of these hold:
+
+- the name is a valid branch name other than `main`;
+- the branch is on `origin`, has no PR, has commits of its own, and is
+  releasable;
+- its pushed tip contains the current `origin/main`;
+- the queue has room.
+
+It then opens a ready-for-review PR (W2), enables squash auto-merge and
+prints the PR number. `--dry-run` makes no GitHub write.
+
+**What stays manual:** O4 (merge or replay onto `main`, backup tag, shard
+ranks), O5 (re-verification, which differs per package), V3, pushing the
+result, and `/babysit-pr`. The script checks only the outcome of O4, that
+the tip contains `main`.
+
+**How "has reached main" is judged.** A `Warehouse-Base` commit has reached
+`main` when it is an ancestor of `origin/main`, or belongs to a PR merged
+into `main`. A base that was rewritten before its PR was opened satisfies
+neither, and the branch stays blocked: replay it (O4) and add
+`Warehouse-Base: none`. A `Warehouse-After` entry is met only by a PR
+merged into `main`.
 
 A working prototype of `status` and `can-release` has been in use since
 2026-12-25, and the thresholds in §2 and §6.1 are the ones it has used.
