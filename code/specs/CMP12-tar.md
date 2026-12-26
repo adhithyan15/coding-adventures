@@ -492,10 +492,10 @@ and Windows have no equivalent in `node:fs`; the adapter **refuses** there
 rather than fall back to path strings (§8 D5). This relies on a trusted host and
 procfs. Any failure on the procfs route is fatal; there is no fallback.
 
-`/proc/self/fd` lies **outside the path scope any grant declares**, and the
-traversal opens and identity `fstat` calls on the adapter's own directories are
-not among the per-root grant's declared write and create actions. Both are
-recorded as **analyzer gaps** (§11). Neither counts as a clean pass.
+The walk's directory opens and the identity `fstat` calls are declared in the
+per-root grant (§8 D11). `/proc/self/fd` lies **outside the path scope any grant
+declares**. It is recorded as an **analyzer gap** (§11) and does not count as a
+clean pass.
 
 ### 4.3 Extraction policy
 
@@ -733,7 +733,7 @@ an implementation choice.
 | D8 | GNU long names are read only; the writer uses PAX. | One write format; matches #22979. | A consumer's reader handles GNU long names but not PAX. |
 | D9 | A repeated path is refused; there is no "last one wins". | Replacement needs delete or truncate authority and helps smuggling. | A consumer must read appended (`tar -r`) archives. |
 | D10 | `parse` rejects unsafe names rather than reporting them. | No consumer of `parse` can join a hostile path by accident. | A consumer needs to inspect hostile archives; then as a separate, clearly unsafe surface. |
-| D11 | The native adapter declares **two grants**. (a) **Minting:** create exactly one new directory with one given name inside a consumer-supplied parent handle, plus the open and `fstat` calls minting needs. (b) **Per root:** filesystem write and mkdir (`fs` `write` and `create`) inside that root only; no read, list, delete, rename, chmod or chown. The consumer attenuates its own wider authority to each before passing it in (rule 18). `/proc/self/fd` is an analyzer gap outside the declared path scope, not a clean pass. | Smallest authority that can extract into a directory known to be new. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
+| D11 | The native adapter declares **two grants**. (a) **Minting:** create exactly one new directory with one given name inside a consumer-supplied parent handle, plus the open and `fstat` calls minting needs. (b) **Per root**, inside that root only: mkdir and exclusive create-file, with writing to the files so created (`fs` `create` and `write`); and open-directory (`O_DIRECTORY\|O_NOFOLLOW`) and `fstat` on directories, for the walk and the `(dev, ino)` check. It excludes reading file contents, listing directories, deleting, renaming, chmod and chown. The consumer attenuates its own wider authority to each before passing it in (rule 18). `/proc/self/fd` is an analyzer gap outside the declared path scope, not a clean pass. | Smallest authority that can extract into a directory known to be new. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
 
 ## 9. Migration
 
@@ -787,7 +787,9 @@ Other archive code in the repository, none of it npm `tar`:
 code/packages/typescript/tar/           capabilities: []   (pure)
 code/packages/typescript/tar-node-fs/   (a) mint: create one named directory in
                                             a supplied parent; open, fstat
-                                        (b) per root: fs write, fs create (mkdir)
+                                        (b) per root: mkdir, exclusive create-file
+                                            and write; open-directory and fstat
+                                            on directories
                                         hand-written bridge
 ```
 
@@ -797,11 +799,12 @@ Gaps to record in the adapter's README, not to paper over. An unresolved gap is
 - the manifest schema expresses an `fs` target as a path or glob, not as a
   runtime handle or a single-name grant. The bridge is hand-written, to be
   generated from Warrant capability contracts;
-- `/proc/self/fd` is outside the declared path scope;
-- the traversal opens and identity `fstat` calls inside the root (§4.2) are not
-  among grant (b)'s declared actions. If the analyzer classes them as `fs`
-  `read`, the adapter does not quietly declare it: that goes back for a new
-  decision.
+- `/proc/self/fd` is outside the declared path scope.
+
+Grant (b) excludes reading file contents, listing directories, deleting,
+renaming, chmod and chown. The schema has no separate action for opening a
+directory or for `fstat`; if the bridge has to spell them `fs` `read`, that
+entry covers only those two operations on directories and nothing more.
 
 The core has no runtime dependencies. Each package has `BUILD`, `README.md`,
 `CHANGELOG.d/_meta.md` and `required_capabilities.json`, written in literate
