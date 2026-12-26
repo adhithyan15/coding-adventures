@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | r2, 2026-12-26: approved by the owner as drafted, with Q1–Q4 answered yes (§8). Specification only: no code, gate change or workflow lands with it. |
+| **Status** | r3, 2026-12-26: approved by the owner as drafted (r2), with Q1–Q4 answered yes (§8); r3 adds the owner's contracts-only rule for dependents (§3.1). Specification only: no code, gate change or workflow lands with it. |
 | **Amends** | [VER31](VER31-tiered-release-standard.md) §5 (F2, F5, F8, F13) and §6.2 (lane packages); proposes how REPO01 step 1d is met. |
 | **Adopts** | [VER37](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md) (contract packages, test kits, composers) as the shape of every published TypeScript package. |
 | **Extends** | [VER08b](VER08b-runtime-capability-conformance.md) §12 with a live TypeScript/Node lane. |
@@ -86,6 +86,60 @@ comes from its test program (§5).
 **Pilot change.** VER37 D13 chose an in-memory file system as its acceptance pilot. This spec
 proposes `directed-graph` as the first pilot instead (Q1): it has a contract with no open defects,
 no host access, no dependencies, and two packages that are waiting on it.
+
+### 3.1 Dependents see only contracts: a fix does not fan out
+
+The owner, 2026-12-26: "One of the things we want to decouple is that changing one package fans out
+change. Instead, I would love for each of the things that depend on the directed graph to only
+depend on the contracts package. If we fix a bug in the implementation, no need to change all these
+packages."
+
+**Today.** 95 packages list `@coding-adventures/directed-graph` in `package.json`, so a one-line fix
+in it rebuilds, re-tests and (once published) would re-release all of them. Only **7** import it in
+their sources: `state-machine`, `cli-builder`, `tree`, `diagram-layout-graph`, `markov-chain`,
+`spreadsheet-engine` and `todo-app`. The rest list it because BUILD files chain-install transitive
+`file:` dependencies, mostly through `state-machine` (54 dependents) and `cli-builder` (11).
+
+**The rule.** Every package that uses a graph, except a `*-composition` package, depends on
+`directed-graph-contracts` only. It receives a `DirectedGraphFactory` (or the labeled one) as a
+constructor or function parameter and never names an implementation (VER37 R4 and R6, which the
+VER37 policy check enforces). The same holds one level up: a lexer that needs a DFA depends on
+`state-machine-contracts` and receives a factory, not `state-machine`'s implementation.
+
+**What then rebuilds.**
+
+| Change | Rebuilds and re-releases |
+|---|---|
+| a fix inside `directed-graph-adjacency-implementation` | that package, its test program, and the `*-composition` packages that wire it in. No library. |
+| a change to `directed-graph.warrant` that changes the generated contracts | every package that depends on the contracts. This is intended: the promise changed. A comment-only change regenerates nothing (VER37 §11). |
+
+Published packages follow the same lines (§4.3, VER31e): a published library inlines the contracts
+it types against and no implementation, so a fixed implementation reaches users through the
+implementation's and compositions' own release repositories, without touching the libraries.
+
+**Acceptance check.** A test in the build tool's conformance suite computes the affected set
+(`affected_nodes`) for a change inside the implementation and requires it to equal {the
+implementation, its test program, its compositions}. Its negative control adds a library that
+imports the implementation directly and must make the test fail. The count of packages listing an
+implementation in `package.json`, outside compositions, is ratcheted down and may never grow.
+
+**Migration, in small pull requests** (after §6 step 4 exists). Each batch keeps the old API
+working for its own dependents, so no batch forces a change on the 54 packages above it:
+
+1. `directed-graph` itself becomes a thin package re-exporting the implementation through the
+   contracts' types, so the 95 manifests keep working while the batches below land.
+2. `state-machine`, `tree`, `cli-builder`: each takes a graph factory parameter, and gains a
+   `*-composition` package that wires the adjacency implementation in and offers today's API, so
+   their dependents switch by changing one import.
+3. `diagram-layout-graph`, `markov-chain`, `spreadsheet-engine`: the same.
+4. `todo-app` imports a composition.
+5. The 54 + 11 + 1 transitive dependents of step 2 move, a few per pull request, from the hubs'
+   implementations to their contracts or compositions; each move removes the chain-installed
+   `directed-graph` line from that package's BUILD and `package.json`.
+6. When nothing outside compositions lists it, the thin `directed-graph` package is retired (or
+   kept as a composition for outside users; owner's call at that point).
+
+Each batch must leave the acceptance check's count lower, never higher.
 
 ## 4. Amendments to VER31
 
@@ -188,7 +242,9 @@ Each step is its own pull request, with tests and at least one negative control.
    `directed-graph` and refuses each planted gap.
 7. **Owner step:** first publication by hand (VER31 §9.3), after the `@coding-adventures` npm
    organization exists. **Nothing is published without the owner.**
-8. Repeat 2–6 for `state-machine`, closing its open contract rows first; then `cli-builder`
+8. **Dependents move to contracts** (§3.1), batch by batch, with the fan-out acceptance check in
+   place before the first batch.
+9. Repeat 2–6 for `state-machine`, closing its open contract rows first; then `cli-builder`
    (closing D7, D11, D12, D15, D18, D19, #22691, #22976) with `cli-builder-composition`; then
    `test-bootstrap`.
 
@@ -215,3 +271,4 @@ Each question below was answered **yes**.
 
 - r1, 2026-12-26: first draft.
 - r2, 2026-12-26: owner approved as drafted; Q1–Q4 answered yes.
+- r3, 2026-12-26: §3.1, the owner's rule that dependents depend on contracts only, with the measured fan-out, an acceptance check and a migration plan; §6 step 8.
