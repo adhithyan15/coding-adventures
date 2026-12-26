@@ -100,6 +100,8 @@ decoder, BOM not stripped). Nothing is silently truncated.
   - the writer never emits base-256 (it uses PAX).
 
 Every number must satisfy `|n| <= Number.MAX_SAFE_INTEGER` and its own limit.
+`mode` is at most `0o7777777`; only its low 12 bits are meaningful and
+reported. `uid` and `gid` range from 0 to `2^53-1`.
 
 **Checksum.** The unsigned sum of the 512 header bytes, with the chksum field
 counted as eight spaces. It is verified before any other field is interpreted.
@@ -209,6 +211,7 @@ fixtures pin it.
 - **The `x` header** is named `PaxHeaders/<entry index>` (decimal, from 0, not
   counting `x` headers), with mode `0644`, uid, gid and mtime 0, empty owner
   names, and `size` equal to the payload length.
+- **A PAX `path` for a directory also ends in `/`.**
 - **A ustar field that PAX overrides holds a fixed safe placeholder, never a
   truncation:** `PaxPlaceholder` (with a trailing `/` for a directory) for
   name, with an empty prefix; `PaxPlaceholder` for linkname; zero for numbers;
@@ -286,6 +289,7 @@ interface ExtractOptions {
   its buffers;
 - memory held by the parser is bounded by one header block, one metadata
   payload, the global header map, one input chunk and one output chunk;
+- more than 1,024 consecutive empty chunks is `limit-exceeded`;
 - **sizes are checked before buffering.** A metadata size is checked against
   `maxMetaBytes` and `maxTotalMetaBytes` before anything is allocated for it; a
   file size against `maxEntryBytes` and `maxTotalBytes` at its header, before
@@ -361,7 +365,11 @@ One concession for real archives: `tar -C dir .` writes `./` and `./a`
   It does not apply to symlink targets;
 - the entry `./` itself denotes the root. It must be a directory and appear at
   most once; extraction creates nothing for it;
-- a lone `.` is refused.
+- a lone `.` is refused in an archive name;
+- `TarHeader.path` never ends in `/`. The `./` entry has path `.`. That path is
+  produced only for this entry, and `create` accepts it only as a directory. Its
+  mode is checked like any other (§4.3 rule 7). `create` strips one leading `./`
+  before writing, and writes the `.` entry as `./`.
 
 Nothing else is normalised.
 
@@ -409,7 +417,10 @@ parent.
 cannot be passed as a root. `extractTo` claims the root **synchronously, before
 its first await**, so two calls cannot share it; a second claim fails with
 `root-not-empty`. The brand guards against mistakes by the consumer. It is not a
-defense against a hostile provider, which is trusted code.
+defense against a hostile provider, which is trusted code. The core exports a
+factory that providers use to build an `ExtractionRoot`. The brand and the
+one-shot claim are private fields of that object. There is no module-level
+registry.
 
 **The root is empty by construction.** There is no listing operation, so a root
 is minted only by creating a new directory. The provider has no way to wrap an
@@ -430,7 +441,10 @@ It may create exactly one new directory, with one given name, inside a parent
 handle the consumer supplies, and perform the open and `fstat` calls that
 checking it needs. It can do nothing else. The consumer attenuates its own wider
 authority to this single-name grant before passing it in (CLAUDE.md rule 18).
-The name must be a single valid component.
+The name must be a single valid component. The parent is supplied as an
+already-open directory descriptor wrapped in an adapter type, never as a path
+string. `mint` calls `fstat` on that descriptor and addresses the new name
+through it.
 
 The Linux adapter mints in this order and refuses at the first failure:
 
@@ -468,7 +482,7 @@ The in-memory implementation mints the same way, by creating a new directory.
   open besides the root.
 - When the adapter first opens a directory it created, it records the
   directory's `(dev, ino)`. A later open of the same name that shows a different
-  pair is refused.
+  pair is refused. The `(dev, ino)` values are compared as `bigint`.
 - On **every** exit, success or failure, `extractTo` closes every handle it
   holds, the root included, and calls `return()` on the source iterator.
 - An empty name is rejected.
@@ -630,7 +644,9 @@ Coverage: at least 95% of lines and of branches, per source file.
   | filesystem | in-memory, with its own bounds on nodes and bytes |
 
   A crash, a timeout or a breach of any ceiling **fails the run**, and the input
-  is committed as a fixture.
+  is committed as a fixture. Each fuzz target also has a CI wall-clock timeout.
+  The current seed and case index are logged before each case, so a hang can be
+  replayed. The 256 MiB ceiling counts `heapUsed` plus `arrayBuffers`.
 - **Parser fixtures for NUL handling:** NUL followed by `\n`, `\r`, U+2028 and
   U+2029, in each of ustar fields, `L`/`K` payloads and PAX values.
 - **The fake filesystem** is an `ExtractionDirectory` that models inodes, symlink
@@ -733,7 +749,7 @@ an implementation choice.
 | D8 | GNU long names are read only; the writer uses PAX. | One write format; matches #22979. | A consumer's reader handles GNU long names but not PAX. |
 | D9 | A repeated path is refused; there is no "last one wins". | Replacement needs delete or truncate authority and helps smuggling. | A consumer must read appended (`tar -r`) archives. |
 | D10 | `parse` rejects unsafe names rather than reporting them. | No consumer of `parse` can join a hostile path by accident. | A consumer needs to inspect hostile archives; then as a separate, clearly unsafe surface. |
-| D11 | The native adapter declares **two grants**. (a) **Minting:** create exactly one new directory with one given name inside a consumer-supplied parent handle, plus the open and `fstat` calls minting needs. (b) **Per root**, inside that root only: mkdir and exclusive create-file, with writing to the files so created (`fs` `create` and `write`); and open-directory (`O_DIRECTORY\|O_NOFOLLOW`) and `fstat` on directories, for the walk and the `(dev, ino)` check. It excludes reading file contents, listing directories, deleting, renaming, chmod and chown. The consumer attenuates its own wider authority to each before passing it in (rule 18). `/proc/self/fd` is an analyzer gap outside the declared path scope, not a clean pass. | Smallest authority that can extract into a directory known to be new. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
+| D11 | The native adapter declares **two grants**. (a) **Minting:** create exactly one new directory with one given name inside a consumer-supplied parent handle, plus the open and `fstat` calls minting needs. (b) **Per root**, inside that root only: mkdir and exclusive create-file, with writing to the files so created (`fs` `create` and `write`); and open-directory (`O_DIRECTORY\|O_NOFOLLOW`) and `fstat` on directories, for the walk and the `(dev, ino)` check. Setting the modification time of a file this grant created, through its own descriptor, is part of write. It grants no other metadata change. It excludes reading file contents, listing directories, deleting, renaming, chmod and chown. The consumer attenuates its own wider authority to each before passing it in (rule 18). `/proc/self/fd` is an analyzer gap outside the declared path scope, not a clean pass. | Smallest authority that can extract into a directory known to be new. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
 
 ## 9. Migration
 
@@ -805,6 +821,10 @@ Grant (b) excludes reading file contents, listing directories, deleting,
 renaming, chmod and chown. The schema has no separate action for opening a
 directory or for `fstat`; if the bridge has to spell them `fs` `read`, that
 entry covers only those two operations on directories and nothing more.
+
+This limit is not enforced by the manifest and is recorded as a gap. A test with
+an injected fake checks that the adapter never reads file contents or lists a
+directory.
 
 The core has no runtime dependencies. Each package has `BUILD`, `README.md`,
 `CHANGELOG.d/_meta.md` and `required_capabilities.json`, written in literate
