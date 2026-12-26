@@ -168,6 +168,18 @@ test that forges it. The package README lists the other limits.
 
 ---
 
+### 6.2 Planned: `--dom` for React tests
+
+Not implemented. `--dom` adds a preload, `test-bootstrap/dom`, that installs
+the globals of the repo-owned `dom-env` once, before any test module loads,
+and test-bootstrap gains `createExpect(matchers)`. test-bootstrap takes no
+dependency on `dom-env`: the preload imports the sibling package by a fixed
+relative URL, and only if the package under test declares it as `file:`. See
+[BR05 §7](BR05-react-testing-dom.md#7-the-runner-option-test-bootstrap---dom)
+and [CI-S16 R7](CI-S16-no-monkey-patching.md#the-runner-realm-exception).
+
+---
+
 ## 7. Migration Pilot: `code/packages/typescript/bitset`
 
 As the first proof of Vitest retirement:
@@ -229,7 +241,7 @@ packages". Provided = already present before this change or added in section 8.2
 | `vi.mock`/`jest.mock` 2/2, `vi.hoisted` 1/1, `vi.resetModules` 1/1 | | **not provided** (dependency inversion) |
 | `vi.stubGlobal` 6/3, `vi.stubEnv` 1/1 | | **not provided** (inject the capability) |
 | `vi.waitFor` / `vi.setConfig` | 1/1, 1/1 | not provided (use awaited promises) |
-| jest-dom matchers (`toBeInTheDocument` 17/8, `toHaveAttribute` 8/4, `toHaveTextContent` 6/6, `toHaveClass`, `toHaveValue`, `toHaveFocus`, `toBeDisabled`, `toBeEmptyDOMElement`) and `@testing-library`/`jsdom` imports | 55/21 | **not provided**: needs a DOM wrapper interface plus a simulated DOM; separate wave |
+| jest-dom matchers (`toBeInTheDocument` 17/8, `toHaveAttribute` 8/4, `toHaveTextContent` 6/6, `toHaveClass`, `toHaveValue`, `toHaveFocus`, `toBeDisabled`, `toBeEmptyDOMElement`) and `@testing-library`/`jsdom` imports | 55/21 | **not provided**: the DOM interface and simulated DOM are BR04's `DomPort` and its fakes; separate waves (BR04 E5-E8) |
 | tests importing `node:fs`/`node:os`/`node:child_process` directly | 281/27 | not a runner feature: filesystem capability fakes (rule 17) |
 
 Only `gradient-descent` uses Jest. It needs `describe/it/expect`, `toBe`,
