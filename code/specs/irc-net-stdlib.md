@@ -167,6 +167,23 @@ The event-loop implementations (`irc-net-selectors` and below) avoid this by bei
 
 ## Implementation
 
+## Stopping the loop
+
+`stop()` may be called from any thread, or from a signal handler, at any time,
+including **before** `run()` has started. The contract:
+
+- A `stop()` stays pending until one `run()` honours it. A `run()` that finds a
+  pending stop closes the listener and returns without accepting anyone.
+- `run()` consumes the request as it returns, so the same loop object can be run
+  again with a new listener.
+- So a `stop()` made after a `run()` has already returned is also kept, and
+  ends the next `run()` at once.
+
+`run()` must never clear the stop request on the way *in*: a signal that lands
+after the handlers are installed but before `run()` would be silently lost
+(CWE-364, signal handler race condition). The `_running` flag in the sketch
+below is not a substitute for this contract.
+
 ### Python
 
 ```python

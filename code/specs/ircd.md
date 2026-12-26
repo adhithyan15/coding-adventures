@@ -227,6 +227,9 @@ On SIGINT or SIGTERM:
 
 The `ERROR` message is required by RFC 1459 when a server disconnects a client.
 
+Known gap (follow-up issue to be filed): `irc-net-selectors` closes the
+connections on shutdown without sending that `ERROR` message.
+
 A signal may arrive after the handlers are installed but before `run()` starts.
 It must still shut the server down: `stop()` stays pending until a `run()`
 honours it (see [irc-net-selectors.md](irc-net-selectors.md), "Stopping the
