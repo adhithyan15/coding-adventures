@@ -1,7 +1,9 @@
 # UI92 — Mosaic as Verified Building Blocks: a VER audit and a recast plan
 
-**Status:** Draft for owner review, 2026-12-21. Nothing here is implemented.
-Decisions in §10 are open.
+**Status:** Draft for owner review, 2026-12-21; status revised 2026-12-25.
+Nothing of the recast plan is implemented, except that the `DomPort` of §7.2
+now has a contract and test fakes ([BR04](BR04-repo-owned-dom.md) B1,
+`typescript/dom-port`). Decisions in §10 are open.
 **Tracked by:** [#22260](https://github.com/adhithyan15/coding-adventures/issues/22260)
 (Mosaic backlog) and the issues this spec names.
 **Builds on:** [VER00](VER00-verified-shipping-program.md) (evidence ladder,
@@ -336,6 +338,10 @@ Measured from what Mosaic actually uses today (A2 §platform coupling, A3 §9).
 | **`PackageSource`** (compile time) | list roots, read a manifest, read a file | missing, ambiguous and huge packages; symlink escape |
 | **`ArtifactSink`** (compile time) | write a file atomically, declare an export | write failure, a collision |
 
+`DomPort` is defined by [BR04 §5](BR04-repo-owned-dom.md#5-layer-1--the-domport-contract),
+which is the one contract that replaces `jsdom` (owner decision, 2026-12-25).
+Its row above is a summary; BR04 governs its operations and faults.
+
 There is **no default implementation** of any port. The application boundary
 links the adapter explicitly (CLAUDE.md rules 16–18). `BrowserFiles` loses its
 `globalThis` default, the SwiftUI host stops being found by reflection, and the
@@ -392,7 +398,7 @@ The alternatives are in §10, D3.
 | `mosaic-driver` (no tests, no consumer) | Delete, or test it and give it a consumer | — |
 | `toolkit-xaml-showcase`, `toolkit-multi-demo`, `hello-dialog-xaml` (stale copies with no BUILD) | Delete once per-component demos exist | — |
 | `mosaic-emit-win32` (spec only) | Leave as a draft spec | — |
-| Markdown backlogs in `task-app/BACKLOG.md`, `venture-browser/ACCEPTANCE-BACKLOG.md` and UI38 §11 | Migrate to GitHub Issues, as `MOSAIC-BACKLOG.md` was | — |
+| Markdown backlogs in `task-app/BACKLOG.md` and UI38 §11 (`venture-browser/ACCEPTANCE-BACKLOG.md` was retired on 2026-12-26) | Migrate to GitHub Issues, as `MOSAIC-BACKLOG.md` was | — |
 
 ## 9. Order of work
 

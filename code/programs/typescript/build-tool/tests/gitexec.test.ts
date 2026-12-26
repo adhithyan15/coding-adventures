@@ -333,12 +333,32 @@ describe("an environment built from nothing", () => {
         process.platform === "win32" ? "C:\\Windows-sentinel" : undefined,
       );
     });
-    // Unset or empty, there is nothing to copy.
+    // Unset or empty, there is nothing to copy: the key is there, empty.
     for (const value of [undefined, ""]) {
       withEnv({ SYSTEMROOT: value }, () => {
-        expect(gitEnv(repo, true)).not.toHaveProperty("SYSTEMROOT");
+        expect(gitEnv(repo, true)?.SYSTEMROOT).toBe("");
       });
     }
+  });
+
+  it("names every variable libuv would copy into a Windows child", () => {
+    // libuv fills in each of these from the parent when the environment it
+    // is given lacks it. Naming them all is what stops that.
+    const copied = [
+      "PATH", "HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "SYSTEMDRIVE", "SYSTEMROOT",
+      "TEMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR",
+    ];
+    const repo = path.join(tempDir(), "repo");
+    fs.mkdirSync(repo);
+    withEnv(Object.fromEntries(copied.map((name) => [name, `parent-${name}`])), () => {
+      const env = gitEnv(repo, true) ?? {};
+      for (const name of copied) {
+        expect(Object.hasOwn(env, name), name).toBe(true);
+        expect(env[name], name).toBe(name === "SYSTEMROOT" ? "parent-SYSTEMROOT" : "");
+      }
+      // Elsewhere libuv copies nothing, and none of them is named.
+      for (const name of copied) expect(gitEnv(repo, false)).not.toHaveProperty(name);
+    });
   });
 
   it("sets the ceiling to the parent of the resolved root", () => {
@@ -460,6 +480,56 @@ describe("which git", () => {
       restore("PATH", saved);
     }
     expect(h.tripped(), "the build tool started a planted git").toBe(false);
+  });
+
+  posixOnly("refuses a git elsewhere in the checkout around the root", () => {
+    // A submodule (its ".git" is a file), and a --root subdirectory with no
+    // ".git" of its own: the outer checkout's git is refused for both.
+    const root = fs.realpathSync.native(tempDir());
+    const outer = path.join(root, "outer");
+    const sub = path.join(outer, "sub");
+    const subdirectory = path.join(outer, "code");
+    for (const dir of [path.join(outer, ".git"), sub, subdirectory]) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(sub, ".git"), "gitdir: ../.git/modules/sub\n");
+    const tools = path.join(outer, "tools");
+    const opt = path.join(root, "opt");
+    for (const dir of [tools, opt]) {
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    }
+    for (const repo of [sub, subdirectory]) {
+      expect(resolveGit(repo, tools, 0), repo).toBeUndefined();
+      expect(resolveGit(repo, opt, 0), "control").toBe(path.join(opt, "git"));
+    }
+  });
+
+  posixOnly("never searches a relative entry, even one the walk would pass", () => {
+    // The walk reads a relative path against names it cannot place, so most
+    // relative entries are refused by it too. ".." is not: with a git in the
+    // working directory and one in its parent, the walk checks the first and
+    // the lookup would answer the second. Only the absolute-entry filter
+    // stands there.
+    const root = fs.realpathSync.native(tempDir());
+    const cwd = path.join(root, "a", "b");
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(repo);
+    for (const dir of [path.dirname(cwd), cwd]) {
+      fs.writeFileSync(path.join(dir, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    }
+    const saved = process.cwd();
+    process.chdir(cwd);
+    try {
+      expect(fs.existsSync(path.join("..", "git")), "control: the entry reaches a git").toBe(true);
+      // uid 0 switches off the ownership rule: these files are the test's own.
+      expect(resolveGit(repo, "..", 0)).toBeUndefined();
+      expect(resolveGit(repo, path.dirname(cwd), 0), "control: spelled absolutely")
+        .toBe(path.join(path.dirname(cwd), "git"));
+    } finally {
+      process.chdir(saved);
+    }
   });
 
   posixOnly("fails, never guesses, when no git is trusted", () => {
