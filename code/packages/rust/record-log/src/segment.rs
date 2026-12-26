@@ -67,7 +67,10 @@ impl Layout {
         let first = (HEADER_LEN as u64).next_multiple_of(unit);
         let largest =
             (u64::from(max_record) + (HEAD_LEN + TRAILER_LEN) as u64).next_multiple_of(unit);
-        if first + largest > u64::from(geometry.segment_bytes) {
+        // Room for a mark record too, so that any record still fits in a
+        // segment that salvage has just marked.
+        let mark = ((HEAD_LEN + TRAILER_LEN) as u64).next_multiple_of(unit);
+        if first + mark + largest > u64::from(geometry.segment_bytes) {
             return None;
         }
         Some(Layout {

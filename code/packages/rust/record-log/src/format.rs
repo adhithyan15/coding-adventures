@@ -11,6 +11,8 @@
 //!    0  length u32       4  kind u8              5  zero [3]
 //!    8  lsn u64         16  head_crc u32 of (generation, bytes 0..16)
 //!   20  payload         20+length  crc u32 of bytes 0..20 and payload
+//!
+//! kinds: 1 data, 2 snapshot part, 3 snapshot end, 4 mark (empty)
 //! ```
 //!
 //! The record has two checksums. `head_crc` lets `length` be trusted before
@@ -40,6 +42,13 @@ pub(crate) const KIND_DATA: u8 = 1;
 pub(crate) const KIND_SNAP_PART: u8 = 2;
 /// "The snapshot is complete." Its payload is empty.
 pub(crate) const KIND_SNAP_END: u8 = 3;
+/// An empty record that is nobody's data. It does two jobs:
+///
+/// * it follows a `SALVAGED` header, so that a damaged header always has bytes
+///   past it and can never pass for an interrupted segment creation;
+/// * its sequence number remembers numbers whose records have been dropped, so
+///   that none is issued twice.
+pub(crate) const KIND_MARK: u8 = 4;
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
@@ -171,7 +180,7 @@ pub(crate) fn decode_head(generation: u64, b: &[u8; HEAD_LEN]) -> Option<Head> {
         lsn: u64_at(b, 8),
     };
     let known = matches!(head.kind, KIND_DATA | KIND_SNAP_PART)
-        || (head.kind == KIND_SNAP_END && head.length == 0);
+        || (matches!(head.kind, KIND_SNAP_END | KIND_MARK) && head.length == 0);
     known.then_some(head)
 }
 

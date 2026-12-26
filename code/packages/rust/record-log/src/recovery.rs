@@ -36,7 +36,7 @@
 use alloc::vec::Vec;
 
 use crate::format::{self, Header, HeaderRead, HEADER_LEN};
-use crate::format::{KIND_DATA, KIND_SNAP_END};
+use crate::format::{KIND_DATA, KIND_MARK, KIND_SNAP_END};
 use crate::log::LogError;
 use crate::medium::LogMedium;
 use crate::segment::{Found, Reader};
@@ -49,6 +49,8 @@ pub(crate) struct Segment {
     pub end: u32,
     /// Holds a record the caller appended (kind `DATA`).
     pub has_data: bool,
+    /// Holds anything other than mark records.
+    pub has_records: bool,
 }
 
 #[derive(Default)]
@@ -65,6 +67,11 @@ pub(crate) struct Analysis {
     pub abandoned_snapshot: bool,
     pub discarded_bytes: u64,
     pub last_lsn: u64,
+    /// The number reached before the last snapshot began. Below `last_lsn` and
+    /// with `abandoned_snapshot` set, numbers are about to be forgotten.
+    pub lsn_before_snapshot: u64,
+    /// The last kept segment has damage, not just a torn tail.
+    pub last_damaged: bool,
     /// The log was salvaged and the caller has appended nothing since.
     pub salvaged: bool,
     /// Lenient mode only: something was cut off because it was damaged.
@@ -85,6 +92,7 @@ struct Walk {
     /// Offset of damage, if any.
     damage: Option<u32>,
     has_data: bool,
+    has_records: bool,
     /// Bytes of an interrupted last write.
     torn_bytes: u32,
 }
@@ -97,7 +105,9 @@ struct Order {
 
 impl Order {
     fn accept(&mut self, lsn: u64, kind: u8) -> bool {
-        let ok = lsn > self.last_lsn && (kind != KIND_DATA) == self.in_snapshot;
+        // A mark may stand anywhere.
+        let ok =
+            lsn > self.last_lsn && (kind == KIND_MARK || (kind != KIND_DATA) == self.in_snapshot);
         if ok {
             self.last_lsn = lsn;
             if kind == KIND_SNAP_END {
@@ -122,6 +132,7 @@ fn walk<M: LogMedium>(
         end: at,
         damage: None,
         has_data: false,
+        has_records: false,
         torn_bytes: 0,
     };
     loop {
@@ -138,6 +149,7 @@ fn walk<M: LogMedium>(
                     return Ok(walk);
                 }
                 walk.has_data |= head.kind == KIND_DATA;
+                walk.has_records |= head.kind != KIND_MARK;
                 at += size;
             }
             found => {
@@ -209,7 +221,8 @@ fn has_snapshot_end<M: LogMedium>(
 ///   [ hdr r r ~~junk ] [ hdr hold     ]     the hold is durable  -> Clean
 /// ```
 ///
-/// Walk back from the newest segment while segments hold no record.
+/// Walk back from the newest segment while segments hold no record (a mark is
+/// not one: the caller did not write it).
 ///
 /// [`Tail::Torn`]: crate::Tail::Torn
 fn discard_on_show<M: LogMedium>(
@@ -220,11 +233,72 @@ fn discard_on_show<M: LogMedium>(
         if reader.used_end(segment.index, segment.end)?.is_some() {
             return Ok(true);
         }
-        if segment.end > reader.layout.first {
+        if segment.has_records {
             break;
         }
     }
     Ok(false)
+}
+
+/// Is this the marker of a salvage with no valid prefix: flagged, linked to
+/// nothing, holding at most its mark record, whole or torn?
+fn bare_marker<M: LogMedium>(
+    reader: &mut Reader<'_, M>,
+    segment: &Segment,
+) -> Result<Option<Segment>, LogError<M::Error>> {
+    let header = segment.header;
+    if !header.is_salvaged() || header.is_snapshot() || header.prev_generation != 0 {
+        return Ok(None);
+    }
+    let mut marker = *segment;
+    let first = reader.layout.first;
+    let generation = header.generation;
+    Ok(match reader.record(segment.index, generation, first)? {
+        Found::Blank => reader
+            .used_end(segment.index, first)?
+            .is_none()
+            .then_some(marker),
+        Found::Record { head, size } if head.kind == KIND_MARK => {
+            marker.end = first + size;
+            reader
+                .used_end(segment.index, marker.end)?
+                .is_none()
+                .then_some(marker)
+        }
+        Found::Record { .. } => None,
+        Found::Bad { size } => {
+            let used = reader.used_end(segment.index, first)?.unwrap_or(first);
+            let newer =
+                reader.newer_record_after(segment.index, generation, first, size, used, 0)?;
+            (!newer).then_some(marker)
+        }
+    })
+}
+
+/// The highest sequence number readable anywhere on the medium, including in
+/// what is about to be dropped.
+pub(crate) fn newest_lsn<M: LogMedium>(
+    reader: &mut Reader<'_, M>,
+) -> Result<u64, LogError<M::Error>> {
+    let unit = u32::from(reader.layout.geometry.write_unit);
+    let mut newest = 0;
+    for segment in survey(reader)?.segments {
+        let (index, generation) = (segment.index, segment.header.generation);
+        let used = reader.used_end(index, reader.layout.first)?.unwrap_or(0);
+        let mut at = reader.layout.first;
+        while at < used {
+            let step = match reader.record(index, generation, at)? {
+                Found::Record { head, size } => {
+                    newest = newest.max(head.lsn);
+                    size
+                }
+                Found::Bad { size } => size.unwrap_or(unit),
+                Found::Blank => unit,
+            };
+            at = at.saturating_add(step);
+        }
+    }
+    Ok(newest)
 }
 
 /// Segments sorted into those with a good header and the rest.
@@ -253,6 +327,7 @@ fn survey<M: LogMedium>(reader: &mut Reader<'_, M>) -> Result<Survey, LogError<M
                 header,
                 end: first,
                 has_data: false,
+                has_records: false,
             }),
             HeaderRead::Version(v) => return Err(LogError::VersionUnsupported(v)),
             HeaderRead::Invalid => {
@@ -404,6 +479,7 @@ pub(crate) fn analyze<M: LogMedium>(
             break;
         }
         if header.is_first() {
+            out.lsn_before_snapshot = order.last_lsn;
             order.in_snapshot = true;
             snapshot_start = out.kept.len();
         }
@@ -414,6 +490,8 @@ pub(crate) fn analyze<M: LogMedium>(
         let walked = walk(reader, &segment, limit, &mut order)?;
         segment.end = walked.end;
         segment.has_data = walked.has_data;
+        segment.has_records = walked.has_records;
+        out.last_damaged = walked.damage.is_some();
         out.kept.push(segment);
         if walked.torn_bytes > 0 {
             out.torn = true;
@@ -442,17 +520,13 @@ pub(crate) fn analyze<M: LogMedium>(
         }
     }
 
-    // A salvage that found no valid prefix left an empty marker beside the old
+    // A salvage that found no valid prefix left a marker beside the old
     // segments. Keep it, so that trying again needs no further room.
     if lenient && out.kept.is_empty() {
         for s in &segments {
-            let h = s.header;
-            if h.is_salvaged()
-                && !h.is_snapshot()
-                && h.prev_generation == 0
-                && reader.used_end(s.index, reader.layout.first)?.is_none()
-            {
-                out.kept.push(*s);
+            if let Some(marker) = bare_marker(reader, s)? {
+                out.kept.push(marker);
+                out.last_damaged = false;
                 break;
             }
         }

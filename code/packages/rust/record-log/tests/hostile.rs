@@ -128,7 +128,7 @@ fn impossible_geometries_are_refused() {
         (with(|g| g.erased = 0x55), limits(8, 0)),
         (with(|g| g.segment_bytes = 32), limits(0, 0)),
         (with(|g| g.write_unit = u16::MAX), limits(8, 0)),
-        (GEOMETRY, limits(73, 1)),
+        (GEOMETRY, limits(49, 1)),
         (GEOMETRY, limits(u32::MAX, 1)),
         (GEOMETRY, limits(8, 4)),
     ];
@@ -137,10 +137,11 @@ fn impossible_geometries_are_refused() {
         let got = Log::open(medium, limits, &mut |_, _| {}).map(|_| ());
         assert_eq!(got, Err(LogError::BadGeometry), "{geometry:?} {limits:?}");
     }
-    // The largest record that exactly fills a segment is fine.
+    // The largest record that exactly fills a segment beside its header and a
+    // mark record (32 + 24 + 24 + 48 = 128) is fine.
     let medium = MemoryMedium::new(GEOMETRY);
-    let (mut log, _) = Log::open(medium, limits(72, 1), &mut |_, _| {}).unwrap();
-    assert!(log.append(&[7; 72]).is_ok());
+    let (mut log, _) = Log::open(medium, limits(48, 1), &mut |_, _| {}).unwrap();
+    assert!(log.append(&[7; 48]).is_ok());
 }
 
 #[test]

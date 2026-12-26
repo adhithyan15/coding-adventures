@@ -5,9 +5,9 @@ use alloc::vec::Vec;
 
 use crate::crc::Crc32;
 use crate::format::{self, Head, Header, FLAG_FIRST, FLAG_SALVAGED, FLAG_SNAPSHOT, HEAD_LEN};
-use crate::format::{HeaderRead, HEADER_LEN, KIND_DATA, KIND_SNAP_END, KIND_SNAP_PART};
+use crate::format::{HeaderRead, HEADER_LEN, KIND_DATA, KIND_MARK, KIND_SNAP_END, KIND_SNAP_PART};
 use crate::medium::LogMedium;
-use crate::recovery::{analyze, Analysis, Segment};
+use crate::recovery::{analyze, newest_lsn, Analysis, Segment};
 use crate::segment::{Found, Layout, Policy, Reader};
 
 /// What the user of a log chooses.
@@ -173,10 +173,11 @@ impl<M: LogMedium> Log<M> {
     /// Makes a damaged medium one that `open` accepts.
     ///
     /// ```text
-    ///   1. sync the last kept segment (the marker will point at its end)
-    ///   2. write and sync a SALVAGED header           <- from here on, no
-    ///   3. close a snapshot that has lost its end        successful open is
-    ///   4. erase what is being dropped, newest first     unmarked
+    ///   1. sync every kept segment (the marker will point at the last one)
+    ///   2. write and sync a SALVAGED header, then a mark record   <- from here
+    ///   3. close a snapshot that has lost its end                    on, no
+    ///   4. erase what is being dropped, newest first        successful open is
+    ///                                                                unmarked
     /// ```
     fn repair(medium: &mut M, limits: LogLimits) -> Result<u32, LogError<M::Error>> {
         let layout = Self::layout(medium, limits)?;
@@ -193,33 +194,91 @@ impl<M: LogMedium> Log<M> {
         for &index in &analysis.erase {
             dropped += u64::from(reader.used_end(index, 0)?.unwrap_or(0));
         }
-        // Is there an empty flagged segment at the end already, left by an
-        // earlier attempt?
-        let mut marked = false;
         if let Some(&last) = analysis.kept.last() {
             let beyond = reader.used_end(last.index, last.end)?;
             dropped += u64::from(beyond.map_or(0, |used| used - last.end));
-            marked = beyond.is_none() && last.end == layout.first && last.header.is_salvaged();
         }
+        // Numbers in what is dropped are spent: the mark record carries on
+        // from the highest of them.
+        analysis.last_lsn = analysis.last_lsn.max(newest_lsn(&mut reader)?);
         sync_all(reader.medium, &analysis.kept)?;
-        if !marked {
+        let mark = Self::existing_mark(&mut reader, &analysis)?;
+        if mark == Mark::Missing {
             Self::write_marker(&mut reader, &mut analysis)?;
         }
+        if mark != Mark::Sealed {
+            Self::append_to_last(medium, limits, layout, &mut analysis, KIND_MARK)?;
+        }
         if analysis.close_snapshot {
-            let mut log = Log::<&mut M>::assemble(
-                &mut *medium,
-                limits,
-                layout,
-                Policy::SOUND,
-                &analysis,
-                true,
-            )?;
-            log.write_record(KIND_SNAP_END, &[], FLAG_SNAPSHOT, false)?;
+            Self::append_to_last(medium, limits, layout, &mut analysis, KIND_SNAP_END)?;
         }
         for &index in &analysis.erase {
             medium.erase(index).map_err(LogError::Medium)?;
         }
         Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+    }
+
+    /// How much of the mark an earlier, interrupted salvage left at the end of
+    /// the kept log.
+    fn existing_mark(
+        reader: &mut Reader<'_, M>,
+        analysis: &Analysis,
+    ) -> Result<Mark, LogError<M::Error>> {
+        let layout = reader.layout;
+        let Some(&last) = analysis.kept.last() else {
+            return Ok(Mark::Missing);
+        };
+        let usable = last.header.is_salvaged()
+            && !last.has_data
+            // A snapshot still to be closed needs room for its end.
+            && (!analysis.close_snapshot || layout.extent(last.end, 0).is_some());
+        if !usable {
+            return Ok(Mark::Missing);
+        }
+        if reader.used_end(last.index, last.end)?.is_none() {
+            return Ok(if last.end == layout.first {
+                Mark::HeaderOnly
+            } else {
+                Mark::Sealed
+            });
+        }
+        // Damage with a newer record after it has to be fenced off.
+        if analysis.last_damaged {
+            return Ok(Mark::Missing);
+        }
+        // A torn mark record: a fresh marker is better, but without room the
+        // torn bytes already tell this header from an interrupted creation.
+        let mut full = true;
+        for index in 0..layout.geometry.segments {
+            full &= reader.used_end(index, 0)?.is_some();
+        }
+        Ok(if full && !analysis.close_snapshot {
+            Mark::Sealed
+        } else {
+            Mark::Missing
+        })
+    }
+
+    /// Appends an empty record of `kind` to the last kept segment, which has
+    /// room for it, while other segments may still be waiting to be erased.
+    fn append_to_last(
+        medium: &mut M,
+        limits: LogLimits,
+        layout: Layout,
+        analysis: &mut Analysis,
+        kind: u8,
+    ) -> Result<(), LogError<M::Error>> {
+        let mut log =
+            Log::<&mut M>::assemble(&mut *medium, limits, layout, Policy::SOUND, analysis, true)?;
+        let at = log.write_record(kind, &[], 0, false)?;
+        analysis.last_lsn = at.lsn.0;
+        if let Some(last) = analysis.kept.last_mut() {
+            last.end = layout
+                .extent(at.offset, 0)
+                .map_or(last.end, |n| at.offset + n);
+            last.has_records |= kind != KIND_MARK;
+        }
+        Ok(())
     }
 
     /// Writes the `SALVAGED` header after the last kept segment, in a segment
@@ -288,6 +347,7 @@ impl<M: LogMedium> Log<M> {
             header,
             end: layout.first,
             has_data: false,
+            has_records: false,
         });
         Ok(())
     }
@@ -356,11 +416,31 @@ impl<M: LogMedium> Log<M> {
             layout,
             policy,
         };
-        let analysis = analyze(&mut reader, false)?;
+        let mut analysis = analyze(&mut reader, false)?;
         // What is erased below is chosen by what was just read, and some of
         // that may exist only in a cache (a process died between an append and
         // its sync). Make every segment the decision rests on durable first.
         sync_all(reader.medium, &analysis.kept)?;
+        // A salvage may have died between its header and its mark record.
+        // Write the record before anything is erased on the header's word.
+        let bare = match analysis.kept.last() {
+            Some(&last) => {
+                analysis.salvaged
+                    && last.header.is_salvaged()
+                    && last.end == layout.first
+                    && reader.used_end(last.index, last.end)?.is_none()
+            }
+            None => false,
+        };
+        if bare {
+            analysis.last_lsn = analysis.last_lsn.max(newest_lsn(&mut reader)?);
+            Self::append_to_last(&mut medium, limits, layout, &mut analysis, KIND_MARK)?;
+        }
+        let mut reader = Reader {
+            medium: &mut medium,
+            layout,
+            policy,
+        };
         for &index in &analysis.erase {
             reader.medium.erase(index).map_err(LogError::Medium)?;
         }
@@ -370,7 +450,13 @@ impl<M: LogMedium> Log<M> {
                 !policy.leave_torn_segment || reader.used_end(last.index, last.end)?.is_none();
         }
         let records = replay(&mut reader, &analysis.kept, visit)?;
-        let log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
+        let mut log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
+        // An interrupted snapshot has just been erased. Its numbers were handed
+        // out, so remember how far they went.
+        if !bare && analysis.abandoned_snapshot && analysis.last_lsn > analysis.lsn_before_snapshot
+        {
+            log.write_record(KIND_MARK, &[], 0, false)?;
+        }
         // An unanswered discard outranks an abandoned snapshot: reporting the
         // latter would let a guarding user append without its hold.
         let tail = if analysis.unanswered_discard {
@@ -441,7 +527,9 @@ impl<M: LogMedium> Log<M> {
             policy: self.policy,
         };
         match reader.record(at.segment, header.generation, at.offset)? {
-            Found::Record { head, .. } if head.lsn == at.lsn.0 => {
+            Found::Record { head, .. }
+                if head.lsn == at.lsn.0 && matches!(head.kind, KIND_DATA | KIND_SNAP_PART) =>
+            {
                 reader.payload(at.segment, at.offset, head.length, out)
             }
             Found::Bad { size: Some(_) } => Err(LogError::Corrupt {
@@ -660,6 +748,17 @@ impl<M: LogMedium> RecordReader<M::Error> for Log<M> {
     }
 }
 
+/// What is at the end of the kept log that could serve as the salvage mark.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    /// Nothing: a header and a mark record are needed.
+    Missing,
+    /// A flagged header with nothing after it: the record is needed.
+    HeaderOnly,
+    /// A flagged header with bytes after it.
+    Sealed,
+}
+
 /// Syncs every segment of the recovered log.
 fn sync_all<M: LogMedium>(medium: &mut M, kept: &[Segment]) -> Result<(), LogError<M::Error>> {
     for s in kept {
@@ -681,7 +780,7 @@ fn replay<M: LogMedium>(
         while offset < s.end {
             match reader.record(s.index, s.header.generation, offset)? {
                 Found::Record { head, size } => {
-                    if head.kind != KIND_SNAP_END {
+                    if matches!(head.kind, KIND_DATA | KIND_SNAP_PART) {
                         reader.payload(s.index, offset, head.length, &mut payload)?;
                         let position = Position {
                             lsn: Lsn(head.lsn),
