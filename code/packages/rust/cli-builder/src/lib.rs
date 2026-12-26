@@ -76,6 +76,7 @@
 //! - [`output`] — write help/version text without panicking on a closed pipe
 //! - [`validate`] — standalone spec validation returning `ValidationResult`
 
+pub mod argv;
 pub mod errors;
 pub mod flag_validator;
 pub mod help_generator;
@@ -88,6 +89,7 @@ pub mod types;
 pub mod validate;
 
 // Re-export the most commonly used items at the crate root for convenience.
+pub use argv::utf8_args;
 pub use errors::{CliBuilderError, ParseError, ParseErrors};
 pub use output::{write_output, OUTPUT_FAILED, OUTPUT_OK};
 pub use parser::Parser;

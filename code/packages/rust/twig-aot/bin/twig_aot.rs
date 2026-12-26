@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cli_builder::parser::Parser;
+use cli_builder::utf8_args;
 use cli_builder::spec_loader::load_spec_from_str;
 use cli_builder::types::ParserOutput;
 use cli_builder::write_output;
@@ -84,8 +85,9 @@ fn main() -> ExitCode {
     };
     let parser = Parser::new(spec);
 
-    let args: Vec<String> = std::env::args().collect();
-    let outcome = match parser.parse(&args) {
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(std::env::args_os()).and_then(|args| parser.parse(&args));
+    let outcome = match parsed {
         Ok(o)  => o,
         Err(e) => {
             eprintln!("twig-aot: {e:?}");

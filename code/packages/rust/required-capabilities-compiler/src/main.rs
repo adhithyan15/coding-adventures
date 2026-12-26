@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_file, write_output, Parser};
+use cli_builder::{load_spec_from_file, write_output, Parser, utf8_args};
 use required_capabilities_compiler::compile_required_capabilities_json;
 
 fn main() {
@@ -22,8 +22,9 @@ fn main() {
     });
 
     let parser = Parser::new(spec);
-    let argv: Vec<String> = std::env::args().collect();
-    match parser.parse(&argv) {
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(std::env::args_os()).and_then(|argv| parser.parse(&argv));
+    match parsed {
         // `print!` would panic if the reader has closed the pipe.
         Ok(ParserOutput::Help(help)) => {
             process::exit(write_output(&mut std::io::stdout(), &help.text).into())

@@ -819,6 +819,7 @@ Each `ParseError` contains:
 | `duplicate_flag` | A non-repeatable flag appears more than once | `--verbose specified more than once` |
 | `unexpected_value` | A `count` flag, a `boolean` flag without `accepts_boolean_value: true`, or `--help`/`--version` has an attached value | `--verbose does not take a value` |
 | `invalid_stack` | A stacked flag sequence contains an unknown character or a non-boolean flag in the wrong position | `Unknown flag '-X' in stack '-lXh'` |
+| `invalid_utf8` | A raw argument is not valid Unicode. Reported before parsing; the program must not panic or convert lossily | `Argument 1 is not valid UTF-8: '�'` |
 | `spec_error` | The JSON spec itself is invalid (cycle in requires, duplicate IDs, etc.) | `Circular requires dependency: verbose → quiet → verbose` |
 
 Error messages and suggestions quote user input, so every control character

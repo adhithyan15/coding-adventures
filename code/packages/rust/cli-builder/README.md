@@ -217,6 +217,17 @@ A boolean flag can opt back into `--name=true` / `--name=false` with
 `"accepts_boolean_value": true` in the spec. Use it when a flag is on by
 default, or when the program must accept another tool's command line.
 
+## Arguments that are not UTF-8
+
+`std::env::args()` panics on an argument that is not Unicode. Pass the raw
+arguments through `utf8_args`, which reports one as an ordinary `invalid_utf8`
+parse error:
+
+```rust
+use cli_builder::utf8_args;
+let parsed = utf8_args(std::env::args_os()).and_then(|argv| parser.parse(&argv));
+```
+
 ## Printing help and version
 
 `print!` panics when the reader has closed the pipe. Use `write_output`, which

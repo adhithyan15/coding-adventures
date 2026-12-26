@@ -28,7 +28,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, write_output, Parser};
+use cli_builder::{load_spec_from_str, write_output, Parser, utf8_args};
 
 use adj_constraint_solver::{
     check, optimize, solve, FeasibilityOutcome, OptimizeOutcome, SolveOutcome,
@@ -1011,8 +1011,9 @@ fn status_certificates(
 fn main() -> ExitCode {
     let spec = load_spec_from_str(SPEC).expect("internal: invalid CLI spec");
     let parser = Parser::new(spec);
-    let argv: Vec<String> = std::env::args().collect();
-    let result = match parser.parse(&argv) {
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(std::env::args_os()).and_then(|argv| parser.parse(&argv));
+    let result = match parsed {
         // `print!` would panic if the reader has closed the pipe (`--help | head`).
         Ok(ParserOutput::Help(h)) => {
             return ExitCode::from(write_output(&mut std::io::stdout(), &h.text));

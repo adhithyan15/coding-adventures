@@ -63,7 +63,7 @@ use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, decide, ImportLimits};
 use adj_lang_cli::{contains_var, esc, payload, query_echo, FsProvider};
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, write_output, Parser};
+use cli_builder::{load_spec_from_str, write_output, Parser, utf8_args};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
     enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
@@ -648,8 +648,9 @@ impl Totals {
 fn main() -> ExitCode {
     let spec = load_spec_from_str(SPEC).expect("internal: invalid CLI spec");
     let parser = Parser::new(spec);
-    let argv: Vec<String> = std::env::args().collect();
-    let result = match parser.parse(&argv) {
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(std::env::args_os()).and_then(|argv| parser.parse(&argv));
+    let result = match parsed {
         // `print!` would panic if the reader has closed the pipe (`--help | head`).
         Ok(ParserOutput::Help(h)) => {
             return ExitCode::from(write_output(&mut std::io::stdout(), &h.text));
