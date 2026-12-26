@@ -197,10 +197,10 @@ fn the_real_tree_is_independent() {
     for (name, text) in model_files() {
         assert!(builder_names(text).is_empty(), "{name}");
         let imports: Vec<String> = model_imports(text).into_iter().collect();
-        if name == "rom_image.rs" {
-            assert_eq!(imports, ["rom_model.rs"]);
-        } else {
-            assert!(imports.is_empty(), "{name}: {imports:?}");
+        match name {
+            "rom_image.rs" => assert_eq!(imports, ["rom_model.rs"]),
+            "mmio_decoder.rs" | "port_decoder.rs" => assert_eq!(imports, ["table_decode.rs"]),
+            _ => assert!(imports.is_empty(), "{name}: {imports:?}"),
         }
     }
     // every model file in the directory is listed by some brick (no orphan model)
