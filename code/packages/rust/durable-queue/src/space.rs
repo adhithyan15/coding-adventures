@@ -108,4 +108,18 @@ mod tests {
             assert_eq!(packer.segments != u64::MAX, fits, "{len}");
         }
     }
+
+    /// Nothing of an oversized record is nothing.
+    #[test]
+    fn none_of_an_unfittable_record_takes_no_room() {
+        let geometry = Geometry {
+            segments: 4,
+            segment_bytes: 256,
+            erased: 0xFF,
+            write_unit: 1,
+        };
+        let mut packer = Packer::new(geometry);
+        packer.add_many(1_000, 0);
+        assert_eq!(packer.segments, 1);
+    }
 }

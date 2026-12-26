@@ -83,3 +83,8 @@ crash lives (`tests/model.rs`), fuzzing of the decoder, of media and of
 operation scripts, the state and operation table (`tests/exhaustive.rs`) and
 limits (`tests/hostile.rs`). `tests/arch.rs` checks that the queue names no
 effect, backend or domain. Sampled, not a formal proof.
+
+Branch coverage (`cargo llvm-cov --branch`): 95.1% (310/326) counting each
+source branch once across instantiations, 89.0% as `llvm-cov` totals them.
+The unreached source branches are defensive lookups that a checked record
+makes infallible. No E5 proof.

@@ -513,14 +513,11 @@ impl State {
                 subscription,
                 fence,
             } => {
-                if let Some(m) = self.messages.get_mut(&id) {
-                    m.fences = fence;
-                    if let Some(d) = m.deliveries.get_mut(&Some(subscription)) {
-                        d.state = DeliveryState::Leased;
-                        d.fence = fence;
-                    }
-                }
-                self.touched.insert(id);
+                self.change_message(id, |m| m.fences = fence);
+                self.change_delivery(id, &Some(subscription), |d| {
+                    d.state = DeliveryState::Leased;
+                    d.fence = fence;
+                });
             }
             Record::Release {
                 id,
@@ -539,18 +536,13 @@ impl State {
                     let m = self.live(id)?;
                     self.outdated(&m.env.topic, &m.env.latest)
                 };
-                if let Some(d) = self
-                    .messages
-                    .get_mut(&id)
-                    .and_then(|m| m.deliveries.get_mut(&slot))
-                {
+                self.change_delivery(id, &slot, |d| {
                     d.hold = None;
                     // It was held past a newer sequence of its key.
                     if outdated && d.state == WAITING {
                         d.state = DeliveryState::Superseded;
                     }
-                }
-                self.touched.insert(id);
+                });
                 // `Record::Unhold` carries no time; the key's age does not matter.
                 self.settle(id, None)?;
             }
@@ -584,11 +576,10 @@ impl State {
                 priority,
                 deadline,
             } => {
-                if let Some(m) = self.messages.get_mut(&id) {
+                self.change_message(id, |m| {
                     m.env.priority = priority;
                     m.env.deadline = deadline;
-                }
-                self.touched.insert(id);
+                });
             }
             Record::Transfer {
                 id,
@@ -598,15 +589,14 @@ impl State {
                 let latest = self.live(id)?.env.latest.clone();
                 self.advance(&topic, &latest, when)?;
                 let deliveries = self.fan_out(&topic);
-                if let Some(m) = self.messages.get_mut(&id) {
+                self.change_message(id, |m| {
                     m.env.topic = topic;
                     m.deliveries = deliveries;
                     m.run.not_before.clear();
-                }
-                self.touched.insert(id);
+                });
             }
             Record::Expire { id, at: when } => {
-                if let Some(m) = self.messages.get_mut(&id) {
+                self.change_message(id, |m| {
                     m.expired = true;
                     for d in m.deliveries.values_mut() {
                         if d.state == WAITING {
@@ -617,8 +607,7 @@ impl State {
                             d.drop_stale_backoff();
                         }
                     }
-                }
-                self.touched.insert(id);
+                });
             }
             Record::Exhaust {
                 id,
@@ -733,7 +722,7 @@ impl State {
             .map(|m| m.env.id)
             .collect();
         for id in older {
-            if let Some(m) = self.messages.get_mut(&id) {
+            self.change_message(id, |m| {
                 for d in m.deliveries.values_mut() {
                     // One that may have been delivered already stays in
                     // sight until a person resolves it.
@@ -742,8 +731,7 @@ impl State {
                         d.drop_stale_backoff();
                     }
                 }
-            }
-            self.touched.insert(id);
+            });
             self.settle(id, when)?;
         }
         Ok(())
@@ -762,27 +750,24 @@ impl State {
             let m = self.live(id)?;
             self.outdated(&m.env.topic, &m.env.latest)
         };
-        if let Some(m) = self.messages.get_mut(&id) {
-            let expired = m.expired;
-            if let Some(d) = m.deliveries.get_mut(subscription) {
-                if failed {
-                    d.failures = d.failures.saturating_add(1);
-                }
-                d.hold = hold.or(d.hold);
-                d.state = if expired {
-                    DeliveryState::Dead {
-                        reason: DeadReason::Expired,
-                        at: when.map(WallSecs),
-                    }
-                } else if outdated && d.hold != Some(HoldReason::Torn) {
-                    DeliveryState::Superseded
-                } else {
-                    DeliveryState::Waiting
-                };
-                d.drop_stale_backoff();
+        let expired = self.live(id)?.expired;
+        self.change_delivery(id, subscription, |d| {
+            if failed {
+                d.failures = d.failures.saturating_add(1);
             }
-        }
-        self.touched.insert(id);
+            d.hold = hold.or(d.hold);
+            d.state = if expired {
+                DeliveryState::Dead {
+                    reason: DeadReason::Expired,
+                    at: when.map(WallSecs),
+                }
+            } else if outdated && d.hold != Some(HoldReason::Torn) {
+                DeliveryState::Superseded
+            } else {
+                DeliveryState::Waiting
+            };
+            d.drop_stale_backoff();
+        });
         self.settle(id, when)
     }
 
@@ -799,16 +784,34 @@ impl State {
         }
     }
 
-    fn set(&mut self, id: ItemId, subscription: &Option<SubscriptionId>, state: DeliveryState) {
-        if let Some(d) = self
-            .messages
-            .get_mut(&id)
-            .and_then(|m| m.deliveries.get_mut(subscription))
-        {
-            d.state = state;
-            d.drop_stale_backoff();
+    /// Changes a live message and marks it for reindexing. Every caller has
+    /// had the record checked, so the message is there.
+    fn change_message(&mut self, id: ItemId, change: impl FnOnce(&mut Message)) {
+        if let Some(m) = self.messages.get_mut(&id) {
+            change(m);
         }
         self.touched.insert(id);
+    }
+
+    /// The same for one delivery of it.
+    fn change_delivery(
+        &mut self,
+        id: ItemId,
+        subscription: &Option<SubscriptionId>,
+        change: impl FnOnce(&mut Delivery),
+    ) {
+        self.change_message(id, |m| {
+            if let Some(d) = m.deliveries.get_mut(subscription) {
+                change(d);
+            }
+        });
+    }
+
+    fn set(&mut self, id: ItemId, subscription: &Option<SubscriptionId>, state: DeliveryState) {
+        self.change_delivery(id, subscription, |d| {
+            d.state = state;
+            d.drop_stale_backoff();
+        });
     }
 
     /// Ends the message if every delivery is settled.

@@ -44,16 +44,22 @@ pub fn config() -> QueueConfig {
     }
 }
 
-/// Monotonic microseconds, moved by hand.
-#[derive(Clone, Default)]
-pub struct Hand(pub Rc<Cell<u64>>);
+/// Monotonic microseconds and wall seconds, moved by hand.
+#[derive(Clone)]
+pub struct Hand(pub Rc<Cell<u64>>, pub Rc<Cell<u64>>);
+
+impl Default for Hand {
+    fn default() -> Self {
+        Hand(Rc::default(), Rc::new(Cell::new(100)))
+    }
+}
 
 impl TimeSource for Hand {
     fn mono(&mut self) -> Ticks {
         Ticks(self.0.get())
     }
     fn wall(&mut self) -> Option<WallSecs> {
-        Some(WallSecs(100))
+        Some(WallSecs(self.1.get()))
     }
 }
 

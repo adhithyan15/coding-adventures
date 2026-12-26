@@ -122,3 +122,33 @@ fn a_queue_whose_messages_no_longer_fit_is_refused_and_left_alone() {
     assert_eq!(q.messages(&topic()).count(), 5);
     assert_eq!(q.compact(), Ok(()));
 }
+
+/// Where the reserve has no slack at all, even the owner tag does not fit, and
+/// claiming says `Full` instead of promising a snapshot it cannot write.
+#[test]
+fn an_owner_tag_that_would_not_fit_the_snapshot_is_refused() {
+    let mut refused = 0;
+    for (segment_bytes, history) in (470..900).flat_map(|s| (0..6).map(move |h| (s, h))) {
+        let small = || QueueConfig { history, ..small() };
+        let geometry = Geometry {
+            segments: 40,
+            segment_bytes,
+            erased: 0xFF,
+            write_unit: 1,
+        };
+        let smallest =
+            (1..19).find(|&r| open_with(&mut MemoryMedium::new(geometry), r, small()).is_ok());
+        let Some(reserve) = smallest else { continue };
+        let mut medium = MemoryMedium::new(geometry);
+        let (mut q, _) = open_with(&mut medium, reserve, small()).unwrap();
+        match q.claim_owner(&[7; MAX_OWNER]) {
+            Ok(()) => assert_eq!(q.compact(), Ok(())),
+            Err(e) => {
+                assert_eq!(e, QueueError::Full);
+                assert_eq!(q.owner(), None);
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0);
+}

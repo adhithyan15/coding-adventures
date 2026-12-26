@@ -245,3 +245,43 @@ fn an_open_that_cannot_write_the_hold_fails() {
         assert_eq!(holds(&q, one), Some(HoldReason::Torn));
     }
 }
+
+/// A lease that lapses on an expired message ends in dead letters, with a
+/// notice saying so.
+#[test]
+fn a_lapsed_lease_of_an_expired_message_is_dead_lettered_with_notice() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let time = Hand::default();
+    let (mut q, _) = Queue::open(
+        &mut medium,
+        LIMITS,
+        config(),
+        Box::new(Plain),
+        Box::new(time.clone()),
+    )
+    .unwrap();
+    q.subscribe(&topic(), &reader()).unwrap();
+    let Ok(Published::New(id)) = q.publish(Publish {
+        key: Key::new(b"e").unwrap(),
+        fingerprint: Fingerprint([1; 32]),
+        topic: topic(),
+        priority: Priority(0),
+        deadline: None,
+        cost: Cost(1),
+        // The wall clock stands at 100.
+        expires: Some(WallSecs(101)),
+        latest: None,
+        meta: b"",
+        payload: b"x",
+    }) else {
+        panic!("published");
+    };
+    assert!(matches!(claim(&mut q), Claim::Message(_)));
+    // It expires while leased; the lease lapses later.
+    time.1.set(101);
+    assert_eq!(q.maintain(), Ok(vec![]));
+    time.0.set(40_000_000);
+    let notices = q.maintain().unwrap();
+    assert!(notices.contains(&Notice::LeaseReturned(id, reader())));
+    assert_eq!(q.dead(&topic()).count(), 1);
+}

@@ -161,3 +161,114 @@ fn records_that_cannot_follow_are_refused_and_change_nothing() {
     assert_eq!(state.next_id, 3);
     assert!(state.consistent());
 }
+
+#[test]
+fn a_publish_under_a_used_key_or_an_old_sequence_is_refused() {
+    let publish = |env| Record::Publish {
+        env,
+        at: None,
+        payload: Vec::new(),
+    };
+    let mut used = envelope(3, b"t", 5);
+    used.key = envelope(1, b"t", 1).key;
+    let old = envelope(3, b"u", 2);
+    let mut state = state();
+    assert_eq!(state.apply(publish(used), AT), Err(Illegal::Bad));
+    assert_eq!(state.apply(publish(old), AT), Err(Illegal::Bad));
+    for op in [
+        Op::Commit { key: key(b"x") },
+        Op::Hold {
+            cause: idempotency_store::HoldCause::Torn,
+            set: true,
+        },
+    ] {
+        assert_eq!(state.apply(Record::Key { op }, AT), Err(Illegal::Bad));
+    }
+    assert_eq!(state.next_id, 3);
+}
+
+/// The torn hold leaves settled deliveries alone and holds every other kind;
+/// lifting it applies latest-wins only to what was still waiting.
+#[test]
+fn the_torn_hold_covers_exactly_the_unsettled_deliveries() {
+    let name = |n: &[u8]| SubscriptionId::new(n).unwrap();
+    let delivery = |state| Delivery {
+        state,
+        failures: 0,
+        fence: 1,
+        hold: None,
+    };
+    let dead = DeliveryState::Dead {
+        reason: DeadReason::Expired,
+        at: None,
+    };
+    let mut state = state();
+    let mut env = envelope(3, b"t", 0);
+    env.latest = Some((CompactKey::new(b"k").unwrap(), 0));
+    state.next_id = 4;
+    let deliveries = vec![
+        (Some(name(b"a")), delivery(DeliveryState::Acked)),
+        (Some(name(b"d")), delivery(dead)),
+        (Some(name(b"o")), delivery(DeliveryState::Owned)),
+    ];
+    let record = Record::Message(MessageRec {
+        env,
+        expired: false,
+        fences: 1,
+        deliveries,
+        payload: Vec::new(),
+    });
+    state.apply(record, AT).unwrap();
+    state.apply(Record::TornHold, AT).unwrap();
+    let held = |state: &State, n: &[u8]| state.messages[&ItemId(3)].deliveries[&Some(name(n))].hold;
+    assert_eq!(held(&state, b"a"), None);
+    assert_eq!(held(&state, b"d"), Some(HoldReason::Torn));
+    assert_eq!(held(&state, b"o"), Some(HoldReason::Torn));
+    let unhold = |n: &[u8]| Record::Unhold {
+        id: ItemId(3),
+        subscription: name(n),
+    };
+    assert_eq!(state.apply(unhold(b"a"), AT), Err(Illegal::State));
+    // Outdated, but a dead letter stays a dead letter.
+    state.apply(unhold(b"d"), AT).unwrap();
+    assert_eq!(held(&state, b"d"), None);
+    assert_eq!(
+        state.messages[&ItemId(3)].deliveries[&Some(name(b"d"))].state,
+        dead
+    );
+    assert_eq!(state.apply(unhold(b"d"), AT), Err(Illegal::State));
+}
+
+#[test]
+fn an_expired_message_does_not_expire_again_and_a_torn_held_one_does_not_move() {
+    let one = ItemId(1);
+    let transfer = |to: &[u8]| Record::Transfer {
+        id: one,
+        topic: topic(to),
+        at: None,
+    };
+    let mut state = state();
+    let mut held = state.messages[&ItemId(1)].clone();
+    held.expired = true;
+    held.env.expires = Some(schedule_policy::WallSecs(1));
+    state.messages.insert(ItemId(1), held);
+    let claim = Record::Claim {
+        id: ItemId(2),
+        subscription: SubscriptionId::new(b"r").unwrap(),
+        fence: 1,
+    };
+    assert!(state.apply(claim, AT).is_err(), "no such delivery yet");
+    assert_eq!(
+        state.apply(Record::Expire { id: one, at: None }, AT),
+        Err(Illegal::Bad),
+        "expired already"
+    );
+    state.messages.get_mut(&ItemId(1)).unwrap().expired = false;
+    state.messages.get_mut(&ItemId(1)).unwrap().env.expires = None;
+    state.apply(Record::TornHold, AT).unwrap();
+    assert_eq!(
+        state.apply(transfer(b"v"), AT),
+        Err(Illegal::State),
+        "a torn hold stays where it is"
+    );
+}
