@@ -42,7 +42,7 @@ place, never as a `call`, to existing IIR ops (`and`, `shr`, `mov`):
 | `lo(x)` (`u8 -> u4`) | `and x, 0xF` with the `u4` hint |
 | `hi(x)` (`u8 -> u4`) | `shr x, 4` with the `u8` hint (logical shift) |
 | `widen(x)` (`u4 -> u8`) | `mov x` (zero-extension) |
-| `digit(x)` (`bcd -> u4`) | `mov x` (the digit 0..9 as a `u4`; correct for a conforming bcd value, see #21473) |
+| `digit(x)` (`bcd -> u4`) | `mov x` (the digit 0..9 as a `u4`) |
 
 Per the conformance ledger, native, WASM, JVM, CLR, BEAM and the VM pass every
 built-in row; `hi` does not compile on LLVM (no `shr`, #21477); the JIT did not
@@ -73,6 +73,15 @@ Narrow `u4`/`u8` arithmetic wraps mod-2ⁿ (N6, via the E2 backend masks), and t
 explicit-overflow operators **`+%` (wrapping)** and **`+?` (saturating)** are
 supported (N7): `+%` is the narrow-typed `add` (`15u4 +% 1 = 0`), `+?` is a wide
 add + a `min(sum, MAX)` clamp branch (`15u4 +? 1 = 15`, `200u8 +? 100 = 255`).
-All run on every standard backend. One-nibble `bcd` static storage also runs
+All run on every standard backend.
+
+`bcd` is one decimal digit (NIB00 N3), so its two operators are not the binary
+ones. `a + b` is `(a + b) mod 10`, the 4004's `ADD` then `DAA`, emitted as
+`add`, `cmp_ge 10`, a branch and `sub 10` (not `mod`, which the compiled JIT
+tier refuses); `a +? b` clamps at 9; and `bcd`
+`const`/`static` initialisers fold the same way. The adjust is ordinary core
+IIR, so no engine knows what `bcd` is (#21473). `lang-aot`'s
+`tests/nib_bcd_decimal.rs` checks every digit pair against the reference
+interpreter. One-nibble `bcd` static storage also runs
 through the Intel 4004 backend's complete 320-nibble main/status RAM map and is
 executed on the in-tree 4004 simulator.

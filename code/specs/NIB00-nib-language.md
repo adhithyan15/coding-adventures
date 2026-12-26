@@ -1526,7 +1526,7 @@ frontend decides, so every backend inherits the behaviour.
 | # | Spec rule | What the implementation does today | Issue |
 |---|-----------|------------------------------------|-------|
 | S1 | N6 parentheses | A parenthesised expression keeps only its first variable: `(a + b)` over variables gives `a`; `(a+b)&c`, `a + (b & c)`, `a == (b+4)`, `~(a & b)` and `!(x == 4)` are all wrong, silently, on all backends. | #21472 |
-| S2 | N3 `bcd` | `bcd` `+` never decimal-adjusts; `+?` does not clamp at 9 (`9 +? 9` folds to 18; the dynamic path gives 10); bcd statics and bcd loop saturation are wrong. Silent on all backends. | #21473 |
+| S2 | N3 `bcd` | Fixed: `nib-iir-compiler` decimal-adjusts `bcd` `+` in the IIR (`add`, `cmp_ge` 10, `sub`), clamps `+?` at 9, and folds `bcd` initialisers mod 10, so every backend inherits it. Before, `bcd` `+` never decimal-adjusted and `+?` clamped at 255. | #21473 |
 | S3 | N7 scope | A `for` variable overwrites an outer variable of the same name (nested `for i` in `for i`; `let i` then `for i`). Silent on all backends. | #21474 |
 | S4 | N10 if/else returns | `if { return } else { return }` generates invalid output on LLVM, JVM, CLR and BEAM. | #21475 |
 | S5 | N10 void calls | A void call as a statement is invalid on LLVM, WASM and CLR. | #21476 |
@@ -1546,7 +1546,7 @@ frontend decides, so every backend inherits the behaviour.
 | S19 | N13 not in v1 | `while`, `*`, `/` and `print(...)` are accepted by the frontend and by the grammar file (`while_stmt`); `lang_matrix` tests `*`. Decision D3: remove them. `/` by zero currently traps or raises SIGFPE on each backend. | #21486 |
 | S20 | Examples | The old examples 1 to 3 were rejected by the real type checker (bcd operands to a `u4` result; `u8` result of `(x & 0xF0) >> 4` assigned to `u4`; `u8 + bcd`), and example 3's comment said 45 for `0..9` (the sum is 36). Examples 4 and 5 failed on several backends because of S5. Corrected in this revision. | #21483 |
 | S21 | Tests | `lang_matrix` asserts exit codes only (`& 0xFF`), uses almost only constant results, and has no negative test for any refusal. The JIT column falls back to the interpreter for many shapes. | #21482 |
-| S22 | N17 (14a, 14b) | The production frontend (`nib-type-checker`, `nib-iir-compiler`, and the Route A `nib-ir-compiler`) now implements the four built-ins and E28. Remaining: `hi` is refused by Route A (the 4004 compiler IR has no shift); the JIT column does not run these rows as compiled code (#21482); `digit` of a bcd value produced by `+`/`+?` inherits the bcd arithmetic defect (#21473). | #21520 |
+| S22 | N17 (14a, 14b) | The production frontend (`nib-type-checker`, `nib-iir-compiler`, and the Route A `nib-ir-compiler`) now implements the four built-ins and E28. Remaining: `hi` is refused by Route A (the 4004 compiler IR has no shift); the JIT column does not run these rows as compiled code (#21482). | #21520 |
 
 The audit of 2026-12-14 predates the rules added in revision 0.2.1 (the literal
 typing algorithm and id precedence of N1, the scope rules of N7 for a `for` variable

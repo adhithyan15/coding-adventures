@@ -41,8 +41,6 @@ use Class::{CompileError, Crash, Interpreted, PartialJit, WrongResult};
 const RULES: &[Rule] = &[
     // #21472: a parenthesised expression keeps only its first variable.
     Rule { issue: 21472, backends: ANY, classes: &[WrongResult], features: &["paren-var"], detail: None },
-    // #21473: bcd arithmetic (+? clamp, + never decimal-adjusts, statics).
-    Rule { issue: 21473, backends: ANY, classes: &[WrongResult], features: &["bcd-arith"], detail: None },
     // #21474: a `for` variable clobbers an outer variable of the same name.
     Rule { issue: 21474, backends: ANY, classes: &[WrongResult], features: &["for-var-shadow"], detail: None },
     // #21475: if/else with `return` in both branches is invalid code.
@@ -108,7 +106,12 @@ pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str, 
         }
     }
     // #21505: BEAM x-register limit (255 distinct variables in one function).
-    if backend == "beam" && *class == CompileError && diagnostic.contains("too many distinct variables") {
+    // The emitter words it two ways: out of registers for a variable, or for the
+    // one scratch register an instruction needs on top of the variables.
+    if backend == "beam"
+        && *class == CompileError
+        && (diagnostic.contains("too many distinct variables") || diagnostic.contains("remain below x255"))
+    {
         issues.push("#21505".to_string());
     }
     if issues.is_empty() {
