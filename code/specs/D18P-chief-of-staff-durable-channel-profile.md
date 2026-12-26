@@ -443,7 +443,9 @@ It reads the message key of the sequence it reserved, then:
   unconditional one, which can consume another writer's newer reservation.
   It consumes the sequence and removes nothing: a
   message already stored at that sequence stays readable. A caller that may
-  publish again should first read that sequence.
+  publish again should first read that sequence. If the message was stored,
+  the next one-call append clears its mark (below), so a blind retry stores
+  the same `message_id` again at the next sequence.
 
 Two assumptions about the storage backend, and what happens when it breaks
 them:
@@ -495,10 +497,20 @@ header at step 4, it reads the message key of the **pending** sequence:
 
 | Message key | Action | Result |
 | --- | --- | --- |
-| a message whose header equals the whole pending header | clear the pending header (phase 2, step 6) | continue with this append |
+| a verified message of this append's epoch whose header equals the whole pending header | clear the pending header (phase 2, step 6) | continue with this append |
+| that header, but an invalid originator signature, or a body that does not authenticate and decrypt to the reserved digest | change nothing | `pending_append` |
+| that header, when the pending epoch is not this append's epoch | change nothing | `pending_append` |
 | empty | change nothing | `pending_append` |
 | a different message, another content type, or undecodable bytes | change nothing | `pending_append` |
 | cannot be read | change nothing | `pending_append` |
+
+A message is verified when its originator signature is valid under this
+append's signing key and its body passes D18F decryption under this append's
+channel master key, including the plaintext digest. The signature covers only
+the header, so a copied header alone proves nothing about the body. The
+decrypted plaintext is discarded. The operation holds only the key of its own
+epoch, so it cannot check a body from another epoch and fails closed: that mark
+stays until it is completed or abandoned explicitly.
 
 - Only the mark is cleared. The stored message is already published, its
   sequence stays consumed, and nothing is rewritten.
@@ -514,8 +526,14 @@ header at step 4, it reads the message key of the **pending** sequence:
 - This applies only to the one-call append. A caller of the separate phase 1
   operation still receives `pending_append` with the header, and decides.
 - A one-call append that is overtaken this way, between its message write and
-  its own step 6, still reports success: its settlement finds its message
-  stored and a different header pending.
+  its own step 6, still reports success: its message is stored and a
+  different header is pending.
+- The same holds for the separate phase 2 operation (`commit_encrypted` in
+  Rust), which a one-call append can overtake in this way, before or after the
+  caller retries. When a different header is pending but the message key holds
+  exactly the bytes being committed, it MUST report success and leave that
+  header alone. Any other content at that key remains
+  `pending_header_mismatch`.
 
 ### A process that dies between the phases
 
