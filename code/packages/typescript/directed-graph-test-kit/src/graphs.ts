@@ -16,9 +16,10 @@
  *              throws a fresh NodeNotFoundError, same code, random text,
  *              extra fields, random display (dimensions.ts)
  *
- * Why not a subclass of `Graph`? Because a subclass is still a `Graph`: the
- * renderers would have to trust whatever its overridden `nodes()` said, and
- * the package refuses subclasses for exactly that reason. A wrapper is not a
+ * Why not a subclass of `Graph`? Because a subclass is still a `Graph`: a
+ * renderer that trusted its overridden `nodes()` could be lied to, so the
+ * package's renderers call the frozen prototype methods instead and never see
+ * an override (and the package is moving to refuse subclasses). A wrapper is not a
  * `Graph` at all. It holds one in a private field (`#inner`) the consumer
  * cannot reach, and the kit's own renderers (kit.ts) look the real graph up
  * again before calling the package's renderers.

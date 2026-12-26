@@ -103,9 +103,11 @@ private field and forwards every public operation with its arguments exactly as 
 out, a refusal is replaced by a fresh error of the same class and code -- the package's own error
 object is never touched (CI-S16) -- and decorated with the schedule's random text, extra fields
 and display hooks. Results are not copied or sorted: the wrapper must not hide a broken promise
-by repairing it. A subclass of `Graph` would not do: the package's renderers accept only real
-graphs, and read them through the frozen prototype methods, so that an overriding subclass cannot
-lie to them. The kit's renderers look the real graph up again before calling the package's.
+by repairing it. A subclass of `Graph` would not do: the package's renderers read a graph through
+the frozen prototype methods, so that an overriding subclass cannot lie to them, which means a
+subclass's overrides would never be seen there (and directed-graph is moving to refuse subclass
+instances outright). The kit's renderers look the real graph up again before calling the
+package's.
 
 Options reach the package through a Proxy stand-in that answers every question (own-ness, reads,
 keys, prototype) from the caller's object at the moment the package asks, so the package still
