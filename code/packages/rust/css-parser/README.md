@@ -53,9 +53,18 @@ The last declaration of a block may omit its `;`. `.a .b` yields two
 `compound_selector` nodes (a descendant), `.a.b` one, and so does `.a/**/.b`:
 a comment is not whitespace.
 
-Any grammar error refuses the whole stylesheet: there is no per-rule recovery
-yet (#23091), and some valid CSS is still refused (#23270). The lexer's size
-limits apply, and nesting is capped.
+There are two entry points:
+
+- `try_create_css_parser(..).parse()` is strict: any grammar error refuses the
+  whole stylesheet.
+- `parse_css_recovering` is for untrusted stylesheets. It follows CSS Syntax
+  Level 3 error recovery: a bad declaration, rule or at-rule is dropped alone
+  and listed in `dropped`, an unclosed block runs to the end of input, and the
+  only errors are the size limits. On a sheet the strict parser accepts it
+  returns the identical tree.
+
+Some valid CSS is still not in the grammar (#23270); the recovering parser
+drops it. The lexer's size limits apply, and nesting is capped.
 
 The contract is stated in
 [`css-parser.warrant`](../../../specs/css-parser.warrant).

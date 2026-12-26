@@ -9,7 +9,7 @@
 mod alloc;
 
 use coding_adventures_css_lexer::try_tokenize_css;
-use coding_adventures_css_parser::try_create_css_parser;
+use coding_adventures_css_parser::{parse_css_recovering, try_create_css_parser};
 
 #[global_allocator]
 static ALLOCATOR: alloc::Counting = alloc::Counting;
@@ -27,6 +27,18 @@ fn cwe_400_peak_heap_is_bounded_by_the_token_count() {
             alloc::measure(|| try_create_css_parser(&source).unwrap().parse().is_ok());
         assert!(parsed);
         // The memoizing parser holds at most this much per token.
+        assert!(peak <= 4_096 * tokens, "{peak} bytes for {tokens} tokens");
+    }
+    // Error recovery holds no more, however much it drops.
+    for source in [
+        "%{}a{b:c}".repeat(2_000),
+        format!("a{{{}}}", "b c;d:e;".repeat(2_000)),
+        "a{".repeat(8_000),
+        format!("a{{b:{}", "(".repeat(16_000)),
+    ] {
+        let tokens = source.len();
+        let (parsed, peak, _) = alloc::measure(|| parse_css_recovering(&source).is_ok());
+        assert!(parsed);
         assert!(peak <= 4_096 * tokens, "{peak} bytes for {tokens} tokens");
     }
     // A source over the byte limit is refused before anything is built.

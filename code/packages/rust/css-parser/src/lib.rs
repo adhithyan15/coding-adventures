@@ -2,11 +2,16 @@
 
 #![forbid(unsafe_code)]
 
-use coding_adventures_css_lexer::{try_tokenize_css_with_options, CssLexerOptions};
+use coding_adventures_css_lexer::{
+    try_tokenize_css_recovering_with_options, try_tokenize_css_with_options, CssLexerOptions,
+};
 use lexer::token::{LexerError, Token, TOKEN_PRECEDED_BY_SPACE};
 use parser::grammar_parser::{GrammarParseError, ASTNodeOrToken, GrammarASTNode, GrammarParser};
 
 mod _grammar;
+mod recover;
+
+pub use recover::{Dropped, DroppedKind, RecoveredStylesheet};
 
 /// Recursion-depth cap for the CSS [`GrammarParser`] — see
 /// [`GrammarParser::with_max_depth`] and
@@ -259,8 +264,9 @@ pub type CssParserOptions = CssLexerOptions;
 /// The tree the parser returns has one `compound_selector` per compound the
 /// source wrote: `.a .b` has two, `.a.b` has one.
 ///
-/// The last declaration of a block may omit its `;`. There is no per-rule
-/// error recovery: any grammar error rejects the whole stylesheet.
+/// The last declaration of a block may omit its `;`. This parser is strict:
+/// any grammar error rejects the whole stylesheet. For untrusted stylesheets
+/// use [`parse_css_recovering`], which drops only what is wrong.
 ///
 /// There is no panicking variant: stylesheets are network input, and failing to
 /// lex is an ordinary outcome for them (CWE-248, issue #23118).
@@ -288,6 +294,58 @@ pub fn try_create_css_parser_with_options(
     let mut parser = GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH);
     parser.add_post_parse(Box::new(split_descendant_compounds));
     Ok(parser)
+}
+
+/// Parse a stylesheet as CSS Syntax Level 3 does: what the grammar refuses is
+/// dropped construct by construct, and the rest is kept. Within the default
+/// size limits.
+///
+/// ```
+/// use coding_adventures_css_parser::parse_css_recovering;
+///
+/// let sheet = parse_css_recovering("a{b:$;c:d} % {} e{f:g}").unwrap();
+/// assert_eq!(sheet.dropped.len(), 2); // `b:$` and the `%` rule
+/// assert_eq!(sheet.stylesheet.children.len(), 2); // `a{c:d}` and `e{f:g}`
+/// ```
+///
+/// # Errors
+///
+/// Only the size limits and a refused allocation: no text is an error.
+pub fn parse_css_recovering(source: &str) -> Result<RecoveredStylesheet, LexerError> {
+    parse_css_recovering_with_options(source, &CssParserOptions::default())
+}
+
+/// [`parse_css_recovering`] with the caller's size limits.
+///
+/// A stylesheet the strict parser accepts gives that parser's tree and drops
+/// nothing. Only when it refuses is the source lexed and walked again.
+///
+/// # Errors
+///
+/// As [`parse_css_recovering`], with the limits taken from `options`.
+pub fn parse_css_recovering_with_options(
+    source: &str,
+    options: &CssParserOptions,
+) -> Result<RecoveredStylesheet, LexerError> {
+    if let Ok(mut parser) = try_create_css_parser_with_options(source, options) {
+        if let Ok(stylesheet) = parser.parse() {
+            return Ok(RecoveredStylesheet {
+                stylesheet,
+                dropped: Vec::new(),
+            });
+        }
+    }
+    walk_recovering(source, options)
+}
+
+/// The recovering walk alone, without the strict parser's shortcut.
+fn walk_recovering(
+    source: &str,
+    options: &CssParserOptions,
+) -> Result<RecoveredStylesheet, LexerError> {
+    let mut tokens = try_tokenize_css_recovering_with_options(source, options)?;
+    ignore_comment_only_gaps(source, &mut tokens)?;
+    Ok(recover::recover(&tokens, &_grammar::parser_grammar()))
 }
 
 #[cfg(test)]

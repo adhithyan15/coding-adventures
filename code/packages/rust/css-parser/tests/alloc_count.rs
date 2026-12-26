@@ -9,7 +9,7 @@
 #[path = "support/alloc.rs"]
 mod alloc;
 
-use coding_adventures_css_parser::try_create_css_parser;
+use coding_adventures_css_parser::{parse_css_recovering, try_create_css_parser};
 
 #[global_allocator]
 static ALLOCATOR: alloc::Counting = alloc::Counting;
@@ -31,6 +31,27 @@ fn cwe_407_doubling_the_input_at_most_doubles_the_work() {
             let source = shape(n);
             alloc::measure(|| {
                 let _ = try_create_css_parser(&source).unwrap().parse();
+            })
+            .2
+        };
+        let (small, large) = (steps(500), steps(1_000));
+        assert!(2 * large <= 5 * small, "{name}: {small} then {large}");
+    }
+
+    // Error recovery: each shape is refused by the strict parser and walked.
+    let broken: [(&str, Shape); 6] = [
+        ("bad rules", |n| "%{}a{b:c}".repeat(n)),
+        ("bad declarations", |n| format!("a{{{}}}", "b c;d:e;".repeat(n))),
+        ("unclosed blocks", |n| "a{".repeat(n)),
+        ("unclosed brackets", |n| format!("a{{b:{}", "([x".repeat(n))),
+        ("strays", |n| "}]);".repeat(n)),
+        ("lexing", |n| "a{b:$\"x\n}".repeat(n)),
+    ];
+    for (name, shape) in broken {
+        let steps = |n: usize| {
+            let source = shape(n);
+            alloc::measure(|| {
+                let _ = parse_css_recovering(&source).unwrap();
             })
             .2
         };
