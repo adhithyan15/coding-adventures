@@ -1,0 +1,1 @@
+- Added bounded synchronous HTTP/1.0 GET requests over `tcp-client`.
