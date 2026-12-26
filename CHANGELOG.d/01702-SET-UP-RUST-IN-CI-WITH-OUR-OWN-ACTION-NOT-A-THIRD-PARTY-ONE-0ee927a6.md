@@ -13,6 +13,11 @@
   start a workflow command.
 - A new workflow, `rust-toolchain-action-smoke.yml`, runs the action on Linux
   and Windows when the action changes. It has no macOS leg.
-- Quoted and trailing-slash spellings of the local action are held to the same
-  pin checks, and the checkout-order test no longer counts a checkout that may
-  leave the action out of the workspace.
+- `toolchain_pins.py` now parses workflows with PyYAML (from the runner's
+  system `python3`) instead of matching lines, so every YAML spelling of a step
+  and every path alias of the local action is held to the same pin checks. The
+  action's `toolchain:` is read only from `with:`, and the only expression it
+  accepts is `${{ env.RUST_VERSION }}`.
+- The checkout-order test no longer counts a checkout that may leave the action
+  out of the workspace; each value a sparse-checkout expression can yield must
+  keep it on its own.

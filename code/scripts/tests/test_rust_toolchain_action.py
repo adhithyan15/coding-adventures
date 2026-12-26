@@ -29,23 +29,38 @@ def provides_local_actions(step: dict, env: dict | None = None) -> bool:
     that lands in a subdirectory, or whose sparse patterns leave the directory
     out, cannot be counted on.
 
-    Sparse patterns may come from the workflow's `env:`. Such an expression is
-    judged by every variable it names (it may also yield '', a full checkout);
-    an expression naming none cannot be judged, so it does not count. In cone
-    mode the lines are directories; otherwise they are gitignore-like, where
-    `/*` takes everything and a `!` line takes something away again.
+    Sparse patterns may come from an expression. Which of its branches runs is
+    not known here, so every pattern set it could yield must be enough on its
+    own: each `env` variable it names and each non-empty string literal it
+    could yield (an empty result means a full checkout). A literal compared
+    with `==` or `!=` is only ever tested, never yielded, so it is skipped. An
+    expression naming no variable cannot be judged, so it does not count.
     """
     if not str(step.get("uses", "")).startswith("actions/checkout@"):
         return False
     options = step.get("with") or {}
     if "if" in step or "path" in options or "repository" in options:
         return False
+    cone = options.get("sparse-checkout-cone-mode") is not False
     sparse = str(options.get("sparse-checkout", ""))
-    if "${{" in sparse:
-        names = re.findall(r"\benv\.(\w+)", sparse)
-        if not names or any(name not in (env or {}) for name in names):
-            return False
-        sparse = "\n".join(str(env[name]) for name in names)
+    if "${{" not in sparse:
+        return patterns_include_actions(sparse, cone)
+    names = re.findall(r"\benv\.(\w+)", sparse)
+    if not names or any(name not in (env or {}) for name in names):
+        return False
+    values = re.sub(r"[=!]=\s*'[^']*'|'[^']*'\s*[=!]=", " ", sparse)
+    literals = [text for text in re.findall(r"'([^']*)'", values) if text]
+    candidates = [str(env[name]) for name in names] + literals
+    return all(patterns_include_actions(text, cone) for text in candidates)
+
+
+def patterns_include_actions(sparse: str, cone: bool) -> bool:
+    """Do these sparse-checkout lines keep `.github/actions`?
+
+    No lines at all is a full checkout. In cone mode the lines are directories;
+    otherwise they are gitignore-like, where `/*` takes everything and a `!`
+    line takes something away again.
+    """
     patterns = [p.strip() for p in sparse.splitlines() if p.strip()]
     if not patterns:
         return True
@@ -54,7 +69,7 @@ def provides_local_actions(step: dict, env: dict | None = None) -> bool:
         if pattern.startswith("!") and excluded.startswith((".github", "*")):
             return False
     wanted = {".github", ".github/actions", ".github/actions/rust-toolchain"}
-    everything = options.get("sparse-checkout-cone-mode") is False and "/*" in patterns
+    everything = not cone and "/*" in patterns
     return everything or any(p.strip("/") in wanted for p in patterns)
 
 
@@ -70,6 +85,8 @@ class CallSiteTests(unittest.TestCase):
             {"sparse-checkout": "${{ env.LEAN }}", "sparse-checkout-cone-mode": False},
             {"sparse-checkout": "${{ x && env.LEAN || '' }}",
              "sparse-checkout-cone-mode": False},
+            {"sparse-checkout": "${{ !(x == 'true' || 'y' != z) && env.LEAN || '' }}",
+             "sparse-checkout-cone-mode": False},
         ):
             with self.subTest(accepted=options):
                 step = {**checkout, "with": options}
@@ -83,6 +100,10 @@ class CallSiteTests(unittest.TestCase):
             {"with": {"sparse-checkout": "/*\n!/.github/actions/\n",
                       "sparse-checkout-cone-mode": False}},
             {"with": {"sparse-checkout": "${{ env.NARROW }}",
+                      "sparse-checkout-cone-mode": False}},
+            {"with": {"sparse-checkout": "${{ x && env.LEAN || env.NARROW }}",
+                      "sparse-checkout-cone-mode": False}},
+            {"with": {"sparse-checkout": "${{ env.LEAN || 'code' }}",
                       "sparse-checkout-cone-mode": False}},
             {"with": {"sparse-checkout": "${{ env.UNSET }}"}},
             {"with": {"sparse-checkout": "${{ matrix.paths }}"}},
