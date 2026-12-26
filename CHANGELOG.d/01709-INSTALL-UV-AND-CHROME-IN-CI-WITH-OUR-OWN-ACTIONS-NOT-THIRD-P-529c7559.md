@@ -8,4 +8,8 @@
   154.0.8037.92 and checks its SHA-256 before unpacking it. The replaced action
   did not check the archive.
 - `check_release_workflow_actions.py` refuses both replaced actions in every
-  workflow, and reviews local actions used by publishing workflows.
+  workflow, and reviews local actions used by publishing workflows. It reads
+  local actions at any depth under `.github/actions`, and refuses `${{ }}` in
+  their `shell:` as well as their `run:`.
+- `setup-chrome` needs Python 3.11 or later and says so, instead of failing
+  with a traceback on an older one.

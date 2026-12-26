@@ -33,7 +33,9 @@
 # This is a local action, so the job must check out the repository (including
 # `.github/actions` and `code/scripts`) before using it.
 name: Set up a pinned Chrome for Testing
-description: Download an exact Chrome for Testing build and verify its SHA-256.
+description: >-
+  Download an exact Chrome for Testing build and verify its SHA-256. Needs
+  Python 3.11 or later on PATH (python3 on Linux, python on Windows).
 
 inputs:
   chrome-version:

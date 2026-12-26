@@ -8,6 +8,7 @@ is executed with stand-in programs that only record how they were called, and
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -297,6 +298,13 @@ class ChromeInstallTests(unittest.TestCase):
             with self.subTest(env=env):
                 self.refused(message, archive(), **env)
                 self.assertEqual(self.urls, [])
+
+    def test_an_old_python_is_refused_with_a_message(self) -> None:
+        # The empty environment would also fail; only the message tells them apart.
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(chrome.main({}, python=(3, 10, 12)), 1)
+        self.assertIn("needs Python 3.11 or later, got 3.10.12", output.getvalue())
 
     def test_download_retries_then_fails_loudly(self) -> None:
         attempts: list[str] = []

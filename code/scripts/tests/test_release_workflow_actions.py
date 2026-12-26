@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -230,12 +231,39 @@ class PolicyTests(unittest.TestCase):
             (action({"uses": f"other/thing@{SHA}"}), "must not use"),
             (action({"uses": "actions/checkout@v7"}), "must not use"),
             (action({"uses": f"astral-sh/setup-uv@{SHA}"}), "forbidden"),
-            (action({"run": "echo ${{ inputs.a }}"}), "through env"),
+            (action({"run": "echo ${{ inputs.a }}"}), "to run: through env"),
+            (
+                action({"run": "echo hi", "shell": "${{ inputs.a }} {0}"}),
+                "to shell: through env",
+            ),
             (action(using="node20"), "must be composite"),
             ({}, "unreviewable"),
         ):
             with self.subTest(message=message):
                 self.refused(files, message, EMPTY, bad)
+
+    def test_nested_local_actions_are_scanned(self) -> None:
+        path = "./.github/actions/a/b"
+        with tempfile.TemporaryDirectory() as scratch:
+            nested = Path(scratch) / "a" / "b"
+            nested.mkdir(parents=True)
+            (nested / "action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n"
+                f"    - uses: astral-sh/setup-uv@{SHA}\n",
+                encoding="utf-8",
+            )
+            actions = policy.load_local_actions(Path(scratch))
+        self.assertEqual(list(actions), [path])
+        # Refused even when nothing that publishes calls it.
+        self.refused(
+            {"ci.yml": workflow()}, f"{path}: astral-sh/setup-uv is forbidden",
+            EMPTY, actions,
+        )
+        # A publishing caller resolves to the nested file and reviews it.
+        self.refused(
+            {"release-x.yml": workflow(path)}, f"{path}: a local action must not use",
+            EMPTY, actions,
+        )
 
     def test_bad_allowlists_fail(self) -> None:
         for document in (

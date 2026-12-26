@@ -1,8 +1,9 @@
 """Download one exact Chrome for Testing build, verify it, and unpack it.
 
 Run by ``action.yml`` next to this file, with ``python -I`` and only the
-standard library. Everything it needs arrives in environment variables that the
-GitHub runner sets, plus ``CHROME_VERSION`` from the caller.
+standard library of Python 3.11 or later (for ``hashlib.file_digest``).
+Everything it needs arrives in environment variables that the GitHub runner
+sets, plus ``CHROME_VERSION`` from the caller.
 
 The order is the point of the program::
 
@@ -24,6 +25,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -39,6 +41,8 @@ VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 #: (RUNNER_OS, RUNNER_ARCH) -> Chrome for Testing platform name.
 PLATFORMS = {("Linux", "X64"): "linux64", ("Windows", "X64"): "win64"}
 ATTEMPTS = 3
+#: ``hashlib.file_digest``, used to check the archive, first appeared here.
+MIN_PYTHON = (3, 11)
 #: The real archives are about 200 MB; refuse to fill the disk with anything else.
 MAX_BYTES = 600 * 1024 * 1024
 
@@ -163,7 +167,13 @@ def install(env: Mapping[str, str], checksums: Path = CHECKSUMS,
     return binary
 
 
-def main(env: Mapping[str, str] = os.environ) -> int:
+def main(env: Mapping[str, str] = os.environ,
+         python: tuple[int, ...] = tuple(sys.version_info[:3])) -> int:
+    # Say so up front, rather than fail with a traceback after the download.
+    if python < MIN_PYTHON:
+        found = ".".join(map(str, python))
+        print(f"::error::setup-chrome: needs Python 3.11 or later, got {found}")
+        return 1
     try:
         binary = install(env)
     except (SetupError, OSError, ValueError, zipfile.BadZipFile,

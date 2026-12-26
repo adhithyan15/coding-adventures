@@ -28,7 +28,9 @@ Container images run code just the same, so ``container:``, ``services:`` and
 Local actions (``./.github/actions/<name>``) are our own code, but they could
 call somebody else's. So a publishing workflow may use one only if its
 ``action.yml`` is a composite action made of ``run:`` steps alone: no ``uses:``
-and no ``${{ }}`` inside a script.
+and no ``${{ }}`` inside a script or its ``shell:``. They may be nested
+(``./.github/actions/a/b``); every ``action.yml`` below ``.github/actions`` is
+read.
 
 Some actions were replaced by first-party code and are *forbidden*: no workflow
 (publishing or not) and no local action may use them again.
@@ -218,8 +220,12 @@ def local_action_problems(path: str, document: dict) -> list[str]:
     for step in runs.get("steps") or []:
         if "uses" in step:
             problems.append(f"{path}: a local action must not use {step['uses']!r}")
-        if "${{" in str(step.get("run", "")):
-            problems.append(f"{path}: pass values to run: through env, not ${{{{ }}}}")
+        # `shell:` is a command line too, so it gets the same rule as `run:`.
+        for key in ("run", "shell"):
+            if "${{" in str(step.get(key, "")):
+                problems.append(
+                    f"{path}: pass values to {key}: through env, not ${{{{ }}}}"
+                )
     return problems
 
 
@@ -313,10 +319,17 @@ def load_workflows(directory: Path) -> dict[str, dict]:
 
 
 def load_local_actions(directory: Path) -> dict[str, dict]:
-    """``./.github/actions/<name>`` -> parsed metadata, for each local action."""
+    """``./.github/actions/<path>`` -> parsed metadata, for each local action.
+
+    A ``uses:`` may name a directory at any depth, so the key is the action's
+    whole path below ``directory``, not just its last folder.
+    """
     return {
-        f"{LOCAL_ACTION}{p.parent.name}": yaml.safe_load(p.read_text(encoding="utf-8"))
-        for p in sorted(directory.glob("*/action.y*ml"))
+        LOCAL_ACTION
+        + p.parent.relative_to(directory).as_posix(): yaml.safe_load(
+            p.read_text(encoding="utf-8")
+        )
+        for p in sorted(directory.rglob("action.y*ml"))
     }
 
 
