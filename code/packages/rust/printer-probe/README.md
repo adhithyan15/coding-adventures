@@ -30,7 +30,7 @@ a port to print, feed, cut or set anything. What your port writes is your code.
 ## When it refuses
 
 `can_print` is false, and no dialect is named, when the maker is not ours; the
-product id and the device ID name different models; the device ID was cut
+product id and the device ID name different models, or the ID names two; the device ID was cut
 before it named a model, or cannot be read; a model shows both a disk and a
 printer face, or no printer interface; the status reply names another model,
 cannot be read, or reports a problem; the status request failed; or two

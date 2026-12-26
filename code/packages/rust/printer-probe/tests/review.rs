@@ -83,3 +83,17 @@ fn both_faces_refuse_a_model_known_by_name() {
     d.interfaces = vec![face(CLASS_PRINTER), face(CLASS_MASS_STORAGE)];
     refused_as_conflicting(d, "0x1234 with both faces");
 }
+
+#[test]
+fn two_model_names_refuse_in_both_orders() {
+    for id in [
+        &b"MDL:QL-800;MDL:QL-810W;"[..],
+        b"MDL:QL-810W;MDL:QL-800;",
+        b"MDL:QL-800;MODEL:QL-810W;",
+        b"MODEL:QL-810W;MDL:QL-800;",
+    ] {
+        for product in [USB_PRODUCT_PRINTER, 0x1234] {
+            refused_as_conflicting(with_id(product, id), &format!("{product:#06x}"));
+        }
+    }
+}

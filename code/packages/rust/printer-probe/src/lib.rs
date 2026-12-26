@@ -385,7 +385,9 @@ fn assess(d: &UsbFacts, id: Option<&DeviceId1284>) -> Face {
     // A known model, told by its product id or its name, is a printer or a
     // disk, never both.
     let faces_disagree = model.is_some() && printer_face && disk;
-    if (names_disagree && !flawed!(names_may_disagree)) || faces_disagree {
+    // The device ID names two different models itself.
+    let id_conflicts = id.is_some_and(DeviceId1284::model_conflict);
+    if (names_disagree && !flawed!(names_may_disagree)) || faces_disagree || id_conflicts {
         return Face::Conflicting;
     }
     // An ID that is there and cannot be read, or was cut before it named a
