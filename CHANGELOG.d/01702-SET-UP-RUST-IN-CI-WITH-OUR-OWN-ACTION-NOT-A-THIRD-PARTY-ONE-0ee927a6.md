@@ -8,3 +8,11 @@
 - `check_release_workflow_actions.py` now refuses the replaced actions in every
   workflow and reviews local actions used by publishing workflows.
   `toolchain_pins.py` requires an exact `toolchain:` for the new action.
+- The action gives later steps `CARGO_HOME` when the job has not set one, as
+  the replaced action did, and prints rejected input on one line so it cannot
+  start a workflow command.
+- A new workflow, `rust-toolchain-action-smoke.yml`, runs the action on Linux
+  and Windows when the action changes. It has no macOS leg.
+- Quoted and trailing-slash spellings of the local action are held to the same
+  pin checks, and the checkout-order test no longer counts a checkout that may
+  leave the action out of the workspace.

@@ -27,7 +27,8 @@
 # What we deliberately do not reproduce
 # =====================================
 #
-# Compared with dtolnay/rust-toolchain at the two commits we had pinned:
+# Compared with the rust-toolchain action by dtolnay, at the two commits we
+# had pinned:
 #
 # * Outputs `cachekey` and `name`: no workflow here reads them.
 # * Input `target`, an alias of `targets`: unused here.
