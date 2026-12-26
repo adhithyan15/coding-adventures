@@ -309,6 +309,26 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded with the #22950 entry-dispatch fix, so that JIT work in flight
+    // adds separate shard files instead of colliding on one "newest first"
+    // insertion point.
+    path: "code/packages/rust/jit-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded with the #22950 data-pointer fix.
+    path: "code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded with the #22950 language-opcode refusal, which adds an accessor.
+    path: "code/packages/rust/vm-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 275 newest-first `## <version> — <date> — <title>` sections, the same
     // shape as the plan above. 41 close touches of 89 over 21 days, measured
     // the same way (touches within one 1.16h median PR-lifetime of the
