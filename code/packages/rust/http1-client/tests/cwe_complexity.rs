@@ -1,25 +1,29 @@
 //! CWE-407: work must not grow faster than the input. Its own binary, with one
 //! test, because it installs a counting allocator.
 //!
-//! What is counted is every byte allocated during a call, which catches work
-//! that copies what it has already done (joining folds, rebuilding values). A
-//! quadratic scan that allocates nothing is not counted; it is met only by the
-//! last part, where a head of the largest size allowed arrives a byte a read
-//! and a quadratic scan would not finish.
+//! Two counts, neither of them time:
+//!
+//! * the bytes the head reader looks at, from the injected `WorkMeter`, which
+//!   catches a rescan that allocates nothing;
+//! * every byte allocated during a call, which catches work that copies what
+//!   it has already done (joining folds, rebuilding values), the passes the
+//!   meter does not report included.
 
 // Test code may panic; the library may not (BR10 §3.9).
 #![allow(
     clippy::unwrap_used,
     clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
     clippy::integer_division_remainder_used
 )]
 
 mod support;
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use http1_client::{HttpClient, MAX_HEAD_LIMIT};
+use http1_client::{HttpClient, WorkMeter, MAX_HEAD_LIMIT};
 use support::Fake;
 
 struct Counting;
@@ -53,6 +57,34 @@ fn head(first: &str, line: &str, count: usize) -> Vec<u8> {
     format!("HTTP/1.0 200 OK\r\n{first}{}\r\nok", line.repeat(count)).into_bytes()
 }
 
+/// Adds up the reader's work and stops the test as soon as it passes `bound`,
+/// so that a quadratic reader fails in moments instead of running for hours.
+struct Meter {
+    scanned: Cell<usize>,
+    bound: usize,
+}
+
+impl WorkMeter for Meter {
+    fn scanned(&self, bytes: usize) {
+        self.scanned.set(self.scanned.get() + bytes);
+        assert!(
+            self.scanned.get() <= self.bound,
+            "more than {} bytes scanned",
+            self.bound
+        );
+    }
+}
+
+/// A meter allowing each byte of a response to be looked at twice: once by
+/// the search for a line end and once by the look at its line.
+fn meter(bytes: &[u8]) -> Meter {
+    Meter {
+        scanned: Cell::new(0),
+        bound: 2 * bytes.len(),
+    }
+}
+
+/// The bytes allocated by one call, whose work is held to the meter's bound.
 fn get_cost(bytes: &[u8], segment: usize) -> usize {
     let client = HttpClient {
         max_head_bytes: MAX_HEAD_LIMIT,
@@ -60,10 +92,18 @@ fn get_cost(bytes: &[u8], segment: usize) -> usize {
     };
     let fake = Fake::serving(&[bytes]);
     fake.0.borrow_mut().segment = segment;
-    allocated(|| {
-        assert_eq!(fake.get(&client).unwrap().head.status, 200);
-    })
+    let meter = meter(bytes);
+    let cost = allocated(|| {
+        let got = client.get_metered_with(&fake, &fake, &meter, support::URL);
+        assert_eq!(got.unwrap().head.status, 200);
+    });
+    // The meter was fed: at least the whole head went through the search.
+    assert!(meter.scanned.get() >= bytes.len() - 2);
+    cost
 }
+
+/// Bytes a call may allocate for the largest head, arriving a byte a read.
+const ONE_BYTE_BOUND: usize = 64 * MAX_HEAD_LIMIT;
 
 #[test]
 fn cwe_407_twice_the_head_costs_about_twice() {
@@ -96,8 +136,29 @@ fn cwe_407_twice_the_head_costs_about_twice() {
     let (small, large) = (naive(2_000), naive(4_000));
     assert!(2 * large > 5 * small, "{small} {large}");
 
-    // The largest head there can be, a byte a read.
+    // Control: a reader that searches from the start after every read, as one
+    // with no `scanned` mark would, spends the same meter's bound.
+    let response = head("", "X: a\r\n", 50);
+    let spent = std::panic::catch_unwind(|| {
+        let meter = meter(&response);
+        for arrived in 1..=response.len() {
+            let buffered = &response[..arrived];
+            meter.scanned(buffered.len());
+            if buffered.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+        }
+    });
+    assert!(spent.is_err());
+
+    // The largest head there can be, a byte a read, in one line and in many:
+    // the meter holds the scanning linear, and this holds the memory.
     let value = "a".repeat(MAX_HEAD_LIMIT - 64);
-    let widest = head(&format!("X: {value}\r\n"), "", 0);
-    get_cost(&widest, 1);
+    for widest in [
+        head(&format!("X: {value}\r\n"), "", 0),
+        head("", "X: a\r\n", (MAX_HEAD_LIMIT - 64) / 6),
+    ] {
+        let cost = get_cost(&widest, 1);
+        assert!(cost <= ONE_BYTE_BOUND, "{cost}");
+    }
 }

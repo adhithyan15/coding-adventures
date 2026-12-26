@@ -882,6 +882,103 @@ fn cwe_444_a_skipped_line_names_no_header() {
     }
 }
 
+// ── CWE-20, 918: the host allow-list ─────────────────────────────────────────
+
+/// Hosts that are not names or addresses. The first two are `github.com` to
+/// glibc, which reads DNS presentation escapes.
+const ODD_HOSTS: [&str; 12] = [
+    r"git\hub.com",
+    r"git\104ub.com",
+    r"local\host",
+    "a<b>.test",
+    "a\"b.test",
+    "a{b}|c^d`.test",
+    "a!$&'()*+,;=.test",
+    "[]",
+    "[evil.test]",
+    "[::1",
+    "a]b.test",
+    "[fe80::1%25eth0]",
+];
+
+/// The check this one replaced: visible ASCII, no `%`, and a colon only in
+/// brackets.
+fn unguarded_host_check(host: &str) -> bool {
+    let graphic = host.bytes().all(|b| b.is_ascii_graphic() && b != b'%');
+    let colons = if host.starts_with('[') {
+        host.ends_with(']')
+    } else {
+        !host.contains(':')
+    };
+    graphic && colons
+}
+
+#[test]
+fn cwe_20_a_host_that_is_no_hostname_is_never_connected_to() {
+    for host in ODD_HOSTS {
+        let fake = Fake::serving(&[OK]);
+        let got = client().get_with(&fake, &fake, &format!("http://{host}/"));
+        assert!(
+            matches!(got, Err(HttpClientError::InvalidHeaderValue { name: "Host" })),
+            "{host}: {got:?}"
+        );
+        assert_eq!(fake.ops(), [], "{host}");
+    }
+    // Control: without the allow-list, the escapes go through.
+    assert!(unguarded_host_check(r"git\hub.com"));
+    assert!(unguarded_host_check(r"git\104ub.com"));
+    // Real names and addresses are still taken, `_` included.
+    for host in ["Example.TEST", "a-b.c_d.test.", "127.0.0.1", "[::1]", "[FE80::1]"] {
+        let fake = Fake::serving(&[OK]);
+        let got = client().get_with(&fake, &fake, &format!("http://{host}:81/"));
+        assert!(got.is_ok(), "{host}: {got:?}");
+        assert_eq!(fake.0.borrow().hosts, [(host.to_ascii_lowercase(), 81)]);
+    }
+}
+
+/// A connector that refuses `localhost` by name, as a caller guarding against
+/// requests to itself would.
+struct NotLocalhost(Fake);
+
+impl Connector for NotLocalhost {
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        options: &ConnectOptions,
+    ) -> Result<Box<dyn Connection>, TcpError> {
+        if host == "localhost" {
+            return Err(TcpError::ConnectionRefused { addr: host.into() });
+        }
+        self.0.connect(host, port, options)
+    }
+}
+
+#[test]
+fn cwe_918_a_redirect_cannot_respell_a_blocked_host() {
+    let away = |host: &str| format!("HTTP/1.0 302 Found\r\nLocation: http://{host}/\r\n\r\n");
+    for host in [r"local\host", r"l\111calhost", r"\localhost"] {
+        let redirect = away(host);
+        let guarded = NotLocalhost(Fake::serving(&[redirect.as_bytes(), OK]));
+        let got = client().get_with(&guarded, &guarded.0, URL);
+        assert!(
+            matches!(got, Err(HttpClientError::InvalidHeaderValue { name: "Host" })),
+            "{host}: {got:?}"
+        );
+        // Only the first hop was ever connected.
+        assert_eq!(guarded.0 .0.borrow().hosts.len(), 1, "{host}");
+        // Control: the old check passes it, and the blocklist does not know it.
+        assert!(unguarded_host_check(host) && host != "localhost");
+    }
+    // The blocklist does work on the name itself.
+    let redirect = away("localhost");
+    let guarded = NotLocalhost(Fake::serving(&[redirect.as_bytes(), OK]));
+    assert!(matches!(
+        client().get_with(&guarded, &guarded.0, URL),
+        Err(HttpClientError::Tcp(TcpError::ConnectionRefused { .. }))
+    ));
+}
+
 // ── CWE-93, 20 ───────────────────────────────────────────────────────────────
 
 /// Every control byte in every value a caller puts into the request head.
@@ -1030,9 +1127,27 @@ fn cwe_20_a_host_holding_a_colon_is_never_connected_to() {
 /// `205 Reset Content` has no body: what follows its head is not one.
 #[test]
 fn cwe_444_a_reset_content_response_has_no_body() {
-    for headers in ["", "Content-Length: 2\r\n"] {
-        let bytes = format!("HTTP/1.1 205 Reset Content\r\n{headers}\r\nok");
-        assert_eq!(accepted(bytes.as_bytes()).1, b"");
+    // A coding is ignored with the body it would frame, as on a 204.
+    for headers in [
+        "",
+        "Content-Length: 2\r\n",
+        "Transfer-Encoding: chunked\r\n",
+        "Transfer-Encoding: gzip\r\n",
+    ] {
+        for status in ["204 No Content", "205 Reset Content"] {
+            let bytes = format!("HTTP/1.1 {status}\r\n{headers}\r\nok");
+            assert_eq!(accepted(bytes.as_bytes()).1, b"", "{status} {headers:?}");
+        }
+    }
+    // Both framings at once are refused on either.
+    for status in ["204 No Content", "205 Reset Content"] {
+        let bytes = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n"
+        );
+        assert!(matches!(
+            fails_with(bytes.as_bytes(), &client()),
+            HttpClientError::InvalidContentLength
+        ));
     }
 }
 

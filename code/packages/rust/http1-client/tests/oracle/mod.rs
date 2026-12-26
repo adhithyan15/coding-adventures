@@ -158,6 +158,18 @@ impl Head {
             .is_some_and(|first| values.any(|other| other != first))
     }
 
+    /// `http_response_headers.cc`, `HttpResponseHeaders::IsChunkEncoded`:
+    /// HTTP/1.1 and a `chunked` among the codings. A chunked response is not
+    /// held to one `Content-Length` (`ParseResponseHeaders`).
+    fn chunked(&self) -> bool {
+        self.status.starts_with(b"HTTP/1.")
+            && self.status.get(7).is_some_and(|&minor| minor >= b'1')
+            && self
+                .values("Transfer-Encoding")
+                .flat_map(|value| value.split(','))
+                .any(|coding| coding.trim_matches([' ', '\t']).eq_ignore_ascii_case("chunked"))
+    }
+
     /// `http_response_headers.cc`, `AddHeaderContainingCommas`: a
     /// `Content-Length` is one value per comma-separated piece.
     fn length_pieces(&self) -> Vec<String> {
@@ -198,7 +210,7 @@ fn chromium(bytes: &[u8]) -> Chromium {
     let head = Head::read(bytes, start, end);
     if bytes[..end].contains(&0) {
         Chromium::Nul(head)
-    } else if Head::differ(head.length_pieces()) {
+    } else if !head.chunked() && Head::differ(head.length_pieces()) {
         Chromium::MultipleContentLength(head)
     } else if Head::differ(head.values("Location").map(str::to_string)) {
         Chromium::MultipleLocation(head)
@@ -355,7 +367,7 @@ fn judge(
             );
         }
         let bodyless = status < 200 || matches!(status, 204 | 205 | 304);
-        if coded && matches!(error, Some(E::UnsupportedTransferCoding)) {
+        if coded && !bodyless && matches!(error, Some(E::UnsupportedTransferCoding)) {
             return Ok(Some(Stricter::TransferEncoding));
         }
 
@@ -683,6 +695,11 @@ fn hostile_redirect(r: &mut Rng) -> Vec<u8> {
 /// server sent.
 fn check_requests(world: &World) {
     let graphic = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic());
+    // The host allow-list (NET05), brackets and colons for IPv6.
+    let named = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-_[]:".contains(&b))
+    };
     for request in world.requests.iter().filter(|q| !q.is_empty()) {
         let text = std::str::from_utf8(request).expect("an ASCII request");
         let head = text.strip_suffix("\r\n\r\n").expect("a whole head");
@@ -691,10 +708,10 @@ fn check_requests(world: &World) {
         let target = lines[0].strip_prefix("GET ").and_then(|l| l.strip_suffix(" HTTP/1.0"));
         assert!(graphic(target.expect("a request line")), "{text:?}");
         let host = lines[1].strip_prefix("Host: ").expect("Host second");
-        assert!(graphic(host) && !host.contains('%'), "{text:?}");
+        assert!(graphic(host) && named(host), "{text:?}");
     }
     for host in &world.hosts {
-        assert!(graphic(host) && !host.contains('%'), "{host:?}");
+        assert!(graphic(host) && named(host), "{host:?}");
     }
 }
 

@@ -64,12 +64,13 @@ may precede the status line, and header bytes are ISO-8859-1. A NUL in a head,
 or differing `Location` headers, refuse the response. NET05 has the parity table,
 including where this client differs. Chunked bodies are not decoded, so a
 response with both `Content-Length` and `Transfer-Encoding`, or with another
-coding and no length, is refused too. A host is checked as `url-parser` hands
-it over, and refused before connecting unless it is visible ASCII. That is not
-the text the caller typed: `url-parser` lowercases Unicode, so a caller URL
-with U+212A (Kelvin sign) in the host reaches `k` (there is no IDNA or UTS-46
-processing; #21899). A `Location` has no such path: its non-ASCII bytes are
-percent-encoded first, and `%` in a host is refused.
+coding and no length, is refused too. A host is allow-listed before anything is connected: `A-Z a-z 0-9 . - _`, or
+a bracketed IPv6 address. It is checked as `url-parser` hands it over, which
+is not the text the caller typed: `url-parser` lowercases Unicode, so a caller
+URL with U+212A (Kelvin sign) in the host reaches `k` (there is no IDNA or
+UTS-46 processing), and it drops text after a bracketed host (#21899). A
+`Location` has no Unicode path: its non-ASCII bytes are percent-encoded first,
+and `%` in a host is refused.
 
 ## Capabilities
 
@@ -77,6 +78,9 @@ percent-encoded first, and `%` in a host is refused.
 `required_capabilities.json` declares. `get_with` and `post_form_with` receive
 them as arguments. Refuse a destination by wrapping the `Connector`: it sees
 the host and port of every hop, redirects included.
+
+`get_metered_with` also takes a `WorkMeter`, told how many head bytes each pass
+of the head reader looks at. Tests use it to hold that work linear.
 
 ## Browser Integration
 

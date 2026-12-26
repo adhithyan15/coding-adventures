@@ -20,8 +20,7 @@ mod support;
 
 use http1_client::*;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
-use std::sync::{Barrier, Mutex};
+use std::sync::Barrier;
 use std::time::Duration;
 use support::*;
 use tcp_client::{ConnectOptions, TcpError};
@@ -71,6 +70,9 @@ const SECRETS: [&str; 4] = ["hunter2-secret", "Xunter2-secret", "hunter2-secreX"
 /// The client holds no secret to compare one against, so nothing countable
 /// may depend on a secret's content: userinfo (given or redirected to), a
 /// query, a POST body and a cookie from the server.
+///
+/// No control: there is no comparison in the library to take the guard off.
+/// CPU time is not measured, which the declaration notes.
 #[test]
 fn cwe_208_what_can_be_counted_does_not_depend_on_a_secret() {
     let run = |secret: &str| {
@@ -88,20 +90,6 @@ fn cwe_208_what_can_be_counted_does_not_depend_on_a_secret() {
     for secret in SECRETS {
         assert_eq!(run(secret), first, "{secret}");
     }
-
-    // Control: a check that stops at the first wrong byte, reading the same
-    // clock as it goes, is told apart by this measure.
-    let leaky = |guess: &str| {
-        let clock = CountingClock::default();
-        for (a, b) in guess.bytes().zip(SECRETS[0].bytes()) {
-            clock.now();
-            if a != b {
-                break;
-            }
-        }
-        clock.0.get()
-    };
-    assert_ne!(leaky(SECRETS[1]), leaky(SECRETS[2]));
 }
 
 // ── CWE-330 ──────────────────────────────────────────────────────────────────
@@ -109,6 +97,8 @@ fn cwe_208_what_can_be_counted_does_not_depend_on_a_secret() {
 /// Nothing on the wire comes from a random source, so there is no weak one to
 /// guess: the bytes are the same whatever the seed moves (clock origin, how
 /// responses are cut up, what the client did before) and on another thread.
+///
+/// No control: the library has no random source to weaken or remove.
 #[test]
 fn cwe_330_request_bytes_do_not_vary_between_runs() {
     let client = HttpClient::new();
@@ -147,66 +137,34 @@ fn cwe_330_request_bytes_do_not_vary_between_runs() {
             .unwrap()
     });
     assert_eq!(elsewhere, first);
-
-    // Control: a request carrying a seeded nonce does differ by seed.
-    let nonce = |seed: u64| format!("X-Request-Id: {}\r\n", Rng(seed).below(1 << 30));
-    assert_ne!(nonce(1), nonce(2));
 }
 
 // ── CWE-350 ──────────────────────────────────────────────────────────────────
 
-/// A connector that resolves every host to a name of its choosing, as a
-/// hostile resolver or reverse record would.
-struct Resolving {
-    peer: &'static str,
-    fake: Fake,
-    resolved: RefCell<BTreeMap<String, &'static str>>,
-}
-
-impl Connector for Resolving {
-    fn connect(
-        &self,
-        host: &str,
-        port: u16,
-        options: &ConnectOptions,
-    ) -> Result<Box<dyn Connection>, TcpError> {
-        self.resolved.borrow_mut().insert(host.into(), self.peer);
-        self.fake.connect(host, port, options)
-    }
-}
-
-/// `Connector` has no way to report a peer name, and nothing the far end says
-/// about itself is used: hosts, `Host`, redirects and `final_url` come from the
+/// The attack surface does not exist: `Connector` returns a connection and no
+/// peer name, so there is no resolved name to trust. What a server can still
+/// do is claim one (`Via`, `Content-Location`, an invented header), and none
+/// of that is used: hosts, `Host`, redirects and `final_url` come from the
 /// URLs alone.
+///
+/// No control, for the reason above.
 #[test]
-fn cwe_350_no_resolved_or_claimed_name_is_trusted() {
+fn cwe_350_no_claimed_name_is_trusted() {
     let claims = "Via: 1.1 evil.test\r\nX-Peer-Name: evil.test\r\nContent-Location: http://evil.test/\r\n";
-    let run = |peer: &'static str| {
-        let hop = redirect("/next", claims);
-        let away = redirect("http://other.test/last", claims);
-        let connector = Resolving {
-            peer,
-            fake: Fake::serving(&[&hop, &away, OK]),
-            resolved: RefCell::default(),
-        };
-        let got = HttpClient::new()
-            .get_with(&connector, &connector.fake, URL)
-            .unwrap();
-        assert!(connector.resolved.borrow().values().all(|&name| name == peer));
-        let script = connector.fake.0.borrow();
-        (got.final_url, script.hosts.clone(), script.requests.clone())
-    };
-    let honest = run("example.test");
-    for peer in ["evil.test", "127.0.0.1", "localhost", ""] {
-        assert_eq!(run(peer), honest, "{peer}");
-    }
-    assert_eq!(honest.0, "http://other.test/last");
-    let hosts: Vec<&str> = honest.1.iter().map(|(host, _)| host.as_str()).collect();
+    let hop = redirect("/next", claims);
+    let away = redirect("http://other.test/last", claims);
+    let last = response(claims, b"ok");
+    let fake = Fake::serving(&[&hop, &away, &last]);
+    let got = fake.get(&HttpClient::new()).unwrap();
+    assert_eq!(got.final_url, "http://other.test/last");
+    let script = fake.0.borrow();
+    let hosts: Vec<&str> = script.hosts.iter().map(|(host, _)| host.as_str()).collect();
     assert_eq!(hosts, ["example.test", "example.test", "other.test"]);
-
-    // Control: a `Host` built from the resolved name would have differed.
-    let naive = |peer: &str| format!("Host: {peer}\r\n");
-    assert_ne!(naive("example.test"), naive("evil.test"));
+    for (request, host) in script.requests.iter().zip(hosts) {
+        let text = String::from_utf8_lossy(request);
+        assert!(text.contains(&format!("\r\nHost: {host}\r\n")), "{text}");
+        assert!(!text.contains("evil"), "{text}");
+    }
 }
 
 // ── CWE-345 ──────────────────────────────────────────────────────────────────
@@ -214,6 +172,8 @@ fn cwe_350_no_resolved_or_claimed_name_is_trusted() {
 /// A first answer that asks to be kept, then partial and "not modified"
 /// answers nobody asked for. Nothing is stored or spliced: every call goes to
 /// the network with no conditional or range header and returns what arrived.
+///
+/// No control: the library has no cache to take a check out of.
 #[test]
 fn cwe_345_no_earlier_body_stands_in_for_a_later_one() {
     let kept = response("Cache-Control: max-age=31536000\r\nETag: \"v1\"\r\n", b"old");
@@ -232,13 +192,6 @@ fn cwe_345_no_earlier_body_stands_in_for_a_later_one() {
         let text = String::from_utf8_lossy(request);
         assert!(!text.contains("If-") && !text.contains("Range:"), "{text}");
     }
-    // Control: a cache that believes the 304 serves the old body.
-    let mut cache = BTreeMap::from([(URL, b"old".to_vec())]);
-    let serve = |status: u16, body: Vec<u8>, cache: &mut BTreeMap<&str, Vec<u8>>| match status {
-        304 => cache[URL].clone(),
-        _ => body,
-    };
-    assert_eq!(serve(304, Vec::new(), &mut cache), b"old");
 }
 
 // ── CWE-362 ──────────────────────────────────────────────────────────────────
@@ -266,6 +219,8 @@ impl Connector for Reentrant<'_> {
 
 /// One client, many threads at once and a call inside a call: each exchange
 /// keeps to its own host and body.
+///
+/// No control: the library shares nothing mutable between calls.
 #[test]
 fn cwe_362_concurrent_and_reentrant_calls_do_not_cross() {
     const THREADS: usize = 8;
@@ -295,30 +250,14 @@ fn cwe_362_concurrent_and_reentrant_calls_do_not_cross() {
     let got = client.get_with(&outer, &outer.fake, URL).unwrap();
     assert_eq!(got.body, b"outer");
     assert_eq!(*outer.inner.borrow(), b"inner");
-
-    // Control: with one scratch slot shared between calls, a fixed
-    // interleaving hands one caller the other's value.
-    let slot = Mutex::new("");
-    let turn = Barrier::new(2);
-    let read = std::thread::scope(|scope| {
-        let first = scope.spawn(|| {
-            *slot.lock().unwrap() = "first";
-            turn.wait();
-            turn.wait();
-            *slot.lock().unwrap()
-        });
-        turn.wait();
-        *slot.lock().unwrap() = "second";
-        turn.wait();
-        first.join().unwrap()
-    });
-    assert_eq!(read, "second");
 }
 
 // ── CWE-565 ──────────────────────────────────────────────────────────────────
 
 /// Cookies planted by a redirect, for this host and for others, are never sent
 /// back: not on the next hop and not on a later call. The caller sees them.
+///
+/// No control: the library has no cookie jar to take a check out of.
 #[test]
 fn cwe_565_a_planted_cookie_is_never_sent_back() {
     let planted = "Set-Cookie: sid=evil; Domain=test\r\nSet-Cookie: __Host-a=b\r\n";
@@ -335,12 +274,6 @@ fn cwe_565_a_planted_cookie_is_never_sent_back() {
         let text = String::from_utf8_lossy(request).to_ascii_lowercase();
         assert!(!text.contains("cookie") && !text.contains("evil"), "{text}");
     }
-    // Control: a jar that stores what it is handed does send it back.
-    let jar: Vec<&str> = planted
-        .lines()
-        .filter_map(|line| line.strip_prefix("Set-Cookie: "))
-        .collect();
-    assert!(format!("Cookie: {}\r\n", jar.join("; ")).contains("sid=evil"));
 }
 
 // ── CWE-1389 ─────────────────────────────────────────────────────────────────
@@ -348,7 +281,10 @@ fn cwe_565_a_planted_cookie_is_never_sent_back() {
 /// The client's own numbers are decimal only: a leading zero is not octal and
 /// `0x` is refused. A host written in another radix is not reinterpreted: the
 /// connector gets exactly the text that goes into `Host`, so the two cannot
-/// name different machines.
+/// name different machines. (Which address such a host names is the
+/// resolver's reading, so a filter on destinations belongs on the address.)
+///
+/// The control is the reference: the decimal spellings are accepted.
 #[test]
 fn cwe_1389_no_number_is_read_in_another_radix() {
     let ten = response("Content-Length: 010\r\n", b"0123456789ab");
@@ -382,10 +318,5 @@ fn cwe_1389_no_number_is_read_in_another_radix() {
         assert_eq!(script.hosts, [(host.to_string(), 80)]);
         let line = format!("\r\nHost: {host}\r\n");
         assert!(String::from_utf8_lossy(&script.requests[0]).contains(&line));
-        // Control: a filter that compares text lets each of these loopback
-        // spellings through, so the check belongs on the resolved address.
-        assert_ne!(host, "127.0.0.1");
     }
-    // Control: reading a leading zero as octal gives another length.
-    assert_eq!(u32::from_str_radix("010", 8), Ok(8));
 }
