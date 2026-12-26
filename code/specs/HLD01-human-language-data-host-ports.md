@@ -301,11 +301,25 @@ forbids. It is allowed only as a migration step, under these conditions.
   library module imports it, and `index.ts` does not re-export it. A test
   checks both.
 * Every name it binds is on a **shrink-only list**,
-  `tests/support/facade-names.json`. A test requires the facade's exports to
-  equal the list, and the list to be a subset of the names seeded when the
-  facade is created, pinned in the test itself. So removing a name passes and
-  adding one fails. A negative control shows the failure. Editing the pinned
-  seed would defeat this; that is left to review.
+  `tests/support/facade-names.json`. Two checks hold it, as the Vitest ratchet
+  does (B06b, "The per-manifest ratchet"):
+  * **In CI, against the base ref (the gate).** A check run with
+    `--base-ref origin/main` reads the list as the base has it and fails if the
+    current list, or the facade's exports, hold a name the base list does not.
+    Nothing in the pull request can widen that set: the in-test pin and the list
+    can both be edited, the base ref cannot. It is skipped only while the base
+    has no list, which is how the A5 PR that creates the facade passes. A base
+    ref that cannot be read is a failure, not a skip. Once the base has a list,
+    deleting and recreating it does not reset the check.
+  * **In the tests (local early warning).** The facade's exports must equal the
+    list, and the list must be a subset of the names seeded when the facade is
+    created, pinned in the test itself.
+
+  Removing a name passes both; adding one fails.
+* **Negative control for the CI gate:** a unit test gives the check a base list,
+  then adds a name to the list, the facade and the pinned seed together, and
+  requires the check to fail. A second control for the in-test pin adds a name
+  to the list and facade only.
 * **Removing it is the exit criterion of Phase A.** Phase A is not done while
   `src/host/facade.ts` or the list exists.
 
@@ -393,7 +407,7 @@ must fail.
 | A2 reporter, generators | `book-cli`, `figure-cli`, `narration-cli`, `modality-cli`, `assessment-artifact-cli` | `book-cli`, `figure-cli`, `narration-cli`, `modality-manifest`, `assessment-artifacts`, `assessment-prerequisites` |
 | A3 reporter, other CLIs | `cli`, `shard-cli`, `doc-shard-cli`, `track-progress-cli`, `plan-cli`, `report-cli`, `gentle-ramp-cli`, `gentle-ramp-snapshot-cli`, `reading-reach-cli`, `mock-stem-coverage-cli`, `root-slug-splits-cli`, `script-owner-evidence-cli`, `spanish-a1-mock-audit-cli` | `cli`, `chapters-shards`, `track-progress`, `plan-cli`, `gentle-ramp`, `gentle-ramp-retirement`, `shard-cli` |
 | A4 remaining injections | `font-declarations` callers, `lesson-cache`, `narration-cache` | `font-declarations`, `lesson-cache`, `narration-cache`, `spanish-a1-mock-audit` |
-| A5 read fs, facade | new `src/host/facade.ts` and its shrink-only list; `loader`, `shard`, `doc-shard`, every `*-shards` reader, `script-owner-*`, `assessment-*`, `equivalents`, `artifact-presence`, `mock-stem-coverage`, `gentle-ramp-retirement`, `root-slug-splits` | `loader-guards`, `async-loader`, the `*-shards` tests. Split A5 by module family if the diff passes about 1,000 lines |
+| A5 read fs, facade | new `src/host/facade.ts`, its shrink-only list and the base-ref CI check (with its negative control); `loader`, `shard`, `doc-shard`, every `*-shards` reader, `script-owner-*`, `assessment-*`, `equivalents`, `artifact-presence`, `mock-stem-coverage`, `gentle-ramp-retirement`, `root-slug-splits` | `loader-guards`, `async-loader`, the `*-shards` tests. Split A5 by module family if the diff passes about 1,000 lines |
 | A6 write fs | writers in the CLIs, `generated-hash-shards` | `shard-cli`, `doc-shard`, `modality-manifest`, `book-cli`; staged-install fault suites |
 | A7 runner-neutral tests | none | replace `import.meta.glob` with a listing helper in the 15 files; replace `vi.setConfig`; move `local-deps.mjs` logic behind ports (`local-deps.test.mjs`, `build-guards.test.ts`) |
 
@@ -537,7 +551,7 @@ negative control proves that a file which was never loaded fails the gate.
 | # | Question | Decision |
 |---|---|---|
 | Q1 | D21a cannot grant an interpreter. Keep the Python readers? | Keep them, as a recorded exception to D21a §5.7, behind a closed port with exactly five readers, each with a fixed script path. No free-form argv, no interpreter path from input. Replacement: #23053. Section 4.1. |
-| Q2 | Allow a temporary facade binding the node adapters to today's names? | Yes, with conditions: one module at the application boundary, never library code; every bound name on a shrink-only list that a test checks; recorded as a rule-17 migration gap; removing it is the exit criterion of Phase A. Section 5.1. |
+| Q2 | Allow a temporary facade binding the node adapters to today's names? | Yes, with conditions: one module at the application boundary, never library code; every bound name on a shrink-only list that a test checks; recorded as a rule-17 migration gap; removing it is the exit criterion of Phase A. The list is also checked against the base ref in CI, with the in-test pin kept as an early warning. Section 5.1. |
 | Q3 | Synchronous ports now, or async? | Synchronous now. Async is a later change tied to D21a. Section 4. |
 | Q4 | Who approves the manifest additions? | A0 corrects `required_capabilities.json` to declare what the code already does, with narrow write targets. The A0 PR body calls it out; it does not wait for approval. Section 6. |
 | Q5 | Deadlines for the three readers without one? | Yes, in a separate behaviour-change PR after A1, from measured runtimes on all three OSes with a 5 times margin. Section 8. |
