@@ -35,6 +35,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use interpreter_ir::instr::{IIRInstr, Operand};
+use crate::compiled::{Activation, CompiledFunction, CompiledStep};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
 use crate::value::Value;
@@ -75,6 +76,9 @@ pub struct DispatchCtx<'a> {
     /// [`crate::core::VMCore`]'s `gc_object_count` field for why this exists.
     pub gc_object_count: &'a mut usize,
     pub builtins: &'a crate::builtins::BuiltinRegistry,
+    /// Resumable compiled functions (see [`crate::compiled`]). A call to one
+    /// pushes an ordinary frame that the compiled code runs in.
+    pub compiled_fns: &'a HashMap<String, CompiledFunction>,
     pub u8_wrap: bool,
     pub max_frames: usize,
     /// VM-wide register-slot budget, summed over every live frame
@@ -175,6 +179,59 @@ pub struct CompiledContext<'a> {
     pub host: &'a mut crate::host::HostIo,
     /// The VM's module-level globals.
     pub globals: &'a mut HashMap<String, Value>,
+    /// The step and register accounting of a [resumable](crate::compiled)
+    /// activation; `None` for a whole-function handler.
+    pub(crate) meter: Option<Meter<'a>>,
+}
+
+/// What [`CompiledContext::step`] counts against.
+pub(crate) struct Meter<'a> {
+    instrs: &'a mut u64,
+    limit: Option<u64>,
+    /// The activation's own frame, for its register slots.
+    frame: &'a mut VMFrame,
+    /// Set when an instruction count passed an automatic safepoint; the loop
+    /// runs it once the activation yields.
+    safepoint_due: &'a mut bool,
+}
+
+impl CompiledContext<'_> {
+    /// Account for one IIR instruction run by compiled code, exactly as the
+    /// dispatch loop accounts for an interpreted one.
+    ///
+    /// `dest` is the instruction's destination, when this is the first time
+    /// the activation writes it: the interpreter creates a register for it,
+    /// which counts against the register-slot budget.
+    ///
+    /// Outside a resumable activation there is nothing to count.
+    ///
+    /// # Errors
+    ///
+    /// The register limit or budget, or the step limit (`max_instructions`),
+    /// with the interpreter's own errors.
+    pub fn step(&mut self, dest: Option<&str>) -> Result<(), VMError> {
+        let Some(meter) = self.meter.as_mut() else { return Ok(()) };
+        if let Some(dest) = dest {
+            meter.frame.register_index(dest)?;
+        }
+        *meter.instrs += 1;
+        if meter.instrs.is_multiple_of(AUTO_SAFEPOINT_INTERVAL) {
+            *meter.safepoint_due = true;
+        }
+        check_step_limit(*meter.instrs, meter.limit)
+    }
+}
+
+/// Enforce the per-execution instruction budget (sandbox / untrusted-IIR
+/// mode). An IIR program with an unconditional backward jump runs forever
+/// without this guard. `None` means unlimited (suitable for trusted code).
+fn check_step_limit(instrs: u64, limit: Option<u64>) -> Result<(), VMError> {
+    match limit {
+        Some(limit) if instrs >= limit => Err(VMError::Custom(format!(
+            "execution step limit {limit} exceeded — possible infinite loop"
+        ))),
+        _ => Ok(()),
+    }
 }
 
 /// Registry mapping a function name to its compiled JIT handler.
@@ -822,13 +879,24 @@ fn handle_ret(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         (value, frame.return_dest)
     };
     ctx.frames.pop();
+    deliver(ctx, return_dest, &value)?;
+    Ok(Some(value))
+}
+
+/// Hand a returned value to the caller, now the top frame.
+fn deliver(ctx: &mut DispatchCtx, return_dest: Option<usize>, value: &Value) -> Result<(), VMError> {
     if let (Some(dest_idx), Some(caller)) = (return_dest, ctx.frames.last_mut()) {
         // `call` allocated this slot before pushing the callee (see
         // `register_index`), so this never grows the caller — `store_index`
         // is the bounds-safe write, and the one place growth is checked.
         caller.store_index(dest_idx, value.clone())?;
+        // A compiled caller keeps its own registers; it is given the value
+        // when it is resumed.
+        if caller.compiled.is_some() {
+            caller.inbox = Some(value.clone());
+        }
     }
-    Ok(Some(value))
+    Ok(())
 }
 
 fn handle_ret_void(ctx: &mut DispatchCtx, _instr: &IIRInstr) -> Result<Option<Value>, VMError> {
@@ -2072,6 +2140,18 @@ fn handle_call(
         (fn_name, args, dest_name)
     }; // frame borrow released here
 
+    perform_call(ctx, jit_handlers, fn_name, args, dest_name)
+}
+
+/// The call itself, shared by an interpreted `call` and a compiled frame's
+/// [`CompiledStep::Call`], so both tiers make calls identically.
+fn perform_call(
+    ctx: &mut DispatchCtx,
+    jit_handlers: &JitHandlerMap,
+    fn_name: String,
+    args: Vec<Value>,
+    dest_name: Option<String>,
+) -> Result<Option<Value>, VMError> {
     // Step 2: JIT handler takes priority.
     if let Some(handler) = jit_handlers.get(&fn_name) {
         // jit_handlers borrow is a SEPARATE reference — no conflict with ctx.
@@ -2080,7 +2160,8 @@ fn handle_call(
         // zero, or runs out of fuel) returns `Err`, and `?` stops the caller
         // right here — the destination is never assigned and the caller's next
         // instruction never runs.  This is the fail-closed contract.
-        match handler(&mut CompiledContext { host: ctx.host, globals: ctx.globals }, &args) {
+        let mut cx = CompiledContext { host: ctx.host, globals: ctx.globals, meter: None };
+        match handler(&mut cx, &args) {
             // Nothing ran: this call's arguments are not ones the compiled
             // code can carry, so it takes the interpreter path below.
             Err(VMError::CompiledHandlerDeclined) => {}
@@ -2088,7 +2169,11 @@ fn handle_call(
                 *ctx.metrics_jit_hits += 1;
                 let result = result?;
                 if let Some(dest) = &dest_name {
-                    ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+                    let caller = ctx.frames.last_mut().unwrap();
+                    caller.assign(dest, result.clone())?;
+                    if caller.compiled.is_some() {
+                        caller.inbox = Some(result.clone());
+                    }
                 }
                 return Ok(Some(result));
             }
@@ -2129,6 +2214,12 @@ fn handle_call(
     let n_params = callee.params.len();
     let mut callee_frame =
         VMFrame::for_call(callee, ret_dest, slots_below, ctx.max_register_slots)?;
+    // A compiled callee takes the same frame, after the same checks; one
+    // that declines these arguments is interpreted in it.
+    callee_frame.compiled = ctx.compiled_fns.get(&fn_name).and_then(|f| f(&args));
+    if callee_frame.compiled.is_some() {
+        *ctx.metrics_jit_hits += 1;
+    }
     for (i, val) in args.into_iter().enumerate().take(n_params) {
         callee_frame.registers[i] = val;
     }
@@ -2650,6 +2741,72 @@ pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
 /// every tick without measurably affecting dispatch throughput.
 const AUTO_SAFEPOINT_INTERVAL: u64 = 4096;
 
+/// What follows every instruction: the count, the automatic safepoint and
+/// the step limit.
+fn after_instruction(ctx: &mut DispatchCtx) -> Result<(), VMError> {
+    *ctx.metrics_instrs += 1;
+
+    // Automatic GC safepoint: mirrors a backend-emitted safepoint at a fixed
+    // instruction cadence (the interval `GcCore`'s old `with_safepoint_interval`
+    // default used), so a long-running loop with no explicit `safepoint` op
+    // still gets collected under allocation pressure instead of running the
+    // heap unbounded. `run_safepoint` itself no-ops unless `ctx.heap` is over
+    // threshold, so this is a cheap counter check on every other tick.
+    if ctx.metrics_instrs.is_multiple_of(AUTO_SAFEPOINT_INTERVAL) {
+        run_safepoint(ctx);
+    }
+
+    check_step_limit(*ctx.metrics_instrs, ctx.max_instructions)
+}
+
+/// Resume the compiled frame on top of the stack until it calls or returns.
+fn resume_compiled(
+    ctx: &mut DispatchCtx,
+    jit_handlers: &JitHandlerMap,
+    mut activation: Box<dyn Activation>,
+    return_value: &mut Option<Value>,
+) -> Result<(), VMError> {
+    let mut safepoint_due = false;
+    let step = {
+        let frame = ctx.frames.last_mut().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let returned = frame.inbox.take();
+        let meter = Meter {
+            instrs: ctx.metrics_instrs,
+            limit: ctx.max_instructions,
+            frame,
+            safepoint_due: &mut safepoint_due,
+        };
+        let mut cx = CompiledContext { host: ctx.host, globals: ctx.globals, meter: Some(meter) };
+        activation.resume(&mut cx, returned)?
+    };
+    if safepoint_due {
+        run_safepoint(ctx);
+    }
+    let ret_void = matches!(step, CompiledStep::ReturnVoid);
+    let value = match step {
+        CompiledStep::Call { callee, args, dest } => {
+            // Put the activation back first: the call may push a frame.
+            if let Some(frame) = ctx.frames.last_mut() {
+                frame.compiled = Some(activation);
+            }
+            perform_call(ctx, jit_handlers, callee, args, dest)?;
+            return after_instruction(ctx);
+        }
+        CompiledStep::Return(value) => Some(value),
+        CompiledStep::ReturnVoid => Some(Value::Null),
+        CompiledStep::FellOff => {
+            ctx.frames.pop();
+            return Ok(());
+        }
+    };
+    let return_dest = ctx.frames.pop().and_then(|f| f.return_dest);
+    if let (false, Some(value)) = (ret_void, &value) {
+        deliver(ctx, return_dest, value)?;
+    }
+    *return_value = value;
+    Ok(())
+}
+
 /// Run instructions until the frame stack is empty.
 ///
 /// Returns the value produced by the last `ret` / `ret_void` in the root
@@ -2667,6 +2824,11 @@ pub(crate) fn run_dispatch_loop(
     // body mutates `ctx`. (A plain `while let Some(f) = ctx.frames.last()` would
     // hold that borrow across the body and fail to compile.)
     while let Some((fn_name, ip)) = ctx.frames.last().map(|f| (f.fn_name.clone(), f.ip)) {
+        // A compiled frame is resumed rather than decoded.
+        if let Some(activation) = ctx.frames.last_mut().and_then(|f| f.compiled.take()) {
+            resume_compiled(ctx, jit_handlers, activation, &mut return_value)?;
+            continue;
+        }
 
         // Find the function in the module.
         let fn_idx = ctx.module_fns.iter().position(|f| f.name == fn_name)
@@ -2712,28 +2874,7 @@ pub(crate) fn run_dispatch_loop(
             return Err(VMError::UnknownOpcode(instr.op.clone()));
         };
 
-        *ctx.metrics_instrs += 1;
-
-        // Automatic GC safepoint: mirrors a backend-emitted safepoint at a fixed
-        // instruction cadence (the interval `GcCore`'s old `with_safepoint_interval`
-        // default used), so a long-running loop with no explicit `safepoint` op
-        // still gets collected under allocation pressure instead of running the
-        // heap unbounded. `run_safepoint` itself no-ops unless `ctx.heap` is over
-        // threshold, so this is a cheap counter check on every other tick.
-        if ctx.metrics_instrs.is_multiple_of(AUTO_SAFEPOINT_INTERVAL) {
-            run_safepoint(ctx);
-        }
-
-        // Enforce per-execution instruction budget (sandbox / untrusted-IIR mode).
-        // An IIR program with an unconditional backward jump runs forever without
-        // this guard.  `None` means unlimited (suitable for trusted, compiled code).
-        if let Some(limit) = ctx.max_instructions {
-            if *ctx.metrics_instrs >= limit {
-                return Err(VMError::Custom(format!(
-                    "execution step limit {limit} exceeded — possible infinite loop"
-                )));
-            }
-        }
+        after_instruction(ctx)?;
 
         // Profile — update the feedback slot on the original instruction.
         // We need to re-acquire &mut IIRInstr from the module.

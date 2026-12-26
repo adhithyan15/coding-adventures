@@ -41,6 +41,7 @@
 
 pub mod branch_stats;
 pub mod builtins;
+pub mod compiled;
 pub mod core;
 pub mod dispatch;
 pub mod errors;
@@ -54,6 +55,7 @@ pub mod value;
 
 // Re-export the most commonly used items at the crate root.
 pub use branch_stats::BranchStats;
+pub use compiled::{Activation, CompiledFunction, CompiledStep};
 pub use core::VMCore;
 pub use errors::VMError;
 pub use host::{ByteInput, ByteOutput, HostError};

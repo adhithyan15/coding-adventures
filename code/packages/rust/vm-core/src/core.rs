@@ -75,6 +75,7 @@
 use std::collections::HashMap;
 use interpreter_ir::module::IIRModule;
 use crate::builtins::BuiltinRegistry;
+use crate::compiled::{Activation, CompiledFunction};
 use crate::dispatch::{run_dispatch_loop, CompiledContext, DispatchCtx, JitHandlerMap, OpcodeHandler};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
@@ -238,6 +239,9 @@ pub struct VMCore {
     /// listed here, the handler is called instead of the interpreter.
     jit_handlers: JitHandlerMap,
 
+    /// Resumable compiled functions (see [`crate::compiled`]).
+    compiled_fns: HashMap<String, CompiledFunction>,
+
     /// Language-specific opcode extensions.  Entries here shadow the
     /// standard opcode table, enabling languages to add or override any
     /// mnemonic.
@@ -351,6 +355,7 @@ impl VMCore {
             pair_kind,
             gc_object_count: 0,
             jit_handlers: HashMap::new(),
+            compiled_fns: HashMap::new(),
             extra_opcodes: HashMap::new(),
             builtins: BuiltinRegistry::new(),
             host: HostIo::default(),
@@ -401,6 +406,21 @@ impl VMCore {
         self.jit_handlers.insert(fn_name.into(), Box::new(handler));
     }
 
+    /// Register a [resumable](crate::compiled) compiled function. It runs in
+    /// a frame of its own, whether it is called or is the entry point of
+    /// [`Self::execute`], so it shares the interpreter's call depth, register
+    /// budget and step limit. `function` returns `None` for arguments the
+    /// code cannot carry, and that one call is interpreted.
+    ///
+    /// The function must also exist in the module being run: the frame is
+    /// built from it.
+    pub fn register_compiled_function<F>(&mut self, fn_name: impl Into<String>, function: F)
+    where
+        F: Fn(&[Value]) -> Option<Box<dyn Activation>> + Send + Sync + 'static,
+    {
+        self.compiled_fns.insert(fn_name.into(), Box::new(function));
+    }
+
     /// Run compiled code as a whole program run: the entry point itself is
     /// compiled, so no interpreter loop is involved.
     ///
@@ -415,18 +435,23 @@ impl VMCore {
         run: impl FnOnce(&mut CompiledContext<'_>) -> Result<T, VMError>,
     ) -> Result<T, VMError> {
         self.host.start_run();
-        let result = run(&mut CompiledContext { host: &mut self.host, globals: &mut self.globals });
+        let result = run(&mut CompiledContext {
+            host: &mut self.host,
+            globals: &mut self.globals,
+            meter: None,
+        });
         self.end_run(result)
     }
 
     /// Remove the JIT handler for `fn_name`, reverting to interpreted execution.
     pub fn unregister_jit_handler(&mut self, fn_name: &str) {
         self.jit_handlers.remove(fn_name);
+        self.compiled_fns.remove(fn_name);
     }
 
     /// Return `true` if a JIT handler is registered for `fn_name`.
     pub fn is_jit_compiled(&self, fn_name: &str) -> bool {
-        self.jit_handlers.contains_key(fn_name)
+        self.jit_handlers.contains_key(fn_name) || self.compiled_fns.contains_key(fn_name)
     }
 
     // ------------------------------------------------------------------
@@ -545,6 +570,11 @@ impl VMCore {
         for (i, arg) in args.iter().enumerate().take(entry.params.len()) {
             root_frame.registers[i] = arg.clone();
         }
+        // A compiled entry point runs in the root frame.
+        root_frame.compiled = self.compiled_fns.get(fn_name).and_then(|f| f(args));
+        if root_frame.compiled.is_some() {
+            self.metrics_jit_hits += 1;
+        }
 
         // Push root frame and run.
         self.frames.clear();
@@ -570,6 +600,7 @@ impl VMCore {
             frames: &mut self.frames,
             module_fns: &mut module.functions,
             builtins: &self.builtins,
+            compiled_fns: &self.compiled_fns,
             host: &mut self.host,
             memory: &mut self.memory,
             globals: &mut self.globals,
@@ -657,6 +688,7 @@ impl VMCore {
             frames: &mut self.frames,
             module_fns: &mut module.functions,
             builtins: &self.builtins,
+            compiled_fns: &self.compiled_fns,
             host: &mut self.host,
             memory: &mut self.memory,
             globals: &mut self.globals,

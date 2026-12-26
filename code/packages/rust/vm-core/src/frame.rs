@@ -166,6 +166,12 @@ pub struct VMFrame {
     /// `None` for the root frame (no caller exists).
     pub return_dest: Option<usize>,
 
+    /// Set when a [compiled function](crate::compiled) runs in this frame.
+    pub(crate) compiled: Option<Box<dyn crate::compiled::Activation>>,
+
+    /// A value returned to a compiled frame, waiting for its next resume.
+    pub(crate) inbox: Option<Value>,
+
     /// The index the next new register name gets.
     ///
     /// Starts at `params.len()`: parameters own slots `0..params.len()` by
@@ -205,6 +211,8 @@ impl VMFrame {
             registers: vec![Value::Null; register_count.min(Self::MAX_FRAME_REGISTERS)],
             name_to_reg: HashMap::new(),
             return_dest,
+            compiled: None,
+            inbox: None,
             next_reg: 0,
             slots_below: 0,
             slot_budget: usize::MAX,
