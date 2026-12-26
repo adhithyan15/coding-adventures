@@ -15,3 +15,9 @@
   4096x4096 decode takes under an eighth of the time it did.
 - Fuzz seeds are constants, or arguments to the `explore` target; nothing
   reads the environment.
+- Decoded pixels can differ by a level from the earlier transform. Exact .5
+  ties in blocks of frequencies 0 and 4 round up, as exact arithmetic does.
+  Elsewhere float rounding next to .5 can go either way: on 3059 cjpeg files,
+  67 of 9.8 million samples differ (by at most 2 after upsampling and colour
+  conversion), and the largest difference from libjpeg-turbo is still 3.
+- `AllocationFailed` reports the size that was asked for.

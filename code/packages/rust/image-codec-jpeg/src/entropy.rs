@@ -1234,11 +1234,11 @@ mod tests {
         assert_eq!(decode_dc(&mut reader, &HuffmanTable::new(&[0; 16], &[])), 0);
         assert!(reader.corrupt && !reader.truncated);
     }
-    /// CWE-407. Restart resync is the one place the decoder searches forward
+    /// Restart resync is the one place the decoder searches forward
     /// for something a hostile file can withhold. It never goes back, so all
     /// the searching of a scan together reads each byte once.
     #[test]
-    fn cwe_407_restart_resync_reads_each_byte_once() {
+    fn restart_resync_reads_each_byte_once() {
         for n in [1000usize, 2000] {
             // Stale restart markers buried in junk: the resync's worst case.
             let data = [0x11, 0x22, 0x33, 0xFF, 0xD7].repeat(n);
@@ -1251,11 +1251,6 @@ mod tests {
                 scanned += reader.position() - before;
             }
             assert!(scanned <= data.len(), "{n}: {scanned}");
-
-            // Negative control: searching from the start of the scan at every
-            // boundary is quadratic.
-            let rescanning: usize = (1..=n).map(|boundary| boundary * 5).sum();
-            assert!(rescanning > 100 * data.len(), "{n}");
         }
     }
 }

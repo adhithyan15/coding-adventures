@@ -17,7 +17,7 @@
 )]
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicIsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::SeqCst};
 
 use image_codec_jpeg::{decode_jpeg_inner, encode_jpeg_inner, JpegError};
 
@@ -29,6 +29,9 @@ const LARGE: usize = 4096;
 /// Large requests still to grant before one is refused; negative: unarmed.
 static GRANTS: AtomicIsize = AtomicIsize::new(-1);
 
+/// The size of the request that was refused.
+static REFUSED: AtomicUsize = AtomicUsize::new(0);
+
 struct Refusing;
 
 // SAFETY: a request is either refused with null, which `GlobalAlloc` allows,
@@ -36,9 +39,18 @@ struct Refusing;
 unsafe impl GlobalAlloc for Refusing {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if layout.size() >= LARGE && GRANTS.load(SeqCst) >= 0 && GRANTS.fetch_sub(1, SeqCst) == 0 {
+            REFUSED.store(layout.size(), SeqCst);
             return std::ptr::null_mut();
         }
         System.alloc(layout)
+    }
+    // A growing buffer asks through here.
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if new_size >= LARGE && GRANTS.load(SeqCst) >= 0 && GRANTS.fetch_sub(1, SeqCst) == 0 {
+            REFUSED.store(new_size, SeqCst);
+            return std::ptr::null_mut();
+        }
+        System.realloc(pointer, layout, new_size)
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         System.dealloc(pointer, layout);
@@ -57,7 +69,10 @@ fn sites<T>(call: impl Fn() -> Result<T, JpegError>) -> usize {
         GRANTS.store(-1, SeqCst);
         match result {
             Ok(_) => return usize::try_from(n).unwrap(),
-            Err(JpegError::AllocationFailed { bytes }) => assert!(bytes > 0),
+            // The error names the size that was asked for.
+            Err(JpegError::AllocationFailed { bytes }) => {
+                assert_eq!(bytes, REFUSED.load(SeqCst));
+            }
             Err(other) => panic!("{other}"),
         }
     }

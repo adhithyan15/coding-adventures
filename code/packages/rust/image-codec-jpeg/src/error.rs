@@ -83,11 +83,17 @@ impl std::error::Error for JpegError {}
 ///
 /// Every buffer whose size comes from the input goes through here: Rust's
 /// ordinary allocation aborts the process when memory runs out, and an abort
-/// cannot be handled.
+/// cannot be handled. The buffer at least doubles when it grows, so pushing
+/// stays linear, and a refusal reports the size that was asked for.
 pub(crate) fn reserve(buffer: &mut Vec<u8>, additional: usize) -> Result<(), JpegError> {
+    let needed = buffer.len().saturating_add(additional);
+    if needed <= buffer.capacity() {
+        return Ok(());
+    }
+    let bytes = needed.max(buffer.capacity().saturating_mul(2));
     buffer
-        .try_reserve(additional)
-        .map_err(|_| JpegError::AllocationFailed { bytes: additional })
+        .try_reserve_exact(bytes.saturating_sub(buffer.len()))
+        .map_err(|_| JpegError::AllocationFailed { bytes })
 }
 
 /// `len` copies of `value`, allocated fallibly.

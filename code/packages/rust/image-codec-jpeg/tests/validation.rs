@@ -486,9 +486,20 @@ fn a_file_that_stops_in_its_header() {
 fn cwe_834_a_scan_far_too_short_is_bounded_work() {
     let mut segments = header();
     segments[1] = sof0(1024, 1024, 0);
-    let (warnings, rgba) = decodes(&jpeg(&segments, &[0]));
+    let file = jpeg(&segments, &[0]);
+    let (warnings, rgba) = decodes(&file);
     assert!(warnings.truncated);
     assert!(rgba.chunks(4).all(|p| p == [128, 128, 128, 255]));
+    // Negative control: the work is bounded by the pixel limit, and one
+    // pixel less of it refuses the file before any of that work.
+    let limits = DecodeLimits {
+        max_pixels: 1024 * 1024 - 1,
+        ..DecodeLimits::default()
+    };
+    assert!(matches!(
+        decode_jpeg_with_limits(&file, &limits),
+        Err(JpegError::TooManyPixels { .. })
+    ));
 }
 
 // ---------------------------------------------------------------------------

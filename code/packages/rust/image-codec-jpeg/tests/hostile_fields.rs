@@ -75,11 +75,22 @@ fn cwe_129_table_ids_in_dqt_and_dht() {
     }
 }
 
+/// The decoder's amplitude-to-value step without its range check, in 16 bits,
+/// with the wrapping a release build would do.
+fn unguarded_amplitude(raw: i16, category: u32) -> i16 {
+    if raw.wrapping_shr(category.wrapping_sub(1)) != 0 {
+        raw
+    } else {
+        raw.wrapping_sub(1i16.wrapping_shl(category).wrapping_sub(1))
+    }
+}
+
 #[test]
 fn cwe_1335_dc_category_that_overflows_a_shift() {
-    // Negative control: the unguarded shift the amplitude needs does not
-    // exist for such a category.
-    assert_eq!(1i16.checked_shl(16), None);
+    // Negative control: without the range check a release build shifts by
+    // the count modulo 16, so category 17 reads as category 1. The all-zero
+    // amplitude of 17 bits means -131071.
+    assert_eq!(unguarded_amplitude(0, 17), -1);
     // 20 panicked "attempt to shift right with overflow"; 16 panicked
     // "attempt to shift left with overflow".
     for category in [16, 17, 20, 255] {
@@ -91,8 +102,15 @@ fn cwe_1335_dc_category_that_overflows_a_shift() {
 
 #[test]
 fn cwe_190_dc_category_15_overflows_the_amplitude_subtraction() {
-    // Negative control: the unguarded 16-bit subtraction overflows.
-    assert_eq!((1i16.wrapping_shl(15)).checked_sub(1), None);
+    // Negative control: the amplitude step as it was written, in 16 bits.
+    // `1 << 15` is -32768 there, so taking one off overflows: a panic with
+    // overflow checks on, a silent wrap without.
+    let unguarded = |category: u32| (1i16 << std::hint::black_box(category)) - 1;
+    assert_eq!(1i16 << std::hint::black_box(15u32), -32768);
+    assert_eq!(
+        std::panic::catch_unwind(|| unguarded(15)).is_err(),
+        cfg!(debug_assertions)
+    );
     // (1i16 << 15) - 1 panicked "attempt to subtract with overflow".
     for category in [12, 15] {
         for byte in [0x00, 0x7F] {
@@ -164,9 +182,10 @@ fn strip(columns: u16, amplitude_bit: u8) -> Vec<u8> {
 
 #[test]
 fn cwe_190_dc_predictor_past_16_bits_wraps_as_in_libjpeg() {
-    // Negative control: a checked 16-bit predictor would overflow here.
-    let unguarded = (0..17).try_fold(0i16, |sum, _| sum.checked_add(2047));
-    assert_eq!(unguarded, None);
+    // Negative control: the predictor's addition in 16 bits turns 17 steps
+    // upwards into a negative value.
+    let unguarded = (0..17).fold(0i16, |sum, _| sum.wrapping_add(2047));
+    assert_eq!((unguarded, 17 * 2047), (-30737, 34799));
     // 16 * 2047 = 32752 fits an i16; 17 * 2047 does not, on either side.
     for amplitude_bit in [0, 1] {
         for columns in [16, 17, 40] {
