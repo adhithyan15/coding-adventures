@@ -56,7 +56,7 @@ jobs:
         uses: dtolnay/rust-toolchain@abc # stable
         with:
           toolchain: "1.99.1"
-      - uses: astral-sh/setup-uv@abc
+      - uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
       - uses: erlef/setup-beam@abc
@@ -196,7 +196,7 @@ class WorkflowTests(RepoCase):
                 steps:
                   - uses: dtolnay/rust-toolchain@abc # stable
                   - name: uv
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
                     with:
                       enable-cache: true
             """)
@@ -204,6 +204,25 @@ class WorkflowTests(RepoCase):
         self.assertEqual(len(messages), 2)
         self.assertTrue(any("without `toolchain:`" in m for m in messages))
         self.assertTrue(any("without `version:`" in m for m in messages))
+
+    def test_every_spelling_of_the_local_uv_action_is_checked(self) -> None:
+        for spelling in (
+            '"./.github/actions/setup-uv"',
+            "'./.github/actions/setup-uv'",
+            "./.github/actions/setup-uv/",
+            '"./.github/actions/setup-uv/"  # ours',
+        ):
+            for body, wanted in (
+                ("", "without `version:`"),
+                ("\n    with:\n      version: latest", "'latest'"),
+                ('\n    with:\n      version: "0.13.6"', "differs from uv"),
+            ):
+                with self.subTest(uses=spelling, body=body):
+                    step = f"- uses: {spelling}{body}"
+                    self.write(".github/workflows/a.yml",
+                               f"jobs:\n x:\n  steps:\n{textwrap.indent(step, '   ')}\n")
+                    (message,) = self.messages()
+                    self.assertIn(wanted, message)
 
     def test_version_key_outside_setup_uv_is_not_a_toolchain(self) -> None:
         self.write(".github/workflows/a.yml", """
@@ -225,7 +244,7 @@ class WorkflowTests(RepoCase):
                 steps:
                   - with:
                       version: "latest"
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
             """)
         self.assertTrue(any("'latest'" in m for m in self.messages()))
 
