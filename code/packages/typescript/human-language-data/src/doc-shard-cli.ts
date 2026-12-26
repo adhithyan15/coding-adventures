@@ -727,6 +727,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  {
+    // Sharded before the CR-before-LF fix (#23323) adds its entry.
+    path: "code/packages/rust/clr-simulator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";

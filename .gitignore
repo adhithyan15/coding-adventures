@@ -185,6 +185,7 @@ build_output.txt
 /code/packages/rust/venture-browser-core/CHANGELOG.md
 /code/packages/rust/oauth-broker/CHANGELOG.md
 /code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md
+/code/packages/rust/clr-simulator/CHANGELOG.md
 /code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md
 /code/packages/rust/mosaic-emit-compose/CHANGELOG.md
 /code/packages/rust/mosaic-emit-flutter/CHANGELOG.md
