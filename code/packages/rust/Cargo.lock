@@ -10955,6 +10955,7 @@ name = "mosaic-semantics"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
+ "unicode-normalize",
 ]
 
 [[package]]
