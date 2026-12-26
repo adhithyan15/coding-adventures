@@ -683,6 +683,78 @@ fn cwe_407_work_grows_linearly_with_the_input() {
     assert!(rescanning > 4 * bound, "{rescanning}");
 }
 
+// ── CWE-682 ──────────────────────────────────────────────────────────────────
+
+/// The declared color table must be the smallest power of two that holds the
+/// colors, for every palette size.
+#[test]
+fn cwe_682_every_palette_size_gets_a_table_that_holds_it() {
+    // Control: rounding the logarithm down gives a table too small for any
+    // count that is not a power of two.
+    let unguarded_entries = |count: u32| 1u32 << count.ilog2();
+    assert!(unguarded_entries(5) < 5);
+    for colors in 1..=256u32 {
+        let mut image = solid(colors, 1);
+        for (n, pixel) in image.data.chunks_mut(4).enumerate() {
+            pixel.copy_from_slice(&[n as u8, 0, 0, 255]);
+        }
+        let bytes = try_encode_gif(&image).unwrap();
+        let entries = 2u32 << (bytes[10] & 0x07);
+        assert_eq!(entries, colors.max(2).next_power_of_two(), "{colors}");
+        assert_eq!(try_decode_gif(&bytes).unwrap().data, image.data);
+    }
+}
+
+/// A palette entry is the mean of up to millions of pixels. A channel that is
+/// 255 in every pixel must still be 255 in every mean.
+#[test]
+fn cwe_682_palette_means_do_not_wrap_on_large_buckets() {
+    let mut image = solid(512, 512);
+    for (n, pixel) in image.data.chunks_mut(4).enumerate() {
+        pixel.copy_from_slice(&[255, n as u8, (n >> 8) as u8 & 3, 255]);
+    }
+    // Control: a mean summed in 16 bits is wrong after two pixels.
+    let unguarded_mean = [255u16; 512].iter().fold(0u16, |a, &b| a.wrapping_add(b)) / 512;
+    assert_ne!(unguarded_mean, 255);
+    let decoded = try_decode_gif(&try_encode_gif(&image).unwrap()).unwrap();
+    assert!(decoded.data.chunks(4).all(|p| p[0] == 255 && p[3] == 255));
+}
+
+// ── CWE-776 ──────────────────────────────────────────────────────────────────
+//
+// An LZW code is a reference to an earlier table entry plus one byte, and it
+// can name the entry it is itself defining. Chaining that is the GIF form of
+// recursive entity expansion.
+
+/// CLEAR, one literal, then every free code in turn, each defined by itself.
+fn self_referring_chain() -> Vec<u8> {
+    let (mut list, mut width) = (vec![(4u16, 3u8), (0, 3)], 3u8);
+    for code in 6u16..4096 {
+        list.push((code, width));
+        if u32::from(code) + 1 == 1 << width && width < 12 {
+            width += 1;
+        }
+    }
+    list.push((5, width));
+    pack(&list)
+}
+
+#[test]
+fn cwe_776_self_referring_codes_cannot_expand_past_the_declared_image() {
+    let chain = self_referring_chain();
+    assert!(chain.len() < 6000);
+    // Entry k repeats one pixel more than entry k - 1: 1 + 2 + ... + 4091.
+    let expanded = 4091 * 4092 / 2;
+    // Control: a bigger declared image shows the expansion is real, three
+    // orders of magnitude past the file.
+    assert_eq!(
+        error(&gif(4096, 2048, 2, &chain)),
+        short(expanded, 4096 * 2048)
+    );
+    let too_large = GifDecodeError::Lzw(LzwError::OutputTooLarge);
+    assert_eq!(error(&gif(100, 100, 2, &chain)), too_large);
+}
+
 // ── CWE-172 ──────────────────────────────────────────────────────────────────
 
 /// The three version bytes are the only file bytes a message shows. A terminal
