@@ -13770,6 +13770,26 @@ impl wasm_execution::HostInterface for PrintHost {
     }
 }
 
+/// Instructions one Wasm matrix cell may dispatch before it is judged to be looping
+/// (LANG110 SM18). Far above anything a corpus program needs, so reaching it
+/// means a miscompiled loop or a runaway program; the run then fails with a
+/// typed `Limit::StepBudget` error instead of hanging the job.
+const WASM_STEP_BUDGET: u64 = 100_000_000;
+
+/// `WasmRuntime::load_and_run`, keeping the typed `TrapError` so that an
+/// exhausted step budget is never mistaken for the program trapping.
+fn load_and_call(
+    rt: &wasm_runtime::WasmRuntime,
+    bytes: &[u8],
+) -> Result<Vec<i64>, wasm_execution::TrapError> {
+    let module = rt.load(bytes).map_err(wasm_execution::TrapError::new)?;
+    let validated = rt
+        .validate(&module)
+        .map_err(|e| wasm_execution::TrapError::new(format!("{e}")))?;
+    let mut instance = rt.instantiate(&validated)?;
+    rt.call(&mut instance, "main", &[])
+}
+
 /// WASM runner: source → wasm bytes (`iir-to-wasm`) → the in-process `wasm-runtime`,
 /// run under a `PrintHost` so an I/O language's `env.__print_i64` import resolves.
 /// No external tool — the runtime is in-repo, so this always runs (returns `None`
@@ -13796,9 +13816,12 @@ fn run_wasm(p: &Prog) -> Option<RunResult> {
         input: std::sync::Arc::clone(&input),
         trap_kind: std::sync::Arc::clone(&trap_kind),
     };
-    let rt = wasm_runtime::WasmRuntime::with_host(Box::new(host));
-    let result = match rt.load_and_run(&wasm, "main", &[]) {
+    let rt = wasm_runtime::WasmRuntime::with_host(Box::new(host))
+        .with_step_budget(wasm_runtime::StepBudget::Limited(WASM_STEP_BUDGET));
+    let result = match load_and_call(&rt, &wasm) {
         Ok(result) => result,
+        // First, so that a looping program can never satisfy an expected trap.
+        Err(e) if e.limit.is_some() => cell_failed("Wasm", p, "wasm-runtime execution", e.to_string()),
         Err(_) if matches!(&p.expect, Expect::Trap) => return Some(RunResult::Trapped),
         Err(_) if expects_trap_after_output(p) => {
             let printed = byte_buf.lock().expect("lang-matrix output buffer poisoned");

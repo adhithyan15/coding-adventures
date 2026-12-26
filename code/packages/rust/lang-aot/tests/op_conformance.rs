@@ -2452,6 +2452,26 @@ impl wasm_execution::HostInterface for ConformanceHost {
     }
 }
 
+/// Instructions one Wasm case may dispatch before it is judged to be looping
+/// (LANG110 SM18). Far above anything a corpus program needs, so reaching it
+/// means a miscompiled loop or a runaway program; the run then fails with a
+/// typed `Limit::StepBudget` error instead of hanging the job.
+const WASM_STEP_BUDGET: u64 = 100_000_000;
+
+/// `WasmRuntime::load_and_run`, keeping the typed `TrapError` so that an
+/// exhausted step budget is never mistaken for the program trapping.
+fn load_and_call(
+    rt: &wasm_runtime::WasmRuntime,
+    bytes: &[u8],
+) -> Result<Vec<i64>, wasm_execution::TrapError> {
+    let module = rt.load(bytes).map_err(wasm_execution::TrapError::new)?;
+    let validated = rt
+        .validate(&module)
+        .map_err(|e| wasm_execution::TrapError::new(format!("{e}")))?;
+    let mut instance = rt.instantiate(&validated)?;
+    rt.call(&mut instance, "main", &[])
+}
+
 fn run_wasm(module: IIRModule, case: &Case) -> RunResult {
     let bytes = lang_aot::compile_iir_to_wasm(module)
         .unwrap_or_else(|e| panic!("Wasm: case `{}` failed to compile: {e}", case.name));
@@ -2460,14 +2480,16 @@ fn run_wasm(module: IIRModule, case: &Case) -> RunResult {
     let rt = wasm_runtime::WasmRuntime::with_host(Box::new(ConformanceHost {
         sink: Arc::clone(&sink),
         trap_kind: Arc::clone(&trap_kind),
-    }));
-    let result = rt.load_and_run(&bytes, "main", &[]);
+    }))
+    .with_step_budget(wasm_runtime::StepBudget::Limited(WASM_STEP_BUDGET));
+    let result = load_and_call(&rt, &bytes);
     let kind = trap_kind
         .lock()
         .expect("trap slot")
         .and_then(interpreter_ir::exception_kind::trap_kind_name)
         .map(str::to_string);
     match (result, kind) {
+        (Err(e), _) if e.limit.is_some() => panic!("Wasm: case `{}` did not finish: {e}", case.name),
         (Ok(_), None) => RunResult::Completed { stdout: sink_text(&sink) },
         (Ok(_), Some(kind)) => panic!("Wasm: case `{}` returned after env.__trap({kind})", case.name),
         (Err(_), kind) => RunResult::Trapped { stdout: sink_text(&sink), kind },
