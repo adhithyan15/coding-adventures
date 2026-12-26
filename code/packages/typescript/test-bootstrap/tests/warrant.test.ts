@@ -55,13 +55,15 @@ const ctCompareHost = {
   },
 };
 
-describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
-  const fixturePath = path.resolve(
-    __dirname,
-    "../../../../specs/fixtures/warrant-syntax-v1/cases.json"
-  );
-  const fixtureContent = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
+// Read at module load, not inside `describe`: a throwing `describe` body does
+// not count as a failed test in node:test, so a missing fixture could pass.
+const fixturePath = path.resolve(__dirname, "../../../../specs/fixtures/warrant-syntax-v1/cases.json");
+const fixtureContent = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
+const warrantPath = path.resolve(__dirname, "../../../../specs/ct-compare.warrant");
+const warrantSource = fs.readFileSync(warrantPath, "utf-8");
+const canonical = parseWarrant(warrantSource);
 
+describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
   it("should validate all 61 cases in the canonical syntax corpus", () => {
     expect(fixtureContent.cases.length).toBe(61);
     for (const testCase of fixtureContent.cases) {
@@ -90,24 +92,20 @@ describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
 });
 
 describe("Canonical ct-compare.warrant Execution (VER04e, VER04f)", () => {
-  const warrantPath = path.resolve(__dirname, "../../../../specs/ct-compare.warrant");
-  const warrantSource = fs.readFileSync(warrantPath, "utf-8");
-  const module = parseWarrant(warrantSource);
-
   it("parses ct-compare.warrant module structure", () => {
-    expect(module.name).toBe("ct_compare");
-    expect(module.errors.has("SelectError")).toBe(true);
-    expect(module.models.has("same")).toBe(true);
-    expect(module.operations.has("eq")).toBe(true);
-    expect(module.operations.has("select_bytes")).toBe(true);
-    expect(module.examples.length).toBe(12);
+    expect(canonical.name).toBe("ct_compare");
+    expect(canonical.errors.has("SelectError")).toBe(true);
+    expect(canonical.models.has("same")).toBe(true);
+    expect(canonical.operations.has("eq")).toBe(true);
+    expect(canonical.operations.has("select_bytes")).toBe(true);
+    expect(canonical.examples.length).toBe(12);
     // ct-compare.warrant gained claims in VER-P030 (#19054): 9 now, was 1.
-    expect(module.claims.length).toBe(9);
-    expect(module.inputContracts.length).toBe(9);
+    expect(canonical.claims.length).toBe(9);
+    expect(canonical.inputContracts.length).toBe(9);
   });
 
   it("executes all 12 examples and 9 claims successfully against host implementation", () => {
-    const results = executeWarrantModule(module, ctCompareHost, {
+    const results = executeWarrantModule(canonical, ctCompareHost, {
       claimSamples: 25,
       seed: 42n,
     });
@@ -126,7 +124,7 @@ describe("Canonical ct-compare.warrant Execution (VER04e, VER04f)", () => {
       eq: () => false, // Broken: always returns false
     };
 
-    const resultsFalse = executeWarrantModule(module, brokenHostFalse);
+    const resultsFalse = executeWarrantModule(canonical, brokenHostFalse);
     const eqEmptyResult = resultsFalse.find((r) => r.name === "eq_empty");
     expect(eqEmptyResult?.passed).toBe(false);
 
@@ -135,7 +133,7 @@ describe("Canonical ct-compare.warrant Execution (VER04e, VER04f)", () => {
       eq: () => true, // Broken: always returns true
     };
 
-    const resultsTrue = executeWarrantModule(module, brokenHostTrue);
+    const resultsTrue = executeWarrantModule(canonical, brokenHostTrue);
     const claimResult = resultsTrue.find((r) => r.name === "eq_agrees");
     expect(claimResult?.passed).toBe(false);
   });
@@ -152,7 +150,7 @@ describe("Canonical ct-compare.warrant Execution (VER04e, VER04f)", () => {
       },
     };
 
-    const results = executeWarrantModule(module, leakingHost);
+    const results = executeWarrantModule(canonical, leakingHost);
     const leakResults = results.filter((r) => r.name === "select_left_fresh");
     expect(leakResults.length).toBe(1);
     expect(leakResults[0].passed).toBe(false);

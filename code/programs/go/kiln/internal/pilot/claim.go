@@ -27,6 +27,7 @@ type planned struct {
 	dir      string   // repository path of the package
 	tracked  []string // every tracked file in the repository, sorted
 	declared map[string]kp.Declared
+	roles    map[string]string // declared file -> role
 	order    []string
 	pack     kp.Pack
 	packName string
@@ -96,6 +97,7 @@ func plan(c Config) (planned, error) {
 		return p, err
 	}
 	roles, tombstoned := fileRoles(state)
+	p.roles = roles
 	regular := func(name string) bool {
 		f, err := c.Texts.Open(name)
 		return err == nil && f.Close() == nil
