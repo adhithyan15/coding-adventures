@@ -312,6 +312,10 @@ pub enum OpenError { NoLink(ConnectError), NotAPrinter(DeviceMode), NotSupported
                      Session(DeviceError) }                       // see PRN12
 ```
 
+The DIO09 system word is defined by its bits only: deriving it needs journal,
+disk, clock, budget and queue facts that belong to the application, so this
+crate has no such function.
+
 ## Common status
 
 Modelled on IPP `printer-state` and `printer-state-reasons`, with vendor detail
@@ -419,17 +423,16 @@ feature also has `ScriptedJob`, a `DeviceJob` whose pages fail on demand.
 
 ## Fake
 
-The DIO09 system word is defined by its bits only: deriving it needs journal,
-disk, clock, budget and queue facts that belong to the application, so this
-crate has no such function.
-
 `ScriptedDevice` in `printer_model::testing` (feature `testing`): a
 `PrintDevice` driven by a script of `(StartError | Vec<Step result and
 signals>)`, used by PRN09 and PRN11. It can inject every outcome, a panic-free
 "never finishes", a status sequence, `Reconcile` answers, and it records every
 call and every page opened: it opens a page before reporting it done, and a
-page that will not open ends the job as `Failed(JobSource)`, or
-`InDoubt(JobSource)` after a page.
+page that will not open ends the job as `Failed(JobSource)` in the first step
+with no page done, and as `InDoubt(JobSource)` after any step or page. A cancel
+answered `Cancelled` after a step ends in `Failed(Cancelled)` with
+`effect_started` and latches the fake; so does a `reconcile` that answers
+in doubt.
 
 ## Properties
 

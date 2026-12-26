@@ -50,13 +50,13 @@ The specification's proof candidates are `not-yet-provable`.
 | PM-P1 | a valid ticket survives encode and decode | `sides` and `orientation` swapped | sampled; exhaustive over one-byte changes of two tickets |
 | PM-P2 | decoding any bytes allocates at most 4 KiB | trusts a count | sampled |
 | PM-P3 | the worst severity per kind is kept and overflow reported | last severity wins | sampled |
-| PM-P4 | replaying `diff_status` rebuilds the status | no `ReasonCleared` | sampled |
+| PM-P4 | replaying `diff_status` with `PrinterStatus::apply` rebuilds the status, overflow flag included | no `ReasonCleared`; no overflow change | sampled |
 | PM-P5 | `merge` never adds an input form, medium or feature; `loaded` follows the latest source | a report adds inputs; the fixed table overrides live media | sampled |
 | PM-P7 | label text is one-to-one; a changed character never names the same job | accepts lower case | sampled |
 | PM-P9 | a full frame plus changes reproduces the sender's words | delta drops the system word | sampled |
 | PM-P10 | a delta lists exactly the changed words | an age change counts | sampled |
 | PM-P11 | `READY` never beside a fault, `STALE` or `PRINTING` | stale may be ready | sampled |
-| PM-P12 | an error never vanishes from the word | unmapped reasons dropped | sampled; exhaustive over kind and severity |
+| PM-P12 | an error, or a stop, never vanishes from the word | unmapped reasons dropped; a stop without a reason is silent | sampled; exhaustive over kind and severity |
 | PM-P13 | reserved bits are ignored on input | kept | sampled |
 | PM-P14 | `resolve` returns only valid entries, of the loaded medium's kind of length | matches the width only; skips `validate` | sampled |
 | PM-P15 | only a valid medium that is supported, or inside the custom range, is printable | skips `validate` | sampled |
@@ -71,10 +71,15 @@ defects are in `src/flaws.rs`, compiled for unit tests only;
  fixed (model table) ─▶ narrowed by discovered ─▶ narrowed by live
 ```
 
-Reports only take away (inputs, media, features); the loaded medium follows the
+Reports only take away (inputs, media, features); a report listing its
+supported media also ends the custom range. The loaded medium follows the
 latest source that says anything, and one that breaks a media rule reads as
 unknown. A driver whose table knows nothing puts what it discovered into the
 `fixed` argument itself.
+
+Device events carry no link epoch: a consumer cannot tell from the event
+alone which connection it came from. Ordering and replay across connections
+belong to the sealed channel (DIO08).
 
 ## The device seam
 
@@ -104,7 +109,10 @@ answers, the in-doubt latch, pages pulled from the job) and `ScriptedJob`.
 | every job outcome | reported once, then `Idle` | next job starts |
 | in-doubt outcome | `start` refuses | after `acknowledge_in_doubt` |
 | status, reconcile or cancel error | the typed error | the next call |
-| page will not open | `JobSource` failure, or in doubt after a page | next opening is whole |
+| page will not open | `JobSource` failure in a first step with no page done, else in doubt | acknowledge, then the next job |
+| cancel after a step | `Failed(Cancelled)` with `effect_started`, device latched | after `acknowledge_in_doubt` |
+| `reconcile` answers in doubt | device latched | after `acknowledge_in_doubt` |
+| printer stopped, no reason | `OTHER_FAULT` | clears with the state |
 | page row source fails, ends early or changes shape | typed error to the consumer | next opening is whole |
 | hostile capability report | things are only taken away | the next report is read against the fixed table |
 

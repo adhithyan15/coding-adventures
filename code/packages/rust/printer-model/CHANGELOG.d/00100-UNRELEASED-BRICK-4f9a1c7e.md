@@ -20,3 +20,15 @@
 ### Fixed
 
 - The deliberate-defect switches are compiled for unit tests only.
+
+### Fixed after review
+
+- The fake device: a cancel after a step ends in an outcome and latches; a page
+  failure after any step is in doubt and keeps pages already reported; a
+  reconciled doubt latches.
+- A report listing supported media also withdraws the custom range.
+- A stopped printer with no reason sets `OTHER_FAULT`.
+- `diff_status` reports a change of the reason overflow flag
+  (`DeviceKind::ReasonsOverflowed`, replayed by `PrinterStatus::apply`).
+- `CapabilityReport::loaded` is `Option<Loaded>`, so a report can say that
+  nothing is loaded.
