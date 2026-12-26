@@ -13691,6 +13691,28 @@ impl wasm_execution::HostFunction for TrapFunc {
     }
 }
 
+/// `env.__heap_limit_exceeded : () -> ()` (#23007). A module calls it when an
+/// array is too large to allocate, then executes `unreachable`. The ending is
+/// not a trap, so it records no trap kind.
+struct HeapLimitFunc;
+
+impl wasm_execution::HostFunction for HeapLimitFunc {
+    fn func_type(&self) -> &wasm_types::FuncType {
+        static FT: std::sync::LazyLock<wasm_types::FuncType> =
+            std::sync::LazyLock::new(|| wasm_types::FuncType { params: vec![], results: vec![] });
+        &FT
+    }
+
+    fn call(
+        &self,
+        _args: &[wasm_execution::WasmValue],
+        _memory: Option<&mut wasm_execution::LinearMemory>,
+    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
+        eprintln!("ending: HeapLimitExceeded");
+        Ok(vec![])
+    }
+}
+
 impl wasm_execution::HostInterface for PrintHost {
     fn resolve_function(
         &self,
@@ -13742,6 +13764,7 @@ impl wasm_execution::HostInterface for PrintHost {
             ("env", "__trap") => Some(Box::new(TrapFunc {
                 kind: std::sync::Arc::clone(&self.trap_kind),
             })),
+            ("env", "__heap_limit_exceeded") => Some(Box::new(HeapLimitFunc)),
             _ => None,
         }
     }

@@ -43,6 +43,75 @@ impl HostFunction for TrapImport {
     }
 }
 
+/// Every line a run reported to its host, in order, as the host would print it.
+pub type Reports = Rc<RefCell<Vec<String>>>;
+
+/// `env.__trap` for [`runtime_with_reports`]: records `trap: <kind>`.
+struct ReportTrap(FuncType, Reports);
+
+impl HostFunction for ReportTrap {
+    fn func_type(&self) -> &FuncType {
+        &self.0
+    }
+    fn call(&self, args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
+        let kind = match args.first() {
+            Some(WasmValue::I32(id)) => u32::try_from(*id)
+                .ok()
+                .and_then(interpreter_ir::exception_kind::trap_kind_name),
+            _ => None,
+        };
+        let kind = kind.ok_or_else(|| TrapError::new(format!("env.__trap: bad kind id {args:?}")))?;
+        self.1.borrow_mut().push(format!("trap: {kind}"));
+        Ok(vec![])
+    }
+}
+
+/// `env.__heap_limit_exceeded` (#23007): a budget ending, not a trap.
+struct HeapLimit(FuncType, Reports);
+
+impl HostFunction for HeapLimit {
+    fn func_type(&self) -> &FuncType {
+        &self.0
+    }
+    fn call(&self, _args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
+        self.1.borrow_mut().push("ending: HeapLimitExceeded".to_string());
+        Ok(vec![])
+    }
+}
+
+struct ReportHost(Reports);
+
+impl HostInterface for ReportHost {
+    fn resolve_function(&self, module: &str, name: &str) -> Option<Box<dyn HostFunction>> {
+        match (module, name) {
+            ("env", "__trap") => Some(Box::new(ReportTrap(
+                FuncType { params: vec![ValueType::I32], results: vec![] },
+                Rc::clone(&self.0),
+            ))),
+            ("env", "__heap_limit_exceeded") => Some(Box::new(HeapLimit(
+                FuncType { params: vec![], results: vec![] },
+                Rc::clone(&self.0),
+            ))),
+            _ => None,
+        }
+    }
+    fn resolve_global(&self, _: &str, _: &str) -> Option<(GlobalType, Rc<RefCell<GlobalStorage>>)> {
+        None
+    }
+    fn resolve_memory(&self, _: &str, _: &str) -> Option<LinearMemory> {
+        None
+    }
+    fn resolve_table(&self, _: &str, _: &str) -> Option<Table> {
+        None
+    }
+}
+
+/// A runtime for array programs, and the lines they report to it.
+pub fn runtime_with_reports() -> (WasmRuntime, Reports) {
+    let reports: Reports = Rc::default();
+    (WasmRuntime::with_host(Box::new(ReportHost(Rc::clone(&reports)))), reports)
+}
+
 struct TrapHost(TrapSlot);
 
 impl HostInterface for TrapHost {

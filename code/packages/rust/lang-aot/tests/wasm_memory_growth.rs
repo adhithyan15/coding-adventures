@@ -43,8 +43,7 @@ fn algol_repeated_array_allocation_grows_past_one_page_and_keeps_running() {
     let bytes = compile_source_to_wasm(Language::Algol60, source, "algol_growth")
         .expect("ALGOL repeated array allocation should emit wasm");
 
-    let rt = WasmRuntime::new();
-    let result = rt
+    let result = WasmRuntime::with_host(Box::new(TrapHost))
         .load_and_run(&bytes, "main", &[])
         .expect("wasm must grow linear memory via memory.grow instead of trapping");
     assert_eq!(
@@ -160,7 +159,28 @@ fn repeated_runtime_str_concat_grows_past_one_page_and_keeps_running() {
 /// (i32) -> ()` for its length ceiling, even when no call reaches it. This
 /// host provides that one import and turns a call into a `TrapError` naming
 /// the kind id: growing memory must never trap.
+///
+/// #23007: a module with `alloc_array` also imports
+/// `env.__heap_limit_exceeded`; growing within the maximum must never call it.
 struct TrapHost;
+
+struct HeapLimitImport;
+
+impl wasm_execution::HostFunction for HeapLimitImport {
+    fn func_type(&self) -> &wasm_types::FuncType {
+        static FT: std::sync::LazyLock<wasm_types::FuncType> =
+            std::sync::LazyLock::new(|| wasm_types::FuncType { params: vec![], results: vec![] });
+        &FT
+    }
+
+    fn call(
+        &self,
+        _args: &[wasm_execution::WasmValue],
+        _memory: Option<&mut wasm_execution::LinearMemory>,
+    ) -> Result<Vec<wasm_execution::WasmValue>, wasm_execution::TrapError> {
+        Err(wasm_execution::TrapError::new("env.__heap_limit_exceeded"))
+    }
+}
 
 struct TrapImport;
 
@@ -189,8 +209,11 @@ impl wasm_execution::HostInterface for TrapHost {
         module_name: &str,
         name: &str,
     ) -> Option<Box<dyn wasm_execution::HostFunction>> {
-        (module_name == "env" && name == "__trap")
-            .then(|| Box::new(TrapImport) as Box<dyn wasm_execution::HostFunction>)
+        match (module_name, name) {
+            ("env", "__trap") => Some(Box::new(TrapImport)),
+            ("env", "__heap_limit_exceeded") => Some(Box::new(HeapLimitImport)),
+            _ => None,
+        }
     }
 
     fn resolve_global(

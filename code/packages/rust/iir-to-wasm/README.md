@@ -46,6 +46,24 @@ host that runs one must provide it (this crate's string tests share one in
 `tests/common/mod.rs`). `tests/lang83_pr5a.rs` covers every edge, including
 `2³²` and `2³² + 1`, in a literal and an opaque form.
 
+## Array allocation fails closed
+
+`alloc_array` checks the element count before it sizes the block (#23007):
+
+| count | sequence | host reports |
+|-------|----------|--------------|
+| negative | `i32.const 1; call $env.__trap; unreachable` | `trap: Trap.Bounds` |
+| above `(i64::MAX - 8) / elem_size`, or memory cannot grow that far | `call $env.__heap_limit_exceeded; unreachable` | `ending: HeapLimitExceeded` |
+
+A WASM module has no stderr, so the host prints the line. The second case is a
+budget ending, not a trap (LANG107 E7a): it has no trap kind id. A module that
+uses `alloc_array` imports both functions, and a host that runs it must provide
+them (see `runtime_with_reports` in `tests/common/mod.rs`).
+
+A module with runtime strings but no `alloc_array` does not import
+`env.__heap_limit_exceeded`; running out of memory there is still a bare
+`unreachable`.
+
 ## Features
 
 - **Full numeric type support**: `u4/i8/i16/i32/u8/u16/u32/bool → i32`,

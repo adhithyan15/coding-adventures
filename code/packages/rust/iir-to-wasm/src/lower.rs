@@ -1321,6 +1321,7 @@ fn has_control_flow(fn_: &IIRFunction) -> bool {
 /// |-------|--------|-----------|---------|
 /// | `write_i64` | `env.__write_i64` | `(i64) -> ()` | `call_builtin "write_i64"` (decimal, no newline) |
 /// | `trap` | `env.__trap` | `(i32) -> ()` | `trap "<kind>"`, and the defined traps of `i64_div_floor` / `i64_mod_floor` |
+/// | `heap_limit` | `env.__heap_limit_exceeded` | `() -> ()` | an `alloc_array` past the heap limit: the `HeapLimitExceeded` ending, not a trap |
 ///
 /// `env.__trap` receives the stable `exception_kind::trap_kind_id`. Its call is
 /// always followed by `unreachable`, so the module traps even if a host's
@@ -1329,6 +1330,8 @@ fn has_control_flow(fn_: &IIRFunction) -> bool {
 /// synchronously into the host's stream, so nothing needs flushing first.
 #[derive(Debug, Clone, Copy, Default)]
 struct Lang83Imports {
+    /// Function index of `env.__heap_limit_exceeded` (#23007).
+    heap_limit: Option<u32>,
     write_i64: Option<u32>,
     trap: Option<u32>,
     /// LANG83 PR7b: the function indices of the in-module `f64_digits` /
@@ -4082,12 +4085,16 @@ fn emit_instr(
         // The length is written into the header. The wasm twin of the LLVM
         // `@calloc [i64 len][elems…]` + `store i64 count` lowering.
         //
-        // Trust boundary: `count` is a compiler-produced operand, so the bump
-        // arithmetic is plain wrapping i64. A hand-built IIR with `count ≈ 2⁶¹`
-        // could overflow the size and the stored length; the worst case is still a
-        // wasm trap or a clobber *confined to the 64 KiB linear-memory sandbox*
-        // (every access is bounds-checked by the runtime), never host memory —
-        // strictly safer than the unchecked `alloc_bytes` byte-tape.
+        // The block size is checked BEFORE it is computed (#23007, LANG83 A2,
+        // LANG107 E7a); in wrapping i64 arithmetic `count = 2^61` sized an
+        // 8-byte block that claimed 2^61 elements, overlapping every later one:
+        //
+        //   count <s 0                      → Trap.Bounds
+        //   count >u (i64::MAX-8)/elemsize  → heap limit (an ending, not a trap)
+        //   memory cannot grow that far     → heap limit ($__ensure_capacity)
+        //
+        // `__array_bump` moves only after memory has been grown to hold the
+        // block, so it never exceeds 2^32 and `bump + size` cannot wrap.
         "alloc_array" => {
             let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
                 function: fn_name.to_string(),
@@ -4113,24 +4120,6 @@ fn emit_instr(
                 function: fn_name.to_string(),
                 op: "alloc_array (missing __array_bump global)".to_string(),
             })?;
-            // handle (dest) = current bump.
-            code.extend(encode_global_get(bump));
-            code.extend(encode_local_set(rd));
-            // bump = handle + 8 + count*elemsize.
-            code.extend(encode_local_get(rd));
-            code.extend(encode_local_get(count_slot));
-            code.extend(encode_i64_const(elem_size as i64));
-            code.push(I64_MUL);
-            code.extend(encode_i64_const(8));
-            code.push(I64_ADD);
-            code.push(I64_ADD);
-            code.extend(encode_global_set(bump));
-            // Ensure linear memory can hold the whole block (header + all
-            // elements) BEFORE the header write below — later `array_set`
-            // stores land inside this same reserved region, so one check
-            // here covers them too. needed_end = handle + 8 + count*elemsize
-            // (rd already holds the pre-bump handle, so reuse it rather than
-            // re-reading the now-updated global).
             let ensure_capacity = ensure_capacity_fn_idx.ok_or_else(|| {
                 IIRWasmError::UnsupportedOp {
                     function: fn_name.to_string(),
@@ -4138,19 +4127,48 @@ fn emit_instr(
                         .to_string(),
                 }
             })?;
-            code.extend(encode_local_get(rd));
+            // if count <s 0 { Trap.Bounds }
             code.extend(encode_local_get(count_slot));
-            code.extend(encode_i64_const(elem_size as i64));
-            code.push(I64_MUL);
-            code.extend(encode_i64_const(8));
-            code.push(I64_ADD);
+            code.extend(encode_i64_const(0));
+            code.push(I64_LT_S);
+            code.push(IF);
+            code.push(BLOCK_EMPTY);
+            emit_str_trap(code, lang83, TRAP_BOUNDS, fn_name)?;
+            code.push(END);
+            // if count >u max { heap limit }  — `max * elemsize + 8 <= i64::MAX`.
+            code.extend(encode_local_get(count_slot));
+            code.extend(encode_i64_const((i64::MAX - 8) / i64::from(elem_size)));
+            code.push(I64_GT_U);
+            code.push(IF);
+            code.push(BLOCK_EMPTY);
+            emit_heap_limit(code, lang83, fn_name)?;
+            code.push(END);
+            // size = 8 + count*elemsize, which now cannot wrap.
+            let mut size = encode_local_get(count_slot);
+            size.extend(encode_i64_const(i64::from(elem_size)));
+            size.push(I64_MUL);
+            size.extend(encode_i64_const(8));
+            size.push(I64_ADD);
+            // Grow memory to hold the whole block (header + all elements)
+            // BEFORE the header write; later `array_set` stores land inside
+            // this region. needed_end = bump + size.
+            code.extend(encode_global_get(bump));
+            code.extend_from_slice(&size);
             code.push(I64_ADD);
             code.extend(encode_call(ensure_capacity));
-            // mem[wrap(handle) + 0] = count   (i64 length header).
-            code.extend(encode_local_get(rd));
+            // mem[wrap(bump) + 0] = count   (i64 length header).
+            code.extend(encode_global_get(bump));
             code.extend(encode_i32_wrap_i64());
             code.extend(encode_local_get(count_slot));
             code.extend(encode_i64_store(0));
+            // Leave the handle (the old bump) on the stack, advance the bump,
+            // and only then assign `dest`: it may be the count's own variable.
+            code.extend(encode_global_get(bump));
+            code.extend(encode_global_get(bump));
+            code.extend_from_slice(&size);
+            code.push(I64_ADD);
+            code.extend(encode_global_set(bump));
+            code.extend(encode_local_set(rd));
         }
 
         // ── array_get → bounds-checked element load (E5) ─────────────────────
@@ -4585,6 +4603,24 @@ fn emit_str_trap(
 ) -> Result<(), IIRWasmError> {
     let id = interpreter_ir::exception_kind::trap_kind_id(kind).expect("a registered trap kind");
     emit_lang83_trap(code, lang83, id, fn_name)
+}
+
+/// `call $env.__heap_limit_exceeded; unreachable` — the run ends
+/// `HeapLimitExceeded`. A budget ending is not a trap (LANG107 E7a): it has no
+/// kind id and never goes through `env.__trap`. The host prints
+/// `ending: HeapLimitExceeded`.
+fn emit_heap_limit(
+    code: &mut Vec<u8>,
+    lang83: Lang83Imports,
+    fn_name: &str,
+) -> Result<(), IIRWasmError> {
+    let fn_idx = lang83.heap_limit.ok_or_else(|| IIRWasmError::UnsupportedOp {
+        function: fn_name.to_string(),
+        op: "heap limit: no env.__heap_limit_exceeded import (internal error)".to_string(),
+    })?;
+    code.extend(encode_call(fn_idx));
+    code.push(UNREACHABLE);
+    Ok(())
 }
 
 /// `i32.const <kind_id>; call $env.__trap; unreachable` (LANG83 PR1b).
@@ -5174,7 +5210,7 @@ fn lay_runtime_str_block(
 /// `fn_idx_base + module.functions.len() + uses_str_eq_runtime as u32 +
 /// uses_str_cmp_runtime as u32`. One scratch local (`current_bytes` = local 1)
 /// is declared here; `needed_end` lives in the `FuncType` as local 0.
-fn build_ensure_capacity_helper() -> FunctionBody {
+fn build_ensure_capacity_helper(heap_limit: Option<u32>) -> FunctionBody {
     const NEEDED_END: u32 = 0;
     const CURRENT_BYTES: u32 = 1;
     let mut c: Vec<u8> = Vec::new();
@@ -5193,6 +5229,25 @@ fn build_ensure_capacity_helper() -> FunctionBody {
     c.push(IF);
     c.push(BLOCK_EMPTY);
 
+    // What exhaustion does: report the ending if the module imports it (every
+    // module with an `alloc_array` does), and stop either way.
+    let mut exhausted: Vec<u8> = Vec::new();
+    if let Some(fn_idx) = heap_limit {
+        exhausted.extend(encode_call(fn_idx));
+    }
+    exhausted.push(UNREACHABLE);
+
+    // Past the 4 GiB a 32-bit memory can address. Checked before the page
+    // count below is narrowed to i32: a delta of 2^32 pages would wrap to
+    // "grow by 0", which succeeds (#23007).
+    c.extend(encode_local_get(NEEDED_END));
+    c.extend(encode_i64_const(i64::from(MAX_WASM_MEMORY_PAGES) * 65536));
+    c.push(I64_GT_U);
+    c.push(IF);
+    c.push(BLOCK_EMPTY);
+    c.extend_from_slice(&exhausted);
+    c.push(END);
+
     // delta_pages = i32((needed_end - current_bytes + 65535) / 65536)
     c.extend(encode_local_get(NEEDED_END));
     c.extend(encode_local_get(CURRENT_BYTES));
@@ -5209,7 +5264,7 @@ fn build_ensure_capacity_helper() -> FunctionBody {
     c.push(I32_EQ);
     c.push(IF);
     c.push(BLOCK_EMPTY);
-    c.push(UNREACHABLE);
+    c.extend_from_slice(&exhausted);
     c.push(END); // end of the OOM-check `if`
     c.push(END); // end of the `needed_end > current_bytes` `if`
 
@@ -6221,6 +6276,8 @@ pub fn lower_iir_to_wasm(
                     // (So every host that runs a string program provides
                     // `env.__trap`; see the lesson on typed WASM traps.)
                     | "str_index" | "str_slice" | "str_concat"
+                    // #23007: a negative array count traps Trap.Bounds.
+                    | "alloc_array"
             )
         });
     let mut lang83 = Lang83Imports { str_ceiling: module.str_ceiling(), ..Lang83Imports::default() };
@@ -6230,6 +6287,12 @@ pub fn lower_iir_to_wasm(
     }
     if lang83_uses_trap {
         lang83.trap = Some(next_import_idx);
+        next_import_idx += 1;
+    }
+    // #23007:  14. env.__heap_limit_exceeded — only for modules that size a
+    // block from a run-time count.
+    if module.functions.iter().flat_map(|f| &f.instructions).any(|i| i.op == "alloc_array") {
+        lang83.heap_limit = Some(next_import_idx);
         next_import_idx += 1;
     }
     let fn_idx_base: u32 = next_import_idx;
@@ -6581,6 +6644,18 @@ pub fn lower_iir_to_wasm(
             type_info: ImportTypeInfo::Function(type_idx),
         });
     }
+    if lang83.heap_limit.is_some() {
+        // env.__heap_limit_exceeded() -> ()  — #23007; always followed by
+        // `unreachable` at the call site.
+        let type_idx = types.len() as u32 + struct_type_offset;
+        types.push(FuncType { params: vec![], results: vec![] });
+        host_imports.push(Import {
+            module_name: "env".to_string(),
+            name: "__heap_limit_exceeded".to_string(),
+            kind: ExternalKind::Function,
+            type_info: ImportTypeInfo::Function(type_idx),
+        });
+    }
 
     // Build WASM Global entries. Integer/array globals keep the historical
     // mutable i64 representation; strings and floats retain their native type.
@@ -6699,7 +6774,7 @@ pub fn lower_iir_to_wasm(
             results: vec![],
         });
         functions.push(type_idx);
-        code.push(build_ensure_capacity_helper());
+        code.push(build_ensure_capacity_helper(lang83.heap_limit));
     }
 
     // LANG83 PR7b: append the digit core's helpers (see `lang83_f64.rs`),
