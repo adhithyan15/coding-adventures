@@ -116,6 +116,7 @@ code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-ex
 code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
 
 # D21l byte-preserving changelog shards and optional local views.
+code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
