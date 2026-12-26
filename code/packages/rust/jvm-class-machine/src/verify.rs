@@ -528,7 +528,7 @@ impl Dataflow<'_> {
                     self.flow(c.target, &thrown, at)?;
                 }
             }
-            self.work += frame.state.locals.len() / 16 + 1;
+            self.work += (frame.state.locals.len() + self.method.catches.len()) / 16 + 1;
             if self.work > WORK_LIMIT {
                 return unmodelled("a method too large to verify within budget", &self.method.name, frame.offset());
             }

@@ -12,6 +12,7 @@
 
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
 use crate::types;
+use std::collections::HashSet;
 
 /// One constant-pool slot. `Gap` is slot 0 and the slot after a long or double.
 #[derive(Debug, Clone)]
@@ -295,6 +296,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
         return unmodelled("interfaces", "", at);
     }
 
+    // Sets, not scans: a hostile file may declare 65535 members.
+    let mut field_keys = HashSet::new();
+    let mut method_keys = HashSet::new();
     for _ in 0..r.u2()? {
         let at = r.at;
         let flags = r.u2()?;
@@ -306,7 +310,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
         if r.u2()? != 0 {
             return unmodelled("field attribute", &name, at);
         }
-        if !member_name_ok(&name, false) || file.fields.iter().any(|f| f.name == name && f.descriptor == descriptor) {
+        if !member_name_ok(&name, false) || !field_keys.insert((name.clone(), descriptor.clone())) {
             return reject(LoadCode::Structure, &name, at, "bad or duplicate field");
         }
         file.fields.push(Field { name, descriptor });
@@ -323,7 +327,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
         if flags & ACC_STATIC == 0 || flags & !(ACC_PUBLIC | ACC_PRIVATE | ACC_STATIC) != 0 {
             return unmodelled(format!("method access flags {flags:#06x}"), &name, at);
         }
-        if !member_name_ok(&name, true) || file.methods.iter().any(|m| m.name == name && m.descriptor == descriptor) {
+        if !member_name_ok(&name, true) || !method_keys.insert((name.clone(), descriptor.clone())) {
             return reject(LoadCode::Structure, &name, at, "bad or duplicate method");
         }
         let mut code = None;

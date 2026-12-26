@@ -505,7 +505,8 @@ impl Machine<'_, '_> {
         let width = match class {
             "[B" => 1,
             "[I" | "[F" => 4,
-            _ => 8,
+            "[J" | "[D" => 8,
+            _ => std::mem::size_of::<Value>(),
         };
         // Charge before allocating, so a huge length cannot exhaust the host.
         self.charge(n.saturating_mul(width))?;
