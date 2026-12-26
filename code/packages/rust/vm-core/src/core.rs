@@ -78,6 +78,7 @@ use crate::builtins::BuiltinRegistry;
 use crate::dispatch::{run_dispatch_loop, DispatchCtx, JitHandlerMap, OpcodeHandler};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
+use crate::host::{ByteInput, ByteOutput, HostIo};
 use crate::profiler::VMProfiler;
 use crate::value::Value;
 
@@ -245,6 +246,10 @@ pub struct VMCore {
     /// Built-in function registry for `call_builtin` instructions.
     builtins: BuiltinRegistry,
 
+    /// The host byte capabilities (LANG83 A3); empty until a host injects
+    /// them.
+    host: HostIo,
+
     /// Per-function call count accumulator (distinct from `IIRFunction.call_count`
     /// which lives on the module).  Exposed via `fn_call_counts()`.
     fn_call_counts: HashMap<String, u32>,
@@ -348,6 +353,7 @@ impl VMCore {
             jit_handlers: HashMap::new(),
             extra_opcodes: HashMap::new(),
             builtins: BuiltinRegistry::new(),
+            host: HostIo::default(),
             fn_call_counts: HashMap::new(),
             profiler: Some(VMProfiler::new()),
             metrics_instrs: 0,
@@ -412,6 +418,28 @@ impl VMCore {
         &mut self.builtins
     }
 
+    /// Grant the program a byte input (`host_read_byte`, LANG83 A3). Without
+    /// one the op fails with [`crate::host::HostError::Denied`].
+    pub fn set_byte_input(&mut self, input: impl ByteInput + 'static) {
+        self.host.set_input(Box::new(input));
+    }
+
+    /// Grant the program a byte output (`host_write_byte`, LANG83 A3). The
+    /// VM flushes it before every read and when a run ends.
+    pub fn set_byte_output(&mut self, output: impl ByteOutput + 'static) {
+        self.host.set_output(Box::new(output));
+    }
+
+    /// Flush the output at the end of a run. The run's own error wins over a
+    /// flush failure; a run that otherwise succeeded must not report success
+    /// after a failed flush.
+    fn end_run<T>(&mut self, result: Result<T, VMError>) -> Result<T, VMError> {
+        let flushed = self.host.flush().map_err(VMError::Host);
+        let value = result?;
+        flushed?;
+        Ok(value)
+    }
+
     // ------------------------------------------------------------------
     // Execution
     // ------------------------------------------------------------------
@@ -451,7 +479,9 @@ impl VMCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
+        self.host.start_run();
         let result = self.run_entry(module, fn_name, args);
+        let result = self.end_run(result);
         if result.is_err() {
             self.frames.clear();
         }
@@ -476,6 +506,8 @@ impl VMCore {
         // And one whose string literals do not fit its string ceiling
         // (LANG83 PR5a, #18800) — the compiled columns refuse it too.
         check_str_ceiling(module)?;
+        // And one with a malformed host byte op (LANG83 A3).
+        check_host_ops(module)?;
 
         // Build the root frame.  `for_function` sizes the register file to
         // at least one slot per parameter, so the argument writes are in
@@ -510,6 +542,7 @@ impl VMCore {
             frames: &mut self.frames,
             module_fns: &mut module.functions,
             builtins: &self.builtins,
+            host: &mut self.host,
             memory: &mut self.memory,
             globals: &mut self.globals,
             arrays: &mut self.arrays,
@@ -566,6 +599,8 @@ impl VMCore {
         // Same load-time checks as `execute`.
         check_register_limits(module)?;
         check_str_ceiling(module)?;
+        check_host_ops(module)?;
+        self.host.start_run();
 
         let entry = &module.functions[fn_idx];
         let mut root_frame = VMFrame::for_call(entry, None, 0, self.max_register_slots)?;
@@ -594,6 +629,7 @@ impl VMCore {
             frames: &mut self.frames,
             module_fns: &mut module.functions,
             builtins: &self.builtins,
+            host: &mut self.host,
             memory: &mut self.memory,
             globals: &mut self.globals,
             arrays: &mut self.arrays,
@@ -621,6 +657,7 @@ impl VMCore {
             &self.jit_handlers,
             &mut profiler,
         );
+        let result = self.end_run(result);
         // Same as `execute`: a failed run releases its frames now.
         let result = match result {
             Ok(value) => value,
@@ -800,6 +837,19 @@ pub fn check_register_limits(module: &IIRModule) -> Result<(), VMError> {
 /// [`VMError::InvalidModule`] listing every violation.
 pub fn check_str_ceiling(module: &IIRModule) -> Result<(), VMError> {
     let errors = module.str_literal_errors();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(VMError::InvalidModule { errors })
+    }
+}
+
+/// Refuse a module with a malformed `host_read_byte` / `host_write_byte`
+/// (operands, `dest`, or the read's type hint; LANG83 A3) before any
+/// instruction runs, as the compiled columns do.
+pub fn check_host_ops(module: &IIRModule) -> Result<(), VMError> {
+    let errors: Vec<String> =
+        interpreter_ir::host_ops::host_op_errors(module).iter().map(ToString::to_string).collect();
     if errors.is_empty() {
         Ok(())
     } else {

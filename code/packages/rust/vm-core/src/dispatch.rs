@@ -54,6 +54,8 @@ use crate::value::Value;
 pub struct DispatchCtx<'a> {
     pub frames: &'a mut Vec<VMFrame>,
     pub module_fns: &'a mut Vec<interpreter_ir::function::IIRFunction>,
+    /// The host byte capabilities `host_read_byte` / `host_write_byte` use.
+    pub host: &'a mut crate::host::HostIo,
     pub memory: &'a mut HashMap<i64, Value>,
     /// Module-level globals (LANG-FULL E6), keyed by name. `global_store`/
     /// `global_load` read+write here. See [`crate::core::VMCore`].
@@ -1131,6 +1133,39 @@ fn handle_print_str(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
         Value::Str(string_src(frame, &instr.srcs, 0, "print_str")?)
     };
     ctx.builtins.call("print_str", &[s])?;
+    Ok(None)
+}
+
+// Host byte I/O (LANG83 A3) ------------------------------------------------
+
+/// `dest <- host_read_byte [eof]` — the next input byte, or the end value.
+fn handle_host_read_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    let end = interpreter_ir::host_ops::read_byte_end_value(instr)
+        .map_err(|fault| VMError::Custom(format!("host_read_byte {fault}")))?;
+    let byte = ctx.host.read_byte().map_err(VMError::Host)?;
+    let value = Value::Int(byte.map_or(end, i64::from));
+    if let Some(dest) = &instr.dest {
+        ctx.frames.last_mut().ok_or_else(|| VMError::Custom("no frame".into()))?.assign(dest, value.clone())?;
+    }
+    Ok(Some(value))
+}
+
+/// `host_write_byte v` — one byte out. A non-integer traps `Trap.Type` and an
+/// integer outside `0..=255` traps `Trap.Overflow`: nothing is truncated.
+fn handle_host_write_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    use interpreter_ir::exception_kind::{TRAP_OVERFLOW, TRAP_TYPE};
+    let operand = interpreter_ir::host_ops::write_byte_operand(instr)
+        .map_err(|fault| VMError::Custom(format!("host_write_byte {fault}")))?;
+    let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+    let value = resolve_operand(frame, operand)?;
+    // A `bool` is the integer 0/1 here, as it is in every compiled engine.
+    let n = match value {
+        Value::Int(n) => n,
+        Value::Bool(b) => i64::from(b),
+        _ => return Err(trap(TRAP_TYPE)),
+    };
+    let byte = u8::try_from(n).map_err(|_| trap(TRAP_OVERFLOW))?;
+    ctx.host.write_byte(byte).map_err(VMError::Host)?;
     Ok(None)
 }
 
@@ -2515,6 +2550,8 @@ pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
         "str_eq"       => Some(handle_str_eq),
         "str_cmp"      => Some(handle_str_cmp),
         "print_str"    => Some(handle_print_str),
+        "host_read_byte"  => Some(handle_host_read_byte),
+        "host_write_byte" => Some(handle_host_write_byte),
         "alloc_array"  => Some(handle_alloc_array),
         "array_len"    => Some(handle_array_len),
         "array_get"    => Some(handle_array_get),

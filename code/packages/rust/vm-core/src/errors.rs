@@ -114,6 +114,9 @@ pub enum VMError {
         /// Every violation, as `interpreter-ir` words it.
         errors: Vec<String>,
     },
+    /// A host byte call failed (LANG83 A3). Not a trap: a program cannot
+    /// catch it.
+    Host(crate::host::HostError),
     /// A custom error raised by language-specific opcode handlers.
     Custom(String),
 }
@@ -161,6 +164,7 @@ impl fmt::Display for VMError {
             VMError::InvalidModule { errors } => {
                 write!(f, "invalid IIR module: {}", errors.join("; "))
             }
+            VMError::Host(e) => write!(f, "{e}"),
             VMError::Custom(msg) => write!(f, "{msg}"),
         }
     }
