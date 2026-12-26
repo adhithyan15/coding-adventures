@@ -4,6 +4,24 @@
 //! small but executable scalar lane: supported functions lower to real RV32I
 //! bytes, with RV32M multiplication plus unsigned wide division/modulo, and
 //! `run_binary` executes those bytes in the in-tree simulator.
+//!
+//! ## Where values live: one stack slot per variable
+//!
+//! CIR is not SSA: `_n1` may be assigned on both arms of a branch, and a loop
+//! reassigns its counter on every turn.  This lowering reads instructions in
+//! text order, so it cannot know which assignment ran last.  It therefore
+//! keeps **no value in a register between instructions**.  Every variable owns
+//! an 8-byte slot in the function's frame, and each instruction is
+//!
+//! ```text
+//!   load the operands from their slots into registers
+//!   compute into different registers
+//!   store the result, sign- or zero-extended to 64 bits, into its slot
+//! ```
+//!
+//! So a variable is found in the same place on every path to an instruction.
+//! An earlier register allocator tracked locations in text order and gave
+//! silent wrong results and endless loops at every join (#23340).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -11,7 +29,7 @@ use std::fmt;
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand, RAW_BYTES_LITERAL_NAME};
 use riscv_encoder::{
-    assemble, encode_add, encode_addi, encode_and, encode_andi, encode_beq, encode_bne,
+    assemble, encode_add, encode_addi, encode_and, encode_andi, encode_beq, encode_bge, encode_bne,
     encode_div, encode_divu, encode_ecall, encode_jal, encode_lui, encode_mul, encode_mulhu,
     encode_lbu, encode_lw, encode_or, encode_ori, encode_rem, encode_remu, encode_sb, encode_sll,
     encode_slli, encode_slt,
@@ -51,15 +69,14 @@ const DIVISION_DIVISOR_HIGH_REGISTER: u32 = 22;
 const DIVISION_LHS_SIGN_REGISTER: u32 = 23;
 const DIVISION_QUOTIENT_SIGN_REGISTER: u32 = 24;
 const DIVISION_DIVISOR_NONZERO_REGISTER: u32 = 25;
-const VALUE_REGISTERS: [u32; 6] = [5, 6, 7, 28, 29, 30];
 const VALUE_REGISTER_PAIRS: [(u32, u32); 3] = [(5, 6), (7, 28), (29, 30)];
-/// Reserved for scalar results when every temporary pair is live. No current
-/// lowering sequence uses `x9`.
-const MIXED_WIDTH_REGISTER: u32 = 9;
 const COMPARISON_HIGH_REGISTER: u32 = 20;
+/// Bytes of frame given to each variable: a low and a high word.
+const SLOT_BYTES: i32 = 8;
+/// The largest frame a function may ask for: half of the simulated RAM, the
+/// other half being left for code, data and callers.
+const MAX_FRAME_BYTES: usize = DEFAULT_MEMORY_SIZE / 2;
 const STACK_POINTER: u32 = 2;
-const SPILLED_LHS_REGISTER: u32 = 26;
-const SPILLED_RHS_REGISTER: u32 = 27;
 
 /// A typed CIR function participating in one flat RV32I module image.
 ///
@@ -122,6 +139,8 @@ pub enum BackendError {
     ImmediateOutOfRange(i64),
     OutOfRegisters,
     TooManyArguments(usize),
+    /// The function's variables need more stack than a frame may take.
+    FrameTooLarge(usize),
     BranchOutOfRange { label: String, offset: i64 },
     CallOutOfRange { function: String, offset: i64 },
     ExecutionDidNotHalt { steps: usize },
@@ -156,12 +175,16 @@ impl fmt::Display for BackendError {
             Self::OutOfRegisters => write!(
                 f,
                 "riscv-backend: scalar temporary-register pool exhausted (max {})",
-                VALUE_REGISTERS.len()
+                VALUE_REGISTER_PAIRS.len()
             ),
             Self::TooManyArguments(count) => write!(
                 f,
                 "riscv-backend: {count} arguments exceed the RV32I starter ABI limit of {}",
                 ARG_REGISTERS.len()
+            ),
+            Self::FrameTooLarge(bytes) => write!(
+                f,
+                "riscv-backend: a frame of {bytes} bytes exceeds the limit of {MAX_FRAME_BYTES}"
             ),
             Self::BranchOutOfRange { label, offset } => write!(
                 f,
@@ -183,11 +206,9 @@ impl std::error::Error for BackendError {}
 
 /// Lower a single typed CIR function to a flat little-endian RV32I binary.
 pub fn compile(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
-    let mut lowerer = Lowerer::new(ctx, cir, false, None, None, None, false)?;
+    let mut lowerer = Lowerer::new(ctx, cir, false, None, None, None)?;
     for instr in cir {
-        lowerer.lower(instr)?;
-        lowerer.store_f64_home(instr)?;
-        lowerer.consume_value_sources(instr);
+        lowerer.lower_instruction(instr)?;
     }
     lowerer.resolve_branches()?;
     if lowerer.words.is_empty() {
@@ -312,15 +333,6 @@ pub fn compile_module(
         }
     }
 
-    let direct_call_targets: HashSet<String> = ordered
-        .iter()
-        .flat_map(|function| function.cir)
-        .filter(|instr| instr.op == "call")
-        .filter_map(|instr| match instr.srcs.first() {
-            Some(CIROperand::Var(function)) => Some(function.clone()),
-            _ => None,
-        })
-        .collect();
     let global_layout = GlobalLayout::collect(&ordered)?;
     let allocation_layout = ByteAllocationLayout::collect(&ordered, global_layout.byte_len)?;
 
@@ -333,18 +345,14 @@ pub fn compile_module(
             Some(&function_signatures),
             Some(&global_layout),
             Some(&allocation_layout),
-            direct_call_targets.contains(function.context.name),
         )?;
         for instr in function.cir {
-            lowerer.lower(instr).map_err(|error| BackendError::InFunction {
-                function: function.context.name.to_owned(),
-                error: Box::new(error),
-            })?;
-            lowerer.store_f64_home(instr).map_err(|error| BackendError::InFunction {
-                function: function.context.name.to_owned(),
-                error: Box::new(error),
-            })?;
-            lowerer.consume_value_sources(instr);
+            lowerer
+                .lower_instruction(instr)
+                .map_err(|error| BackendError::InFunction {
+                    function: function.context.name.to_owned(),
+                    error: Box::new(error),
+                })?;
         }
         lowerer
             .resolve_branches()
@@ -367,6 +375,14 @@ pub fn compile_module(
         offset += lowerer.words.len() * 4;
     }
 
+    // The first byte after the code and the module's data: the lowest address
+    // a stack frame may reach (see `Lowerer::guard_stack`).
+    let image_end = offset
+        .checked_add(allocation_layout.byte_len)
+        .ok_or(BackendError::ImmediateOutOfRange(i64::MAX))?;
+    let image_end = i32::try_from(image_end)
+        .map_err(|_| BackendError::ImmediateOutOfRange(image_end as i64))?;
+
     let mut bytes = Vec::with_capacity(offset);
     bytes.extend_from_slice(&assemble(&entry_stub()));
     let mut function_offset = ENTRY_STUB_BYTES;
@@ -377,6 +393,7 @@ pub fn compile_module(
                 function: function.context.name.to_owned(),
                 error: Box::new(error),
             })?;
+        lowerer.resolve_stack_guard(image_end);
         lowerer
             .resolve_data_addresses(offset)
             .map_err(|error| BackendError::InFunction {
@@ -481,9 +498,17 @@ pub fn run_binary_with_input(
 
 struct Lowerer {
     words: Vec<u32>,
+    /// Frame offset of every variable's slot.  See the crate docs.
+    slots: HashMap<String, i32>,
+    /// Variables defined by the parameters or an earlier instruction.  Reading
+    /// any other one is an error rather than a read of stale stack bytes.
+    defined: HashSet<String>,
+    /// The registers holding the operands of the instruction being lowered.
     env: Vec<(String, ValueLocation)>,
-    /// Values known to fit in one RV32 register despite an `i64`/`u64` CIR type.
-    word_sized_values: HashSet<String>,
+    /// The registers holding the result of the instruction being lowered.
+    result: Option<ValueLocation>,
+    /// Variables some instruction reads.
+    read: HashSet<String>,
     labels: HashMap<String, usize>,
     branches: Vec<PendingBranch>,
     calls: Vec<PendingCall>,
@@ -491,28 +516,14 @@ struct Lowerer {
     allocation_layout: Option<ByteAllocationLayout>,
     function_name: String,
     pending_globals: Vec<PendingGlobal>,
-    /// The old location of a non-SSA destination while its defining
-    /// instruction is still reading it as a source.
-    pending_reassignment: Option<PendingReassignment>,
-    /// Value uses still to be lowered. The allocator uses this to reclaim dead
-    /// scalar values and register pairs before it spills live values.
-    remaining_uses: HashMap<String, usize>,
-    /// Values read by a backward branch's loop body stay allocated across the
-    /// static end of that body, because the emitted code can execute it again.
-    loop_carried_values: HashSet<String>,
     allow_direct_calls: bool,
     call_signatures: HashMap<String, FunctionSignature>,
-    canonicalize_wide_return: bool,
     next_internal_label: usize,
     frame_size: i32,
     return_address_offset: Option<i32>,
-    call_argument_words: usize,
-    call_save_words: usize,
-    /// f64 values, plus pair values in a function with a backward branch, have
-    /// stable frame homes. This makes values available at control-flow joins
-    /// and on later dynamic loop iterations.
-    f64_homes: HashMap<String, ValueLocation>,
-    next_spill_slot: usize,
+    /// The `lui`/`addi` pair of the prologue's stack guard, patched at link
+    /// time.  Only a linked module knows where its image ends.
+    stack_guard: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -525,29 +536,12 @@ struct FunctionSignature {
 enum ValueLocation {
     Word(u32),
     Pair { lo: u32, hi: u32 },
-    Spill { offset: i32 },
-    PairSpill { lo_offset: i32, hi_offset: i32 },
-}
-
-#[derive(Debug, Clone)]
-struct PendingReassignment {
-    name: String,
-    old_location: ValueLocation,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum SavedValue {
-    Word { register: u32, offset: i32 },
-    Pair { lo: u32, hi: u32, offset: i32 },
 }
 
 impl ValueLocation {
     fn low(self) -> u32 {
         match self {
             Self::Word(register) | Self::Pair { lo: register, .. } => register,
-            Self::Spill { .. } | Self::PairSpill { .. } => {
-                unreachable!("wide lowering must materialize a spill slot")
-            }
         }
     }
 }
@@ -815,6 +809,13 @@ impl GlobalLayout {
 }
 
 impl Lowerer {
+    /// Lay out the frame and emit the prologue.
+    ///
+    /// ```text
+    ///   sp + 0 ..          host-service argument words (f64 services)
+    ///   then               saved `ra` (only in a function that calls)
+    ///   then, 8 bytes each one slot per parameter and per destination
+    /// ```
     fn new(
         ctx: &FunctionContext<'_>,
         cir: &[CIRInstr],
@@ -822,96 +823,36 @@ impl Lowerer {
         call_signatures: Option<&HashMap<String, FunctionSignature>>,
         global_layout: Option<&GlobalLayout>,
         allocation_layout: Option<&ByteAllocationLayout>,
-        canonicalize_wide_return: bool,
     ) -> Result<Self, BackendError> {
-        let mut env = Vec::with_capacity(ctx.params.len());
-        let mut next_argument = 0;
-        for (name, ty) in ctx.params {
-            if !is_rv32_value_type(ty) {
-                return Err(unsupported_type_error(ty, &format!("parameter {name:?}")));
-            }
-            let location = if is_pair_type(ty) {
-                if next_argument + 1 >= ARG_REGISTERS.len() {
-                    return Err(BackendError::TooManyArguments(next_argument + 2));
-                }
-                let pair = ValueLocation::Pair {
-                    lo: ARG_REGISTERS[next_argument],
-                    hi: ARG_REGISTERS[next_argument + 1],
-                };
-                next_argument += 2;
-                pair
-            } else {
-                if next_argument >= ARG_REGISTERS.len() {
-                    return Err(BackendError::TooManyArguments(next_argument + 1));
-                }
-                let word = ValueLocation::Word(ARG_REGISTERS[next_argument]);
-                next_argument += 1;
-                word
-            };
-            env.push((name.clone(), location));
-        }
-        let value_word_count: usize = cir
+        let needs_return_address_slot =
+            allow_direct_calls && cir.iter().any(|instr| instr.op == "call");
+        let host_words = max_host_argument_words(cir);
+        let return_address_offset =
+            needs_return_address_slot.then_some((host_words * 4) as i32);
+        let slots_start = ((host_words + usize::from(needs_return_address_slot)) * 4) as i32;
+
+        let mut slots = HashMap::new();
+        for name in ctx
+            .params
             .iter()
-            .filter(|instr| instr.dest.is_some())
-            .map(|instr| {
-                if is_pair_type(&instr.ty) {
-                    2
-                } else {
-                    1
-                }
-            })
-            .sum();
-        let direct_call_argument_words = match (allow_direct_calls, call_signatures) {
-            (true, Some(signatures)) => max_call_argument_words(cir, signatures)?,
-            _ => 0,
-        };
-        let call_argument_words = direct_call_argument_words.max(max_host_argument_words(cir));
-        let call_save_words = max_call_save_words(ctx, cir);
-        let f64_home_names = f64_home_names(ctx, cir);
-        let f64_home_words = f64_home_names.len() * 2;
-        let needs_return_address_slot = allow_direct_calls && cir.iter().any(|instr| instr.op == "call");
-        let frame_words = value_word_count
-            + call_argument_words
-            + call_save_words
-            + f64_home_words
-            + usize::from(needs_return_address_slot);
-        let frame_size = if frame_words > VALUE_REGISTERS.len() || needs_return_address_slot {
-            ((frame_words as i32) * 4 + 15) & !15
-        } else {
-            0
-        };
-        if frame_size > 2048 {
-            return Err(BackendError::ImmediateOutOfRange(frame_size as i64));
+            .map(|(name, _)| name)
+            .chain(cir.iter().filter_map(|instr| instr.dest.as_ref()))
+        {
+            let next = slots_start + slots.len() as i32 * SLOT_BYTES;
+            slots.entry(name.clone()).or_insert(next);
         }
-        let mut words = Vec::new();
-        if frame_size != 0 {
-            words.push(encode_addi(STACK_POINTER, STACK_POINTER, -frame_size));
+        let frame_bytes = slots_start as usize + slots.len() * SLOT_BYTES as usize;
+        if frame_bytes > MAX_FRAME_BYTES {
+            return Err(BackendError::FrameTooLarge(frame_bytes));
         }
-        let return_address_offset = needs_return_address_slot.then_some(frame_size - 4);
-        if let Some(offset) = return_address_offset {
-            words.push(encode_sw(X1_RA, STACK_POINTER, offset));
-        }
-        let mut f64_homes = HashMap::with_capacity(f64_home_names.len());
-        let mut home_slot = call_argument_words + call_save_words;
-        for name in f64_home_names {
-            let lo_offset = (home_slot * 4) as i32;
-            f64_homes.insert(name, ValueLocation::PairSpill { lo_offset, hi_offset: lo_offset + 4 });
-            home_slot += 2;
-        }
-        for (name, location) in &env {
-            let Some(ValueLocation::PairSpill { lo_offset, hi_offset }) = f64_homes.get(name) else {
-                continue;
-            };
-            let ValueLocation::Pair { lo, hi } = location else {
-                unreachable!("f64 parameters always arrive in a register pair")
-            };
-            words.push(encode_sw(*lo, STACK_POINTER, *lo_offset));
-            words.push(encode_sw(*hi, STACK_POINTER, *hi_offset));
-        }
-        Ok(Self {
-            words,
-            env,
-            word_sized_values: HashSet::new(),
+
+        let mut lowerer = Self {
+            words: Vec::new(),
+            slots,
+            defined: HashSet::new(),
+            env: Vec::new(),
+            result: None,
+            read: read_variables(cir),
             labels: HashMap::new(),
             branches: Vec::new(),
             calls: Vec::new(),
@@ -919,25 +860,197 @@ impl Lowerer {
             allocation_layout: allocation_layout.cloned(),
             function_name: ctx.name.to_owned(),
             pending_globals: Vec::new(),
-            pending_reassignment: None,
-            remaining_uses: count_value_uses(cir),
-            loop_carried_values: loop_carried_values(cir),
             allow_direct_calls,
             call_signatures: call_signatures.cloned().unwrap_or_default(),
-            canonicalize_wide_return,
             next_internal_label: 0,
-            frame_size,
+            frame_size: ((frame_bytes + 15) & !15) as i32,
             return_address_offset,
-            call_argument_words,
-            call_save_words,
-            f64_homes,
-            next_spill_slot: home_slot,
-        })
+            stack_guard: None,
+        };
+        lowerer.adjust_stack_pointer(-lowerer.frame_size);
+        if global_layout.is_some() && lowerer.frame_size != 0 {
+            lowerer.guard_stack();
+        }
+        if let Some(offset) = return_address_offset {
+            lowerer.words.push(encode_sw(X1_RA, STACK_POINTER, offset));
+        }
+
+        // Move the parameters from the ABI registers into their slots.
+        let mut next_argument = 0;
+        for (name, ty) in ctx.params {
+            if !is_rv32_value_type(ty) {
+                return Err(unsupported_type_error(ty, &format!("parameter {name:?}")));
+            }
+            let words = abi_word_count(ty);
+            if next_argument + words > ARG_REGISTERS.len() {
+                return Err(BackendError::TooManyArguments(next_argument + words));
+            }
+            let value = if words == 2 {
+                ValueLocation::Pair {
+                    lo: ARG_REGISTERS[next_argument],
+                    hi: ARG_REGISTERS[next_argument + 1],
+                }
+            } else {
+                ValueLocation::Word(ARG_REGISTERS[next_argument])
+            };
+            next_argument += words;
+            lowerer.store_slot(name, value, ty);
+        }
+        Ok(lowerer)
+    }
+
+    /// Stop the program if this frame reaches into the image or the heap.
+    ///
+    /// ```text
+    ///   0 [ stub | code | data ] image_end [ heap -> ... free ... <- frames ]
+    /// ```
+    ///
+    /// A flat image starts at address 0 and the stack grows down towards it.
+    /// Without a check, a large image or a deep recursion lets a store to a
+    /// slot overwrite code, and the program goes on to compute something else.
+    /// The comparison is signed so that an `sp` that went below zero also
+    /// fails it.  The failure is the memory-bounds exit, status 2.
+    fn guard_stack(&mut self) {
+        self.stack_guard = Some(self.words.len());
+        self.words.extend([0, 0]);
+        // With a heap, the floor is the heap cursor, read at run time: it
+        // starts at the image's end and only moves up.
+        if let Some(offset) = self
+            .allocation_layout
+            .as_ref()
+            .and_then(|layout| layout.heap_cursor_offset)
+        {
+            self.reserve_data_address(offset);
+            self.words
+                .push(encode_lw(SCRATCH_REGISTER, SCRATCH_REGISTER, 0));
+        }
+        // Skip the failure path: `bge` over itself and the exit's four words.
+        self.words
+            .push(encode_bge(STACK_POINTER, SCRATCH_REGISTER, 20));
+        self.emit_memory_exit();
+        // An `ecall` that returns (no exit service) must not run on.
+        self.words.push(encode_jal(X0_ZERO, 0));
+    }
+
+    fn resolve_stack_guard(&mut self, image_end: i32) {
+        if let Some(word_index) = self.stack_guard {
+            self.load_constant_fixed_at(word_index, SCRATCH_REGISTER, image_end);
+        }
+    }
+
+    /// Lower one instruction: load its operands, emit the operation, store its
+    /// result.
+    fn lower_instruction(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
+        self.env.clear();
+        self.result = None;
+        // A call reads its arguments from their slots straight into the ABI
+        // registers, so it may take more of them than there are value registers.
+        if instr.op != "call" {
+            for (index, operand) in instr.srcs.iter().enumerate() {
+                let CIROperand::Var(name) = operand else {
+                    continue;
+                };
+                if !is_value_source(instr, index)
+                    || self.env.iter().any(|(loaded, _)| loaded == name)
+                {
+                    continue;
+                }
+                // An undefined operand is reported by the lowering that asks for
+                // it, after it has judged the op and its types.
+                let Ok(slot) = self.defined_slot(name) else {
+                    continue;
+                };
+                let &(lo, hi) = VALUE_REGISTER_PAIRS
+                    .get(self.env.len())
+                    .ok_or(BackendError::OutOfRegisters)?;
+                self.load_frame_word(lo, slot);
+                self.load_frame_word(hi, slot + 4);
+                self.env.push((name.clone(), ValueLocation::Pair { lo, hi }));
+            }
+        }
+        self.lower(instr)?;
+        if let (Some(name), Some(result)) = (instr.dest.as_deref(), self.result.take()) {
+            // `any` says nothing about signedness, so use the op's own suffix.
+            let ty = match instr.ty.as_str() {
+                "any" | "void" => instr.op.rsplit('_').next().unwrap_or_default(),
+                ty => ty,
+            };
+            self.store_slot(name, result, ty);
+        }
+        Ok(())
+    }
+
+    fn defined_slot(&self, name: &str) -> Result<i32, BackendError> {
+        self.defined
+            .contains(name)
+            .then(|| self.slots[name])
+            .ok_or_else(|| BackendError::UndefinedVariable(name.to_owned()))
+    }
+
+    /// Write `value` to `name`'s slot.  A one-word value is extended to 64 bits
+    /// by its type's signedness, so every later reader sees the same number.
+    fn store_slot(&mut self, name: &str, value: ValueLocation, ty: &str) {
+        let slot = self.slots[name];
+        self.store_frame_word(value.low(), slot);
+        let high = match value {
+            ValueLocation::Pair { hi, .. } => hi,
+            ValueLocation::Word(lo) if is_signed(ty) => {
+                self.words.push(encode_srai(SECOND_SCRATCH_REGISTER, lo, 31));
+                SECOND_SCRATCH_REGISTER
+            }
+            ValueLocation::Word(_) => X0_ZERO,
+        };
+        self.store_frame_word(high, slot + 4);
+        self.defined.insert(name.to_owned());
+    }
+
+    /// `lw rd, offset(sp)`, for any offset.  Offsets past the 12-bit immediate
+    /// form the address in the scratch register first.
+    fn load_frame_word(&mut self, rd: u32, offset: i32) {
+        if offset <= 2047 {
+            self.words.push(encode_lw(rd, STACK_POINTER, offset));
+        } else {
+            self.frame_address(offset);
+            self.words.push(encode_lw(rd, SCRATCH_REGISTER, 0));
+        }
+    }
+
+    /// `sw rs, offset(sp)`, for any offset.
+    fn store_frame_word(&mut self, rs: u32, offset: i32) {
+        if offset <= 2047 {
+            self.words.push(encode_sw(rs, STACK_POINTER, offset));
+        } else {
+            self.frame_address(offset);
+            self.words.push(encode_sw(rs, SCRATCH_REGISTER, 0));
+        }
+    }
+
+    fn frame_address(&mut self, offset: i32) {
+        self.load_constant(SCRATCH_REGISTER, offset as u32);
+        self.words
+            .push(encode_add(SCRATCH_REGISTER, SCRATCH_REGISTER, STACK_POINTER));
+    }
+
+    fn adjust_stack_pointer(&mut self, delta: i32) {
+        if delta == 0 {
+            return;
+        }
+        if (-2048..=2047).contains(&delta) {
+            self.words
+                .push(encode_addi(STACK_POINTER, STACK_POINTER, delta));
+        } else {
+            self.load_constant(SCRATCH_REGISTER, delta as u32);
+            self.words
+                .push(encode_add(STACK_POINTER, STACK_POINTER, SCRATCH_REGISTER));
+        }
     }
 
     fn lower(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
         let op = instr.op.as_str();
         if op == "ret_void" {
+            // A void function has no result, but `a0` is what a runner reads
+            // when a void `main` halts, and NIB00 N11 says it reads as 0.
+            self.words.push(encode_addi(A0, X0_ZERO, 0));
             self.restore_stack_frame();
             self.words.push(RET_WORD);
             return Ok(());
@@ -945,29 +1058,10 @@ impl Lowerer {
         if let Some(ty) = op.strip_prefix("ret_") {
             self.require_scalar_type(ty, op)?;
             match self.var_location(instr, 0, op)? {
-                ValueLocation::Word(src) => {
-                    self.words.push(encode_addi(A0, src, 0));
-                    if self.canonicalize_wide_return && matches!(ty, "i64" | "u64") {
-                        self.words.push(if is_signed(ty) {
-                            encode_srai(A1, src, 31)
-                        } else {
-                            encode_addi(A1, X0_ZERO, 0)
-                        });
-                    }
-                }
+                ValueLocation::Word(src) => self.words.push(encode_addi(A0, src, 0)),
                 ValueLocation::Pair { lo, hi } => {
                     self.words.push(encode_addi(A0, lo, 0));
                     self.words.push(encode_addi(A1, hi, 0));
-                }
-                ValueLocation::Spill { offset } => {
-                    self.words.push(encode_lw(A0, STACK_POINTER, offset));
-                }
-                ValueLocation::PairSpill {
-                    lo_offset,
-                    hi_offset,
-                } => {
-                    self.words.push(encode_lw(A0, STACK_POINTER, lo_offset));
-                    self.words.push(encode_lw(A1, STACK_POINTER, hi_offset));
                 }
             }
             self.restore_stack_frame();
@@ -1002,15 +1096,6 @@ impl Lowerer {
                 self.load_constant(rd, literal_word(instr.srcs.first(), ty)?);
                 self.mask_unsigned(rd, ty);
             }
-            if matches!(ty, "i64" | "u64") && wide_literal_fits_word(instr.srcs.first(), ty)? {
-                self.word_sized_values.insert(
-                    instr
-                        .dest
-                        .as_ref()
-                        .expect("const_* destinations are required above")
-                        .clone(),
-                );
-            }
             return Ok(());
         }
 
@@ -1029,15 +1114,19 @@ impl Lowerer {
             return Ok(());
         }
 
+        // A conditional branch reaches only 4 KiB, so branch around a `jal`:
+        // the inverted test skips it, and the `jal` reaches 1 MiB.
         if matches!(op, "jmp_if_false" | "br_false_bool") {
             let condition = self.var_src(instr, 0, op)?;
-            self.record_branch(instr, 1, BranchKind::EqZero { rs1: condition }, op)?;
+            self.words.push(encode_bne(condition, X0_ZERO, 8));
+            self.record_branch(instr, 1, BranchKind::Jump, op)?;
             return Ok(());
         }
 
         if matches!(op, "jmp_if_true" | "br_true_bool") {
             let condition = self.var_src(instr, 0, op)?;
-            self.record_branch(instr, 1, BranchKind::NeZero { rs1: condition }, op)?;
+            self.words.push(encode_beq(condition, X0_ZERO, 8));
+            self.record_branch(instr, 1, BranchKind::Jump, op)?;
             return Ok(());
         }
 
@@ -1124,6 +1213,16 @@ impl Lowerer {
                     _ => unreachable!(),
                 };
                 self.words.push(word);
+                // RV32 shifts by the count modulo 32.  A narrow unsigned value
+                // shifted by its width or more is 0 (NIB00 N4): counts 8..31
+                // already give that after the mask, counts from 32 need this.
+                if matches!(family, "shl" | "shr") && matches!(ty, "u4" | "u8" | "u16") {
+                    self.words
+                        .push(riscv_encoder::encode_sltiu(SCRATCH_REGISTER, rhs, 32));
+                    self.words
+                        .push(encode_sub(SCRATCH_REGISTER, X0_ZERO, SCRATCH_REGISTER));
+                    self.words.push(encode_and(rd, rd, SCRATCH_REGISTER));
+                }
                 self.mask_unsigned(rd, ty);
                 return Ok(());
             }
@@ -1159,18 +1258,16 @@ impl Lowerer {
             }
             // A `bool` suffix names the comparison's RESULT, not its operands
             // (`aot-core`'s `spec_type` prefers the type hint, and Twig hints
-            // every `(< a b)` `bool`).  When an operand is an `i64` held as a
-            // register pair, the word lowering below would read only its low
-            // word (`var_src`): `3e9 < 1` compared 0xB2D0_5E00 with 1, and
-            // `2^32 == 0` compared two zero words (#18453 review, #18463).  So
-            // a `bool` comparison over a pair takes the full 64-bit path.
+            // every `(< a b)` `bool`).  The operands may be 64-bit values, so
+            // reading only their low words would give `3e9 < 1` (#18453
+            // review, #18463).  A `bool` comparison compares all 64 bits.
             // Narrow suffixes (`cmp_lt_u8`, …) keep reading the low word: that
             // is the documented contract for frontends such as Nib that widen
             // signatures to `i64` but keep narrow body operations.
-            if ty == "bool" && self.has_pair_operand(instr, op)? {
+            if ty == "bool" {
                 return self.lower_wide_comparison(instr, op, relation, is_signed(ty));
             }
-            self.require_comparison_type(instr, ty, op)?;
+            self.require_operation_type(ty, op)?;
             let rd = self.dest(instr, op)?;
             let lhs = self.var_src(instr, 0, op)?;
             let rhs = self.var_src(instr, 1, op)?;
@@ -1321,27 +1418,22 @@ impl Lowerer {
         if argument_words > ARG_REGISTERS.len() {
             return Err(BackendError::TooManyArguments(argument_words));
         }
-        // Save live caller values before marshalling outgoing arguments. An
-        // incoming parameter may already occupy a0/a1, which argument loading
-        // is about to overwrite.
-        let saved_values = self.save_live_values_across_call(instr);
-
+        // Every caller value is safe in its frame slot, so the arguments are
+        // loaded straight into the ABI registers and nothing is saved around
+        // the call.
         let mut argument_word = 0;
-        for (index, ty) in signature.params.iter().enumerate() {
-            self.stage_call_argument(instr, index + 1, ty, argument_word)?;
-            argument_word += abi_word_count(ty);
-        }
-        for (argument_word, register) in ARG_REGISTERS
-            .iter()
-            .copied()
-            .enumerate()
-            .take(argument_words)
-        {
-            self.words.push(encode_lw(
-                register,
-                STACK_POINTER,
-                (argument_word * 4) as i32,
-            ));
+        for (operand, ty) in arguments.iter().zip(&signature.params) {
+            self.require_scalar_type(ty, "call argument")?;
+            let CIROperand::Var(name) = operand else {
+                return Err(BackendError::InvalidOperand(
+                    "call arguments must be Var".to_owned(),
+                ));
+            };
+            let slot = self.defined_slot(name)?;
+            for word in 0..abi_word_count(ty) {
+                self.load_frame_word(ARG_REGISTERS[argument_word], slot + 4 * word as i32);
+                argument_word += 1;
+            }
         }
         self.calls.push(PendingCall {
             word_index: self.words.len(),
@@ -1353,10 +1445,13 @@ impl Lowerer {
         } else {
             instr.ty.clone()
         };
-        let result = match (instr.dest.as_deref(), return_type.as_str()) {
+        match (instr.dest.as_deref(), return_type.as_str()) {
             (None, "void") => Ok(()),
+            // Nib emits `_n = call f` for a statement call of a void function.
+            // Nothing may read `_n`, because there is no value to read.
+            (Some(name), "void") if !self.read.contains(name) => Ok(()),
             (Some(_), "void") => Err(BackendError::InvalidOperand(
-                "void call must not have a destination".to_owned(),
+                "the result of a void call is read".to_owned(),
             )),
             (Some(_), ty) if is_pair_type(ty) => {
                 let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "call")? else {
@@ -1375,11 +1470,7 @@ impl Lowerer {
             (None, _) => Err(BackendError::InvalidOperand(
                 "non-void call requires a destination".to_owned(),
             )),
-        };
-        // Capture a callee result from a0/a1 before restoring any live caller
-        // parameter that originally occupied those ABI registers.
-        self.restore_live_values_after_call(&saved_values);
-        result
+        }
     }
 
     fn lower_host_builtin(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
@@ -1388,7 +1479,6 @@ impl Lowerer {
                 "call_builtin srcs[0] must be Var(builtin_name)".to_owned(),
             ));
         };
-        let saved_values = self.save_live_values_across_call(instr);
         match name.as_str() {
             "print_i64" => {
                 if instr.dest.is_some() || instr.ty != "void" || instr.srcs.len() != 2 {
@@ -1396,7 +1486,7 @@ impl Lowerer {
                         "call_builtin print_i64 requires one argument and returns void".to_owned(),
                     ));
                 }
-                let value = self.wide_var_location(instr, 1, "call_builtin print_i64")?;
+                let value = self.var_location(instr, 1, "call_builtin print_i64")?;
                 self.words.push(encode_addi(A0, value.low(), 0));
                 self.copy_or_extend_high(A1, value, true);
                 self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_WRITE_I64);
@@ -1435,13 +1525,11 @@ impl Lowerer {
                 };
                 self.words.push(encode_addi(lo, A0, 0));
                 self.words.push(encode_addi(hi, A1, 0));
-                self.restore_live_values_after_call(&saved_values);
-                return Ok(());
+                        return Ok(());
             }
             _ => return Err(BackendError::UnsupportedOp(format!("call_builtin {name}"))),
         }
         self.words.push(encode_ecall());
-        self.restore_live_values_after_call(&saved_values);
         Ok(())
     }
 
@@ -1451,7 +1539,6 @@ impl Lowerer {
         op: &str,
         service: u32,
     ) -> Result<(), BackendError> {
-        let saved_values = self.save_live_values_across_call(instr);
         self.stage_f64_argument(instr, 0, op, 0)?;
         self.stage_f64_argument(instr, 1, op, 2)?;
         self.load_host_argument_pair(A0, A1, 0);
@@ -1460,15 +1547,12 @@ impl Lowerer {
         self.words.push(encode_ecall());
         self.words.push(encode_sw(A0, STACK_POINTER, 0));
         self.words.push(encode_sw(A1, STACK_POINTER, 4));
-        self.restore_live_values_after_call(&saved_values);
-        (|| {
-            let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
-                unreachable!("f64 results always use a pair")
-            };
-            self.words.push(encode_lw(lo, STACK_POINTER, 0));
-            self.words.push(encode_lw(hi, STACK_POINTER, 4));
-            Ok(())
-        })()
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
+            unreachable!("f64 results always use a pair")
+        };
+        self.words.push(encode_lw(lo, STACK_POINTER, 0));
+        self.words.push(encode_lw(hi, STACK_POINTER, 4));
+        Ok(())
     }
 
     fn lower_f64_comparison(
@@ -1477,7 +1561,6 @@ impl Lowerer {
         op: &str,
         relation: &str,
     ) -> Result<(), BackendError> {
-        let saved_values = self.save_live_values_across_call(instr);
         self.stage_f64_argument(instr, 0, op, 0)?;
         self.stage_f64_argument(instr, 1, op, 2)?;
         self.load_host_argument_pair(A0, A1, 0);
@@ -1485,27 +1568,24 @@ impl Lowerer {
         self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_F64_CMP);
         self.words.push(encode_ecall());
         self.words.push(encode_sw(A0, STACK_POINTER, 0));
-        self.restore_live_values_after_call(&saved_values);
-        (|| {
-            let destination = self.dest(instr, op)?;
-            self.words.push(encode_lw(destination, STACK_POINTER, 0));
-            match relation {
-                "eq" => self.words.push(riscv_encoder::encode_sltiu(destination, destination, 1)),
-                "ne" => self.words.push(encode_sltu(destination, X0_ZERO, destination)),
-                "lt" => self.words.push(encode_slt(destination, destination, X0_ZERO)),
-                "gt" => self.words.push(encode_slt(destination, X0_ZERO, destination)),
-                "le" => {
-                    self.words.push(encode_slt(destination, X0_ZERO, destination));
-                    self.words.push(encode_xori(destination, destination, 1));
-                }
-                "ge" => {
-                    self.words.push(encode_slt(destination, destination, X0_ZERO));
-                    self.words.push(encode_xori(destination, destination, 1));
-                }
-                _ => return Err(BackendError::UnsupportedOp(op.to_owned())),
+        let destination = self.dest(instr, op)?;
+        self.words.push(encode_lw(destination, STACK_POINTER, 0));
+        match relation {
+            "eq" => self.words.push(riscv_encoder::encode_sltiu(destination, destination, 1)),
+            "ne" => self.words.push(encode_sltu(destination, X0_ZERO, destination)),
+            "lt" => self.words.push(encode_slt(destination, destination, X0_ZERO)),
+            "gt" => self.words.push(encode_slt(destination, X0_ZERO, destination)),
+            "le" => {
+                self.words.push(encode_slt(destination, X0_ZERO, destination));
+                self.words.push(encode_xori(destination, destination, 1));
             }
-            Ok(())
-        })()
+            "ge" => {
+                self.words.push(encode_slt(destination, destination, X0_ZERO));
+                self.words.push(encode_xori(destination, destination, 1));
+            }
+            _ => return Err(BackendError::UnsupportedOp(op.to_owned())),
+        }
+        Ok(())
     }
 
     fn lower_i64_to_f64(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
@@ -1514,8 +1594,7 @@ impl Lowerer {
                 "int_to_real requires one i64 source and an f64 destination".to_owned(),
             ));
         }
-        let saved_values = self.save_live_values_across_call(instr);
-        let value = self.wide_var_location(instr, 0, "int_to_real")?;
+        let value = self.var_location(instr, 0, "int_to_real")?;
         self.words.push(encode_sw(value.low(), STACK_POINTER, 0));
         self.copy_or_extend_high(SECOND_SCRATCH_REGISTER, value, true);
         self.words
@@ -1525,15 +1604,12 @@ impl Lowerer {
         self.words.push(encode_ecall());
         self.words.push(encode_sw(A0, STACK_POINTER, 0));
         self.words.push(encode_sw(A1, STACK_POINTER, 4));
-        self.restore_live_values_after_call(&saved_values);
-        (|| {
-            let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "int_to_real")? else {
-                unreachable!("f64 results always use a pair")
-            };
-            self.words.push(encode_lw(lo, STACK_POINTER, 0));
-            self.words.push(encode_lw(hi, STACK_POINTER, 4));
-            Ok(())
-        })()
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "int_to_real")? else {
+            unreachable!("f64 results always use a pair")
+        };
+        self.words.push(encode_lw(lo, STACK_POINTER, 0));
+        self.words.push(encode_lw(hi, STACK_POINTER, 4));
+        Ok(())
     }
 
     fn lower_f64_to_i64_trunc(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
@@ -1542,7 +1618,6 @@ impl Lowerer {
                 "real_to_int_trunc requires one f64 source and an i64 destination".to_owned(),
             ));
         }
-        let saved_values = self.save_live_values_across_call(instr);
         self.stage_f64_argument(instr, 0, "real_to_int_trunc", 0)?;
         self.load_host_argument_pair(A0, A1, 0);
         self.load_constant(
@@ -1552,16 +1627,13 @@ impl Lowerer {
         self.words.push(encode_ecall());
         self.words.push(encode_sw(A0, STACK_POINTER, 0));
         self.words.push(encode_sw(A1, STACK_POINTER, 4));
-        self.restore_live_values_after_call(&saved_values);
-        (|| {
-            let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "real_to_int_trunc")?
-            else {
-                unreachable!("i64 results always use a pair")
-            };
-            self.words.push(encode_lw(lo, STACK_POINTER, 0));
-            self.words.push(encode_lw(hi, STACK_POINTER, 4));
-            Ok(())
-        })()
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "real_to_int_trunc")?
+        else {
+            unreachable!("i64 results always use a pair")
+        };
+        self.words.push(encode_lw(lo, STACK_POINTER, 0));
+        self.words.push(encode_lw(hi, STACK_POINTER, 4));
+        Ok(())
     }
 
     fn lower_f64_to_i64_floor(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
@@ -1571,16 +1643,13 @@ impl Lowerer {
             ));
         }
 
-        let floor_saved_values = self.save_live_values_across_call(instr);
         self.stage_f64_argument(instr, 0, "real_to_int_floor", 0)?;
         self.load_host_argument_pair(A0, A1, 0);
         self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_F64_FLOOR);
         self.words.push(encode_ecall());
         self.words.push(encode_sw(A0, STACK_POINTER, 0));
         self.words.push(encode_sw(A1, STACK_POINTER, 4));
-        self.restore_live_values_after_call(&floor_saved_values);
 
-        let conversion_saved_values = self.save_live_values_across_call(instr);
         self.load_host_argument_pair(A0, A1, 0);
         self.load_constant(
             HOST_ECALL_SERVICE_REGISTER as u32,
@@ -1589,16 +1658,13 @@ impl Lowerer {
         self.words.push(encode_ecall());
         self.words.push(encode_sw(A0, STACK_POINTER, 0));
         self.words.push(encode_sw(A1, STACK_POINTER, 4));
-        self.restore_live_values_after_call(&conversion_saved_values);
-        (|| {
-            let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "real_to_int_floor")?
-            else {
-                unreachable!("i64 results always use a pair")
-            };
-            self.words.push(encode_lw(lo, STACK_POINTER, 0));
-            self.words.push(encode_lw(hi, STACK_POINTER, 4));
-            Ok(())
-        })()
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "real_to_int_floor")?
+        else {
+            unreachable!("i64 results always use a pair")
+        };
+        self.words.push(encode_lw(lo, STACK_POINTER, 0));
+        self.words.push(encode_lw(hi, STACK_POINTER, 4));
+        Ok(())
     }
 
     fn stage_f64_argument(
@@ -1608,7 +1674,7 @@ impl Lowerer {
         op: &str,
         word_index: usize,
     ) -> Result<(), BackendError> {
-        let ValueLocation::Pair { lo, hi } = self.wide_var_location(instr, index, op)? else {
+        let ValueLocation::Pair { lo, hi } = self.var_location(instr, index, op)? else {
             return Err(BackendError::InvalidOperand(format!(
                 "{op} srcs[{index}] must be an f64 pair"
             )));
@@ -1669,7 +1735,7 @@ impl Lowerer {
         }
         let slot = self.global_slot(instr, "global_store")?;
         if matches!(slot.ty.as_str(), "i64" | "u64" | "str") {
-            let source = self.wide_var_location(instr, 1, "global_store")?;
+            let source = self.var_location(instr, 1, "global_store")?;
             self.reserve_global_address(slot.offset);
             self.words.push(encode_sw(source.low(), SCRATCH_REGISTER, 0));
             self.copy_or_extend_high(SECOND_SCRATCH_REGISTER, source, is_signed(&slot.ty));
@@ -1700,7 +1766,7 @@ impl Lowerer {
             return Ok(());
         }
         let dynamic = self.dynamic_byte_allocation(instr, "alloc_bytes")?;
-        let size = self.wide_var_location(instr, 0, "alloc_bytes")?;
+        let size = self.var_location(instr, 0, "alloc_bytes")?;
         self.guard_high_word_is_zero(size);
         let cursor_offset = self.heap_cursor_offset()?;
         self.reserve_data_address(cursor_offset);
@@ -1737,6 +1803,21 @@ impl Lowerer {
         );
         self.emit_memory_exit();
         self.mark_label(fits_memory);
+        // ... and below the frames on the stack right now.
+        self.words.push(encode_sltu(
+            SCRATCH_REGISTER,
+            STACK_POINTER,
+            DIVISION_TEMP_REGISTER,
+        ));
+        let below_stack = self.internal_label("alloc_below_stack");
+        self.record_named_branch(
+            below_stack.clone(),
+            BranchKind::EqZero {
+                rs1: SCRATCH_REGISTER,
+            },
+        );
+        self.emit_memory_exit();
+        self.mark_label(below_stack);
         self.reserve_data_address(cursor_offset);
         self.words
             .push(encode_sw(DIVISION_TEMP_REGISTER, SCRATCH_REGISTER, 0));
@@ -1775,8 +1856,8 @@ impl Lowerer {
             return Err(BackendError::UnsupportedType("str".to_owned()));
         }
         self.require_scalar_type(&instr.ty, "load_byte")?;
-        let base = self.wide_var_location(instr, 0, "load_byte")?;
-        let offset = self.wide_var_location(instr, 1, "load_byte")?;
+        let base = self.var_location(instr, 0, "load_byte")?;
+        let offset = self.var_location(instr, 1, "load_byte")?;
         self.guard_byte_access(base, offset, "load_byte")?;
         self.words
             .push(encode_add(SCRATCH_REGISTER, base.low(), offset.low()));
@@ -1806,8 +1887,8 @@ impl Lowerer {
                 instr.srcs.len()
             )));
         }
-        let base = self.wide_var_location(instr, 0, "store_byte")?;
-        let offset = self.wide_var_location(instr, 1, "store_byte")?;
+        let base = self.var_location(instr, 0, "store_byte")?;
+        let offset = self.var_location(instr, 1, "store_byte")?;
         let value = self.var_src(instr, 2, "store_byte")?;
         self.guard_byte_access(base, offset, "store_byte")?;
         self.words
@@ -1816,187 +1897,21 @@ impl Lowerer {
         Ok(())
     }
 
+    /// Copy a value.  A narrow destination keeps only the low word (masked if
+    /// unsigned); `store_slot` extends it again.
     fn lower_move(&mut self, instr: &CIRInstr, ty: &str, op: &str) -> Result<(), BackendError> {
-        let source_name = match instr.srcs.first() {
-            Some(CIROperand::Var(name)) => name,
-            _ => {
-                return Err(BackendError::InvalidOperand(format!(
-                    "{op} srcs[0] must be Var"
-                )))
-            }
-        };
+        let source = self.var_location(instr, 0, op)?;
         if !is_pair_type(ty) {
-            let source = self.var_src(instr, 0, op)?;
             let destination = self.dest(instr, op)?;
-            self.words.push(encode_addi(destination, source, 0));
+            self.words.push(encode_addi(destination, source.low(), 0));
             self.mask_unsigned(destination, ty);
             return Ok(());
-        }
-
-        let destination_name = instr
-            .dest
-            .as_deref()
-            .ok_or_else(|| BackendError::InvalidOperand(format!("{op} requires a dest")))?;
-        let source_is_dead = self.remaining_uses.get(source_name).copied().unwrap_or_default()
-            == value_source_occurrences(instr, source_name);
-        let source = self.lookup_location(source_name)?;
-        if source_is_dead {
-            self.env.push((destination_name.to_owned(), source));
-            if matches!(source, ValueLocation::Word(_) | ValueLocation::Spill { .. }) {
-                self.word_sized_values.insert(destination_name.to_owned());
-            }
-            return Ok(());
-        }
-
-        // A live register pair must first get a stable stack home; its physical
-        // pair can then safely become the destination copy.
-        if let ValueLocation::Pair { lo, hi } = source {
-            self.spill_pair_value(lo, hi);
         }
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        match self.lookup_location(source_name)? {
-            ValueLocation::Word(source) => {
-                self.words.push(encode_addi(lo, source, 0));
-                self.words.push(if is_signed(ty) {
-                    encode_srai(hi, source, 31)
-                } else {
-                    encode_addi(hi, X0_ZERO, 0)
-                });
-                self.word_sized_values.insert(destination_name.to_owned());
-            }
-            ValueLocation::Spill { offset } => {
-                self.words.push(encode_lw(lo, STACK_POINTER, offset));
-                self.words.push(if is_signed(ty) {
-                    encode_srai(hi, lo, 31)
-                } else {
-                    encode_addi(hi, X0_ZERO, 0)
-                });
-                self.word_sized_values.insert(destination_name.to_owned());
-            }
-            ValueLocation::PairSpill {
-                lo_offset,
-                hi_offset,
-            } => {
-                self.words.push(encode_lw(lo, STACK_POINTER, lo_offset));
-                self.words.push(encode_lw(hi, STACK_POINTER, hi_offset));
-            }
-            ValueLocation::Pair { .. } => unreachable!("live pair was spilled above"),
-        }
-        Ok(())
-    }
-
-    fn save_live_values_across_call(&mut self, instr: &CIRInstr) -> Vec<SavedValue> {
-        let mut offset = (self.call_argument_words * 4) as i32;
-        let mut saved = Vec::new();
-        for (name, location) in &self.env {
-            if self.remaining_uses.get(name).copied().unwrap_or_default()
-                <= value_source_occurrences(instr, name)
-            {
-                continue;
-            }
-            match location {
-                ValueLocation::Word(register) => {
-                    self.words.push(encode_sw(*register, STACK_POINTER, offset));
-                    saved.push(SavedValue::Word {
-                        register: *register,
-                        offset,
-                    });
-                    offset += 4;
-                }
-                ValueLocation::Pair { lo, hi } => {
-                    self.words.push(encode_sw(*lo, STACK_POINTER, offset));
-                    self.words.push(encode_sw(*hi, STACK_POINTER, offset + 4));
-                    saved.push(SavedValue::Pair {
-                        lo: *lo,
-                        hi: *hi,
-                        offset,
-                    });
-                    offset += 8;
-                }
-                ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {}
-            }
-        }
-        debug_assert!(
-            (offset - (self.call_argument_words * 4) as i32) / 4
-                <= self.call_save_words as i32
-        );
-        saved
-    }
-
-    fn restore_live_values_after_call(&mut self, saved: &[SavedValue]) {
-        for value in saved {
-            match value {
-                SavedValue::Word { register, offset } => {
-                    self.words.push(encode_lw(*register, STACK_POINTER, *offset));
-                }
-                SavedValue::Pair { lo, hi, offset } => {
-                    self.words.push(encode_lw(*lo, STACK_POINTER, *offset));
-                    self.words.push(encode_lw(*hi, STACK_POINTER, *offset + 4));
-                }
-            }
-        }
-    }
-
-    fn stage_call_argument(
-        &mut self,
-        instr: &CIRInstr,
-        index: usize,
-        ty: &str,
-        word_index: usize,
-    ) -> Result<(), BackendError> {
-        self.require_scalar_type(ty, "call argument")?;
-        let offset = (word_index * 4) as i32;
-        match (self.var_location(instr, index, "call")?, abi_word_count(ty)) {
-            (ValueLocation::Word(register), 1) => {
-                self.words.push(encode_sw(register, STACK_POINTER, offset));
-            }
-            (ValueLocation::Spill { offset: source }, 1) => {
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, source));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, offset));
-            }
-            (ValueLocation::Pair { lo, hi }, 2) => {
-                self.words.push(encode_sw(lo, STACK_POINTER, offset));
-                self.words.push(encode_sw(hi, STACK_POINTER, offset + 4));
-            }
-            (
-                ValueLocation::PairSpill {
-                    lo_offset,
-                    hi_offset,
-                },
-                2,
-            ) => {
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, lo_offset));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, offset));
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, hi_offset));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, offset + 4));
-            }
-            (ValueLocation::Word(register), 2) => {
-                self.words.push(encode_sw(register, STACK_POINTER, offset));
-                self.words.push(if is_signed(ty) {
-                    encode_srai(SCRATCH_REGISTER, register, 31)
-                } else {
-                    encode_addi(SCRATCH_REGISTER, X0_ZERO, 0)
-                });
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, offset + 4));
-            }
-            (ValueLocation::Spill { offset: source }, 2) => {
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, source));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, offset));
-                self.words.push(if is_signed(ty) {
-                    encode_srai(SCRATCH_REGISTER, SCRATCH_REGISTER, 31)
-                } else {
-                    encode_addi(SCRATCH_REGISTER, X0_ZERO, 0)
-                });
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, offset + 4));
-            }
-            (location, words) => {
-                return Err(BackendError::InvalidOperand(format!(
-                    "call argument at srcs[{index}] has location {location:?}, incompatible with {words}-word type {ty:?}"
-                )));
-            }
-        }
+        self.words.push(encode_addi(lo, source.low(), 0));
+        self.copy_or_extend_high(hi, source, is_signed(ty));
         Ok(())
     }
 
@@ -2046,85 +1961,37 @@ impl Lowerer {
         label
     }
 
+    /// Registers for the result of the current instruction.  They never overlap
+    /// its operands, so `x = x + y` reads the old `x` to the end.
     fn dest(&mut self, instr: &CIRInstr, op: &str) -> Result<u32, BackendError> {
-        let name = instr
-            .dest
-            .as_deref()
-            .ok_or_else(|| BackendError::InvalidOperand(format!("{op} requires a dest")))?;
-        self.allocate(name)
+        if instr.dest.is_none() {
+            return Err(BackendError::InvalidOperand(format!("{op} requires a dest")));
+        }
+        let (lo, _) = self.free_pair()?;
+        self.result = Some(ValueLocation::Word(lo));
+        Ok(lo)
     }
 
     fn dest_pair(&mut self, instr: &CIRInstr, op: &str) -> Result<ValueLocation, BackendError> {
-        let name = instr
-            .dest
-            .as_deref()
-            .ok_or_else(|| BackendError::InvalidOperand(format!("{op} requires a dest")))?;
-        self.allocate_pair(name)
-    }
-
-    /// A right shift reads its low word before writing it and preserves the
-    /// source high word in `SECOND_SCRATCH_REGISTER`, so its dead left-hand
-    /// pair can safely become the destination.
-    fn dest_pair_reusing_dead_lhs(
-        &mut self,
-        instr: &CIRInstr,
-        op: &str,
-    ) -> Result<ValueLocation, BackendError> {
-        let destination = instr
-            .dest
-            .as_deref()
-            .ok_or_else(|| BackendError::InvalidOperand(format!("{op} requires a dest")))?;
-        let Some(CIROperand::Var(source)) = instr.srcs.first() else {
-            return Err(BackendError::InvalidOperand(format!(
-                "{op} srcs[0] must be Var"
-            )));
-        };
-
-        if self.remaining_uses.get(source) == Some(&value_source_occurrences(instr, source)) {
-            if let ValueLocation::Pair { lo, hi } = self.lookup_location(source)? {
-                let location = ValueLocation::Pair { lo, hi };
-                self.env.push((destination.to_owned(), location));
-                return Ok(location);
-            }
+        if instr.dest.is_none() {
+            return Err(BackendError::InvalidOperand(format!("{op} requires a dest")));
         }
-
-        self.allocate_pair(destination)
+        let (lo, hi) = self.free_pair()?;
+        let location = ValueLocation::Pair { lo, hi };
+        self.result = Some(location);
+        Ok(location)
     }
 
+    fn free_pair(&self) -> Result<(u32, u32), BackendError> {
+        VALUE_REGISTER_PAIRS
+            .get(self.env.len())
+            .copied()
+            .ok_or(BackendError::OutOfRegisters)
+    }
+
+    /// The low word of an operand: what a narrow operation consumes.
     fn var_src(&mut self, instr: &CIRInstr, index: usize, op: &str) -> Result<u32, BackendError> {
-        let name = match instr.srcs.get(index) {
-            Some(CIROperand::Var(name)) => name,
-            _ => {
-                return Err(BackendError::InvalidOperand(format!(
-                    "{op} srcs[{index}] must be Var"
-                )))
-            }
-        };
-        match self.source_location(name)? {
-            ValueLocation::Word(register) => Ok(register),
-            // Source frontends such as Nib normalize function signatures to
-            // i64, while CIR retains narrow body operations (`add_u8`, etc.).
-            // A narrow operation intentionally consumes the low ABI word.
-            ValueLocation::Pair { lo, .. } => Ok(lo),
-            ValueLocation::Spill { offset } => {
-                let register = if index == 0 {
-                    SPILLED_LHS_REGISTER
-                } else {
-                    SPILLED_RHS_REGISTER
-                };
-                self.words.push(encode_lw(register, STACK_POINTER, offset));
-                Ok(register)
-            }
-            ValueLocation::PairSpill { lo_offset, .. } => {
-                let register = if index == 0 {
-                    SPILLED_LHS_REGISTER
-                } else {
-                    SPILLED_RHS_REGISTER
-                };
-                self.words.push(encode_lw(register, STACK_POINTER, lo_offset));
-                Ok(register)
-            }
-        }
+        Ok(self.var_location(instr, index, op)?.low())
     }
 
     fn var_location(
@@ -2141,7 +2008,10 @@ impl Lowerer {
                 )))
             }
         };
-        self.source_location(name)
+        self.env
+            .iter()
+            .find_map(|(existing, location)| (existing == name).then_some(*location))
+            .ok_or_else(|| BackendError::UndefinedVariable(name.to_owned()))
     }
 
     fn label_src(&self, instr: &CIRInstr, index: usize, op: &str) -> Result<String, BackendError> {
@@ -2153,365 +2023,11 @@ impl Lowerer {
         }
     }
 
-    fn allocate(&mut self, name: &str) -> Result<u32, BackendError> {
-        if let Some(location) = self
-            .env
-            .iter()
-            .find_map(|(existing, location)| (existing == name).then_some(*location))
-        {
-            return match location {
-                ValueLocation::Word(reg) => Ok(reg),
-                ValueLocation::Pair { .. } => Err(BackendError::InvalidOperand(format!(
-                    "{name:?} is already bound as a 64-bit value"
-                ))),
-                ValueLocation::Spill { .. } => {
-                    let register = self.allocate_value_register()?;
-                    self.reassign(name, location, ValueLocation::Word(register));
-                    Ok(register)
-                }
-                ValueLocation::PairSpill { .. } => Err(BackendError::InvalidOperand(format!(
-                    "{name:?} is already bound in a wide stack slot"
-                ))),
-            };
-        }
-        let reg = self.allocate_value_register()?;
-        self.env.push((name.to_owned(), ValueLocation::Word(reg)));
-        Ok(reg)
-    }
-
-    fn allocate_pair(&mut self, name: &str) -> Result<ValueLocation, BackendError> {
-        if let Some(location) = self
-            .env
-            .iter()
-            .find_map(|(existing, location)| (existing == name).then_some(*location))
-        {
-            return match location {
-                ValueLocation::Pair { lo, hi } => Ok(ValueLocation::Pair { lo, hi }),
-                ValueLocation::Word(_) | ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
-                    let destination = self.allocate_pair_registers()?;
-                    self.reassign(name, location, destination);
-                    Ok(destination)
-                }
-            };
-        }
-        let location = self.allocate_pair_registers()?;
-        self.env.push((name.to_owned(), location));
-        Ok(location)
-    }
-
-    fn reassign(&mut self, name: &str, old_location: ValueLocation, new_location: ValueLocation) {
-        debug_assert!(self.pending_reassignment.is_none());
-        for (existing, location) in &mut self.env {
-            if existing == name {
-                *location = new_location;
-            }
-        }
-        self.pending_reassignment = Some(PendingReassignment {
-            name: name.to_owned(),
-            old_location,
-        });
-    }
-
-    fn allocate_value_register(&mut self) -> Result<u32, BackendError> {
-        self.release_dead_pair_values();
-        self.release_dead_scalar_values();
-
-        if let Some(register) = VALUE_REGISTERS
-            .iter()
-            .copied()
-            .find(|register| !self.register_is_live(*register))
-        {
-            return Ok(register);
-        }
-
-        let index = self.env.iter().position(|(_, location)| {
-            matches!(location, ValueLocation::Word(register) if is_scalar_value_register(*register))
-        });
-        let index = if let Some(index) = index {
-            index
-        } else if self.env.iter().any(|(_, location)| matches!(location, ValueLocation::Pair { .. })) {
-            if !self.register_is_live(MIXED_WIDTH_REGISTER) {
-                return Ok(MIXED_WIDTH_REGISTER);
-            }
-            self.env
-                .iter()
-                .position(|(_, location)| {
-                    matches!(location, ValueLocation::Word(register) if *register == MIXED_WIDTH_REGISTER)
-                })
-                .expect("live mixed-width register must have an environment entry")
-        } else {
-            return Err(BackendError::OutOfRegisters);
-        };
-        let register = match self.env[index].1 {
-            ValueLocation::Word(register) => register,
-            _ => unreachable!("value-register entry must be a word"),
-        };
-        let offset = (self.next_spill_slot * 4) as i32;
-        self.next_spill_slot += 1;
-        self.words.push(encode_sw(register, STACK_POINTER, offset));
-        self.env[index].1 = ValueLocation::Spill { offset };
-        Ok(register)
-    }
-
-    fn allocate_pair_registers(&mut self) -> Result<ValueLocation, BackendError> {
-        self.release_dead_pair_values();
-        self.release_dead_scalar_values();
-
-        if let Some((lo, hi)) = VALUE_REGISTER_PAIRS.iter().copied().find(|(lo, hi)| {
-            !self.pair_has_live_value(*lo, *hi)
-                && !self.register_is_live(*lo)
-                && !self.register_is_live(*hi)
-        }) {
-            return Ok(ValueLocation::Pair { lo, hi });
-        }
-
-        if let Some((lo, hi)) = VALUE_REGISTER_PAIRS
-            .iter()
-            .copied()
-            .find(|(lo, hi)| !self.pair_has_live_value(*lo, *hi))
-        {
-            self.spill_scalar_values_in_pair(lo, hi);
-            return Ok(ValueLocation::Pair { lo, hi });
-        }
-
-        let (lo, hi) = VALUE_REGISTER_PAIRS
-            .iter()
-            .copied()
-            .find(|(lo, hi)| self.pair_has_live_value(*lo, *hi))
-            .ok_or(BackendError::OutOfRegisters)?;
-        self.spill_pair_value(lo, hi);
-        Ok(ValueLocation::Pair { lo, hi })
-    }
-
-    fn release_dead_scalar_values(&mut self) {
-        self.env.retain(|(name, location)| {
-            !matches!(location, ValueLocation::Word(register)
-                if is_scalar_value_register(*register)
-                    && self.remaining_uses.get(name).copied().unwrap_or_default() == 0
-                    && !self.loop_carried_values.contains(name))
-        });
-    }
-
-    fn release_dead_pair_values(&mut self) {
-        self.env.retain(|(name, location)| {
-            !matches!(location, ValueLocation::Pair { .. }
-                if self.remaining_uses.get(name).copied().unwrap_or_default() == 0
-                    && !self.loop_carried_values.contains(name))
-        });
-    }
-
-    fn register_is_live(&self, register: u32) -> bool {
-        self.env.iter().any(|(_, location)| {
-            matches!(location, ValueLocation::Word(current) if *current == register)
-                || matches!(location, ValueLocation::Pair { lo, hi }
-                    if *lo == register || *hi == register)
-        })
-    }
-
-    fn pair_has_live_value(&self, lo: u32, hi: u32) -> bool {
-        self.env.iter().any(|(_, location)| {
-            matches!(location, ValueLocation::Pair { lo: pair_lo, hi: pair_hi }
-                if *pair_lo == lo || *pair_lo == hi || *pair_hi == lo || *pair_hi == hi)
-        })
-    }
-
-    fn spill_scalar_values_in_pair(&mut self, lo: u32, hi: u32) {
-        for register in [lo, hi] {
-            let Some(index) = self.env.iter().position(|(_, location)| {
-                matches!(location, ValueLocation::Word(current) if *current == register)
-            }) else {
-                continue;
-            };
-            let offset = (self.next_spill_slot * 4) as i32;
-            self.next_spill_slot += 1;
-            self.words.push(encode_sw(register, STACK_POINTER, offset));
-            self.env[index].1 = ValueLocation::Spill { offset };
-        }
-    }
-
-    fn spill_pair_value(&mut self, lo: u32, hi: u32) {
-        let needs_fallback_slot = self.env.iter().any(|(name, location)| {
-            matches!(location, ValueLocation::Pair { lo: pair_lo, hi: pair_hi }
-                if *pair_lo == lo && *pair_hi == hi)
-                && !self.f64_homes.contains_key(name)
-        });
-        let fallback_slot = needs_fallback_slot.then(|| {
-            let lo_offset = (self.next_spill_slot * 4) as i32;
-            self.next_spill_slot += 2;
-            self.words.push(encode_sw(lo, STACK_POINTER, lo_offset));
-            self.words.push(encode_sw(hi, STACK_POINTER, lo_offset + 4));
-            ValueLocation::PairSpill { lo_offset, hi_offset: lo_offset + 4 }
-        });
-        for (name, location) in &mut self.env {
-            if matches!(location, ValueLocation::Pair { lo: pair_lo, hi: pair_hi }
-                if *pair_lo == lo && *pair_hi == hi)
-            {
-                *location = self.f64_homes.get(name).copied().unwrap_or_else(|| {
-                    fallback_slot.expect("pair values need a fallback slot")
-                });
-            }
-        }
-    }
-
-    /// Does either of `instr`'s first two operands live in a register pair
-    /// (or a pair spill) — i.e. hold a full 64-bit value?
-    fn has_pair_operand(&self, instr: &CIRInstr, op: &str) -> Result<bool, BackendError> {
-        for index in 0..2 {
-            if matches!(
-                self.var_location(instr, index, op)?,
-                ValueLocation::Pair { .. } | ValueLocation::PairSpill { .. }
-            ) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    fn wide_var_location(
-        &mut self,
-        instr: &CIRInstr,
-        index: usize,
-        op: &str,
-    ) -> Result<ValueLocation, BackendError> {
-        match self.var_location(instr, index, op)? {
-            ValueLocation::Spill { offset } => {
-                let register = if index == 0 {
-                    SPILLED_LHS_REGISTER
-                } else {
-                    DIVISION_TEMP_REGISTER
-                };
-                self.words.push(encode_lw(register, STACK_POINTER, offset));
-                Ok(ValueLocation::Word(register))
-            }
-            ValueLocation::PairSpill {
-                lo_offset,
-                hi_offset,
-            } => {
-                let (lo, hi) = if index == 0 {
-                    (SPILLED_LHS_REGISTER, SPILLED_RHS_REGISTER)
-                } else {
-                    (DIVISION_TEMP_REGISTER, DIVISION_BORROW_REGISTER)
-                };
-                self.words.push(encode_lw(lo, STACK_POINTER, lo_offset));
-                self.words.push(encode_lw(hi, STACK_POINTER, hi_offset));
-                Ok(ValueLocation::Pair { lo, hi })
-            }
-            location => Ok(location),
-        }
-    }
-
-    fn wide_divmod_var_location(
-        &mut self,
-        instr: &CIRInstr,
-        index: usize,
-        op: &str,
-    ) -> Result<ValueLocation, BackendError> {
-        match self.var_location(instr, index, op)? {
-            ValueLocation::Spill { offset } => {
-                let register = if index == 0 {
-                    SPILLED_LHS_REGISTER
-                } else {
-                    DIVISION_DIVISOR_LOW_REGISTER
-                };
-                self.words.push(encode_lw(register, STACK_POINTER, offset));
-                Ok(ValueLocation::Word(register))
-            }
-            ValueLocation::PairSpill {
-                lo_offset,
-                hi_offset,
-            } => {
-                let (lo, hi) = if index == 0 {
-                    (SPILLED_LHS_REGISTER, SPILLED_RHS_REGISTER)
-                } else {
-                    (DIVISION_DIVISOR_LOW_REGISTER, DIVISION_DIVISOR_HIGH_REGISTER)
-                };
-                self.words.push(encode_lw(lo, STACK_POINTER, lo_offset));
-                self.words.push(encode_lw(hi, STACK_POINTER, hi_offset));
-                Ok(ValueLocation::Pair { lo, hi })
-            }
-            location => Ok(location),
-        }
-    }
-
     fn restore_stack_frame(&mut self) {
         if let Some(offset) = self.return_address_offset {
             self.words.push(encode_lw(X1_RA, STACK_POINTER, offset));
         }
-        if self.frame_size != 0 {
-            self.words
-                .push(encode_addi(STACK_POINTER, STACK_POINTER, self.frame_size));
-        }
-    }
-
-    fn lookup_location(&self, name: &str) -> Result<ValueLocation, BackendError> {
-        self.env
-            .iter()
-            .find_map(|(existing, location)| (existing == name).then_some(*location))
-            .ok_or_else(|| BackendError::UndefinedVariable(name.to_owned()))
-    }
-
-    fn source_location(&self, name: &str) -> Result<ValueLocation, BackendError> {
-        if let Some(reassignment) = &self.pending_reassignment {
-            if reassignment.name == name {
-                return Ok(reassignment.old_location);
-            }
-        }
-        self.lookup_location(name)
-    }
-
-    fn consume_value_sources(&mut self, instr: &CIRInstr) {
-        for (index, operand) in instr.srcs.iter().enumerate() {
-            if !is_value_source(instr, index) {
-                continue;
-            }
-            let CIROperand::Var(name) = operand else {
-                continue;
-            };
-            if let Some(remaining) = self.remaining_uses.get_mut(name) {
-                *remaining = remaining.saturating_sub(1);
-            }
-        }
-        if let Some(reassignment) = self.pending_reassignment.take() {
-            if let Some(home) = self.f64_homes.get(&reassignment.name).copied() {
-                for (name, location) in &mut self.env {
-                    if *name == reassignment.name {
-                        *location = home;
-                    }
-                }
-            }
-        }
-    }
-
-    fn store_f64_home(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
-        let Some(name) = instr.dest.as_deref() else { return Ok(()); };
-        let Some(ValueLocation::PairSpill { lo_offset, hi_offset }) = self.f64_homes.get(name).copied() else { return Ok(()); };
-        match self.lookup_location(name)? {
-            ValueLocation::Pair { lo, hi } => {
-                self.words.push(encode_sw(lo, STACK_POINTER, lo_offset));
-                self.words.push(encode_sw(hi, STACK_POINTER, hi_offset));
-            }
-            ValueLocation::Word(register) => {
-                self.words.push(encode_sw(register, STACK_POINTER, lo_offset));
-                self.words.push(if is_signed(&instr.ty) { encode_srai(SCRATCH_REGISTER, register, 31) } else { encode_addi(SCRATCH_REGISTER, X0_ZERO, 0) });
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, hi_offset));
-            }
-            ValueLocation::PairSpill { lo_offset: source_lo, hi_offset: source_hi } => {
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, source_lo));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, lo_offset));
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, source_hi));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, hi_offset));
-            }
-            ValueLocation::Spill { offset } => {
-                self.words.push(encode_lw(SCRATCH_REGISTER, STACK_POINTER, offset));
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, lo_offset));
-                self.words.push(if is_signed(&instr.ty) { encode_srai(SCRATCH_REGISTER, SCRATCH_REGISTER, 31) } else { encode_addi(SCRATCH_REGISTER, X0_ZERO, 0) });
-                self.words.push(encode_sw(SCRATCH_REGISTER, STACK_POINTER, hi_offset));
-            }
-        }
-        for (existing, location) in &mut self.env {
-            if existing == name { *location = ValueLocation::PairSpill { lo_offset, hi_offset }; }
-        }
-        Ok(())
+        self.adjust_stack_pointer(self.frame_size);
     }
 
     fn lower_wide_add(
@@ -2523,8 +2039,8 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let lhs = self.wide_var_location(instr, 0, op)?;
-        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
         let lhs_lo = lhs.low();
         self.words.push(encode_add(lo, lhs_lo, rhs.low()));
         self.words.push(encode_sltu(SCRATCH_REGISTER, lo, lhs_lo));
@@ -2543,8 +2059,8 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let lhs = self.wide_var_location(instr, 0, op)?;
-        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
         let lhs_lo = lhs.low();
         self.words.push(encode_sub(lo, lhs_lo, rhs.low()));
         self.copy_or_extend_high(hi, lhs, signed);
@@ -2564,8 +2080,8 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let lhs = self.wide_var_location(instr, 0, op)?;
-        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
         self.words.push(encode_addi(DIVISION_COUNTER_REGISTER, rhs.low(), 0));
         let rhs_lo = DIVISION_COUNTER_REGISTER;
 
@@ -2598,8 +2114,8 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let lhs = self.wide_divmod_var_location(instr, 0, op)?;
-        let rhs = self.wide_divmod_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
 
         self.words.push(encode_addi(lo, lhs.low(), 0));
         self.copy_or_extend_high(hi, lhs, false);
@@ -2616,8 +2132,8 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let lhs = self.wide_divmod_var_location(instr, 0, op)?;
-        let rhs = self.wide_divmod_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
 
         self.words.push(encode_addi(lo, lhs.low(), 0));
         self.copy_or_extend_high(hi, lhs, true);
@@ -2730,12 +2246,6 @@ impl Lowerer {
         let rhs_hi = match rhs {
             ValueLocation::Pair { hi, .. } => hi,
             ValueLocation::Word(_) => X0_ZERO,
-            ValueLocation::Spill { .. } => {
-                unreachable!("wide division cannot use a scalar spill slot")
-            }
-            ValueLocation::PairSpill { .. } => {
-                unreachable!("wide division must materialize a pair spill slot")
-            }
         };
 
         self.words.push(encode_addi(SCRATCH_REGISTER, X0_ZERO, 0));
@@ -2878,8 +2388,8 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let lhs = self.wide_var_location(instr, 0, op)?;
-        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
         let encode = |rd, left, right| match family {
             "and" => encode_and(rd, left, right),
             "or" => encode_or(rd, left, right),
@@ -2903,7 +2413,7 @@ impl Lowerer {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let src = self.wide_var_location(instr, 0, op)?;
+        let src = self.var_location(instr, 0, op)?;
         self.words.push(encode_xori(lo, src.low(), -1));
         self.copy_or_extend_high(SCRATCH_REGISTER, src, signed);
         self.words.push(encode_xori(hi, SCRATCH_REGISTER, -1));
@@ -2917,31 +2427,20 @@ impl Lowerer {
         left: bool,
         arithmetic_right: bool,
     ) -> Result<(), BackendError> {
-        let destination = if left {
-            self.dest_pair(instr, op)?
-        } else {
-            self.dest_pair_reusing_dead_lhs(instr, op)?
-        };
-        let ValueLocation::Pair { lo, hi } = destination else {
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
-        let value = self.wide_var_location(instr, 0, op)?;
+        let value = self.var_location(instr, 0, op)?;
+        // A 64-bit count with any high bit set is past the width: saturate it
+        // to 64 in a register of its own (the count may be the value itself).
         let count = match self.var_location(instr, 1, op)? {
             ValueLocation::Word(register) => register,
-            ValueLocation::Pair { .. } => {
-                return Err(BackendError::InvalidOperand(format!(
-                    "{op} requires a shift count that fits in one RV32 register"
-                )))
-            }
-            ValueLocation::Spill { .. } => {
-                return Err(BackendError::UnsupportedType(
-                    "spilled wide shift count".to_owned(),
-                ))
-            }
-            ValueLocation::PairSpill { .. } => {
-                return Err(BackendError::InvalidOperand(format!(
-                    "{op} requires a shift count that fits in one RV32 register"
-                )))
+            ValueLocation::Pair { lo, hi } => {
+                self.words.push(encode_addi(DIVISION_BORROW_REGISTER, lo, 0));
+                self.words.push(encode_beq(hi, X0_ZERO, 8));
+                self.words
+                    .push(encode_addi(DIVISION_BORROW_REGISTER, X0_ZERO, 64));
+                DIVISION_BORROW_REGISTER
             }
         };
         let signed_value = arithmetic_right;
@@ -3051,8 +2550,8 @@ impl Lowerer {
         signed: bool,
     ) -> Result<(), BackendError> {
         let rd = self.dest(instr, op)?;
-        let lhs = self.wide_var_location(instr, 0, op)?;
-        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs = self.var_location(instr, 0, op)?;
+        let rhs = self.var_location(instr, 1, op)?;
 
         if matches!(relation, "eq" | "ne") {
             self.words.push(encode_xor(rd, lhs.low(), rhs.low()));
@@ -3130,12 +2629,6 @@ impl Lowerer {
             ValueLocation::Pair { hi, .. } => self.words.push(encode_addi(dest, hi, 0)),
             ValueLocation::Word(lo) if signed => self.words.push(encode_srai(dest, lo, 31)),
             ValueLocation::Word(_) => self.words.push(encode_addi(dest, X0_ZERO, 0)),
-            ValueLocation::Spill { .. } => {
-                unreachable!("wide arithmetic cannot use a scalar spill slot")
-            }
-            ValueLocation::PairSpill { .. } => {
-                unreachable!("wide arithmetic must materialize a pair spill slot")
-            }
         }
     }
 
@@ -3296,12 +2789,6 @@ impl Lowerer {
                 self.words.push(encode_add(dest, dest, SCRATCH_REGISTER));
             }
             ValueLocation::Word(_) => {}
-            ValueLocation::Spill { .. } => {
-                unreachable!("wide arithmetic cannot use a scalar spill slot")
-            }
-            ValueLocation::PairSpill { .. } => {
-                unreachable!("wide arithmetic must materialize a pair spill slot")
-            }
         }
     }
 
@@ -3313,12 +2800,6 @@ impl Lowerer {
                 self.words.push(encode_sub(dest, dest, SCRATCH_REGISTER));
             }
             ValueLocation::Word(_) => {}
-            ValueLocation::Spill { .. } => {
-                unreachable!("wide arithmetic cannot use a scalar spill slot")
-            }
-            ValueLocation::PairSpill { .. } => {
-                unreachable!("wide arithmetic must materialize a pair spill slot")
-            }
         }
     }
 
@@ -3374,133 +2855,24 @@ impl Lowerer {
             Err(unsupported_type_error(ty, &format!("op {op:?}")))
         }
     }
-
-    fn require_comparison_type(
-        &self,
-        instr: &CIRInstr,
-        ty: &str,
-        op: &str,
-    ) -> Result<(), BackendError> {
-        if is_rv32_operation_type(ty) {
-            return Ok(());
-        }
-        if !matches!(ty, "i64" | "u64") {
-            return Err(unsupported_type_error(ty, &format!("op {op:?}")));
-        }
-
-        for index in 0..2 {
-            let name = match instr.srcs.get(index) {
-                Some(CIROperand::Var(name)) => name,
-                _ => {
-                    return Err(BackendError::InvalidOperand(format!(
-                        "{op} srcs[{index}] must be Var"
-                    )))
-                }
-            };
-            if !self.word_sized_values.contains(name) {
-                return Err(BackendError::UnsupportedType(ty.to_owned()));
-            }
-        }
-        Ok(())
-    }
 }
 
-fn count_value_uses(cir: &[CIRInstr]) -> HashMap<String, usize> {
-    let mut uses = HashMap::new();
-    for instr in cir {
-        for (index, operand) in instr.srcs.iter().enumerate() {
-            if !is_value_source(instr, index) {
-                continue;
-            }
-            if let CIROperand::Var(name) = operand {
-                *uses.entry(name.clone()).or_insert(0) += 1;
-            }
-        }
-    }
-    uses
-}
-
-fn loop_carried_values(cir: &[CIRInstr]) -> HashSet<String> {
-    let labels: HashMap<&str, usize> = cir.iter().enumerate().filter_map(|(index, instr)| {
-        (instr.op == "label").then(|| instr.srcs.first().and_then(CIROperand::as_var).map(|name| (name, index))).flatten()
-    }).collect();
-    let mut values = HashSet::new();
-    for (jump_index, instr) in cir.iter().enumerate() {
-        let label_index = match instr.op.as_str() {
-            "jmp" => instr.srcs.first().and_then(CIROperand::as_var).and_then(|name| labels.get(name)),
-            "jmp_if_false" | "br_false_bool" | "jmp_if_true" | "br_true_bool" => instr.srcs.get(1).and_then(CIROperand::as_var).and_then(|name| labels.get(name)),
-            _ => None,
-        };
-        let Some(&label_index) = label_index else { continue; };
-        if label_index >= jump_index { continue; }
-        for body_instr in &cir[label_index..=jump_index] {
-            for (index, operand) in body_instr.srcs.iter().enumerate() {
-                if is_value_source(body_instr, index) {
-                    if let CIROperand::Var(name) = operand { values.insert(name.clone()); }
-                }
-            }
-        }
-    }
-    values
-}
-
-fn defines_f64_pair(instr: &CIRInstr) -> bool {
-    instr.dest.is_some() && instr.ty == "f64" && comparison_parts(&instr.op).is_none()
-}
-
-fn f64_home_names(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Vec<String> {
-    let loop_homes = has_backward_branch(cir);
-    let mut names = Vec::new();
-    for (name, ty) in ctx.params {
-        if (ty == "f64" || (loop_homes && is_pair_type(ty))) && !names.contains(name) { names.push(name.clone()); }
-    }
-    for instr in cir {
-        if let Some(name) = &instr.dest {
-            if (defines_f64_pair(instr) || (loop_homes && is_pair_type(&instr.ty))) && !names.contains(name) { names.push(name.clone()); }
-        }
-    }
-    names
-}
-
-fn has_backward_branch(cir: &[CIRInstr]) -> bool {
-    let labels: HashMap<&str, usize> = cir.iter().enumerate().filter_map(|(index, instr)| {
-        (instr.op == "label").then(|| instr.srcs.first().and_then(CIROperand::as_var).map(|name| (name, index))).flatten()
-    }).collect();
-    cir.iter().enumerate().any(|(index, instr)| {
-        let label = match instr.op.as_str() {
-            "jmp" => instr.srcs.first().and_then(CIROperand::as_var),
-            "jmp_if_false" | "br_false_bool" | "jmp_if_true" | "br_true_bool" => instr.srcs.get(1).and_then(CIROperand::as_var),
-            _ => None,
-        };
-        label.and_then(|name| labels.get(name)).is_some_and(|target| *target < index)
-    })
+/// The variables some instruction of the function reads.
+fn read_variables(cir: &[CIRInstr]) -> HashSet<String> {
+    cir.iter()
+        .flat_map(|instr| {
+            instr
+                .srcs
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| is_value_source(instr, *index))
+                .filter_map(|(_, operand)| operand.as_var().map(str::to_owned))
+        })
+        .collect()
 }
 
 fn abi_word_count(ty: &str) -> usize {
     usize::from(is_pair_type(ty)) + 1
-}
-
-fn max_call_argument_words(
-    cir: &[CIRInstr],
-    signatures: &HashMap<String, FunctionSignature>,
-) -> Result<usize, BackendError> {
-    let mut maximum = 0;
-    for instr in cir.iter().filter(|instr| instr.op == "call") {
-        let Some(CIROperand::Var(function)) = instr.srcs.first() else {
-            return Err(BackendError::InvalidOperand(
-                "call srcs[0] must be Var(function_name)".to_owned(),
-            ));
-        };
-        let signature = signatures
-            .get(function)
-            .ok_or_else(|| BackendError::UndefinedLabel(function.clone()))?;
-        let words: usize = signature.params.iter().map(|ty| abi_word_count(ty)).sum();
-        if words > ARG_REGISTERS.len() {
-            return Err(BackendError::TooManyArguments(words));
-        }
-        maximum = maximum.max(words);
-    }
-    Ok(maximum)
 }
 
 fn max_host_argument_words(cir: &[CIRInstr]) -> usize {
@@ -3524,72 +2896,11 @@ fn max_host_argument_words(cir: &[CIRInstr]) -> usize {
         .unwrap_or_default()
 }
 
-fn max_call_save_words(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> usize {
-    let mut value_types: HashMap<&str, &str> = ctx
-        .params
-        .iter()
-        .map(|(name, ty)| (name.as_str(), ty.as_str()))
-        .collect();
-    for instr in cir {
-        if let Some(destination) = instr.dest.as_deref() {
-            value_types.insert(destination, instr.ty.as_str());
-        }
-    }
-
-    let mut maximum = 0;
-    for (call_index, call) in cir.iter().enumerate() {
-        if call.op != "call" && call.op != "call_builtin" && max_host_argument_words(std::slice::from_ref(call)) == 0 {
-            continue;
-        }
-        let mut live_values = HashSet::new();
-        for instr in &cir[call_index + 1..] {
-            for (index, operand) in instr.srcs.iter().enumerate() {
-                if !is_value_source(instr, index) {
-                    continue;
-                }
-                let CIROperand::Var(name) = operand else {
-                    continue;
-                };
-                if value_types.contains_key(name.as_str()) {
-                    live_values.insert(name.as_str());
-                }
-            }
-        }
-        maximum = maximum.max(
-            live_values
-                .into_iter()
-                .map(|name| storage_word_count(value_types[name]))
-                .sum(),
-        );
-    }
-    maximum
-}
-
-fn storage_word_count(ty: &str) -> usize {
-    if is_pair_type(ty) || ty == "any" {
-        2
-    } else {
-        1
-    }
-}
-
 fn align_data_word(offset: usize) -> Result<usize, BackendError> {
     offset
         .checked_add(3)
         .map(|aligned| aligned & !3)
         .ok_or(BackendError::ImmediateOutOfRange(i64::MAX))
-}
-
-fn value_source_occurrences(instr: &CIRInstr, name: &str) -> usize {
-    instr
-        .srcs
-        .iter()
-        .enumerate()
-        .filter(|(index, operand)| {
-            is_value_source(instr, *index)
-                && matches!(operand, CIROperand::Var(candidate) if candidate == name)
-        })
-        .count()
 }
 
 fn is_value_source(instr: &CIRInstr, index: usize) -> bool {
@@ -3695,10 +3006,6 @@ fn is_rv32_operation_type(ty: &str) -> bool {
         ty,
         "u4" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "bool"
     )
-}
-
-fn is_scalar_value_register(register: u32) -> bool {
-    VALUE_REGISTERS.contains(&register) || register == MIXED_WIDTH_REGISTER
 }
 
 fn literal_word(operand: Option<&CIROperand>, ty: &str) -> Result<u32, BackendError> {

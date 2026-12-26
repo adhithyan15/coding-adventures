@@ -16,10 +16,6 @@ lane) of the historical-arch backend migration — see
 
 ## Current scope — executable scalar core
 
-Same scope as `intel8008-backend` v0.1.0 and `armv7-backend`
-v0.1.0: just enough to keep the existing lang-aot RV32I e2e smoke
-tests passing byte-for-byte.
-
 | CIR family | Status |
 |------------|--------|
 | `const_*` | ✓ RV32 scalars and full-width `i64`/`u64` register pairs |
@@ -31,7 +27,7 @@ tests passing byte-for-byte.
 | Comparisons | ✓ signed/unsigned `eq ne lt le gt ge`, including `i64`/`u64` pairs |
 | Control flow | ✓ `label`, `jmp`, `jmp_if_true`, `jmp_if_false` |
 | `ret_*`, `ret_void` | ✓ scalar result in `a0`; wide result in `a0:a1` |
-| Calls, memory, I/O | not yet supported |
+| Calls, globals, byte buffers, host I/O | ✓ in a linked module (`compile_module`) |
 | Floating point (`f32`/`f64`) | ✗ **refused by design** — see below |
 
 ### Floating point is refused, not "unimplemented"
@@ -78,9 +74,16 @@ let result = run_binary(&binary, &[]).unwrap();
 assert_eq!(result.return_value, 42);
 ```
 
-For compatibility with existing scalar source smoke tests, a word-sized
-`const_i64` / `ret_i64` retains the original canonical bytes. Wider constants
-and `add` / `sub` values use a low/high register pair. Pair comparisons use
+## Where values live
+
+Every variable owns an 8-byte slot in its function's frame, and no value stays
+in a register between instructions, so a variable is in the same place on every
+path through branches and loops (#23340). A linked module also stops with exit
+status 2 rather than let a frame, the heap and the image overlap. See "Value
+placement" in the spec.
+
+Wider constants and `add` / `sub` values use a low/high register pair.
+Pair comparisons use
 signed or unsigned high-word ordering, then unsigned low-word ordering when
 the high words are equal. Pair bitwise operations apply independently to the
 low and high words. Pair shifts distinguish zero, sub-word, cross-word, and

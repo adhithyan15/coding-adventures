@@ -32,7 +32,7 @@ migration.
 ## Current scope - executable scalar core
 
 The initial migration shipped a minimal emitter. The current increment keeps
-its byte-for-byte compatibility while adding an executable scalar RV32I core:
+the same CIR contract while adding an executable scalar RV32I core:
 
 | CIR op family | Lowering |
 |---------------|----------|
@@ -40,7 +40,7 @@ its byte-for-byte compatibility while adding an executable scalar RV32I core:
 | Scalar integer ops | `add`, `sub`, `and`, `or`, `xor`, shifts, `neg`, and `not` |
 | Scalar comparisons | Signed or unsigned RV32I comparison sequences |
 | `ret_*` | `addi a0, src_reg, 0` + `jalr x0, x1, 0` |
-| `ret_void` | `jalr x0, x1, 0` |
+| `ret_void` | `addi a0, x0, 0` + `jalr x0, x1, 0` |
 | Empty CIR body | `jalr x0, x1, 0` |
 
 The backend accepts up to eight integer parameters through the standard
@@ -55,12 +55,38 @@ Each instruction is a 32-bit RV32I word, flattened to little-endian bytes per
 the RISC-V spec. Per-function byte streams can be concatenated directly;
 `lang-aot` writes them straight to disk as a flat `.bin`.
 
+## Value placement
+
+CIR is not SSA: a variable may be assigned on both arms of a branch, and a
+loop reassigns its counter on every turn.  The lowering reads instructions in
+text order, so it keeps **no value in a register between instructions**.
+Every parameter and destination owns an 8-byte slot in the function's frame;
+each instruction loads its operands, computes into different registers and
+stores its result, sign- or zero-extended to 64 bits.  Calls load their
+arguments from the slots into `a0` through `a7`, so nothing is saved around
+them.  A frame may be at most 32 KiB (`FrameTooLarge`); offsets past the
+12-bit immediate form the address in `x31`.  A conditional jump is a
+two-word "branch over a `jal`", so it reaches 1 MiB.
+
+An earlier register allocator tracked locations in text order.  It gave wrong
+results and endless loops at joins (#23340); the backlog items below that
+describe spilling are history.
+
+A narrow unsigned shift (`u4`, `u8`, `u16`) by 32 or more gives 0 (NIB00 N4);
+RV32 alone would use the count modulo 32.  `ret_void` leaves 0 in `a0`.
+
+In a linked module every function with a frame checks, on entry, that the
+frame does not reach below the end of the image, or below the heap cursor when
+the module has a heap; a dynamic `alloc_bytes` likewise may not reach `sp`.
+Either failure is the memory-bounds exit, status `2`, instead of overwritten
+code or data.
+
 ## Pinned byte sequences
 
 | Program | CIR | Emitted bytes |
 |---------|-----|---------------|
-| Twig `42` | `const_i64 v=42; ret_i64 v` | `[0x93, 0x02, 0xA0, 0x02, 0x13, 0x85, 0x02, 0x00, 0x67, 0x80, 0x00, 0x00]` |
-| `ret_void` only | `ret_void` | `[0x67, 0x80, 0x00, 0x00]` |
+| Twig `42` (`compile`) | `const_i64 v=42; ret_i64 v` | a one-slot frame; the eleven words are pinned in `riscv-backend`'s tests |
+| `ret_void` only | `ret_void` | `addi a0, x0, 0` then `[0x67, 0x80, 0x00, 0x00]` |
 | Empty CIR | (none) | `[0x67, 0x80, 0x00, 0x00]` |
 | BASIC `PRINT 1.5` | f64 bit-pair `const; call_builtin print_f64; ...` | host byte output `1.5\\n` |
 
@@ -81,18 +107,20 @@ the RISC-V spec. Per-function byte streams can be concatenated directly;
 | `UnsupportedType(String)` | Type needing a representation beyond one RV32 register |
 | `UnsupportedFloat { site, ty }` | An unsupported floating-point form reached the backend, such as `f32`. Raw f64 constants, moves, parameters, calls, and returns use an opaque low/high integer pair, and add/sub/mul/div, comparisons, and signed i64 conversions use simulator host services. RV32I has no floating-point register bank; floats otherwise need the `F`/`D` extensions (RV32F/RV32D). `site` names the CIR op or parameter that carried it. |
 | `InvalidOperand(String)` | Malformed CIR operands or destinations |
-| `UndefinedVariable(String)` | A variable has no allocated source register |
+| `UndefinedVariable(String)` | A variable is read before any instruction defines it |
 | `ImmediateOutOfRange(i64)` | A compatibility `i64` literal cannot fit in RV32 |
-| `OutOfRegisters` | A wide register-pair allocation cannot fit the starter pool |
+| `OutOfRegisters` | One instruction has more operands than there are register pairs |
+| `FrameTooLarge(usize)` | A function's variables need more than 32 KiB of stack |
 | `TooManyArguments(usize)` | More than eight starter-ABI parameters or arguments |
 | `CallOutOfRange` | A linked direct-call target is beyond the `jal` range |
 | `ExecutionDidNotHalt` | Simulator step limit was exceeded |
 
 ## Tests
 
-Focused tests pin the Twig `42` byte sequence, execute its actual `lang-aot`
+Focused tests pin the Twig `42` word sequence, execute its actual `lang-aot`
 output through the simulator, and cover arithmetic, comparisons, 32-bit
-literals, narrow integer masking, starter-ABI parameters, scalar stack spills,
+literals, narrow integer masking, starter-ABI parameters, values across branches
+and loops, the stack guard,
 unsupported wide arithmetic, unsupported calls, and bounded simulator execution.
 
 ## Executable scalar core
@@ -104,8 +132,7 @@ ABI arguments, and return values. `run_binary` and `Backend::run` execute the
 generated bytes in `riscv-simulator`; the simulator now reports whether the
 program halted and how many instructions it executed.
 
-Word-sized `i64` and `u64` constants preserve the historical Twig `42` byte
-sequence. Wider constants and `add` / `sub` / `mul` now use low/high register pairs;
+Wider constants and `add` / `sub` / `mul` now use low/high register pairs;
 the simulator runner exposes the pair through `a0` and `a1`. Other wide
 operations remain intentionally rejected until their pair-aware sequences are
 implemented.
