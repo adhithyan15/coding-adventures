@@ -53,9 +53,9 @@
  * @module dfa
  */
 
-import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
+import { Graph } from "@coding-adventures/directed-graph";
 import { SmError, StateMachineError } from "./errors.js";
-import { checkStateCount, checkSymbolCount } from "./limits.js";
+import { checkStateCount, checkSymbolCount, MAX_STATES, MAX_SYMBOLS } from "./limits.js";
 import { compareUtf8, NameBudget } from "./names.js";
 import {
   dotQuote,
@@ -155,14 +155,30 @@ export class DFA {
 
   // --- Internal graph representation ---
   //
-  // We maintain a LabeledDirectedGraph alongside the _transitions Map.
+  // We maintain a directed graph alongside the _transitions Map.
   // The Map provides O(1) lookups for process() (the hot path).
   // The graph provides structural queries like reachableStates() via
   // transitiveClosure, avoiding the need for hand-rolled BFS.
   //
-  // Each state becomes a node. Each transition (source, event) -> target
-  // becomes a labeled edge from source to target with the event as label.
-  private readonly _graph: LabeledDirectedGraph;
+  // The graph never sees a state's NAME. State i (in the order the states
+  // were given) is the node "s<i>", and each transition (source, event) ->
+  // target is an edge from source's node to target's node. Two reasons:
+  //
+  //   * a state name may hold characters the graph's contract refuses in a
+  //     node name (control characters, for one), and need not fit its
+  //     length limit; an index always fits;
+  //   * reachability does not depend on events, so they are not stored.
+  //
+  //     states:  ["locked", "unlocked"]      graph:  s0 ──▶ s1
+  //     locked --coin--> unlocked                     s1 ──▶ s0
+  //     unlocked --push--> locked
+  //
+  // Each state has at most MAX_SYMBOLS outgoing transitions, so the graph
+  // holds at most MAX_STATES x MAX_SYMBOLS edges, and its limits are set to
+  // exactly that.
+  private readonly _graph: Graph;
+  /** The states in the order given; state i is the graph's node "s<i>". */
+  private readonly _stateOrder: readonly string[];
 
   /** The state the machine is currently in. */
   private _current: string;
@@ -314,13 +330,18 @@ export class DFA {
     // We build a LabeledDirectedGraph from states and transitions so that
     // structural queries like reachableStates() can delegate to the graph's
     // transitiveClosure algorithm instead of hand-rolling BFS.
-    this._graph = new LabeledDirectedGraph();
-    for (const state of states) {
-      this._graph.addNode(state);
+    this._stateOrder = Object.freeze([...states]);
+    const node = new Map(this._stateOrder.map((state, i) => [state, `s${i}`] as const));
+    this._graph = new Graph({
+      allowSelfLoops: true,
+      limits: { maxNodes: MAX_STATES, maxEdges: MAX_STATES * MAX_SYMBOLS },
+    });
+    for (const id of node.values()) {
+      this._graph.addNode(id);
     }
     for (const [key, target] of transitions) {
-      const [source, event] = splitTransitionKey(key);
-      this._graph.addEdge(source, target, event);
+      const [source] = splitTransitionKey(key);
+      this._graph.addEdge(node.get(source) as string, node.get(target) as string);
     }
 
     // --- Mutable execution state ---
@@ -546,9 +567,11 @@ export class DFA {
     // transitiveClosure returns all nodes reachable FROM the initial
     // state (not including the initial state itself), so we union it
     // with {initial} to get the full set of reachable states.
-    const reachable = this._graph.transitiveClosure(this._initial);
-    reachable.add(this._initial);
-    return reachable;
+    const start = `s${this._stateOrder.indexOf(this._initial)}`;
+    const reached = this._graph.transitiveClosure(start);
+    reached.add(start);
+    // Back from nodes to names, in the order the states were given.
+    return new Set(this._stateOrder.filter((_, i) => reached.has(`s${i}`)));
   }
 
   /**
