@@ -22,11 +22,12 @@ old template cannot quietly reintroduce the exposure.
 Some go further and keep the write token out of the building job altogether:
 
     build   (contents: read)   checkout -> npm ci -> build -> check -> upload
-    publish (contents: write)  download -> peaceiris        (nothing else)
+    publish (contents: write)  guard -> download -> peaceiris   (nothing else)
 
-and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only
-and only on a run's first attempt; a third job, ``refuse-rerun``, fails a
-re-run so that it does not look like a deploy. Both jobs have time limits and the workflow
+and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only.
+A re-run repeats an old commit and could overwrite a newer site, so the guard in
+``publish`` and a third job, ``refuse-rerun``, fail any attempt but the first.
+Both jobs have time limits and the workflow
 queues behind the other ``gh-pages`` writers.
 
 Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
@@ -109,10 +110,17 @@ NODE_VERSION = re.compile(r"\d+(?:\.\d+){0,2}")
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)*")
 TOKEN = "${{ secrets.GITHUB_TOKEN }}"
 # `workflow_dispatch` runs on whatever ref is picked, so `publish` says which
-# ref may reach the site. A re-run repeats an old commit and could overwrite a
-# newer site, so only a first attempt publishes; recovery is a new dispatch.
-# GitHub still requires `needs` to have succeeded.
-PUBLISH_IF = "github.ref == 'refs/heads/main' && github.run_attempt == 1"
+# ref may reach the site. GitHub still requires `needs` to have succeeded.
+PUBLISH_IF = "github.ref == 'refs/heads/main'"
+# The one command the job with the write token runs, and its first step. "Re-run
+# failed jobs" re-runs `publish` without `refuse-rerun`, so it has to refuse on
+# its own. `github.run_attempt` is an integer GitHub sets, not anything a
+# contributor can write, so interpolating it into the script is safe.
+GUARD_STEP = {
+    "run": 'if [ "${{ github.run_attempt }}" != "1" ]; then echo "::error::Deploy '
+    're-runs never publish. Start a new workflow_dispatch from main instead."; '
+    "exit 1; fi\n"
+}
 # Minutes. Without a limit a hung job holds the shared Pages queue for hours.
 TIMEOUTS = {"build": 30, "publish": 10, "refuse-rerun": 1}
 OTHER_JOB_TIMEOUT = 10
@@ -317,7 +325,7 @@ def trigger_problems(triggers: object) -> list[str]:
 
 
 def publish_problems(publish: dict) -> list[str]:
-    """Why ``publish`` is not: download the site, hand it to peaceiris."""
+    """Why ``publish`` is not: refuse a re-run, download, hand to peaceiris."""
     problems = key_problems("`publish`", publish, JOB_KEYS | {"if"})
     if publish.get("if") != PUBLISH_IF:
         problems.append(f"`publish` must have exactly `if: {PUBLISH_IF}`")
@@ -328,6 +336,9 @@ def publish_problems(publish: dict) -> list[str]:
     if publish.get("permissions") != {"contents": "write"}:
         problems.append("`publish` permissions are not exactly `contents: write`")
     steps = publish.get("steps") or []
+    if steps[:1] != [GUARD_STEP]:
+        problems.append("`publish` must start with the re-run guard, exactly GUARD_STEP")
+    steps = steps[1:]
     for step in steps:
         problems += key_problems("a `publish` step", step, USES_STEP_KEYS)
     used = tuple(str(step.get("uses")) for step in steps)
@@ -600,7 +611,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             f"    if: {PUBLISH_IF}\n"
             "    timeout-minutes: 10\n"
             "    permissions:\n      contents: write\n"
-            f"    steps: [{{uses: '{PUBLISH_ACTIONS[0]}', with: {{name: site, path: site}}}},"
+            f"    steps: [{json.dumps(GUARD_STEP)}, {{uses: '{PUBLISH_ACTIONS[0]}', with: {{name: site, path: site}}}},"
             f" {{uses: '{PUBLISH_ACTIONS[1]}', with: {{github_token: '{TOKEN}',"
             " publish_dir: site, destination_dir: code39, keep_files: true}}]\n"
         )
@@ -630,8 +641,8 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         line = f"    if: {PUBLISH_IF}\n"
         for label, new in (
             ("missing", ""),
-            ("main only, re-runs allowed", "    if: github.ref == 'refs/heads/main'\n"),
             ("first attempt, any ref", "    if: github.run_attempt == 1\n"),
+            ("attempt clause", f"    if: {PUBLISH_IF} && github.run_attempt == 1\n"),
             ("always", "    if: always()\n"),
             ("widened", f"    if: {PUBLISH_IF} || always()\n"),
             ("other branch", "    if: github.ref == 'refs/heads/dev'\n"),
@@ -720,6 +731,38 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             "  build:\n    needs: refuse-rerun\n",
         )
 
+    def test_reports_a_missing_moved_or_altered_publish_guard(self) -> None:
+        reason = "must start with the re-run guard"
+        good = publishing_workflows()[CODE39]
+        head, _, publish = good.partition("\n  publish:\n")
+        start = publish.index("      - run: |\n")
+        end = publish.index("      - name: Download the built site\n")
+        guard = publish[start:end]
+        without = publish[:start] + publish[end:]
+        for label, steps in (
+            ("missing", without),
+            ("after peaceiris", without.rstrip("\n") + "\n\n" + guard),
+        ):
+            with self.subTest(case=label):
+                problems = split_problems(f"{head}\n  publish:\n{steps}")
+                self.assertTrue(any(reason in p for p in problems), problems)
+        line = guard.splitlines()[1].strip()
+        for label, old, new in (
+            ("no exit 1", "exit 1; fi", "fi"),
+            ("swallowed", "exit 1; fi", "exit 1; fi || true"),
+            ("comparison", '!= "1" ]', '== "1" ]'),
+            ("later attempts", '!= "1" ]', '!= "2" ]'),
+        ):
+            with self.subTest(case=label):
+                self.assertIn(old, line)
+                self.assert_reported(reason, line, line.replace(old, new))
+        for extra in ("env: {A: b}", "shell: bash {0}", "continue-on-error: true", "if: false"):
+            with self.subTest(key=extra):
+                self.assert_reported(
+                    reason, "      - run: |\n          if [", 
+                    f"      - {extra}\n        run: |\n          if [",
+                )
+
     def test_reports_any_other_install_flag(self) -> None:
         for command in ("npm ci --omit=optional --ignore-scripts", "npm ci"):
             with self.subTest(command=command):
@@ -739,7 +782,10 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
 
     def test_reports_anything_run_or_added_in_publish(self) -> None:
         anchor = "          path: site\n"
-        self.assert_reported("may not set `run`", anchor, anchor + "\n      - run: npm ci\n")
+        for second in ("npm ci", "true"):
+            self.assert_reported(
+                "may not set `run`", anchor, anchor + f"\n      - run: {second}\n"
+            )
         self.assert_reported("`publish` uses", anchor, anchor + "\n      - uses: actions/checkout@v7\n")
         self.assert_reported("`publish` uses", PUBLISH_ACTIONS[0], "actions/download-artifact@v8")
 

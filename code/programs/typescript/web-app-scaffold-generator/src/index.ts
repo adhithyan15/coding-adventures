@@ -519,9 +519,9 @@ bash BUILD
 ## If a deploy fails
 
 Only the first attempt of a run on \`main\` publishes, so re-running an old run
-can never put stale output back on the site; it fails instead. To recover, start the deploy
-workflow by hand (\`workflow_dispatch\`) from \`main\`; it builds the newest
-commit.
+can never put stale output back on the site: "Re-run all jobs" and "Re-run
+failed jobs" both fail instead. To recover, start the deploy workflow by hand
+(\`workflow_dispatch\`) from \`main\`; it builds the newest commit.
 `;
 }
 
@@ -630,13 +630,19 @@ ${installLines}
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
-    # Main only, first attempt only: to recover, dispatch from main; a re-run never publishes.
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    # A manual run picks its own ref; only main may publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      # Covers "Re-run failed jobs", which re-runs this job alone: a re-run would
+      # publish an old commit. To recover, start a new run from main.
+      # run_attempt is an integer GitHub sets, so it is safe to interpolate.
+      - run: |
+          if [ "\${{ github.run_attempt }}" != "1" ]; then echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead."; exit 1; fi
+
       - name: Download the built site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
