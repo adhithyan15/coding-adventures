@@ -240,7 +240,7 @@ exits 1; it never skips and reports success.
 ## Three designs for the concurrency group
 
 A: one shared workflow-level group with `queue: max` (today). B: a per-app
-workflow-level group without `queue`, plus a job-level `gh-pages-publish` group
+workflow-level group without `queue`, plus a job-level `gh-pages-deployment` group
 without `queue`. C: the per-app group only. "B-queued" is B with `queue: max`
 on the publish group. Each cell lists what the simulator found broken.
 
@@ -268,21 +268,32 @@ runs". No job-level example there uses it.
 The nine split workflows and the generator template use it. The workflow group
 is `deploy-<app>`, from the file name, and the checker requires it exactly.
 
+### One lock for every writer of gh-pages
+
+The publish job's group is `gh-pages-deployment`, the name the unsplit
+workflows use at workflow level and the other deploys use on a job. GitHub
+documents the scope as the repository, across jobs and workflows alike: "if
+another job or workflow using the same concurrency group in the repository is
+in progress, the queued job or workflow will be `pending`"
+(`data/reusables/actions/actions-group-concurrency.md`), and names are case
+insensitive. So the split publishes and the other writers take turns.
+
+The costs, which the scenarios record:
+
+- An exempt workflow holds the lock for its whole run, build included. A slow
+  or starved exempt build delays every split publish.
+- `retire-language-ladder` joins the group without `queue: max`. When it starts
+  it replaces whatever is pending, which may be a split publish (by the
+  documented default; not simulated).
+
 ### Rollout: drain the old queue first
 
-A run already waiting in `gh-pages-deployment` builds its own commit. If a
-newer run published through the new groups first, the old one would later put a
-stale site over it. So the change lands only when
+A run already waiting in `gh-pages-deployment` builds its own commit. The new
+publish jobs queue behind it, but GitHub says first-in-first-out "ordering is
+not guaranteed", and a newer run that published first would be overwritten by
+the old one. So the change lands only when
 `python3 code/scripts/deploy_queue_drained.py <owner>/<repo>` exits 0. It reads
 the API through `gh`; anything it cannot read counts as not drained.
-
-### Other writers of gh-pages
-
-Unsplit and other deploys (`deploy-root`, `deploy-blog`, `deploy-products`,
-`retire-language-ladder`, the exempt workflows) do not join
-`gh-pages-publish`. Until they do, one of them and a split publish can push at
-the same moment, and the later push fails. Some exempt workflows already use
-other groups or none.
 
 A newer run of an app replaces its pending run even when the newer one is a
 branch dispatch or a re-run, which publishes nothing. The pushed commit then
@@ -297,4 +308,5 @@ marker is removed.
 With per-app groups, I1, I4, I5 and I7 are proved, and I2, I3 and I6 and I8
 for another app's build hold in simulation. What remains: I9 behind a stuck run
 of the same app; publishes taking turns (I8, briefly); and a publish job that
-never gets a runner, which blocks every publish.
+never gets a runner, which blocks every publish. Until the exempt workflows are
+split, their builds also hold up every split publish.

@@ -39,7 +39,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GROUPS = ("gh-pages-deployment", "gh-pages-publish")
+GROUPS = ("gh-pages-deployment",)
 # Every state from which a run may still go on to publish.
 UNFINISHED = ("requested", "waiting", "pending", "queued", "in_progress")
 # An owner, then a name that is not only dots: nothing that can climb a path.

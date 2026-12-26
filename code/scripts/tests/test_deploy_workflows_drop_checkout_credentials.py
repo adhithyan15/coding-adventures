@@ -29,7 +29,8 @@ A re-run repeats an old commit and could overwrite a newer site, so the guard in
 ``publish`` and a third job, ``refuse-rerun``, fail any attempt but the first.
 Both jobs have time limits.  Each workflow
 queues only behind itself, as ``deploy-<app>`` (from its file name), and only
-``publish`` joins the ``gh-pages-publish`` queue shared with the other apps.
+``publish`` joins the ``gh-pages-deployment`` queue, the one every other writer
+of gh-pages uses.
 
 Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
 whatever its file name, is held to that shape, except those still listed by
@@ -163,10 +164,11 @@ REFUSE_RERUN = {
         }
     ],
 }
-# The job that writes gh-pages takes turns with every other app's, and none of
-# the waiting ones is replaced.
+# The job that writes gh-pages takes turns with every other writer of the branch
+# (the group name is repository-wide, so one lock), and none of the waiting ones
+# is replaced.
 PUBLISH_CONCURRENCY = {
-    "group": "gh-pages-publish",
+    "group": "gh-pages-deployment",
     "cancel-in-progress": False,
     "queue": "max",
 }
@@ -836,7 +838,6 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             ("missing", ""),
             ("the old shared group", block.replace("deploy-code39", "gh-pages-deployment")),
             ("another app's group", block.replace("deploy-code39", "deploy-crypto")),
-            ("the publish group", block.replace("deploy-code39", "gh-pages-publish")),
             ("per ref", block.replace("deploy-code39", "deploy-code39-${{ github.ref }}")),
             ("cancels", block.replace("false", "true")),
             ("queued", block + "  queue: max\n"),
@@ -854,13 +855,13 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
 
     def test_reports_a_missing_or_different_publish_queue(self) -> None:
         block = (
-            "    concurrency:\n      group: gh-pages-publish\n"
+            "    concurrency:\n      group: gh-pages-deployment\n"
             "      cancel-in-progress: false\n      queue: max\n"
         )
         for label, new in (
             ("missing", ""),
-            ("own group", block.replace("gh-pages-publish", "mine")),
-            ("old group", block.replace("gh-pages-publish", "gh-pages-deployment")),
+            ("own group", block.replace("gh-pages-deployment", "mine")),
+            ("a second lock", block.replace("gh-pages-deployment", "gh-pages-publish")),
             ("cancels", block.replace("false", "true")),
             ("replaces", block.replace("      queue: max\n", "")),
         ):
@@ -871,7 +872,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         self.assert_reported(
             "may not set `concurrency`",
             "  build:\n",
-            "  build:\n    concurrency: gh-pages-publish\n",
+            "  build:\n    concurrency: gh-pages-deployment\n",
         )
 
     def test_reports_a_missing_or_altered_rerun_refusal(self) -> None:

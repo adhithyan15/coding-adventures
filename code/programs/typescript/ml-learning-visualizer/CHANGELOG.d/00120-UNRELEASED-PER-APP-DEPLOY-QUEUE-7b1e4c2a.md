@@ -2,4 +2,4 @@
 
 - Deploys no longer wait behind other apps' builds: the workflow queues as
   `deploy-ml-learning`, and only the publishing job takes turns, in the
-  `gh-pages-publish` queue.
+  `gh-pages-deployment` queue.

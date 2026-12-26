@@ -44,9 +44,9 @@ def run(client) -> tuple[int, str]:
 
 
 class DrainGateTests(unittest.TestCase):
-    def test_both_groups_mark_a_writer(self) -> None:
+    def test_naming_the_group_marks_a_writer(self) -> None:
         self.assertEqual(
-            writers({"b.yml": "group: gh-pages-publish", "c.yml": "group: mine",
+            writers({"b.yml": "      group: gh-pages-deployment", "c.yml": "group: mine",
                      "a.yml": "group: gh-pages-deployment"}),
             ["a.yml", "b.yml"])
 

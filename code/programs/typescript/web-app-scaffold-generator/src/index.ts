@@ -638,7 +638,7 @@ ${installLines}
       contents: write
     # Every app's publish takes its turn at gh-pages; none is replaced.
     concurrency:
-      group: gh-pages-publish
+      group: gh-pages-deployment
       cancel-in-progress: false
       queue: max
     steps:
