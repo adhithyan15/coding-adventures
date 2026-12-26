@@ -239,12 +239,23 @@ fn diff(old: &serde_json::Value, new: &serde_json::Value) -> (Vec<String>, Vec<S
 /// in one class and now in another.  `gen` prints these and refuses to record
 /// them unless the regression is accepted on purpose.
 fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
-    // How much evidence a class carries: a full pass is 2, a pass that proved
-    // less (`pass-8bit`) is 1, anything else is a failure, 0.  Losing evidence
-    // is a regression even when the cell still "passes".
+    // How much evidence a class carries, lowest first:
+    //
+    // | class | rank | what it shows |
+    // |-------|------|---------------|
+    // | any failure | 0 | nothing |
+    // | `interpreted` | 1 | (JIT) right value, but nothing was compiled |
+    // | `partial-jit` | 2 | (JIT) right value, some functions compiled |
+    // | `pass-8bit` | 3 | right value, checked modulo 256 only |
+    // | `pass`, `refused-ok` | 4 | the whole claim |
+    //
+    // Only a move *down* loses evidence: a cell going from `interpreted` to
+    // `partial-jit` is the JIT compiling more, not a regression.
     let rank = |c: &str| match c {
-        "pass" | "refused-ok" => 2,
-        "pass-8bit" => 1,
+        "pass" | "refused-ok" => 4,
+        "pass-8bit" => 3,
+        "partial-jit" => 2,
+        "interpreted" => 1,
         _ => 0,
     };
     let empty = serde_json::Map::new();
@@ -583,6 +594,20 @@ mod diff_rule {
         assert!(regressions(&ledger("pass-8bit"), &ledger("pass")).is_empty());
         assert_eq!(regressions(&ledger("pass-8bit"), &ledger("crash")).len(), 1);
         assert_eq!(regressions(&ledger("refused-ok"), &ledger("refused-wrong-reason")).len(), 1);
+    }
+
+    #[test]
+    fn jit_classes_are_ordered_interpreted_partial_pass() {
+        use super::regressions;
+        let order = ["wrong-result", "interpreted", "partial-jit", "pass"];
+        for (i, was) in order.iter().enumerate() {
+            for (j, now) in order.iter().enumerate() {
+                let found = regressions(&ledger(was), &ledger(now)).len();
+                assert_eq!(found, usize::from(j < i), "{was} -> {now}");
+            }
+        }
+        // Between two failures there is no up: any change is reported.
+        assert_eq!(regressions(&ledger("crash"), &ledger("wrong-result")).len(), 1);
     }
 
     #[test]
