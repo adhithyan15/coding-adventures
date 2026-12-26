@@ -30934,7 +30934,7 @@ fn portable_text_stdout_generic_input_more_peek() {
     use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
     use interpreter_ir::function::FunctionTypeStatus;
     use vm_core::{core::VMCore, value::Value};
-    use jit_core::{core::JITCore, GenericCirJit};
+    use jit_core::{core::JITCore, GenericCirJit, RefusalReason};
 
     let input = Arc::new(Mutex::new(VecDeque::from(b"5\nhello\n-3\n\xFF\xA9".to_vec())));
     for line in [&b"5"[..], b"hello", b"-3", b"\xFF\xA9"] {
@@ -30956,23 +30956,40 @@ fn portable_text_stdout_generic_input_more_peek() {
         *seen.lock().unwrap() += 1;
         Value::Int(peek_stdin(&stream))
     });
-    let errors = backend.error_handle();
     let mut function = IIRFunction::new("main", vec![], "i64", vec![
         IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_more".into())], "i64"),
         IIRInstr::new("call_builtin", Some("b".into()), vec![Operand::Var("input_more".into())], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "i64"),
+        // A host builtin may return a value of any kind, so `ret b` is not
+        // provably `i64` and the JIT refuses it (checked below). Branching on
+        // `b` and returning constants is sound for any `b` in both tiers.
+        IIRInstr::new("jmp_if_false", None, vec![Operand::Var("b".into()), Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
     ]);
     function.type_status = FunctionTypeStatus::FullyTyped;
+    // The same function returning the builtin's result as it is.
+    let mut direct = function.clone();
+    direct.name = "direct".into();
+    direct.instructions.truncate(2);
+    direct.instructions.push(IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "i64"));
     let mut module = IIRModule::new("peek", "test");
     module.functions.push(function);
+    module.functions.push(direct);
     module.entry_point = Some("main".into());
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
+    assert!(!jit.compile(&mut vm, &module, "direct").unwrap());
+    assert_eq!(
+        jit.report().function("direct").unwrap().refusal,
+        Some(RefusalReason::ReturnKindMismatch)
+    );
     assert!(jit.compile(&mut vm, &module, "main").unwrap(), "peek must compile");
     assert!(jit.is_compiled("main"));
     let result = jit.execute(&mut vm, &mut module, "main", &[]).expect("compiled peek");
     assert_eq!(result.and_then(|v| v.as_i64()), Some(0));
     assert_eq!(*calls.lock().unwrap(), 2);
-    assert!(errors.lock().unwrap().is_none());
 }
 
 #[test]

@@ -507,6 +507,66 @@ fn a_function_that_can_fall_off_its_end_is_not_compiled() {
     assert_eq!(main.refusal, Some(RefusalReason::MayFallOffEnd));
 }
 
+/// `main(c: bool) -> i64` from a list of instructions.
+fn branching(body: Vec<IIRInstr>) -> IIRFunction {
+    let mut f = IIRFunction::new("main", vec![("c".into(), "bool".into())], "i64", body);
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+#[test]
+fn an_end_that_nothing_reaches_does_not_refuse_the_function() {
+    // Both arms of an `if` return, leaving the join label unreachable.
+    let both_arms_return = branching(vec![
+        ins("jmp_if_false", None, vec![v("c"), v("else")], "void"),
+        ins("ret", None, vec![Operand::Int(1)], "i64"),
+        ins("jmp", None, vec![v("join")], "void"),
+        ins("label", None, vec![v("else")], "void"),
+        ins("ret", None, vec![Operand::Int(2)], "i64"),
+        ins("label", None, vec![v("join")], "void"),
+    ]);
+    // Statements after a `return`.
+    let dead_code = branching(vec![
+        ins("ret", None, vec![Operand::Int(1)], "i64"),
+        ins("const", Some("d"), vec![Operand::Int(2)], "i64"),
+    ]);
+    for f in [both_arms_return, dead_code] {
+        for c in [true, false] {
+            let (interpreted, compiled, report) =
+                both(VMCore::new, f.clone(), &[Value::Bool(c)]);
+            assert_eq!(interpreted, compiled, "c = {c}");
+            assert_eq!(report.tier(), ExecutionTier::Compiled, "c = {c}: {report:?}");
+        }
+    }
+}
+
+#[test]
+fn an_end_that_some_branch_reaches_refuses_the_function() {
+    // `if c { return 1 }` with nothing after it: `c = false` runs off the end.
+    let no_else = branching(vec![
+        ins("jmp_if_false", None, vec![v("c"), v("join")], "void"),
+        ins("ret", None, vec![Operand::Int(1)], "i64"),
+        ins("label", None, vec![v("join")], "void"),
+    ]);
+    // The same with a last instruction that looks final.
+    let jump_to_the_end = branching(vec![
+        ins("jmp_if_true", None, vec![v("c"), v("out")], "void"),
+        ins("ret", None, vec![Operand::Int(1)], "i64"),
+        ins("label", None, vec![v("back")], "void"),
+        ins("ret", None, vec![Operand::Int(2)], "i64"),
+        ins("label", None, vec![v("out")], "void"),
+        ins("const", Some("d"), vec![Operand::Int(3)], "i64"),
+    ]);
+    for (f, falls_when) in [(no_else, false), (jump_to_the_end, true)] {
+        let (interpreted, compiled, report) =
+            both(VMCore::new, f, &[Value::Bool(falls_when)]);
+        assert_eq!(interpreted, "Ok(None)");
+        assert_eq!(compiled, interpreted);
+        let main = report.function("main").unwrap();
+        assert_eq!(main.refusal, Some(RefusalReason::MayFallOffEnd));
+    }
+}
+
 #[test]
 fn a_u8_wrap_vm_runs_nothing_compiled() {
     let (interpreted, compiled, report) =
