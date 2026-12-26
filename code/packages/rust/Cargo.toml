@@ -17,6 +17,7 @@ members = [
     "mono-clock",
     "device-link",
     "printer-model",
+    "printer-dialect",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",

@@ -1,0 +1,25 @@
+[package]
+name = "printer-dialect"
+version = "0.1.0"
+edition = "2021"
+description = "The contract for byte-stream printer languages: pure encoding and status framing"
+license = "MIT"
+
+[features]
+default = []
+# `FaultyDialect` and the conformance checks every dialect runs.
+testing = ["dep:fault-plan", "printer-model/testing"]
+
+[dependencies]
+printer-model = { path = "../printer-model" }
+print-media = { path = "../print-media" }
+print-raster = { path = "../print-raster" }
+command-stream = { path = "../command-stream" }
+fault-plan = { path = "../fault-plan", optional = true }
+
+[dev-dependencies]
+printer-model = { path = "../printer-model", features = ["testing"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The crate's own tests always need the fake, so `cargo test -p printer-dialect` can never
+# silently compile them out.
+printer-dialect = { path = ".", features = ["testing"] }

@@ -12285,6 +12285,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "printer-dialect"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+ "fault-plan",
+ "print-media",
+ "print-raster",
+ "printer-dialect",
+ "printer-model",
+]
+
+[[package]]
 name = "printer-model"
 version = "0.1.0"
 dependencies = [

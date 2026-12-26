@@ -1,0 +1,382 @@
+//! The kit on the toy dialect under each status model, and its negative
+//! controls: one deliberately broken dialect (or gate) per check, each of
+//! which the kit must reject, naming that check.
+
+use command_stream::validate::{JobSummary, JobValidator, ValidationError};
+use print_raster::{Raster, RasterLimits, RasterSpec};
+use printer_dialect::testing::conformance::{check_dialect, Check, Fixture};
+use printer_dialect::testing::toy::*;
+use printer_dialect::*;
+use printer_model::{
+    BoundedText, Completion, DeviceAddress, DeviceIdentity, DeviceJob, JobTicket,
+    PrinterCapabilities, StatusModel,
+};
+
+fn identity() -> DeviceIdentity {
+    DeviceIdentity::new(DeviceAddress::Usb {
+        bus_path: BoundedText::cut("2-1"),
+    })
+}
+
+fn page(height: u32) -> Raster {
+    Raster::new(
+        RasterSpec::mono(TOY_WIDTH_PX, height, TOY_DPI),
+        RasterLimits::DEFAULT,
+    )
+    .unwrap()
+}
+
+fn media() -> ResolvedMedia {
+    ToyDialect::default()
+        .capabilities(&identity())
+        .media
+        .resolved
+        .remove(0)
+}
+
+fn reply(event: u8, errors: u8) -> Vec<u8> {
+    toy_reply(TOY_MODEL, event, errors, TOY_WIDTH_MM).to_vec()
+}
+
+fn replies(completion: Completion) -> Vec<(Vec<u8>, Verdict)> {
+    let mut all = vec![
+        (reply(event::CONTINUE, 0), Verdict::Continue),
+        (reply(event::CONTINUE, COOLING), Verdict::Continue),
+        (reply(event::IDLE, 0), Verdict::Idle),
+        (reply(event::ERROR, 0), Verdict::Error),
+        (reply(event::CONTINUE, COVER_OPEN), Verdict::Error),
+        (reply(event::PAGE_DONE, MEDIA_OUT), Verdict::Error),
+        (reply(event::CONTINUE, MEDIA_JAM), Verdict::Error),
+        (reply(event::HOLD, COVER_OPEN), Verdict::Hold),
+        (reply(event::EXTEND, 0), Verdict::Extend),
+        (reply(event::LOST, 0), Verdict::Lost),
+    ];
+    if completion == Completion::Reported {
+        all.extend([
+            (reply(event::BUSY, 0), Verdict::Busy),
+            (reply(event::PAGE_DONE, 0), Verdict::PageDone),
+            (reply(event::READY, 0), Verdict::ReadyForNext),
+            (reply(event::JOB_DONE, 0), Verdict::JobDone),
+        ]);
+    }
+    all
+}
+
+fn fixture<D: StreamDialect, V: ValidatorFactory>(
+    make: fn() -> D,
+    gate: V,
+    completion: Completion,
+) -> Fixture<D, V> {
+    Fixture {
+        make,
+        gate,
+        identity: identity(),
+        media: media(),
+        pages: vec![page(40), page(7)],
+        refused_page: RasterSpec::mono(TOY_WIDTH_PX + 1, 8, TOY_DPI),
+        replies: replies(completion),
+        other_model: toy_reply(TOY_MODEL + 1, event::CONTINUE, 0, TOY_WIDTH_MM).to_vec(),
+        command_ends: toy_command_ends,
+    }
+}
+
+fn unreported() -> ToyDialect {
+    ToyDialect::new(StatusModel {
+        completion: Completion::None,
+        ..ToyDialect::REPORTED
+    })
+}
+
+fn silent_when_idle() -> ToyDialect {
+    ToyDialect::new(StatusModel {
+        poll_idle: false,
+        poll_busy: true,
+        ..ToyDialect::REPORTED
+    })
+}
+
+#[test]
+fn the_toy_dialect_passes_under_every_status_model() {
+    let results = [
+        check_dialect(&fixture(ToyDialect::default, ToyGate, Completion::Reported)),
+        check_dialect(&fixture(unreported, ToyGate, Completion::None)),
+        check_dialect(&fixture(silent_when_idle, ToyGate, Completion::Reported)),
+    ];
+    for result in results {
+        let passed = result.unwrap();
+        assert!(
+            passed.job_bytes > 2_000 && passed.boundaries > 8 && passed.refusals == 3,
+            "{passed:?}"
+        );
+    }
+}
+
+// ── Broken dialects ────────────────────────────────────────────────────────
+
+const CHUNK_DEPENDENT: u8 = 1;
+const WHOLE_READS_ONLY: u8 = 2;
+const STUCK_ON_JUNK: u8 = 3;
+const OVERCONSUMES: u8 = 4;
+const DISHONEST_BOUNDARY: u8 = 5;
+const ASKS_WHILE_PRINTING: u8 = 6;
+const ENDLESS_ROUND: u8 = 7;
+const NEVER_ASKS: u8 = 8;
+const HOLD_IS_CONTINUE: u8 = 9;
+const NO_COMPLETION: u8 = 10;
+const ANY_MODEL: u8 = 11;
+const ACCEPTS_ANYTHING: u8 = 12;
+const IGNORES_CHANGE: u8 = 13;
+const MISCOUNTS_COPIES: u8 = 14;
+const BELIEVES_TRUNCATED: u8 = 15;
+const DENIES_COMPLETION: u8 = 16;
+const REFUSES_OWN_MODEL: u8 = 17;
+
+/// The toy dialect with one thing wrong.
+struct Broken<const FLAW: u8>(ToyDialect);
+
+fn broken<const FLAW: u8>() -> Broken<FLAW> {
+    Broken(ToyDialect::default())
+}
+
+struct BrokenEncoder<const FLAW: u8> {
+    inner: ToyEncoder,
+    /// A byte held back, to cut a command in two without losing it.
+    held: Option<u8>,
+}
+
+impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
+    fn next(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError> {
+        if let Some(byte) = self.held.take() {
+            out[0] = byte;
+            return Ok(Emit::Bytes {
+                len: 1,
+                boundary: Boundary::Command,
+            });
+        }
+        let size = out.len();
+        let mut got = self.inner.next(job, out);
+        match FLAW {
+            IGNORES_CHANGE if got.is_err() => return Ok(Emit::Done),
+            CHUNK_DEPENDENT => {
+                if let Ok(Emit::Bytes { len, .. }) = &got {
+                    if size > MIN_CHUNK {
+                        out[len - 1] ^= 1;
+                    }
+                }
+            }
+            DISHONEST_BOUNDARY => {
+                // Claim a boundary after all but the last byte.
+                if let Ok(Emit::Bytes { len, boundary }) = &mut got {
+                    if *boundary == Boundary::Command && *len > 1 {
+                        *len -= 1;
+                        self.held = Some(out[*len]);
+                    }
+                }
+            }
+            _ => {}
+        }
+        got
+    }
+}
+
+impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
+    type Frame = [u8; TOY_REPLY_BYTES];
+    type Encoder = BrokenEncoder<FLAW>;
+
+    fn name(&self) -> &'static str {
+        "broken"
+    }
+    fn completion_needs_busy(&self) -> bool {
+        self.0.completion_needs_busy()
+    }
+    fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities {
+        self.0.capabilities(id)
+    }
+    fn status_model(&self, id: &DeviceIdentity) -> StatusModel {
+        let mut model = self.0.status_model(id);
+        if FLAW == DENIES_COMPLETION {
+            model.completion = Completion::None;
+        }
+        model
+    }
+    fn connect_bytes(&self, id: &DeviceIdentity) -> &[u8] {
+        self.0.connect_bytes(id)
+    }
+    fn status_request(
+        &mut self,
+        id: &DeviceIdentity,
+        phase: JobPhase,
+        out: &mut [u8],
+    ) -> Option<usize> {
+        match FLAW {
+            ASKS_WHILE_PRINTING => self.0.status_request(id, JobPhase::Idle, out),
+            ENDLESS_ROUND => {
+                self.0.reset_framing();
+                self.0.status_request(id, phase, out)
+            }
+            NEVER_ASKS => None,
+            _ => self.0.status_request(id, phase, out),
+        }
+    }
+    fn reset_framing(&mut self) {
+        self.0.reset_framing();
+    }
+    fn frame_status(&mut self, bytes: &[u8]) -> Framed<Self::Frame> {
+        let mut framed = self.0.frame_status(bytes);
+        match FLAW {
+            WHOLE_READS_ONLY if framed.consumed == 0 => framed.consumed = bytes.len(),
+            STUCK_ON_JUNK if matches!(framed.frame, Some(Err(_))) => framed.consumed = 0,
+            OVERCONSUMES if !bytes.is_empty() => framed.consumed = bytes.len() + 1,
+            BELIEVES_TRUNCATED if bytes.len() == TOY_REPLY_BYTES - 1 && bytes[0] == 0x5A => {
+                let mut frame = [0; TOY_REPLY_BYTES];
+                frame[..bytes.len()].copy_from_slice(bytes);
+                framed = Framed {
+                    consumed: bytes.len(),
+                    frame: Some(Ok(frame)),
+                };
+            }
+            _ => {}
+        }
+        framed
+    }
+    fn interpret(&mut self, frame: &Self::Frame, phase: JobPhase) -> Report {
+        let mut report = self.0.interpret(frame, phase);
+        match FLAW {
+            HOLD_IS_CONTINUE if report.verdict == Verdict::Hold => {
+                report.verdict = Verdict::Continue
+            }
+            NO_COMPLETION if matches!(report.verdict, Verdict::PageDone | Verdict::JobDone) => {
+                report.verdict = Verdict::Continue
+            }
+            ANY_MODEL => report.model = ModelMatch::Expected,
+            REFUSES_OWN_MODEL => report.model = ModelMatch::Other,
+            _ => {}
+        }
+        report
+    }
+    fn begin_job(
+        &mut self,
+        header: &JobHeader<'_>,
+        media: &ResolvedMedia,
+        ticket: &JobTicket,
+    ) -> Result<Self::Encoder, DialectError> {
+        let inner = self.0.begin_job(header, media, ticket);
+        let inner = match (FLAW, inner) {
+            // Turns a refusal into some other job.
+            (ACCEPTS_ANYTHING, Err(_)) => {
+                let spec = [RasterSpec::mono(TOY_WIDTH_PX, 1, TOY_DPI)];
+                let other = JobHeader {
+                    tag: header.tag,
+                    page_count: 1,
+                    page_specs: &spec,
+                };
+                self.0.begin_job(&other, media, &JobTicket::default())?
+            }
+            (_, inner) => inner?,
+        };
+        Ok(BrokenEncoder { inner, held: None })
+    }
+    fn expectations(
+        &self,
+        header: &JobHeader<'_>,
+        media: &ResolvedMedia,
+        ticket: &JobTicket,
+    ) -> Expectations {
+        let mut expect = self.0.expectations(header, media, ticket);
+        if FLAW == MISCOUNTS_COPIES {
+            expect.pages = header.page_count;
+        }
+        expect
+    }
+}
+
+fn rejected<const FLAW: u8>() -> Check {
+    check_dialect(&fixture(broken::<FLAW>, ToyGate, Completion::Reported))
+        .expect_err("a broken dialect passed")
+        .check
+}
+
+#[test]
+fn every_broken_dialect_is_rejected_by_its_check() {
+    let got = [
+        (rejected::<CHUNK_DEPENDENT>(), Check::DiP1),
+        (rejected::<WHOLE_READS_ONLY>(), Check::DiP2),
+        (rejected::<STUCK_ON_JUNK>(), Check::DiP3),
+        (rejected::<OVERCONSUMES>(), Check::DiP3),
+        (rejected::<BELIEVES_TRUNCATED>(), Check::DiP3),
+        (rejected::<DISHONEST_BOUNDARY>(), Check::DiP4),
+        (rejected::<ASKS_WHILE_PRINTING>(), Check::DiP5),
+        (rejected::<ENDLESS_ROUND>(), Check::DiP5),
+        (rejected::<NEVER_ASKS>(), Check::DiP5),
+        (rejected::<HOLD_IS_CONTINUE>(), Check::Verdict),
+        (rejected::<NO_COMPLETION>(), Check::Verdict),
+        (rejected::<DENIES_COMPLETION>(), Check::Completion),
+        (rejected::<ANY_MODEL>(), Check::Model),
+        (rejected::<REFUSES_OWN_MODEL>(), Check::Model),
+        (rejected::<ACCEPTS_ANYTHING>(), Check::Refusal),
+        (rejected::<MISCOUNTS_COPIES>(), Check::Gate),
+        (rejected::<IGNORES_CHANGE>(), Check::Source),
+    ];
+    for (i, (got, want)) in got.into_iter().enumerate() {
+        assert_eq!(got, want, "control {i}");
+    }
+}
+
+// ── Broken gates and fixtures ──────────────────────────────────────────────
+
+/// Accepts whatever it is shown.
+struct Lenient;
+struct Yes(u32, u64);
+impl JobValidator for Yes {
+    fn push(&mut self, _: &[u8]) -> Result<(), ValidationError> {
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<JobSummary, ValidationError> {
+        Ok(JobSummary {
+            pages: self.0,
+            raster_lines: self.1,
+            ..JobSummary::default()
+        })
+    }
+    fn reset(&mut self) {}
+}
+impl ValidatorFactory for Lenient {
+    type Validator = Yes;
+    fn for_job(&self, e: &Expectations) -> Result<Yes, ValidationError> {
+        Ok(Yes(e.pages, e.raster_lines.unwrap_or(0)))
+    }
+}
+
+#[test]
+fn a_gate_that_accepts_damage_is_rejected() {
+    let got = check_dialect(&fixture(ToyDialect::default, Lenient, Completion::Reported));
+    assert_eq!(got.unwrap_err().check, Check::Gate);
+}
+
+#[test]
+fn a_fixture_that_gives_nothing_to_check_is_rejected() {
+    let run = |edit: fn(&mut Fixture<ToyDialect, ToyGate>)| {
+        let mut f = fixture(ToyDialect::default, ToyGate, Completion::Reported);
+        edit(&mut f);
+        check_dialect(&f).unwrap_err().check
+    };
+    assert_eq!(run(|f| f.pages.truncate(1)), Check::Fixture);
+    assert_eq!(run(|f| f.replies.clear()), Check::Fixture);
+    assert_eq!(
+        run(|f| f.replies.retain(|r| r.1 != Verdict::Error)),
+        Check::Fixture
+    );
+    assert_eq!(run(|f| f.command_ends = |_| None), Check::DiP4);
+    // The dialect wants a busy report first, and the printer sends none.
+    assert_eq!(
+        run(|f| f.replies.retain(|r| r.1 != Verdict::Busy)),
+        Check::Completion
+    );
+    // A status model that reports, with no completion to show.
+    assert_eq!(
+        run(|f| f
+            .replies
+            .retain(|r| !matches!(r.1, Verdict::PageDone | Verdict::JobDone))),
+        Check::Completion
+    );
+}
