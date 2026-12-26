@@ -65,7 +65,7 @@ pseudo-class functions and continues parsing.
 
 ### Priority Ordering Rationale
 
-1. **Skip patterns first**: `COMMENT = /\/\*[\s\S]*?\*\//`, `WHITESPACE = /[ \t\r\n]+/`
+1. **Skip patterns first**: `COMMENT = /\/\*[\s\S]*?\*\//`, `WHITESPACE = /[ \t\r\n\f]+/`
 2. **Strings before numbers**: different starting characters, no conflict
 3. **DIMENSION > PERCENTAGE > NUMBER**: `10px` → one token, not `NUMBER(10) IDENT(px)`
 4. **URL_TOKEN > FUNCTION > IDENT**: `url(path)` → one token; `rgb(` → one token; `color` → IDENT
@@ -98,6 +98,66 @@ pseudo-class functions and continues parsing.
 |-------|---------|---------|
 | BAD_STRING | `/"[^"]*$/` | Unclosed double-quoted string |
 | BAD_URL | `/url\([^)]*$/` | Unclosed URL function |
+
+## Lexing Untrusted Input (Rust)
+
+Stylesheets and `style` attributes are network bytes. The Rust packages follow
+these rules (issue #23118). Other language ports are not yet required to.
+
+### Input preprocessing
+
+One leading U+FEFF (the UTF-8 byte order mark) is removed before lexing. A
+U+FEFF anywhere else is an ordinary non-ASCII code point. Line and column
+numbers count from the character after the removed mark.
+
+### Whitespace
+
+Space, tab, carriage return, line feed and **form feed** separate tokens.
+
+### Identifiers and escapes
+
+After CSS Syntax Level 3 section 4:
+
+```
+escape     = "\" ( hex{1,6} [ "\r\n" | whitespace ] | not-newline-not-hex )
+name-start = letter | "_" | any code point >= U+0080 | escape
+name-char  = name-start | digit | "-"
+```
+
+A newline is line feed, carriage return or form feed. A backslash before a raw
+NUL decodes to U+FFFD.
+
+**The token patterns must match in linear time** (CWE-1333), because the grammar
+is shared with ports whose regex engines backtrack. Writing `hex{1,6}` directly
+before `name-char*` is exponential there, so `css.tokens` spells the escape so
+that each input splits only one way; the matched text is the one the grammar
+above describes. Attribute selector values are decoded as lexed, without further
+trimming of quotes, parentheses or spaces. `IDENT`, `FUNCTION`,
+`CUSTOM_PROPERTY`, `AT_KEYWORD` and `HASH` are built from these classes.
+A `DIMENSION` unit is one or more letters, non-ASCII code points or escapes
+(digits and `-` in units stay unsupported). So `.a\:b`, `.é`, `\9` and
+`10px\9` are each lexed, not rejected.
+
+The lexer keeps escapes as written. `decode_css_escapes` turns them into code
+points: a hex escape of zero, a surrogate or a value above U+10FFFF becomes
+U+FFFD. `html-to-layout` decodes type, class, ID and attribute selectors and
+property names, so `.md\:flex` matches `class="md:flex"`. Custom property
+names (`--x`) and declaration values are compared as written: decoding a value
+would turn the `\9` hack into a tab and make a browser-specific declaration
+apply.
+
+### Failure
+
+Lexing never panics. Input with no matching token (an unterminated string, a
+stray `` ` `` or `$`, `#{`) is returned as an error:
+
+- `try_tokenize_css(source) -> Result<Vec<Token>, LexerError>`
+- `try_create_css_parser(source) -> Result<GrammarParser, LexerError>`
+
+There is no panicking wrapper. A consumer drops the stylesheet or `style`
+attribute that failed and keeps rendering the page. Recovery that drops only
+the bad construct (CSS Syntax Level 3 error tokens) is not yet implemented; the
+`errors:` section of `css.tokens` is not read by the lexer.
 
 ## Grammar Design (`css.grammar`)
 

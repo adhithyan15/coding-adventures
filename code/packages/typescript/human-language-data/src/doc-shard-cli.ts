@@ -606,6 +606,29 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: false,
   },
 
+  // CSS pipeline changelogs, sharded with the #23118 fix (one section per
+  // `## ` heading, newest first).
+  {
+    path: "code/packages/ruby/css_lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/html-to-layout/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
@@ -630,6 +653,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md", false],
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
+      ["code/packages/wasm/css-parser/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],

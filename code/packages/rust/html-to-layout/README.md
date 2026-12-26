@@ -24,6 +24,11 @@ HTML source
 - `html_render_tree_to_layout_with_style_context(..., context, is_visited) -> LayoutNode`
 - `mosaic_html_theme() -> HtmlTheme`
 
+Stylesheets and `style` attributes are untrusted. `parse` returns an error, and
+never panics, for text it cannot use; a rejected sheet or attribute is dropped
+and the page still renders. Escapes in selectors and property names are decoded,
+so `.md\:flex` matches `class="md:flex"`.
+
 The adapter maps parser-supplied display categories, text, headings, images,
 hidden content, stable IDs, and resolved link/resource URLs. Browser metadata
 needed after layout is retained under `LayoutNode.ext["html"]`, so positioned

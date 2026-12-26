@@ -1,26 +1,204 @@
 //! CSS lexer backed by compiled token grammar.
+//!
+//! Stylesheets and `style` attributes arrive from the network, so **nothing in
+//! this crate panics on its input** (CWE-248, issue #23118). Text that no token
+//! matches is returned as a [`LexerError`]; the caller decides what to drop.
+//! There is deliberately no `unwrap`-style convenience wrapper: a panicking
+//! shortcut is how one stray `$` in a stylesheet used to take a page down.
+//!
+//! ```
+//! use coding_adventures_css_lexer::{decode_css_escapes, try_tokenize_css};
+//!
+//! let tokens = try_tokenize_css(".md\\:flex {}").expect("valid CSS");
+//! assert_eq!(tokens[1].value, "md\\:flex"); // kept as written ...
+//! assert_eq!(decode_css_escapes(&tokens[1].value), "md:flex"); // ... then decoded
+//!
+//! assert!(try_tokenize_css("a { b: ` }").is_err()); // an error, not a panic
+//! ```
 
+use std::borrow::Cow;
+
+use grammar_tools::token_grammar::TokenGrammar;
 use lexer::grammar_lexer::GrammarLexer;
-use lexer::token::Token;
+use lexer::token::{LexerError, Token};
 
 mod _grammar;
 
+/// The UTF-8 byte order mark, once decoded.
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
+/// A lexer over `source` with one leading byte order mark removed.
+///
+/// The mark is an encoding signature, not stylesheet text, but
+/// `String::from_utf8_lossy` keeps it. Left in place it would become part of
+/// the first identifier. Only the first one is a signature: a second is an
+/// ordinary non-ASCII code point.
 pub fn create_css_lexer(source: &str) -> GrammarLexer<'_> {
-    let grammar = _grammar::token_grammar();
-    GrammarLexer::new(source, &grammar)
+    let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+    GrammarLexer::new(source, &grammar_for(source))
 }
 
-pub fn tokenize_css(source: &str) -> Vec<Token> {
-    let mut lexer = create_css_lexer(source);
-    lexer
-        .tokenize()
-        .unwrap_or_else(|e| panic!("CSS tokenization failed: {e}"))
+/// The two alternatives in `css.tokens` that widen identifiers: one only ever
+/// matches a non-ASCII code point, the other only a backslash.
+const NON_ASCII_BRANCH: &str = r"|[^\x00-\x7F]";
+const ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f])";
+/// The same, as written in a DIMENSION unit, which cannot hold a bare digit.
+const UNIT_ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f])";
+
+/// The token grammar, without the branches that cannot match `source`.
+///
+/// Those branches are expensive to compile (each needs a Unicode automaton, in
+/// six patterns), and every lexer compiles its patterns anew. A `style`
+/// attribute is lexed once per styled element, and almost all of them are plain
+/// ASCII with no backslash, where removing the branches cannot change a single
+/// token.
+fn grammar_for(source: &str) -> TokenGrammar {
+    let mut grammar = _grammar::token_grammar();
+    if source.is_ascii() && !source.contains('\\') {
+        narrow_to_ascii(&mut grammar);
+    }
+    grammar
+}
+
+fn narrow_to_ascii(grammar: &mut TokenGrammar) {
+    for definition in &mut grammar.definitions {
+        definition.pattern = definition
+            .pattern
+            .replace(NON_ASCII_BRANCH, "")
+            .replace(ESCAPE_BRANCH, "")
+            .replace(UNIT_ESCAPE_BRANCH, "");
+    }
+}
+
+/// Tokenize `source`, ending with an EOF token.
+///
+/// # Errors
+///
+/// Returns the position of the first text that is not a CSS token, such as an
+/// unterminated string.
+pub fn try_tokenize_css(source: &str) -> Result<Vec<Token>, LexerError> {
+    create_css_lexer(source).tokenize()
+}
+
+/// Replace CSS escapes in an identifier with the code points they stand for
+/// (CSS Syntax Level 3, "consume an escaped code point").
+///
+/// | written        | decoded    | rule                                     |
+/// |----------------|------------|------------------------------------------|
+/// | `md\:flex`     | `md:flex`  | any non-hex character stands for itself  |
+/// | `\31 23`       | `123`      | hex digits, then one space ends them     |
+/// | `\0000e9x`     | `éx`       | at most six hex digits                   |
+/// | `\0`, `\d800`  | U+FFFD     | zero, surrogates and values > U+10FFFF   |
+/// | `\` then NUL   | U+FFFD     | a raw NUL is replaced too                |
+///
+/// Text without a backslash is borrowed unchanged. A backslash before a
+/// newline, or at the end, is not an escape and is kept.
+///
+/// This is for identifiers (selector and property names). Decoding a
+/// declaration *value* would turn the `\9` browser hack into a tab.
+pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
+    let mut decoded = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character != '\\' {
+            decoded.push(character);
+            continue;
+        }
+        match chars.peek().copied() {
+            None | Some('\n' | '\r' | '\u{c}') => decoded.push('\\'),
+            Some(next) if next.is_ascii_hexdigit() => {
+                // At most six digits, so the value is below 2^24 and cannot
+                // overflow `u32`.
+                let mut value = 0u32;
+                for _ in 0..6 {
+                    let Some(digit) = chars.peek().and_then(|c| c.to_digit(16)) else {
+                        break;
+                    };
+                    value = value * 16 + digit;
+                    chars.next();
+                }
+                // One whitespace character ends the digits; CR LF counts as one.
+                let space = chars.next_if(|c| matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{c}'));
+                if space == Some('\r') {
+                    chars.next_if_eq(&'\n');
+                }
+                decoded.push(
+                    char::from_u32(value)
+                        .filter(|c| *c != '\0')
+                        .unwrap_or(char::REPLACEMENT_CHARACTER),
+                );
+            }
+            Some(next) => {
+                // Input preprocessing turns a NUL into U+FFFD.
+                decoded.push(if next == '\0' {
+                    char::REPLACEMENT_CHARACTER
+                } else {
+                    next
+                });
+                chars.next();
+            }
+        }
+    }
+    Cow::Owned(decoded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lexer::token::TokenType;
+
+    /// Tokenize input that the test knows is valid.
+    fn tokenize_css(source: &str) -> Vec<Token> {
+        try_tokenize_css(source).expect("valid CSS tokenizes")
+    }
+
+    /// Guards the text the narrowing removes: if `css.tokens` rewords a branch,
+    /// this fails instead of the narrowing silently doing nothing.
+    #[test]
+    fn narrowing_removes_every_wide_branch() {
+        let full = _grammar::token_grammar();
+        let mut narrow = _grammar::token_grammar();
+        narrow_to_ascii(&mut narrow);
+        let changed = full
+            .definitions
+            .iter()
+            .zip(&narrow.definitions)
+            .filter(|(a, b)| a.pattern != b.pattern)
+            .count();
+        assert_eq!(changed, 6);
+        for definition in &narrow.definitions {
+            assert!(!definition.pattern.contains(r"\x7F"), "{}", definition.name);
+            assert!(!definition.pattern.contains(r"(?:\r\n"), "{}", definition.name);
+        }
+    }
+
+    /// For ASCII input without a backslash, both grammars give the same tokens
+    /// and the same errors.
+    #[test]
+    fn property_narrowed_grammar_is_equivalent_on_plain_ascii() {
+        const PIECES: &[&str] = &[
+            "a", "Z", "e", "0", "9", "-", "--", "_", ".", "#", "@", "(", ")", "{", "}", ":", ";",
+            " ", "\x0c", "\n", "\"", "'", "%", "+", "U+", "url(", "/*", "*/", "<!--", "-->", "$",
+            "!", "1e3", "px",
+        ];
+        let full = _grammar::token_grammar();
+        let mut state = 23_118u64;
+        let mut below = |bound: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            ((state >> 33) as usize) % bound
+        };
+        for _ in 0..300 {
+            let source: String = (0..below(10)).map(|_| PIECES[below(PIECES.len())]).collect();
+            assert_eq!(
+                try_tokenize_css(&source),
+                GrammarLexer::new(&source, &full).tokenize(),
+                "{source:?}"
+            );
+        }
+    }
 
     // -----------------------------------------------------------------------
     // Helper: collect token (type_, value) pairs excluding EOF.
