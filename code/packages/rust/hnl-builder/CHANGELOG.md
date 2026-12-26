@@ -18,13 +18,48 @@ Reuse is bounded and guarded:
   Behaviour change: a loop of very many requests for a taken name (about 1 200 rounds of the four
   Ingot-4 helpers at the defaults) is now refused.  The netlist's own ledgers, `usage()` and every
   emitted netlist are unchanged.
-- **No recursion.**  A build that asks for a name whose `define_once` is in progress is
-  `BuildError::RecursiveDefinition` (it used to overflow the stack), and `define_once` calls nest
-  at most `max_module_depth` deep.
+- **No recursion.**  A `define_once` or `define_module` closure that asks for a name whose
+  definition is in progress is `BuildError::RecursiveDefinition` (it used to overflow the stack),
+  and definitions nest at most `max_module_depth` deep.  The names are tracked per builder and per
+  thread, so replacing the builder (`*b = NetlistBuilder::new(..)`) does not escape either check.
+  Behaviour change: a builder created inside a closure cannot use a module name that is being
+  defined around it.
+- **Builders a build creates for itself are metered.**  While a `define_once` runs on a thread, a
+  new `NetlistBuilder` charges what it stores to that netlist's reuse meter.  The bound is on
+  charged builder work only; other computation, and builders on threads the closure starts, are
+  outside it.
 - **The reference stands where the caller stands** (module name, ancestors, depth), so
-  `DuplicateName` and `ModuleDepth` apply to it as to a first build.  A build that replaces its
-  reference builder is `BadParameter`.
-- Only the modules `build` creates are compared; other modules in the builder are kept.
+  `DuplicateName` and `ModuleDepth` apply to it as to a first build.
+- **The reference can instantiate earlier modules.**  It looks them up in the caller's netlist
+  (shared, not copied), so reusing a block that instantiates a module defined before it no longer
+  fails with `UnknownModule`.  Only the modules `build` creates are compared; other modules in the
+  builder are kept.
+- **A build that replaces its builder** is `BadParameter`, on a first build as on a reuse.
+- **A build that panics poisons the builder** (`BuildError::Poisoned`), as a `define_module`
+  closure does.  The builder keeps the modules it had.
+
+Limitations:
+
+- **The names in progress are per thread, not per netlist.**  A side builder created inside a
+  closure cannot `define_once` or `define_module` a name whose definition is in progress around it,
+  although it is another netlist, and the `define_once` nesting limit counts across netlists.
+- **Side netlists are charged.**  Everything a builder created inside a `define_once` closure stores
+  goes to the reuse meter, so a large side netlist can get `TooMuchReuseWork` with no reuse at all.
+
+### Fixed: a nested reuse accepted a module that a first build refuses (#23056)
+
+A soundness bug that predates this round of changes.  A `define_once` run inside a reuse build
+compared its modules only with those of the build around it, not with the netlist's.  A module that
+the netlist already held with another body (say `x` as a buffer, built here as an inverter) was
+silently dropped and the reuse succeeded, where a first build reports `ModuleExists("x")`.  Every
+reference now compares with the modules of all the builders around it.  No netlist that was built
+changes: only the error is new.
+
+### Breaking: `BuildError`
+
+`BuildError` gained `TooMuchReuseWork` and `RecursiveDefinition` and is now `#[non_exhaustive]`:
+a `match` on it outside this crate needs a wildcard arm.  Both the new variants and the attribute
+are visible to SemVer.
 
 ## Unreleased
 
