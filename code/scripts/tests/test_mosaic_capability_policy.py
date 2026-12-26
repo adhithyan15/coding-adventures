@@ -1133,6 +1133,105 @@ class StandingIndirections(Repository):
         self.assertEqual(calls, [(private, {})])
 
 
+class GitDependencies(Repository):
+    """No tracked manifest may take code from a git source (CI-S18)."""
+
+    URL = '"https://example.invalid/r.git"'
+
+    #: One manifest tail per place cargo reads a source from.
+    TABLES: ClassVar[dict[str, str]] = {
+        "dependencies": "[dependencies]\ndep = {{ git = {url} }}\n",
+        "dev-dependencies": "[dev-dependencies]\ndep = {{ git = {url} }}\n",
+        "build-dependencies": "[build-dependencies]\ndep = {{ git = {url} }}\n",
+        "dev_dependencies": "[dev_dependencies]\ndep = {{ git = {url} }}\n",
+        "build_dependencies": "[build_dependencies]\ndep = {{ git = {url} }}\n",
+        "target.cfg(unix).dependencies": "[target.'cfg(unix)'.dependencies]\ndep = {{ git = {url} }}\n",
+        "target.cfg(unix).dev-dependencies": "[target.'cfg(unix)'.dev-dependencies]\ndep = {{ git = {url} }}\n",
+        "target.cfg(unix).build-dependencies": "[target.'cfg(unix)'.build-dependencies]\ndep = {{ git = {url} }}\n",
+        "workspace.dependencies": "[workspace.dependencies]\ndep = {{ git = {url} }}\n",
+        "patch.crates-io": "[patch.crates-io]\ndep = {{ git = {url} }}\n",
+        "replace": '[replace]\n"dep:1.0.0" = {{ git = {url} }}\n',
+    }
+
+    #: Spellings of one declaration, all the same table to a TOML parser.
+    SPELLINGS: ClassVar[dict[str, str]] = {
+        "dotted key": "[dependencies]\ndep.git = {url}\n",
+        "inline table": 'dependencies = {{ dep = {{ git = {url}, branch = "m" }} }}\n',
+        "own table": "[dependencies.dep]\ngit = {url}\n",
+        "quoted key": '[dependencies]\ndep = {{ "git" = {url} }}\n',
+    }
+
+    def refusal(self, tail: str, crate_dir: str = FIXTURE) -> str:
+        """Why ``load_manifests`` refuses ``crate_dir``'s manifest with ``tail``."""
+
+        head = '[package]\nname = "mosaic-fixture"\nversion = "0.1.0"\n'
+        # An inline top-level table has to come before the first header.
+        text = tail + head if tail.startswith("dependencies") else head + tail
+        self.write(crate_dir + "/Cargo.toml", text.format(url=self.URL))
+        with self.assertRaises(policy.PolicyError) as caught:
+            policy.load_manifests(self.root)
+        return str(caught.exception)
+
+    def test_every_table_is_refused_by_name(self) -> None:
+        for table, tail in self.TABLES.items():
+            with self.subTest(table):
+                message = self.refusal(tail)
+                self.assertIn(f"{FIXTURE}/Cargo.toml", message)
+                self.assertIn("git dependencies are not allowed", message)
+                self.assertIn(table, message)
+                self.assertIn("dep", message)
+
+    def test_every_spelling_is_refused(self) -> None:
+        for spelling, tail in self.SPELLINGS.items():
+            with self.subTest(spelling):
+                self.assertIn("git dependencies are not allowed", self.refusal(tail))
+
+    def test_path_and_version_dependencies_and_a_crate_called_git_pass(self) -> None:
+        self.write(
+            FIXTURE + "/Cargo.toml",
+            '[package]\nname = "mosaic-fixture"\nversion = "0.1.0"\n'
+            '[package.metadata.x]\ngit = "not a dependency"\n'
+            '[dependencies]\ngit = "1"\nplain = { path = "../plain", features = ["git"] }\n'
+            '[patch.crates-io]\nother = { path = "../plain" }\n',
+        )
+        self.assertIn(FIXTURE, policy.load_manifests(self.root))
+
+    def test_select_runs_everything_and_check_exits_2_wherever_it_is(self) -> None:
+        other = self.add_crate("plain")  # ungated: no trigger file of the gate
+        self.commit()
+        for crate_dir in (FIXTURE, other):
+            with self.subTest(crate_dir):
+                manifest = self.root / crate_dir / "Cargo.toml"
+                before = manifest.read_text()
+                self.write(crate_dir + "/Cargo.toml", before + self.TABLES["dependencies"].format(url=self.URL))
+                self.commit()
+                self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+                for extra in ((), (f"--crates={FIXTURE}",), ("--setcheck", "--crates=")):
+                    code, out = self.gate(self.fake(CLEAN_STUB), *extra)
+                    self.assertEqual(code, 2, out)
+                    self.assertIn(f"{crate_dir}/Cargo.toml: dependencies.dep", out)
+                self.write(crate_dir + "/Cargo.toml", before)
+                self.commit()
+
+    def test_a_hostile_dependency_name_stays_on_one_line(self) -> None:
+        self.write(
+            FIXTURE + "/Cargo.toml",
+            '[package]\nname = "mosaic-fixture"\nversion = "0.1.0"\n'
+            f'[dependencies]\n"x\\n::error::##[y]" = {{ git = {self.URL} }}\n',
+        )
+        code, out = self.gate(self.fake(CLEAN_STUB))
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("\n::", out)
+        self.assertNotIn("##[", out)
+
+    def test_a_misshapen_dependency_table_is_a_clean_error(self) -> None:
+        for tail in ("dependencies = 1\n", "target = 1\n", "patch = 1\n", "workspace = 1\n", "replace = 1\n"):
+            with self.subTest(tail):
+                self.write(FIXTURE + "/Cargo.toml", tail + '[package]\nname = "mosaic-fixture"\n')
+                with self.assertRaisesRegex(policy.PolicyError, "expected a table"):
+                    policy.load_manifests(self.root)
+
+
 class LockfilesAndTheTree(Repository):
     def setUp(self) -> None:
         super().setUp()

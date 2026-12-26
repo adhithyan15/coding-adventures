@@ -73,6 +73,9 @@ Fail closed
 Every unknown is an error.  The parser below accepts exactly the analyzer's
 report format and nothing else, and the data files may not carry an unknown or
 repeated key, so a typo cannot silently switch a check off.
+A ``git =`` dependency in any tracked manifest under ``code/packages`` or
+``code/programs`` is an error too: in-repository code reached through one
+would not be in the set.
 
 Usage::
 
@@ -1291,8 +1294,79 @@ def tree_state(root: Path) -> tuple[str, str]:
     )
 
 
+# ---------------------------------------------------------------------------
+# No git dependencies
+# ---------------------------------------------------------------------------
+
+#: Every name cargo reads a dependency table under, old spellings included.
+_DEPENDENCY_SECTIONS = (
+    "dependencies",
+    "dev-dependencies",
+    "dev_dependencies",
+    "build-dependencies",
+    "build_dependencies",
+)
+
+
+def dependency_tables(where: str, manifest: dict) -> list[tuple[str, dict]]:
+    """``(table name, table)`` for every place a manifest says where code comes from.
+
+    ::
+
+        [dependencies] [dev-dependencies] [build-dependencies]
+        [target.<cfg>.<any of those>]
+        [workspace.dependencies]
+        [patch.<source>]
+        [replace]
+    """
+
+    def table(name: str, value: object) -> dict:
+        return _table(f"{where}: {name}", value)
+
+    scopes = [("", manifest)]
+    for cfg, target in table("target", manifest.get("target", {})).items():
+        scopes.append((f"target.{cfg}.", table(f"target.{cfg}", target)))
+    found = [
+        (prefix + section, table(prefix + section, scope[section]))
+        for prefix, scope in scopes
+        for section in _DEPENDENCY_SECTIONS
+        if section in scope
+    ]
+    workspace = table("workspace", manifest.get("workspace", {}))
+    if "dependencies" in workspace:
+        found.append(("workspace.dependencies", table("workspace.dependencies", workspace["dependencies"])))
+    for source, entries in table("patch", manifest.get("patch", {})).items():
+        found.append((f"patch.{source}", table(f"patch.{source}", entries)))
+    found.append(("replace", table("replace", manifest.get("replace", {}))))
+    return found
+
+
+def refuse_git_dependencies(where: str, manifest: dict) -> None:
+    """Raise if the manifest takes any code from a git source.
+
+    Cargo checks a git dependency out under ``CARGO_HOME``, so to the closure
+    it looks like a registry crate.  But the URL can name this repository, and
+    then code from here would ship without being in the set.  One URL has many
+    spellings, so none is matched: every git source is refused, dev-dependencies
+    too, because the rule is about manifests and is checked without cargo.
+
+    ``dep = { git = .. }``, ``dep.git = ..`` and ``[dependencies.dep]`` are the
+    same table once parsed.  A version string (``git = "1"``, a crate that
+    happens to be called ``git``) has no source to refuse.
+    """
+
+    for name, entries in dependency_tables(where, manifest):
+        for dependency, spec in entries.items():
+            if isinstance(spec, dict) and "git" in spec:
+                raise PolicyError(log_safe(f"{where}: {name}.{dependency}: git dependencies are not allowed"))
+
+
 def load_manifests(root: Path) -> dict[str, dict]:
-    """Every tracked ``Cargo.toml`` under packages and programs, parsed."""
+    """Every tracked ``Cargo.toml`` under packages and programs, parsed.
+
+    A git dependency in any of them is an error, so ``select`` (which reads
+    them all on every run) answers ``full`` and ``check`` exits 2.
+    """
 
     # Only where crates live: elsewhere under code/ is not checked out in
     # every job (the human-languages corpus), and could not be read there.
@@ -1307,6 +1381,7 @@ def load_manifests(root: Path) -> dict[str, dict]:
             if not crate.isprintable():
                 raise PolicyError(f"a crate directory has control characters: {crate!r}")
             manifests[crate] = parse_toml(name, read_text(root / name))
+            refuse_git_dependencies(name, manifests[crate])
     return manifests
 
 

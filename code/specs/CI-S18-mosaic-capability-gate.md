@@ -157,6 +157,22 @@ above. So:
 
 Each of these makes `select` answer `full` and `check` exit 2.
 
+## No git dependencies
+
+A git checkout lives under `CARGO_HOME`, so the closure would count it as
+external, like a registry crate, even when its URL names this repository. One
+URL has many spellings, so none is matched: **every** `git =` source is
+refused, in every tracked `Cargo.toml` under `code/packages` and
+`code/programs`, gated or not. That covers `[dependencies]`,
+`[dev-dependencies]`, `[build-dependencies]` and their underscore spellings,
+the same three under `[target.<cfg>]`, `[workspace.dependencies]`,
+`[patch.*]` and `[replace]`. The error names the manifest, the table and the
+dependency.
+
+The check sits in the one pass that reads those manifests, which `select` makes
+on every run. So a new `git =` line gives `full`, and `check` exits 2, whether
+or not the manifest is one of the files that can move the set.
+
 ## What can change a finding
 
 Only a crate's own files, so a crate is checked when they change. The analyzer
@@ -272,13 +288,13 @@ run turns green again once the total is back down.
   `cargo metadata` resolve graph. That is cheap for other members of a
   workspace already resolved; covering the rest means resolving every
   workspace in the repository, not only those that hold a gated crate.
-- A `git =` dependency on this repository's own URL counts as external, like a
-  registry crate, so in-repository code reached that way is not in the set.
-  The configuration allowlist refuses `source` replacement altogether, but a
-  plain `git =` dependency in a manifest is not refused. Follow-up: refuse
-  every git dependency in every tracked manifest under `code/packages` and
-  `code/programs`. There are none today, and refusing all of them avoids
-  matching the many spellings of one URL.
+- `git =` is refused only under `code/packages` and `code/programs`. A
+  manifest elsewhere is not read; a gated crate cannot take a path dependency
+  there, but a `package.workspace` root there would not be checked.
+- A dependency may name its own registry with `registry-index = "<url>"` in the
+  manifest, with no configuration. Cargo treats it as a registry crate, so it
+  is outside the set even if the index and its packed crates are files in this
+  repository. It is not refused.
 
 ## Later phases
 
