@@ -654,6 +654,29 @@ fn cwe863_an_operators_invite_lifts_a_ban_on_join_but_not_on_speech() {
 }
 
 #[test]
+fn cwe863_a_newer_ban_drops_the_invitations_it_matches() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    join(&mut s, 4, "dave");
+    say(&mut s, 1, "MODE", &["#c", "+i"]);
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    say(&mut s, 1, "INVITE", &["dave", "#c"]);
+    say(&mut s, 1, "MODE", &["#c", "+b", "CAR*!*@10.0.*"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 474 ");
+    // The guest the ban does not match keeps the invitation.
+    assert!(joins(&mut s, 4, "#c"));
+    // A fresh invitation, issued after the ban, lifts it.
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    assert!(joins(&mut s, 3, "#c"));
+}
+
+#[test]
+fn cwe20_a_channel_name_cannot_hold_a_comma() {
+    let mut s = two_in_a_channel();
+    only_to(&mut s, 1, "INVITE", &["bob", "#a,b"], " 403 alice #a,b ");
+}
+
+#[test]
 fn cwe862_a_members_invite_does_not_lift_a_ban() {
     let mut s = two_in_a_channel();
     join(&mut s, 3, "carol");

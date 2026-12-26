@@ -191,11 +191,11 @@ fn is_channel_target(target: &str) -> bool {
 
 /// A name a channel may have.  It is a middle param of 353, 332 and friends.
 fn valid_channel_name(name: &str) -> bool {
-    // BEL (^G) is excluded by name in RFC 2811 §2.1; a comma cannot get here
-    // from `JOIN`, which splits on it.
+    // RFC 2811 §2.1 excludes comma and BEL (^G) by name.  `JOIN` splits on the
+    // comma, but `INVITE` takes one name and must refuse it here.
     is_channel_target(name)
         && is_middle(name)
-        && !name.contains('\x07')
+        && !name.contains([',', '\x07'])
         && name.len() <= MAX_CHANNEL_NAME_BYTES
 }
 
@@ -2207,9 +2207,29 @@ impl IRCServer {
             return self.too_long(conn_id);
         }
 
+        // A newer ban beats an older invitation: forget the guests that a mask
+        // added here matches.  A later `INVITE` lifts the ban again.
+        let new_masks: Vec<&String> = changes
+            .iter()
+            .filter(|change| change.letter == 'b' && change.adding)
+            .filter_map(|change| change.param.as_ref())
+            .collect();
+        let uninvited: Vec<String> = self.channels[chan_name]
+            .invite_list
+            .iter()
+            .filter(|nick| {
+                self.registered_conn(nick).is_some_and(|id| {
+                    let guest = self.clients[&id].mask();
+                    new_masks.iter().any(|ban| mask_matches(ban, &guest))
+                })
+            })
+            .cloned()
+            .collect();
+
         let Some(channel) = self.channels.get_mut(chan_name) else {
             return vec![];
         };
+        channel.invite_list.retain(|nick| !uninvited.contains(nick));
         channel.ban_list = bans;
         for change in changes {
             match change.letter {
