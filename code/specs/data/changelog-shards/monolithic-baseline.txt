@@ -1,4 +1,4 @@
-# CI-S18 R3: package directories with CHANGELOG.md and no CHANGELOG.d.
+# CI-S20 R3: package directories with CHANGELOG.md and no CHANGELOG.d.
 # This list may only shrink. Remove a line when you shard the package.
 code/packages/c/aarch64-encoder
 code/packages/c/activation-functions

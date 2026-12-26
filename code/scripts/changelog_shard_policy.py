@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Check every ``CHANGELOG.d`` under ``code/`` (CI-S18).
+"""Check every ``CHANGELOG.d`` under ``code/`` (CI-S20).
 
 The entry file: the only part of the check that runs git, writes a file or
 prints. The rules are in ``changelog_shard_core.py`` and the specification in
-``code/specs/CI-S18-sharded-changelog-ratchet.md``.
+``code/specs/CI-S20-sharded-changelog-ratchet.md``.
 
 Usage::
 
     python3 code/scripts/changelog_shard_policy.py check [--base-ref origin/main]
+    python3 code/scripts/changelog_shard_policy.py prune
     python3 code/scripts/changelog_shard_policy.py write
 
 Files are listed and read from git (``ls-files``, ``ls-tree``, ``cat-file``),
 so a sparse checkout is checked in full. ``check`` reads the index: ``git add``
-new shards and baseline edits before running it. Exit status: 0 clean, 1
-findings, 2 the check could not tell.
+new shards and baseline edits before running it. Exit status: 0 no new
+violation (stale entries only warn), 1 findings, 2 the check could not tell.
 """
 
 from __future__ import annotations
@@ -120,7 +121,7 @@ def main(
     problem: Callable[[str], None] = lambda line: print(line, file=sys.stderr),
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=["check", "write"])
+    parser.add_argument("command", choices=["check", "prune", "write"])
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--rev", help="check this commit instead of the index")
     parser.add_argument("--base-ref", help="fail if a baseline grew since REF")
@@ -128,26 +129,36 @@ def main(
     if repo is None:
         repo = GitRepo(git_runner(args.root))
     try:
-        if args.command == "write":
-            for path, text in core.current_baselines(repo, args.rev).items():
+        if args.command != "check":
+            make = (
+                core.current_baselines
+                if args.command == "write"
+                else core.pruned_baselines
+            )
+            made = make(repo, args.rev)
+            for path, text in made.items():
                 write(args.root / path, text)
                 info(f"wrote {path}; review the diff: a baseline may only shrink")
+            if not made:
+                info("CI-S20: no stale entries")
             return 0
         result = core.check(repo, args.rev, args.base_ref)
     except core.PolicyError as error:
-        problem(f"CI-S18: {error}")
+        problem(f"CI-S20: {error}")
         return 2
     for note in result.notes:
-        info(f"CI-S18 note: {note}")
+        info(f"CI-S20 note: {note}")
+    for warning in result.warnings:
+        info(f"CI-S20 WARNING: {warning}")
     for finding in result.findings:
         problem(finding)
     if result.findings:
         problem(
-            f"CI-S18: {len(result.findings)} finding(s); see code/specs/CI-S18-*.md"
+            f"CI-S20: {len(result.findings)} finding(s); see code/specs/CI-S20-*.md"
         )
         return 1
     info(
-        f"CI-S18: clean. {result.shard_dirs} CHANGELOG.d directories, "
+        f"CI-S20: no new violations. {result.shard_dirs} CHANGELOG.d directories, "
         f"{result.repeated} with baselined repeated ranks, "
         f"{result.monoliths} baselined monolithic changelogs."
     )

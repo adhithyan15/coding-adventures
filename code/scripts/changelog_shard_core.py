@@ -1,4 +1,4 @@
-"""The pure half of the sharded-changelog check (CI-S18).
+"""The pure half of the sharded-changelog check (CI-S20).
 
 Why this exists
 ===============
@@ -20,14 +20,17 @@ How the baselines work
 ======================
 
 Some directories already break the rules. They are listed, and the list may
-only get shorter (a "ratchet")::
+only get shorter (a "ratchet"). Only a *new* violation fails::
 
                         tree breaks rule?
                         yes              no
-    listed in baseline  allowed          FAIL: stale entry, delete it
+    listed in baseline  allowed          WARN: stale entry, delete it
     not listed          FAIL: finding    fine
 
     and, against the merge base: a line that was not there before FAILS.
+
+A stale entry only warns so that a pull request which was already open, and
+shards a listed package, cannot turn main red when it merges.
 
 No host access
 ==============
@@ -50,6 +53,8 @@ from typing import Protocol
 DATA_DIR = "code/specs/data/changelog-shards"
 RANKS_BASELINE = f"{DATA_DIR}/repeated-ranks-baseline.txt"
 MONOLITHS_BASELINE = f"{DATA_DIR}/monolithic-baseline.txt"
+EMPTY_BASELINE = f"{DATA_DIR}/empty-shards-baseline.txt"
+BASELINES = (RANKS_BASELINE, MONOLITHS_BASELINE, EMPTY_BASELINE)
 
 SHARD_DIR = "CHANGELOG.d"
 META = "_meta.md"
@@ -65,12 +70,16 @@ CONFLICT_RE = re.compile(r"^(<{7}|>{7}) ", re.MULTILINE)
 
 HEADERS = {
     RANKS_BASELINE: (
-        "# CI-S18 R2: shard directories that already repeated a rank.\n"
+        "# CI-S20 R2: shard directories that already repeated a rank.\n"
         "# This list may only shrink. Remove a line when its ranks are unique.\n"
     ),
     MONOLITHS_BASELINE: (
-        "# CI-S18 R3: package directories with CHANGELOG.md and no CHANGELOG.d.\n"
+        "# CI-S20 R3: package directories with CHANGELOG.md and no CHANGELOG.d.\n"
         "# This list may only shrink. Remove a line when you shard the package.\n"
+    ),
+    EMPTY_BASELINE: (
+        "# CI-S20 R4: shard files that were already 0 bytes.\n"
+        "# This list may only shrink. Remove a line when the entry is written.\n"
     ),
 }
 
@@ -118,6 +127,7 @@ class Tree:
 class Result:
     findings: list[str]
     notes: list[str]
+    warnings: list[str]
     shard_dirs: int = 0
     repeated: int = 0
     monoliths: int = 0
@@ -195,7 +205,7 @@ def content_finding(path: str, data: bytes) -> str | None:
 
 
 def parse_baseline(data: bytes, where: str) -> set[str]:
-    """One directory per line, sorted and unique, so diffs stay readable."""
+    """One path per line, sorted and unique, so diffs stay readable."""
 
     try:
         text = data.decode("utf-8")
@@ -207,27 +217,27 @@ def parse_baseline(data: bytes, where: str) -> set[str]:
     return set(lines)
 
 
-def format_baseline(path: str, directories: Iterable[str]) -> str:
-    return HEADERS[path] + "".join(f"{d}\n" for d in sorted(set(directories)))
+def format_baseline(path: str, lines: Iterable[str]) -> str:
+    return HEADERS[path] + "".join(f"{x}\n" for x in sorted(set(lines)))
 
 
-def ratchet_findings(
-    rule: str, baseline: str, actual: set[str], listed: set[str], new: str, stale: str
+def stale_warnings(
+    rule: str, baseline: str, actual: set[str], listed: set[str], why: str
 ) -> list[str]:
-    """Compare the tree with one baseline in both directions."""
+    """Entries the tree no longer needs, with the exact line to delete."""
 
-    return [f"{rule} {d}: {new}" for d in sorted(actual - listed)] + [
-        f"{rule} {d}: stale entry in {baseline} ({stale}); delete the line"
-        for d in sorted(listed - actual)
+    return [
+        f"{rule} stale entry ({why}): delete the line `{x}` from {baseline}"
+        for x in sorted(listed - actual)
     ]
 
 
 def growth_findings(baseline: str, current: set[str], base: set[str]) -> list[str]:
-    """R4: nothing may be added to a baseline."""
+    """R5: nothing may be added to a baseline."""
 
     return [
-        f"R4 {d}: added to {baseline} since the base ref; baselines only shrink"
-        for d in sorted(current - base)
+        f"R5 {x}: added to {baseline} since the base ref; baselines only shrink"
+        for x in sorted(current - base)
     ]
 
 
@@ -242,10 +252,27 @@ def baseline_from(repo: Repo, tree: Tree, path: str) -> set[str] | None:
     return parse_baseline(repo.blobs([entry.oid])[entry.oid], path)
 
 
-def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Result:
-    """Apply R1 to R4 to the tree at ``rev`` (None: the index)."""
+@dataclass(frozen=True)
+class Scan:
+    """Every violation the tree holds, baselined or not."""
 
-    tree = survey(repo.entries(rev))
+    findings: list[str]  # R1, which has no baseline
+    #: shard directory -> rank -> the names sharing it
+    repeats: dict[str, dict[str, list[str]]]
+    monoliths: set[str]
+    empty: set[str]  # paths of 0-byte shards
+
+    def violations(self) -> dict[str, set[str]]:
+        """baseline path -> the lines the tree actually needs there."""
+
+        return {
+            RANKS_BASELINE: set(self.repeats),
+            MONOLITHS_BASELINE: self.monoliths,
+            EMPTY_BASELINE: self.empty,
+        }
+
+
+def scan(repo: Repo, tree: Tree) -> Scan:
     if not tree.shard_dirs:
         # An empty listing would otherwise pass every rule.
         raise PolicyError("found no CHANGELOG.d under code/; refusing to pass")
@@ -267,41 +294,60 @@ def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Re
             repeats[directory] = found
 
     contents = repo.blobs(sorted({e.oid for e in readable}))
+    empty = set()
     for entry in sorted(readable, key=lambda e: e.path):
-        if reason := content_finding(entry.path, contents[entry.oid]):
+        if not contents[entry.oid]:
+            empty.add(entry.path)
+        elif reason := content_finding(entry.path, contents[entry.oid]):
             findings.append(reason)
+    return Scan(findings, repeats, tree.monoliths, empty)
 
-    listed: dict[str, set[str]] = {}
-    for path in (RANKS_BASELINE, MONOLITHS_BASELINE):
-        found_list = baseline_from(repo, tree, path)
-        if found_list is None:
+
+def listed_in(repo: Repo, tree: Tree) -> dict[str, set[str]]:
+    """The baselines of the tree being checked; all of them must be there."""
+
+    listed = {}
+    for path in BASELINES:
+        found = baseline_from(repo, tree, path)
+        if found is None:
             raise PolicyError(f"{path} is missing from the tree being checked")
-        listed[path] = found_list
+        listed[path] = found
+    return listed
+
+
+def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Result:
+    """Apply R1 to R5 to the tree at ``rev`` (None: the index)."""
+
+    tree = survey(repo.entries(rev))
+    seen = scan(repo, tree)
+    listed = listed_in(repo, tree)
+    findings = list(seen.findings)
 
     # Name the colliding files for new offenders: that is what gets renamed.
-    for directory in sorted(set(repeats) - listed[RANKS_BASELINE]):
-        for rank, names in repeats[directory].items():
+    for directory in sorted(set(seen.repeats) - listed[RANKS_BASELINE]):
+        for rank, names in seen.repeats[directory].items():
             findings.append(
                 f"R2 {directory}: rank {rank} is used by {', '.join(names)}; "
                 "give the newer shard the next free rank"
             )
-    findings += ratchet_findings(
-        "R2",
-        RANKS_BASELINE,
-        set(repeats) & listed[RANKS_BASELINE],
-        listed[RANKS_BASELINE],
-        "",
-        "no rank is repeated there now",
-    )
-    findings += ratchet_findings(
-        "R3",
-        MONOLITHS_BASELINE,
-        tree.monoliths,
-        listed[MONOLITHS_BASELINE],
-        f"has {MONOLITH} and no {SHARD_DIR}; start sharded "
-        f"({SHARD_DIR}/{META} plus one file per entry)",
-        f"no longer a directory with only {MONOLITH}",
-    )
+    findings += [
+        f"R3 {d}: has {MONOLITH} and no {SHARD_DIR}; start sharded "
+        f"({SHARD_DIR}/{META} plus one file per entry)"
+        for d in sorted(seen.monoliths - listed[MONOLITHS_BASELINE])
+    ]
+    findings += [
+        f"R4 {p}: empty shard; write the entry"
+        for p in sorted(seen.empty - listed[EMPTY_BASELINE])
+    ]
+
+    actual = seen.violations()
+    warnings: list[str] = []
+    for rule, path, why in (
+        ("R2", RANKS_BASELINE, "no rank is repeated there now"),
+        ("R3", MONOLITHS_BASELINE, f"not a directory with only {MONOLITH}"),
+        ("R4", EMPTY_BASELINE, "no empty shard at that path"),
+    ):
+        warnings += stale_warnings(rule, path, actual[path], listed[path], why)
 
     notes: list[str] = []
     if base_ref is not None:
@@ -314,16 +360,34 @@ def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Re
                 findings += growth_findings(path, current, base)
 
     return Result(
-        findings, notes, len(tree.shard_dirs), len(repeats), len(tree.monoliths)
+        findings,
+        notes,
+        warnings,
+        len(tree.shard_dirs),
+        len(seen.repeats),
+        len(seen.monoliths),
     )
 
 
 def current_baselines(repo: Repo, rev: str | None = None) -> dict[str, str]:
     """The baseline files that describe the tree as it is now."""
 
-    tree = survey(repo.entries(rev))
-    repeats = [d for d, files in tree.shard_dirs.items() if repeated_ranks(files)]
+    seen = scan(repo, survey(repo.entries(rev)))
     return {
-        RANKS_BASELINE: format_baseline(RANKS_BASELINE, repeats),
-        MONOLITHS_BASELINE: format_baseline(MONOLITHS_BASELINE, tree.monoliths),
+        path: format_baseline(path, lines) for path, lines in seen.violations().items()
+    }
+
+
+def pruned_baselines(repo: Repo, rev: str | None = None) -> dict[str, str]:
+    """The baseline files that lose lines, without their stale entries.
+
+    An intersection, so pruning can never add a line.
+    """
+
+    tree = survey(repo.entries(rev))
+    actual = scan(repo, tree).violations()
+    return {
+        path: format_baseline(path, lines & actual[path])
+        for path, lines in listed_in(repo, tree).items()
+        if lines - actual[path]
     }

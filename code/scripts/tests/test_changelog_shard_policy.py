@@ -1,4 +1,4 @@
-"""Unit tests and negative controls for the sharded-changelog check (CI-S18).
+"""Unit tests and negative controls for the sharded-changelog check (CI-S20).
 
 Everything runs against in-memory fakes: a repository is a dict of paths, and
 the git adapter is fed canned command output. No test starts git or writes a
@@ -38,6 +38,8 @@ def clean_tree() -> dict[str, object]:
         f"{OLD}/CHANGELOG.md": "# Changelog\n",
         core.RANKS_BASELINE: baseline(f"{DUP}/CHANGELOG.d"),
         core.MONOLITHS_BASELINE: baseline(OLD),
+        core.EMPTY_BASELINE: baseline(f"{DUP}/CHANGELOG.d/00020-empty.md"),
+        f"{DUP}/CHANGELOG.d/00020-empty.md": "",
     }
 
 
@@ -105,10 +107,26 @@ class RuleTests(unittest.TestCase):
             )
         self.assertEqual(findings(tree), [])
 
-    def test_stale_rank_entry_fails(self) -> None:
+    def assert_stale(self, tree: dict, *wanted: str) -> None:
+        result = core.check(FakeRepo(tree, clean_tree()), base_ref="main")
+        self.assertEqual(result.findings, [])
+        self.assert_one(result.warnings, "stale entry", "delete the line", *wanted)
+
+    def test_stale_rank_entry_warns(self) -> None:
         tree = clean_tree()
         del tree[f"{DUP}/CHANGELOG.d/00010-b.md"]
-        self.assert_one(findings(tree), "R2", DUP, "stale entry")
+        self.assert_stale(tree, "R2", f"`{DUP}/CHANGELOG.d`", core.RANKS_BASELINE)
+
+    def test_new_empty_shard_fails(self) -> None:
+        for name in ("00030-x.md", "_meta.md"):
+            tree = clean_tree()
+            tree[f"{PKG}/CHANGELOG.d/{name}"] = ""
+            self.assert_one(findings(tree), "R4", name, "empty shard")
+
+    def test_stale_empty_shard_entry_warns(self) -> None:
+        tree = clean_tree()
+        tree[f"{DUP}/CHANGELOG.d/00020-empty.md"] = "- written\n"
+        self.assert_stale(tree, "R4", "00020-empty.md", core.EMPTY_BASELINE)
 
     def test_new_monolith_fails(self) -> None:
         for root in ("packages", "programs"):
@@ -122,13 +140,13 @@ class RuleTests(unittest.TestCase):
         tree["docs/CHANGELOG.md"] = "x"
         self.assertEqual(findings(tree), [])
 
-    def test_stale_monolith_entry_fails_after_sharding_or_removal(self) -> None:
+    def test_stale_monolith_entry_warns_after_sharding_or_removal(self) -> None:
         sharded = clean_tree()
         sharded[f"{OLD}/CHANGELOG.d/_meta.md"] = "# Changelog\n"
         removed = clean_tree()
         del removed[f"{OLD}/CHANGELOG.md"]
         for tree in (sharded, removed):
-            self.assert_one(findings(tree), "R3", OLD, "stale entry")
+            self.assert_stale(tree, "R3", f"`{OLD}`", core.MONOLITHS_BASELINE)
 
     def test_growth_against_the_base_fails_even_when_the_tree_agrees(self) -> None:
         tree = clean_tree()
@@ -138,7 +156,7 @@ class RuleTests(unittest.TestCase):
         tree[core.MONOLITHS_BASELINE] = baseline("code/packages/go/new", OLD)
         found = findings(tree, base=clean_tree())
         self.assertEqual(len(found), 2, found)
-        self.assertTrue(all(x.startswith("R4") for x in found), found)
+        self.assertTrue(all(x.startswith("R5") for x in found), found)
 
     def test_shrinking_against_the_base_passes(self) -> None:
         tree = clean_tree()
@@ -149,7 +167,7 @@ class RuleTests(unittest.TestCase):
     def test_base_without_baselines_is_reported_not_failed(self) -> None:
         result = core.check(FakeRepo(clean_tree(), {}), base_ref="main")
         self.assertEqual(result.findings, [])
-        self.assertEqual(len(result.notes), 2)
+        self.assertEqual(len(result.notes), 3)
 
     def test_parse_failures(self) -> None:
         cases = {
@@ -210,6 +228,25 @@ class FailClosedTests(unittest.TestCase):
         self.assert_refused(clean_tree(), "cannot resolve", base_ref="nope")
 
 
+class PruneTests(unittest.TestCase):
+    def test_removes_stale_lines_only_and_never_adds(self) -> None:
+        tree = clean_tree()
+        del tree[f"{OLD}/CHANGELOG.md"]
+        tree["code/packages/go/new/CHANGELOG.md"] = "x"  # new: stays unlisted
+        pruned = core.pruned_baselines(FakeRepo(tree))
+        self.assertEqual(list(pruned), [core.MONOLITHS_BASELINE])
+        self.assertEqual(
+            core.parse_baseline(pruned[core.MONOLITHS_BASELINE].encode(), "p"), set()
+        )
+        tree.update(pruned)
+        result = core.check(FakeRepo(tree))
+        self.assertEqual(result.warnings, [])
+        self.assertEqual(len(result.findings), 1, result.findings)
+
+    def test_nothing_to_prune(self) -> None:
+        self.assertEqual(core.pruned_baselines(FakeRepo(clean_tree())), {})
+
+
 class WriteTests(unittest.TestCase):
     def test_current_baselines_describe_the_tree(self) -> None:
         tree = clean_tree()
@@ -236,7 +273,7 @@ class MainTests(unittest.TestCase):
     def test_exit_statuses(self) -> None:
         code, out, err, _ = self.run_main(["check"], clean_tree())
         self.assertEqual((code, err), (0, []))
-        self.assertIn("clean. 2 CHANGELOG.d", out[0])
+        self.assertIn("no new violations. 2 CHANGELOG.d", out[0])
 
         tree = clean_tree()
         del tree[f"{PKG}/CHANGELOG.d/_meta.md"]
@@ -255,13 +292,29 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("growth not checked", out[0])
 
-    def test_write_writes_exactly_the_two_baselines(self) -> None:
+    def test_write_writes_exactly_the_three_baselines(self) -> None:
         code, _, _, written = self.run_main(["write", "--root", "/r"], clean_tree())
         self.assertEqual(code, 0)
-        self.assertEqual(
-            set(written),
-            {Path("/r") / core.RANKS_BASELINE, Path("/r") / core.MONOLITHS_BASELINE},
-        )
+        self.assertEqual(set(written), {Path("/r") / p for p in core.BASELINES})
+
+    def test_stale_entry_prints_a_warning_and_exits_0(self) -> None:
+        tree = clean_tree()
+        del tree[f"{OLD}/CHANGELOG.md"]
+        code, out, err, _ = self.run_main(["check"], tree)
+        self.assertEqual((code, err), (0, []))
+        self.assertIn("WARNING: R3 stale entry", out[0])
+        self.assertIn(f"delete the line `{OLD}`", out[0])
+
+    def test_prune(self) -> None:
+        tree = clean_tree()
+        del tree[f"{OLD}/CHANGELOG.md"]
+        code, _, _, written = self.run_main(["prune", "--root", "/r"], tree)
+        self.assertEqual(code, 0)
+        self.assertEqual(list(written), [Path("/r") / core.MONOLITHS_BASELINE])
+
+        code, out, _, written = self.run_main(["prune"], clean_tree())
+        self.assertEqual((code, written), (0, {}))
+        self.assertIn("no stale entries", out[0])
 
 
 class GitAdapterTests(unittest.TestCase):

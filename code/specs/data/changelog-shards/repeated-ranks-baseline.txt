@@ -1,4 +1,4 @@
-# CI-S18 R2: shard directories that already repeated a rank.
+# CI-S20 R2: shard directories that already repeated a rank.
 # This list may only shrink. Remove a line when its ranks are unique.
 code/assumptions/CHANGELOG.d
 code/learning/human-languages/bengali/CHANGELOG.d
