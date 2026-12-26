@@ -8923,6 +8923,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4x-isa"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cpu-lockstep",
+ "hw-proof",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "ingot8-isa-table-check"
 version = "0.1.0"
 dependencies = [
