@@ -1,0 +1,14 @@
+[package]
+name = "coding_adventures_network_join"
+version = "0.1.0"
+edition = "2021"
+description = "PRV00 section 9: scan, join, address and reachability behind a narrow port, with a fault-injecting fake"
+license = "MIT"
+
+[dependencies]
+coding_adventures_zeroize = { path = "../zeroize" }
+mono-clock = { path = "../mono-clock" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+mono-clock = { path = "../mono-clock", features = ["sim"] }

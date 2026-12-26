@@ -5026,6 +5026,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_network_join"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_zeroize",
+ "mono-clock",
+]
+
+[[package]]
 name = "coding_adventures_oauth"
 version = "0.1.0"
 dependencies = [

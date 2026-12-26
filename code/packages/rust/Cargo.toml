@@ -9,6 +9,7 @@ resolver = "2"
 exclude = ["os-kernel"]
 members = [
     "mono-clock",
+    "network-join",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",
