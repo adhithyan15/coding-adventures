@@ -149,32 +149,73 @@ curriculum keeps working here throughout.
 
 ### 1a. `doc-shard` becomes its own package
 
-- Create `code/packages/typescript/doc-shard/` with `doc-shard.ts`,
-  `doc-shard-cli.ts`, `doc-shard-legacy.ts` and only the parts of
-  `constants.ts` and `manifest-path.ts` they use. Bring `doc-shard.test.ts`,
-  `shard-cli.test.ts` and any other test that exercises only this code.
-  Package name `@coding-adventures/doc-shard`, with `BUILD`, `BUILD_windows`,
-  `README.md`, sharded `CHANGELOG.d/`, and a `required_capabilities.json`
-  (it reads and writes repository files).
-- Literate-programming and capability rules apply (CLAUDE.md rules 14, 17):
-  the CLI is the application boundary that injects file access. The library
-  takes it as a parameter.
-- `DOC_SHARD_PLANS` moves with it, including the eight curriculum plans for
-  now. They are removed in Phase 4.
-- `human-language-data` and `script-ductus` depend on `doc-shard` through a
-  `file:` link, like any other sibling. `human-language-data` keeps
-  re-exporting what its own code imports, so its public API does not change.
-- `ci.yml` "Verify sharded documents rebuild" builds and runs the new
-  package.
-- Move the `doc_shard_globs` and `tracked_doc_monoliths` guards out of the
-  books workflow into an ungated job in `ci.yml`. `doc-shard.test.ts` keeps
-  pinning both lists against `DOC_SHARD_PLANS`, now at their new location.
-- Update CLAUDE.md rule 12, the `.gitignore` comment, and add one lesson
-  recording the move.
+1a is a move, not a copy. Two copies of `DOC_SHARD_PLANS` would drift,
+because new packages register their changelogs in it often, and a
+differential test between two drifting lists measures the drift, not the
+code. So the old copy is deleted in the same pull request that creates the
+package, and the comparison between old and new is made once, in that pull
+request, on every registered document (see Evidence).
 
-Evidence: the shard check passes from the new package; deleting one shard of a
-non-curriculum document fails the moved guard (negative control); a PR that
-touches no curriculum path still runs the guard.
+It lands as two pull requests.
+
+**1a-i. Create the package and switch every caller to it.**
+
+- Create `code/packages/typescript/doc-shard/`, package
+  `@coding-adventures/doc-shard`, with `BUILD`, `BUILD_windows`,
+  `README.md`, sharded `CHANGELOG.d/` and `required_capabilities.json`. Bring
+  `doc-shard.ts`, `doc-shard-cli.ts`, `doc-shard-legacy.ts`,
+  `DOC_SHARD_PLANS`, the backlog-id helpers, and the two helpers they use
+  from `constants.ts` (`reportableFilename`, `stripControlCharacters`) and
+  `manifest-path.ts` (`assertRelativeManifestPath`). The curriculum keeps its
+  own copies of those helpers, which its other code uses.
+- **File access is injected** (CLAUDE.md rules 16-19). The library takes a
+  `DocShardFiles` port as a parameter and never imports `node:fs`. The port
+  is a hand-written interim bridge, because the TypeScript capability
+  generator (D21a) does not yet emit write, list, create or delete
+  interfaces. Each method names the D21 `fs` action it maps to, and the ones
+  with no action (no-follow `lstat`, `realpath`, exclusive create) are
+  recorded as generation gaps, as `forme-deploy-runner-fs-adapter` does. The
+  only module that imports `node:fs` is `src/node-files.ts`, exported as the
+  `./node` subpath. The CLI is the application boundary that passes it in.
+  Standard streams and `process.argv` are also passed in, so the CLI
+  function itself is testable without touching the process.
+- **Tests use `@coding-adventures/test-bootstrap`**, not vitest: no new
+  manifest may declare vitest (`vitest_legacy_policy.py`). The existing
+  `doc-shard.test.ts` and its CLI tests move with the code. They bind the
+  real port once at the top of the file, and a recording fake port checks
+  that nothing outside the document's own path and `.d/` directory is
+  touched. The monkey-patching allowlist entry for the old test file is
+  removed, and the new file has no findings.
+- `human-language-data` depends on `doc-shard` through `file:`. Its
+  `src/doc-shard-cli.ts` becomes a thin wrapper that keeps the three names
+  its corpus tests import (`DOC_SHARD_PLANS`, `defaultRepoRoot`,
+  `unshardDocContents(root, plan)`) and binds the real port. Its
+  `shard:docs`, `unshard:docs`, `check:doc-shards` and `backlog:id` scripts
+  run the new package's CLI. `script-ductus`'s scripts, `ci.yml` "Verify
+  sharded documents rebuild", `verify-human-languages.sh` and the
+  `.gitignore` comment point at the new package.
+- The package registers itself with the repository: build-tool
+  `sync-boundary`, the TypeScript portability census, and the
+  `human-language-corpus` gate in `ci-gates.json` (its tests read the
+  curriculum's eight registered documents).
+
+**1a-ii. Move the guards.** Move the `doc_shard_globs` and
+`tracked_doc_monoliths` guards out of the books workflow into an ungated job
+in `ci.yml`. `doc-shard.test.ts` keeps pinning both lists against
+`DOC_SHARD_PLANS`, now at their new location. Update CLAUDE.md rule 12 and
+add one lesson recording the move.
+
+Evidence:
+
+- 1a-i: for every registered document, the old and new CLIs give identical
+  `--check` results and identical `--unshard` output, byte for byte, and
+  `--shard` writes the same files. The comparison is run against the
+  pre-move commit and recorded in the pull request.
+- 1a-i: the package's own tests pass on Linux, macOS and Windows, and the
+  shard check passes from the new package in CI.
+- 1a-ii: deleting one shard of a non-curriculum document fails the moved
+  guard (negative control), and a PR that touches no curriculum path still
+  runs the guard.
 
 ### 1b. Validate exhaustively, then publish through the release gate
 
@@ -234,9 +275,9 @@ writes files:
 - *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (42 today),
   sharding then rendering reproduces the document byte for byte, and
   `--unshard` then `--shard` is the identity.
-- *Differential.* While the old in-package copy still exists in the
-  curriculum package, both copies produce identical output on all 42
-  documents and on the generated inputs below.
+- *Differential.* The old in-package copy is deleted at 1a-i, so this is the
+  one-time comparison made there on every registered document, repeated for
+  the generated inputs below against the pre-move commit's code.
 - *Property tests* over generated documents: headings at every level, fenced
   and indented code containing `#`, front matter, CRLF and mixed line
   endings, BOM, trailing whitespace and missing final newline, combining
