@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 704,
+    "tracked-follow-up": 703,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -2593,13 +2593,6 @@
     {
       "key": "code/packages/typescript/forme-cli/tests/deploy.test.ts::JS3",
       "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/forme-deploy-runner-fs-adapter/tests/support.ts::JS3",
-      "count": 1,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"

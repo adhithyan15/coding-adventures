@@ -8,7 +8,7 @@
  * `Object.assign` threw "Cannot set property rejects ... which has only a
  * getter", so the shim is gone rather than patched.
  *
- * It also replaces the old `vi.mock("node:fs/promises")` module mocking:
+ * It also replaces the old module-level mocking of `node:fs/promises`:
  * faults are injected by WRAPPING a real `FilesystemPort`, so the publisher
  * is exercised through exactly the contract it ships with.
  */
