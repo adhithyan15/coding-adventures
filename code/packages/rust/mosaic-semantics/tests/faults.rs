@@ -437,3 +437,29 @@ fn a_secret_has_its_own_cap() {
     let plain = Node::named(Role::TextField, authored_name!("PIN")).with_value(text("12345"));
     assert_eq!(tree.replace(id, plain), Err(too_long));
 }
+
+/// L3: characters that show and say nothing do not make a name.
+#[test]
+fn unspeakable_names_are_refused() {
+    let slot = NameSlot::declare("title");
+    for alone in [
+        "\u{0301}",
+        "\u{0301}\u{20DD}",
+        "\u{0E31}",
+        "\u{FFF9}\u{FFFB}",
+        "\u{13430}\u{1343F}",
+        "\u{16FE4}",
+        "\u{1D159}",
+        "\u{E000}",
+        "\u{F0000}\u{10FFFD}",
+    ] {
+        let refused = slot.name(alone, Origin::Remote).err();
+        assert_eq!(refused, Some(TextError::Invisible), "{alone:?}");
+    }
+    for noncharacter in ['\u{FDD0}', '\u{FDEF}', '\u{FFFE}', '\u{FFFF}', '\u{10FFFF}'] {
+        let refused = slot.name(&format!("a{noncharacter}"), Origin::Remote).err();
+        assert_eq!(refused, Some(TextError::Forbidden { at: 1 }));
+    }
+    // A mark on a letter is ordinary writing.
+    assert!(slot.name("e\u{0301}", Origin::User).is_ok());
+}
