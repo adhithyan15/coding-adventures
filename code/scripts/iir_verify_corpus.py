@@ -119,7 +119,7 @@ def string_literals(text: str) -> list[str]:
         | (?P<raw>(?<![A-Za-z0-9_])r(?P<h>\#*)".*?"(?P=h))
         | (?P<str>"(?:\\.|[^"\\])*")
         """,
-        re.S | re.X,
+        re.DOTALL | re.VERBOSE,
     )
     return [m.group("raw") or m.group("str") for m in token.finditer(text)
             if m.group("raw") or m.group("str")]
@@ -129,7 +129,7 @@ def crate_test(front_end: str) -> str:
     """A test that compiles the crate's own string literals."""
     crate_dir = "twig-ir-compiler" if front_end == "twig" else f"{front_end}-iir-compiler"
     manifest = (RUST / crate_dir / "Cargo.toml").read_text()
-    package = re.search(r'^name\s*=\s*"([^"]+)"', manifest, re.M).group(1)
+    package = re.search(r'^name\s*=\s*"([^"]+)"', manifest, re.MULTILINE).group(1)
     literals: dict[str, None] = {}
     for folder in ("src", "tests"):
         for path in sorted((RUST / crate_dir / folder).rglob("*.rs")):
@@ -215,13 +215,13 @@ def run(crate_dir: str, body: str) -> bool:
     tests.mkdir(exist_ok=True)
     path = tests / f"{TEST_NAME}.rs"
     manifest = (RUST / crate_dir / "Cargo.toml").read_text()
-    package = re.search(r'^name\s*=\s*"([^"]+)"', manifest, re.M).group(1)
+    package = re.search(r'^name\s*=\s*"([^"]+)"', manifest, re.MULTILINE).group(1)
     try:
         path.write_text(body)
         result = subprocess.run(
             ["cargo", "test", "-q", "-p", package, "--test", TEST_NAME, "--",
              "--exact", "iir_verify_corpus_report", "--nocapture"],
-            cwd=RUST, capture_output=True, text=True,
+            cwd=RUST, capture_output=True, text=True, check=False,
             env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"},
         )
     finally:
