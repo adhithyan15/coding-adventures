@@ -69,7 +69,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 import {
   assertNoSymlink,
   assertAllowedType,
@@ -810,8 +810,9 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const args = result.arguments || {};
+  // The accessors know this is a real invocation; the compiler cannot.
+  const flags = flagValues(result);
+  const args = operands(result);
 
   for (const [id, spelling] of UNIMPLEMENTED_FLAGS) {
     const value = flags[id];
@@ -836,7 +837,9 @@ function main(): void {
   const archiveFile = (flags.file as string) || null;
   const directory = (flags.directory as string) || null;
   const verbose = flags.verbose || false;
-  const files: string[] = Array.isArray(args.files) ? args.files : (args.files ? [args.files] : []);
+  const files = (
+    Array.isArray(args.files) ? args.files : args.files ? [args.files] : []
+  ) as string[];
 
   const baseDir = directory || process.cwd();
 

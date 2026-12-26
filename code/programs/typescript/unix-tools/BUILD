@@ -10,4 +10,6 @@ npx vitest run tests/file-safety.test.ts tests/cp.test.ts tests/mv.test.ts tests
 npx vitest run tests/unix-parser.test.ts
 # Archives are untrusted input: extraction must stay in its output directory.
 npx vitest run tests/tar.test.ts tests/tar-security.test.ts
+# The sources must type-check.
+npx tsc --noEmit
 npx tsx src/pwd.ts
