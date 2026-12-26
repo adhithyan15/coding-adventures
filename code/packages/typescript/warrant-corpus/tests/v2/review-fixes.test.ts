@@ -42,6 +42,15 @@ const NAT = (v: string | number): Json => ["lit", { type: "Nat", value: String(v
 const U8 = (v: number): Json => ["lit", { type: "U8", value: String(v) }];
 const NAMES = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__", "isPrototypeOf"];
 
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const raggedCase = kitCase("v2-chunk/ragged-short-last-chunk");
+const offByOneCase = kitCase("v2-fault/off-by-one-u8");
+const ctCompareCorpus = loadV2Corpus(CORPORA[0]?.dir as string);
+const firstLiveSuite = (ctCompareCorpus.suites.find((s) => s.state === "live") as { suite: Json }).suite;
+
 // ---------------------------------------------------------------------------
 // B2: a name read from input is never looked up in a plain object
 // ---------------------------------------------------------------------------
@@ -91,7 +100,7 @@ describe("B2: names that Object.prototype also has (section 2.2 rule 4, section 
 // ---------------------------------------------------------------------------
 
 describe("B1: slim_chunks is validated wherever a suite row is read (section 14)", () => {
-  const ragged = kitCase("v2-chunk/ragged-short-last-chunk");
+  const ragged = raggedCase;
   const load = (slim: unknown): string => {
     const c = clone(ragged);
     c.suite.slim_chunks = slim;
@@ -133,8 +142,8 @@ describe("B1: slim_chunks is validated wherever a suite row is read (section 14)
 });
 
 describe("B1: checkWork is part of the run and validates what it adds", () => {
-  const corpus = loadV2Corpus(CORPORA[0]?.dir as string);
-  const base = (corpus.suites.find((s) => s.state === "live") as { suite: Json }).suite;
+  const corpus = ctCompareCorpus;
+  const base = firstLiveSuite;
   const fake = (suite: Json, controls: Json[] = []): never => ({ ...corpus, suites: [{ id: suite.id, state: "live", suite }], controls }) as never;
 
   it("is exported from the package index; runSuite charges its own suite only and the whole-run planner counts the controls", () => {
@@ -240,7 +249,7 @@ describe("S2: expect.type is the static type and keeps byte widths (R51, R73, Ap
 // ---------------------------------------------------------------------------
 
 describe("S3: v2-fault honours the case's levels, cut down to the runner's (section 11)", () => {
-  const base = kitCase("v2-fault/off-by-one-u8");
+  const base = offByOneCase;
   it("is level-missing for levels [] and for a levels list without ir.core, and a value when ir.core is there", () => {
     expect(runCase("v2-fault", { ...base, levels: [] })).toEqual({ error: "level-missing" });
     expect(runCase("v2-fault", { ...base, levels: ["ir.fixed"] })).toEqual({ error: "level-missing" });
@@ -261,7 +270,7 @@ describe("S3: v2-fault honours the case's levels, cut down to the runner's (sect
 // ---------------------------------------------------------------------------
 
 describe("S4: an unknown tag cannot hide inside a not-live suite (section 14, R69 (c) and (d))", () => {
-  const ragged = kitCase("v2-chunk/ragged-short-last-chunk");
+  const ragged = raggedCase;
   const load = (edit: (suite: Json) => void): KitError => {
     const c = clone(ragged);
     edit(c.suite);
@@ -490,7 +499,7 @@ describe("S8: model_order is a permutation of models (section 1.4, R69 (c) tier 
 });
 
 describe("S9: the oracle's subject and body (section 4.3)", () => {
-  const ragged = kitCase("v2-chunk/ragged-short-last-chunk");
+  const ragged = raggedCase;
   const load = (edit: (suite: Json) => void): KitError => {
     const c = clone(ragged);
     edit(c.suite);

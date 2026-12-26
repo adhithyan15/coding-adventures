@@ -1,5 +1,7 @@
 # LANG83 — IIR standard operation registry and backend lowering contract
 
+See [LANG107](LANG107-iir-pipeline-validation.md) for how the IIR pipeline is validated.
+
 **Status:** Draft, 2026-10-19. Contract slice (PR1a), first op family on
 all nine backends (PR1b, see "PR1b — what landed") and the overflow-checked
 arithmetic family (PR4, see "PR4 — the overflow family") and Python/JavaScript
@@ -114,13 +116,15 @@ does not gate it).
 
 | Family | Name | Kind | Status | Semantics |
 | --- | --- | --- | --- | --- |
-| Integer arithmetic | `add` `sub` `mul` | Op | Exists | Wrapping two's-complement on integers, IEEE on `f64`. |
-| | `div` `mod` | Op | Exists | Truncating. Zero divisor and `MIN / -1` are **backend-dependent** today (see "Legacy edge behaviour"). |
-| | `neg` | Op | Exists | Wrapping negation. |
+| Integer arithmetic | `add` `sub` `mul` | Op | Exists | Wrapping two's-complement on integers, IEEE on `f64`. **Amended by A1: checked, traps `Trap.Overflow`.** |
+| | `div` `mod` | Op | Exists | Truncating. Zero divisor and `MIN / -1` are **backend-dependent** today (see "Legacy edge behaviour"). **Amended by A1: defined edges.** |
+| | `neg` | Op | Exists | Wrapping negation. **Amended by A1: checked, traps `Trap.Overflow`.** |
 | | `i64_div_floor` `i64_mod_floor` | Op | PR1b | Floor division / modulo (Python `//` `%`, Ruby `/` `%`). `b == 0` → `Trap.DivZero`; `MIN / -1` → `Trap.Overflow` for div, `0` for mod. |
 | | `i64_div_trunc` `i64_mod_trunc` | Op | Later | Truncating with *defined* traps (the legacy `div`/`mod` with the edges fixed). Not part of PR4: no frontend needs them yet (Python and Ruby divide with the floor ops). |
-| | `i64_add_ovf` `i64_sub_ovf` `i64_mul_ovf` | Op | PR4 | Exact `a + b`, `a - b`, `a * b`; a result outside `[i64::MIN, i64::MAX]` → `Trap.Overflow` (bignum promotion is a frontend decision made by catching it, once traps are catchable). |
-| | `i64_neg_ovf` | Op | PR4 | Exact `-a`; only `-i64::MIN` overflows → `Trap.Overflow`. |
+| | `i64_add_ovf` `i64_sub_ovf` `i64_mul_ovf` | Op | PR4 | Exact `a + b`, `a - b`, `a * b`; a result outside `[i64::MIN, i64::MAX]` → `Trap.Overflow` (bignum promotion is a frontend decision made by catching it, once traps are catchable). Deprecated alias (A1). |
+| | `i64_neg_ovf` | Op | PR4 | Exact `-a`; only `-i64::MIN` overflows → `Trap.Overflow`. Deprecated alias (A1). |
+| | `int_add_wrap` `int_sub_wrap` `int_mul_wrap` `int_neg_wrap` `int_shl_wrap` | Op | A1 | Reduce modulo 2^N of the type hint. Never trap, except `int_shl_wrap` on an amount outside `0..=N-1` (`Trap.Overflow`). |
+| | `i64_add_overflows` `i64_sub_overflows` `i64_mul_overflows` `i64_neg_overflows` | Op | A1 | `bool`: whether the exact result is outside `i64`. Never trap. See "Amendment A1". |
 | | `i64_pow` | Op | Later | Integer power (a `pow` builtin exists on four backends only and is unregistered). |
 | | `and` `or` `xor` `not` `shl` `shr` | Op | Unregistered | Bitwise; LLVM lacks `shl`/`shr` and the generic JIT lacks all six. Registered in a follow-up with honest per-backend declarations. |
 | Comparison | `cmp_eq` `cmp_ne` `cmp_lt` `cmp_le` `cmp_gt` `cmp_ge` | Op | Exists | 0/1 (or `bool`) result. |
@@ -223,7 +227,7 @@ tell a LANG83 trap from another error checks the atom against the closed table.
 | `Trap.Null` | 2 | `unbox` of null |
 | `Trap.DivZero` | 3 | integer division by zero |
 | `Trap.ConvRange` | 4 | `real_to_int_*` of a non-finite / out-of-range value |
-| `Trap.Overflow` | 5 | `i64_div_floor` `MIN / -1`; the PR4 `i64_*_ovf` family; `str_concat` past the string ceiling (PR5a) |
+| `Trap.Overflow` | 5 | `i64_div_floor` `MIN / -1`; the PR4 `i64_*_ovf` family; `str_concat` past the string ceiling (PR5a); since A1 also checked `add` `sub` `mul` `neg` `div` `shl` and an out-of-range `shl`/`shr` amount |
 | `Trap.User` | 6 | a frontend's explicit abort (`die`, `raise` without a class, …) |
 | `Trap.Unbound` | 7 | reading a name that is not bound yet or at all (JavaScript's `ReferenceError`, Python's `NameError`; LANG84 phase 6e). Named `Trap.ReferenceError` until **PR7d renamed it**, same id. |
 
@@ -405,6 +409,93 @@ the kind (`Expect::StdoutThenTrap`). One of them writes with `write_i64` and
 WASM, VM and JIT always, and on LLVM, native and JVM whenever their toolchain
 is present. Removing the `fflush` from `__twig_trap` makes the native proof
 fail. This was checked by mutation.
+
+## Amendment A1 (2026-12-25, owner decision on #22579): integer overflow traps
+
+`add`, `sub`, `mul` and `neg` on integers now trap `Trap.Overflow` (kind id 5)
+instead of wrapping, and a new `int_*_wrap` family is registered. This
+supersedes the wrapping rows of "Families", the `div`/`mod` behaviour of
+"Legacy edge behaviour" and the narrow-width wrap rule of LANG-FULL E2 for
+`add`, `sub`, `mul`, `neg` and `shl`. No code has landed for it: the table
+in "Legacy edge behaviour" still describes what the back ends do.
+
+The pipeline rules around this amendment are in
+[LANG107](LANG107-iir-pipeline-validation.md) §3.5.
+
+### Three families
+
+| Need | Ops | Users |
+| --- | --- | --- |
+| trap (the default) | the plain ops | ALGOL, COBOL, BASIC, typed Twig |
+| wrap | `int_*_wrap` | Nib, Oct, Tetrad, Lua, Brainfuck |
+| promote check | `i64_*_overflows` | Smalltalk, Python, Ruby and Lisp promotion to bignums |
+
+A front end that promotes emits an explicit check-then-promote sequence. The
+plain ops never change their trap behaviour for it.
+
+### Checked ops
+
+Let `T` be the instruction's `type_hint`: `u4 u8 u16 u32 i8 i16 i32 i64`
+(`any` or untyped means `i64`). Float operands follow IEEE and never trap.
+
+| Op | Traps |
+| --- | --- |
+| `add` `sub` `mul` `neg` | `Trap.Overflow` if the exact result is outside `T` |
+| `div` | `Trap.DivZero` for a zero divisor; `Trap.Overflow` for `MIN / -1` or any quotient outside `T` |
+| `mod` | `Trap.DivZero` for zero; `MIN mod -1` is 0 (as `i64_mod_floor`) |
+| `shl` | `Trap.Overflow` if the amount is outside `0..=N-1` or the result is outside `T` |
+| `shr` | `Trap.Overflow` if the amount is outside `0..=N-1`; arithmetic shift of the 64-bit value (equal to a logical shift for unsigned narrow types when the operand is in range; the range invariant is amendment A2, #22861) |
+
+`u64` is not a valid hint on integer arithmetic, compare or shift ops until an
+unsigned family exists. `i64_div_floor` and `i64_mod_floor` are unchanged.
+`i64_add_ovf`, `i64_sub_ovf`, `i64_mul_ovf` and `i64_neg_ovf` are now
+**deprecated aliases** of `add`, `sub`, `mul` and `neg` at hint `i64`.
+
+`add` `sub` `mul` `neg` `shl` `shr` list `Trap.Overflow` in their `may_trap`
+sets, `div` lists `Trap.DivZero` and `Trap.Overflow`, and `mod` lists
+`Trap.DivZero`. `int_shl_wrap` lists `Trap.Overflow`; the other wrap ops and
+the promote checks list none. So dead-code elimination must keep an unused
+checked op.
+
+### The wrap family
+
+| Registry name | Result |
+| --- | --- |
+| `int_add_wrap` `int_sub_wrap` `int_mul_wrap` | the exact result modulo 2^N |
+| `int_neg_wrap` | `-a` modulo 2^N |
+| `int_shl_wrap` | `a << n` modulo 2^N; the amount rule of `shl` still applies |
+
+N is the width of the type hint, which **must be a concrete integer type**,
+never `any`. Unsigned results are zero-extended and signed results
+sign-extended. The names are type-first. `add_wrap` would be illegal:
+`add_` is in `DISPATCH_PREFIXES`, so the native back ends would read it as
+`add` with the type suffix `wrap` (see "Naming rule"). Nib's `+ - *` lower to
+these ops, and so does Brainfuck's cell arithmetic (with a `u8` hint), which
+replaces the VM's `u8_wrap` configuration flag. A module's meaning must not
+depend on VM configuration.
+
+### The promote checks
+
+`i64_add_overflows a, b`, `i64_sub_overflows a, b`, `i64_mul_overflows a, b`
+and `i64_neg_overflows a` return `bool`: true exactly when the matching plain
+`i64` op would trap. They never trap. The width is in the name because the
+result hint is `bool`.
+
+### Lowering
+
+Each back end uses the cheapest sequence that gives identical results.
+
+- **Checked, every back end but BEAM:** the `i64_*_ovf` shape of "Shared
+  lowering shape". For N < 64, add two signed compares against `T`'s bounds,
+  then `trap 5`.
+- **Checked, BEAM:** the exact bignum op, then one range check against `T`.
+- **Promote checks:** the same detection, stored as a `bool` instead of
+  branching to the trap.
+- **Wrap:** the native wrapping instruction. For N < 64, `and mask`
+  (unsigned) or `shl; sar` (signed).
+- **Wrap, BEAM:** `band (2^N - 1)`, then for a signed type subtract 2^N if
+  the result is at least 2^(N-1).
+- **Shift amounts:** one unsigned compare, `amt >u N-1`.
 
 ## PR plan
 

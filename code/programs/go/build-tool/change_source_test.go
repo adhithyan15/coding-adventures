@@ -39,6 +39,14 @@ func realTemp(t *testing.T) string {
 	return dir
 }
 
+// mkdirs creates a directory and its parents.
+func mkdirs(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // touch creates an empty file, and its directories, at path.
 func touch(t *testing.T, path string) string {
 	t.Helper()
@@ -290,6 +298,167 @@ func TestWalksOutside(t *testing.T) {
 	failing := func(string) (bool, error) { return false, os.ErrPermission }
 	if walksOutside(real, failing) {
 		t.Error("an inside check that cannot answer was accepted")
+	}
+}
+
+// A submodule: the root has a .git file and the checkout around it a .git
+// directory. A git elsewhere in the outer checkout is as planted as one in
+// the root (#22382).
+func TestResolveGitRefusesAGitElsewhereInTheOuterCheckout(t *testing.T) {
+	tmp := realTemp(t)
+	outer := filepath.Join(tmp, "outer")
+	sub := filepath.Join(outer, "sub")
+	mkdirs(t, filepath.Join(outer, ".git"))
+	touch(t, filepath.Join(sub, ".git"))
+	planted := touch(t, filepath.Join(outer, "tools", "git"))
+	real := touch(t, filepath.Join(tmp, "opt", "git"))
+	if program, ok := resolveGitWith(t, planted, sub); ok {
+		t.Fatalf("resolveGit accepted %s for the submodule %s", program, sub)
+	}
+	if program, ok := resolveGitWith(t, real, sub); !ok || program != real {
+		t.Fatalf("control: resolveGit(%s) = %q, %v", real, program, ok)
+	}
+}
+
+// --root names a directory with no .git of its own.
+func TestResolveGitRefusesForASubdirectoryRoot(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	root := filepath.Join(repo, "code")
+	mkdirs(t, filepath.Join(repo, ".git"))
+	mkdirs(t, root)
+	planted := touch(t, filepath.Join(repo, "tools", "git"))
+	real := touch(t, filepath.Join(tmp, "opt", "git"))
+	if program, ok := resolveGitWith(t, planted, root); ok {
+		t.Fatalf("resolveGit accepted %s for the root %s", program, root)
+	}
+	if program, ok := resolveGitWith(t, real, root); !ok || program != real {
+		t.Fatalf("control: resolveGit(%s) = %q, %v", real, program, ok)
+	}
+}
+
+// The root is a symlink inside another checkout: a git in that checkout is
+// refused although the resolved root is elsewhere.
+func TestResolveGitRefusesTheCheckoutAroundTheRootAsGiven(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	mkdirs(t, repo)
+	holder := filepath.Join(tmp, "holder")
+	mkdirs(t, filepath.Join(holder, ".git"))
+	link := filepath.Join(holder, "link")
+	symlinkOrSkip(t, repo, link)
+	planted := touch(t, filepath.Join(holder, "tools", "git"))
+	real := touch(t, filepath.Join(tmp, "opt", "git"))
+	if program, ok := resolveGitWith(t, planted, link); ok {
+		t.Fatalf("resolveGit accepted %s for the root %s", program, link)
+	}
+	if program, ok := resolveGitWith(t, real, link); !ok || program != real {
+		t.Fatalf("control: resolveGit(%s) = %q, %v", real, program, ok)
+	}
+}
+
+// Each question, for each path it is asked about, is enough to refuse.
+func TestEverySpellingAndIdentityCheckRefusesOnItsOwn(t *testing.T) {
+	const found, program, home = "/a/found", "/b/program", "/c/home"
+	never := func(string) bool { return false }
+	neverSame := func(string) (bool, error) { return false, nil }
+	if !endsOutside(found, program, home, never, neverSame) {
+		t.Fatal("control: nothing inside")
+	}
+	for _, only := range []string{found, program, home} {
+		if endsOutside(found, program, home, func(p string) bool { return p == only }, neverSame) {
+			t.Errorf("spelled inside %s was accepted", only)
+		}
+	}
+	for _, only := range []string{program, home} {
+		if endsOutside(found, program, home, never, func(p string) (bool, error) { return p == only, nil }) {
+			t.Errorf("the same file as inside, %s, was accepted", only)
+		}
+		unanswerable := func(p string) (bool, error) {
+			if p == only {
+				return false, os.ErrPermission
+			}
+			return false, nil
+		}
+		if endsOutside(found, program, home, never, unanswerable) {
+			t.Errorf("an unanswerable %s was accepted", only)
+		}
+	}
+}
+
+// A search directory whose name differs from the repository's only in case,
+// and is a symlink elsewhere: the walk reads no name from a directory that
+// looks like the repository and the resolved file is outside, so only the
+// check on the path as found refuses.
+func TestResolveGitSpellingCheckOnTheFoundPathRefusesOnItsOwn(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	mkdirs(t, repo)
+	real := touch(t, filepath.Join(tmp, "opt", "git"))
+	alias := filepath.Join(tmp, "Repo")
+	// A case-insensitive disk cannot hold "repo" and "Repo" side by side.
+	if _, err := os.Lstat(alias); err == nil {
+		t.Skip("case-insensitive file system")
+	}
+	symlinkOrSkip(t, filepath.Dir(real), alias)
+	if program, ok := resolveGitWith(t, filepath.Join(alias, "git"), repo); ok {
+		t.Fatalf("resolveGit accepted %s found under %s", program, alias)
+	}
+	other := filepath.Join(tmp, "other")
+	symlinkOrSkip(t, filepath.Dir(real), other)
+	if program, ok := resolveGitWith(t, filepath.Join(other, "git"), repo); !ok || program != real {
+		t.Fatalf("control: resolveGit = %q, %v", program, ok)
+	}
+}
+
+func TestRepositoriesAbove(t *testing.T) {
+	tmp := realTemp(t)
+	outer := filepath.Join(tmp, "outer")
+	inner := filepath.Join(outer, "inner")
+	mkdirs(t, inner)
+	check := func(want ...string) {
+		t.Helper()
+		if got := repositoriesAbove(inner); !slices.Equal(got, want) {
+			t.Fatalf("repositoriesAbove(%s) = %q, want %q", inner, got, want)
+		}
+	}
+	check(inner) // no .git anywhere: the start alone
+	mkdirs(t, filepath.Join(outer, ".git"))
+	check(outer)
+	touch(t, filepath.Join(inner, ".git"))
+	check(inner, outer)
+}
+
+// A relative PATH entry that really reaches a git: the working directory
+// holds one, outside the repository, and PATH is ".". The real lookPath
+// answers it with exec.ErrDot and a relative path; resolveGit must refuse,
+// not make the path absolute and accept it. (The exec.ErrDot fake above
+// returns no path at all, so it cannot show this.)
+func TestResolveGitRefusesAReachableRelativeEntry(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	mkdirs(t, repo)
+	cwd := filepath.Join(tmp, "cwd")
+	name := "git"
+	if runtime.GOOS == "windows" {
+		name = "git.exe"
+	}
+	real := touch(t, filepath.Join(cwd, name))
+	t.Chdir(cwd)
+	// Go's own switch (execerrdot=0) would drop the error; keep the default.
+	t.Setenv("GODEBUG", "execerrdot=1")
+	t.Setenv("PATH", ".")
+	found, err := exec.LookPath("git")
+	if !errors.Is(err, exec.ErrDot) || filepath.IsAbs(found) {
+		t.Fatalf("control: LookPath = %q, %v; want a relative path and ErrDot", found, err)
+	}
+	if program, ok := resolveGit(repo); ok {
+		t.Fatalf("resolveGit accepted %s through PATH=.", program)
+	}
+	// Control: the same file named by an absolute entry is accepted.
+	t.Setenv("PATH", cwd)
+	if program, ok := resolveGit(repo); !ok || program != real {
+		t.Fatalf("control: resolveGit = %q, %v; want %s", program, ok, real)
 	}
 }
 
