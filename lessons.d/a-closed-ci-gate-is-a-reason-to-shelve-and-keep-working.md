@@ -16,4 +16,6 @@ changed the doc-shard plan list. Work then continued on top of the warehouse.
 
 A closed gate blocks delivery, not work. Shelve the finished branch with
 everything its PR needs, schedule the next gate check on a long timer, and
-start the next piece of work in the same turn. The procedure is CI-S18.
+start the next piece of work in the same turn. A backup push of a shelf still
+waits for a passed `/security-review` of exactly what it pushes; only the CI
+gate is waived. The procedure is the warehouse spec, CI-S19 (#23728).

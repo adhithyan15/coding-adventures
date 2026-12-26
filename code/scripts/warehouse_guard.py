@@ -4,9 +4,12 @@
 Why this exists
 ===============
 
-CI-S18 lets an agent back its shelves up to ``warehouse/...`` branches on
-``origin`` while the Actions queue is saturated. That is only safe, and only
-free, under two conditions this script checks before every backup push:
+The warehouse pattern (CI-S19, #23728) lets an agent back its shelves up to
+``warehouse/...`` branches on ``origin`` while the Actions queue is saturated.
+Only the CI gate is waived: a backup is pushed only after a passed
+``/security-review`` of exactly the commits it publishes. It is then safe, and
+free, only under two further conditions this script checks before every
+backup push:
 
 1. **No workflow runs.** For a ``push`` event GitHub reads the workflow files
    *in the pushed commit*, not the ones on ``main``. A shelf that edits a
@@ -22,8 +25,8 @@ free, under two conditions this script checks before every backup push:
    container.
 
 The scan is a tripwire, not a review. Patterns miss things, so passing this
-check is never a substitute for ``/security-review`` before a PR is opened
-(CI-S18, "Durability").
+check is never a substitute for ``/security-review`` before ANY push, a
+backup push included. Run the review first, then this guard.
 
 How it is built
 ===============
@@ -291,10 +294,15 @@ SECRET_FILE_NAMES: frozenset[str] = frozenset(
 )
 
 
-def path_problems(paths: Iterable[str]) -> list[str]:
-    """Changed files whose names say they hold keys or credentials."""
-    problems: list[str] = []
-    for path in paths:
+def path_problems(paths: Iterable[str], private_strings: Iterable[str] = ()) -> list[str]:
+    """Changed files whose names hold keys, or that leak a secret themselves.
+
+    A file name is published like a line of content, so it gets the same
+    content scan (a name can be a token, or a container path).
+    """
+    names = list(paths)
+    problems = [f"a file name {problem}" for problem in content_problems(names, private_strings)]
+    for path in names:
         base = path.rsplit("/", 1)[-1]
         lowered = base.lower()
         if lowered in SECRET_FILE_NAMES or lowered.startswith(".env.") or lowered.endswith(SECRET_FILE_SUFFIXES):
@@ -395,9 +403,15 @@ def _workflows_at(commit: str, cwd: str | None = None) -> tuple[dict[str, object
     exists to read. Only regular files are workflows GitHub runs; a link or
     other entry is refused because its contents cannot be judged.
     """
-    listing = _git("ls-tree", "-z", "--full-tree", commit, "--", ".github/workflows/", cwd=cwd)
     workflows: dict[str, object] = {}
     problems: list[str] = []
+    # A `.github` or `.github/workflows` that is a link (or a submodule) lists
+    # as empty below, which would read as "no workflows". Refuse it instead.
+    for directory in (".github", ".github/workflows"):
+        entry = _git("ls-tree", "-z", "--full-tree", commit, "--", directory, cwd=cwd).split("\0")[0]
+        if entry and not entry.startswith("040000 tree "):
+            problems.append(f"{directory!r} is not a directory (mode {entry.split(' ')[0]}), so its workflows cannot be read")
+    listing = _git("ls-tree", "-z", "--full-tree", commit, "--", ".github/workflows/", cwd=cwd)
     for entry in listing.split("\0"):
         if not entry:
             continue
@@ -507,7 +521,7 @@ def check(commit: str, branch: str, private_strings: Iterable[str] = (), cwd: st
     privates = list(private_strings)
     for each in _commits_to_publish(commit, cwd):
         lines, paths, message = _commit_content(each, cwd)
-        found = content_problems(lines, privates) + path_problems(paths)
+        found = content_problems(lines, privates) + path_problems(paths, privates)
         found += [f"its header or message {problem}" for problem in content_problems(message.split("\n"), privates)]
         problems += [f"commit {each[:10]}: {problem}" for problem in found]
     return problems

@@ -336,6 +336,19 @@ class WhatAPushPublishes(unittest.TestCase):
         self.repo.git("merge", "-q", "--no-edit", "side")
         self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
 
+    def test_a_file_name_is_scanned_like_content(self) -> None:
+        self.repo.write(f"notes-{TOKEN}.md", "plain\n")
+        self.repo.commit("a named file")
+        self.assertTrue(any("a file name" in problem and "GitHub token" in problem for problem in self.repo.check()))
+
+    def test_a_linked_workflows_directory_is_refused(self) -> None:
+        self.repo.git("rm", "-q", "-r", ".github")
+        self.repo.write("ci/ci.yml", "on: push\n")
+        Path(self.repo.path, ".github").mkdir()
+        Path(self.repo.path, ".github/workflows").symlink_to("../ci")
+        self.repo.commit("linked workflows")
+        self.assertTrue(any("'.github/workflows' is not a directory" in problem for problem in self.repo.check()))
+
     def test_a_grafts_file_is_refused(self) -> None:
         self.repo.write("a.md", "x\n")
         self.repo.commit("work")
