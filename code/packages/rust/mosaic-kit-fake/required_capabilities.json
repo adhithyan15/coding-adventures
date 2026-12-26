@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-kit-fake",
+  "capabilities": [],
+  "justification": "An in-memory recording kit and a vector driver. The clock and the dispatch sink are supplied by the caller. No filesystem, network, process, environment, clock, randomness, thread, FFI or stdio access, and no unsafe code."
+}
