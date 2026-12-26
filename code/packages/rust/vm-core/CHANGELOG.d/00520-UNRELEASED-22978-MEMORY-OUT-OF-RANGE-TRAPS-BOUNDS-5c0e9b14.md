@@ -13,8 +13,10 @@
 - `array_get` / `array_set`, a negative `alloc_array` length, and
   `field_load` / `field_store` index errors raise `Trap.Bounds` instead of a
   `Custom` string.
-- A non-integer address, buffer index or stored byte is a type error instead
-  of becoming `0`.
+- A non-integer address, buffer index, register index (`load_reg` /
+  `store_reg`) or stored byte is a type error instead of becoming `0`. A `Bool`
+  is not an address, index or length either; a stored byte may still be one.
+- The byte-buffer caps raise the new `VMError::HeapLimitExceeded`.
 - On 32-bit targets a huge array index or length is no longer truncated.
 
 ### Changed

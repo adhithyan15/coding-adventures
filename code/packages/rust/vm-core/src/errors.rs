@@ -51,6 +51,21 @@ pub enum VMError {
         /// The trap kind, e.g. `"Trap.DivZero"`.
         kind: String,
     },
+    /// An allocation would pass one of the VM's heap ceilings
+    /// (`VMCore::max_memory_entries` or `VMCore::max_gc_heap_bytes`).
+    ///
+    /// This is a budget ending, not a program fault, so it is not a
+    /// [`Self::Trap`] (LANG107 E5/E7a).  Raised today by `alloc_bytes`.
+    HeapLimitExceeded {
+        /// What was being counted, e.g. `"byte-buffer bytes"`.
+        resource: &'static str,
+        /// How much the allocation asked for.
+        requested: usize,
+        /// How much was already allocated.
+        live: usize,
+        /// The ceiling.
+        limit: usize,
+    },
     /// Named label referenced by a branch does not exist in the function.
     UndefinedLabel { label: String, function: String },
     /// A function needs more registers than one frame may hold
@@ -141,6 +156,13 @@ impl fmt::Display for VMError {
             }
             VMError::DivisionByZero => write!(f, "division by zero"),
             VMError::Trap { kind } => write!(f, "trap: {kind}"),
+            VMError::HeapLimitExceeded { resource, requested, live, limit } => {
+                write!(
+                    f,
+                    "heap limit exceeded: {requested} more {resource} on top of {live} \
+                     would pass the limit of {limit}"
+                )
+            }
             VMError::UndefinedLabel { label, function } => {
                 write!(f, "undefined label {label:?} in function {function:?}")
             }
