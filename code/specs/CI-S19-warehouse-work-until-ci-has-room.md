@@ -138,12 +138,35 @@ container. The durable record is therefore the branches themselves.
 
   Implicit detection is a safety net, not a ledger. It is lost as soon as
   the base branch gains a commit the upper branch lacks (a fix, or merging
-  `main` into it before release), is rewritten, or is deleted. So **record
-  `Warehouse-Base` whenever you stack.** It can also be wrong the other way:
-  a second branch name parked on an earlier commit of the same work (a
-  backup, say) looks like a base. Add a commit with `Warehouse-Base: none`.
-  Use the same after replaying a branch whose base was rewritten before it
-  merged (§9).
+  `main` into it before release). So **record `Warehouse-Base` whenever you
+  stack.**
+
+  **Shared commits block.** Where the script cannot tell which branch a
+  commit belongs to, it does not guess. A branch is not releasable while
+  its own commits (those not on `origin/main`, less its base's) include a
+  commit that another branch under the prefix also has, unless that other
+  branch is stacked on this one. It is stacked on this one when this
+  branch's tip is a proper ancestor of its tip, or its base is one of this
+  branch's commits and nothing above that base is shared.
+
+  | The other branch | Reason and remedy | Does `Warehouse-Base: none` clear it? |
+  |---|---|---|
+  | has no PR, or only PRs closed without merging | shares N unmerged commits with `<branch>`; record `Warehouse-Base: <sha>` or `Warehouse-Base: none` | yes |
+  | has an open PR | the same, naming the PR; wait for it, or record it as the base | no |
+  | has a PR merged into `main` | carries N commits of `<branch>`, merged as PR #M; replay onto `origin/main` (O4) | no |
+
+  The last case holds even if the other branch is stacked on this one. A
+  squash merge puts the content on `main` without the commits, so releasing
+  them again would duplicate them.
+
+  `Warehouse-Base: none` says "no base; the shared commits are mine". It
+  counts against another branch only if it is on a commit that branch does
+  not have. Otherwise a `none` written by the lower branch would be
+  inherited by the upper one and unblock it.
+
+  A second branch name parked on an earlier commit of the same work (a
+  backup, say) looks like an implicit base. A later commit with
+  `Warehouse-Base: none` settles it.
 
 - **W4. A scratch log is optional and never authoritative.** An agent may
   keep notes, such as what it verified and when, but git and the GitHub
@@ -221,9 +244,10 @@ this one, it branches from this branch's tip and records
 ### 6.2 What
 
 - **O1. FIFO by base.** A branch is *releasable* when everything it
-  depends on has merged:
-  - its base, if it has one;
-  - every `Warehouse-After` entry.
+  depends on has merged, and no commit of it is in doubt:
+  - its base, if it has one, has merged;
+  - every `Warehouse-After` entry has merged;
+  - no shared commit blocks it (W3, "Shared commits block").
 
   Among releasable branches, release the one warehoused longest ago
   first. That is the **author** date of its oldest own commit: a rebase or
@@ -241,7 +265,9 @@ this one, it branches from this branch's tip and records
 - **O3. Never release a known failure.** If a branch would fail CI only
   because of a defect on `main` that another open PR fixes, record
   `Warehouse-After: #<that PR>` and wait. Releasing it anyway spends
-  runners to rediscover the failure.
+  runners to rediscover the failure. The same goes for a branch that
+  carries commits which are already in a merged PR, or which belong to
+  another branch: replay it or record its base first (W3).
 - **O4. Bring it onto main.**
   - If its base merged as a squash, or it is stacked: tag a backup
     (`backup/<branch>-pre-replay`), then replay only its own commits with
