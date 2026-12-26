@@ -301,9 +301,11 @@ holds the answer in advance:
   `set_pending_all(true)` is in force. An adapter that can tell data requests
   apart may limit this to them.
 - A change applies to every frame whose reception starts after the call returns
-  `Ok`. A poll that overlaps the call may get either value. So the MAC sets the
-  entry **before** it treats a frame as queued for the child, and clears it only
-  when nothing is left for that child. If `acked_pending` shows a clear bit
+  `Ok`. A poll that overlaps the call may get either value. A frame counts as
+  queued only after `set_pending` or `set_pending_all(true)` returned `Ok`;
+  `Timeout` is not `Ok`. The MAC clears an entry only when nothing is left for
+  that child. `set_pending_all(false)` is called only when every child with
+  waiting data has its entry set, including after a new epoch. If `acked_pending` shows a clear bit
   while data is waiting, the data stays queued for the next poll.
 - **Bound.** The capability record gives the table size for short and for
   extended addresses, each at most 128. A full table returns `TooLarge` and is
@@ -316,6 +318,11 @@ holds the answer in advance:
 - With no table, or where the bit cannot be set in time per source,
   `set_pending` is `Unsupported` and every data request is answered with the bit
   set. A radio that cannot even do that reports sleepy children `Unsupported`.
+- **Polls and acknowledgements can be forged.** A poll is unauthenticated unless
+  MAC security verified it. It never changes the pending table by itself; where
+  security is required, an unverified poll releases nothing. Releases are
+  rate-limited per child. `Acknowledged` is not proof the child received the
+  data; delivery that matters is confirmed above the MAC.
 - The MAC keeps indirect data only until its persistence deadline, then reports
   it undelivered.
 
@@ -341,7 +348,7 @@ pub trait FlashRegion {
     fn sync(&mut self, wait: Wait) -> Result<(), FlashError>;
 }
 pub enum FlashError { OutOfRange, Unaligned, NotErased, VerifyFailed,
-                      ReadFailed, WriteProtected, Timeout, Hardware }
+                      ReadFailed, WriteProtected, Timeout, Disconnected, Hardware }
 ```
 
 Offsets are relative to the region. An operation that would leave it, overflow
@@ -361,7 +368,7 @@ Code above the port may assume **only** this:
 | Interrupted | May be left |
 |---|---|
 | `program` | each bit of the units being programmed is the old or the new value, and may read differently on later reads; other units are unchanged |
-| `erase` | the block holds any values, including values that read as erased but are not reliably erased; other blocks are unchanged |
+| `erase` | each bit of the block reads as its old value or as erased, and may read differently on later reads; so the block may read as erased without being reliably erased; other blocks are unchanged |
 
 So a block or unit is never trusted merely because it reads as erased: it is
 erased again in this run before it is programmed. Unless a chip's documentation
@@ -377,45 +384,534 @@ On many chips, code runs from the same flash: an erase can stall the processor
 and interrupts for milliseconds. An adapter states its worst case, and a radio
 stack must not erase while it holds a deadline shorter than that.
 
-### 6.4 Atomic records: the rotating store
+### 6.4 Atomic records: the rotating store (the storage rule)
 
-`RotatingStore<F: FlashRegion>` is portable code over the port, used by PRV00's
-credential store (whose section 10 gives the slot layout). One store holds one
-record.
+This section is the single definition of the rule. Other specs (PRV00 section
+10, the mesh frame-counter adapter) cite it and add only policy: which
+`keep_fallback` value, payload format, and what their caller does with each
+outcome. Where another text differs, this section governs.
 
-The store rotates over at least three slots in disjoint erase blocks. A write or
-scrub targets a slot holding neither of the two newest valid records; older
-slots are erased only after the new one is synced and verified. Open never
-erases the only other valid record.
+`RotatingStore<F: FlashRegion>` is portable code over the port of 6.1. One store
+holds **one record**: a byte string of bounded length, possibly empty. Two
+records (configuration and attempts, say) are two stores in disjoint regions.
 
-A slot is read as **blank** (it reads as erased throughout), **valid** (its
-record passes its integrity check, which detects torn writes, not tampering) or
-**invalid** (anything else). `ReadFailed` on one slot makes that slot invalid,
-not the open fatal. Each record carries a generation number. The **current**
-record is the valid slot with the highest generation.
+#### 6.4.1 What the store assumes about the flash
 
-1. **Format and reset**: Format (factory, or physical reset of an unformatted or
-   corrupt store) erases all slots and writes empty generation 1. Reset of a
-   healthy store writes empty current+1, then erases older slots. Blank means
-   `Unformatted`, never empty. Blank or corrupt attempts storage refuses
-   handshakes. A torn format reads `Corrupt` (`Unformatted` if nothing was
-   programmed); repeat the reset. After a format there is always at least one
-   valid slot, so a torn first real write is not mistaken for corruption.
-2. **Write**: erase the target slot (unless erased successfully earlier in this
-   run), program the current generation plus one, sync, read back, compare; only
-   then erase the older slots. Read-back bypasses caches. If erasing old slots
-   fails after the new one verified, the write is committed and the fault
-   reported (an old record may remain on flash).
-3. **Open**: if any slot other than the current one is not blank, an earlier
-   write did not finish. **Scrub**: rewrite the current record by step 2 with
-   the current generation plus **two**, so that marginal bits do not decide
-   later. A write adds one and a scrub adds two, so a torn slot that becomes
-   readable later cannot hold different content at the same generation as
-   another. Two valid slots that do so anyway are `Corrupt`. If the scrub itself
-   fails, open returns the current record and reports the fault.
-4. No valid slot and not all blank: `Corrupt`. All blank: `Unformatted`.
-   Neither is silently treated as empty.
-5. A generation that would overflow is `Corrupt`, not a wrap.
+The argument in 6.4.9 rests on these and on nothing else. F4 and F5 restate the
+table in 6.2; an adapter whose chip cannot support them says so, and the store
+is then `not-live` on that chip.
+
+| Id | Assumption |
+|---|---|
+| F1 | **Completed erase.** After `erase` returned `Ok`, `sync` returned `Ok` and `blank_check` of the whole block returned `true`, all in one run, every bit of the block reads erased on every later read, until that block is programmed. |
+| F2 | **Programming has one direction.** `program` only moves bits away from the erased value. The store programs each unit at most once between erases, with one exception: a unit that reads erased may be programmed, even if an earlier interrupted program touched it (nothing can tell the two apart). |
+| F3 | **Completed program.** After `program` and `sync` returned `Ok` and two reads from the medium both equal the data, the units read the same on every later read until their block is erased or programmed. |
+| F4 | **Interrupted program** (power cut, `Timeout`, error return). Each bit of the units addressed reads as its old or its new value, and may read differently on each later read. No other unit changes. |
+| F5 | **Interrupted erase.** Each bit of the block reads as its old value or as erased, and may read differently on each later read. So an interrupted erase can leave a record that reads blank, invalid, or valid as exactly the record that was there, changing between reads. It cannot make a record that was never programmed there. No other block changes. |
+| F6 | **Isolation.** Slots are disjoint erase blocks; an operation on one block changes no other. One store handle owns the region; nothing else writes it. |
+| F7 | **No forgery by accident.** Bits that were never programmed as a record do not pass the check of 6.4.2 (for random damage, about 2^-32 per read). The check does not resist tampering. |
+
+A fault that respects F1 to F7 is a **power-cut fault**: the guarantees of
+6.4.9 hold for any number of cuts at any points. Anything else (a bit that
+flips in a completed program, a stuck bit, an erase or program that fails, a
+read that fails) is a **media fault**: the store detects it and reports it, and
+the weaker guarantees of 6.4.10 apply.
+
+#### 6.4.2 Slots, records and marks
+
+A store has `N` slots, each one or more whole erase blocks, no two sharing a
+block. `N >= 3` when `keep_fallback` is false and `N >= 4` when it is true
+(6.4.7 says why).
+
+```text
+slot = body | padding (erased) | COMMIT | SEAL | BUSY[0..B)      B >= 2
+body = magic (4) | format (1) | kind (1) | generation (u64) | length (u16)
+       | payload | CRC-32 of all preceding body bytes
+```
+
+The body starts at the slot's first byte and fills whole program units. Each
+**mark** is its own program unit at a fixed offset at the end of the slot, so a
+mark is programmed without touching any unit programmed before it
+(`programs_per_unit` may be 1). A mark reads **set** (every byte equals the
+mark pattern: alternating `0x5A`, `0xA5` where erased is `0xFF`, the
+complement where it is `0x00`), **clear** (the unit reads erased) or **torn**
+(anything else). No single-bit change turns clear into set.
+
+| Mark | Programmed | Means |
+|---|---|---|
+| COMMIT | last step of writing a record, after the body was synced and verified | the body is complete |
+| SEAL | after every other slot was erased and verified blank | when this record was sealed, every other slot (bar the fallback) was reliably blank |
+| BUSY | on the **source** record, before any other slot is touched | an operation that touches other slots has started since SEAL |
+
+**Why this detects torn programming.** On flash that programs bits one way
+(F2), a cut leaves any mix of old and new bits (F4), and a mix can in
+principle pass a checksum. So the checksum is not what detects a torn body:
+COMMIT is. COMMIT is programmed only after the body was read back correct, and
+its unit was erased earlier in the same run (F1), so a torn body always has a
+clear COMMIT and is never valid. A torn COMMIT stands over a complete,
+verified body, so a slot that reads valid never holds a mix: it holds exactly
+one record that some run finished programming. The CRC-32 (reflected
+polynomial `0x04C11DB7`, initial value and final XOR all ones) covers what
+COMMIT cannot: bits that change after the write, and a record at the wrong
+place. It catches every error of up to three bits and every burst of up to 32
+bits at these lengths. `length` is checked against the slot capacity before
+any byte is used.
+
+**Reading a slot.** Each slot is read twice from the medium. It is
+
+- **blank**: `blank_check` of the whole slot is `true` both times;
+- **valid**: both reads are identical, magic, format and kind match, `length`
+  is in bounds, the CRC matches, COMMIT is set, and
+  `generation mod N == slot index`;
+- **unreadable**: a read returned `ReadFailed` (or any error);
+- **invalid**: anything else, including two reads that differ.
+
+A valid slot is **sealed** if SEAL is set and **busy** if any BUSY unit is not
+clear. Blank never means empty: an empty record is a valid slot with length 0.
+
+**Generation and position are locked.** A record of generation `g` lives only
+in slot `g mod N`. So two valid slots never share a generation, by
+construction; there is no "same generation, different content" case to
+adjudicate. The generation is a `u64`; one that would pass the maximum is
+refused (`Full`), never wrapped.
+
+**Complete.** A record is *complete* when its COMMIT was programmed, synced
+and verified in the run that wrote it. By F3 a complete record reads valid on
+every read until its block is erased. The store's whole safety argument is
+about never erasing the last complete record.
+
+#### 6.4.3 The two erase rules
+
+Every erase the store issues falls under exactly one of these.
+
+- **E1, before a commit.** A slot may be erased only if it read **blank or
+  invalid** in this run's scan (or was erased by this run and not programmed
+  since). A slot that read valid or unreadable is never erased under E1,
+  whatever its generation and however stale it looks.
+- **E2, after a commit.** Once this run has programmed, synced and verified a
+  new record's COMMIT, it erases **every other slot, however it reads**, except
+  the fallback when `keep_fallback` is true.
+
+An erase means: `erase`, `sync`, `blank_check` of the whole slot. A failure is
+retried twice (three attempts, 6.3), then reported. A slot's erase may be
+skipped only when this handle erased and blank-verified it earlier in this run
+and has not programmed it since (the **known-blank set**, held in memory,
+empty at open). A slot is never programmed unless it is in that set: reading
+as erased is not enough.
+
+#### 6.4.4 Attempt: the one procedure that changes the store
+
+Write, scrub and reset are all this procedure. Inputs: the **source** (a valid
+slot, generation `g_s`), a payload, the scan of this run, and `keep`.
+
+| Step | Action | On failure |
+|---|---|---|
+| A0 | Refuse `Full` if the payload exceeds the slot capacity or no generation is left. Choose the **target**: a slot other than the source that E1 allows; prefer one that read invalid, then blank, in slot order after the source. If there is none: **blocked**. Target generation: the smallest `g` above every valid generation seen with `g mod N ==` target index. | nothing was touched |
+| A1 | Unless this run already did so for this source: program the first BUSY unit of the source that reads clear, sync, read back. If no unit reads clear: **blocked**. | nothing else was touched: `Failed` |
+| A2 | Erase the target (E1), unless it is known-blank. | fail-A |
+| A3 | Program the body. `sync`. Read back twice from the medium, not from a cache; both must equal the data. | fail-A |
+| A4 | Program COMMIT. `sync`. Read back twice. **This is the commit point.** | fail-A |
+| A5 | E2: erase every slot except the target and, if `keep`, the source. Slots holding a higher generation than the target first, then the rest. | fail-B |
+| A6 | Program SEAL on the target, sync, read back. | fail-B |
+
+**fail-A (the commit failed).** Erase the **target and no other slot**. Then
+read the source again from the medium and check that it is valid, has the same
+generation and CRC as before, and that no slot reads valid with a higher
+generation. If all of that holds: `Failed(cause)`, and **the previous record
+stays current**. If the erase fails or the check does not hold: `Unknown`. The
+store never reports "rolled back" on the strength of the failure alone; the
+new slot might read valid later, and only its verified erase rules that out.
+
+**fail-B (after the commit).** The new record is current and is never erased.
+Report `Committed { sealed: false }`; the next open repairs it (6.4.5). With
+`keep` false this means **an older record may still be at rest**, and the
+caller is told so.
+
+A `Timeout` from `program` or `erase` is a failure of that step with the slot
+left as F4 or F5 describe. `Disconnected` ends the handle: the caller gets
+`Unknown`, and the next open decides.
+
+#### 6.4.5 Open and recover
+
+1. **Scan.** Read every slot as in 6.4.2. The known-blank set is empty.
+2. **No valid slot.** Every slot blank: `Unformatted`. Any slot unreadable:
+   `Unknown` (a failed read is not evidence of corruption, and `Corrupt`
+   invites a format). Otherwise: `Corrupt`. Nothing is erased or programmed in
+   any of the three.
+3. **Top.** `H` is the valid slot with the highest generation.
+4. **Clean.** If `H` is sealed, not busy, and every other slot is blank
+   (or, with `keep_fallback`, at most one other slot is valid, with a lower
+   generation, and the rest are blank): return `Current(H, Clean)`. A clean
+   open issues **no program and no erase**.
+5. **Recover.** Otherwise run the attempt of 6.4.4 with source `H`, payload
+   that of `H`, and the store's own `keep_fallback`. This is the **scrub**: it
+   rewrites the top record into another slot, one generation step up, then
+   erases the rest (E2) and seals.
+   - Completed through A6: `Current(new, Recovered)`.
+   - fail-B on a slot that read valid with a lower generation, or blank, in the
+     scan: `Current(new, Recovered, sealed: false)`.
+   - fail-B on a slot that read invalid or unreadable in the scan: `Unknown`
+     (that slot may hold a higher generation that reads valid later).
+   - fail-A: try the next target E1 allows, each once. None left: `Unknown`.
+   - blocked: `Unknown`. Nothing was erased.
+6. Open **returns a record only from a clean state or after a commit made in
+   this run**. It never returns the top of a state it could not repair,
+   because another slot might outrank it at the next open.
+
+`Unknown` from open means: the store will not say which record is current. A
+later open may succeed; a format or reset is the caller's decision.
+
+There is one generation rule: an attempt, whether write, scrub or reset, takes
+the smallest generation above the highest valid one that fits the target slot
+(a step of 1 to `N - 1`). Earlier drafts stepped a scrub by two to keep a
+torn slot from matching a later one; the position lock makes that unnecessary.
+
+#### 6.4.6 Write, format and reset
+
+- **Write(payload)** needs a `Current` from this run. It is the attempt with
+  that record as source. Result: `Committed { sealed }`, `Full`,
+  `Failed(cause)` or `Unknown`. `Committed { sealed: true }` is returned only
+  after A6, so with `keep_fallback` false the previous record has by then been
+  erased and verified blank.
+- **Reset of a healthy store** (one that opens `Current`) is a write of the
+  empty payload with `keep` forced to false: empty at the next generation,
+  then every other slot erased, the fallback included. After `Committed
+  { sealed: true }` no earlier record is at rest. A cut leaves the old record
+  or the empty one; repeat the reset.
+- **Format** is for a store that opens `Unformatted` or `Corrupt`, and for
+  the factory. It erases every slot in order, each verified blank, then writes
+  the empty record at generation 1 in slot `1 mod N` (A3, A4), then SEAL.
+  A torn format reads `Unformatted` if nothing was programmed, `Corrupt` if
+  the generation 1 record is incomplete, or `Current(empty)` once COMMIT reads
+  set. One more case exists: a slot not yet erased may read valid at a later
+  open (F5), and then the store opens `Current` with that record. In every
+  case the caller repeats what it was doing: format again on `Unformatted` or
+  `Corrupt`, reset on `Current`.
+- **Format is not cut-safe on a healthy store** (it can erase the top and
+  leave an older record). A healthy store is reset, never formatted. A counter
+  store is never formatted after first provisioning (6.4.11).
+
+#### 6.4.7 The `keep_fallback` policy
+
+| | `keep_fallback = false` | `keep_fallback = true` |
+|---|---|---|
+| after `Committed { sealed: true }` | exactly one record exists; every other slot is verified blank | the new record and the one it replaced exist; every other slot is blank |
+| a replaced secret | never at rest after a sealed commit | at rest until the write after next |
+| top slot later unreadable or rotten (media fault) | `Corrupt` (or `Unknown`): the record is lost, never replaced by an older one | the fallback becomes the source; the store reopens `Recovered` with a record **one write old** |
+| minimum slots | 3 (current, target, one spare) | 4 (current, fallback, target, one spare) |
+| intended for | configuration: a superseded passphrase must not stay or return | counters and attempt counts: losing the record is worse than seeing one a step old |
+
+The fallback is always the **source** of the top record, never "the second
+highest generation": a half-written higher record is not a fallback. After a
+scrub it holds the same payload as the top.
+
+The spare slot is what keeps recovery from blocking. With one spare, blocking
+needs two slots left by cuts that both read valid without being complete;
+with none it needs one. Blocking is safe (nothing is erased) but returns
+`Unknown` until a read changes or the store is reset.
+
+A caller with `keep_fallback = true` must treat `Recovered` as "possibly one
+write behind" (6.4.11).
+
+#### 6.4.8 Outcomes
+
+```rust
+pub enum Opened<'a> {
+    Current { record: &'a [u8], report: Report },   // may be empty (length 0)
+    Unformatted,   // every slot blank; never treated as empty
+    Corrupt,       // every slot read, none valid, not all blank
+    Unknown,       // the store does not say which record is current
+}
+pub struct Report { pub recovered: bool, pub sealed: bool }
+pub enum Written { Committed { sealed: bool } }
+pub enum WriteError {
+    Full,              // payload too long or generation exhausted; nothing touched
+    Failed(FlashError),// the previous record stays current (verified by read-back)
+    Unknown,           // either record may be current at the next open
+}
+```
+
+| Outcome | The previous record stays current? |
+|---|---|
+| `Full` | yes; no flash operation was issued |
+| `Failed` | yes; the target was erased and the source re-read |
+| `Committed { sealed: false }` | no, the new one is current; an older record may still be at rest |
+| `Unknown` | not stated; old or new, fixed by the next successful open |
+| power cut | old or new, fixed by the next successful open |
+
+No error or `Debug` text carries payload bytes (section 2, rule 8).
+
+#### 6.4.9 Why it holds: every cut point
+
+Take a clean store: top `C` (complete, sealed, payload `P_old`), an optional
+fallback, every other slot reliably blank. A write of `P_new` starts. The
+table lists every place a cut can fall, what flash holds, and what later opens
+can return. `T` is the target.
+
+| Cut | Flash afterwards | Later opens |
+|---|---|---|
+| before A1 | unchanged | clean, `P_old` |
+| during A1 | `C` has a torn BUSY; nothing else touched | BUSY reads clear: clean, true, `P_old`. Reads busy: scrub, `P_old` |
+| A1 done, before or during A2 | `C` busy for good; `T` as it was or part erased | `C` is top and busy: scrub, `P_old` |
+| during A3 | `T` holds a torn body, COMMIT clear | `T` can never read valid: scrub from `C`, `P_old` |
+| A3 done, before A4 | `T` body complete, COMMIT clear | as above |
+| during A4 | `T` has a torn COMMIT over a complete body | `T` reads valid: it is top, scrub copies `P_new`. `T` reads invalid: scrub from `C`, `P_old`, and E2 erases `T` |
+| A4 done, before A5 | `C` and `T` both complete | `T` is top: scrub, `P_new` |
+| during A5 | `T` complete; other slots part erased | `T` reads valid always and outranks them: scrub, `P_new` |
+| A5 done, during A6 | `T` complete, others blank, SEAL torn | SEAL reads set: clean, true, `P_new`. Otherwise scrub, `P_new` |
+| after A6 | clean | `P_new` |
+
+A scrub is the same procedure with the same cut points, so the argument
+repeats for cuts during recovery, to any depth. What carries it is five facts.
+
+1. **A complete record always exists** (after one completed format). E1 never
+   erases a slot that reads valid, and a complete record always reads valid
+   (F3), so only E2 erases complete records, and E2 runs only after this run
+   made a new complete one, which it does not erase. This excludes the
+   **scrub that destroys both records**, including after a weak write with
+   `keep_fallback` true: the surviving record is never the target. `Corrupt`
+   and `Unformatted` therefore cannot arise from cuts alone, and neither can
+   "same generation, different content" (position lock).
+2. **Everything that can read valid carries `P_old` or `P_new`.** Every
+   record above `C` was written by an attempt that copied the then-highest
+   valid record or carried the write's payload. A valid read is a complete
+   body (COMMIT rule) or what an interrupted erase left of one (F5, F7). The
+   fallback's older payload is never the top: `C`, or a complete record above
+   it, always reads valid.
+3. **A clean reading is true.** If the top reads sealed, not busy, with the
+   other slots as expected, then SEAL was begun, so its E2 completed; no
+   attempt ran from it since, or its BUSY would have been completed in that
+   run and would read busy for ever (a BUSY cut while being programmed
+   touched nothing else, and each attempt completes its own BUSY unit rather
+   than trusting one that merely reads set); and a sealed record that E2 later
+   began to erase lies below a complete record, so it is not the top. So every
+   other slot is reliably blank, and nothing can appear later. This excludes
+   **ghost slots**: a slot that read blank or invalid at one open cannot turn
+   into a record at a later one, because a store with such a slot never reads
+   clean, and recovery erases every other slot however it reads before it
+   seals.
+4. **Open returns only from a clean state or from a commit of its own run.**
+   So once any open or write has returned payload `P`, every later open
+   returns `P` until the next write. The outcome of an interrupted write is
+   old or new, decided once, never revised.
+5. **A failed commit is not reported as rolled back unless the target was
+   erased and verified blank and the source re-read.** A completed erase is
+   reliable (F1), so the failed record cannot return at a higher generation:
+   this excludes the **failed sync or read-back** case. If the erase cannot be
+   completed the outcome is `Unknown`, which claims nothing.
+
+**Superseded configuration** (`keep_fallback` false). After `Committed
+{ sealed: true }` or a `Current` report with `sealed: true`, the old record's
+slot was erased and verified blank in this run: it is not at rest and cannot
+become current, whatever later happens to the new slot. Between A4 and the end
+of A5 the old record still exists; a cut there leaves it at rest until the
+next open, which erases it. In that window the write has not returned.
+
+**A torn format** is covered in 6.4.6: the reader sees `Unformatted`,
+`Corrupt`, or a record, and repeats the step.
+
+**What cuts can still cost.** Recovery can block: every slot other than the
+top reads valid, so E1 allows no target. The store then returns `Unknown` and
+erases nothing. This needs as many cuts inside the short COMMIT program, or
+at the very start of an erase, as there are spare slots, each leaving a slot
+that reads valid.
+
+#### 6.4.10 Media faults
+
+These break F1 to F7, so the store detects and reports; it cannot exclude.
+
+| Fault | Handling |
+|---|---|
+| bit flip or stuck bit in a complete record | the slot reads invalid. `keep_fallback` true: the fallback is recovered, one write old, `Recovered`. False: `Corrupt` |
+| a weak write (verified, later reads differently) | as a bit flip. The double read-back at A3 and A4 and the double read at scan narrow it, not close it |
+| `ReadFailed` on a slot | unreadable: never the top, never an E1 target, erased only by E2. Never treated as blank |
+| erase fails on a target | fail-A; the next target is tried; then `Failed` or `Unknown` |
+| erase fails in E2 | `sealed: false`; the next open scrubs again, one rewrite per open while the block is bad. Reported as worn storage |
+| program or sync fails | fail-A before the commit point; `sealed: false` after it |
+| top unreadable, older slot valid | with `keep_fallback` true the older slot is recovered and reported `Recovered`; the caller applies 6.4.11. With false no older slot exists after a sealed commit |
+
+#### 6.4.11 Counter stores and the counter region
+
+A monotonic counter (failed-attempt count, frame counter) uses a store with
+`keep_fallback = true`. The record holds a **ceiling** `S`: every counter value
+below `S` may have been used. The store alone guarantees that a power cut
+never lowers the record: a write of a larger value leaves old or new, decided
+once (6.4.9). The adapter adds:
+
+1. **Reserve-ahead.** A value `v` is used only when `v < S` and that `S` was
+   returned by `Committed`. To go further the adapter writes `S + R` (one
+   **reservation block** `R`, a fixed size) and uses the new values only after
+   `Committed`. On `Failed`, `Unknown` or `Full` it uses none of them.
+2. **Start of a run.** Counting restarts at the ceiling, skipping what was
+   reserved and unused: the first act is to commit `S + R`, then use `S`
+   onward.
+3. **Every step is exactly one block.** So the fallback is never more than
+   `R` behind the top.
+4. **Doubt raises the ceiling.** If the open was anything but
+   `Current { recovered: false, sealed: true }`, or a write in this run
+   returned `Unknown`, the adapter first commits `S + R` and treats that as
+   the ceiling, then reserves as in rule 2: two commits before any value is
+   used. Doubt includes a non-current slot that was not blank, a failed read,
+   a failed or blocked scrub that a later open resolved, and an unreadable
+   newest slot with an older survivor. A recovered record is never used as is.
+5. `Unformatted`, `Corrupt` and `Unknown` give **no counter at all**: the
+   adapter refuses to produce one.
+
+For a failed-attempt count the same rule reads: a `Recovered` open counts as
+one more failure. The caller's spec sets that policy.
+
+**The counter region profile** (802.15.4 frame counters and anything else
+where a reused value breaks a cipher: the nonce is key, extended address and
+counter).
+
+- The counter store runs in its **own sub-region**, an attenuated handle
+  (section 9) covering only its slots. Only the counter adapter holds it.
+- **Factory reset and physical reset are never given that handle.** No reset
+  path lowers, empties or formats the counter store. A new key does not reset
+  it; the counter keeps climbing across keys.
+- **Format is applied once**, at first provisioning, and never again. A
+  counter store that opens `Corrupt` or stays `Unknown` is not formatted in
+  the field: the device stops sending secured frames until it has a new
+  extended address or key and an operator has provisioned the region again.
+- **`Unformatted` does not prove the address never sent.** A chip erase or a
+  reflash gives the same state as a new device. So the first format needs an
+  operator's attestation that this address has never sent under any key still
+  in use, or a new address. The store cannot supply that evidence and does not
+  claim to.
+- A counter value that would pass the frame counter's maximum is `Full`: the
+  adapter stops and the key is replaced.
+- Wear: one commit per `R` values, plus two per start and one more per doubt.
+  `R` is chosen so that the device's lifetime of frames and restarts stays
+  inside `N` times the rated endurance (6.4.12).
+
+This does not protect against restoring an older image of the region; that
+needs a platform rollback counter and is reported `not-live` without one.
+
+#### 6.4.12 Wear and read disturb
+
+- A clean open issues no program and no erase, so restarts alone do not wear
+  the store.
+- A write issues at most `N` erases: the target, then every other slot. Within
+  one run the known-blank set removes the repeats, and the steady cost is
+  **one erase per write** (the slot the old record leaves), rotating over all
+  slots, so each block sees about one erase per `N` writes. The first write
+  after an open pays up to `N`.
+- Each interrupted or failed write costs one scrub at the next open: at most
+  one extra rewrite and `N` erases. It is paid per interruption, not per open,
+  except while a block cannot be erased (6.4.10).
+- Expected life is about `N` times `endurance` writes in the steady case and
+  `endurance` writes when every run does a single write. A caller that writes
+  on a timer bounds its rate; `endurance == 0` (unknown) is reported, not
+  assumed generous.
+- Every retry erases first (6.3); nothing is reprogrammed in place.
+- Reads do not wear, but repeated reads can disturb neighbouring cells on some
+  flash. The store reads each slot twice at open and reads back what it
+  writes; it does no background reading. A record that must survive years of
+  restarts may be refreshed by an explicit scrub on a schedule its caller
+  sets; the store does not refresh by itself.
+- The erase time of 6.3 applies: an open that recovers can take `N` erases, so
+  a radio stack opens its stores before it holds a deadline.
+
+#### 6.4.13 Properties
+
+Each is a test with a `cfg(test)` mutant that must make it fail. These are the
+store's properties; section 13 does not repeat them.
+
+| Id | Property | Mutant it must kill |
+|---|---|---|
+| RS-P1 | a slot is programmed only if this run erased it and verified it blank | a blank reading is trusted |
+| RS-P2 | after any number of cuts, a formatted store never opens `Corrupt` or `Unformatted` | a valid-reading slot is used as target when no other is free |
+| RS-P3 | outside E2 no slot that read valid or unreadable is erased | older slots erased before the new COMMIT is verified |
+| RS-P4 | after a cut at any step, the next successful open returns the old or the new record, and every later open returns the same one | open returns the top of an unrepaired state |
+| RS-P5 | a clean open implies every other slot is reliably blank (bar the fallback) | BUSY not programmed before the target is touched; a BUSY that reads set is trusted instead of completing a fresh unit; SEAL programmed before E2 finishes |
+| RS-P6 | a slot that read blank or invalid at one open never supplies the current record at a later one without a commit between | E2 skips slots that read blank |
+| RS-P7 | no two valid slots share a generation; a record whose generation does not match its slot is invalid | position check removed |
+| RS-P8 | a slot with a torn body is never valid | COMMIT programmed in the same call as the body |
+| RS-P9 | `Committed` is returned only after two read-backs from the medium matched body and COMMIT | verify skipped, or served from a cache |
+| RS-P10 | after a failed commit the result is `Failed` only if the target was erased, verified blank and the source re-read; otherwise `Unknown` | failure reported as rolled back without the erase or the read |
+| RS-P11 | a failed commit erases the target and no other slot | failure path erases the source or the fallback |
+| RS-P12 | with `keep_fallback` false, after a sealed commit or sealed open, no byte of an earlier record is at rest | the second-newest slot is kept |
+| RS-P13 | with `keep_fallback` false, an earlier record never becomes current after a sealed commit, even if the new slot is then corrupted | recovery falls back to a lower generation left on flash |
+| RS-P14 | with `keep_fallback` true, the kept slot is the source of the top, and losing the top yields a record at most one write old, reported `Recovered` | fallback chosen as second-highest generation; `recovered` not set |
+| RS-P15 | blank is never empty; `Unformatted`, `Corrupt` and `Unknown` are never read as a record | all-blank read as empty |
+| RS-P16 | a failed read never makes a slot blank, an E1 target, or the store `Corrupt` | `ReadFailed` mapped to invalid |
+| RS-P17 | blocked recovery erases and programs nothing and returns `Unknown` | blocked recovery erases the lowest generation |
+| RS-P18 | a format cut at any step reads `Unformatted`, `Corrupt` or a record, and repeating the caller's step completes it | empty record written before the erases |
+| RS-P19 | a reset cut at any step leaves the old record or the empty one, and after it completes no earlier record is at rest | reset keeps the fallback |
+| RS-P20 | a clean open issues no program and no erase; a write issues at most `N` erases | scrub on every open |
+| RS-P21 | no generation wraps; exhaustion is `Full` with the previous record current | wrapping add |
+| RS-P22 | a counter adapter never uses a value at or above a ceiling that was not `Committed` | value used before the reserve write returns |
+| RS-P23 | across any cuts and any single lost slot, no counter value is issued twice | a recovered or rolled-back record is used as is, without the raise |
+| RS-P24 | no reset or format path can reach the counter region | factory reset given the counter handle |
+| RS-P25 | `Unformatted`, `Corrupt` or `Unknown` in the counter region yields no counter | blank region started at zero |
+
+RS-P2, P3, P4, P5 and P6 are checked **exhaustively** over a model flash that
+follows F1 to F7: every cut point of every step, every reading F4 and F5
+allow at each open, both policies, to a stated depth of cuts. The slot
+decoder is fuzzed. The rest are property tests over seeded operation and
+fault sequences.
+
+#### 6.4.14 Faults
+
+Each row is tested for handling while the fault lasts and recovery after it
+clears; a scripted fault that never fires fails the test. These are the store's
+faults; section 12 does not repeat them.
+
+| Id | Inject | Expected handling | Expected recovery |
+|---|---|---|---|
+| RS-F1 | power cut before, during and after each of A1 to A6 of a write | old or new record, as the table in 6.4.9; never neither, never a mix | the next uncut open returns one of them, sealed; later opens agree |
+| RS-F2 | power cut at every step of the scrub that follows RS-F1, repeated to the stated depth | a complete record always remains; nothing valid is erased before a new COMMIT | an uncut open completes |
+| RS-F3 | power cut at every erase and program of a format | `Unformatted`, `Corrupt`, or a record | format or reset repeated: empty generation 1 or empty at the next generation |
+| RS-F4 | power cut at every step of a reset | old record or empty; no older record returns | reset repeated completes; nothing earlier at rest |
+| RS-F5 | a cut slot that reads invalid or blank at one open and valid at the next (torn COMMIT; part-erased old record) | the first open erases it in E2 before sealing, or does not return a record | later opens return the same record as the first |
+| RS-F6 | cuts that leave every other slot reading valid | blocked: `Unknown`, no erase, no program | a changed reading, or a reset, restores service |
+| RS-F7 | single and double bit flips, and a burst, in the body, the CRC and each mark of the top | slot invalid or not clean; fallback recovered and `Recovered`, or `Corrupt` | reset or format, then writes work; with a fallback, the scrub leaves a sealed store |
+| RS-F8 | stuck bit in the target so that erase never verifies blank | three attempts, then the next target; none left: `Failed`, previous record current | a healthy slot or region works |
+| RS-F9 | erase failure during E2 | `sealed: false`, new record current, older record reported as possibly at rest | when the block erases, the next open seals |
+| RS-F10 | program failure, `sync` failure and read-back mismatch at A3 and at A4 | target erased, source re-read, `Failed`; the new record never appears later | the next write succeeds |
+| RS-F11 | RS-F10 with the target's erase failing too, or the source failing its re-read | `Unknown`; no claim | the next open returns old or new and keeps to it |
+| RS-F12 | `ReadFailed` on one slot at open: the top; a non-top slot; all slots | unreadable, not blank; never an E1 target; no valid slot and one unreadable gives `Unknown`, not `Corrupt` | reads restored: the store opens |
+| RS-F13 | a weak new record: verifies, then reads invalid at a later open, with a cut at each scrub step | with a fallback: the fallback survives every cut and is recovered. Without: `Corrupt`, never an older record | reset or format; with a fallback, a sealed store |
+| RS-F14 | a stale read cache during verify | verify reads the medium and fails the write | cache cleared: write succeeds |
+| RS-F15 | `Timeout` or `Disconnected` during each flash call | step failure as F4 or F5; `Unknown` on a lost handle | reopen decides |
+| RS-F16 | payload over capacity; generation at the maximum | `Full` before any flash operation | a smaller payload writes; exhaustion needs a format |
+| RS-F17 | counter region: newest slot unreadable, stale older slot valid | store reports `Recovered`; adapter commits one block more before reserving; no value reused | counting continues above every value ever issued |
+| RS-F18 | counter region: chip erase or reflash (all blank) | `Unformatted`; no counter; no automatic format | operator attestation or a new address, then first provisioning |
+| RS-F19 | counter region: power cut between reserving in memory and `Committed`, at every step | no value at or above the old ceiling was used; old or new ceiling after restart | restart reserves again; no reuse |
+| RS-F20 | counter region: factory reset and physical reset of the device | counter store untouched; the reset code holds no handle to it | counter continues |
+
+#### 6.4.15 What this does not claim
+
+- Nothing here is implemented or run on hardware. F1 to F7 are assumptions to
+  confirm from each chip's documentation, F5 above all.
+- A small explicit-state model of 6.4.4 and 6.4.5 was explored while drafting
+  (three and four slots, both policies, up to seven cuts with adversarial
+  readings) and found no violation of RS-P2, P4, P5 or P6; it found and removed
+  one, a BUSY mark trusted because it read set. That is evidence about the
+  rule as modelled, not about any implementation. The checked model belongs
+  in the implementing crate's tests.
+- The integrity check does not resist tampering, and the store does not
+  detect an older image of the region being restored.
+- Liveness is not unconditional: blocked recovery (6.4.9) and a block that
+  cannot be erased both leave the store answering `Unknown` or unsealed until
+  a reset or a repair.
+- Reproduced so far: three slots without a fallback and four with one, up to
+  three cuts, two boots and two writes. The runs with more cuts have not been
+  reproduced. The model will be committed with the credential-store brick
+  ([#23388](https://github.com/adhithyan15/coding-adventures/issues/23388)).
+  Its `return_early` mutant (open returns the top of an unrepaired state) is not
+  caught, because exploration then collapses to three states. That is a known
+  gap to fix there.
+
+#### 6.4.16 Recovery from a persistent `Unknown`
+
+Rare combinations of cuts can leave recovery blocked (6.4.9), so that every open
+answers `Unknown`. A physical reset then **formats** the store (the format of
+6.4.6, also applied to a store that stays `Unknown`); a cut during it is
+handled by repeating it. The counter region never does this: it follows its own
+profile (6.4.11).
+
+### 6.5 Other layers over the port
 
 A [DQ00](DQ00-record-log.md) `LogMedium` over flash is a second portable layer
 on the same port; it must complete an interrupted erase before its first read,
@@ -446,7 +942,8 @@ pub struct ClockCaps { pub resolution: Duration, pub drift_ppm: u32,
 - An alarm never fires early. A time already past fires at once.
 - Ports set a latched wake flag; `wait` returns at once if it is set; spurious
   wakes are allowed. An event that arrives between a poll and the sleep is
-  therefore not slept through.
+  therefore not slept through. `wait` clears the wake flag atomically as it
+  returns.
 - If the counter stops in deep sleep, the adapter says so and either keeps the
   device out of that sleep while a deadline is pending, or accounts for the time
   from a second timer. It never lets a deadline silently stretch.
@@ -503,8 +1000,9 @@ can reach no hardware any other way.
   cap power, or receive only. Narrowed radios also restrict filter (no
   promiscuous mode), scan and key install. A station can be pinned to a network
   and interface; an access point to configurations; `NetDevice` is separable
-  from join authority. A wrapper never widens and gives no access to what it
-  wraps.
+  from join authority. Receive-only and narrowed radio wrappers refuse
+  `set_pending` and `set_pending_all`. A wrapper never widens and gives no
+  access to what it wraps.
 - Handles are not `Clone`, not serialisable, and cannot be built from an
   address, path or number by a library. A library's manifest says what it
   accepts.
@@ -559,7 +1057,8 @@ library are bounded and parsed like radio bytes.
 ## 12. Fault matrix
 
 Each row is tested for **handling** while the fault lasts and **recovery** after
-it clears. A scripted fault that never fires fails the test.
+it clears. A scripted fault that never fires fails the test. The record store's
+faults are RS-F1 to RS-F20 (6.4.14).
 
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
@@ -586,14 +1085,8 @@ it clears. A scripted fault that never fires fails the test.
 | CP-R4 | state or channel change with a frame outstanding | one `TxDone { Aborted }` | next transmit works |
 | CP-R5 | bad check sequence, truncated or oversize receive | not delivered | next good frame delivered |
 | CP-R6 | channel outside region, power above limit, no region, on any transmitting adapter | `Denied`, clamped down, or refused to transmit | allowed values work |
-| CP-R7 | pending bit wrong: clear with data waiting (child sleeps), or set with nothing waiting (child stays awake); table full; table lost on reset | clear: `acked_pending` seen, data kept to its persistence deadline, then reported undelivered; set: the child's wait is bounded and it sleeps; full or new epoch: bit set for all | table rewritten: the next poll gets the right bit, data is delivered, the child sleeps again |
-| CP-F1 | power cut at every program and erase step | old or new record, never a mix or neither | open succeeds and scrubs |
-| CP-F2 | weak bits: a slot valid on one read, not the next | another valid slot is used, or the current record is rewritten | stable after scrub |
-| CP-F3 | program or erase verify failure; worn block | typed error after 3 attempts; old record current | healthy region works |
-| CP-F4 | one slot corrupt; all corrupt; all blank; format cut at every step | another used; `Corrupt` or `Unformatted`, never empty; handshakes refused | physical reformat, repeated if cut |
-| CP-F5 | out-of-range, unaligned, overflowing offsets; write-protected | refused before hardware | a valid call works |
-| CP-F6 | weak new slot, power cut at every scrub step | old or new record; the only other valid record is never erased | a later open succeeds and scrubs |
-| CP-F7 | `ReadFailed` on one slot; erase of an old slot fails after the new one verified; stale read cache | that slot invalid, open proceeds; write committed and fault reported; verify reads the medium | healthy region works |
+| CP-R7 | pending bit wrong: clear with data waiting (child sleeps), or set with nothing waiting (child stays awake); table full; table lost on reset; a forged data poll; a forged acknowledgement | clear: `acked_pending` seen, data kept to its persistence deadline, then reported undelivered; set: the child's wait is bounded and it sleeps; full or new epoch: bit set for all; forged poll: the table is unchanged and, where security is required, nothing is released, releases stay rate-limited; forged ACK: not taken as proof of delivery | table rewritten: the next poll gets the right bit, data is delivered, the child sleeps again; the real child's verified poll is served |
+| CP-F1 | out-of-range, unaligned, overflowing offsets; write-protected | refused before hardware | a valid call works |
 | CP-T1 | counter wrap, including between reading halves | time keeps increasing | |
 | CP-T2 | missed or late alarm interrupt; counter stops in sleep; suspend and resume | deadline checked against `now`, or expired on resume; never early, never lost | alarms work again |
 | CP-T3 | clock stalls | retry counts still end every loop | resumes |
@@ -622,30 +1115,25 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | CP-P11 | `Acknowledged` implies a matching acknowledgement was received | reported on send completion |
 | CP-P12 | no real adapter (station, access point, HCI controller or frame radio) transmits without a region and limit, or above it | default region |
 | CP-P13 | no flash operation leaves the region | unchecked addition of offsets |
-| CP-P14 | a block is erased in this run before it is programmed | blank check trusted |
-| CP-P15 | after a cut at any step, `RotatingStore` yields the old or the new record | erases the older slots before verifying |
-| CP-P16 | a formatted store never reads as corrupt or unformatted after cuts alone | no format record |
-| CP-P17 | an interrupted write is scrubbed on open | current record left beside a non-blank slot |
-| CP-P18 | `now` never decreases across wraps | high word read once |
-| CP-P19 | an alarm never fires early | deadline rounded down |
-| CP-P20 | `fill` is complete or `out` is all zero | returns a partial buffer |
-| CP-P21 | a health failure latches | cleared by the next good sample |
-| CP-P22 | attenuated handles cannot exceed or recover the parent's scope | wrapper exposes the inner handle; narrowed radio still allows promiscuous filter |
-| CP-P23 | errors and `Debug` text hold no payload, address, SSID or secret | derived `Debug` |
-| CP-P24 | nothing touches a caller's buffer after return, and no old callback feeds a new epoch | DMA left running after `Timeout`; callback left registered |
-| CP-P25 | an HCI packet is written whole with a matching length, or the epoch ends | writes before comparing lengths; continues after a partial write |
-| CP-P26 | a completion event is never dropped | overflow drops the newest event whatever its kind |
-| CP-P27 | `link_up` is true only after the negotiated security passed; nothing rejoins by itself | link raised before the check; auto-reconnect left on |
-| CP-P28 | open and scrub never erase the only other valid record (CP-F6) | erases the other slot first |
-| CP-P29 | cuts alone never leave two valid slots with different content at one generation | scrub adds one, not two |
-| CP-P30 | no output follows loss of the source's random mode or a failed test or reseed | mode checked only at open |
-| CP-P31 | a write is reported committed only after read-back from the medium matches | verify skipped, or served from a cache |
-| CP-P32 | a wake raised before `wait` is not lost | flag cleared on entry to `wait` |
-| CP-P33 | a blocked read on one split handle does not stall another | one lock held across a blocking read |
-| CP-P34 | after `set_pending` returns `Ok`, and in a new epoch or with a full table, no source with data waiting is acknowledged with the bit clear | new epoch starts clear; full table silently drops an entry |
+| CP-P14 | `now` never decreases across wraps | high word read once |
+| CP-P15 | an alarm never fires early | deadline rounded down |
+| CP-P16 | `fill` is complete or `out` is all zero | returns a partial buffer |
+| CP-P17 | a health failure latches | cleared by the next good sample |
+| CP-P18 | attenuated handles cannot exceed or recover the parent's scope | wrapper exposes the inner handle; narrowed radio still allows promiscuous filter |
+| CP-P19 | errors and `Debug` text hold no payload, address, SSID or secret | derived `Debug` |
+| CP-P20 | nothing touches a caller's buffer after return, and no old callback feeds a new epoch | DMA left running after `Timeout`; callback left registered |
+| CP-P21 | an HCI packet is written whole with a matching length, or the epoch ends | writes before comparing lengths; continues after a partial write |
+| CP-P22 | a completion event is never dropped | overflow drops the newest event whatever its kind |
+| CP-P23 | `link_up` is true only after the negotiated security passed; nothing rejoins by itself | link raised before the check; auto-reconnect left on |
+| CP-P24 | no output follows loss of the source's random mode or a failed test or reseed | mode checked only at open |
+| CP-P25 | a wake raised before `wait` is not lost | flag cleared on entry to `wait` |
+| CP-P26 | a blocked read on one split handle does not stall another | one lock held across a blocking read |
+| CP-P27 | after `set_pending` returns `Ok`, and in a new epoch or with a full table, no source with data waiting is acknowledged with the bit clear | new epoch starts clear; full table silently drops an entry |
+| CP-P28 | a forged poll releases nothing where security is required and never changes the pending table; `Acknowledged` alone is not delivery | held data released on an unverified poll; an acknowledgement taken as delivery |
 
-CP-P4, P13, P15 and P18 are candidates for exhaustive or proved checks; the
-rest are property tests. Fuzz the H4 framer, the slot decoder and each port
+CP-P4, P13 and P14 are candidates for exhaustive or proved checks; the
+rest are property tests. The record store's properties are RS-P1 to RS-P25
+(6.4.13). Fuzz the H4 framer, the slot decoder and each port
 driven by byte-decoded operation sequences.
 
 ## 14. Which issue implements which port
@@ -689,8 +1177,8 @@ nRF52840 flash, clock and entropy adapters have no issue yet.
    (section 6) or an operating-system store, not chip ports.
 3. Earlier PRV00 drafts keep each record in two slots and call both blank
    "empty". Section 6.4 rotates at least three slots, formats the store first
-   and reports blank as `Unformatted`. PRV00 section 10 must use the same
-   wording; where they differ, section 6.4 governs.
+   and reports blank as `Unformatted`. PRV00 section 10 cites section 6.4 and
+   adds only policy.
 
 **Follow-up for RAD00.** Its port sketches need the signatures settled here:
 `transmit` returns a `TxId` and takes a deadline in `TxOptions`; the 802.15.4
