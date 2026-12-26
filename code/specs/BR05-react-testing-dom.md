@@ -100,8 +100,12 @@ Each is a property the package must keep, with a test (§8).
 | No cookies, no storage, no origin state | `dom-env` adds no `document.cookie`, cookie jar, storage API or cross-run state. Any Web Storage a newer Node provides remains reachable, including as `window.*`. | 668 |
 | No general HTML parser | Only the strict-subset fragment parser of §6.4 for `innerHTML`. It refuses `<script>`, `on*` attributes and `javascript:` URLs. | 79, 83, 116, 20 |
 | No layout, no CSS engine | No geometry, cascade or stylesheet parsing, so there is no CSS parser to attack. Geometry reads return zeros. | 400 |
-| Bounded everything | A frozen `DomEnvBudget`: depth, node count, attributes per element, attribute and text bytes, markup bytes, listeners per target, dispatch nesting, selector length and matching steps, queued mutation records. Exceeding one throws `DomBudgetError` naming the limit. Nothing is truncated silently. No recursion on tree depth, no regex on input. | 400, 674, 770, 835, 1333 |
+| Bounded everything | A frozen `DomEnvBudget`: depth, node count (the nodes in any one tree, attached or detached), attributes per element, attribute and text bytes (per item, and a total for any one tree), name bytes and one `textContent` result, markup bytes, listeners per target, dispatch nesting, selector length and matching steps, queued mutation records. Exceeding one throws `DomBudgetError` naming the limit. Nothing is truncated silently. No recursion on tree depth, no regex on input. | 400, 674, 770, 835, 1333 |
 | No prototype pollution | Stores keyed by untrusted names are `Map`s or null-prototype objects. Exported classes, prototypes and tables are frozen. | 1321 |
+
+Element and attribute names that could read as markup are refused (quotes,
+`<`, `=`, `>`, `/`, backtick, controls, space and lone surrogates), which is
+stricter than the DOM standard.
 
 `setAttribute` accepts any string value, including `javascript:` URLs, and
 stores it as data. This is required: React 19 replaces a script URL in `href`
@@ -132,7 +136,7 @@ until the pilot gate passes.
 
 | Family | Members | Source and counts | Slice |
 |---|---|---|---|
-| Tree | `appendChild`, `insertBefore`, `removeChild`, `firstChild`, `lastChild`, `childNodes`, `parentNode`, `parentElement`, `contains`, `getRootNode`, `isConnected`, `textContent`, `nodeValue`, `createElement`, `createTextNode` | R: appendChild 39,206; firstChild 16,248; textContent set 16,373; createTextNode 6,772; removeChild 1,113; insertBefore 268. T: childNodes 49,880; textContent get 56,635; parentElement 3,115. J: getRootNode 238 | 2 |
+| Tree | `appendChild`, `insertBefore`, `removeChild`, `firstChild`, `lastChild`, `nextSibling`, `previousSibling`, `Text.data`, `childNodes`, `parentNode`, `parentElement`, `contains`, `getRootNode`, `isConnected`, `textContent`, `nodeValue`, `createElement`, `createTextNode` | R: appendChild 39,206; firstChild 16,248; textContent set 16,373; createTextNode 6,772; removeChild 1,113; insertBefore 268. T: childNodes 49,880; textContent get 56,635; parentElement 3,115. J: getRootNode 238 | 2 |
 | Document and node identity | `ownerDocument`, `defaultView`, `nodeType`, `nodeName`, `localName`, `tagName`, `documentElement`, `head`, `body`, `getElementById`, `firstElementChild` | R: ownerDocument 50,003; nodeType 46,705; defaultView 6,592. T: nodeType 161,922. A: nodeType 58,654; localName 22,377 | 2 |
 | Attributes and class | `getAttribute`, `setAttribute`, `removeAttribute`, `hasAttribute`, `getAttributeNode`, `attributes` (`name`, `value`, `length`), `id`, `className`, `classList` | R: setAttribute 43,303; removeAttribute 2,338. T: attributes 17,582; hasAttribute 17,073. A: getAttribute 9,976. J: getAttribute 29 | 2 |
 | Namespaces | `createElementNS`, `namespaceURI` | R: 2,222 and 1,695, four packages | 2 |
@@ -150,8 +154,20 @@ until the pilot gate passes.
 Not measured but likely, and therefore **not** promised: text selection
 (`selectionStart`, `setSelectionRange`), `setAttributeNS` (`xlink:href`),
 portals into `document.body` with focus traps, `localStorage`. A later slice
-adds one only with a test that needs it. An unimplemented member must be
+adds one only with a test that needs it. A member that no slice owns must be
 absent, not a silent stub.
+
+A member that this table assigns to a later slice is **reserved** until that
+slice builds it: on the class where a browser has it, an accessor throws
+"not implemented in dom-env slice N" on read and on write. Node instances are
+extensible, so without this `input.value = "x"` would succeed and do nothing.
+Other names stay ordinary expandos (React's `__reactFiber$...` and
+`__reactProps$...`), and nodes are never sealed or frozen. A member of
+`window` (§7.3) that is not built is simply missing from the environment, so
+using it fails on its own.
+
+`nextSibling`, `previousSibling` and `Text.data` were not in the measured run;
+they are standard, cheap and part of slice 2.
 
 Query engines are not ours. `getByRole` (382 calls, plus 89 `All`/`find`/
 `query` variants), `getByLabelText` (298) and `getByText` (331) run in Testing
@@ -222,6 +238,16 @@ libraries use `instanceof`, expando properties and prototype descriptors.
 Prototypes are frozen (CI-S16 R5). Instances are extensible: React stores
 `__reactFiber$...` on them.
 
+Hierarchy, name and namespace errors are `dom-env`'s own `DomError`, whose
+`name` is the `DOMException` name (`HierarchyRequestError` and so on); it is
+not an instance of Node's `DOMException`, so the library reads no global.
+There is no adoption: a node from another environment is refused with
+`WrongDocumentError`.
+
+Nothing in slice 2 creates a comment or a fragment. `Comment` arrives in slice
+6, with the parser, which is the first thing that makes one.
+`DocumentFragment` arrives with the first test that needs it.
+
 ### 6.2 Forms and React's value tracker
 
 React installs its change tracker by reading
@@ -244,7 +270,8 @@ a mutant that moves `value` to a base prototype and must fail it.
 
 ### 6.3 Namespaces and iframes
 
-HTML and SVG only; `createElementNS` with any other URI throws. HTML
+HTML and SVG only; `createElementNS` with any other URI throws, and so does a
+qualified name containing `:` (no prefixes). HTML
 `tagName` is upper case, SVG keeps case. An `iframe` is an ordinary element:
 `src` is a string, `srcdoc` is a string that is never
 parsed, `contentDocument` and `contentWindow` are `null`, and no
@@ -363,9 +390,10 @@ adding a **new** global name.
 `HTMLFormElement`, `HTMLIFrameElement`, `HTMLInputElement`,
 `HTMLLabelElement`, `HTMLOptionElement`, `HTMLSelectElement`,
 `HTMLStyleElement`, `HTMLTextAreaElement`, `SVGElement`, `Text`, `Comment`,
-`DocumentFragment`, `EventTarget`, `Event`, `UIEvent`, `MouseEvent`,
+`EventTarget`, `Event`, `UIEvent`, `MouseEvent`,
 `KeyboardEvent`, `FocusEvent`, `InputEvent`, `SubmitEvent`, `CustomEvent`,
-`MutationObserver`, `FormData`.
+`MutationObserver`, `FormData`. `DocumentFragment` joins the list only when
+it is first needed (§6.1).
 
 `Event`, `EventTarget`, `CustomEvent`, `FormData` and `navigator` replace
 values Node already provides, in the test process only. `setTimeout`, `Date`,
@@ -388,7 +416,7 @@ test that it does not break Node or undici internals.
   because `screen` holds its `body`. Tests call `afterEach(cleanup)`
   explicitly (test-bootstrap defines no global hooks, so Testing Library
   cannot register its own), and may call `resetDocument(document)`, a
-  `dom-env` function that empties `head` and `body` and clears focus. It keeps
+  `dom-env` function (slice 3) that empties `head` and `body` and clears focus. It keeps
   listeners on `document` and `window`, because React registers some once.
   Leaked listeners and timers can therefore cross tests in one file. That is a
   stated limit; a test that needs isolation from them goes in its own file.
@@ -536,10 +564,10 @@ right. This is to the best of our abilities and is reported that way, never as
 
 1. This spec and the CI-S16 amendment.
 2. Tree and document.
-3. Events.
+3. Events, and `resetDocument` (§7.4).
 4. Forms.
 5. Selectors.
-6. Style, fragment parser and serializer.
+6. Style, fragment parser and serializer, and `Comment`.
 7. MutationObserver, window extras, and focus behaviour that slice 3 does not
    need.
 8. In this order: the runner `--dom` option with its blocking `check-realm` CI
@@ -662,3 +690,18 @@ deleted, skipped or weakened.
   environment; they say nothing about what a component does in a browser.
 - **Removal of third-party test code.** React, Testing Library and jest-dom,
   with their own dependencies, remain.
+
+## Amendments from slice 2
+
+Building the tree and document changed this spec as follows.
+
+- §3: `maxNodes` counts one tree, not live nodes, which a garbage-collected
+  library cannot count. A total of text and attribute bytes per tree was added
+  to the per-item limits. Names that could read as markup are refused.
+- §4: members of later slices are reserved and throw; `nextSibling`,
+  `previousSibling` and `Text.data` joined slice 2.
+- §6.1 and §6.3: `DomError` in place of `DOMException`, no adoption, no
+  prefixed names; `Comment` moved to slice 6 and `DocumentFragment` to first
+  need (§7.3).
+- §7.4 and §9: `resetDocument` belongs to slice 3.
+
