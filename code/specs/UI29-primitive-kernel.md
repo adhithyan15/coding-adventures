@@ -311,7 +311,7 @@ For (each: slot: viewport-rows, as: row, index: r) {
     For (each: slot: columns, as: col, index: c) {
       Cell [body] (
         value: row[c],
-        editable: col.editable,
+        editable: slot: editable,
         is-editing: r == slot: edit-row && c == slot: edit-col,
       )
     }
@@ -387,6 +387,8 @@ slot_ref    ::= 'slot:' NAME
 name_ref    ::= NAME                          // For-bound name or own slot (§3.4)
 field_access::= primary '.' NAME              // col.key, row.cells
 index_access::= primary '[' expr ']'          // row[c], grid[r][c]
+                                              // field_access is parsed but
+                                              // always refused (§3.4)
 paren       ::= '(' expr ')'
 literal     ::= NUMBER | STRING | 'true' | 'false'
 ```
@@ -494,9 +496,48 @@ type system.
 
   When the layout is compiled without an interface (`validate(def,
   None)`), slots are unknown and the rule is skipped, as `UnknownSlot`
-  is. Free names inside an *expression* (`If ( when: ( hint > 0 ) )`)
-  are not covered by this rule; the validator still treats an
-  expression as opaque text.
+  is.
+- **Every identifier in an expression resolves** (issue #23011). The
+  same validator reads the text of every expression (`( bodies[i] )`,
+  `when: i == selectedIndex`), on every node, control-flow nodes and
+  component call sites included (an expression is evaluated in the
+  scope of the layout that writes it, never the callee's). Each
+  identifier must be one of:
+
+  | written | must be | else |
+  |---|---|---|
+  | `name` | `true` / `false`; an `as:`/`index:` binding of an enclosing `For` (as written, or its camelCase form); or a slot (declared spelling or its camelCase form) | `UnboundName` |
+  | `slot: name` | a slot, either spelling | `UnknownSlot` |
+  | `emit: name` | a declared emit, either spelling | `UnknownEmit` |
+  | `layout: name`, `pkg: name` | nothing | `UnboundName` |
+  | `.name` | nothing: no slot shape and no loop binding has members | `UnboundName` |
+  | a string literal anywhere inside `[ … ]` | nothing: it is a member read spelt as an index (`bodies["length"]`, `bodies[0 \|\| "x"]`) | `UnboundName` |
+
+  A `For`'s own `each:` expression is outside the loop: it does not see
+  that loop's `as:`/`index:`. A string literal outside brackets and a
+  number are literals. A slot is matched by exactly one of its two
+  spellings; `selected-Index` is not `selectedIndex` here (a bare prop
+  value, above, is looked up after camelCasing the word, as the resolver
+  does).
+
+  The built-in names are `true` and `false` and nothing else: the
+  grammar has no calls, and no emitter defines a global an expression
+  may read.
+
+  The loop-binding camelCase form is accepted because the package
+  inliner writes it: a consumer's `note-type` passed into a callee
+  expression arrives as `noteType`.
+
+  The diagnostic names the identifier, the expression, the prop and the
+  node path, and, when a declared slot or binding in scope is within
+  `max(1, length / 3)` edits (a swap of neighbours counts as one),
+  suggests it. `UnboundName` reports share one cap of 100 per layout.
+
+  What this cannot catch: a typo that spells another name already in
+  scope (`header` → `headers` inside `For ( …, as: header )` over a
+  `headers` slot), and a one-character name replaced by a digit
+  (`bodies[i]` → `bodies[1]`), which is a number. Those are type and
+  meaning errors, not unresolved names.
 
 ### 3.5 Grammar fits the existing parser
 

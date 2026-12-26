@@ -510,6 +510,12 @@ component_binding = KW_SLOT KEBAB_IDENT COLON KW_SLOT COLON KEBAB_IDENT
    `KEYWORD_LITERAL_PROPS` enum props), the props of `For`/`If`/`Else`, and
    the props of component call sites are exempt. Skipped when no interface
    descriptor is given. Full rule: UI29 §3.4 "A bare name must be bound".
+8. **Resolved expression identifiers** — every identifier inside an
+   expression (`( bodies[i] )`) must be `true`, `false`, a slot, or an
+   enclosing `For`'s binding; `slot:` / `emit:` operands must be declared;
+   `.name` and a string literal inside `[ … ]` are refused. Skipped when
+   no interface descriptor is given. Full rule: UI29 §3.4 "Every
+   identifier in an expression resolves".
 
 ### Outputs
 
@@ -558,6 +564,8 @@ Each backend translates the layout IR to its native layout primitives:
 |---|---|---|
 | `UnknownSlot` | `slot: foo` where `foo` not in interface | `Unknown slot 'foo' at line 8 — Grid declares no slot named 'foo'` |
 | `UnboundName` | bare NAME `hello` in a name-reference position, bound by no enclosing `For` and declared as no slot | ``UnboundName: `Greeting` layout: bare name `hello` in `Text ( content: hello )` at Column[root] > Text#1 is not bound — no enclosing `For` binds it and Greeting.mil declares no slot `hello`. Declare `slot hello : …` in Greeting.mil, bind it with `For ( …, as: hello )`, or quote it as a string literal "hello"`` |
+| `UnboundName` (expression) | `bobies[i]` where the slot is `bodies` | ``UnboundName: `Accordion` layout: name `bobies` in the expression `( bobies [ i ] )` of `Text ( content: … )` at Column[accordion] > For#1 > Column[accordion-item] > Text[accordion-body] is not bound — no enclosing `For` binds it and Accordion.mil declares no slot `bobies`; did you mean `bodies`?`` |
+| `UnboundName` (member) | `bodies[i].lenght` | ``UnboundName: `Accordion` layout: member `.lenght` in the expression `( bodies [ i ] . lenght )` of `Text ( content: … )` at … cannot be resolved — no slot or `For` binding has members`` |
 | `UnknownEmit` | `connects: bar` where `bar` not in interface | `Unknown emit 'bar' at line 12 — Button declares no emit named 'bar'` |
 | `SlotTypeMismatch` | Slot type incompatible with primitive | `Text node at line 6 requires a text slot, but 'total-rows' is number` |
 | `DuplicatePart` | Two nodes share a part name | `Duplicate part name 'label' at line 15` |
