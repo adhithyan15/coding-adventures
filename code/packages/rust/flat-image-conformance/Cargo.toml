@@ -12,8 +12,9 @@ publish = false
 [dev-dependencies]
 lang-aot = { path = "../lang-aot" }
 interpreter-ir = { path = "../interpreter-ir" }
-# RV32I's own simulator runner, `riscv_backend::run_binary`.
+# RV32I links its own images (`riscv_backend::ENTRY_STUB_BYTES`).
 riscv-backend = { path = "../riscv-backend" }
+riscv-simulator = { path = "../riscv-simulator" }
 arm1-simulator = { path = "../arm1-simulator" }
 arm7tdmi-simulator = { path = "../arm7tdmi-simulator" }
 coding-adventures-intel8008-simulator = { path = "../intel8008-simulator" }

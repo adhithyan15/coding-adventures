@@ -52,11 +52,16 @@ BASIC program reaches RV32I bytes today.  The routes forward are retargeting
 (LLVM/JVM/CLR/wasm all carry doubles) or a future soft-float pass that
 decomposes a double into integer sequences before this backend sees it.
 
+A module image from `compile_module` runs as it is: load it at address 0 and
+it calls the entry function, then halts when it returns. See "Module images:
+the entry stub" in [the spec](../../../specs/riscv-backend.md) for the layout,
+the 64 KiB stack assumption and the simulator-specific halt.
+
 `run_binary` executes a produced function binary in `riscv-simulator` and
 reports the `a0` low return word, `a1` high return word, halt state, and
-instruction count. It installs a one-word `ecall` return trampoline, so normal
-function binaries remain usable both as callable code and as inputs to the
-simulator runner.
+instruction count. It appends an `ecall` return trampoline, so normal function
+binaries from `compile` remain usable both as callable code and as inputs to
+the simulator runner.
 
 ```rust
 use jit_core::backend::FunctionContext;

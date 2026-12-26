@@ -1012,21 +1012,32 @@ fn basic_fractional_real_arithmetic_executes_in_the_riscv_simulator() {
 
 // Phase 7 of the historical-arch backend migration: a Twig `42`
 // program that the v0.1.0 `riscv-backend` minimal-viable scope DOES
-// cover.  Pins the exact 12-byte sequence (3 RV32I words flattened
-// little-endian) and matches the architectural pattern the
+// cover.  Pins the exact 32-byte sequence (8 RV32I words flattened
+// little-endian: the 5-word entry stub, then `main`) and matches the architectural pattern the
 // Intel 8008, ARMv7, Intel 4004, and GE-225 Twig-42 e2e tests follow.
 //
 // CIR:
 //   const_i64 v=42
 //   ret_i64   v
 //
-// Lowered RV32I:
+// Lowered RV32I (the stub halts the program when `main` returns, #23054):
+//   bne  x2, x0, +8      ; 0x0001_1463   (keep a loader's stack)
+//   lui  x2, 0x10        ; 0x0001_0137   (else sp = 64 KiB)
+//   jal  x1, +12         ; 0x00C0_00EF   (call main at 0x14)
+//   addi a7, x0, 0       ; 0x0000_0893
+//   ecall                ; 0x0000_0073   (halt)
+// main:
 //   addi t0, x0, 42      ; 0x02A0_0293
 //   addi a0, t0, 0       ; 0x0002_8513   (mv a0, t0)
 //   jalr x0, x1, 0       ; 0x0000_8067   (canonical ret)
 //
 // Little-endian on disk:
-//   [0x93, 0x02, 0xA0, 0x02,
+//   [0x63, 0x14, 0x01, 0x00,
+//    0x37, 0x01, 0x01, 0x00,
+//    0xEF, 0x00, 0xC0, 0x00,
+//    0x93, 0x08, 0x00, 0x00,
+//    0x73, 0x00, 0x00, 0x00,
+//    0x93, 0x02, 0xA0, 0x02,
 //    0x13, 0x85, 0x02, 0x00,
 //    0x67, 0x80, 0x00, 0x00]
 #[test]
@@ -1043,6 +1054,11 @@ fn end_to_end_twig_42_emits_riscv32_bin_via_lang_aot() {
     assert_eq!(
         bytes,
         vec![
+            0x63, 0x14, 0x01, 0x00, // bne  x2, x0, +8
+            0x37, 0x01, 0x01, 0x00, // lui  x2, 0x10
+            0xEF, 0x00, 0xC0, 0x00, // jal  x1, +12   (main)
+            0x93, 0x08, 0x00, 0x00, // addi a7, x0, 0
+            0x73, 0x00, 0x00, 0x00, // ecall          (halt)
             0x93, 0x02, 0xA0, 0x02, // addi t0, x0, 42
             0x13, 0x85, 0x02, 0x00, // addi a0, t0, 0  (mv a0, t0)
             0x67, 0x80, 0x00, 0x00, // jalr x0, x1, 0  (ret)
@@ -1052,7 +1068,7 @@ fn end_to_end_twig_42_emits_riscv32_bin_via_lang_aot() {
 
     let run = riscv_backend::run_binary(&bytes, &[])
         .expect("the emitted RV32I binary must execute in the in-tree simulator");
-    assert!(run.halted, "the simulator return trampoline must halt");
+    assert!(run.halted, "the entry stub must halt");
     assert_eq!(run.return_value, 42, "Twig 42 must return 42 through a0");
 }
 
