@@ -84,10 +84,14 @@ fn pair_brackets(tokens: &[Token]) -> Vec<usize> {
     for (index, token) in tokens.iter().enumerate() {
         if let Some(closer) = closer_of(token) {
             open.push((index, closer));
-        } else if open.last().is_some_and(|&(_, closer)| closer == token.type_) {
-            if let Some(slot) = open.pop().and_then(|(at, _)| partner.get_mut(at)) {
-                *slot = index;
-            }
+        } else if open
+            .last()
+            .is_some_and(|&(_, closer)| closer == token.type_)
+        {
+            open.pop()
+                .and_then(|(at, _)| partner.get_mut(at))
+                .into_iter()
+                .for_each(|slot| *slot = index);
         }
     }
     partner
@@ -237,14 +241,13 @@ impl<'a> Recovery<'a> {
     }
 
     fn drop_from(&mut self, start: usize, kind: DroppedKind, too_deep: bool) {
-        if let Some(token) = self.tokens.get(start) {
-            self.dropped.push(Dropped {
-                kind,
-                line: token.line,
-                column: token.column,
-                too_deep,
-            });
-        }
+        let dropped = self.tokens.get(start).map(|token| Dropped {
+            kind,
+            line: token.line,
+            column: token.column,
+            too_deep,
+        });
+        self.dropped.extend(dropped);
     }
 
     /// A token the source did not write, placed at the last one it did.
@@ -274,7 +277,8 @@ impl<'a> Recovery<'a> {
         }
         // Innermost last in the source, so closed first.
         for (index, token) in written.iter().enumerate().rev() {
-            let unclosed = self.partner.get(start.saturating_add(index)) == Some(&self.tokens.len());
+            let unclosed =
+                self.partner.get(start.saturating_add(index)) == Some(&self.tokens.len());
             match closer_of(token) {
                 Some(TokenType::RBracket) if unclosed => {
                     piece.push(self.synthetic(TokenType::RBracket, "]", end));
@@ -381,15 +385,20 @@ impl<'a> Recovery<'a> {
             Some(token) if stop < end => token.clone(),
             _ => self.synthetic(TokenType::Semicolon, ";", stop),
         };
-        self.at = if stop < end { stop.saturating_add(1) } else { end };
-        if let Some(token) = self.tokens.get(keyword) {
+        self.at = if stop < end {
+            stop.saturating_add(1)
+        } else {
+            end
+        };
+        let rule = self.tokens.get(keyword).map(|token| {
             let children = vec![
                 ASTNodeOrToken::Token(token.clone()),
                 ASTNodeOrToken::Node(prelude),
                 ASTNodeOrToken::Token(semicolon),
             ];
-            self.keep(node("at_rule", children));
-        }
+            node("at_rule", children)
+        });
+        rule.into_iter().for_each(|rule| self.keep(rule));
     }
 
     /// The qualified rule whose selector list runs from `self.at` to the `{`
@@ -437,10 +446,11 @@ impl<'a> Recovery<'a> {
     fn block_item(&mut self, end: usize, depth: usize) {
         let start = self.at;
         if self.type_at(start) == Some(TokenType::Semicolon) {
-            if let Some(token) = self.tokens.get(start).cloned() {
-                let empty = node("block_item", vec![ASTNodeOrToken::Token(token)]);
-                self.push_item(ASTNodeOrToken::Node(empty));
-            }
+            let empty = self.tokens.get(start).map(|token| {
+                let held = vec![ASTNodeOrToken::Token(token.clone())];
+                ASTNodeOrToken::Node(node("block_item", held))
+            });
+            empty.into_iter().for_each(|item| self.push_item(item));
             self.at = start.saturating_add(1);
             return;
         }
@@ -461,11 +471,22 @@ impl<'a> Recovery<'a> {
             return;
         }
         let semicolon = stop < end;
-        let mut piece = self.piece(start, if semicolon { stop.saturating_add(1) } else { stop });
+        let mut piece = self.piece(
+            start,
+            if semicolon {
+                stop.saturating_add(1)
+            } else {
+                stop
+            },
+        );
         if !semicolon {
             piece.push(self.synthetic(TokenType::Semicolon, ";", stop));
         }
-        self.at = if semicolon { stop.saturating_add(1) } else { stop };
+        self.at = if semicolon {
+            stop.saturating_add(1)
+        } else {
+            stop
+        };
         // block_item, declaration_or_nested.
         match self.judge(&self.declaration, piece, depth.saturating_add(2)) {
             Ok(mut declaration) => {
@@ -483,9 +504,11 @@ impl<'a> Recovery<'a> {
     }
 
     fn push_item(&mut self, item: ASTNodeOrToken) {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.items.push(item);
-        }
+        self.frames
+            .last_mut()
+            .into_iter()
+            .zip(std::iter::once(item))
+            .for_each(|(frame, item)| frame.items.push(item));
     }
 
     /// Close the innermost block and keep the rule it belongs to.
@@ -604,7 +627,10 @@ mod tests {
 
     impl Seeded {
         fn below(&mut self, bound: usize) -> usize {
-            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
             ((self.0 >> 33) as usize) % bound
         }
 
@@ -614,15 +640,37 @@ mod tests {
     }
 
     const SELECTORS: &[&str] = &[
-        "a", ".b .c", "#d>e", "[f]", "[g=\"h\"] ~ i", ":hover", "::before", "& j", "k, l + m",
-        ":not(.n)", "é", "o/* */.p", "*",
+        "a",
+        ".b .c",
+        "#d>e",
+        "[f]",
+        "[g=\"h\"] ~ i",
+        ":hover",
+        "::before",
+        "& j",
+        "k, l + m",
+        ":not(.n)",
+        "é",
+        "o/* */.p",
+        "*",
     ];
     const DECLARATIONS: &[&str] = &[
-        "q:r", "s : 1px 2%", "--t:u v", "w:calc(1px + 2px)", "x:url(y)", "z:\"s\" !important",
-        "a:b,c/d", "m:n(o(p))", "h:#fff",
+        "q:r",
+        "s : 1px 2%",
+        "--t:u v",
+        "w:calc(1px + 2px)",
+        "x:url(y)",
+        "z:\"s\" !important",
+        "a:b,c/d",
+        "m:n(o(p))",
+        "h:#fff",
     ];
     const AT: &[&str] = &[
-        "@media screen", "@media (min-width:1px)", "@font-face", "@supports (a:b)", "@u v w",
+        "@media screen",
+        "@media (min-width:1px)",
+        "@font-face",
+        "@supports (a:b)",
+        "@u v w",
     ];
 
     fn block(random: &mut Seeded, depth: usize, out: &mut String) {
@@ -734,7 +782,11 @@ mod tests {
         ];
         for (open, middle, close) in shapes {
             let source = |levels: usize| {
-                format!("{}{middle}{} z{{}}", open.repeat(levels), close.repeat(levels))
+                format!(
+                    "{}{middle}{} z{{}}",
+                    open.repeat(levels),
+                    close.repeat(levels)
+                )
             };
             let last = (1..200)
                 .take_while(|&levels| strict(&source(levels)).is_some())
