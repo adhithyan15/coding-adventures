@@ -994,6 +994,7 @@ describe("generateTypeScript", () => {
     const pkg = JSON.parse(
       fs.readFileSync(path.join(tmpDir, "package.json"), "utf-8"),
     );
+    expect(pkg.devDependencies.electron).toBe("^43.10.1");
     expect(pkg.devDependencies["electron-builder"]).toBe("^26.15.3");
     expect(pkg.overrides).toEqual({
       "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
