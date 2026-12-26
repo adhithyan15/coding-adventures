@@ -7,6 +7,9 @@
   itself, so anything nested below it used to drop out of the rendered
   document silently, and `--check` passed. No registered document had one
   when the rule was added (REPO01 1b decision).
+- A symbolic link inside a `.d/` is refused whatever its name. Before, only
+  a link named `*.md` was refused; one named `old` pointing at a directory
+  was skipped. Both refusals quote the directory as well as the entry.
 
 ### Verified
 

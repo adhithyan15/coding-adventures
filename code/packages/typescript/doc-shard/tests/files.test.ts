@@ -300,6 +300,18 @@ describe("readDocShards against hostile and failing directories", () => {
     }
   });
 
+  it("refuses a link whatever its name, not only one ending in .md", () => {
+    const document = shardedDocument("LINK-ANY-NAME", { "_meta.md": "# t\n" });
+    const listing: DocShardFiles = {
+      ...files,
+      list: () => [
+        { name: "_meta.md", kind: "file" },
+        { name: "old", kind: "symlink" },
+      ],
+    };
+    expect(() => listDocShardNames(listing, document, PLAN)).toThrow(/"old" in .*: is a symbolic link/);
+  });
+
   it("refuses a real subdirectory on disk (negative control through the node port)", () => {
     const document = shardedDocument("NESTED-REAL", { "_meta.md": "# t\n" });
     mkdirSync(join(document.replace(/\.md$/, ".d"), "old"));

@@ -413,7 +413,10 @@ export function listDocShardNames(
   const dir = docShardDirectoryFor(documentPath);
   const entries = files.list(dir);
   for (const entry of entries) {
-    if (entry.name.endsWith(".md") && entry.kind === "symlink") {
+    // Any link is refused, whatever its name: one named `old` pointing at a
+    // directory would otherwise be skipped by the filter below as "not a shard"
+    // (found in the REPO01 1b review).
+    if (entry.kind === "symlink") {
       // `reportableFilename`, not raw interpolation. This throw is reachable
       // from `--check` -- the one mode CI runs -- and it is reachable BY
       // DESIGN on hostile input: refusing a symlinked shard is the whole job of
@@ -423,7 +426,7 @@ export function listDocShardNames(
       // above it. Nothing upstream sanitises: the name comes straight off
       // the directory listing.
       throw new Error(
-        `doc shard ${reportableFilename(entry.name)} in '${dir}': is a symbolic link — ` +
+        `doc shard ${reportableFilename(entry.name)} in ${reportableFilename(dir)}: is a symbolic link — ` +
           `a shard must be a real file inside its shard directory`,
       );
     }
@@ -434,7 +437,7 @@ export function listDocShardNames(
     // one when the rule was added, so it refuses only future mistakes.
     if (entry.kind === "directory" || entry.kind === "other") {
       throw new Error(
-        `doc shard directory '${dir}' holds ${reportableFilename(entry.name)}, which is not a file — ` +
+        `doc shard directory ${reportableFilename(dir)} holds ${reportableFilename(entry.name)}, which is not a file — ` +
           `shards are read only from the directory itself, so nothing may be nested in it`,
       );
     }
