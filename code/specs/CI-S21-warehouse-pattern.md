@@ -58,16 +58,49 @@ from gone.
 * Never leave PR-ready work only in a working tree or a stash. Do not use a
   bare `git stash`: the stash is shared by all worktrees of a repository.
 * **Push each warehoused branch to `origin`, with no PR, as soon as its
-  security review passes.** This does not wait for the gate.
+  security review passes**, following the push rules below. This does not wait
+  for the gate.
 * **Unreviewed WIP stays local**, protected only by local commits. CLAUDE.md
   requires `/security-review` before any push, and a branch-only push is still a
   push. So review soon: until then there is one copy.
-* **Push one branch per `git push`.** The repository's ruleset refuses a push
-  that updates more than 2 branches or tags (error `GH013`).
 * A worktree may be removed once `git status --porcelain` is empty and its
   head is on `origin`. `git worktree add <path> <branch>` recreates it.
 * Never delete a warehoused branch, locally or on `origin`, before its PR has
   merged.
+
+## Push rules
+
+These apply to **every** push, including every branch-only push.
+
+1. **The security review covers what is pushed.** In the branch's worktree, with
+   `git status --porcelain` empty and `HEAD` the commit to be pushed, all of
+   these must hold:
+   * `git merge-base --is-ancestor <reviewed-sha> HEAD` succeeds;
+   * `git log --no-merges <reviewed-sha>..HEAD --not origin/main` prints
+     nothing. If it prints a commit, review again;
+   * each merge listed by `git log --merges <reviewed-sha>..HEAD` has been read
+     with `git show --remerge-diff <merge>`, which shows what the person
+     resolving it changed. A resolution that changed the branch's own code, or
+     added anything neither side had, means reviewing again.
+2. **No workflow runs on the push.** `python3 code/scripts/ci_push_triggers.py`
+   passes in that same worktree at that same commit. A branch that adds a
+   `push`-triggered workflow would otherwise run it as soon as it is pushed,
+   with the repository's secrets. A failure, or a check that could not run,
+   means do not push. A sparse worktree needs `.github/workflows` and
+   `code/scripts` checked out; a branch that predates the script merges
+   `origin/main` first.
+3. **One branch per `git push`.** The repository's ruleset refuses a push that
+   updates more than 2 branches or tags (error `GH013`).
+
+### Security fixes and early disclosure
+
+This repository is public, so a pushed branch publishes its contents, including
+a fix for a problem that is still present on `main`.
+
+**Decision (coordinating agent, 2026-12-26):** nothing is released yet (owner:
+"Nothing is released yet"), so pushing reviewed security fixes early is
+accepted for now. **Once this repository publishes packages, security fixes
+skip the early branch push** and go straight to a PR when the gate opens.
 
 ## What a push costs
 
@@ -191,10 +224,8 @@ For each branch, in order:
    `git diff origin/main...HEAD` shows only this branch's own changes.
 2. Run the BUILD again on the merged result.
 3. If the branch's own code changed since the reviewed commit (a fix, or a
-   conflict resolution), run the security review again on that delta and record
-   the new SHA. A clean merge of `main` alone changes none of your code.
-4. Verify that the head being proposed contains the reviewed commit:
-   `git merge-base --is-ancestor <reviewed-sha> HEAD`.
+   conflict resolution), run the security review again and record the new SHA.
+4. Apply the [push rules](#push-rules) to the head being proposed.
 5. Push that one branch, open a **ready** (not draft) PR, turn on auto-merge,
    and watch CI (`/babysit-pr`). Mark the ledger row `PR`, and `MERGED` when
    the expected head has merged.
@@ -253,5 +284,5 @@ Check `df -h` before starting work.
   cloud container.
 * **The push-trigger check reads this repository's workflow files only.** A
   webhook or third-party CI app could still react to a branch push.
-* **A workflow added on a branch runs from that branch.** A push of a branch
-  that itself adds a `push` trigger starts it, before the check ever runs.
+* **The push rules are not enforced by a hook.** An agent that skips them can
+  still push a branch whose new workflow runs at once.
