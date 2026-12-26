@@ -1704,7 +1704,10 @@ fn compile_to_bytecode(
 
         if op == "label" {
             let name = instr.srcs.first().and_then(CIROperand::as_var).ok_or_else(malformed)?.to_string();
-            label_pos.insert(name, code.len());
+            // The first of a repeated name wins, as in the interpreter's
+            // `label_index`. `JITCore` refuses such a function; this is for
+            // a caller that drives the backend itself.
+            label_pos.entry(name).or_insert(code.len());
             continue;
         }
 

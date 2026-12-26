@@ -295,7 +295,10 @@ The Rust `jit-core` differs from the sketch above in two ways.
   runs past the last instruction is not compiled (`MayFallOffEnd`; both arms
   of every branch are followed, and an end nothing reaches does not count), nor is one whose `ret`s are not all provably of
   the declared return kind (`ReturnKindMismatch`). A `u8_wrap` VM runs nothing compiled unless the
-  backend answers `honours_u8_wrap` (`VmModeNotSupportedByTier`).
+  backend answers `honours_u8_wrap` (`VmModeNotSupportedByTier`). A function
+  that repeats a label name is not compiled (`DuplicateLabel`): the
+  interpreter jumps to the first, and `GenericCirJit` does the same when
+  driven directly.
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can
