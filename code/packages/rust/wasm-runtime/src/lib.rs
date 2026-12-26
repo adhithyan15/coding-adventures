@@ -37,6 +37,9 @@ use wasm_execution::{
     LinearMemory, SelfFunctionResolver, Table, TableElement, TrapError, WasmEngineConfig, WasmExecutionEngine,
     WasmValue,
 };
+/// Re-exported so an embedder can bound execution, and recognise the typed
+/// error, without depending on `wasm-execution` directly.
+pub use wasm_execution::{Limit, StepBudget};
 use wasm_leb128::decode_unsigned;
 use wasm_module_parser::WasmModuleParser;
 use wasm_types::{
@@ -2014,17 +2017,38 @@ impl SelfFunctionResolver for InstanceSelfResolver {
 /// ```
 pub struct WasmRuntime {
     host: Option<Box<dyn HostInterface>>,
+    /// Instruction budget for each call made through this runtime.
+    step_budget: StepBudget,
 }
 
 impl WasmRuntime {
     /// Create a new runtime with no host interface.
     pub fn new() -> Self {
-        WasmRuntime { host: None }
+        WasmRuntime {
+            host: None,
+            step_budget: StepBudget::Unlimited,
+        }
+    }
+
+    /// Bound every later call made through this runtime, including a module's
+    /// start function run by [`Self::instantiate`], to `budget` instructions
+    /// each. The default is [`StepBudget::Unlimited`].
+    ///
+    /// Exhaustion is a [`TrapError`] whose `limit` is [`Limit::StepBudget`].
+    ///
+    /// A cross-instance funcref dispatched through [`LocalFunctionRef`] runs
+    /// the target instance under its own, unlimited, runtime.
+    pub fn with_step_budget(mut self, budget: StepBudget) -> Self {
+        self.step_budget = budget;
+        self
     }
 
     /// Create a new runtime with a host interface for import resolution.
     pub fn with_host(host: Box<dyn HostInterface>) -> Self {
-        WasmRuntime { host: Some(host) }
+        WasmRuntime {
+            host: Some(host),
+            step_budget: StepBudget::Unlimited,
+        }
     }
 
     /// Parse a .wasm binary into a WasmModule.
@@ -3580,6 +3604,8 @@ impl WasmRuntime {
             func_bodies: instance.func_bodies.clone(),
             host_functions,
         });
+
+        engine.set_step_budget(self.step_budget);
 
         // Register the module's real type section (indexed by TYPE index,
         // not function index — see `set_type_section`'s own doc comment) so
