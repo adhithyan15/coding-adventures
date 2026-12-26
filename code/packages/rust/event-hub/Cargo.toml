@@ -1,0 +1,18 @@
+[package]
+name = "event-hub"
+version = "0.1.0"
+edition = "2021"
+description = "Bounded, pull-based publish/subscribe with replayed state: loss is always announced"
+license = "MIT"
+
+[features]
+default = []
+# `FaultySeqSource`, the fake that misbehaves.
+fake = []
+
+[dependencies]
+
+[dev-dependencies]
+# The crate's own tests always need the fake.
+event-hub = { path = ".", features = ["fake"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
