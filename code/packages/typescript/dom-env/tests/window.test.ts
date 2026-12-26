@@ -56,7 +56,7 @@ describe("window extras are inert", () => {
     expect([canvas.getAttribute("width"), canvas.width, canvas.height]).toEqual(["640", 640, 12]);
     canvas.width = -1; // past the range: the default
     canvas.height = "no";
-    expect([canvas.width, canvas.height]).toEqual([300, 0]);
+    expect([canvas.width, canvas.height, canvas.getAttribute("width")]).toEqual([300, 0, "300"]);
     for (const [written, read] of [["", 300], ["-5", 300], ["abc", 300], [" 7px", 7], ["-0", 0]] as const) {
       canvas.setAttribute("width", written);
       expect([written, canvas.width]).toEqual([written, read]);

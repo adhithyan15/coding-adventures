@@ -1022,3 +1022,57 @@ no `createComment`: only the parser makes one.
 
 **Radios.** Arriving together, they are settled together. Outside a document a
 `form` attribute names nothing, so moving forms there settles nothing.
+
+## Amendments from slice 7
+
+Building mutation observation and the window extras changed or settled this
+spec as follows.
+
+**The scheduler (§7.5).** `createDomEnvironment` takes an optional
+`scheduler`: `microtask(job)`, and `frame(job)` returning a function that
+withdraws it. It serves `MutationObserver` and `requestAnimationFrame`. There
+is **no default**, neither a host timer nor a promise job: without it `observe`
+and `requestAnimationFrame` throw `DomRefusedError`. §7.5's `setTimeout` of
+16 ms therefore belongs to slice 8's preload, which must pass a scheduler.
+A job run inside the call that asked for it is refused, and one run twice does
+nothing. A scheduler that throws from `microtask` is reported, the change
+stands, and the next change asks again.
+
+**Mutation observation.**
+
+- `observe`, `disconnect` and `takeRecords`, with the standard's options.
+  Records are frozen plain objects with static `NodeList`s; there is no
+  `MutationRecord` class. The observer class belongs to the environment it
+  first observes.
+- **No transient observers.** A node removed from an observed subtree is not
+  watched until the next delivery, as a browser would watch it.
+- Each delivery is one task. A callback that throws is reported and the others
+  still run.
+- New limits: `maxMutationObservers` 1,000 observed (observer, node) pairs;
+  `maxMutationRecords` 100,000 records and listed nodes waiting;
+  `maxMutationOldValueBytes` 16 MiB; `maxMutationDeliveryChain` 1,000
+  deliveries each caused by the one before, after which the records are dropped
+  and a `DomBudgetError` reported (CWE-835). The two queue limits refuse a
+  change to a watched node **before** it is made, and one change may pass them
+  by what it records itself. A removed node that a record lists stays in memory
+  until the record is read.
+
+**Window extras.**
+
+- As §7.5, plus `location`, a frozen `http://localhost/` record (§7.3).
+  `navigator` has `userAgent` only. `maxAnimationFrames` 1,000 may be pending.
+- A canvas has `getContext` (`null`), and `width` and `height` over their
+  attributes.
+- Geometry is `clientWidth`, which is 0. `clientHeight`, `offsetWidth` and
+  `getBoundingClientRect` are not in §4 and are absent.
+- With the last reservations built, the reservation mechanism of §4 and
+  `DomNotImplementedError` were removed. A later slice that needs to reserve a
+  member brings them back.
+
+**Not built.**
+
+- §9 gives slice 7 "focus behaviour that slice 3 does not need" and §4 names
+  none, so none was added.
+- Text selection (`selectionStart`, `selectionEnd`, `setSelectionRange`) stays
+  unpromised: no slice owns it, and no pilot package needs it. Two demo apps
+  read it in a key handler; a test of those would be the reason to add it.

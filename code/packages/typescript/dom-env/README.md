@@ -5,10 +5,10 @@ A repo-owned DOM for testing React apps, specified in
 `jsdom` under React DOM and Testing Library. It executes nothing, fetches
 nothing and persists nothing.
 
-**Status: slices 2 to 6 of BR05 §9: the node tree, `Document`, events, forms,
-selectors, style and markup.** Mutation observation and window extras (7) and
-the `test-bootstrap --dom` runner option (8) are not built. React has not been
-run against it: that is slice 8.
+**Status: slices 2 to 7 of BR05 §9: the node tree, `Document`, events, forms,
+selectors, style, markup, mutation observation and the window extras.** The
+`test-bootstrap --dom` runner option (8) is not built. React has not been run
+against it: that is slice 8.
 
 ## Where it fits
 
@@ -92,11 +92,38 @@ default action navigates or fetches.
 | Selectors | `matches`, `closest`, `querySelector`, `querySelectorAll` |
 | Style | `style` (named properties, `setProperty`, `getPropertyValue`), `getComputedStyle`, `hidden` |
 | Markup | `innerHTML` (get and set), `outerHTML`, `Comment` |
+| Mutation observation | `MutationObserver` (`observe`, `disconnect`, `takeRecords`) |
+| Window extras | `requestAnimationFrame`, `cancelAnimationFrame`, `devicePixelRatio`, `matchMedia`, `navigator.userAgent`, `location`, canvas `getContext`, `width`, `height`, `clientWidth` |
 
-A member that BR05 §4 gives to a later slice (`clientWidth`, `getContext`, and so on) throws
-`DomNotImplementedError`, naming that slice, for reading and for writing:
-assigning to an absent property would silently do nothing. Any other name is
-absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
+Any other name is absent, and nodes stay extensible, so React's
+`__reactFiber$…` expandos work.
+
+## Observers, frames and the window
+
+"Later" comes from a scheduler you inject. There is no default: without one,
+`observe` and `requestAnimationFrame` throw `DomRefusedError`, since an
+observer that never fired could let a test pass for the wrong reason.
+
+```ts
+const queued: (() => void)[] = [];
+const { document, MutationObserver } = createDomEnvironment({
+  window: {},
+  scheduler: {
+    microtask: (job) => void queued.push(job),
+    frame: (job) => {
+      queued.push(() => job(0));
+      return () => {}; // withdraws it; a withdrawn job does nothing anyway
+    },
+  },
+});
+new MutationObserver((records) => records.length).observe(document.body!, { childList: true });
+document.body!.appendChild(document.createElement("p"));
+for (const job of queued.splice(0)) job(); // the callback runs here
+```
+
+The rest is inert: no media query matches, a canvas has no context, geometry
+is zero and `navigator` has no clipboard. A component that needs any of these
+takes it as a parameter.
 
 ## Forms
 
@@ -189,7 +216,8 @@ differences known by design.
 | Element and attribute names containing quotes, `<`, `=`, backticks or controls are refused | a name can never look like markup (CWE-20) |
 | Nodes cannot be adopted from another environment (`WrongDocumentError`) | each tree has one budget |
 | Refusals are `DomError`, not `DOMException` | the library reads no host global |
-| Members of later slices throw | until those slices |
+| No transient observers: a node removed from an observed subtree is no longer watched | not needed by Testing Library |
+| Geometry is `clientWidth` alone, and it is 0 | no layout |
 | Selectors outside the subset, and unclosed strings or brackets, throw | BR05 §6.5: an answer dom-env cannot give must not look like "no match" |
 | No `getElementsByTagName` or `getElementsByClassName` | not in BR05 §4 |
 | Style values are not converted or checked, and shorthands are not expanded | no CSS engine (BR05 §6.5) |
@@ -201,9 +229,8 @@ differences known by design.
 | `new EventTarget()` is refused | a target belongs to an environment |
 | `maxNodes`, `maxTreeBytes` and `maxListeners` are per tree, not per document lifetime | live nodes cannot be counted |
 
-The reservations guard against mistakes, not intent: `Object.defineProperty`
-on an instance can shadow a reserved member (React does this to `value`), though
-no limit reads a shadowable member.
+`Object.defineProperty` on an instance can shadow a member (React does this to
+`value`), though no limit reads a shadowable member.
 
 The limits apply to each name and each tree, not to the whole environment: any
 number of detached nodes and trees can be held, so total memory is not bounded.

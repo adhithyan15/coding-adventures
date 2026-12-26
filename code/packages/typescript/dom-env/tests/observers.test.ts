@@ -159,6 +159,16 @@ describe("MutationObserver: what is recorded", () => {
     expect(seen.calls).toEqual([1]);
   });
 
+  it("keeps the other observers of a node when one disconnects", () => {
+    const { window, body } = watched();
+    const first = observe(window, body, ALL);
+    const second = observe(window, body, ALL);
+    first.observer.disconnect();
+    first.observer.disconnect();
+    body.setAttribute("lang", "x");
+    expect([first.observer.takeRecords().length, second.observer.takeRecords().length]).toEqual([0, 1]);
+  });
+
   it("gives records that cannot be changed, with static lists", () => {
     const { window, body, document } = watched();
     const seen = observe(window, body, { childList: true });
@@ -325,12 +335,15 @@ describe("MutationObserver: CWE-248, a faulty callback, scheduler or meter", () 
 
   it("delivers once if the job is run twice", () => {
     const { window, scheduler, body } = watched();
-    const seen = observe(window, body, ALL);
+    let calls = 0;
+    new window.MutationObserver(() => {
+      if (++calls === 1) body.setAttribute("lang", "again"); // owed to the next turn
+    }).observe(body, ALL);
     body.setAttribute("lang", "x");
     const [job] = scheduler.microtasks;
     job();
     job();
-    expect(seen.calls).toEqual([1]);
+    expect(calls).toBe(1);
   });
 
   it("gives the scheduler no way to change the tree while asked", () => {
@@ -419,6 +432,16 @@ describe("MutationObserver: CWE-400, CWE-770 and CWE-835, its budgets", () => {
     over("maxMutationOldValueBytes", () => body.setAttribute("title", "no"));
     seen.observer.takeRecords();
     body.setAttribute("title", "yes");
+  });
+
+  it("does not count turns that did not cause each other", () => {
+    const { window, scheduler, errors, body } = watched({ maxMutationDeliveryChain: 2 });
+    const seen = observe(window, body, ALL);
+    for (let i = 0; i < 6; i++) {
+      body.setAttribute("lang", `${i}`);
+      scheduler.run();
+    }
+    expect([seen.calls.length, errors]).toEqual([6, []]);
   });
 
   it("stops a callback that changes what it watches, for ever", () => {

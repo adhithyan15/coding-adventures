@@ -108,8 +108,8 @@ export class MutationHub {
   #bytes = 0;
   /** Observers with records, in the order they got their first. */
   readonly #pending = new Set<MutationObserver>();
-  /** A microtask has been asked for and has not run. */
-  #scheduled = false;
+  /** The job asked for and not yet run; only it may deliver. */
+  #owed: (() => void) | null = null;
   /** Deliveries in a row, each caused by the one before. */
   #chain = 0;
 
@@ -198,7 +198,7 @@ export class MutationHub {
 
   /** Ask for one microtask, if none is owed. */
   #schedule(): void {
-    if (this.#scheduled) return;
+    if (this.#owed !== null) return;
     const scheduler = this.#realm.scheduler!; // `observe` refused without one
     let asking = true;
     let early = false;
@@ -208,13 +208,13 @@ export class MutationHub {
         early = true;
         throw new DomRefusedError("a scheduler that runs a job at once");
       }
-      this.#deliver();
+      this.#deliver(job);
     });
     try {
       // The scheduler is the caller's code: it may change nothing.
       this.#realm.guard(() => scheduler.microtask(job));
       // If it ran the job early and kept quiet, the next change asks again.
-      this.#scheduled = !early;
+      this.#owed = early ? null : job;
     } catch (error) {
       // The change stands; the next one asks again.
       this.#realm.deliver(error);
@@ -224,10 +224,10 @@ export class MutationHub {
   }
 
   /** The microtask: every observer with records hears them. */
-  #deliver(): void {
-    // A job run twice finds nothing owed.
-    if (!this.#scheduled) return;
-    this.#scheduled = false;
+  #deliver(job: () => void): void {
+    // A job run twice is no longer the one owed, even if another is.
+    if (this.#owed !== job) return;
+    this.#owed = null;
     const observers = [...this.#pending];
     this.#pending.clear();
     this.#realm.task(() => {
@@ -248,7 +248,7 @@ export class MutationHub {
         }
       }
       // Changes made by those callbacks ask for another turn.
-      this.#chain = this.#scheduled ? this.#chain + 1 : 0;
+      this.#chain = this.#owed === null ? 0 : this.#chain + 1;
     });
   }
 
