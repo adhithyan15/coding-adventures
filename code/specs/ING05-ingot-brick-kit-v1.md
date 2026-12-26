@@ -1351,7 +1351,11 @@ chip checks, at chip level:
    documented state; **flops without a reset, and uninitialised RAM, start
    arbitrary** (the model assigns them any value and the proof must not depend on
    it); the reset is distributed to every flop and its release is orderly (via
-   `reset-sync`).
+   `reset-sync`). With the VER18 section 3.9 amendment (#23051, not yet
+   implemented) `reset-sync` sits **inside** the checked netlist: its output
+   drives the core's reset pins as the one derived reset domain, the structure
+   and release timing in clocks are checked, and recovery/removal, pulse width
+   and metastability stay assumption ids.
 5. **Timing contract.** Clocks per instruction, including any `READY` behaviour.
 6. **Cut assumptions.** The ROM and RAM contracts and the external pins are stated
    as chip assumptions (`cut.rom.function-of-address`, `cut.sram.contract`,
@@ -1363,7 +1367,9 @@ chip checks, at chip level:
    top-level clock input).
 8. **Every asynchronous pin passes through `input-sync`** (a structural lint: no
    path from a top-level asynchronous input to any flop but an `input-sync` or
-   `reset-sync` flop).
+   `reset-sync` flop). For the reset input of a derived reset domain this is
+   exact: it reaches the reset pins of the `reset-sync` chain and nothing else
+   (VER18 section 3.9.2).
 9. **No combinational path from a cut's data input to its address or strobe
    outputs** (the VER18 section 5.6 cone rule, extended to `cbus4` `rdata` and to
    `sram-port` read data). A slave answering combinationally is legal; a master

@@ -178,7 +178,7 @@ types"): `BUF`, `NOT`, `AND2..4`, `OR2..4`, `NAND2..4`, `NOR2..4`, `XOR2`, `XOR3
 | a net bit with two drivers | Rule R8. Wired-OR is not modelled. |
 | a combinational cycle | Rule R10. In HNLF this is one comparison per pin: a cell reads only ids smaller than its own (HNLF section 1). `hnl-aig` MUST re-check that comparison itself while building the AIG, and MUST NOT rely on the reader or a validator having run. |
 | a clock pin connected to anything but one primary input, or a clock net that also feeds a non-`CLK` pin or an output | One clock, used only as a clock (section 3.5). `hnl-aig` re-checks this itself. |
-| a flip-flop reset or set pin whose combinational fan-in cone reaches a flip-flop `Q` | Section 3.5: the asynchronous controls must be state-independent (HNLF section 1.4). `hnl-aig` re-checks this itself. |
+| a flip-flop reset or set pin whose combinational fan-in cone reaches a flip-flop `Q` (except a designated derived reset on a reset pin, section 3.9) | Section 3.5: the asynchronous controls must be state-independent (HNLF section 1.4). `hnl-aig` re-checks this itself. |
 
 A cell type that is valid HNL but not listed (a future registry addition) is rejected as unknown. The
 importer fails closed.
@@ -331,6 +331,8 @@ the differential test of section 4 would catch it.
   combinational cells over primary inputs and constants. If an internally generated signal could assert `R`, then `R`
   depends on `Q` and `q_eff` is defined by a loop; the cut model has no meaning. (A synchronous
   internal reset is fine: it is ordinary `D` logic.)
+  **One exception (#23051):** the output of a designated reset synchroniser may drive reset pins, as a
+  second stratum of the cut. It reads state, but no loop. Section 3.9 is the whole rule.
 * **Rising edge only.** HNL has no falling-edge flip-flop; none is invented.
 
 **The initial predicate.** The power-up value is 0 in the simulator (`gate-netlist-format`, "Power-up
@@ -395,6 +397,191 @@ Cut: state `s = (q1, q0)`, input `i = (rst)`, and with both flip-flops `DFF_R` (
 "the pointer is never 3", `Inv(s) = !(q1 & q0)`, is inductive: from 0, 1, 2 the next state is 1, 2, 0.
 The row for state 3 is why an invariant is needed at all in section 5.6: the netlist does something
 for state 3, and it is not what a mod-3 specification would do. Sections 5.5, 7.2 and 12 reuse this.
+
+### 3.9 Derived reset domains (amendment, #23051)
+
+Added 2026-12-26 by owner decision on #23051. **Specification only: no tool implements this yet.** Until
+the slices of section 14.10 land, every netlist described here is still refused with `HW01`.
+
+**The problem.** A reset button does not know when the clock ticks. A reset synchroniser (the ING05
+`reset-sync` brick) asserts its output at once and releases it in step with the clock, but that output
+comes from a flip-flop, so section 3.5 refuses it on any `R` pin. The most important reset path of a chip
+then sits in a wrapper outside every claim.
+
+**The amendment.** The output of **one designated reset synchroniser** MAY drive asynchronous **reset**
+pins. The nets it drives are the **derived reset domain**. No other flip-flop output may drive an
+asynchronous pin, directly or through logic.
+
+```text
+                  +------ the synchroniser (designated) -------+
+   rst_in ---+----|---R-----------------R                      |
+             |    |   |                 |                      |
+             |    1 ->[D DFF_R Q]------>[D DFF_R Q]---> NOT ---|---+--> rst_out = derived reset
+   clk ------+----|----^-----------------^---------------------|   |
+                  +---------------------------------------------+  |
+                                                                   v R
+                                              D ------------> [  core flops  ]
+```
+
+#### 3.9.1 Designation
+
+A netlist has a derived reset domain only when the claim's job **designates** it. A designation is
+`(instance, module-sha, stages)`: a direct instance of the top module, the module digest
+`hnlf-sha256:<hex>` of the brick (section 8.2), and its stage count. It is accepted only when all of the
+following hold; each failure is `HW01` with its own typed reason.
+
+1. **Registered brick.** `module-sha` is the digest named by the chip's `bricks.lock` line for brick
+   `reset-sync` at that parameter set (ING05 2.5), and `check` has re-verified that brick's claim.
+2. **Digest of the instance.** The module of `instance`, converted module-as-top from the hierarchical
+   netlist, hashes to `module-sha`. This is composition condition 10 (section 10.2).
+3. **Shape in the flat netlist** (3.9.2), re-checked on the HNLF bytes the claim is about.
+
+**Why the digest and not the name.** A module name is chosen by whoever writes the netlist. #23056 records
+that brick builders reused any existing module of the right name, whatever its body, so
+`reset_sync_s3` could name a circuit that releases combinationally, or that misses a flip-flop on assert.
+The digest is taken over the module's bytes and every submodule it instantiates.
+
+**What carries soundness.** HNLF is flat, so instance boundaries and module names are gone from the file a
+claim binds to. The flop symbols only *locate* the candidate chain. Soundness rests on the shape check
+(3), which reads structure and no names: a wrong locator can point only at a real synchroniser or be
+refused. Items 1 and 2 enforce the owner's rule that the synchroniser is *the registered brick*, and tie
+it to that brick's receipt.
+
+#### 3.9.2 The shape (mandatory)
+
+With `n` stages (`2 <= n <= 8`), flops `f_0 .. f_{n-1}` and clock `clk`:
+
+* every `f_k` is a `DFF_R` on `clk`, and all their `R` pins are one net `rho`;
+* `rho` is one primary input bit other than the clock (`rst_in`), or a `BUF`/`NOT` chain from it (for
+  `rst_n`);
+* `D(f_0)` is the constant 1 and `D(f_k) = Q(f_{k-1})`;
+* `Q(f_k)` for `k < n-1` is read by that one `D` pin and nothing else;
+* `Q(f_{n-1})` is read by exactly one `NOT` cell and nothing else; that cell's output is the **derived
+  reset** `delta`;
+* `rst_in`, and every cell of the chain from it to `rho`, is read by nothing but the `R` pins of
+  `f_0 .. f_{n-1}`.
+
+And over the rest of the netlist:
+
+* every other flop's `R` pin is `delta`, a `BUF` chain from `delta`, or a constant. A `NOT` or any
+  multi-input cell on the path is refused, as is the raw `rst_in` (it would release that flop without
+  regard to the clock);
+* every `S` pin is a constant. The derived reset drives reset pins only;
+* `delta` MAY also be read as ordinary data (`D` logic, outputs).
+
+This check is **mandatory on every netlist that uses the domain**, whatever the step claims say. A
+netlist whose assert misses a *middle* flop equals the right one in whole clocks (the middle flop takes 0
+from its predecessor, and the last flop is cleared anyway), so no miter rejects it; a reset pulse shorter
+than the chain's refill would expose it in silicon.
+
+#### 3.9.3 Semantics: the cut, in two strata
+
+No new input and no new constraint is added. `delta` is what the circuit computes: a function of `rst_in`
+and the synchroniser's last state bit. Section 3.5 is applied to the synchroniser first and to everything
+else second:
+
+```text
+  stratum 1 (reset from a primary input, as in 3.5)
+      r        = rho(i)
+      q_eff_k  = !r & Q_k
+      next Q_0 = !r
+      next Q_k = !r & q_eff_{k-1}
+
+  derived reset
+      delta(s,i) = !q_eff_{n-1} = rho(i) | !Q_{n-1}
+
+  stratum 2 (every other flop whose R is delta)
+      q_eff    = !delta & Q
+      next Q   = !delta & D
+```
+
+The dependency order is acyclic: `delta` reads only `i` and stratum-1 state, and stratum-1 flops read
+nothing from stratum 2 (their `D` pins are the constant and each other). So `d(s,i)` is still one
+function, computed with no fixed point. The cycle convention of 3.5 is unchanged: at the edge where the
+last stage becomes 1, the core samples with `delta = 1` (the value before the edge); the first edge at
+which the core loads `D` is the next one.
+
+**Alternative not taken.** `delta` could be a fresh AIG input. Left free, it is a sound over-approximation
+but loses the fact that the core is released `n` edges after `rst_in` falls, and cannot support the
+release claim of 3.9.5. Constrained to "may rise in any cycle, falls only in step with the chain", it
+needs a two-cycle constraint over the chain's state that restates the gates. Using the gates is shorter
+and exact.
+
+**Example**: two stages and one core flop `t` with `D = NOT t`, `R = delta`. The state starts arbitrary
+(`?`).
+
+```text
+  cycle  rst_in | Q0 Q1 t (before edge) | delta  t seen  | next Q0 Q1 t
+    0      1    |  ?  ?  1             |   1      0     |      0  0  0    asserted at once
+    1      0    |  0  0  0             |   1      0     |      1  0  0    held
+    2      0    |  1  0  0             |   1      0     |      1  1  0    held
+    3      0    |  1  1  0             |   0      0     |      1  1  1    released: first load
+    4      0    |  1  1  1             |   0      1     |      1  1  0    running
+    5      1    |  1  1  0             |   1      0     |      0  0  0    asserted again, same cycle
+```
+
+#### 3.9.4 Why it is sound, and what is checked and assumed
+
+**Sound, in this model.** The two strata are the equations of 3.5 for these flip-flops, evaluated in the
+only order in which each right-hand side is already known. They therefore give the same `q_eff`, outputs
+and next state as zero-delay evaluation of the netlist, for **every** state `s` and input `i`. A claim
+quantifies over all `s` and `i`, which includes every reachable state, so an UNSAT miter covers every run
+whose inputs are held for whole cycles. That `delta` is glitch-free on release follows from the shape:
+one inverter on one flip-flop.
+
+| Point | Status |
+|---|---|
+| Shape of 3.9.2; digest of the instance; one domain; one clock | **checked** per netlist, structurally (our own uncertified checker, `tcb.hw-proof.boundary-check-correct`) |
+| Assert clears the core in the same cycle; release exactly `n` edges after `rst_in` falls | **checked** by the claims over the cut model (`exhaustive` on small instances) |
+| An assert between clock edges | **tested** in the simulators only; the claims work in whole cycles |
+| Release of `delta` and of `rst_in` meets recovery and removal | **assumed**: `gate.reset.recovery-removal-met` |
+| Every `rst_in` pulse is wide enough to clear every stage | **assumed**: `gate.reset.min-pulse-width` |
+| The first stage's metastability settles before it matters | **assumed**: `gate.cdc.async-input-synchronised`; no claim is made about it |
+
+A pulse on `rst_in` that lies wholly between two edges has no exact trace in the model: the closest one
+(`rst_in = 1` for that cycle) releases one edge later than silicon would. The states the machine passes
+through are still states the claims quantify over, but a claim that counts clocks from the pulse counts
+from a sampled `rst_in`. Flip-flops with no reset pin, and memories, may capture anything when the assert
+falls near an edge; no claim of retention across reset follows from this section.
+
+#### 3.9.5 Effect on the claim kinds
+
+* **`reset` (first form).** Unchanged: `Rst(i)` is over `rst_in`, and one clock of it clears the chain and
+  (through `delta = 1`) every core flop, from any state.
+* **`reset` (second form).** It cannot hold as written: right after the reset clock the chain is all 0, so
+  the core is not yet released and is not at an instruction boundary. A netlist with a derived reset
+  replaces it with the **release obligation**, a fixed unrolling of `n` further clocks:
+
+```text
+  for all s, i_0 .. i_n with  Rst(i_0)  and  not Rst(i_k), k = 1..n :
+      Boundary(s_{n+1})  and  Inv(s_{n+1})  and  Init_A( abs(s_{n+1}) )
+  where s_1 = d(s, i_0)  and  s_{k+1} = d(s_k, i_k)
+```
+
+  `Boundary` includes the conjunct `released` (every stage is 1), a `boundary-only` conjunct (section
+  5.6) established by this obligation and kept by (b) under `not Rst`. The release obligation is part of
+  the citation closure exactly as the second form is, and has its own control.
+* **`invariant`, `bmc`.** Unchanged in form. An invariant MUST hold in the held clocks too, so it cannot
+  assume `released`. `bmc(N)` counts from the `rst_in` clock; `N <= n` says nothing about the core and is
+  refused.
+* **`step-equiv`, block claims.** The state is arbitrary, so the specification states the chain: a claim
+  about the core alone conditions on `delta = 0` in its specification, not in `Env` (5.4 keeps `Env` over
+  inputs only).
+* **Non-vacuity (6.4).** In addition, `delta = 0` and `delta = 1` each have a witness, so a core held in
+  reset for ever cannot pass.
+* **Controls (7.1, 7.6).** A mutant that the derived-reset import refuses is not a candidate: it is
+  skipped deterministically and reported as `refused-by-shape`, never counted as killed by a miter. A
+  `drop-reset` on a core flop (R tied to constant 0) still imports and must be caught by the claim.
+
+#### 3.9.6 Scope limits
+
+* **One clock.** `gate.single-clock-domain` is unchanged; a synchroniser on a second clock is refused.
+* **Exactly one derived reset per netlist.** Two chains would be exact in this zero-delay model, but they
+  release or assert at different moments, so a flip-flop of one domain can change asynchronously while a
+  flip-flop of the other samples it (a reset domain crossing). The model has no time and would not see
+  it. A second domain needs its own amendment.
+* **No chaining** (`rst_in` of the synchroniser is a primary input), **no set pins**, **no gating** (a
+  software or watchdog reset of part of a chip is synchronous `D` logic).
 
 ---
 
@@ -569,7 +756,9 @@ free state variables in its miter), so a D bit that mattered would make the refi
 reset claim states D; the refinement claim is what justifies it, so the two cite each other (section 8.8: a mutual citation is one closure group, emitted together or not at all). The receipt records `dont-care <id>`.
 
 **Reset is asynchronous, held for the whole cycle** (section 3.5). The release of reset relative to the
-clock edge is a physical matter and is assumed (`gate.reset.single-clock`, section 9.2).
+clock edge is a physical matter and is assumed (`gate.reset.single-clock`, section 9.2). With a derived
+reset domain the release of the *derived* reset is timed by structure in the cut model, and the second
+form is replaced by the release obligation (section 3.9.5).
 
 ### 5.4 The environment
 
@@ -1765,6 +1954,9 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
 | `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.9; `hnl-aig` also rejects with `HW01`); checked per netlist (the id stays assumed) |
+| `gate.reset.recovery-removal-met` | The release of an asynchronous reset meets the cell's recovery and removal times at every flip-flop it reaches, or does no harm (at the synchroniser's own stages, section 3.9.4) | netlists with a derived reset (and any chip with an asynchronous reset pin) | declared (floor); no timing analysis is run. Proposed by ING05 B9 |
+| `gate.reset.min-pulse-width` | Every assertion of `rst_in` lasts at least the cell library's minimum reset pulse width at every synchroniser stage it drives, so all stages clear together. The derived reset then stays high for at least `n-1` clock periods | netlists with a derived reset | declared (floor). Proposed by section 3.9; not yet in any JSON file |
+| `gate.cdc.async-input-synchronised` | A release that is not timed to the clock is treated as synchronous after the chain; metastability is never claimed (its proposed statement names `input-sync` only and needs widening to `reset-sync`) | netlists with a derived reset | declared model |
 | `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.9); checked per netlist (the id stays assumed) |
 | `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists. Partial, rung tested: `hnl-flat-check` (section 14.8) |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
@@ -1780,6 +1972,7 @@ can reach the gate; until then rows carry `unverified::` ids exactly as VER01 al
 | `comb-equiv` (enumerated) | `gate.model.is-netlist`, `gate.primitives.correct` |
 | `comb-equiv` (sat-drat) | the above, `tcb.drat.checker-correct`, `tcb.bitblast.encoding-correct`, `tcb.hnl.from-netlist-correct` (if the claim cites the HNL source), `tcb.hw-proof.control-faithful` |
 | `step-equiv`, `reset`, `invariant`, `bmc` | the above, `gate.sequential.ideal-dff`, `gate.single-clock-domain`, `gate.reset.async-controls-state-independent` (+ `gate.reset.single-clock` for `reset`) |
+| any of these, on a netlist with a derived reset (3.9) | also `gate.reset.recovery-removal-met`, `gate.reset.min-pulse-width`, `gate.cdc.async-input-synchronised`, `tcb.hw-proof.boundary-check-correct`. `gate.reset.async-controls-state-independent` and `gate.reset.single-clock` need their proposed statements reworded first (section 14.10) |
 | `refine` | all the above, `gate.memory.abstraction`, `gate.rom.latency-zero`, `gate.clocking.bounded-cycles-per-instruction`, `gate.isa-equivalence` (its discharge), `gate.isa-model.rust-not-warrant`, `gate.isa-model.matches-oracles` |
 
 Nothing a hardware claim can reach discharges `phys.silicon.realization` or `phys.side-channels.out-of-scope`
@@ -2117,7 +2310,8 @@ The settled design above was built as written; what differs, and what the refine
 * **Free-input ROM over-approximates** (section 5.6): UNSAT is sound; a SAT counterexample may be
   unrealisable by any ROM. The tool says which.
 * **The reset claim needs the asynchronous-control rule.** A design that generates reset from state is
-  rejected, not analysed.
+  rejected, not analysed. The one exception is the designated synchroniser of section 3.9; its timing is
+  assumed, not analysed.
 * **Pipelines, caches and interrupts** need other claim kinds (refinement under flush; trace
   contracts). They are future work (the ladder of #20816).
 * **Equivalence is to the claim, not to the intent.** A wrong specification that the netlist implements
@@ -2137,7 +2331,7 @@ Each is a place where this document chose, and a reviewer should check the choic
 | HQ3 | Where the certificate digest lives | **Resolved as chosen,** plus: the manifest certificate must come from the same run that passed `check` (section 8.8). | Commit a certificate id of CNF digest plus checker acceptance, solver-independent; loses the DRAT digest. |
 | HQ4 | `MAX_ENUM_BITS` | **Resolved:** 30 for `gen`, counting every AIG input incl. state bits; a lower CI value is allowed and is recorded/handled as in section 8.2 (`enum-bits`, `not-rechecked`). | |
 | HQ5 | The mutation walk limit | **Resolved:** first-kill index (cone of influence, `Unknown` is `HW05`) **plus** the per-conjunct and per-class controls as MUST; the full sweep stays SHOULD. | |
-| HQ6 | Reset from state-dependent controls | **Resolved:** rejected (`HW01`), as chosen. | model as a loop through `q_eff` and solve; no use case |
+| HQ6 | Reset from state-dependent controls | **Resolved:** rejected (`HW01`), as chosen. | model as a loop through `q_eff` and solve; no use case. **Amended (#23051):** one designated reset synchroniser is allowed (section 3.9) |
 | HQ7 | Mid-run reset in `refine` | `not Rst(i_k)` in `Env`; the reset claim (second form, a MUST) covers every state | include `Rst` free in `refine` with `Init_A(abs(s_c))` when `Rst`; a stronger single claim. Adequate as chosen because of the citation closure of section 8.8 |
 | HQ8 | `Inv` for the whole machine is 1-step inductive over *all* states; `Boundary` is a separate predicate | **Resolved:** as written; boundary-only conjuncts are allowed in `refine` if established solely by the reset claim and (b), and are marked `boundary-only` (section 5.6). `phase` is not folded into `Inv`. | |
 
@@ -2759,10 +2953,48 @@ chip inherits it without a new crate.
   no setup and no hold violation, but a `Max Slew violations` warning in the ss and tt corners (see `ingot4-proofs/README.md`);
   that belongs to the wrapper slice, not to this section.
 
+### 14.10 Amendment: derived reset domains (#23051, 2026-12-26)
+
+Owner decision: option 2 of #23051. Section 3.9 is the rule; sections 3.1, 3.5, 5.3, 9.2, 9.3, 13 and HQ6
+point at it. **Nothing is implemented.** The slices, each a small Rust PR, in order:
+
+| Slice | Content | Acceptance |
+|---|---|---|
+| DR1 | `hnl-flat`: HNLF 1.4 and 1.5 amendment (spec first), one shape predicate for reader, validator, `from_netlist` and simulator; two-pass `q_eff` | the 3.9.2 shape is accepted; every other state-driven `R`/`S` is still refused; the 3.9.3 table is a test |
+| DR2 | `hardware-vm` (engine E1, section 4): the same staged evaluation | E1 agrees with the `hnl-flat` simulator on the 3.9.3 table and random runs with `load_state`, including an assert between edges (`tested`) |
+| DR3 | `hnl-aig`: import with a designation; default import unchanged | without a designation the netlist is `HW01`; with it, differential test of section 4.1 and `exhaustive` comparison with E1 for `n = 2, 3` |
+| DR4 | `hw-proof`: `check_derived_reset` in `boundary` (independent of DR1's predicate), designation check, sabotage controls | every control below refused with its own reason; the positive netlist passes |
+| DR5 | assumption proposals and receipt rows | `gate.reset.min-pulse-width` added as a proposal; statements of `gate.reset.async-controls-state-independent`, `gate.reset.single-clock` and `gate.cdc.async-input-synchronised` reworded; a `derived-reset` structural row in `boundary.txt` binds netlist, `module-sha` and `stages`; signed catalogue files unchanged |
+| DR6 | chip-level example: `reset-sync` composed with a register (needs ING05 B9 merged) | `reset`, `step-equiv` and a release-timing `bmc` are `checked` (small instance also `exhaustive`); sabotage rejected; receipts regenerate byte for byte; ING05 B9 card, contract and module docs updated |
+| DR7 | `hw-proof`: the release obligation of 3.9.5 (needed before any Ingot-4M or 8M `refine`) | mutants "released one clock early", "one stage stuck" and "core flop without reset" rejected; closure refuses a `refine` without it |
+
+The sabotage controls of DR4, each of which MUST be refused:
+
+1. an `R` pin driven by an arbitrary flip-flop (also an intermediate or the last stage's `Q`);
+2. an `R` pin driven by a function of the derived reset (`NOT delta`, `AND(delta, x)`,
+   `OR(delta, rst_in)`, `AND(delta, NOT delta)`), or an `S` pin driven by `delta`;
+3. a designation whose `module-sha` is not the instance's: an impostor with the same module name and
+   ports (#23056), and the digest of another parameter set;
+4. a synchroniser on a second clock (`gate.single-clock-domain`), a second synchroniser driving reset
+   pins, and a synchroniser whose `rst_in` is another derived reset;
+5. a broken shape under a truthful locator: assert missing a middle flop, chain fed with 0 or data, the
+   output tapped one stage early, an intermediate `Q` read elsewhere;
+6. a core flip-flop on the raw `rst_in`, or `rst_in` read as data;
+7. the netlist imported with no designation.
+
+---
+
 ## 15. Amendments to other specifications
 
 Proposals; made by the PRs that implement the corresponding slices. The review amendments to *this* document are listed in section 14.1.
 
+* **`hnl-flat-format.md` sections 1.4 and 1.5, `gate-netlist-format`, `hardware-vm.md` (#23051):** the
+  state-independence rule gains the one exception of section 3.9, and `q_eff` is evaluated in two strata
+  (DR1, DR2).
+* **ING05 (#23051):** section 5.2 items 4 and 8 (made with this amendment); the B9 as-built note
+  "Composition limit" and the `reset-sync` contract's "Use" section, once B9 is on `main` (DR6). Ingot-4M
+  (#21614) and Ingot-8M (#22967) can then take `rst_in` as a pin of the checked netlist, with the release
+  structurally checked instead of assumed in a hand-written wrapper.
 * **VER13 section 3.7 / 4.4:** the proposed ids of section 9.2, and a pointer that
   `gate.clocking.one-instruction-per-cycle` is the `K = 1` case of `gate.clocking.bounded-cycles-per-instruction`.
 * **VER31 section 4:** nothing required now. **Follow-up recommended (HQ2):** amend VER31 and `ca-assurance-report` with a generator label `checked` for SAT-DRAT results, so that no hardware row carries the word `proved`.
