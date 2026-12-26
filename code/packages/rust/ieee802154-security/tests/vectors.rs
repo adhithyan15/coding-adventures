@@ -299,3 +299,49 @@ fn raw_decryption_refuses_levels_that_verify_nothing() {
         );
     }
 }
+
+#[test]
+fn raw_decryption_refuses_a_mic_of_the_wrong_length() {
+    let nonce = build_ccm_star_nonce(
+        ANNEX_SOURCE,
+        ANNEX_COUNTER,
+        NonceLayout::Ieee802154 {
+            security_level: SecurityLevel::Mic64,
+        },
+    );
+    assert_eq!(
+        ccm_star_decrypt(
+            &annex_key(),
+            nonce,
+            b"header",
+            b"",
+            &[0; 4],
+            SecurityLevel::Mic64
+        ),
+        Err(SecurityError::InvalidMicLength {
+            expected: 8,
+            actual: 4
+        })
+    );
+}
+
+/// Information elements and a command without its identifier both leave the
+/// clear part of the payload unknown.
+#[test]
+fn encrypted_frames_whose_clear_part_cannot_be_found_are_refused() {
+    // The command frame, relabelled as 2015 data with information elements.
+    let mut elements = hex(ANNEX_FRAMES[2].secured);
+    elements[0] = (elements[0] & !0x07) | 0x01;
+    elements[1] = (elements[1] & !0x30) | 0x22;
+    // The command frame with the two payload bytes cut out: header and MIC.
+    let mut empty = hex(ANNEX_FRAMES[2].secured);
+    let mic_at = empty.len() - 8;
+    empty.drain(mic_at - 2..mic_at);
+
+    for bytes in [elements, empty] {
+        assert_eq!(
+            SecuredFrameParts::parse(&bytes),
+            Err(SecurityError::UnsupportedOpenPayload)
+        );
+    }
+}

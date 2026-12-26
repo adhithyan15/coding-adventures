@@ -500,6 +500,9 @@ pub enum SecurityError {
         expected: usize,
         actual: usize,
     },
+    /// Reserved: never returned. CCM* comes from the `aes-ccm` crate, and every
+    /// security level has a fixed MIC length. Kept so that existing matches
+    /// still compile; it goes in the next breaking change.
     UnsupportedMicLength(usize),
     MessageTooLong {
         len: usize,
@@ -668,10 +671,11 @@ fn open_payload_len(
         frame.frame_control.frame_version,
     ) {
         (FrameType::Data, _) => Ok(0),
-        (FrameType::MacCommand, FrameVersion::Ieee8021542003 | FrameVersion::Ieee8021542006)
-            if !body.is_empty() =>
-        {
-            Ok(1)
+        // The identifier must be there to stay in the clear.
+        (FrameType::MacCommand, FrameVersion::Ieee8021542003 | FrameVersion::Ieee8021542006) => {
+            body.first()
+                .map(|_| 1)
+                .ok_or(SecurityError::UnsupportedOpenPayload)
         }
         _ => Err(SecurityError::UnsupportedOpenPayload),
     }

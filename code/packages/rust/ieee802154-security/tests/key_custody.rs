@@ -2,7 +2,7 @@
 //! duplicated, and must be wiped when it is dropped. The "not Copy" half is a
 //! `compile_fail` doctest on `Aes128Key`.
 
-use ieee802154_security::{Aes128Key, InMemoryKeyStore, NormalizedKeyIdentifier};
+use ieee802154_security::{Aes128Key, InMemoryKeyStore, KeyStoreSummary, NormalizedKeyIdentifier};
 
 /// Sixteen distinct bytes, so any leak of any byte is recognisable.
 const KEY: [u8; 16] = [
@@ -52,4 +52,21 @@ fn a_looked_up_key_is_borrowed_from_the_store() {
     store.insert(NormalizedKeyIdentifier::Implicit, Aes128Key::new(KEY));
     let key = store.lookup(&NormalizedKeyIdentifier::Implicit).unwrap();
     assert_eq!(key.expose_for_crypto(), &KEY);
+}
+
+#[test]
+fn any_one_kind_of_explicit_key_counts_as_explicit() {
+    let only = |identifier: NormalizedKeyIdentifier| {
+        KeyStoreSummary::from_identifiers([&identifier]).has_explicit_keys()
+    };
+    assert!(!only(NormalizedKeyIdentifier::Implicit));
+    assert!(only(NormalizedKeyIdentifier::KeyIndex(1)));
+    assert!(only(NormalizedKeyIdentifier::KeySource4 {
+        source: [0; 4],
+        index: 1
+    }));
+    assert!(only(NormalizedKeyIdentifier::KeySource8 {
+        source: [0; 8],
+        index: 1
+    }));
 }
