@@ -30,7 +30,9 @@ pub struct Fingerprint(pub [u8; 32]);       // caller's digest of the request; t
 pub struct Note(/* 0..=64 bytes */);        // caller's handle to the work, e.g. an item id
 pub struct Outcome(/* 0..=256 bytes */);
 pub enum Begin { Fresh, InProgress(Note), Replay(Outcome), Conflict, Held }
-pub struct Retention { pub max_entries: u32, pub max_completed: u32, pub max_age: Option<u64> }
+pub struct Retention { pub max_entries: u32, pub max_completed: u32, pub max_age: Option<u64>,
+                       pub min_age: Option<u64> }
+pub enum HoldCause { Torn, Salvaged }
 
 pub enum Op {
     Begin    { key: Key, fp: Fingerprint, note: Note },
@@ -38,7 +40,7 @@ pub enum Op {
     Abandon  { key: Key },                  // in progress only: forget it
     Expire   { key: Key },                  // completed only
     Commit   { key: Key },                  // Store only: follows Begin or a first Complete
-    Hold     { set: bool },                 // salvage hold, below
+    Hold     { cause: HoldCause, set: bool }, // lost records, below
 }
 
 impl Table {
@@ -67,7 +69,9 @@ impl<S: RecordStore> Store<S> {
     pub fn complete(&mut self, key: &Key, fp: &Fingerprint, outcome: Outcome, at: Option<u64>) -> Result<(), StoreError<M::Error>>;
     pub fn abandon(&mut self, key: &Key) -> Result<(), StoreError<M::Error>>;
     pub fn expire(&mut self, now: Option<u64>) -> Result<u32, StoreError<M::Error>>;
-    pub fn held(&self) -> bool;             // also Table::held
+    pub fn table(&self) -> Result<&Table, StoreError<M::Error>>;   // Poisoned: no table
+    pub fn held(&self) -> Option<HoldCause>;                       // also Table::held
+    pub fn clear_torn_hold(&mut self) -> Result<(), StoreError<M::Error>>;
     pub fn clear_salvage_hold(&mut self) -> Result<(), StoreError<M::Error>>;
 }
 pub enum IdemError { Full, Exists, Unknown, AlreadyCompleted, NotCompleted, FingerprintMismatch, Held }
@@ -78,8 +82,8 @@ pub enum StoreError<E> { Log(LogError<E>), Idem(IdemError), BadRecord(OpError), 
 ## Encoding
 
 `version u8 = 1 | tag u8 (1 Begin, 2 Complete, 3 Abandon, 4 Expire, 5 Commit, 6 Hold) |
-key_len u8 | key |` (tag 5 Commit has nothing more; tag 6 Hold has `key_len` 0
-and `set u8`) then by tag: Begin `fp[32] | note_len u8 | note`; Complete
+key_len u8 | key |` (tag 5 Commit has nothing more; tag 6 Hold has `key_len` 0,
+`cause u8` (1 torn, 2 salvaged) and `set u8`) then by tag: Begin `fp[32] | note_len u8 | note`; Complete
 `fp[32] | has_at u8 | at u64 (if has_at) | outcome_len u16 | outcome`.
 Little-endian. Decoding is strict: no trailing bytes, no unknown tag or version,
 `has_at` is 0 or 1, lengths within bounds.
@@ -124,12 +128,17 @@ never silently `Fresh` again.** `Store` keeps this rule as follows.
   one.
 * After a **salvage** (`Recovery::salvaged`) any entry may be gone, and after a
   **torn tail** (`Tail::Torn`) one may be. In both cases the store's first
-  append is `Hold { set: true }`; `decide` and `begin` answer `Held`, not
-  `Fresh`, for every absent key until a person calls `clear_salvage_hold()`
-  (the one call for both causes). The hold survives reopen and compaction. It
-  is set in memory before it is appended, so if the append answers `Full` the
-  compaction's snapshot carries it, and a crash cannot keep the compaction and
-  lose the warning. If the hold cannot be written the store does not open.
+  append is `Hold { cause, set: true }`; `decide` and `begin` answer `Held`,
+  not `Fresh`, for every absent key while any cause is held. The append ends
+  `record-log`'s own warning, so the cause is recorded in it: `Salvaged` if the
+  log is salvaged (whatever its tail), else `Torn`. The two causes are separate
+  flags, released by separate calls (`clear_torn_hold`, `clear_salvage_hold`),
+  so a later tear never downgrades a salvage hold and releasing one never
+  releases the other. `held()` reports the worst. Holds survive reopen and
+  compaction. A hold is set in memory before it is appended, so if the append
+  answers `Full` the compaction's snapshot carries it. If it cannot be written
+  the store does not open. The byte count `record-log` discarded is not kept:
+  it is usually 0 after a salvage, when the loss is greatest.
 * While held, existing entries answer as usual, `complete` of an absent key is
   still recorded (it states a fact, it permits nothing), and `Table::check` of
   a `Begin` of an absent key is `IdemError::Held`, so an embedding user cannot
@@ -151,6 +160,11 @@ entry to permit an effect.
   when the caller injects `now` from a source that survives restarts (a board
   without a real-time clock passes `None` and uses counts only). A `now` earlier
   than an entry's `at` expires nothing.
+- `min_age` is a floor the count limit cannot override: a completed entry
+  younger than it, or whose age cannot be known (no `now`, no `at`, `now` before
+  `at`), is never offered for expiry. The table then fills and answers `Full`.
+  Size `max_entries` for the peak: at least the most completions expected within
+  `min_age` plus the most requests in progress at once.
 - A table holding `max_entries` refuses a new entry with `Full`; it never evicts
   an unexpired entry to make room.
 - **After a key expires, a repeat of it is a new request and will happen
@@ -174,7 +188,7 @@ number of segments the snapshot needs. `Store` keeps that true:
   compaction can answer `Full`; the store then fails closed.
 - A new entry is refused with `Full` unless the worst-case snapshot (every
   entry in progress counted at the size of its completion with a full outcome)
-  and one `Hold`) still fits in `reserve_segments`. A transition of an accepted entry can
+  with room for both holds set aside) still fits in `reserve_segments`. A transition of an accepted entry can
   therefore always be recorded.
 - When an append answers `Full`, the store compacts and appends again.
 

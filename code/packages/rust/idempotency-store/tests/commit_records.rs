@@ -26,6 +26,7 @@ const RETENTION: Retention = Retention {
     max_entries: 4,
     max_completed: 4,
     max_age: None,
+    min_age: None,
 };
 const FP: Fingerprint = Fingerprint([1; 32]);
 
@@ -44,7 +45,7 @@ fn never_fresh_under_rot(image: &MemoryMedium, acknowledged: &Key) {
                 // The entry itself, not only a hold: a hold would hide a
                 // missing commit record.
                 Ok(store) => {
-                    let answer = store.table().decide(acknowledged, &FP);
+                    let answer = store.table().unwrap().decide(acknowledged, &FP);
                     assert!(
                         matches!(answer, Begin::InProgress(_) | Begin::Replay(_)),
                         "{segment}:{offset}: {answer:?}"

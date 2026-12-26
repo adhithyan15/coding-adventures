@@ -17,7 +17,7 @@ use record_log::{Geometry, LogLimits, MemoryMedium};
 
 let geometry = Geometry { segments: 5, segment_bytes: 1024, erased: 0xFF, write_unit: 1 };
 let limits = LogLimits { max_record: 512, reserve_segments: 2 };
-let retention = Retention { max_entries: 4, max_completed: 2, max_age: None };
+let retention = Retention { max_entries: 4, max_completed: 2, max_age: None, min_age: None };
 let mut medium = MemoryMedium::new(geometry);
 
 let key = Key::new(b"request-1").unwrap();
@@ -47,9 +47,18 @@ uncommitted before answering from it (`tests/commit_records.rs`).
 ## Lost records: the hold
 
 After a torn or salvaged open, an absent key proves nothing. The store's first
-append is a hold; `begin` answers `Begin::Held` for every absent key (and
-`held()` says so) until a person calls `clear_salvage_hold()`. Never call it
-from a retry loop. Any interrupted write therefore costs a human decision.
+append is a hold that records why; `begin` answers `Begin::Held` for every
+absent key until a person releases every cause. `held()` reports the worst:
+
+| Cause | Means | Released by |
+|---|---|---|
+| `HoldCause::Torn` | at most the last record is gone | `clear_torn_hold()` |
+| `HoldCause::Salvaged` | any number of records may be gone | `clear_salvage_hold()` |
+
+The two are separate, so releasing a torn hold never releases a salvage hold.
+Never call either from a retry loop. Any interrupted write costs a human
+decision. Only `begin` answering `Fresh` permits an effect: `table()` is for
+inspection, and a poisoned store refuses to show it.
 
 | Answer | May the caller run the effect? |
 |---|---|
@@ -58,6 +67,15 @@ from a retry loop. Any interrupted write therefore costs a human decision.
 | `Replay` | no: answer with the outcome |
 | `Conflict` | no |
 | `Held` | no |
+
+## Retention and sizing
+
+`max_completed` alone lets a burst push out a completion made a second ago,
+whose retry would then run again. Set `min_age` to the longest retry window: no
+younger completion is evicted, by count or age, and with no clock or no time on
+an entry none is evicted at all. The table then answers `Full` instead, so size
+`max_entries` for the peak: completions per second times `min_age`, plus the
+requests in progress at once, with margin.
 
 ## Space
 
@@ -129,6 +147,12 @@ Nothing here is proved. The table is tested; the store is `not-yet-provable`.
   patterns, plus random scripts.
 - The table against a reference model: exhaustive over all sequences of four
   ops on two keys, two fingerprints and two outcomes.
+- Coverage (`cargo llvm-cov --branch`, all tests): lines 97.4% (release run)
+  and 98.2% (debug run); branches 88.4% as `llvm-cov` counts them, 93.8%
+  (105/112) counting each source branch once across instantiations. Both are
+  short of IDM00's 95%. Six of the seven uncovered arms are reached only with a
+  test-only mutant switch off or cannot be reached given the check before them;
+  the seventh is an arm of an or-pattern. A labelled exemption.
 - E4 (`tests/fuzz_targets.rs`): `decode_op` 1,000,000 and `Store::open` 200,000
   cases in the release run (a tenth in debug), with a heap budget per case.
 - `tests/hostile.rs`: maximum lengths, zero limits, `u64::MAX` times, bad

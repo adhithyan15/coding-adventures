@@ -22,8 +22,10 @@
 //! | completed | [`Begin::Replay`] | [`Begin::Conflict`] |
 //!
 //! [`Begin::Held`] replaces [`Begin::Fresh`] after the store has found that
-//! records may be missing (a torn or salvaged log), until a person calls
-//! [`Store::clear_salvage_hold`]. Only `Fresh` permits the work.
+//! records may be missing, until a person releases each cause:
+//! [`Store::clear_torn_hold`] after a torn write,
+//! [`Store::clear_salvage_hold`] after a salvage. Only `Fresh` from
+//! [`Store::begin`] permits the work.
 //!
 //! ## Meaning is separate from durability
 //!
@@ -41,7 +43,7 @@
 //!
 //! let geometry = Geometry { segments: 5, segment_bytes: 1024, erased: 0xFF, write_unit: 1 };
 //! let limits = LogLimits { max_record: 512, reserve_segments: 2 };
-//! let retention = Retention { max_entries: 4, max_completed: 2, max_age: None };
+//! let retention = Retention { max_entries: 4, max_completed: 2, max_age: None, min_age: None };
 //! let mut medium = MemoryMedium::new(geometry);
 //!
 //! let key = Key::new(b"request-1").unwrap();
@@ -82,7 +84,7 @@ mod property_tests;
 pub use crate::codec::{decode_op, encode_op, OpError, MAX_OP_LEN};
 pub use crate::store::{Store, StoreError};
 pub use crate::table::{IdemError, Op, Retention, Table};
-pub use crate::types::{Begin, Fingerprint, Key, Note, Outcome};
+pub use crate::types::{Begin, Fingerprint, HoldCause, Key, Note, Outcome};
 
 /// Compiles and runs the README's example with the documentation tests.
 #[cfg(doctest)]

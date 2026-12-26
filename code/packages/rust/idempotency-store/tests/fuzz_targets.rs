@@ -95,9 +95,10 @@ fn open(mut input: &[u8], edges: &mut dyn FnMut(usize)) {
         max_entries: 4,
         max_completed: 2,
         max_age: Some(1),
+        min_age: None,
     };
     match Store::open(&mut medium, LIMITS, retention) {
-        Ok(store) => edges(1 + store.table().len().min(8)),
+        Ok(store) => edges(1 + store.table().unwrap().len().min(8)),
         Err(_) => edges(0),
     }
 }

@@ -22,8 +22,10 @@
 //!
 //! A salvaged log may be missing any number of records, and a torn one its
 //! last. Either way an absent key proves nothing, so `open`'s first append is
-//! `Hold { set: true }` and absent keys answer [`Begin::Held`] until a person
-//! calls [`Store::clear_salvage_hold`]. The hold is set in memory before it is
+//! an `Op::Hold` naming the cause, and absent keys answer [`Begin::Held`]
+//! until a person releases every cause held: [`Store::clear_torn_hold`],
+//! [`Store::clear_salvage_hold`]. The cause must be written down, because the
+//! append itself ends the log's own warning. The hold is set in memory before it is
 //! written: if the append needs a compaction first, the snapshot carries it,
 //! so the warning is never traded for nothing.
 //!
@@ -47,7 +49,7 @@ use record_log::{
 
 use crate::codec::{decode_op, encode_op, OpError, HOLD_LEN, MAX_OP_LEN};
 use crate::table::{IdemError, Op, Retention, Switches, Table};
-use crate::types::{Begin, Fingerprint, Key, Note, Outcome};
+use crate::types::{Begin, Fingerprint, HoldCause, Key, Note, Outcome};
 
 /// Why a store operation failed. `E` is the medium's error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,9 +81,12 @@ fn fits(lengths: impl Iterator<Item = usize>, geometry: Geometry, reserve: u16) 
     let unit = u64::from(geometry.write_unit).max(1);
     let extent = |len: u64| (OVERHEAD + len).next_multiple_of(unit);
     let capacity = u64::from(geometry.segment_bytes).saturating_sub(HEADER.next_multiple_of(unit));
+    // Room for both holds is always set aside, so that taking one never needs
+    // any. A snapshot writes them first: they take from the first segment.
+    let holds = 2 * extent(HOLD_LEN as u64);
     // The snapshot's own end marker is a record too.
     let marker = extent(0);
-    let (mut count, mut total, mut largest) = (1u64, marker, marker);
+    let (mut count, mut total, mut largest) = (1u64, holds + marker, marker);
     for len in lengths {
         let size = extent(len as u64);
         count += 1;
@@ -91,7 +96,8 @@ fn fits(lengths: impl Iterator<Item = usize>, geometry: Geometry, reserve: u16) 
     if largest > capacity {
         return false;
     }
-    let by_count = count.div_ceil(capacity / largest);
+    let first = capacity.saturating_sub(holds) / largest;
+    let by_count = 1 + count.saturating_sub(first).div_ceil(capacity / largest);
     let by_bytes = total / (capacity - largest + 1) + 1;
     by_count.min(by_bytes) <= u64::from(reserve)
 }
@@ -165,7 +171,7 @@ impl<S: RecordStore> Store<S> {
         if u64::from(limits.max_record) < MAX_OP_LEN as u64
             || reserve == 0
             || u32::from(geometry.segments) < 2 * u32::from(reserve) + 1
-            || !fits([MAX_OP_LEN, HOLD_LEN].into_iter(), geometry, reserve)
+            || !fits(core::iter::once(MAX_OP_LEN), geometry, reserve)
         {
             return Err(StoreError::BadConfig);
         }
@@ -210,10 +216,15 @@ impl<S: RecordStore> Store<S> {
             reserve,
             poisoned: false,
         };
-        let lost = recovery.salvaged || recovery.tail == Tail::Torn;
-        if lost && store.table.switches.honour_loss {
+        // A salvage is the worse of the two and covers a tear after it.
+        let lost = if recovery.salvaged {
+            Some(HoldCause::Salvaged)
+        } else {
+            (recovery.tail == Tail::Torn).then_some(HoldCause::Torn)
+        };
+        if let Some(cause) = lost.filter(|_| store.table.switches.honour_loss) {
             // This also leaves an uncommitted entry behind another record.
-            let hold = Op::Hold { set: true };
+            let hold = Op::Hold { cause, set: true };
             store.table.replay(&hold).map_err(StoreError::Idem)?;
             store.write(&hold)?;
         } else if let Some(key) = uncommitted {
@@ -222,9 +233,14 @@ impl<S: RecordStore> Store<S> {
         Ok(store)
     }
 
-    /// The table as it stands.
-    pub fn table(&self) -> &Table {
-        &self.table
+    /// The table as it stands, for inspection.
+    ///
+    /// [`Table::decide`] on it is read-only and permits nothing: only
+    /// [`begin`](Store::begin) answering [`Begin::Fresh`] permits an effect.
+    /// A poisoned store may be behind its log, so it shows no table at all.
+    pub fn table(&self) -> Result<&Table, StoreError<S::Error>> {
+        self.usable()?;
+        Ok(&self.table)
     }
 
     /// What this request means. If the answer is [`Begin::Fresh`], that fact
@@ -268,18 +284,30 @@ impl<S: RecordStore> Store<S> {
         self.record(Op::Abandon { key: key.clone() })
     }
 
-    /// Whether records may have been lost, so that absent keys answer
-    /// [`Begin::Held`].
-    pub fn held(&self) -> bool {
+    /// Why records may have been lost, the worst cause first; `None` if
+    /// nothing is held. While held, absent keys answer [`Begin::Held`].
+    pub fn held(&self) -> Option<HoldCause> {
         self.table.held()
     }
 
-    /// A person has accounted for what may have been lost: absent keys are
-    /// [`Begin::Fresh`] again. Does nothing if nothing is held.
+    /// A person has accounted for the one record a torn write may have cost.
+    /// A salvage hold stays. Does nothing if no torn hold is taken.
+    ///
+    /// Call this only on a human decision, never from a retry loop.
+    pub fn clear_torn_hold(&mut self) -> Result<(), StoreError<S::Error>> {
+        self.release(HoldCause::Torn)
+    }
+
+    /// A person has accounted for everything a salvage may have cut. A torn
+    /// hold stays. Does nothing if no salvage hold is taken.
     ///
     /// Call this only on a human decision, never from a retry loop.
     pub fn clear_salvage_hold(&mut self) -> Result<(), StoreError<S::Error>> {
-        self.record(Op::Hold { set: false })
+        self.release(HoldCause::Salvaged)
+    }
+
+    fn release(&mut self, cause: HoldCause) -> Result<(), StoreError<S::Error>> {
+        self.record(Op::Hold { cause, set: false })
     }
 
     /// Removes what retention says is due, one durable record each. Returns
@@ -320,12 +348,15 @@ impl<S: RecordStore> Store<S> {
             return Ok(());
         }
         // Only a new entry can take room that was not already counted.
-        let grows = matches!(&op, Op::Begin { key, .. } | Op::Complete { key, .. }
-            if !self.table.contains(key));
-        if grows
+        let new_key = match &op {
+            Op::Begin { key, .. } | Op::Complete { key, .. } if !self.table.contains(key) => {
+                Some(key.clone())
+            }
+            _ => None,
+        };
+        if new_key.is_some()
             && !fits(
-                // The hold is counted always, so taking it never needs room.
-                self.table.worst_lengths(Some(&op)).chain([HOLD_LEN]),
+                self.table.worst_lengths(Some(&op)),
                 self.geometry,
                 self.reserve,
             )
@@ -335,11 +366,9 @@ impl<S: RecordStore> Store<S> {
         self.write(&op)?;
         // `check` passed, so this cannot fail.
         self.table.apply(&op).map_err(StoreError::Idem)?;
-        if grows {
-            // Applied first: a compaction for the commit must keep the entry.
-            if let Op::Begin { key, .. } | Op::Complete { key, .. } = op {
-                self.commit(key)?;
-            }
+        // Applied first: a compaction for the commit must keep the entry.
+        if let Some(key) = new_key {
+            self.commit(key)?;
         }
         Ok(())
     }
@@ -375,7 +404,8 @@ mod tests {
     use super::*;
 
     /// The space promise counts the header the log really writes. One longest
-    /// op and the end marker need two 390-byte extents after a 40-byte header.
+    /// op and the end marker need two 390-byte extents, after a 40-byte header
+    /// and two 29-byte holds in the first segment.
     #[test]
     fn the_space_bound_counts_the_segment_header() {
         let segment = |segment_bytes| Geometry {
@@ -385,7 +415,7 @@ mod tests {
             write_unit: 1,
         };
         let one = || core::iter::once(MAX_OP_LEN);
-        assert!(fits(one(), segment(820), 1));
-        assert!(!fits(one(), segment(819), 1));
+        assert!(fits(one(), segment(878), 1));
+        assert!(!fits(one(), segment(877), 1));
     }
 }

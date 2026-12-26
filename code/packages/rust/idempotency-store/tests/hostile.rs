@@ -22,6 +22,7 @@ fn retention(max_entries: u32, max_completed: u32, max_age: Option<u64>) -> Rete
         max_entries,
         max_completed,
         max_age,
+        min_age: None,
     }
 }
 
@@ -220,7 +221,7 @@ fn a_full_store_can_still_finish_everything_it_accepted() {
     }
     drop(store);
     let store = Store::open(&mut medium, LIMITS, retention(1000, 1000, None)).unwrap();
-    assert_eq!(store.table().len(), usize::from(accepted));
+    assert_eq!(store.table().unwrap().len(), usize::from(accepted));
 }
 
 /// A well formed log of records that are not ops, or do not follow.
@@ -257,7 +258,7 @@ fn a_lowered_limit_still_opens() {
     store.begin(&other, &fp, note.clone()).unwrap();
     drop(store);
     let mut store = Store::open(&mut medium, LIMITS, retention(1, 1, None)).unwrap();
-    assert_eq!(store.table().len(), 2);
+    assert_eq!(store.table().unwrap().len(), 2);
     let third = Key::new(b"three").unwrap();
     assert_eq!(
         store.begin(&third, &fp, note),
@@ -275,7 +276,7 @@ fn appends_compact_when_space_runs_out() {
     let mut medium = MemoryMedium::new(GEOMETRY);
     let keep = retention(2, 0, None);
     let mut store = Store::open(&mut medium, LIMITS, keep).unwrap();
-    assert_eq!(store.table().retention(), keep);
+    assert_eq!(store.table().unwrap().retention(), keep);
     for _ in 0..500 {
         store.begin(&key, &fp, note.clone()).unwrap();
         store.complete(&key, &fp, outcome.clone(), None).unwrap();
@@ -284,5 +285,5 @@ fn appends_compact_when_space_runs_out() {
     }
     drop(store);
     let store = Store::open(&mut medium, LIMITS, keep).unwrap();
-    assert!(store.table().is_empty());
+    assert!(store.table().unwrap().is_empty());
 }

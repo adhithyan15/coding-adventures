@@ -30,6 +30,7 @@ const RETENTION: Retention = Retention {
     max_entries: 4,
     max_completed: 4,
     max_age: None,
+    min_age: None,
 };
 
 const FP: Fingerprint = Fingerprint([1; 32]);
@@ -110,7 +111,7 @@ fn scenario(op: MediumOp, skip: u32, effect: MediumEffect) -> Run {
 }
 
 fn state(store: &Store<Log<&mut MemoryMedium>>, n: usize) -> Option<bool> {
-    match store.table().decide(&key(n as u8), &FP) {
+    match store.table().unwrap().decide(&key(n as u8), &FP) {
         Begin::Fresh | Begin::Held => None,
         Begin::InProgress(_) => Some(false),
         Begin::Replay(_) => Some(true),
@@ -296,7 +297,7 @@ fn repeated_torn_appends_are_absorbed() {
                     break;
                 }
                 done.push(k);
-                if store.table().len() >= 3 && store.expire(None).is_err() {
+                if store.table().unwrap().len() >= 3 && store.expire(None).is_err() {
                     break;
                 }
                 // Keep the table small enough to take more.
@@ -311,7 +312,7 @@ fn repeated_torn_appends_are_absorbed() {
         let mut store = Store::open(&mut medium, LIMITS, small).expect("always recovers");
         store.expire(None).expect("expiry is never refused");
         if let Some(newest) = done.last() {
-            let answer = store.table().decide(newest, &FP);
+            let answer = store.table().unwrap().decide(newest, &FP);
             assert!(matches!(
                 answer,
                 Begin::Replay(_) | Begin::Fresh | Begin::Held

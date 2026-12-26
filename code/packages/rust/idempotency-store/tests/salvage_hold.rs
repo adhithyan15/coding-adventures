@@ -7,7 +7,8 @@
 
 use fault_plan::FaultPlan;
 use idempotency_store::{
-    Begin, Fingerprint, IdemError, Key, Note, Op, Outcome, Retention, Store, StoreError, Table,
+    Begin, Fingerprint, HoldCause, IdemError, Key, Note, Op, Outcome, Retention, Store, StoreError,
+    Table,
 };
 use record_log::{
     FaultyMedium, FaultyRecordStore, Geometry, Log, LogError, LogLimits, LogSource, MediumEffect,
@@ -28,6 +29,7 @@ const RETENTION: Retention = Retention {
     max_entries: 4,
     max_completed: 4,
     max_age: None,
+    min_age: None,
 };
 const FP: Fingerprint = Fingerprint([1; 32]);
 
@@ -148,7 +150,11 @@ fn salvaged() -> MemoryMedium {
 /// that takes it, with and without the unsynced bytes surviving.
 #[test]
 fn a_crash_while_taking_the_hold_does_not_lose_the_warning() {
-    for image in [torn(), salvaged()] {
+    for (image, cause) in [
+        (torn as fn() -> MemoryMedium, HoldCause::Torn),
+        (salvaged, HoldCause::Salvaged),
+    ] {
+        let image = image();
         for effect in [
             MediumEffect::CrashBefore,
             MediumEffect::CrashAfter,
@@ -178,8 +184,8 @@ fn a_crash_while_taking_the_hold_does_not_lose_the_warning() {
                         assert!(opened.is_err(), "{op:?} {skip} {effect:?}");
                         let mut left = medium.reboot_keeping(&mut |_| keep);
                         let store = Store::open(&mut left, LIMITS, RETENTION).unwrap();
-                        assert!(store.held(), "{op:?} {skip} {effect:?} {keep}");
-                        assert_eq!(store.table().decide(&key(2), &FP), Begin::Held);
+                        assert_eq!(store.held(), Some(cause), "{op:?} {skip} {effect:?} {keep}");
+                        assert_eq!(store.table().unwrap().decide(&key(2), &FP), Begin::Held);
                     }
                     if !fired {
                         break;
@@ -195,7 +201,7 @@ fn a_crash_while_taking_the_hold_does_not_lose_the_warning() {
 fn the_hold_lasts_until_a_person_releases_it() {
     let mut medium = torn();
     let mut store = Store::open(&mut medium, LIMITS, RETENTION).unwrap();
-    assert!(store.held());
+    assert_eq!(store.held(), Some(HoldCause::Torn));
     let known = store.begin(&key(0), &FP, Note::empty());
     assert_eq!(known, Ok(Begin::InProgress(Note::empty())));
     let other = store.begin(&key(0), &Fingerprint([2; 32]), Note::empty());
@@ -211,17 +217,17 @@ fn the_hold_lasts_until_a_person_releases_it() {
     store.compact().unwrap();
     drop(store);
     let mut store = Store::open(&mut medium, LIMITS, RETENTION).unwrap();
-    assert!(store.held());
-    store.clear_salvage_hold().unwrap();
-    assert!(!store.held());
+    assert_eq!(store.held(), Some(HoldCause::Torn));
+    store.clear_torn_hold().unwrap();
+    assert_eq!(store.held(), None);
     assert_eq!(store.begin(&key(2), &FP, Note::empty()), Ok(Begin::Fresh));
-    let free = store.table().len();
-    store.clear_salvage_hold().unwrap();
-    assert_eq!(store.table().len(), free);
+    let free = store.table().unwrap().len();
+    store.clear_torn_hold().unwrap();
+    assert_eq!(store.table().unwrap().len(), free);
     drop(store);
     let store = Store::open(&mut medium, LIMITS, RETENTION).unwrap();
-    assert!(!store.held());
-    let done = store.table().decide(&key(1), &FP);
+    assert_eq!(store.held(), None);
+    let done = store.table().unwrap().decide(&key(1), &FP);
     assert_eq!(done, Begin::Replay(Outcome::empty()));
 }
 
@@ -230,7 +236,12 @@ fn the_hold_lasts_until_a_person_releases_it() {
 #[test]
 fn an_embedded_table_refuses_to_begin_while_held() {
     let mut table = Table::new(RETENTION);
-    table.apply(&Op::Hold { set: true }).unwrap();
+    table
+        .apply(&Op::Hold {
+            cause: HoldCause::Torn,
+            set: true,
+        })
+        .unwrap();
     let begin = Op::Begin {
         key: key(0),
         fp: FP,
@@ -241,10 +252,18 @@ fn an_embedded_table_refuses_to_begin_while_held() {
     assert!(table.is_empty());
     assert_eq!(
         table.snapshot_ops().next(),
-        Some(Op::Hold { set: true }),
+        Some(Op::Hold {
+            cause: HoldCause::Torn,
+            set: true
+        }),
         "a snapshot keeps the hold"
     );
-    table.apply(&Op::Hold { set: false }).unwrap();
+    table
+        .apply(&Op::Hold {
+            cause: HoldCause::Torn,
+            set: false,
+        })
+        .unwrap();
     assert_eq!(table.apply(&begin), Ok(()));
     let unknown = Op::Commit { key: key(9) };
     assert_eq!(table.check(&unknown), Err(IdemError::Unknown));
@@ -262,9 +281,12 @@ fn a_full_log_takes_the_hold_in_its_snapshot() {
         limits: LIMITS,
     };
     let store = Store::open_on(FaultyRecordStore::new(source, &mut plan), RETENTION).unwrap();
-    assert!(store.held());
+    assert_eq!(store.held(), Some(HoldCause::Torn));
     drop(store);
-    assert!(Store::open(&mut medium, LIMITS, RETENTION).unwrap().held());
+    assert!(Store::open(&mut medium, LIMITS, RETENTION)
+        .unwrap()
+        .held()
+        .is_some());
 }
 
 /// If the hold cannot be written, the store does not open.
@@ -283,6 +305,9 @@ fn a_store_that_cannot_record_the_hold_does_not_open() {
         };
         let opened = Store::open_on(FaultyRecordStore::new(source, &mut plan), RETENTION);
         assert_eq!(opened.map(|_| ()), Err(StoreError::Log(error)));
-        assert!(Store::open(&mut medium, LIMITS, RETENTION).unwrap().held());
+        assert!(Store::open(&mut medium, LIMITS, RETENTION)
+            .unwrap()
+            .held()
+            .is_some());
     }
 }

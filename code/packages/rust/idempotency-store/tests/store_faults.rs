@@ -32,6 +32,7 @@ const RETENTION: Retention = Retention {
     max_entries: 4,
     max_completed: 4,
     max_age: None,
+    min_age: None,
 };
 const FP: Fingerprint = Fingerprint([1; 32]);
 
@@ -124,7 +125,7 @@ fn script(medium: &mut MemoryMedium, plan: &mut Plan) -> Run {
 }
 
 fn state(store: &Faulty<'_>, n: usize) -> Option<bool> {
-    match store.table().decide(&key(n), &FP) {
+    match store.table().unwrap().decide(&key(n), &FP) {
         Begin::Fresh | Begin::Held => None,
         Begin::InProgress(_) => Some(false),
         Begin::Replay(_) => Some(true),

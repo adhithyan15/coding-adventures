@@ -7,7 +7,7 @@
 //!    tag 3 Abandon  : (empty)
 //!    tag 4 Expire   : (empty)
 //!    tag 5 Commit   : (empty)
-//!    tag 6 Hold     : set u8          (key_len is 0)
+//!    tag 6 Hold     : cause u8 (1 torn, 2 salvaged) | set u8   (key_len is 0)
 //! ```
 //!
 //! Integers are little-endian. Decoding is **strict**: every length is bounds
@@ -17,7 +17,7 @@
 use alloc::vec::Vec;
 
 use crate::table::Op;
-use crate::types::{Fingerprint, Key, Note, Outcome};
+use crate::types::{Fingerprint, HoldCause, Key, Note, Outcome};
 
 const VERSION: u8 = 1;
 const BEGIN: u8 = 1;
@@ -28,7 +28,7 @@ const COMMIT: u8 = 5;
 const HOLD: u8 = 6;
 
 /// Length of the encoding of a `Hold`.
-pub(crate) const HOLD_LEN: usize = 4;
+pub(crate) const HOLD_LEN: usize = 5;
 
 /// The longest encoding of any op: a `Complete` with everything at maximum.
 pub const MAX_OP_LEN: usize = 3 + Key::MAX + 32 + 1 + 8 + 2 + Outcome::MAX;
@@ -56,8 +56,12 @@ pub(crate) fn complete_len(key: &Key, outcome: usize, has_at: bool) -> usize {
 /// Appends the encoding of `op` to `out`.
 pub fn encode_op(op: &Op, out: &mut Vec<u8>) {
     let (tag, key) = match op {
-        Op::Hold { set } => {
-            out.extend_from_slice(&[VERSION, HOLD, 0, u8::from(*set)]);
+        Op::Hold { cause, set } => {
+            let cause = match cause {
+                HoldCause::Torn => 1,
+                HoldCause::Salvaged => 2,
+            };
+            out.extend_from_slice(&[VERSION, HOLD, 0, cause, u8::from(*set)]);
             return;
         }
         Op::Begin { key, .. } => (BEGIN, key),
@@ -129,13 +133,18 @@ pub fn decode_op(bytes: &[u8]) -> Result<Op, OpError> {
         if key_len != 0 {
             return Err(OpError::BadLength);
         }
+        let cause = match c.byte()? {
+            1 => HoldCause::Torn,
+            2 => HoldCause::Salvaged,
+            _ => return Err(OpError::UnknownTag),
+        };
         let set = match c.byte()? {
             0 => false,
             1 => true,
             _ => return Err(OpError::UnknownTag),
         };
         return match c.0.is_empty() {
-            true => Ok(Op::Hold { set }),
+            true => Ok(Op::Hold { cause, set }),
             false => Err(OpError::TrailingBytes),
         };
     }

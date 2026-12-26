@@ -21,7 +21,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::codec;
-use crate::types::{Begin, Fingerprint, Key, Note, Outcome};
+use crate::types::{Begin, Fingerprint, HoldCause, Key, Note, Outcome};
 
 /// How many entries are kept, and for how long.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +32,13 @@ pub struct Retention {
     pub max_completed: u32,
     /// Completed entries older than this many seconds are offered for expiry.
     pub max_age: Option<u64>,
+    /// No completed entry younger than this many seconds is ever offered for
+    /// expiry, whatever the counts say. An age that cannot be known (no
+    /// clock, no time on the entry, a clock that went backwards) counts as
+    /// young. A table that fills this way refuses new entries with `Full`, so
+    /// size `max_entries` for the peak: at least the most completions expected
+    /// within `min_age` seconds plus the most requests in progress at once.
+    pub min_age: Option<u64>,
 }
 
 /// One change to a table.
@@ -75,6 +82,8 @@ pub enum Op {
     },
     /// Records may have been lost: while held, no absent key is `Fresh`.
     Hold {
+        /// Which loss it answers. The two are held and released separately.
+        cause: HoldCause,
         /// Take the hold, or (a person having looked) release it.
         set: bool,
     },
@@ -150,7 +159,8 @@ pub struct Table {
     order: BTreeMap<u64, Key>,
     next_seq: u64,
     /// Records may be missing: an absent key proves nothing.
-    held: bool,
+    held_torn: bool,
+    held_salvaged: bool,
     pub(crate) switches: Switches,
     /// Only the `ops_only_state` mutant reads this.
     decisions: core::cell::Cell<u64>,
@@ -164,7 +174,8 @@ impl Table {
             entries: BTreeMap::new(),
             order: BTreeMap::new(),
             next_seq: 0,
-            held: false,
+            held_torn: false,
+            held_salvaged: false,
             switches: Switches::SOUND,
             decisions: core::cell::Cell::new(0),
         }
@@ -190,17 +201,30 @@ impl Table {
         self.entries.is_empty()
     }
 
-    /// Whether records may be missing, so that absent keys answer
-    /// [`Begin::Held`].
-    pub fn held(&self) -> bool {
-        self.held
+    /// Why records may be missing, the worst cause first; `None` if nothing
+    /// is held. While held, absent keys answer [`Begin::Held`].
+    pub fn held(&self) -> Option<HoldCause> {
+        if self.held_salvaged {
+            Some(HoldCause::Salvaged)
+        } else if self.held_torn {
+            Some(HoldCause::Torn)
+        } else {
+            None
+        }
+    }
+
+    fn holds(&self, cause: HoldCause) -> bool {
+        match cause {
+            HoldCause::Torn => self.held_torn,
+            HoldCause::Salvaged => self.held_salvaged,
+        }
     }
 
     /// What a request under `key` with digest `fp` means. Changes nothing.
     pub fn decide(&self, key: &Key, fp: &Fingerprint) -> Begin {
         self.decisions.set(self.decisions.get().wrapping_add(1));
         match self.entries.get(key) {
-            None if self.held => Begin::Held,
+            None if self.held().is_some() => Begin::Held,
             None => Begin::Fresh,
             Some(e) if self.switches.compare_fingerprint && e.fp != *fp => Begin::Conflict,
             Some(Entry {
@@ -224,7 +248,7 @@ impl Table {
                 Some(Entry { fp: had, state: State::Done { outcome: old, .. } })
                     if had == fp && old == outcome
             ),
-            Op::Hold { set } => *set == self.held,
+            Op::Hold { cause, set } => *set == self.holds(*cause),
             _ => false,
         }
     }
@@ -237,7 +261,7 @@ impl Table {
         match op {
             // Not in `check_state`: recovery replays what was written, whatever
             // the hold says now.
-            Op::Begin { .. } if self.held => Err(IdemError::Held),
+            Op::Begin { .. } if self.held().is_some() => Err(IdemError::Held),
             Op::Begin { .. } if !room => Err(IdemError::Full),
             Op::Complete { key, .. } if !room && !self.entries.contains_key(key) => {
                 Err(IdemError::Full)
@@ -363,14 +387,18 @@ impl Table {
                 }
             }
             Op::Commit { .. } => {}
-            Op::Hold { set } => self.held = *set,
+            Op::Hold { cause, set } => match cause {
+                HoldCause::Torn => self.held_torn = *set,
+                HoldCause::Salvaged => self.held_salvaged = *set,
+            },
         }
     }
 
     /// The `Expire` ops retention asks for at time `now`, at most `limit`.
     ///
     /// Oldest completion first: everything beyond `max_completed`, then
-    /// anything older than `max_age`. With `now = None` (no trustworthy clock)
+    /// anything older than `max_age`, but never anything younger than
+    /// `min_age`. With `now = None` (no trustworthy clock)
     /// only counts apply. A `now` earlier than an entry's time expires nothing.
     pub fn expire_ops(&self, now: Option<u64>, limit: usize) -> Vec<Op> {
         let excess = self
@@ -393,7 +421,17 @@ impl Table {
                 ) => now.checked_sub(*at).is_some_and(|age| age > max),
                 _ => false,
             };
-            if i < excess || aged {
+            let young = self.retention.min_age.is_some_and(|min| {
+                let age = match self.entries.get(key) {
+                    Some(Entry {
+                        state: State::Done { at: Some(at), .. },
+                        ..
+                    }) => now.and_then(|now| now.checked_sub(*at)),
+                    _ => None,
+                };
+                age.is_none_or(|age| age < min)
+            });
+            if (i < excess || aged) && !young {
                 ops.push(Op::Expire { key: key.clone() });
             }
         }
@@ -431,8 +469,11 @@ impl Table {
                 State::InProgress(_) => None,
             }
         });
-        let hold = self.held.then_some(Op::Hold { set: true });
-        hold.into_iter().chain(open).chain(done)
+        let holds = [HoldCause::Torn, HoldCause::Salvaged]
+            .into_iter()
+            .filter(|&cause| self.holds(cause))
+            .map(|cause| Op::Hold { cause, set: true });
+        holds.chain(open).chain(done)
     }
 
     /// Encoded length of the largest record each entry can come to need in a

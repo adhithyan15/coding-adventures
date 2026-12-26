@@ -34,6 +34,7 @@ const RETENTION: Retention = Retention {
     max_entries: 4,
     max_completed: 4,
     max_age: None,
+    min_age: None,
 };
 const FP: Fingerprint = Fingerprint([1; 32]);
 const OPS: [MediumOp; 4] = [

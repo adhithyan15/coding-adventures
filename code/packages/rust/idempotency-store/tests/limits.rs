@@ -13,6 +13,7 @@ fn expiry_comes_in_batches_no_larger_than_asked() {
         max_entries: 16,
         max_completed: 1,
         max_age: Some(10),
+        min_age: None,
     });
     for n in 0..6 {
         let begin = Op::Begin {

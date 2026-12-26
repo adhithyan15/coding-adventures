@@ -94,6 +94,15 @@ pub enum Begin {
     Conflict,
     /// No entry, but records may have been lost, so this may be a repeat. Do
     /// not do the work: a person must look, then
-    /// [`clear_salvage_hold`](crate::Store::clear_salvage_hold).
+    /// release each cause [`Store::held`](crate::Store::held) reports.
     Held,
+}
+
+/// Why records may be missing. The order is the order of severity.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum HoldCause {
+    /// An interrupted or rotted last write: at most that one record is gone.
+    Torn,
+    /// The log was salvaged: any number of records may be gone.
+    Salvaged,
 }

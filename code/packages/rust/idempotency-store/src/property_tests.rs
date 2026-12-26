@@ -23,7 +23,7 @@ use record_log::{
 use crate::codec::{decode_op, decode_op_lenient, encode_op, OpError, MAX_OP_LEN};
 use crate::store::{Store, StoreError};
 use crate::table::{IdemError, Op, Retention, Switches, Table};
-use crate::types::{Begin, Fingerprint, Key, Note, Outcome};
+use crate::types::{Begin, Fingerprint, HoldCause, Key, Note, Outcome};
 
 const SEED: u64 = 0x1D00_0001;
 
@@ -43,6 +43,7 @@ const RETENTION: Retention = Retention {
     max_entries: 4,
     max_completed: 2,
     max_age: Some(10),
+    min_age: None,
 };
 
 fn check<T, P>(cases: usize, gen: impl Fn(&mut SplitMix64) -> T, prop: P) -> Verdict
@@ -269,13 +270,13 @@ fn agrees_with_model(switches: Switches, script: &[Call]) -> bool {
                     _ => return false,
                 }
             }
-            if view(store.table()) != model.table() {
+            if view(store.table().unwrap()) != model.table() {
                 return false;
             }
         }
     }
     Store::open_with(&mut medium, LIMITS, RETENTION, switches)
-        .is_ok_and(|s| view(s.table()) == model.table())
+        .is_ok_and(|s| view(s.table().unwrap()) == model.table())
 }
 
 /// Every answer, the table after every call, and the table after a reopen.
@@ -304,12 +305,12 @@ fn one_fresh(switches: Switches, script: &[Call]) -> bool {
             }
             continue;
         }
-        let before = view(store.table());
+        let before = view(store.table().unwrap());
         if let (Call::Complete(k, ..), Ok(true)) = (c, perform(&mut store, &mut now, c)) {
             live.push(k);
         }
         // Keys that left the table may be fresh again.
-        let after = view(store.table());
+        let after = view(store.table().unwrap());
         live.retain(|k| !before.iter().any(|e| e.0 == *k) || after.iter().any(|e| e.0 == *k));
     }
     true
@@ -371,16 +372,21 @@ fn id_p3_entries_in_progress_never_expire() {
                     .collect()
             };
             script.iter().all(|&c| {
-                let before = open(store.table());
+                let before = open(store.table().unwrap());
                 let _ = perform(&mut store, &mut now, c);
                 // A huge age, too.
-                let ops = store.table().expire_ops(Some(u64::MAX), usize::MAX);
+                let ops = store
+                    .table()
+                    .unwrap()
+                    .expire_ops(Some(u64::MAX), usize::MAX);
                 let offered = before.iter().any(|&k| {
-                    let still = open(store.table()).contains(&k);
+                    let still = open(store.table().unwrap()).contains(&k);
                     still && ops.contains(&Op::Expire { key: key(k) })
                 });
                 let lost = matches!(c, Call::Expire(_))
-                    && before.iter().any(|k| !open(store.table()).contains(k));
+                    && before
+                        .iter()
+                        .any(|k| !open(store.table().unwrap()).contains(k));
                 !offered && !lost
             })
         })
@@ -462,12 +468,12 @@ fn id_p7_the_limits_are_never_exceeded() {
             let mut live: Vec<u8> = Vec::new();
             script.iter().all(|&c| {
                 let _ = perform(&mut store, &mut now, c);
-                let after: Vec<u8> = view(store.table()).iter().map(|e| e.0).collect();
+                let after: Vec<u8> = view(store.table().unwrap()).iter().map(|e| e.0).collect();
                 // Nothing left the table that was not asked to.
                 let evicted = matches!(c, Call::Begin(..) | Call::Complete(..))
                     && live.iter().any(|k| !after.contains(k));
                 live = after;
-                !evicted && store.table().len() <= RETENTION.max_entries as usize
+                !evicted && store.table().unwrap().len() <= RETENTION.max_entries as usize
             })
         })
     };
@@ -505,6 +511,10 @@ fn any_op(rng: &mut SplitMix64) -> Op {
         3 => Op::Expire { key },
         4 => Op::Commit { key },
         _ => Op::Hold {
+            cause: match rng.bounded(2) {
+                0 => HoldCause::Torn,
+                _ => HoldCause::Salvaged,
+            },
             set: rng.bounded(2) == 0,
         },
     }
@@ -582,7 +592,7 @@ fn recovered_is_consistent(
     let Ok(store) = Store::open(medium, LIMITS, RETENTION) else {
         return false;
     };
-    let got = view(store.table());
+    let got = view(store.table().unwrap());
     let between = after.is_some_and(|after| {
         after.table().iter().all(|e| got.contains(e))
             && got.iter().all(|e| before.table().contains(e))
@@ -789,7 +799,7 @@ fn survives_rot(switches: Switches) -> bool {
                 // Still the same entry, not merely "not fresh": the hold of a
                 // torn open would hide a missing commit.
                 .map_or(true, |s| {
-                    s.table().decide(&key(0), &fp(0)) == Begin::InProgress(note(0))
+                    s.table().unwrap().decide(&key(0), &fp(0)) == Begin::InProgress(note(0))
                 })
         })
     })

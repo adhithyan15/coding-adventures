@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/idempotency-store",
-  "source_digest": "fc263a29b0cea161fbcc5f80c987cfcd9fb8433b04b45213aaf84852b0452ea6",
+  "source_digest": "82d1fcfe46485dd11d36250ef39b4fcaa9a2a8422e5b0abd70bb9bef65710e89",
   "manifest_digest": "b606e7979ca7f1a1d0e535d869671b38b165c774849f37f71e04347680c89d01",
   "declared_effects": [],
   "entry_points": [],
