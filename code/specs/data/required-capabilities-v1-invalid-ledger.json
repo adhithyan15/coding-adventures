@@ -526,7 +526,6 @@
     "code/packages/typescript/irc-net-stdlib/required_capabilities.json": "9606e26564d1933379664b00384c13a1017f887870267c625e9fd2e62aa71eff",
     "code/packages/typescript/irc-proto/required_capabilities.json": "9606e26564d1933379664b00384c13a1017f887870267c625e9fd2e62aa71eff",
     "code/packages/typescript/irc-server/required_capabilities.json": "9606e26564d1933379664b00384c13a1017f887870267c625e9fd2e62aa71eff",
-    "code/packages/typescript/matrix-rust-napi/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/typescript/nib-compiler/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/typescript/nib-formatter/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
     "code/packages/typescript/nib-ir-compiler/required_capabilities.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
