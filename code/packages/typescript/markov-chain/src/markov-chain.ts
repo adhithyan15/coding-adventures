@@ -21,20 +21,22 @@
  *
  * ## Architecture Overview
  *
- * We split data across two structures:
+ * One structure holds everything: `_transitions`, a
+ * `Map<string, Map<string, number>>` from a context key to its row of
+ * next-state probabilities. A state's row lists exactly the states it can
+ * reach, so the map IS the chain's topology as well as its strengths:
  *
- * 1. `_graph` — a `Graph` from `@coding-adventures/directed-graph`.
- *    It tracks *topology*: which states exist, and which pairs have a
- *    non-zero transition probability. An edge `A → B` in the graph
- *    means `probability(A, B) > 0`.
+ * ```
+ *   "A" → { "B": 0.5, "C": 0.5 }       A ──0.5──▶ B
+ *   "B" → { "A": 1.0 }                  A ──0.5──▶ C
+ *                                       B ──1.0──▶ A
+ * ```
  *
- * 2. `_transitions` — a `Map<string, Map<string, number>>` storing the
- *    actual probability values. The graph tells us *structure*; the map
- *    tells us *strength*.
- *
- * Why two structures? The graph gives us fast neighbor queries (what can
- * I reach from state X?) and topology algorithms (cycle detection, etc.)
- * for free, while the transitions map gives us O(1) probability lookups.
+ * Earlier versions also mirrored this into a `Graph` from
+ * `@coding-adventures/directed-graph`, but nothing ever read it back. It
+ * cost memory and capped the chain at the graph's limits (65,536 nodes by
+ * default), and since that graph refuses NUL in a node name it would have
+ * refused every order-2 context key below. It was removed (VER31d 3.1).
  *
  * ## Order-k Chains
  *
@@ -74,15 +76,12 @@
  *
  * ## Connection to Directed Graph (DT01)
  *
- * The directed graph lets us ask structural questions like "is this chain
- * ergodic?" (does every state eventually reach every other state?) or
- * "which states are absorbing?" (states with no outgoing edges) — both of
- * which are important for stationary-distribution computation. Using the
- * graph as a substrate makes the Markov chain composable with graph
- * algorithms without re-implementing them.
+ * Structural questions such as "is this chain ergodic?" or "which states
+ * are absorbing?" are graph questions. A caller that needs them builds a
+ * graph from the transition rows (for example, one node per state index),
+ * sized to its own data, rather than this class keeping a copy no one reads.
  */
 
-import { Graph } from "@coding-adventures/directed-graph";
 
 // ---------------------------------------------------------------------------
 // Internal Types
@@ -151,18 +150,6 @@ export class MarkovChain {
   // ------------------------------------------------------------------
   // Data Structures
   // ------------------------------------------------------------------
-
-  /**
-   * The directed graph tracking state topology.
-   *
-   * - Nodes = state keys (single states for order=1, joined k-grams for
-   *   order>1, plus individual states from the alphabet).
-   * - Edges = non-zero probability transitions (after smoothing).
-   *
-   * We use `Graph` with self-loops allowed because a state can transition
-   * to itself (e.g., in a weather model "Sunny → Sunny" is common).
-   */
-  private readonly _graph: Graph;
 
   /**
    * The probability table.
@@ -234,15 +221,10 @@ export class MarkovChain {
     this._order = order;
     this._smoothing = smoothing;
 
-    // Allow self-loops because a state CAN transition back to itself.
-    // Example: "Sunny → Sunny" in a weather model.
-    this._graph = new Graph({ allowSelfLoops: true });
-
     // Pre-register states if provided.
     if (states !== undefined) {
       for (const s of states) {
         this._alphabet.add(s);
-        this._graph.addNode(s);
       }
     }
   }
@@ -292,10 +274,8 @@ export class MarkovChain {
       // Register all encountered states in the alphabet.
       for (const s of contextSlice) {
         this._alphabet.add(s);
-        this._graph.addNode(s);
       }
       this._alphabet.add(target);
-      this._graph.addNode(target);
 
       // Increment the count for this (context, target) pair.
       if (!this._counts.has(contextKey)) {
@@ -352,12 +332,8 @@ export class MarkovChain {
    * When α = 1, this is Laplace smoothing (add-one).
    *
    * We only store non-zero probabilities in `_transitions` (so if α=0
-   * and count=0, we don't store that transition). We do, however, add the
-   * graph edge only for non-zero transitions, so the graph topology stays
-   * accurate.
-   *
-   * The graph edges are rebuilt from scratch on each normalisation to
-   * reflect the current probability table accurately.
+   * and count=0, we don't store that transition), so a row lists exactly
+   * the states its context can reach.
    */
   private _normalise(): void {
     const alphabetSize = this._alphabet.size;
@@ -391,20 +367,6 @@ export class MarkovChain {
       }
 
       this._transitions.set(ctx, probRow);
-
-      // Update graph topology for the context key node → each target.
-      // For order=1, ctx is a single state and the node is that state.
-      // For order>1, ctx is a joined k-gram (we add a "virtual" node for it).
-      if (!this._graph.hasNode(ctx)) {
-        this._graph.addNode(ctx);
-      }
-      for (const [target, prob] of probRow) {
-        if (prob > 0) {
-          if (!this._graph.hasEdge(ctx, target)) {
-            this._graph.addEdge(ctx, target);
-          }
-        }
-      }
     }
   }
 

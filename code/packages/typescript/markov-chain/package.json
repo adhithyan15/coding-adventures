@@ -1,7 +1,7 @@
 {
   "name": "@coding-adventures/markov-chain",
   "version": "0.1.0",
-  "description": "General-purpose Markov Chain (DT28) built on directed-graph (DT01)",
+  "description": "General-purpose Markov Chain (DT28)",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
@@ -23,9 +23,6 @@
   ],
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
-  "dependencies": {
-    "@coding-adventures/directed-graph": "file:../directed-graph"
-  },
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "typescript": "^5.0.0"

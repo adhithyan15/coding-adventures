@@ -2,7 +2,9 @@
 
 **DT28** — General-purpose Markov Chain data structure for TypeScript.
 
-Built on `@coding-adventures/directed-graph` (DT01).
+No runtime dependencies. (It once mirrored its transitions into a
+`@coding-adventures/directed-graph` (DT01) `Graph` that nothing read; that copy
+was removed.)
 
 ---
 
@@ -34,13 +36,15 @@ Applications include:
 ```
 code/packages/typescript/
 ├── graph/                     ← DT00: undirected graph
-├── directed-graph/            ← DT01: directed graph (dependency of this package)
+├── directed-graph/            ← DT01: directed graph (build one from the rows if you need graph algorithms)
 └── markov-chain/              ← DT28: this package
 ```
 
-The `MarkovChain` class uses `Graph` internally to store state-transition
-topology. Non-zero probability edges are edges in the graph; the actual
-probability values live in a separate `Map<string, Map<string, number>>`.
+The `MarkovChain` class keeps one `Map<string, Map<string, number>>` from each
+context to its row of next-state probabilities. A row lists exactly the states
+its context can reach, so the map is both the chain's topology and its
+strengths. A caller that needs graph algorithms (ergodicity, absorbing states)
+builds a `Graph` from the rows, sized to its own data.
 
 ---
 

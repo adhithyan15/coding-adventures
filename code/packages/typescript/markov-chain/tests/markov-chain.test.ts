@@ -466,3 +466,29 @@ describe("Additional coverage tests", () => {
     expect(chain.probability("UNKNOWN", "A")).toBe(0.0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// No hidden graph limits (VER31d 3.1)
+// ---------------------------------------------------------------------------
+//
+// The chain used to mirror every state and context into a directed graph that
+// nothing read. That graph capped the chain at 65,536 nodes and refused
+// control characters, the empty string and lone surrogates as names. These
+// tests pin that the chain itself has none of those limits.
+
+describe("no hidden graph limits", () => {
+  it("trains on more states than the old graph's default node limit", () => {
+    const chain = new MarkovChain();
+    const sequence = Array.from({ length: 70_000 }, (_, i) => `s${i}`);
+    chain.train(sequence);
+    expect(chain.probability("s0", "s1")).toBe(1);
+    expect(chain.probability("s69998", "s69999")).toBe(1);
+  });
+
+  it("takes any string as a state, control characters and \"\" included", () => {
+    const chain = new MarkovChain(2);
+    chain.train(["", "\u0000", "\n", "\ud800", "", "\u0000", "\n"]);
+    expect(chain.probability("\u0000\x00\n", "\ud800")).toBe(1);
+    expect(chain.probability("\x00\u0000", "\n")).toBe(1);
+  });
+});
