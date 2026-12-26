@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/isolated-run",
+  "capabilities": [
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Starts the child that runs one case: normally the calling test binary again, or a program the caller injects."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "own-child",
+      "justification": "Kills only the child it started, when that child overruns or floods."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "own-exit-status",
+      "justification": "The child process calls std::process::exit to give its own exit status after writing its record, or when its watchdog fires. It signals no other process."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "ISOLATED_RUN_REQUEST",
+      "justification": "The child reads its request; a runner reads it to refuse a run nested inside a case."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "args",
+      "justification": "The child compares its own arguments with those in the request."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "current_exe",
+      "justification": "The parent asks for the path of the running test binary to start it again."
+    },
+    {
+      "category": "env",
+      "action": "write",
+      "target": "ISOLATED_RUN_REQUEST",
+      "justification": "Sets the request on the child's Command only; the caller's own environment is never changed."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the clock to enforce the wall-clock limit and to tell one run's nonce from another's."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Waits between polls of the child, and for the child's own watchdog."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "isolated-run-*",
+      "justification": "Runs the case on a thread of a stated stack size, reads the child's pipe, and arms the watchdog."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "The child writes its one result record to standard output, a pipe the parent owns."
+    }
+  ],
+  "justification": "Test infrastructure that runs a case in a child process so that stack overflows, aborts and hangs become results. It must only ever be a dev-dependency: no shipped library may link it."
+}
