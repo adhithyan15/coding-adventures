@@ -35,6 +35,20 @@ import yaml
 ALLOWED_BRANCH = "main"
 
 
+def _names(value: object) -> list[str] | None:
+    """A non-empty name, or a non-empty list of names, as a list; else None.
+
+    Nothing is converted with `str()`: a nested structure is refused, not
+    rendered (YAML aliases can make a tiny file render enormously).
+    """
+    items = [value] if isinstance(value, str) else value
+    if not isinstance(items, list) or not items:
+        return None
+    if not all(isinstance(item, str) and item for item in items):
+        return None
+    return items
+
+
 def _push_problem(push: object) -> str | None:
     """Why this `push:` value can match a branch other than main, or None."""
     if push is None:
@@ -43,20 +57,17 @@ def _push_problem(push: object) -> str | None:
         return "push is not a mapping"
     if "branches-ignore" in push:
         return "push uses branches-ignore"
+    tag_keys = [key for key in ("tags", "tags-ignore") if key in push]
+    if any(_names(push[key]) is None for key in tag_keys):
+        return "push has a tag filter that is not a non-empty string or list"
     if "branches" not in push:
         # With only a tag filter, GitHub does not run the workflow for branches.
-        if "tags" in push or "tags-ignore" in push:
-            return None
-        return "push has no branch filter"
-    branches = push["branches"]
-    if isinstance(branches, str):
-        branches = [branches]
-    if not isinstance(branches, list) or not branches:
-        return "push branches is not a non-empty list"
+        return None if tag_keys else "push has no branch filter"
+    branches = _names(push["branches"])
+    if branches is None:
+        return "push branches is not a non-empty string or list of strings"
     # A "!pattern" entry only narrows the match, so it is harmless.
-    others = [
-        str(b) for b in branches if b != ALLOWED_BRANCH and not str(b).startswith("!")
-    ]
+    others = [b for b in branches if b != ALLOWED_BRANCH and not b.startswith("!")]
     return f"push matches {', '.join(others)}" if others else None
 
 
@@ -64,13 +75,16 @@ def problems(document: object) -> list[str]:
     """Every way one loaded workflow would run on a plain branch push."""
     if not isinstance(document, Mapping):
         return ["not a workflow mapping"]
+    if "on" in document and True in document:
+        return ["has both an `on` and a `true` key"]
     triggers = document.get("on", document.get(True))
-    if isinstance(triggers, str):
-        triggers = {triggers: None}
-    elif isinstance(triggers, list):
-        triggers = dict.fromkeys(str(t) for t in triggers)
+    if isinstance(triggers, (str, list)):
+        names = _names(triggers)
+        triggers = None if names is None else dict.fromkeys(names)
     if not isinstance(triggers, Mapping) or not triggers:
         return ["no readable `on:` section"]
+    if not all(isinstance(name, str) for name in triggers):
+        return ["a trigger name is not a string"]
     found = []
     if "create" in triggers:
         found.append("create runs when a branch is first pushed")
@@ -89,8 +103,8 @@ def check(workflows: Mapping[str, str]) -> list[str]:
     for name, text in sorted(workflows.items()):
         try:
             reasons = problems(yaml.safe_load(text))
-        except yaml.YAMLError:
-            reasons = ["cannot parse YAML"]
+        except Exception as error:  # noqa: BLE001 - any failure refuses, named
+            reasons = [f"cannot parse: {type(error).__name__}"]
         found += [f"{name}: {reason}" for reason in reasons]
     return found
 

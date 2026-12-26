@@ -32,6 +32,21 @@ REFUSED = {
     "name: nothing": "no readable",
     "- a\n- b\n": "not a workflow",
     "on: [push": "cannot parse",
+    # Not a YAMLError: safe_load raises ValueError for this date.
+    "on: workflow_dispatch\nwhen: 2030-13-45\n": "cannot parse: ValueError",
+    "on: [[push]]": "no readable",
+    "on: [pull_request, {push: null}]": "no readable",
+    "on: []": "no readable",
+    "on:\n  1: null\n": "trigger name",
+    "on:\n  push:\n    branches: [[main]]\n": "list of strings",
+    "on:\n  push:\n    branches: [main, 5]\n": "list of strings",
+    "on:\n  push:\n    tags:\n": "tag filter",
+    "on:\n  push:\n    tags: []\n": "tag filter",
+    "on:\n  push:\n    tags: ''\n": "tag filter",
+    "on:\n  push:\n    tags: {a: b}\n": "tag filter",
+    "on:\n  push:\n    tags-ignore: [[v]]\n": "tag filter",
+    "on:\n  push:\n    branches: [main]\n    tags: []\n": "tag filter",
+    "'on': workflow_dispatch\non: push\n": "both",
 }
 
 ALLOWED = (
@@ -39,6 +54,7 @@ ALLOWED = (
     "on:\n  push:\n    branches: main\n",
     "on:\n  push:\n    branches: [main, '!wip']\n",
     "on:\n  push:\n    tags: ['v*']\n",
+    "on:\n  push:\n    tags: v1\n",
     "on:\n  push:\n    tags-ignore: ['v*']\n",
     "on: [pull_request, workflow_dispatch]",
     "on: workflow_dispatch",
