@@ -123,8 +123,10 @@
   going. Check the gate on a 30-60 minute timer, never in a loop. When it opens,
   deliver shelves oldest-first (a shelf goes only after the shelves it builds on
   have merged), at most two per opening, each re-checked alone on current
-  `origin/main`. In ephemeral containers, back shelves up to `warehouse/` refs:
-  no workflow runs on non-`main` pushes. Full procedure:
+  `origin/main`. In ephemeral containers, back shelves (never WIP) up to
+  `warehouse/<agent>-<session>-<shelf>` refs, each push gated by
+  `code/scripts/warehouse_guard.py`: a backup push is still a push to a public
+  repository. Full procedure:
   [CI-S18](code/specs/CI-S18-warehouse-local-delivery-queue.md).
 - Keep the todo list updated — check off items as they're completed, add new items as they're discovered
 - **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.**

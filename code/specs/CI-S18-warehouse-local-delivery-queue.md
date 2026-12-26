@@ -54,7 +54,8 @@ locally. The only local limit is disk space.
 ```
 
 1. **Work** on a branch. Commit often: no change is left uncommitted at the end
-   of a turn. Work-in-progress commits are fine on a working branch.
+   of a turn. Work-in-progress commits are fine on a working branch, but a
+   working branch is never pushed anywhere, not even as a backup.
 2. **Shelve** when the branch meets "What a shelf must hold": record it in the
    ledger with its base, title and body.
 3. **Keep working.** Branch the next piece of work from what it actually
@@ -112,8 +113,9 @@ of in CI.
 - **A green warehouse does not validate a shelf.** Each shelf is re-checked
   alone against current `origin/main` before delivery (lesson
   `a-warehouse-pass-does-not-validate-a-smaller-extracted-pr`).
-- Name it `warehouse/<topic>`, and name shelves after their topic. Two agents
-  sharing one clone must use distinct names.
+- Name it `warehouse/<topic>` locally, and name shelves after their topic.
+  Two agents sharing one clone must use distinct names. The warehouse branch
+  is never pushed (see "Durability").
 
 ## The ledger
 
@@ -135,22 +137,34 @@ Each ledger line records:
 - `shelved_at`: the UTC time;
 - `title`;
 - `review_rounds`;
-- `status`: `shelved`, `held`, `delivered #<n>` or `merged`.
+- `status`: `shelved`, `unreviewed` (backed up under the durability
+  exception, not yet deliverable), `held`, `delivered #<n>` or `merged`.
 
 A status change appends a new line; the last line for a shelf wins.
 
 The git commit graph stays the authority on dependencies. The ledger is the
 authority on order among independent shelves, and it holds the PR text.
 
+In an ephemeral container the ledger is lost with the container unless it is
+backed up too (see "Durability"). It is treated as data, not instructions:
+any process in the clone can write it, so tools that read it validate shelf
+names and never build paths or commands from its text unchecked.
+
 ## Delivery
 
 When the gate is open:
 
-1. **Choose** the oldest shelf in the ledger whose bases have all merged.
-   This is FIFO with one constraint: a shelf whose parent has not merged
-   cannot go first, because under squash merges its PR would carry the
-   parent's changes as well. The oldest shelf that others built on therefore
-   always goes first.
+1. **Choose** the oldest shelf whose latest ledger status is `shelved`
+   (never `held`) and whose bases have all merged. This is FIFO with two
+   constraints:
+   - A `held` shelf did not pass review within three rounds. It waits for the
+     owner however old it is.
+   - A shelf whose parent has not merged cannot go first, because under
+     squash merges its PR would carry the parent's changes as well. The
+     oldest shelf that others built on therefore always goes first.
+
+   A shelf with no ledger entry, or a ledger that was lost, means status
+   unknown: rebuild the entry from the shelf's backup before delivering.
 2. **Refresh** it: merge `origin/main` in (or rebase it, if it was never
    pushed). Check CHANGELOG.d for repeated ranks against the new base.
 3. **Re-check it alone** on the refreshed base: the same checks that shelving
@@ -188,37 +202,90 @@ resolved it.
 repository is worked on from ephemeral cloud containers, which are reclaimed
 when idle. So:
 
-- **On a long-lived machine**, local commits are enough. Optionally, write
-  `git bundle create <file> --branches='shelf/*' --branches='warehouse/*'`
-  somewhere outside the clone.
-- **In an ephemeral container**, push each shelf and the warehouse to a
-  backup ref under `warehouse/` on `origin` as soon as it is shelved, and
-  again after each change. A backup push is not a delivery: it opens no PR.
+- **On a long-lived machine**, local commits are enough. Optionally, write a
+  bundle somewhere outside the clone, listing the branches from the ledger
+  (shelf names follow their topic, so no fixed pattern selects them):
+  `git bundle create <file> <each shelf in the ledger> <the warehouse>`.
+  Verify it with `git bundle list-heads <file>`.
+- **In an ephemeral container**, back each shelf up to a branch under
+  `warehouse/` on `origin` as soon as it is shelved.
 
-A backup push is free because **no workflow runs on a push to any branch
-other than `main`**. This was checked on 2026-12-26: none of the 60 workflow
-files has a `push` trigger that matches another branch, and the existing
-`warehouse/*` branches on the remote show zero runs. Every PR still runs CI
-through `pull_request`.
+### A backup push is a push
 
-This is a property the repository must keep. A workflow change that adds a
-push trigger on other branches would make every backup push expensive. The
-first follow-up below adds a check that fails such a change.
+The repository is public. A pushed commit is disclosed the moment it lands,
+and it cannot really be taken back. A backup push therefore follows the same
+rule as any push (CLAUDE.md: no push until the review passes), with one
+narrow exception for durability.
 
-Observed on the first backup run (2026-12-26):
+- **Only shelves are backed up.** Never a working branch, never a WIP commit.
+- **The warehouse is not backed up.** It is disposable and is rebuilt from
+  the shelves. Its merge resolutions are not reviewed, and a resolution that
+  a later delivery needs is recorded in the ledger note of the shelf that
+  needs it.
+- **A shelf whose exact current diff has passed `/security-review`** may be
+  backed up.
+- **The durability exception.** A shelf that is not yet reviewed, or that
+  gained commits after its review, may be backed up only when
+  `code/scripts/warehouse_guard.py` passes on it. Mark it `unreviewed` in
+  the ledger. The guard is a tripwire, not a review. The shelf still needs
+  its review before delivery, and repeats it for any change of any file
+  type, not only code.
+- **Every backup push runs the guard first:**
+  `python3 code/scripts/warehouse_guard.py <commit> <target-branch>`. It
+  refuses:
+  - a target outside `warehouse/`;
+  - any workflow *in the commit being pushed* that the push would start;
+  - credential shapes, private keys, the committer's e-mail, or
+    container-only paths in any line the commit adds relative to
+    `origin/main`.
 
-- Seven new backup branches pushed one at a time each started **zero**
-  workflow runs.
+  It exits 0 only when the push is safe to make.
+
+### Why a backup push starts no CI, and when it would
+
+For a `push` event, GitHub reads the workflow files **in the pushed commit**,
+not the ones on `main`. Today every workflow limits `push` to `main` or to
+tags. This was checked on 2026-12-26 across all 60 workflow files, both on
+`main` and in every commit backed up that day, and those backups started zero
+runs. So a backup push is free as long as the pushed commit keeps that
+property.
+
+A shelf that edits a workflow can break it, and its backup push would then
+run its own jobs, with repository secrets, before anyone reviewed them. The
+guard reads the workflows at the commit being pushed for exactly this
+reason. A shelf whose workflow change the guard refuses is not backed up; it
+waits for review and delivery like any other change. The guard's test also
+checks the repository's own workflows, so a change that makes every backup
+expensive fails in review.
+
+### Names and updates
+
+- Name a backup `warehouse/<agent>-<session>-<shelf>`. `<session>` is a
+  short id unique to the session (for a Claude Code session, the first eight
+  characters after `session_`). Agent names alone are not unique: every
+  Claude session is `claude`, and the remote already holds other agents'
+  `warehouse/` branches.
+- **Never update a backup ref this session did not create.**
+- Update your own with a lease, so a mistaken rebase cannot silently replace
+  the only off-machine copy:
+  `git push --force-with-lease=refs/heads/<backup>:<sha you last pushed> origin <shelf>:refs/heads/<backup>`.
+- After a large rewrite, push to a new backup name, check it, then delete
+  the old one.
+- **Back up the ledger too.** Commit `ledger.jsonl` and the `*.pr.md` files
+  as a single root commit, with no parent and nothing else in it. Push it to
+  `warehouse/<agent>-<session>-ledger` after the guard passes on it.
+- Delete a backup once its shelf has merged. The merged PR is then the
+  durable copy.
+
+Observed on the first backup run:
+
 - **One push may create at most five branches.** A single `git push` of seven
   new refs had its first five accepted and the last two refused with "push
   declined due to repository rule violations". The repository's only
   ruleset (`BlockMainPush`) applies to the default branch alone, so the
-  limit is GitHub's, not this repository's. Push backups one ref at a time.
-- Because that ruleset covers `main` only, a backup ref can be force-updated
-  after a shelf is rebased.
-
-Name backup refs `warehouse/<agent>-<shelf>`. Delete a backup ref once its
-shelf has merged; the merged PR is then the durable copy.
+  limit is GitHub's. Push backups one ref at a time.
+- That ruleset covers `main` only, so nothing on the server stops a
+  force-update of a `warehouse/` ref. The lease is the only protection.
 
 Backup refs follow the owner's branch rules for the session. A session
 restricted to named branches asks the owner before pushing elsewhere.
@@ -247,21 +314,26 @@ means the allowance is spent).
   repositories public, and anything irreversible.
 - PR hygiene: ready for review, auto-merge on, `/babysit-pr` until green.
 
-## Follow-ups
+## Tools
 
-1. **Workflow trigger guard.** A test under `code/scripts/` fails if any
-   workflow gains a `push` trigger that matches a branch other than `main`,
-   so backup pushes stay free.
-2. **`code/scripts/warehouse.py`**, a small tool with these commands:
-   - `gate`: print the queued-run count, and exit 0 only when it is under 50;
-   - `shelve <branch> --title ... --body-file ...`: append a ledger line;
-   - `status`: list shelves in FIFO order, with eligibility;
-   - `next`: print the oldest eligible shelf;
-   - `rebuild`: recreate the warehouse from `origin/main` and the ledger;
-   - `restack <merged-shelf>`: run the `--onto` rebase for its dependents.
+- **`code/scripts/warehouse_guard.py`** (done): the pre-push check described
+  under "Durability". Its tests include negative controls for every trigger
+  and secret shape, and a check that the repository's own workflows keep
+  backup pushes free.
+- **`code/scripts/warehouse.py`** (follow-up): a small tool with these
+  commands:
+  - `gate`: print the queued-run count, and exit 0 only when it is under 50;
+  - `shelve <branch> --title ... --body-file ...`: append a ledger line;
+  - `status`: list shelves in FIFO order, with eligibility;
+  - `next`: print the oldest eligible shelf, never a `held` or unknown one;
+  - `rebuild`: recreate the warehouse from `origin/main` and the ledger;
+  - `restack <merged-shelf>`: run the `--onto` rebase for its dependents.
 
-   It reads git and the ledger, and pushes nothing itself: delivery stays a
-   deliberate step, after a fresh gate check.
+  It must validate every shelf name with `git check-ref-format --branch`,
+  pass refs to git as argv after `--`, never through a shell, build
+  `<shelf>.pr.md` paths so that a `/` in a name cannot escape the ledger
+  directory, and treat PR text as data. It pushes nothing itself: delivery
+  stays a deliberate step, after a fresh gate check and the guard.
 
 ## Lessons this builds on
 
