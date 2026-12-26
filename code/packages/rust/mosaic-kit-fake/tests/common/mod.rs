@@ -6,7 +6,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use mosaic_kit::{authored_name, Button, DispatchSink, EventName, Kit, Name, SinkRefused};
+use mosaic_kit::{
+    authored_name, Actor, Button, DispatchSink, EventName, Kit, Name, NoAgent, SinkRefused,
+};
 use mosaic_kit_fake::{ClockFault, Mounted, RecordClock, RecordedNode, RecordingKit};
 use mosaic_semantics::Limits;
 
@@ -35,8 +37,8 @@ pub struct Sink {
     pub refuse: Rc<Cell<bool>>,
 }
 
-impl DispatchSink for Sink {
-    fn dispatch(&mut self, event: &EventName) -> Result<(), SinkRefused> {
+impl DispatchSink<NoAgent> for Sink {
+    fn dispatch(&mut self, event: &EventName, _: &Actor<NoAgent>) -> Result<(), SinkRefused> {
         if self.refuse.get() {
             return Err(SinkRefused);
         }

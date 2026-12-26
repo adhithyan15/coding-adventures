@@ -2,9 +2,12 @@
 //!
 //! The app core is not the kit's business. The kit is handed a
 //! [`DispatchSink`] by whoever composes the app, and can do nothing with it but
-//! hand it an event name. That is the whole of its authority.
+//! hand it an event name and say who caused it. That is the whole of its
+//! authority.
 
 use std::fmt;
+
+use crate::actor::Actor;
 
 /// Longest event name, in bytes.
 pub const EVENT_NAME_MAX_BYTES: usize = 64;
@@ -63,10 +66,13 @@ impl fmt::Display for SinkRefused {
 impl std::error::Error for SinkRefused {}
 
 /// Where events go. Implemented by the host core, and by test fakes.
-pub trait DispatchSink {
-    /// Take one event. A refusal is final: the kit does not retry, because it
-    /// cannot know whether the event took effect.
-    fn dispatch(&mut self, event: &EventName) -> Result<(), SinkRefused>;
+///
+/// `A` is the stamp of the agent surface this application binds (see
+/// [`Actor`]); [`NoAgent`](crate::NoAgent) when it binds none.
+pub trait DispatchSink<A> {
+    /// Take one event, caused by `actor`. A refusal is final: the caller does
+    /// not retry, because it cannot know whether the event took effect.
+    fn dispatch(&mut self, event: &EventName, actor: &Actor<A>) -> Result<(), SinkRefused>;
 }
 
 #[cfg(test)]

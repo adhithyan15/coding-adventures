@@ -22,7 +22,7 @@ clock and the dispatch sink are passed in.
 ## Use
 
 ```rust
-use mosaic_kit::{authored_name, Button, DispatchSink, EventName, Kit, SinkRefused};
+use mosaic_kit::{authored_name, Actor, Button, DispatchSink, EventName, Kit, NoAgent, SinkRefused};
 use mosaic_kit_fake::{ClockFault, Mounted, Press, RecordClock, RecordingKit};
 use mosaic_semantics::Limits;
 
@@ -31,8 +31,8 @@ impl RecordClock for Zero {
     fn now_millis(&mut self) -> Result<u64, ClockFault> { Ok(0) }
 }
 struct Ignore;
-impl DispatchSink for Ignore {
-    fn dispatch(&mut self, _: &EventName) -> Result<(), SinkRefused> { Ok(()) }
+impl DispatchSink<NoAgent> for Ignore {
+    fn dispatch(&mut self, _: &EventName, _: &Actor<NoAgent>) -> Result<(), SinkRefused> { Ok(()) }
 }
 
 let save = RecordingKit.button(Button {
