@@ -6,7 +6,10 @@
   there, and costs the shared work budget the same whatever the history, so
   running out of budget reveals nothing.
 - Matching never asks `is_visited`; the links a match stands on are asked
-  about afterwards, the same questions for every history.
+  about afterwards, once each per conversion, the same questions for every
+  history.
+- `:visited` values are resolved and charged whether or not they paint, so the
+  time and budget they cost are the same for every history.
 - Shadows no longer take the theme's visited colour.
 - `a:visited:link` matches nothing; it used to style every link.
 - A stylesheet parse error no longer quotes the sheet (CWE-209).

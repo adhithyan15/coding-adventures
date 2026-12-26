@@ -122,9 +122,11 @@ cargo clippy -p html-to-layout --all-targets -- -D warnings
   repaints what the unvisited style already has, at the unvisited opacity: it
   cannot add a background. A value with no readable colour is ignored.
 - Matching never asks: it takes every link to be visited and notes which
-  links the match stands on. Each of those is then asked about once, whatever
-  the other answers, and the rule paints if all say yes. The questions and the
-  work are the same for every history.
+  links the match stands on, and the rule paints if all of those say yes. Each
+  link is asked about once per conversion, when first needed, which is the same
+  order for every history.
+- Every matched `:visited` rule is resolved, `var()` included, and charged to
+  the work budget whether or not it paints. Only where the colour goes differs.
 - Shadows drawn in `currentColor` keep the unvisited colour.
 
 A compound that says both `:link` and `:visited` matches nothing.

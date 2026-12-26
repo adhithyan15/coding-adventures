@@ -289,6 +289,34 @@ fn cwe_200_only_the_links_the_match_stands_on_are_asked() {
     };
     assert_eq!(asked(true), asked(false));
 
+    // A compound without `:visited` is not asked about: the outer link is
+    // only `:link` here, so its history does not matter.
+    let mixed = HtmlStyleContext::with_author_stylesheets(
+        mosaic_html_theme(),
+        ["a:link a:visited{color:red}"],
+    )
+    .unwrap();
+    let mut asked = Vec::new();
+    let seen = std::cell::RefCell::new(&mut asked);
+    let (layout, _) = convert_tree(
+        &tree,
+        &mixed,
+        &|url: &str| {
+            seen.borrow_mut().push(url.to_string());
+            url.ends_with("/inner")
+        },
+        u64::MAX,
+    );
+    fn red(node: &LayoutNode) -> bool {
+        match &node.content {
+            Some(Content::Text(text)) => text.color == rgb(255, 0, 0),
+            _ => node.children.iter().any(red),
+        }
+    }
+    assert!(red(&layout));
+    // Each link once: the default link colour and the selector share answers.
+    assert_eq!(asked.len(), 2, "{asked:?}");
+
     // Control: when the nearest link answers yes, the rule paints.
     assert_eq!(colour("/inner"), rgb(255, 0, 0));
     assert_ne!(colour("/outer"), rgb(255, 0, 0));
@@ -321,6 +349,69 @@ fn cwe_200_history_changes_neither_questions_nor_work() {
         (asked.into_inner(), stats.match_work)
     };
     let (asked, work) = run(true);
-    assert!(asked.len() > 2, "{asked:?}");
+    // Each link once, however many selectors and elements stand on it.
+    assert_eq!(asked, ["https://e.test/x", "https://e.test/y"]);
     assert_eq!((asked, work), run(false));
+}
+
+/// What a `:visited` rule's values cost to resolve is paid for every matched
+/// rule, visited or not.
+#[test]
+fn cwe_200_history_changes_no_resolution_work() {
+    let html = format!(
+        "<base href='https://e.test/'><a href=x>{}</a><a href=y>two</a>",
+        "<span>s</span>".repeat(40)
+    );
+    let tree = parse_browser_render_tree(&html).unwrap();
+    let rule = "a:visited span{color:var(--a);background:var(--b,red);border-color:var(--a)}";
+    let context = context(&format!(
+        "span{{--a:var(--b);--b:blue;background-color:green;border:1px solid}} {} a:visited{{color:var(--a,red)}}",
+        rule.repeat(30)
+    ));
+    let run = |answer: bool| {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let (_, stats) = convert_tree(
+            &tree,
+            &context,
+            &|url: &str| {
+                asked.borrow_mut().push(url.to_string());
+                answer
+            },
+            u64::MAX,
+        );
+        (
+            stats.match_work,
+            stats.history_resolutions,
+            stats.history_var_steps,
+            asked.into_inner(),
+        )
+    };
+    let always = run(true);
+    assert!(always.1 > 1_000 && always.2 > 1_000, "{always:?}");
+    assert_eq!(always.3, ["https://e.test/x", "https://e.test/y"]);
+    assert_eq!(always, run(false));
+    // The work is charged: a budget too small for it stops at the same place.
+    for limit in [always.0 / 4, always.0 / 2, always.0 - 1] {
+        let spent = |answer: bool| {
+            let (layout, stats) = convert_tree(&tree, &context, &|_: &str| answer, limit);
+            (colourless(layout), stats.match_work, stats.history_resolutions)
+        };
+        assert_eq!(spent(true), spent(false), "{limit}");
+    }
+}
+
+/// Resolving a `:visited` value and asking about a link are both paid for.
+#[test]
+fn cwe_400_history_work_is_charged_to_the_budget() {
+    let tree = parse_browser_render_tree(
+        "<a href=https://e.test/x>x</a><a href=https://e.test/x>x</a><a href=https://e.test/y>y</a>",
+    )
+    .unwrap();
+    let stats = |css: &str| convert_tree(&tree, &context(css), &never_visited, u64::MAX).1;
+    // One unit for each distinct link.
+    assert_eq!(stats("").match_work, 2);
+    let literal = stats("a:visited{color:blue}");
+    let through_var = stats("a:visited{color:var(--missing,blue)}");
+    assert_eq!(through_var.history_var_steps, 3);
+    assert!(through_var.match_work >= literal.match_work + through_var.history_var_steps);
 }

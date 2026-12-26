@@ -16,6 +16,7 @@ mod selectors;
 mod values;
 
 use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use browser_form_controls::{control_key, project_control};
@@ -62,7 +63,7 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use grid::{apply_grid_line, clamp_placement};
 use limits::*;
 use selectors::{parse_selector, NodePosition, PseudoElement, Selector, Specificity};
-use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value};
+use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value, resolve_css_value_counted};
 
 pub const VERSION: &str = "0.7.0";
 
@@ -411,6 +412,9 @@ pub(crate) struct ConversionStats {
     area_steps: u64,
     /// Selector-matching units spent.
     match_work: u64,
+    /// Declarations of `:visited` rules resolved, and `var()` steps in them.
+    history_resolutions: u64,
+    history_var_steps: u64,
 }
 
 /// What styling one element needs from the whole document: the context, the
@@ -420,6 +424,10 @@ struct Cascade<'a> {
     /// Indexed by [`pseudo_slot`], each in source order.
     selectors: [Vec<ActiveSelector<'a>>; 4],
     work: WorkBudget,
+    /// What `is_visited` has answered, so that no link is asked about twice.
+    visited: RefCell<HashMap<String, bool>>,
+    history_resolutions: Cell<u64>,
+    history_var_steps: Cell<u64>,
 }
 
 struct ActiveSelector<'a> {
@@ -471,7 +479,28 @@ impl<'a> Cascade<'a> {
             context,
             selectors,
             work: WorkBudget::new(work_limit),
+            visited: RefCell::default(),
+            history_resolutions: Cell::new(0),
+            history_var_steps: Cell::new(0),
         }
+    }
+
+    /// Whether `link` was visited, asking at most once per conversion. The
+    /// first question for a link costs one unit. It is asked even when the
+    /// budget is gone: the number of links bounds these questions, and the
+    /// order they are first needed in is the same for every history.
+    fn visited<F>(&self, link: &str, is_visited: &F) -> bool
+    where
+        F: Fn(&str) -> bool + ?Sized,
+    {
+        if let Some(answer) = self.visited.borrow().get(link) {
+            return *answer;
+        }
+        // Nothing is borrowed here: the callback may convert a page itself.
+        self.work.charge(1);
+        let answer = is_visited(link);
+        self.visited.borrow_mut().insert(link.to_string(), answer);
+        answer
     }
 
     /// Record the declarations of every selector of one kind that matches.
@@ -488,9 +517,11 @@ impl<'a> Cascade<'a> {
     /// So matching never asks. It takes every link to be visited (`:visited`
     /// cannot be negated here, so nothing is missed by that), and notes which
     /// links the successful match stands on, as Chromium's link match mask
-    /// does. Afterwards each of those links is asked about once, all of them
+    /// does. Afterwards each of those links is asked about, all of them
     /// whatever the earlier answers, and the rule paints if all say yes. The
-    /// questions, their number and the work are the same for every history.
+    /// rule is kept either way, and its values are resolved either way (see
+    /// [`apply_cascade_winners`]), so the questions and the work are the same
+    /// for every history.
     #[allow(clippy::too_many_arguments)]
     fn collect<F>(
         &self,
@@ -499,7 +530,7 @@ impl<'a> Cascade<'a> {
         ancestors: &[&BrowserRenderNode],
         position: Option<NodePosition>,
         is_visited: &F,
-        winners: &mut CascadeWinners,
+        winners: &mut CascadeWinners<'a>,
         order: &mut usize,
     ) where
         F: Fn(&str) -> bool + ?Sized,
@@ -542,26 +573,34 @@ impl<'a> Cascade<'a> {
             // `&` and not `&&`: every link is asked about.
             let visited = links
                 .into_iter()
-                .fold(true, |all, link| is_visited(link) & all);
-            if visited {
-                record_history_declarations(
-                    &mut winners.history,
-                    active.declarations,
-                    selector.specificity,
-                    order,
-                );
-            }
+                .fold(true, |all, link| self.visited(link, is_visited) & all);
+            winners.history.push(HistoryMatch {
+                declarations: active.declarations,
+                specificity: selector.specificity,
+                order: *order,
+                visited,
+            });
+            // Room for every longhand a declaration can expand to.
+            *order = order.saturating_add(active.declarations.len().saturating_mul(16));
         }
     }
 }
 
 /// The cascade's winning declarations for one element.
 #[derive(Default)]
-struct CascadeWinners {
+struct CascadeWinners<'a> {
     /// Everything that does not depend on history. It alone decides the box.
     plain: Winners,
-    /// Colours from `:visited` rules that matched, painted over the result.
-    history: Winners,
+    /// Every `:visited` rule that matched structurally, visited or not.
+    history: Vec<HistoryMatch<'a>>,
+}
+
+struct HistoryMatch<'a> {
+    declarations: &'a [Declaration],
+    specificity: Specificity,
+    /// Source position of the first declaration, for the cascade.
+    order: usize,
+    visited: bool,
 }
 
 type Winners = HashMap<String, (CascadePriority, Vec<String>)>;
@@ -627,6 +666,8 @@ where
         root.ext.insert("backgrounds".into(), backgrounds.to_ext());
     }
     state.stats.match_work = cascade.work.spent();
+    state.stats.history_resolutions = cascade.history_resolutions.get();
+    state.stats.history_var_steps = cascade.history_var_steps.get();
     (root, state.stats)
 }
 
@@ -1650,7 +1691,7 @@ where
     if node.role == "link" {
         let href = node.resolved_href.as_deref().or(node.href.as_deref());
         style.set_color(theme.link_color);
-        if href.is_some_and(is_visited) {
+        if href.is_some_and(|href| cascade.visited(href, is_visited)) {
             style.visited_color = Some(repaint(theme.link_color, theme.visited_link_color));
         }
         style.decoration = theme.link_decoration;
@@ -1783,7 +1824,7 @@ fn apply_author_cascade<F>(
             record_declarations(&mut winners.plain, &declarations, Specificity::INLINE, &mut order);
         }
     }
-    apply_cascade_winners(style, winners, cascade.context);
+    apply_cascade_winners(style, winners, cascade);
 }
 
 fn style_for_pseudo<F>(
@@ -1823,14 +1864,8 @@ where
         &mut winners,
         &mut order,
     );
-    apply_cascade_winners(&mut style, winners, cascade.context);
+    apply_cascade_winners(&mut style, winners, cascade);
     style
-}
-
-/// `color` and the `*-color` longhands. A custom property is not one,
-/// whatever its name.
-fn is_colour_property(property: &str) -> bool {
-    !property.starts_with("--") && (property == "color" || property.ends_with("-color"))
 }
 
 fn record_declarations(
@@ -1842,28 +1877,6 @@ fn record_declarations(
     for declaration in declarations {
         for (property, value) in expand_declaration(declaration) {
             record(winners, property, value, declaration.important, specificity, order);
-        }
-    }
-}
-
-/// Keep only what a `:visited` rule may change: the colour longhands and the
-/// colour inside a `background` shorthand. A value with no colour in it is
-/// ignored, so it cannot hide a weaker rule that has one.
-fn record_history_declarations(
-    winners: &mut Winners,
-    declarations: &[Declaration],
-    specificity: Specificity,
-    order: &mut usize,
-) {
-    for declaration in declarations {
-        for (property, value) in expand_declaration(declaration) {
-            let paints = property == "background" || is_colour_property(&property);
-            // A `var()` is only known once custom properties are.
-            let readable = value.iter().any(|token| token.eq_ignore_ascii_case("var("))
-                || visited_colour(&property, &value).is_some();
-            if paints && readable {
-                record(winners, property, value, declaration.important, specificity, order);
-            }
         }
     }
 }
@@ -1918,37 +1931,107 @@ fn repaint(unvisited: Color, visited: Color) -> Color {
     }
 }
 
-/// Compute the style from what does not depend on history, then repaint it.
-fn apply_cascade_winners(
-    style: &mut HtmlComputedStyle,
-    winners: CascadeWinners,
-    context: &HtmlStyleContext,
-) {
-    let CascadeWinners { plain, mut history } = winners;
-    // A visited colour must still win the ordinary cascade.
-    history.retain(|property, (priority, _)| {
-        let shorthand = (property == "background-color").then_some("background");
-        let longhand = (property == "background").then_some("background-color");
-        [Some(property.as_str()), shorthand, longhand]
-            .into_iter()
-            .flatten()
-            .filter_map(|name| plain.get(name))
-            .all(|(other, _)| *priority > *other)
-    });
-    apply_declaration_winners(style, plain, context);
-    paint_history(style, history);
+/// The properties a `:visited` rule can paint.
+fn paints_history(property: &str) -> bool {
+    matches!(
+        property,
+        "color"
+            | "background"
+            | "background-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
+    )
 }
 
-fn paint_history(style: &mut HtmlComputedStyle, history: Winners) {
+type Paints = HashMap<String, (CascadePriority, Color)>;
+
+/// Compute the style from what does not depend on history, then repaint it.
+///
+/// Every declaration of every matched `:visited` rule is expanded, resolved and
+/// charged here, whether its link was visited or not. Only the last step
+/// differs: the colour goes into the paint that is used, or into one that is
+/// thrown away. So neither the time taken nor the budget left tells them apart.
+fn apply_cascade_winners(
+    style: &mut HtmlComputedStyle,
+    winners: CascadeWinners<'_>,
+    cascade: &Cascade<'_>,
+) {
+    let CascadeWinners { plain, history } = winners;
+    // What a visited colour has to beat in the ordinary cascade.
+    let rivals: HashMap<String, CascadePriority> = plain
+        .iter()
+        .filter(|(property, _)| paints_history(property))
+        .map(|(property, (priority, _))| (property.clone(), *priority))
+        .collect();
+    apply_declaration_winners(style, plain, cascade.context);
+
+    let (mut used, mut unused) = (Paints::new(), Paints::new());
+    'matches: for matched in history {
+        let mut order = matched.order;
+        for (declaration, (property, value)) in matched
+            .declarations
+            .iter()
+            .flat_map(|declaration| {
+                let expanded = expand_declaration(declaration).into_iter();
+                expanded.map(move |longhand| (declaration, longhand))
+            })
+        {
+            order = order.saturating_add(1);
+            if !paints_history(&property) {
+                continue;
+            }
+            let resolution = resolve_css_value_counted(&value, &style.custom_properties);
+            let bytes = value
+                .iter()
+                .fold(resolution.expanded, |total, token| total.saturating_add(token.len()));
+            let steps = budget::units(resolution.substitutions);
+            let cost = (budget::units(bytes) >> 6)
+                .saturating_add(steps)
+                .saturating_add(1);
+            if !cascade.work.charge(cost) {
+                break 'matches;
+            }
+            cascade
+                .history_resolutions
+                .set(cascade.history_resolutions.get().saturating_add(1));
+            cascade
+                .history_var_steps
+                .set(cascade.history_var_steps.get().saturating_add(steps));
+            let Some(colour) = resolution
+                .value
+                .and_then(|value| visited_colour(&property, &value))
+            else {
+                continue;
+            };
+            let priority = CascadePriority {
+                important: declaration.important,
+                specificity: matched.specificity,
+                order,
+            };
+            // A visited colour must still win the ordinary cascade.
+            let shorthand = (property == "background-color").then_some("background");
+            let longhand = (property == "background").then_some("background-color");
+            let wins = [Some(property.as_str()), shorthand, longhand]
+                .into_iter()
+                .flatten()
+                .filter_map(|name| rivals.get(name))
+                .all(|other| priority > *other);
+            let paints = if matched.visited { &mut used } else { &mut unused };
+            if wins && paints.get(&property).is_none_or(|(current, _)| priority >= *current) {
+                paints.insert(property, (priority, colour));
+            }
+        }
+    }
+    paint_history(style, used);
+}
+
+fn paint_history(style: &mut HtmlComputedStyle, paints: Paints) {
     // Weakest first, so `background` and `background-color` settle by priority.
-    let mut history = history.into_iter().collect::<Vec<_>>();
-    history.sort_by_key(|(_, (priority, _))| *priority);
-    for (property, (_, raw_value)) in history {
-        let Some(colour) = resolve_css_value(&raw_value, &style.custom_properties)
-            .and_then(|value| visited_colour(&property, &value))
-        else {
-            continue;
-        };
+    let mut paints = paints.into_iter().collect::<Vec<_>>();
+    paints.sort_by_key(|(_, (priority, _))| *priority);
+    for (property, (_, colour)) in paints {
         let side = match property.as_str() {
             "color" => {
                 style.visited_color = Some(repaint(style.color, colour));

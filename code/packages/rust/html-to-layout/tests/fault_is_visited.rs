@@ -170,11 +170,9 @@ fn fault_is_visited_every_call_site() {
             }
         }
     }
-    // The call sites: one default-colour question per link, then the
-    // selectors' questions on top, asked only where the selector could
-    // match: three for `a:visited`, one for `li a:visited`. A new site
-    // changes these.
-    assert_eq!(counts, [3, 7]);
+    // One question per distinct link, shared by the default link colour and
+    // the `:visited` selectors: asking twice would change these.
+    assert_eq!(counts, [3, 3]);
 }
 
 #[test]

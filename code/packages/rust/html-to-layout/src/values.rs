@@ -18,11 +18,31 @@ pub(crate) fn resolve_css_value(
     value: &[String],
     custom_properties: &HashMap<String, Vec<String>>,
 ) -> Option<Vec<String>> {
+    resolve_css_value_counted(value, custom_properties).value
+}
+
+/// A resolved value and what resolving it cost, whether or not it succeeded.
+pub(crate) struct Resolution {
+    pub value: Option<Vec<String>>,
+    /// `var()` references followed.
+    pub substitutions: usize,
+    /// Bytes copied out of custom properties and fallbacks.
+    pub expanded: usize,
+}
+
+pub(crate) fn resolve_css_value_counted(
+    value: &[String],
+    custom_properties: &HashMap<String, Vec<String>>,
+) -> Resolution {
     let mut substitutions = 0;
     let mut out = Vec::new();
     let mut expanded = 0;
-    substitute(value, custom_properties, 0, &mut substitutions, &mut expanded, &mut out)?;
-    Some(out)
+    let resolved = substitute(value, custom_properties, 0, &mut substitutions, &mut expanded, &mut out);
+    Resolution {
+        value: resolved.map(|()| out),
+        substitutions,
+        expanded,
+    }
 }
 
 fn substitute(
