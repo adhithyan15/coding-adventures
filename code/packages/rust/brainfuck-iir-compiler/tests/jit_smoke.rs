@@ -134,7 +134,7 @@ fn jit_brainfuck_multiply_2_times_3() {
 // ---------------------------------------------------------------------------
 
 /// `-.` decrements cell[0] (from 0 to 255 with u8 wraparound) and prints.
-/// Confirms the JIT path inherits the `VMCore::with_u8_wrap` semantics
+/// Confirms the JIT path wraps cells as the interpreter does
 /// configured by the wrapper.
 #[test]
 fn jit_brainfuck_u8_wraparound() {
@@ -221,4 +221,13 @@ fn jit_runs_loop_program_correctly() {
     let (_, jit) = run_both("++[-].", b"", 30_000, Some(1000));
     assert_eq!(jit, vec![0u8],
         "loop should drain cell to 0, got {jit:?}");
+}
+
+/// The data pointer is not a cell: 256 steps right is cell 256, not cell 0.
+/// Both engines must say so.
+#[test]
+fn the_data_pointer_does_not_wrap_with_the_cells() {
+    let src = format!("+{}.", ">".repeat(256));
+    let (interp, _) = run_both(&src, &[], 30_000, None);
+    assert_eq!(interp, vec![0]);
 }

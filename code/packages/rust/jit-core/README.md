@@ -128,6 +128,14 @@ other than the default, `JITCore` runs nothing compiled and the report says
 `LimitsNotEnforcedByTier`. This is temporary, until the compiled tier honours
 fuel (LANG109 NJ09/NJ10).
 
+A VM in `u8_wrap` mode likewise runs nothing compiled
+(`VmModeNotSupportedByTier`), unless the backend answers `honours_u8_wrap`.
+
+The compiled entry runs only when there is one argument per parameter and each
+is of the declared kind; otherwise the interpreter runs it and the report's
+`entry_fallback` says `EntryArgumentsMismatch`. A function that can run off
+its end is not compiled (`MayFallOffEnd`).
+
 `GenericCirJit` applies no backward-jump cap by default, as the interpreter
 applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,
 and hitting it is an `Err` that the report shows as

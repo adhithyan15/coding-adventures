@@ -27,6 +27,7 @@
 //! | `interpreted_after_compile` | …even though compiled code existed? |
 //! | `deopts` / `invalidated` | was the compiled code abandoned? |
 //! | `refusal` | why is there no compiled code? |
+//! | `entry_fallback` | why was existing compiled code not used for the entry? |
 //! | `limit_hit` | did the compiled tier's own limit stop a run? |
 //!
 //! Counters are cumulative over the `JITCore`'s life. To measure one region,
@@ -86,6 +87,16 @@ pub enum RefusalReason {
     /// Temporary, until the compiled tier counts fuel itself (LANG109
     /// NJ09/NJ10).
     LimitsNotEnforcedByTier,
+    /// The VM is in a mode (`u8_wrap`) that changes what instructions mean,
+    /// and the backend does not say it honours it.
+    VmModeNotSupportedByTier,
+    /// The entry's arguments are not what its signature declares (wrong
+    /// count, or a value of another kind). Compiled code would read them as
+    /// declared; the interpreter takes them as they are, so it runs the call.
+    EntryArgumentsMismatch,
+    /// Control can run past the last instruction. The interpreter returns no
+    /// value there, which compiled code cannot express.
+    MayFallOffEnd,
 }
 
 /// A limit that belongs to the compiled tier alone, and that a run hit.
@@ -117,6 +128,9 @@ pub struct FunctionReport {
     pub compile_time_ns: u64,
     /// Why there is no compiled code; `None` exactly when `compiled`.
     pub refusal: Option<RefusalReason>,
+    /// The last time this function was the entry, compiled code existed but
+    /// was not used, for this reason. Cleared when it next runs compiled.
+    pub entry_fallback: Option<RefusalReason>,
     /// A run of this function's compiled code was stopped by the tier's own
     /// limit. The run failed with an `Err`.
     pub limit_hit: Option<TierLimit>,

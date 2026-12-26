@@ -56,6 +56,16 @@
 //! [`RefusalReason::LimitsNotEnforcedByTier`]. This is temporary, until the
 //! compiled tier counts fuel itself (LANG109 NJ09/NJ10).
 //!
+//! The same holds for a VM in `u8_wrap` mode, unless the backend says it
+//! honours it ([`Backend::honours_u8_wrap`]).
+//!
+//! # Only where the two tiers agree
+//!
+//! The interpreter accepts any values as the entry's arguments; compiled code
+//! reads them as the signature declares. So the compiled entry runs only when
+//! there is one argument per parameter and each is of the declared kind. A
+//! function control can run off the end of is not compiled at all.
+//!
 //! # Did it run?
 //!
 //! A program cannot tell which tier ran it, by design. The embedder can:
@@ -137,6 +147,8 @@ struct FunctionLedger {
     deopts: u64,
     compile_time_ns: u64,
     refusal: Option<RefusalReason>,
+    /// Why compiled code was passed over for the last entry.
+    entry_fallback: Option<RefusalReason>,
     /// Why this function is not promoted yet, from its tier.
     calls_needed: Option<u32>,
     /// The function the cached code was compiled from.
@@ -190,6 +202,38 @@ impl VmLimits {
             max_gc_heap_bytes: vm.max_gc_heap_bytes,
         }
     }
+}
+
+/// Is each argument of the kind its parameter declares, one for one?
+///
+/// ```text
+/// u4 u8 u16 u32 u64 i8 i16 i32 i64  →  Int
+/// bool                              →  Bool
+/// f32 f64                           →  Float
+/// anything else                     →  never (the interpreter runs it)
+/// ```
+fn arguments_match(params: &[(String, String)], args: &[Value]) -> bool {
+    params.len() == args.len()
+        && params.iter().zip(args).all(|((_, ty), arg)| {
+            matches!(
+                (ty.as_str(), arg),
+                (
+                    "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64",
+                    Value::Int(_),
+                ) | ("bool", Value::Bool(_))
+                    | ("f32" | "f64", Value::Float(_))
+            )
+        })
+}
+
+/// Can control run past the last instruction of `f`?
+///
+/// Every path either jumps (to a label, which is an instruction of `f`) or
+/// goes on to the next one, so it cannot if the last one never goes on.
+fn may_fall_off_end(f: &IIRFunction) -> bool {
+    !f.instructions
+        .last()
+        .is_some_and(|i| matches!(i.op.as_str(), "ret" | "ret_void" | "jmp" | "trap"))
 }
 
 /// Keep the tier limit the last run stopped at, if it stopped at one.
@@ -342,7 +386,7 @@ impl JITCore {
         }
 
         // Phase 2 — execution: compiled if the entry compiled.
-        let result = if self.cache.contains(fn_name) && module.get_function(fn_name).is_some() {
+        let result = if module.get_function(fn_name).is_some() && self.entry_is_compiled(fn_name, args) {
             self.run_compiled_entry(vm, module, fn_name, args)?
         } else {
             self.run_interpreted(vm, module, fn_name, args)?
@@ -396,7 +440,7 @@ impl JITCore {
         self.observe(vm, module);
         // A cached function the module does not define (compiled earlier, from
         // another module) still runs, as it always has through this method.
-        if self.cache.contains(fn_name) {
+        if self.entry_is_compiled(fn_name, args) {
             return self.run_compiled_entry(vm, module, fn_name, args);
         }
 
@@ -435,6 +479,7 @@ impl JITCore {
                     invalidated,
                     compile_time_ns: l.compile_time_ns,
                     refusal,
+                    entry_fallback: l.entry_fallback.clone(),
                     limit_hit: *l.limit_hit.lock().unwrap_or_else(|e| e.into_inner()),
                 };
                 (name.clone(), report)
@@ -548,23 +593,54 @@ impl JITCore {
                 vm.unregister_jit_handler(&f.name);
             }
         }
-        if self.limited(vm) {
-            // All of them, not only this module's: a handler registered for
-            // any name would run outside the limit.
-            for (name, ledger) in &mut self.ledger {
+        let blocked = self.blocked(vm);
+        for (name, ledger) in &mut self.ledger {
+            if let Some(reason) = &blocked {
+                // All of them, not only this module's: a handler registered
+                // for any name would run here too.
                 if self.cache.contains(name) {
                     ledger.source = None;
                     self.cache.invalidate(name);
                     vm.unregister_jit_handler(name);
                 }
-                ledger.refusal = Some(RefusalReason::LimitsNotEnforcedByTier);
+                ledger.refusal = Some(reason.clone());
+            } else if matches!(
+                ledger.refusal,
+                Some(
+                    RefusalReason::LimitsNotEnforcedByTier
+                        | RefusalReason::VmModeNotSupportedByTier
+                )
+            ) {
+                // The limit or mode is gone: no longer the reason.
+                ledger.refusal = None;
             }
         }
     }
 
-    /// Has the embedder set a limit that compiled code would not enforce?
-    fn limited(&self, vm: &VMCore) -> bool {
-        VmLimits::of(vm) != self.default_limits
+    /// Why nothing may run compiled on `vm` as it is now, if anything.
+    fn blocked(&self, vm: &VMCore) -> Option<RefusalReason> {
+        if VmLimits::of(vm) != self.default_limits {
+            Some(RefusalReason::LimitsNotEnforcedByTier)
+        } else if vm.u8_wrap && !self.backend.honours_u8_wrap() {
+            Some(RefusalReason::VmModeNotSupportedByTier)
+        } else {
+            None
+        }
+    }
+
+    /// Should this entry run on the backend? Records why not, when there is
+    /// compiled code that these arguments cannot go to.
+    fn entry_is_compiled(&mut self, fn_name: &str, args: &[Value]) -> bool {
+        if !self.cache.contains(fn_name) {
+            return false;
+        }
+        let ledger = self.ledger.entry(fn_name.to_string()).or_default();
+        let matches = ledger
+            .source
+            .as_ref()
+            .is_some_and(|f| arguments_match(&f.params, args));
+        ledger.entry_fallback = (!matches).then_some(RefusalReason::EntryArgumentsMismatch);
+        matches
     }
 
     /// Run a compiled entry function on the backend.
@@ -678,9 +754,15 @@ impl JITCore {
     fn compile_fn(&mut self, vm: &mut VMCore, fn_: &IIRFunction) -> bool {
         let t0 = Instant::now();
 
-        // A registered handler or cached entry would run outside the limit.
-        if self.limited(vm) {
-            self.refuse(fn_, RefusalReason::LimitsNotEnforcedByTier, t0);
+        // A registered handler or cached entry would run outside the limit,
+        // or ignore the VM's mode.
+        if let Some(reason) = self.blocked(vm) {
+            self.refuse(fn_, reason, t0);
+            return false;
+        }
+
+        if may_fall_off_end(fn_) {
+            self.refuse(fn_, RefusalReason::MayFallOffEnd, t0);
             return false;
         }
 

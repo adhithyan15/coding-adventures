@@ -117,7 +117,7 @@ class BrainfuckVM:
 
 The wrapper owns:
 
-- a `VMCore(u8_wrap=True, profiler_enabled=True)`
+- a `VMCore(profiler_enabled=True)`
 - a `BuiltinRegistry` with `putchar` (appends to a per-run output buffer) and
   `getchar` (pops from a per-run input buffer)
 - optionally, a `JITCore` (when `jit=True`) registered against the VM with
@@ -142,8 +142,9 @@ The host wires `putchar` / `getchar` into the VM via
 `vm.register_builtin("putchar", lambda args: ...)` before calling
 `vm.execute(module)`.
 
-`u8` wraparound semantics are obtained by constructing the VM with
-`u8_wrap=True`; `+` and `-` then automatically mask to `& 0xFF`.
+`u8` wraparound comes from typing cell arithmetic `u8`. The VM-wide
+`u8_wrap` mode is not used: it masks every arithmetic result, so the Rust
+wrapper's data pointer wrapped to cell 0 after 256 steps (#22950).
 
 ## Command → IIR Mapping
 
@@ -256,7 +257,7 @@ The package's tests must demonstrate three things:
    (`+`, `>+<`, `+[-]`, nested loops).
 
 2. **Execution correctness** — for every reference program below, executing
-   the compiled IIR via `vm-core` (with `u8_wrap=True` and host-wired
+   the compiled IIR via `vm-core` (with host-wired
    `putchar` / `getchar`) produces output identical to running the same
    program through the existing `brainfuck.execute_brainfuck` interpreter.
 
