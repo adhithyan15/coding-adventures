@@ -442,7 +442,7 @@ is a convention the audit checks by presence, not that the tick stands for the l
 
 ## 8. Findings and open questions
 
-Logged in [VOS-BACKLOG](VOS-BACKLOG.md): VOS-D029 (VER08a has no public token
+Logged in [VOS-BACKLOG](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md): VOS-D029 (VER08a has no public token
 API; the lexer is duplicated here), VOS-D030 (class tag source: README in VOS01
 and VOS02 against `vos.toml` here; self-declared relaxation), VOS-D031 (class M
 binding conflicts: EMU00 section 7.5 against VOS01 section 1.6, and the literal

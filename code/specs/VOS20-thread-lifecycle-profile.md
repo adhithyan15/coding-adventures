@@ -13,7 +13,7 @@ package or evidence manifest.
 **Builds on:** VOS00 sections 4 and 8; VOS01 sections 1 to 3; VOS04 sections
 1.3, 1.4, 2.2, 4, and 5; [VOS10](VOS10-scheduler-contract.md) for scheduler
 inputs and its `Idle` result; and the D161 entry in
-[VOS-BACKLOG](VOS-BACKLOG.md).
+[VOS-BACKLOG](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md).
 
 ---
 

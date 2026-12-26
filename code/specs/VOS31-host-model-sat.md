@@ -812,5 +812,5 @@ settled early; it needs 040a's encoder only for the success-case miter.
 * `code/packages/rust/vos-sched-contract/warrant/{contract.part, lemmas.part, lemmas.table, mutants/}`.
 * `code/programs/rust/vos-link/src/contract_check.rs` (the evaluator route) and `src/build_gen.rs`.
 * `code/programs/rust/vos-capacity-probe/src/{solve.rs, results.rs, meta.rs}` (read, never edited).
-* The delivery backlog, [VOS-BACKLOG](VOS-BACKLOG.md): VOS-040a to 040d, VOS-D072, D068, D141,
+* The delivery backlog, [VOS-BACKLOG](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md) (queue now in the [VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434)): VOS-040a to 040d, VOS-D072, D068, D141,
   D145 to D147; and [VER-BACKLOG](VER-BACKLOG.md): `WX-SV`, `WX-QFBV`.

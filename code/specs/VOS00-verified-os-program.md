@@ -7,7 +7,7 @@ nine `vos-*` crates under `code/packages/rust/` (`vos-manifest`,
 implementations, and the pool and thread contracts), checked by the VOS01-VOS03
 component contract and shape tooling. Child specs (VOS01 and onward, EMU00 and
 onward, listed in section 13) are written one at a time, each before its code.
-See [the delivery backlog](VOS-BACKLOG.md) for per-item status and the queue.
+See [the VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434) for per-item status and the queue.
 
 **Layer:** Repository-wide program. It sits beside the VER ladder, not on it,
 and supplies the owned kernel that the ladder is missing (section 2.1).
@@ -1032,7 +1032,8 @@ row from 4 on.
   decision in section 4.7.
 * **Rung ids.** L0 to L12 as in section 6.1. Build order is the backlog
   order, not the rung number.
-* **Backlog ids.** `VOS-nnn` in [VOS-BACKLOG](VOS-BACKLOG.md).
+* **Backlog ids.** `VOS-nnn` in the titles of the issues listed by
+  [the VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434).
 
 ---
 
