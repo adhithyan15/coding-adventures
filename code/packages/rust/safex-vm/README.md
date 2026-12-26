@@ -31,6 +31,47 @@ not match. No stop may be a prefix of or occur inside another
 (`SFX-PRIM-004`). It reads the input once per stop set however many searches
 run.
 
+## The start skip
+
+In an unanchored search, when no thread is alive, the VM passes over the
+positions where no match can begin and charges its meters as if it had walked
+them. Answers, `Usage` and budget errors are the same with and without it
+(SAFEX21 §5.2); only the time differs.
+
+It applies to a `search` pattern that cannot match empty and starts with a
+character, a set or a list of words. It does not apply where a pattern starts
+with a position test, a window or `text up to`. `has_start_skip()` says which case a compiled pattern is in:
+
+```rust
+use safex_vm::{CheckedPattern, Extent, Ir, Limits};
+
+let mut ir = Ir::new();
+let root = ir.literal("needle");
+let needle = CheckedPattern::compile(&ir.finish(root, Extent::Search), Limits::default()).unwrap();
+assert!(needle.has_start_skip());
+let (found, usage) = needle.find_with_usage("hay hay needle").unwrap();
+assert_eq!(found.unwrap().span, 8..14);
+// Positions that were passed over are charged like the others.
+assert_eq!(usage.decode_steps, 14);
+```
+
+It looks for the first character only, not a whole literal prefix: past a
+position where a thread goes on, the cost is no longer a constant.
+
+The scan itself is safe code, and can be replaced: implement `StartScan`, run
+it through the conformance suite, and hand it to a pattern.
+
+```rust
+use safex_vm::{conformance::check_start_scan, SafeScan};
+
+check_start_scan(&SafeScan).unwrap();
+```
+
+`with_start_scan` checks everything the scanner answers, so it cannot change a
+result, and is for testing. `with_trusted_start_scan` is for speed: the VM
+still keeps the budgets and counts for itself, but relies on the scanner never
+to land past a possible match. SAFEX21 §5.2 has the contract.
+
 ## Windows and word boundaries
 
 `ir.context(behind, negated, child)` tests the text beside the position without

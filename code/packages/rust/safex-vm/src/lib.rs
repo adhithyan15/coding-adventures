@@ -34,6 +34,8 @@ pub(crate) mod support;
 
 mod ambiguity;
 mod checked;
+mod class;
+pub mod conformance;
 mod cost;
 mod error;
 pub mod generate;
@@ -46,6 +48,10 @@ mod memo;
 mod memo_tests;
 mod program;
 mod scan;
+mod skip;
+mod skip_scan;
+#[cfg(test)]
+mod skip_tests;
 mod trie;
 #[cfg(test)]
 mod trie_tests;
@@ -58,4 +64,5 @@ pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};
 pub use limits::Limits;
+pub use skip_scan::{LeadSet, SafeScan, Scanned, StartScan};
 pub use vm::Usage;

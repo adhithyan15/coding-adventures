@@ -35,6 +35,7 @@
 //! matching line; `find_all` returns every matching line.
 
 use crate::ambiguity::{self, AmbiguityAnalysis};
+use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
@@ -42,6 +43,8 @@ use crate::limits::Limits;
 use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
 use crate::program::Program;
+use crate::skip::{SkipMode, StartSkip};
+use crate::skip_scan::StartScan;
 use crate::trie::Sharing;
 use crate::validate::validate;
 use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
@@ -98,6 +101,29 @@ pub enum TemplatePart {
     Capture(CapturePath),
 }
 
+/// An operation, for [`CheckedPattern::probe`].
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Call {
+    IsMatch,
+    Find,
+    FindAll,
+    Split,
+    Replace,
+}
+
+/// What one probed call did.
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct Probed {
+    /// The result, written out; or the error, with its resource and limit.
+    pub answer: Result<String, MatchError>,
+    /// The meters when it ended, however it ended.
+    pub usage: Usage,
+    /// Positions passed without being run.
+    pub skipped: u64,
+}
+
 /// What is told about each match, with the call's meters so that work done
 /// per match can be charged.
 type Visit<'v, R> = dyn FnMut(Found, &mut Meters) -> Result<R, MatchError> + 'v;
@@ -124,6 +150,14 @@ pub struct CheckedPattern {
     limits: Limits,
     allowed: AllowedOperations,
     ambiguity: AmbiguityAnalysis,
+    /// What an unanchored search may pass over ([`crate::skip`]), if anything.
+    start_skip: Option<StartSkip>,
+    skip: SkipMode,
+    /// An injected byte scan, and whether it is trusted; `None` for the
+    /// built-in one.
+    scanner: Option<(&'static dyn StartScan, bool)>,
+    /// The ASCII map of each of the program's classes ([`crate::class`]).
+    class_sets: Box<[AsciiSet]>,
 }
 
 impl CheckedPattern {
@@ -216,6 +250,10 @@ impl CheckedPattern {
         }
         Ok(Self {
             ambiguity,
+            start_skip: StartSkip::of(&program),
+            skip: SkipMode::Exact,
+            scanner: None,
+            class_sets: class::ascii_sets(&program),
             // Equality allows only the operations with one candidate start,
             // which `each line` otherwise has more than.
             // By what the pattern says, even if no comparison was written out.
@@ -239,6 +277,94 @@ impl CheckedPattern {
             limits,
             allowed: self.allowed,
             ambiguity: self.ambiguity.clone(),
+            start_skip: self.start_skip.clone(),
+            skip: self.skip,
+            scanner: self.scanner,
+            class_sets: self.class_sets.clone(),
+        }
+    }
+
+    /// The same checked program with the start skip in `mode`, which may be
+    /// one of the broken ones.
+    #[cfg(test)]
+    pub(crate) fn with_skip(&self, mode: SkipMode) -> Self {
+        let mut other = self.with_limits(self.limits);
+        other.start_skip = StartSkip::build(&self.program, mode);
+        other.skip = mode;
+        other
+    }
+
+    /// What the start skip was built from the program, whether or not it is on.
+    #[cfg(test)]
+    pub(crate) fn start_skip(&self) -> Option<&StartSkip> {
+        self.start_skip.as_ref()
+    }
+
+    /// Run `call` and report the meters, also after an error, which no public
+    /// operation does.
+    #[cfg(test)]
+    pub(crate) fn probe(&self, call: Call, text: &str) -> Probed {
+        let iteration = !matches!(call, Call::IsMatch | Call::Find);
+        let mut meters = Meters::new(&self.limits, iteration);
+        let answer = self.probe_into(call, text, &mut meters);
+        Probed {
+            answer,
+            usage: meters.usage,
+            skipped: meters.skipped,
+        }
+    }
+
+    #[cfg(test)]
+    fn probe_into(
+        &self,
+        call: Call,
+        text: &str,
+        meters: &mut Meters,
+    ) -> Result<String, MatchError> {
+        let mut found = Vec::new();
+        let mut total = 0;
+        match call {
+            Call::IsMatch | Call::Find => {
+                let yes_no = call == Call::IsMatch;
+                let operation = if yes_no {
+                    Operation::Matches
+                } else {
+                    Operation::Find
+                };
+                self.admit(operation, text)?;
+                self.scan(text, meters, yes_no, Rule::Off, &mut |one, _| {
+                    found.push(self.to_match(&one, &mut total)?);
+                    Ok(ControlFlow::Break(()))
+                })?;
+                if yes_no {
+                    return Ok(format!("{}", !found.is_empty()));
+                }
+                Ok(format!("{found:?}"))
+            }
+            Call::FindAll => {
+                self.admit(Operation::FindAll, text)?;
+                self.each_match(text, meters, Rule::Sound, &mut |one, _| {
+                    found.push(self.to_match(&one, &mut total)?);
+                    Ok(())
+                })?;
+                Ok(format!("{found:?}"))
+            }
+            Call::Split => {
+                self.admit(Operation::Split, text)?;
+                let pieces = self.split_metered(Rule::Sound, text, meters)?;
+                Ok(format!("{pieces:?}"))
+            }
+            Call::Replace => {
+                self.admit(Operation::Replace, text)?;
+                let mut template = vec![TemplatePart::Literal("<".into())];
+                template.extend(
+                    self.capture_names
+                        .iter()
+                        .cloned()
+                        .map(TemplatePart::Capture),
+                );
+                self.replace_metered(Rule::Sound, text, &template, meters)
+            }
         }
     }
 
@@ -272,6 +398,54 @@ impl CheckedPattern {
     /// [`Match::captures`].
     pub fn capture_names(&self) -> &[CapturePath] {
         &self.capture_names
+    }
+
+    /// Does an unanchored search of this pattern pass over the positions
+    /// where no match can begin?
+    ///
+    /// Only a `search` pattern that cannot match empty, and whose first step
+    /// is a character (or a set, or a list of words), can. It changes how long
+    /// a call takes, never what it answers or what it is charged. A search
+    /// may still walk every position, where the skip could not be exact
+    /// (SAFEX21 §5.2).
+    pub fn has_start_skip(&self) -> bool {
+        self.skip != SkipMode::Off && self.start_skip.is_some()
+    }
+
+    /// The same pattern, walking every position: to measure what the skip is
+    /// worth, or to compare with an engine that has none. Answers, [`Usage`]
+    /// and errors do not change.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_start_skip(mut self) -> Self {
+        self.skip = SkipMode::Off;
+        self
+    }
+
+    /// Use `scanner` for the start skip instead of the built-in one, and
+    /// **check all it answers**: no answer or [`Usage`] can change, whatever it
+    /// does. An answer that breaks the [`StartScan`] contract is dropped and
+    /// the rest of the call walks every position. The check reads the passed
+    /// bytes again, so this is no faster than the built-in scan: it is for
+    /// testing an implementation.
+    #[must_use]
+    pub fn with_start_scan(mut self, scanner: &'static dyn StartScan) -> Self {
+        self.scanner = Some((scanner, false));
+        self
+    }
+
+    /// Use `scanner` for the start skip and **rely on it never to land late**.
+    ///
+    /// The VM still checks that each answer is within the budget's cap and on
+    /// a character boundary, and counts the passed characters itself. It does
+    /// not check that no possible match was passed, so **a scanner that lands
+    /// late gives wrong answers**. Run
+    /// [`crate::conformance::check_start_scan`] on it first. This is the
+    /// application's decision to make: the library never chooses it.
+    #[must_use]
+    pub fn with_trusted_start_scan(mut self, scanner: &'static dyn StartScan) -> Self {
+        self.scanner = Some((scanner, true));
+        self
     }
 
     /// `P`, the weighted program size used by [`crate::modelled_step_bound`].
@@ -326,6 +500,7 @@ impl CheckedPattern {
         visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
         let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
+        vm.use_class_sets(&self.class_sets);
         if matches!(self.program.extent, Extent::EachLine(_)) {
             let mut from = 0;
             loop {
@@ -360,6 +535,12 @@ impl CheckedPattern {
         }
 
         let unanchored = self.program.extent == Extent::Search;
+        if let Some(skip) = self.start_skip.as_ref().filter(|_| unanchored) {
+            vm.skip_starts(skip, self.skip);
+            if let Some((scanner, trusted)) = self.scanner {
+                vm.use_start_scan(scanner, trusted);
+            }
+        }
         // Only an unanchored search is repeated over text it has read, and
         // every one of its windows ends at the end of the text.
         if unanchored {
@@ -616,10 +797,20 @@ impl CheckedPattern {
     ) -> Result<Vec<&'t str>, MatchError> {
         self.admit(Operation::Split, text)?;
         let mut meters = Meters::new(&self.limits, true);
+        self.split_metered(memo, text, &mut meters)
+    }
+
+    /// The body of [`Self::split_under`], on meters the caller keeps.
+    fn split_metered<'t>(
+        &self,
+        memo: Rule,
+        text: &'t str,
+        meters: &mut Meters,
+    ) -> Result<Vec<&'t str>, MatchError> {
         let mut pieces = Vec::new();
         let (mut last, mut total, mut listed) = (0, 0, 0);
         let entry = std::mem::size_of::<&str>();
-        self.each_match(text, &mut meters, memo, &mut |found, _| {
+        self.each_match(text, meters, memo, &mut |found, _| {
             let piece = &text[last..found.start];
             self.output(&mut total, piece.len())?;
             self.result(&mut listed, entry)?;
@@ -723,16 +914,27 @@ impl CheckedPattern {
                 limit: self.limits.max_template_parts as u64,
             });
         }
+        let mut meters = Meters::new(&self.limits, true);
+        self.replace_metered(memo, text, template, &mut meters)
+    }
+
+    /// The body of [`Self::replace_under`], on meters the caller keeps.
+    fn replace_metered(
+        &self,
+        memo: Rule,
+        text: &str,
+        template: &[TemplatePart],
+        meters: &mut Meters,
+    ) -> Result<String, MatchError> {
         // Template work draws on the iteration budget (SAFEX00): one step per
         // part to resolve it, and one per part for every match. Parts that
         // write nothing still cost this.
         let template_steps = template.len() as u64;
-        let mut meters = Meters::new(&self.limits, true);
         meters.charge(template_steps)?;
         let parts = self.resolve(template)?;
         let mut out = String::new();
         let (mut last, mut total) = (0, 0);
-        self.each_match(text, &mut meters, memo, &mut |found, meters| {
+        self.each_match(text, meters, memo, &mut |found, meters| {
             meters.charge(template_steps)?;
             let kept = &text[last..found.start];
             self.output(&mut total, kept.len())?;

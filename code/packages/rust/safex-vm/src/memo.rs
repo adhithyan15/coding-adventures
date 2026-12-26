@@ -243,6 +243,18 @@ impl Memo {
         self.dead.contains(pc, self.file(at))
     }
 
+    /// May [`Self::is_dead`] answer yes for any instruction at `at` or later?
+    ///
+    /// The start skip ([`crate::skip`]) charges a position it passes as if
+    /// every instruction of the start closure ran there, but a dead state is
+    /// dropped without charge. So it does not skip while this is true. The
+    /// answer is by block, and so may be yes where there is no mark: that
+    /// only costs a skip. The dead marks do not change during a search.
+    pub(crate) fn may_prune_from(&self, at: usize) -> bool {
+        let tables = self.dead.tables.len();
+        tables > 0 && self.file(at) / BLOCK < self.dead.first.saturating_add(tables)
+    }
+
     /// The search visited `(pc, at)` while its best match ends at `end`.
     pub(crate) fn visited(&mut self, pc: u32, at: usize, end: usize) {
         let past = at > end;

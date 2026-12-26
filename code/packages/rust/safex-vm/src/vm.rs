@@ -40,6 +40,14 @@
 //! started after the recorded start can no longer win and are dropped. The
 //! search ends when no thread is left.
 //!
+//! ## Passing over what cannot begin a match
+//!
+//! When no thread is alive, the only thing a position can do is start one, and
+//! for many patterns the character there cannot begin a match. The VM then
+//! jumps to the next one that can, and **charges the meters exactly what
+//! walking there would have** ([`crate::skip`] says when the cost of a
+//! position is a constant, so that this is possible).
+//!
 //! ## Iteration
 //!
 //! `find_all`, `split` and `replace` also remember the states that led nowhere
@@ -64,11 +72,14 @@
 //! two successors are considered per charged instruction, so the uncharged
 //! "already has a thread" checks are proportional to charged work.
 
+use crate::class::{self, AsciiSet};
 use crate::error::{MatchError, MatchResource};
 use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
 use crate::program::{is_word, Assertion, Inst, Program};
+use crate::skip::{SkipMode, StartSkip};
+use crate::skip_scan::{self, StartScan};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
@@ -157,6 +168,10 @@ pub(crate) struct Meters {
     step_resource: MatchResource,
     step_limit: u64,
     decode_limit: u64,
+    /// Positions passed without being run, so that tests can tell that the
+    /// start skip did something.
+    #[cfg(test)]
+    pub(crate) skipped: u64,
     /// One byte of [`did`] bits per instruction, when a trace was asked for.
     #[cfg(feature = "trace")]
     pub(crate) trace: Vec<u8>,
@@ -180,6 +195,8 @@ impl Meters {
             step_resource,
             step_limit,
             decode_limit: limits.max_decode_steps,
+            #[cfg(test)]
+            skipped: 0,
             #[cfg(feature = "trace")]
             trace: Vec::new(),
         }
@@ -204,6 +221,27 @@ impl Meters {
             .filter(|&next| next <= self.step_limit)
             .ok_or(exceeded(self.step_resource, self.step_limit))?;
         Ok(())
+    }
+
+    /// Charge for `positions` passed by the start skip, each `per_position`
+    /// match steps and one decode step, as one charge: all of it, or, if
+    /// either budget cannot take it, nothing at all and `false`.
+    pub(crate) fn pass(&mut self, positions: u64, per_position: u64) -> bool {
+        let steps = positions
+            .checked_mul(per_position)
+            .and_then(|cost| self.usage.steps.checked_add(cost))
+            .filter(|&next| next <= self.step_limit);
+        let decodes = self
+            .usage
+            .decode_steps
+            .checked_add(positions)
+            .filter(|&next| next <= self.decode_limit);
+        let (Some(steps), Some(decodes)) = (steps, decodes) else {
+            return false;
+        };
+        self.usage.steps = steps;
+        self.usage.decode_steps = decodes;
+        true
     }
 
     /// Charge one step of a `text up to` automaton.
@@ -295,6 +333,12 @@ pub(crate) struct Vm<'a> {
     cut: bool,
     /// Only during an iteration that may search more than once.
     memo: Option<Memo>,
+    /// Set for an unanchored search that may pass over positions.
+    skip: Option<(&'a StartSkip, SkipMode)>,
+    /// An injected byte scan for the skip, and whether it is trusted.
+    scanner: Option<(&'static dyn StartScan, bool)>,
+    /// The ASCII map of each class, or none: the test then searches.
+    class_sets: &'a [AsciiSet],
     /// One per `text up to` table.
     scanners: Vec<Scanner>,
     /// What `after` / `before` windows are run in.
@@ -313,10 +357,48 @@ pub(crate) struct Vm<'a> {
     keep_captures: bool,
 }
 
+/// The sizes the workspace formula is made of (SAFEX21 §5.2).
+///
+/// A budget that was computed with `size_of` would change whenever a structure
+/// did: the same call would report another [`Usage::workspace_bytes`], and a
+/// pattern admitted today might be refused tomorrow, or on a 32-bit target.
+/// So the formula is over these numbers. They are what the structures measure
+/// on a 64-bit target; a test compares them, so that a structure which grows
+/// cannot be priced below its size unnoticed.
+pub(crate) mod frozen {
+    /// A machine word: one `usize`, such as a capture offset.
+    pub const WORD: u64 = 8;
+    /// A thread in a list.
+    pub const THREAD: u64 = 32;
+    /// An entry of the closure stack: an instruction and its capture slots.
+    pub const STACK_ENTRY: u64 = 16;
+    /// An `EqualText` state: an instruction and a distance.
+    pub const STATE: u64 = 16;
+    /// A kept `EqualText` state with the position it was last seen at.
+    pub const STATE_ENTRY: u64 = 24;
+    /// One word of a scanner's bit set.
+    pub const SCAN_WORD: u64 = 8;
+    /// The automaton state of one `text up to` table.
+    pub const SCANNER: u64 = 48;
+}
+
+// No structure may be priced below its size, on any target: a build where one
+// is does not compile.
+const _: () = {
+    use std::mem::size_of;
+    assert!(size_of::<usize>() as u64 <= frozen::WORD);
+    assert!(size_of::<Thread>() as u64 <= frozen::THREAD);
+    assert!(size_of::<(usize, Slots)>() as u64 <= frozen::STACK_ENTRY);
+    assert!(size_of::<State>() as u64 <= frozen::STATE);
+    assert!(size_of::<(State, u64)>() as u64 <= frozen::STATE_ENTRY);
+    assert!(size_of::<u64>() as u64 <= frozen::SCAN_WORD);
+    assert!(size_of::<Scanner>() as u64 <= frozen::SCANNER);
+};
+
 /// What the scanners of a text of `length` bytes add to the workspace.
 fn scanner_bytes(program: &Program, length: usize) -> Option<u64> {
-    let each = (length / 64 + 1) * std::mem::size_of::<u64>() + std::mem::size_of::<Scanner>();
-    (program.scans.len() as u64).checked_mul(each as u64)
+    let each = (length as u64 / 64 + 1) * frozen::SCAN_WORD + frozen::SCANNER;
+    (program.scans.len() as u64).checked_mul(each)
 }
 
 /// The bytes one call's workspace takes for `program`, before the scanners'
@@ -325,7 +407,7 @@ fn scanner_bytes(program: &Program, length: usize) -> Option<u64> {
 /// not fit a `u64`: that is over every budget.
 pub(crate) fn workspace_bytes(program: &Program) -> Option<u64> {
     let n = program.insts.len();
-    let word = std::mem::size_of::<usize>() as u64;
+    let word = frozen::WORD;
     let slot_vector = if program.slot_count == 0 {
         0
     } else {
@@ -336,14 +418,11 @@ pub(crate) fn workspace_bytes(program: &Program) -> Option<u64> {
     // instruction), and at most one live slot vector per list entry, per
     // `Save` executed at a position, and for the best match.
     let looks = crate::look::Scratch::bytes(program);
-    let per_inst = 2 * std::mem::size_of::<Thread>() as u64
-        + 8
-        + 2 * std::mem::size_of::<(usize, Slots)>() as u64
-        + 3 * slot_vector;
+    let per_inst = 2 * frozen::THREAD + 8 + 2 * frozen::STACK_ENTRY + 3 * slot_vector;
     (n as u64)
         .checked_mul(per_inst)?
         .checked_add(4 * slot_vector)?
-        .checked_add(std::mem::size_of::<(usize, Slots)>() as u64)?
+        .checked_add(frozen::STACK_ENTRY)?
         .checked_add(looks?)
 }
 
@@ -405,6 +484,9 @@ impl<'a> Vm<'a> {
             best: None,
             cut: false,
             memo: None,
+            skip: None,
+            scanner: None,
+            class_sets: &[],
             scanners,
             looks: crate::look::Scratch::new(program)?,
             from: 0,
@@ -470,6 +552,168 @@ impl<'a> Vm<'a> {
         self.memo = (rule != Rule::Off).then(|| Memo::new(rule, room));
     }
 
+    /// Let the searches of this call pass over positions where no match can
+    /// begin. Only for unanchored searches; `skip` must be of this program.
+    pub(crate) fn skip_starts(&mut self, skip: &'a StartSkip, mode: SkipMode) {
+        self.skip = (mode != SkipMode::Off).then_some((skip, mode));
+    }
+
+    /// Scan with `scanner` where the skip would use the built-in scan; see
+    /// [`skip_scan::scan_injected`] for what is checked.
+    pub(crate) fn use_start_scan(&mut self, scanner: &'static dyn StartScan, trusted: bool) {
+        self.scanner = Some((scanner, trusted));
+    }
+
+    /// Test ASCII characters against these maps, which must be those of this
+    /// program's classes ([`class::ascii_sets`]).
+    pub(crate) fn use_class_sets(&mut self, sets: &'a [AsciiSet]) {
+        self.class_sets = sets;
+    }
+
+    /// Is the skip one of the variants a test broke on purpose? Those may
+    /// break what [`Self::search`] asserts.
+    fn broken_on_purpose(&self) -> bool {
+        self.skip.is_some_and(|(_, mode)| mode != SkipMode::Exact)
+    }
+
+    /// Called where a thread is about to be started at `at`, with `seen` clean,
+    /// no thread waiting and no match recorded. Pass over the positions from
+    /// `at` whose character no thread of the start closure accepts, charging
+    /// each what running it would have cost. Returns where to start the thread
+    /// and how many positions were passed.
+    ///
+    /// Running one such position would have done, in order: start the
+    /// closure (part of `q`, leaving `W` threads waiting), read the character
+    /// (one decode step), test the `W` threads (the rest of `q`), none going
+    /// on. The state after it is the state before it, one character on. So
+    /// `k` of them are `k x q` steps and `k` decode steps.
+    ///
+    /// Only whole positions that **both** budgets can pay for are passed, so
+    /// this never raises an error itself: the charge that fails is the same
+    /// one, at the same counts, as when every position is run. The budget
+    /// also bounds the bytes read here before they are charged.
+    fn skip_ahead(&mut self, meters: &mut Meters, at: usize, to: usize) -> (usize, u64) {
+        let stay = (at, 0);
+        let Some((skip, mode)) = self.skip else {
+            return stay;
+        };
+        // The seed would fail: let it.
+        if skip.threads > self.max_threads {
+            return stay;
+        }
+        #[cfg(not(test))]
+        let _ = mode;
+        // A dead state is dropped without charge, so where the memo can prune
+        // a position does not cost `q`.
+        let prunes = self.memo.as_ref().is_some_and(|m| m.may_prune_from(at));
+        #[cfg(test)]
+        let prunes = prunes && mode != SkipMode::IgnoresMemo;
+        if prunes {
+            return stay;
+        }
+        // A trace records what each position did.
+        #[cfg(feature = "trace")]
+        if !meters.trace.is_empty() {
+            return stay;
+        }
+        // The common case on dense text: one bit test, before any division.
+        let bytes = self.text.as_bytes();
+        match bytes.get(at) {
+            Some(&byte) if at < to && !skip.lead.contains(byte) => {}
+            _ => return stay,
+        }
+        let q = skip.per_position;
+        let budget = || {
+            // A count never passes its limit; saturating all the same.
+            (meters.step_limit.saturating_sub(meters.usage.steps) / q).min(
+                meters
+                    .decode_limit
+                    .saturating_sub(meters.usage.decode_steps),
+            )
+        };
+        #[cfg(not(test))]
+        let budget = budget();
+        #[cfg(test)]
+        let budget = if mode == SkipMode::Unbounded {
+            u64::MAX
+        } else {
+            budget()
+        };
+        let max_bytes = usize::try_from(budget).unwrap_or(usize::MAX);
+        let window = bytes.get(..to).unwrap_or(bytes);
+        // A scanner's reading is not metered, so it is handed no more than
+        // the budget pays for: the text ends at the last character boundary at
+        // or below `at + max_bytes`. `at` is a boundary, so this stops there
+        // at the latest, after at most three steps back.
+        let mut cut = at.saturating_add(max_bytes).min(window.len());
+        while !self.text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let handed = window.get(..cut).unwrap_or(window);
+        #[cfg(test)]
+        let handed = if mode == SkipMode::Uncut {
+            window
+        } else {
+            handed
+        };
+        let (landing, passed) = match self.scanner {
+            None => skip_scan::scan(handed, at, max_bytes, &skip.lead),
+            Some((scanner, trusted)) => {
+                let lead = &skip.lead;
+                let answer =
+                    skip_scan::scan_injected(scanner, trusted, handed, at, max_bytes, lead);
+                match answer {
+                    Some(found) => found,
+                    // It broke its contract. Walk for the rest of the call, so
+                    // that a broken one costs one wasted scan, not one at
+                    // every position.
+                    None => {
+                        self.skip = None;
+                        return stay;
+                    }
+                }
+            }
+        };
+        #[cfg(test)]
+        let (landing, passed) = match mode {
+            SkipMode::Scanner(fault) => {
+                skip_scan::scan_with(handed, at, max_bytes, &skip.lead, fault)
+            }
+            _ => (landing, passed),
+        };
+        if passed == 0 {
+            return stay;
+        }
+        // `passed <= budget`, so this fits; if it ever did not, nothing is
+        // written and the position is run instead.
+        let fits = meters.pass(passed, q);
+        // Broken on purpose: charge what no budget pays for.
+        #[cfg(test)]
+        let fits = fits || {
+            if mode == SkipMode::Unbounded {
+                let steps = passed.saturating_mul(q);
+                meters.usage.steps = meters.usage.steps.saturating_add(steps);
+                meters.usage.decode_steps = meters.usage.decode_steps.saturating_add(passed);
+            }
+            mode == SkipMode::Unbounded
+        };
+        if !fits {
+            return stay;
+        }
+        #[cfg(test)]
+        if mode == SkipMode::OneStepShort {
+            meters.usage.steps -= 1;
+        }
+        // What the first passed position's seed would have reached.
+        meters.usage.peak_threads = meters.usage.peak_threads.max(skip.threads);
+        #[cfg(test)]
+        {
+            meters.skipped += passed;
+        }
+        self.advance();
+        (landing, passed)
+    }
+
     /// Begin the thread list of a new position.
     fn advance(&mut self) {
         self.generation += 1;
@@ -518,12 +762,10 @@ impl<'a> Vm<'a> {
         }
         // This state and, in the lists for this position and the last, its
         // thread and capture slots; three times over for container room.
-        let word = std::mem::size_of::<usize>() as u64;
-        let slot_vector = (self.program.slot_count as u64 + 5) * word;
-        let each = 3 * (std::mem::size_of::<State>() + 2 * std::mem::size_of::<Thread>()) as u64
-            + 2 * slot_vector;
+        let slot_vector = (self.program.slot_count as u64 + 5) * frozen::WORD;
+        let each = 3 * (frozen::STATE + 2 * frozen::THREAD) + 2 * slot_vector;
         // And an entry for every state met before, which the table keeps.
-        let entry = 3 * std::mem::size_of::<(State, u64)>() as u64;
+        let entry = 3 * frozen::STATE_ENTRY;
         let entries = self.states.len() as u64 + u64::from(known.is_none());
         let needed = each
             .checked_mul(self.live_states + 1)
@@ -645,11 +887,15 @@ impl<'a> Vm<'a> {
                 }
                 Inst::Scan(_) => self.stack.push((pc + 1, slots)),
                 Inst::Look(window) => {
-                    let passes =
-                        self.looks
-                            .test(self.program, self.text, pc, window, at, |cost| {
-                                meters.charge(cost)
-                            })?;
+                    let passes = self.looks.test(
+                        self.program,
+                        self.class_sets,
+                        self.text,
+                        pc,
+                        window,
+                        at,
+                        |cost| meters.charge(cost),
+                    )?;
                     meters.note(pc, if passes { did::PASSED } else { did::FAILED });
                     if passes {
                         self.stack.push((self.program.looks[window].exit, slots));
@@ -747,6 +993,11 @@ impl<'a> Vm<'a> {
         let mut positions = 1_u64;
         let mut at = window.from;
         self.advance();
+        if window.unanchored {
+            let (landing, passed) = self.skip_ahead(meters, at, window.to);
+            at = landing;
+            positions += passed;
+        }
         self.add(meters, 0, at, None, at)?;
 
         loop {
@@ -770,6 +1021,9 @@ impl<'a> Vm<'a> {
             let after = at + c.len_utf8();
             positions += 1;
             self.advance();
+            // Did any thread read `c` and go on? If so `seen` and `next` are
+            // not clean, and nothing may be skipped at the next position.
+            let mut advanced = false;
 
             let mut threads = std::mem::take(&mut self.current);
             for thread in threads.drain(..) {
@@ -799,10 +1053,11 @@ impl<'a> Vm<'a> {
                     // Asked before and told no: it reads on.
                     Inst::Scan(_) => Some(thread.pc),
                     Inst::Char(expected) => (c == expected).then_some(thread.pc + 1),
-                    Inst::Class(class) => self.program.classes[class]
-                        .iter()
-                        .any(|&(low, high)| (low..=high).contains(&u32::from(c)))
-                        .then_some(thread.pc + 1),
+                    // Charged above, by its ranges, however it is tested.
+                    Inst::Class(class) => {
+                        class::contains(self.class_sets.get(class), &self.program.classes[class], c)
+                            .then_some(thread.pc + 1)
+                    }
                     Inst::Switch(table) => {
                         let table = &self.program.tables[table];
                         table
@@ -821,6 +1076,7 @@ impl<'a> Vm<'a> {
                     },
                 );
                 if let Some(pc) = on {
+                    advanced = true;
                     if progress > 0 {
                         // Still comparing: it waits at the same instruction.
                         if self.first(meters, pc, progress)? {
@@ -837,6 +1093,15 @@ impl<'a> Vm<'a> {
             self.current = threads;
             at = after;
             if window.unanchored && self.best.is_none() {
+                #[cfg(test)]
+                let advanced =
+                    advanced && !matches!(self.skip, Some((_, SkipMode::IgnoresAdvance)));
+                if !advanced {
+                    debug_assert!(self.broken_on_purpose() || self.next.is_empty());
+                    let (landing, passed) = self.skip_ahead(meters, at, window.to);
+                    at = landing;
+                    positions += passed;
+                }
                 self.add(meters, 0, at, None, at)?;
             }
         }
@@ -845,8 +1110,9 @@ impl<'a> Vm<'a> {
         // Reading ahead for `text up to` belongs to the call, not to one
         // search, and is left out here.
         debug_assert!(
-            meters.usage.steps - meters.scan_steps - before
-                <= self.per_position.saturating_mul(positions),
+            self.broken_on_purpose()
+                || meters.usage.steps - meters.scan_steps - before
+                    <= self.per_position.saturating_mul(positions),
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
         if let Some(memo) = &mut self.memo {
@@ -868,6 +1134,35 @@ mod tests {
     use crate::lower::lower;
     use crate::trie::Sharing;
     use crate::validate::validate;
+
+    /// The workspace formula's constants are the sizes of the structures
+    /// today. A change that makes this fail changes `Usage.workspace_bytes`
+    /// only if it also changes a constant: a structure that shrank may keep
+    /// its price (make its line `<=`), one that grew may not.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn the_workspace_constants_are_todays_sizes() {
+        use std::mem::size_of;
+        for (name, constant, size) in [
+            ("usize", frozen::WORD, size_of::<usize>()),
+            ("Thread", frozen::THREAD, size_of::<Thread>()),
+            (
+                "stack entry",
+                frozen::STACK_ENTRY,
+                size_of::<(usize, Slots)>(),
+            ),
+            ("State", frozen::STATE, size_of::<State>()),
+            (
+                "state entry",
+                frozen::STATE_ENTRY,
+                size_of::<(State, u64)>(),
+            ),
+            ("scan word", frozen::SCAN_WORD, size_of::<u64>()),
+            ("Scanner", frozen::SCANNER, size_of::<Scanner>()),
+        ] {
+            assert_eq!(constant, size as u64, "{name}");
+        }
+    }
 
     /// Kani's finding: a count that saturated was not above a limit of
     /// `u64::MAX`, so a spent budget went on accepting charges.

@@ -66,7 +66,7 @@ pub use lower::Translation;
 pub const UNICODE_VERSION: (u8, u8, u8) = (16, 0, 0);
 pub use options::{ApiMode, CaptureMode, Dialect, FrontLimits, Options, Probe};
 
-use safex_vm::{CheckedPattern, MatchError};
+use safex_vm::{CheckedPattern, MatchError, StartScan};
 use std::fmt;
 use std::ops::Range;
 
@@ -180,6 +180,44 @@ impl RegexPattern {
     /// Its `split` and `replace` follow the engine's rules, not a dialect's.
     pub fn checked(&self) -> &CheckedPattern {
         &self.checked
+    }
+
+    /// Do `is_match`, `find` and `find_all` pass over the positions where no
+    /// match can begin? See [`CheckedPattern::has_start_skip`]: it changes how
+    /// long a call takes, never what it answers or what it is charged.
+    pub fn has_start_skip(&self) -> bool {
+        self.checked.has_start_skip()
+    }
+
+    /// The same regex, walking every position: for comparing with an engine
+    /// that skips nothing.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_start_skip(self) -> Self {
+        Self {
+            checked: self.checked.without_start_skip(),
+            ..self
+        }
+    }
+
+    /// [`CheckedPattern::with_start_scan`]: another byte scan, all of whose
+    /// answers are checked.
+    #[must_use]
+    pub fn with_start_scan(self, scanner: &'static dyn StartScan) -> Self {
+        Self {
+            checked: self.checked.with_start_scan(scanner),
+            ..self
+        }
+    }
+
+    /// [`CheckedPattern::with_trusted_start_scan`]: another byte scan, relied
+    /// on never to land late. A scanner that does gives wrong answers.
+    #[must_use]
+    pub fn with_trusted_start_scan(self, scanner: &'static dyn StartScan) -> Self {
+        Self {
+            checked: self.checked.with_trusted_start_scan(scanner),
+            ..self
+        }
     }
 
     /// What it was translated to.

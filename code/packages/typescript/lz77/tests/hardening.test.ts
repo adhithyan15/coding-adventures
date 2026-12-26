@@ -26,6 +26,8 @@ import {
   encodeCounted,
   fillOutput,
   serialiseTokens,
+  serialiseWithAllocator,
+  type Scratch,
   token,
 } from "../src/lz77.js";
 
@@ -92,6 +94,44 @@ function seeded(seed: number): (limit: number) => number {
 
 function sample(next: (limit: number) => number, length: number, alphabet: number): Uint8Array {
   return Uint8Array.from({ length }, () => next(alphabet));
+}
+
+// Working memory that remembers what it was asked for.
+function scratching(): { seeds: number[]; words: number[]; scratch: Scratch } {
+  const seeds: number[] = [];
+  const words: number[] = [];
+  return {
+    seeds,
+    words,
+    scratch: {
+      copySeed: (seed) => {
+        seeds.push(seed.length);
+        return new Uint8Array(seed);
+      },
+      words: (capacity) => {
+        words.push(capacity);
+        return new Uint32Array(capacity);
+      },
+    },
+  };
+}
+
+// The token store's sizes as it doubles from 64 up to `last`.
+const doublingTo = (last: number): number[] => {
+  const sizes: number[] = [];
+  for (let size = 64; size < last; size *= 2) sizes.push(size);
+  return [...sizes, last];
+};
+
+// A list that hands out literals for as long as anyone asks (up to a stop, so
+// that a broken budget fails the test instead of hanging it).
+function endlessLiterals(): Token[] {
+  const list = [token(0, 0, 65)];
+  list[Symbol.iterator] = function* () {
+    for (let i = 0; i < 100_000; i++) yield token(0, 0, 65);
+    return undefined;
+  };
+  return list;
 }
 
 // An independent decoder for VALID tokens only, to compare the real one with.
@@ -479,12 +519,16 @@ describe("Budgets", () => {
       [[literal], none, -1],
     ];
     const spy = recording();
+    const own = scratching();
     for (const [tokens, seed, budget] of refused) {
-      expect(codeOf(() => decodeWithAllocator(spy.allocate, tokens, seed, budget))).not.toBe(
-        "returned",
-      );
+      const call = () =>
+        decodeWithAllocator(spy.allocate, tokens, seed, budget, undefined, own.scratch);
+      expect(codeOf(call)).not.toBe("returned");
     }
     expect(spy.sizes).toEqual([]);
+    // Working memory is another matter: a seed that fits is copied before its
+    // tokens are read.  The two whose seed or budget fails are not: five copies.
+    expect(own.seeds).toEqual([0, 0, 0, 0, 0]);
   });
 
   it("accepted input is allocated once, at exactly its size", () => {
@@ -505,6 +549,56 @@ describe("Budgets", () => {
       } else {
         expect(codeOf(() => decode(tokens, none, budget))).toBe("OUTPUT_LIMIT_EXCEEDED");
       }
+    }
+  });
+});
+
+// ---- Working memory (CWE-400) ---------------------------------------------------
+
+describe("Working memory", () => {
+  const run = (tokens: Token[], seed: Uint8Array, budget: number) => {
+    const own = scratching();
+    const code = codeOf(() =>
+      decodeWithAllocator((n) => new Uint8Array(n), tokens, seed, budget, undefined, own.scratch),
+    );
+    return { code, seeds: own.seeds, words: own.words };
+  };
+
+  it("the token store doubles from 64, and only when a token needs room", () => {
+    for (const count of [64, 128, 1024, 4096]) {
+      const tokens = Array.from({ length: count }, () => token(0, 0, 65));
+      expect(run(tokens, none, BUDGET)).toEqual({
+        code: "returned",
+        seeds: [0],
+        words: doublingTo(count),
+      });
+      // One more token, one more doubling.
+      expect(run([...tokens, token(0, 0, 65)], none, BUDGET).words).toEqual(doublingTo(count * 2));
+    }
+    expect(run([], none, BUDGET).words).toEqual([]);
+    expect(run([token(0, 3, 65)], none, BUDGET).words).toEqual([]);
+  });
+
+  it("the token store never outgrows the room left in the budget", () => {
+    // Every literal is one byte, so budget - seed tokens fit, and no more.
+    for (const [budget, seed] of [[10, 0], [64, 0], [1000, 0], [1024, 0], [1027, 3], [65536, 0]]) {
+      const bound = budget! - seed!;
+      const made = run(endlessLiterals(), new Uint8Array(seed!), budget!);
+      expect(made.code).toBe("OUTPUT_LIMIT_EXCEEDED");
+      expect(made.seeds).toEqual([seed!]);
+      expect(made.words).toEqual(doublingTo(bound));
+    }
+    for (const [budget, seed] of [[0, 0], [5, 5]]) {
+      const made = run(endlessLiterals(), new Uint8Array(seed!), budget!);
+      expect(made).toEqual({ code: "OUTPUT_LIMIT_EXCEEDED", seeds: [seed!], words: [] });
+    }
+  });
+
+  it("a huge budget costs nothing until the output needs it", () => {
+    // Anything sized from the budget itself could not be allocated.
+    for (const budget of [2 ** 40, Number.MAX_SAFE_INTEGER]) {
+      expect(decode([token(0, 0, 65)], bytes(66), budget)).toEqual(enc("BA"));
+      expect(decompress(compress(enc("ABABABAB")), budget)).toEqual(enc("ABABABAB"));
     }
   });
 });
@@ -580,6 +674,8 @@ describe("decodedSize", () => {
   it("is the seed plus length + 1 for each token", () => {
     expect(decodedSize([], 0, 0)).toBe(0);
     expect(decodedSize([0, 5, 255], 10, 1000)).toBe(273);
+    // A seed alone can be over the budget.
+    expect(codeOf(() => decodedSize([], 5, 4))).toBe("OUTPUT_LIMIT_EXCEEDED");
   });
 
   it("stays exact past 2^31 and 2^32", () => {
@@ -620,29 +716,35 @@ describe("Output buffer", () => {
   it("a buffer of the wrong size is a defect, not a shorter answer", () => {
     for (const slip of [-1, 1]) {
       const wrong = (n: number) => new Uint8Array(n + slip);
-      expect(() => decodeWithAllocator(wrong, [token(0, 0, 65), token(1, 3, 66)], none, BUDGET))
-        .toThrow(internal);
+      let steps = 0;
+      const count = () => {
+        steps++;
+      };
+      const tokens = [token(0, 0, 65), token(1, 3, 66)];
+      expect(() => decodeWithAllocator(wrong, tokens, none, BUDGET, count)).toThrow(internal);
+      expect(steps).toBe(0); // caught before a byte is written
     }
   });
 
   it("the last write must land exactly at the end", () => {
     // Packed tokens are offset * 65536 + length * 256 + nextChar.
-    const literal = 65;
-    expect(() => fillOutput(new Uint8Array(3), none, [literal])).toThrow(internal);
+    const literal = Uint32Array.of(65);
+    expect(() => fillOutput(new Uint8Array(3), none, literal)).toThrow(internal);
     const output = new Uint8Array(1);
-    fillOutput(output, none, [literal]);
+    fillOutput(output, none, literal);
     expect(output).toEqual(bytes(65));
   });
 
-  it("a copy that would run past the end is refused before it starts", () => {
+  it("a copy that would run past the end is a defect, refused before it starts", () => {
     let steps = 0;
     const count = () => {
       steps++;
     };
-    const long = 65536 + 255 * 256;
-    expect(codeOf(() => fillOutput(new Uint8Array(3), bytes(65), [long], count))).toBe(
-      "OUTPUT_LIMIT_EXCEEDED",
-    );
+    const long = Uint32Array.of(65536 + 255 * 256);
+    const overrun = () => fillOutput(new Uint8Array(3), bytes(65), long, count);
+    expect(overrun).toThrow("lz77 internal error: a token would overrun the output");
+    // Not OUTPUT_LIMIT_EXCEEDED: a caller handling bad input must not catch it.
+    expect(codeOf(overrun)).toBe("not an Lz77Error");
     expect(steps).toBe(0);
   });
 });
@@ -745,6 +847,51 @@ describe("Objects that change between reads", () => {
     expect(compress(data, 1, 0, 3, MIB4 + 1).length).toBe(4 + 4 * data.length);
   });
 
+  it("a list length that is not a count is refused before it is used", () => {
+    // Only a Proxy can do this: a real array's length is always a count.
+    const claiming = (length: unknown): Token[] =>
+      new Proxy([token(0, 0, 1)], {
+        get: (list, key) => (key === "length" ? length : Reflect.get(list, key)),
+      });
+    expect(serialiseTokens(claiming(1))).toEqual(wire(1, 0, 0, 0, 1));
+    for (const bad of [...NOT_COUNTS, undefined]) {
+      // Budget 0: the answer must not come from comparing with the budget.
+      for (const budget of [0, MIB4]) {
+        expect(codeOf(() => serialiseTokens(claiming(bad), budget))).toBe("INVALID_PARAMETER");
+      }
+    }
+    // A length that would answer 1 to the budget check and more to the
+    // allocation is never asked for a number at all.
+    let asked = 0;
+    const changing = { valueOf: () => (asked++ === 0 ? 1 : 1000) };
+    expect(codeOf(() => serialiseTokens(claiming(changing)))).toBe("INVALID_PARAMETER");
+    expect(asked).toBe(0);
+  });
+
+  it("a list too long for the 32-bit count is refused, whatever the budget", () => {
+    const claiming = (length: number): Token[] =>
+      new Proxy([token(0, 0, 1)], {
+        get: (list, key) => (key === "length" ? length : Reflect.get(list, key)),
+      });
+    const sizes: number[] = [];
+    const stop = new Error("enough");
+    const allocate = (size: number): Uint8Array => {
+      sizes.push(size);
+      throw stop; // 16 GiB is not something to hand out in a test
+    };
+    for (const length of [2 ** 32, 2 ** 32 + 1, Number.MAX_SAFE_INTEGER]) {
+      const call = () => serialiseWithAllocator(allocate, claiming(length), 2 ** 53);
+      expect(codeOf(call)).toBe("TOKEN_LIMIT_EXCEEDED");
+      expect(codeOf(() => serialiseTokens(claiming(length), 2 ** 53))).toBe("TOKEN_LIMIT_EXCEEDED");
+    }
+    expect(sizes).toEqual([]);
+    // The longest list the field can count gets as far as asking for room.
+    expect(() => serialiseWithAllocator(allocate, claiming(2 ** 32 - 1), 2 ** 53)).toThrow(stop);
+    expect(sizes).toEqual([4 + 4 * (2 ** 32 - 1)]);
+    // A budget above 2^32 is a legal budget.
+    expect(serialiseTokens([token(0, 0, 1)], 2 ** 53)).toEqual(wire(1, 0, 0, 0, 1));
+  });
+
   it("objects that only look like bytes are refused", () => {
     const impostors = [
       Object.create(Uint8Array.prototype),
@@ -773,6 +920,173 @@ describe("Objects that change between reads", () => {
     );
     expect(encode(new Lying([1, 2, 3])).length).toBe(3);
     expect(codeOf(() => decode([], new Lying([1, 2, 3]), 1))).toBe("OUTPUT_LIMIT_EXCEEDED");
+  });
+});
+
+// ---- Buffers that move (CWE-367, CWE-672) ---------------------------------------
+
+// The tests compile against ES2022, which does not know resizable buffers.
+type Resizable = ArrayBuffer & { resize(length: number): void };
+const ResizableBuffer = ArrayBuffer as unknown as new (
+  length: number,
+  options: { maxByteLength: number },
+) => Resizable;
+
+function resizable(...values: number[]): Resizable {
+  const buffer = new ResizableBuffer(values.length, { maxByteLength: 64 });
+  new Uint8Array(buffer).set(values);
+  return buffer;
+}
+
+const detach = (view: Uint8Array): void => {
+  structuredClone(view.buffer, { transfer: [view.buffer as ArrayBuffer] });
+};
+
+// Every call that takes bytes, given `bad` as those bytes.
+function codesFor(bad: Uint8Array): string[] {
+  return [
+    codeOf(() => encode(bad)),
+    codeOf(() => compress(bad)),
+    codeOf(() => decompress(bad)),
+    codeOf(() => deserialiseTokens(bad)),
+    codeOf(() => decode([], bad)),
+    codeOf(() => decode([token(0, 0, 66)], bad)),
+  ];
+}
+const allRefused = Array<string>(6).fill("INVALID_PARAMETER");
+
+describe("Buffers that move", () => {
+  it("a view left out of bounds by a shrink is refused, not read as empty", () => {
+    // A fixed-length view cut off part way, one cut off entirely, and a
+    // length-tracking view whose start is now past the end.
+    for (const [offset, length, newSize] of [[0, 8, 4], [4, 4, 0], [4, undefined, 2]]) {
+      const buffer = resizable(0, 0, 0, 0, 0, 0, 0, 0);
+      const view = new Uint8Array(buffer, offset!, length);
+      buffer.resize(newSize!);
+      expect(codesFor(view)).toEqual(allRefused);
+    }
+  });
+
+  it("an empty view that is still in bounds is empty, and growing it back works", () => {
+    const buffer = resizable(9, 9, 65, 66);
+    const tracking = new Uint8Array(buffer, 2);
+    const fixed = new Uint8Array(buffer, 2, 2);
+    buffer.resize(2); // the tracking view now ends exactly where it starts
+    expect(compress(tracking)).toEqual(wire(0));
+    expect(decode([], tracking)).toEqual(none);
+    expect(codeOf(() => decompress(tracking))).toBe("MALFORMED_HEADER");
+    buffer.resize(4);
+    expect(compress(fixed)).toEqual(compress(bytes(0, 0)));
+    // A whole resizable buffer shrunk to nothing is in bounds too.
+    const whole = new Uint8Array(buffer);
+    buffer.resize(0);
+    expect(compress(whole)).toEqual(wire(0));
+  });
+
+  // What a hostile getter can do to a seed while its token is being read.
+  const attacks: [string, (seed: Uint8Array) => void][] = [
+    ["detaches", detach],
+    ["shrinks", (seed) => (seed.buffer as Resizable).resize(0)],
+    ["overwrites", (seed) => void seed.fill(0)],
+  ];
+
+  it("a seed detached, shrunk or overwritten by a token getter is already copied", () => {
+    for (const [, attack] of attacks) {
+      const seed = new Uint8Array(resizable(65, 66));
+      const hostile: Token = {
+        get offset() {
+          attack(seed);
+          return 2;
+        },
+        length: 3,
+        nextChar: 67,
+      };
+      expect(decode([hostile], seed)).toEqual(enc("ABABAC"));
+    }
+  });
+
+  it("a getter that takes the seed away cannot turn a refusal into another error", () => {
+    for (const [, attack] of attacks) {
+      const seed = new Uint8Array(resizable(65));
+      const hostile: Token = {
+        get offset() {
+          attack(seed);
+          return 2; // one byte of history, so this is too far back
+        },
+        length: 1,
+        nextChar: 67,
+      };
+      expect(codeOf(() => decode([hostile], seed))).toBe("OFFSET_OUT_OF_RANGE");
+    }
+  });
+
+  it("globals replaced by a token getter do not change what is decoded", () => {
+    const shared = Object.getPrototypeOf(Uint8Array.prototype) as object;
+    // [object, property, what to put there]
+    const swaps: [object, PropertyKey, PropertyDescriptor][] = [
+      [shared, Symbol.iterator, { value: function* () { yield 4096 * 65536 + 255 * 256; } }],
+      [shared, "subarray", { value: () => new Uint32Array(0) }],
+      [shared, "set", { value: () => {} }],
+      [shared, "length", { get: () => 0 }],
+      [Math, "floor", { value: () => 4096 }],
+      [Math, "min", { value: () => 1 }],
+      [Number, "isInteger", { value: () => false }],
+      [Function.prototype, "call", { value: () => 0 }],
+      [globalThis, "Uint32Array", { value: class { length = 0; } }],
+      [globalThis, "Uint8Array", { value: class { length = 0; } }],
+    ];
+    const seed = bytes(65, 66);
+    for (const [target, key, replacement] of swaps) {
+      const before = Object.getOwnPropertyDescriptor(target, key)!;
+      const hostile: Token = {
+        get offset() {
+          Object.defineProperty(target, key, { configurable: true, ...replacement });
+          return 2;
+        },
+        length: 3,
+        nextChar: 67,
+      };
+      // Enough tokens after it that the store has to grow.
+      const tokens = [hostile, ...Array.from({ length: 100 }, () => token(0, 0, 68))];
+      let out: Uint8Array | string;
+      try {
+        out = decode(tokens, seed);
+      } catch (error) {
+        out = String(error);
+      } finally {
+        Object.defineProperty(target, key, before);
+      }
+      expect([String(key), out]).toEqual([
+        String(key),
+        enc("ABABAC" + "D".repeat(100)),
+      ]);
+    }
+  });
+
+  it("a seed over the budget is refused before any token is read", () => {
+    let reads = 0;
+    const watched: Token = {
+      get offset() {
+        reads++;
+        return 0;
+      },
+      length: 0,
+      nextChar: 1,
+    };
+    const spy = recording();
+    expect(codeOf(() => decodeWithAllocator(spy.allocate, [watched], bytes(1, 2), 1))).toBe(
+      "OUTPUT_LIMIT_EXCEEDED",
+    );
+    expect(reads).toBe(0);
+    expect(spy.sizes).toEqual([]);
+  });
+
+  it("the private copy of the tokens keeps them all as it grows", () => {
+    // It starts with room for 64 and doubles.
+    for (const count of [63, 64, 65, 128, 129, 5000]) {
+      const values = Array.from({ length: count }, (_, i) => i % 251);
+      expect(decode(values.map((v) => token(0, 0, v)))).toEqual(Uint8Array.from(values));
+    }
   });
 });
 

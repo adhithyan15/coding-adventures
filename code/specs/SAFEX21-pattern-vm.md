@@ -304,7 +304,7 @@ v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds five opcodes.
 
 | Opcode | Behaviour | Weight in `P` | Factor in `K` |
 |---|---|---|---|
-| `Char`, `Any`, `Class` | Consume one scalar that matches | 1, plus 1 per class range compared | 1 |
+| `Char`, `Any`, `Class` | Consume one scalar that matches | 1, plus 1 per range of the class | 1 |
 | `Assert` | Zero-width test of one kind from the closed set below | 1, plus the ranges of its word-set table | 1 |
 | `Save` | Record a capture position | 1, plus the capture slots copied | 1 |
 | `Split`, `Jmp` | Control flow. `Split` targets are ordered by priority | 1 | 1 |
@@ -314,6 +314,12 @@ v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds five opcodes.
 | **`EqualText`** | Consume exactly the text recorded between a `Save` pair, compared scalar by scalar | 1 | The derived length bound |
 | **`Switch`** | Consume one scalar and go where its table sends that scalar; with no entry, the thread dies | 1, plus the bits of the table's length (a binary search) | 1 |
 | **`SamePrev`** | Consume one scalar equal to the one just before the position. Fails at offset 0, and at the start of a line under `each-line` | 1 | 1 |
+
+**The class charge is by size, not by work.** A `Class` is charged 1 plus its
+number of ranges before the character is tested, hit or miss. The test itself
+is one bit of a 128-bit map for an ASCII character and a binary search of the
+sorted ranges otherwise, so the charge is an upper bound on the compares, and
+steps do not depend on how the test is done.
 
 **A yes/no answer records no captures.** An `is_match` search stops at its
 first match and returns none of it, so its `Save`s record nothing and no
@@ -393,6 +399,95 @@ position. Work therefore stays within the `P × K × (N + 1)` model of SAFEX20
 stated there). Window work is charged to the match-step meter like any other
 VM work.
 
+**Start skip (modelled; tested by differential runs).** In an unanchored
+search, when no thread is alive and no match is recorded, the VM may pass over
+the positions where no match can begin, without executing them. It does so
+only for a program whose start closure (the instructions reached from
+instruction 0 without consuming) holds nothing but `Jmp`, `Split`, `Save`,
+`Char`, `Class` and `Switch`. A program whose start closure holds `Match`,
+`Assert`, `Look`, `Scan` or `EqualText` is never skipped, and neither is any
+extent but `search`.
+
+A position is passed over only if its character is one that no waiting
+instruction of the start closure accepts. The VM tests a superset of those
+characters (the first bytes of their UTF-8 forms), so it may stop at a position
+that turns out not to begin a match; it never passes one that does.
+
+**Each position passed over is charged exactly what executing it would have
+cost:** `q` match steps and one decode step, where `q` is the summed weight of
+the start closure's instructions. `q` is at most `P`. The skip never charges
+past a limit: it passes over at most
+`min((step limit - steps) / q, decode limit - decode steps)` characters and
+reads no more bytes than that before it is charged; the VM then goes on one
+position at a time, so a budget error is raised by the same charge as without
+the skip. A call's answer, its `Usage` (steps, decode steps, peak threads,
+workspace and memo bytes) and any error are the same with and without the
+skip. The `P × K × (N + 1)` model is unchanged: skipped positions are counted
+in `N`.
+
+The skip is not taken at a step where some thread read the character and went
+on, while the memo of dead states may hold a mark at or after the position (a
+dead state is dropped without charge, so the cost there is not `q`), when the
+start closure's threads would exceed `max_live_threads`, while a trace is
+recorded, or when a budget cannot pay for one position. A checked pattern can
+also be told not to skip (`without_start_skip`), and says whether it may
+(`has_start_skip`).
+
+This is not the literal-prefix prefilter of other engines. A prefix skip passes
+positions where a thread would have advanced, whose cost is not a constant, so
+it cannot be charged exactly.
+
+**The scan behind the skip.** Looking for the next byte of the set is one
+interface, `StartScan`: given the text, an offset, a limit on the bytes to
+pass and the set of lead bytes, it answers where to resume and how many
+characters lie between. The built-in implementation is safe
+code (fixed-size chunk loops the compiler can vectorise, checked against the
+exact set), so `safex-vm` keeps `forbid(unsafe_code)` and needs no dependency
+and no host authority. An application may inject another one.
+
+**Scanner work is not metered. It is bounded by the bytes handed over.** The
+text given to a scanner ends at the last character boundary at or below the
+offset plus the limit (and no later than the search's window), so that even a
+scanner that reads everything it is given reads, **in each call**, no more
+than the budget can still pay for. This holds for the built-in scan and for an
+injected one. It bounds a call to the scanner, not their sum: a scanner may
+stop early, and one that always stops at once is asked again at the next
+position, so one that also reads all it is given does unmetered work of up to
+that bound at every position walked. The built-in scan reads at most one
+32-byte chunk past where it stops.
+
+The contract of an implementation:
+- the landing is at or after the offset, at most the limit beyond it, not past
+  the text, and a character boundary;
+- it is **never past** the first character whose lead byte is in the set. It
+  may stop early, which only costs time; it may not stop late;
+- the count is exactly the characters between the offset and the landing.
+
+What the VM checks, by the way the scanner was injected:
+
+| A broken scanner that… | `with_start_scan` (checked) | `with_trusted_start_scan` |
+|---|---|---|
+| answers outside the limit, or inside a character | rejected | rejected |
+| miscounts | rejected: the VM counts again | rejected: the VM counts again |
+| lands late, past a possible match | rejected: the VM reads the passed bytes | **not detected: answers can be wrong** |
+
+A rejected answer is dropped and the rest of the call walks, so it costs time
+and changes nothing. Whatever an injected scanner answers, the VM never passes
+or charges more than the budget pays for. A panic in one is not caught.
+
+The check that nothing was passed reads the passed bytes again, so a checked
+scanner is no faster than the built-in one; it is for testing an
+implementation. Speed needs the trusted route, where one clause, "never past",
+rests on the implementation. Evidence for it is the conformance suite
+(`safex_vm::conformance::check_start_scan`, which any implementation can run)
+and, for `unsafe` code, Miri and a security review.
+
+**Two configurations are reported, and each figure says which it is.** (1) No
+`unsafe` anywhere: the built-in scan. This is SafeX as specified. (2) An
+optional SIMD backend using `unsafe` behind this interface, injected by the
+application through the trusted route. It would be a separate crate and is not
+built.
+
 **Iteration (modelled).** Under `leftmost-longest`, `find all`, `split` and
 `replace` may read past a match in search of a longer one, and repeating that
 for every match is quadratic in `N`. The VM therefore remembers failures
@@ -437,6 +532,19 @@ the program. `compile` computes them and refuses a program that no call could
 run (`SFX-LIM-006`, the SAFEX00 workspace limit); every call checks the same
 number again before it allocates, and takes the memo's room from what is left.
 The memo's queue is charged for its capacity, not its length.
+
+The workspace formula is over **fixed sizes**, written as constants: 32 bytes
+a thread, 16 a closure stack entry or `EqualText` state, 24 a kept state
+entry, 8 a word or a `Scan` bit word, and 48 a scanner. They are what the
+`safex-vm` structures measure on a 64-bit target, but they are not read from
+the build, so `Usage.workspace_bytes`, and which patterns `compile` admits
+against the workspace limit, do not move when a layout changes, and are the
+same on every target. That claim is about the workspace limit only:
+`max_program_bytes` and the memo's prices still follow `size_of`, so what they
+admit, and `Usage.memo_bytes`, can differ between builds. On every target a
+compile-time check keeps each structure within its constant, and on 64-bit
+targets a test compares the two; a structure that grows past its constant must
+raise it, as a deliberate change.
 
 **Keyword tries under `leftmost-first`.** There the order of the branches is
 the result (`ab|a` on `ab` is `ab`; `a|ab` is `a`), and a trie tries a shorter
@@ -1122,6 +1230,21 @@ memo's soundness under it is `tested`
 (`remembering_dead_states_changes_no_result_under_leftmost_first`,
 `negative_controls_broken_memos_are_caught`), not proved.
 
+For the start skip (§5.2):
+
+| Claim | Tests | Status |
+|---|---|---|
+| The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts. The first of each case's three texts, and the long-run texts, are also run under every smaller step, decode-step and live-thread limit (a sample of them when the use is above 800); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
+| The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
+| An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit | `tested` (`skip_tests.rs`, `conformance`) |
+| A scanner is handed no more than the budget pays for | A recording scanner under a small step budget, on both routes; a skip that ignores the budget and one that hands over the whole window as negative controls | `tested` (`skip_tests.rs`, `hostile.rs`) |
+
+The sweep does not take the workspace, output or result budgets, which the
+skip cannot move: the workspace is admitted before the search; the one charge
+against it during a search is `EqualText`'s, and a `search` pattern refuses
+that instruction; the skip never writes the memo; and output and result bytes
+follow the matches.
+
 ### 12.1 Work a match call does that no step pays for
 
 Setting a call up costs `O(P)`: the workspace lists, one scan bit set for each
@@ -1130,6 +1253,17 @@ one-letter text takes about 80 microseconds in a release build, whatever it
 charges, so many short calls (as input generation makes) run far slower per
 step than one long call. It is bounded by the program's budgets. It is left as
 it is: pooling the workspace across calls would change the API.
+
+Compiling a pattern for an unanchored search walks the start closure once to
+build the skip set, and reads each class's ranges once however many of its
+instructions name that class. So it is bounded by the program as counted, and
+is not charged separately.
+
+Compiling also makes a 128-bit ASCII map of each class, 16 bytes a class and at
+most 128 operations to fill. The maps and the skip set are **not** counted in
+`max_program_bytes` or `max_compile_steps`: they are small, and bounded by the
+program, which is counted. So which patterns compile, and every `Usage`, are
+what they were without them.
 
 ### 12.2 The CWE matrix for the VM (VER00)
 

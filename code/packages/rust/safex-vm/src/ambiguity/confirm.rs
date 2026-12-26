@@ -199,7 +199,7 @@ fn walk(
                     }
                 }
                 Inst::Look(window) => {
-                    let passes = looks.test(program, text, reader.pc, window, at, |cost| {
+                    let passes = looks.test(program, &[], text, reader.pc, window, at, |cost| {
                         budget.charge(cost)
                     })?;
                     if passes {

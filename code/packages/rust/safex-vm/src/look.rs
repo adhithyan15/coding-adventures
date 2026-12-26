@@ -25,10 +25,11 @@
 //! Position tests inside the window are answered at their real offsets. Under
 //! `each line` the window ends at a line break, as if the text did.
 
+use crate::class::{self, AsciiSet};
 use crate::error::MatchError;
 use crate::ir::Extent;
 use crate::program::{Inst, Program};
-use crate::vm::holds;
+use crate::vm::{frozen, holds};
 
 /// The lists one window simulation uses, reused from test to test.
 #[derive(Default)]
@@ -46,7 +47,8 @@ impl Scratch {
         if program.looks.is_empty() {
             return Some(0);
         }
-        let word = std::mem::size_of::<usize>() as u64;
+        // A fixed size, not the build's (see [`frozen`]).
+        let word = frozen::WORD;
         let code = program.longest_look() as u64;
         // `seen` is one word an instruction; the stack holds each round's
         // starts and two successors of each instruction run.
@@ -75,9 +77,12 @@ impl Scratch {
 
     /// Does the window of the `Look` at `pc` pass at byte `at`? `charge` is
     /// given the weight of every instruction run, before it runs.
+    // One simulation's inputs; a struct for them would be built at every call.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn test<E>(
         &mut self,
         program: &Program,
+        class_sets: &[AsciiSet],
         text: &str,
         pc: usize,
         window: usize,
@@ -135,9 +140,9 @@ impl Scratch {
             for pc in self.waiting.drain(..) {
                 let accepts = match program.insts[pc] {
                     Inst::Char(expected) => expected == c,
-                    Inst::Class(class) => program.classes[class]
-                        .iter()
-                        .any(|&(low, high)| (low..=high).contains(&u32::from(c))),
+                    Inst::Class(class) => {
+                        class::contains(class_sets.get(class), &program.classes[class], c)
+                    }
                     _ => false,
                 };
                 if accepts {
