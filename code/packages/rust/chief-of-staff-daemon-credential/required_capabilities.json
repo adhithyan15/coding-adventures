@@ -11,6 +11,12 @@
     },
     {
       "category": "fs",
+      "action": "read",
+      "target": "owner and mode of each directory from / to the configured operator credential path",
+      "justification": "Unix refuses a credential whose directory, or any directory above it, another user could change."
+    },
+    {
+      "category": "fs",
       "action": "create",
       "target": "configured operator credential path",
       "justification": "Gives a finished owner-only temporary file the absent credential name by hard link, without overwrite; on Windows creates that name directly with a protected current-user DACL."

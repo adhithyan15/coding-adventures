@@ -431,7 +431,9 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   call.
 - **Residual risk.** A dispatch that never returns still occupies its host's
   dispatch worker after the host is ended, so that host's restart is refused
-  (`DispatchBusy`) until it returns.
+  (`DispatchBusy`) until it returns. A tool call does not do this: the
+  dispatch worker waits for it no longer than the tool's deadline (D18S P2.6d-4
+  "Tool deadlines"), though the abandoned handler may keep its tool worker.
 
 ---
 

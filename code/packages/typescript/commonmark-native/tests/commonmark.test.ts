@@ -6,7 +6,7 @@
 // is tested including CommonMark block elements, inline elements, lists,
 // code blocks, raw HTML passthrough, and the safe XSS-prevention mode.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { markdownToHtml, markdownToHtmlSafe } from "../index.js";
 
 // ---------------------------------------------------------------------------

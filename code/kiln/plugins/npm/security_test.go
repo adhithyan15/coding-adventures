@@ -257,16 +257,16 @@ func TestStrictReadersRefuseOtherShapes(t *testing.T) {
 	for _, text := range []string{`[]`, `{"lockfileVersion":3}`, `{"lockfileVersion":3,"dependencies":{}}`,
 		head + `{"elsewhere":{}}}`, head + `{"node_modules/../x":{}}}`, head + `{"node_modules/x":1}}`,
 		head + `{"node_modules/x":{"Resolved":"y"}}}`} {
-		if err := checkLock(fakeHost{files: map[string]string{"l": text}}, "l", nil); err == nil {
+		if err := checkLock(fakeHost{files: map[string]string{"l": text}}, "l", nil, nil); err == nil {
 			t.Error("accepted " + text)
 		}
 	}
-	if err := checkLock(fakeHost{}, "absent", nil); err == nil {
+	if err := checkLock(fakeHost{}, "absent", nil, nil); err == nil {
 		t.Error("an absent lockfile passed")
 	}
 	ok := head + `{"":{},"../a":{},"../a/node_modules/x":{"version":"1.0.0","resolved":"https://registry.npmjs.org/x/-/x-1.0.0.tgz","integrity":"sha512-AA=="},` +
 		`"node_modules/a":{"resolved":"../a","link":true}}}`
-	if err := checkLock(fakeHost{files: map[string]string{"l": ok}}, "l", map[string]string{"a": "../a"}); err != nil {
+	if err := checkLock(fakeHost{files: map[string]string{"l": ok}}, "l", map[string]string{"a": "../a"}, nil); err != nil {
 		t.Error(err)
 	}
 }
@@ -363,7 +363,7 @@ func TestLockedAddressIsTheEntrysOwn(t *testing.T) {
 	const head = `{"lockfileVersion":3,"packages":{"node_modules/`
 	const integrity = `,"integrity":"sha512-AA=="}}}`
 	at := func(key, rest, url string) error {
-		return checkLock(fakeHost{files: map[string]string{"l": head + key + `":{` + rest + `"resolved":"https://registry.npmjs.org/` + url + `"` + integrity}}, "l", nil)
+		return checkLock(fakeHost{files: map[string]string{"l": head + key + `":{` + rest + `"resolved":"https://registry.npmjs.org/` + url + `"` + integrity}}, "l", nil, nil)
 	}
 	for name, c := range map[string][3]string{
 		"another package":  {"left", `"version":"1.0.0",`, "right/-/right-1.0.0.tgz"},

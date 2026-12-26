@@ -697,7 +697,7 @@ until then, and every address is answered. No firmware enforces this yet.
 ### The max-slew warnings
 
 They do not come from `hnl-verilog-votes`: its `sky130_postmap` vote is a Yosys technology-mapping equivalence check with no timing
-or slew analysis, and none of its records mentions slew. They come from a Tiny Tapeout GDS CI run of the wrapper `tt_um_ingot4`
+or slew analysis, and none of its records mentions slew. They come from a Tiny Tapeout GDS CI run of the wrapper `tt_um_ingot4` (since renamed `tt_um_adhithyan15_ingot4`)
 (sky130A, OpenLane 2 / OpenROAD, 2026-12-21; the log is not committed). In it: global-placement `repair_design` found 15 slew and 21 fanout
 violations and fixed them by inserting 55 buffers in 24 nets; `repair_timing` inserted 99 hold buffers for 103 hold-violating endpoints; the
 final checkers report **no setup violation, no hold violation and no max-capacitance violation**, but `Checker.MaxSlewViolations` warns of
