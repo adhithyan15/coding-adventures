@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: gh-pages-deployment
@@ -34,8 +34,10 @@ concurrency:
   queue: max
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -49,26 +51,26 @@ jobs:
 
       - name: Install renderer dependencies
         run: |
-          (cd code/packages/typescript/directed-graph && npm install --ignore-scripts)
-          (cd code/packages/typescript/grammar-tools && npm install --ignore-scripts)
-          (cd code/packages/typescript/lexer && npm install --ignore-scripts)
-          (cd code/packages/typescript/state-machine && npm install --ignore-scripts)
-          (cd code/packages/typescript/lattice-lexer && npm install --ignore-scripts)
-          (cd code/packages/typescript/parser && npm install --ignore-scripts)
-          (cd code/packages/typescript/lattice-parser && npm install --ignore-scripts)
-          (cd code/packages/typescript/lattice-ast-to-css && npm install --ignore-scripts)
-          (cd code/packages/typescript/pixel-container && npm install --ignore-scripts)
-          (cd code/packages/typescript/paint-instructions && npm install --ignore-scripts)
-          (cd code/packages/typescript/paint-vm && npm install --ignore-scripts)
-          (cd code/packages/typescript/paint-vm-canvas && npm install --ignore-scripts)
-          (cd code/packages/typescript/paint-vm-svg && npm install --ignore-scripts)
-          (cd code/packages/typescript/barcode-layout-1d && npm install --ignore-scripts)
-          (cd code/packages/typescript/code39 && npm install --ignore-scripts)
-          (cd code/packages/typescript/lattice-transpiler && npm install --ignore-scripts)
-          (cd code/packages/typescript/vite-plugin-lattice && npm install --ignore-scripts)
+          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts)
+          (cd code/packages/typescript/grammar-tools && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-ast-to-css && npm ci --ignore-scripts)
+          (cd code/packages/typescript/pixel-container && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-instructions && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm-canvas && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm-svg && npm ci --ignore-scripts)
+          (cd code/packages/typescript/barcode-layout-1d && npm ci --ignore-scripts)
+          (cd code/packages/typescript/code39 && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-transpiler && npm ci --ignore-scripts)
+          (cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)
 
       - name: Install app dependencies
-        run: (cd code/programs/typescript/code39-visualizer && npm install --ignore-scripts)
+        run: (cd code/programs/typescript/code39-visualizer && npm ci --ignore-scripts)
 
       - name: Build
         run: (cd code/programs/typescript/code39-visualizer && npm run build)
@@ -79,10 +81,33 @@ jobs:
           cd code/programs/typescript/code39-visualizer
           node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
+      - name: Upload the built site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: code/programs/typescript/code39-visualizer/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the write token, so it runs nothing from this repository: no
+  # checkout and no install, only the built files and the publish action.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+
       - name: Deploy to GitHub Pages (code39/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/code39-visualizer/dist
+          publish_dir: site
           destination_dir: code39
           keep_files: true

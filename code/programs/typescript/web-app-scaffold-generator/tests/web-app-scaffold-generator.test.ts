@@ -90,7 +90,7 @@ describe("generateVisualizationApp", () => {
     expect(main).toContain(`import "./styles/app.lattice";`);
     expect(lattice).toContain(`@mixin panel-surface`);
     expect(build).toContain("cd ../../../packages/typescript/lattice-transpiler && npm ci");
-    expect(build).toContain("cd ../../../packages/typescript/code39 && npm install");
+    expect(build).toContain("cd ../../../packages/typescript/code39 && npm ci");
     expect(viteConfig).toContain('base: "/coding-adventures/code39/"');
     expect(workflow).toContain('destination_dir: code39');
     expect(workflow).toContain('code/programs/typescript/code39-visualizer/**');
@@ -226,22 +226,71 @@ describe("generated app styles", () => {
 
     for (const file of ["deploy-a.yml", "release-a-desktop.yml"]) {
       const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", file), "utf8");
-      expect(workflow).toContain("(cd code/packages/typescript/vite-plugin-lattice && npm install");
+      expect(workflow).toMatch(/\(cd code\/packages\/typescript\/vite-plugin-lattice && npm (ci|install)/);
       // A bare `cd` would leave the shell inside the first package.
       expect(/^ {10}cd code\/packages\//m.test(workflow)).toBe(false);
     }
   });
 
-  it("has the deploy workflow check the built output before publishing it", async () => {
+  /** The generated deploy workflow, cut into its two jobs. */
+  async function generatedDeploy() {
     const repoRoot = makeRepoRoot();
-    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
     const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
-    const build = workflow.indexOf("npm run build");
-    const check = workflow.indexOf(
+    const [head, afterHead = ""] = workflow.split("\njobs:\n");
+    const [build = "", publish = ""] = afterHead.split("\n  publish:\n");
+    const app = (...parts: string[]) =>
+      fs.readFileSync(path.join(repoRoot, "code", "programs", "typescript", "a", ...parts), "utf8");
+    return { workflow, head: head!, build, publish, app };
+  }
+
+  it("builds with read access only, then publishes from a second job", async () => {
+    const { workflow, head, build, publish } = await generatedDeploy();
+    expect(head).toContain("\npermissions:\n  contents: read\n");
+    expect(build).toContain("  build:\n");
+    expect(build).toContain("    permissions:\n      contents: read\n");
+    expect(build).not.toContain("contents: write");
+    expect(build).toContain("persist-credentials: false");
+    expect(publish).toContain("    needs: build\n");
+    expect(publish).toContain("    permissions:\n      contents: write\n");
+    expect(workflow.split("contents: write").length).toBe(2);
+  });
+
+  it("runs nothing from the repository in the job that holds the write token", async () => {
+    const { publish } = await generatedDeploy();
+    expect(publish).not.toContain("run:");
+    expect(publish).not.toContain("actions/checkout");
+    const uses = [...publish.matchAll(/uses: (\S+)/g)].map((match) => match[1]!);
+    expect(uses).toEqual([
+      "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453",
+    ]);
+    expect(publish).toContain("publish_dir: site\n");
+  });
+
+  it("installs from lock files, builds, checks and uploads, in that order", async () => {
+    const { workflow, build } = await generatedDeploy();
+    expect(workflow).not.toContain("npm install");
+    const positions = [
+      "(cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)",
+      "cd code/programs/typescript/a\n          npm ci --ignore-scripts\n",
+      "npm run build",
       "cd code/programs/typescript/a\n          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist\n",
-    );
-    const publish = workflow.indexOf("uses: peaceiris/actions-gh-pages@");
-    expect(build > -1 && check > build && publish > check).toBe(true);
+      "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+    ].map((step) => build.indexOf(step));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(build).toContain("path: code/programs/typescript/a/dist\n");
+  });
+
+  it("has BUILD use npm ci only, and tells the author to commit the lock", async () => {
+    const { app } = await generatedDeploy();
+    for (const file of ["BUILD", "BUILD_windows"]) {
+      expect(app(file)).not.toContain("npm install");
+      expect(app(file)).toContain("cd ../../../programs/typescript/a && npm ci\n");
+    }
+    expect(app("README.md")).toContain("npm install --package-lock-only --ignore-scripts");
+    expect(app("README.md")).toContain("commit `package-lock.json`");
   });
 
   it("checks the built app for the compiler, after building it", async () => {
@@ -596,9 +645,11 @@ describe("runCli", () => {
 
     const appRoot = path.join(repoRoot, "code", "programs", "typescript", "code39-visualizer");
     expect(fs.existsSync(path.join(appRoot, "package.json"))).toBe(true);
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
     expect(logs[0]).toContain("Created visualization app at ");
     expect(logs[0]).toContain("code/programs/typescript/code39-visualizer");
+    expect(logs[1]).toContain("npm install --package-lock-only --ignore-scripts");
+    expect(logs[1]).toContain("commit package-lock.json");
   });
 
   it("requires renderer-app for electron wrappers", async () => {

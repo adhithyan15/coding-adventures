@@ -117,11 +117,11 @@ jobs:
       - name: Validate native and Rust-core implementation coverage
         run: python3 code/scripts/validate_neural_learning_implementation_coverage.py
 
-  build-and-deploy:
+  build:
     needs: validate-language-consumers
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -138,33 +138,33 @@ jobs:
 
       - name: Install local source dependencies
         run: |
-          cd code/packages/typescript/directed-graph && npm install --omit=dev --ignore-scripts
-          cd ../state-machine && npm install --omit=dev --ignore-scripts
-          cd ../cli-builder && npm install --omit=dev --ignore-scripts
-          cd ../grammar-tools && npm install --omit=dev --ignore-scripts
-          cd ../lexer && npm install --omit=dev --ignore-scripts
-          cd ../parser && npm install --omit=dev --ignore-scripts
-          cd ../lattice-lexer && npm install --omit=dev --ignore-scripts
-          cd ../lattice-parser && npm install --omit=dev --ignore-scripts
-          cd ../lattice-ast-to-css && npm install --omit=dev --ignore-scripts
-          cd ../lattice-transpiler && npm install --omit=dev --ignore-scripts
+          cd code/packages/typescript/directed-graph && npm ci --omit=dev --ignore-scripts
+          cd ../state-machine && npm ci --omit=dev --ignore-scripts
+          cd ../cli-builder && npm ci --omit=dev --ignore-scripts
+          cd ../grammar-tools && npm ci --omit=dev --ignore-scripts
+          cd ../lexer && npm ci --omit=dev --ignore-scripts
+          cd ../parser && npm ci --omit=dev --ignore-scripts
+          cd ../lattice-lexer && npm ci --omit=dev --ignore-scripts
+          cd ../lattice-parser && npm ci --omit=dev --ignore-scripts
+          cd ../lattice-ast-to-css && npm ci --omit=dev --ignore-scripts
+          cd ../lattice-transpiler && npm ci --omit=dev --ignore-scripts
           # Build-time Lattice compiler; it keeps its dev dependency on vite.
-          cd ../vite-plugin-lattice && npm install --ignore-scripts
-          cd ../matrix-rust-napi && npm install --omit=dev --ignore-scripts
-          cd ../matrix && npm install --omit=dev --ignore-scripts
-          cd ../multi-directed-graph && npm install --omit=dev --ignore-scripts
-          cd ../neural-network && npm install --omit=dev --ignore-scripts
-          cd ../neural-graph-vm && npm install --omit=dev --ignore-scripts
-          cd ../pixel-container && npm install --omit=dev --ignore-scripts
-          cd ../paint-instructions && npm install --omit=dev --ignore-scripts
-          cd ../paint-vm && npm install --omit=dev --ignore-scripts
-          cd ../paint-vm-svg && npm install --omit=dev --ignore-scripts
-          cd ../two-layer-network && npm install --omit=dev --ignore-scripts
+          cd ../vite-plugin-lattice && npm ci --ignore-scripts
+          cd ../matrix-rust-napi && npm ci --omit=dev --ignore-scripts
+          cd ../matrix && npm ci --omit=dev --ignore-scripts
+          cd ../multi-directed-graph && npm ci --omit=dev --ignore-scripts
+          cd ../neural-network && npm ci --omit=dev --ignore-scripts
+          cd ../neural-graph-vm && npm ci --omit=dev --ignore-scripts
+          cd ../pixel-container && npm ci --omit=dev --ignore-scripts
+          cd ../paint-instructions && npm ci --omit=dev --ignore-scripts
+          cd ../paint-vm && npm ci --omit=dev --ignore-scripts
+          cd ../paint-vm-svg && npm ci --omit=dev --ignore-scripts
+          cd ../two-layer-network && npm ci --omit=dev --ignore-scripts
 
       - name: Install app dependencies
         run: |
           cd code/programs/typescript/ml-learning-visualizer
-          npm install --ignore-scripts
+          npm ci --ignore-scripts
 
       - name: Build
         run: |
@@ -177,10 +177,33 @@ jobs:
           cd code/programs/typescript/ml-learning-visualizer
           node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
+      - name: Upload the built site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: code/programs/typescript/ml-learning-visualizer/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the write token, so it runs nothing from this repository: no
+  # checkout and no install, only the built files and the publish action.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+
       - name: Deploy to GitHub Pages (ml-learning/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/ml-learning-visualizer/dist
+          publish_dir: site
           destination_dir: ml-learning
           keep_files: true

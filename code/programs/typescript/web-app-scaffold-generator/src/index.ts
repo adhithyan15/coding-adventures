@@ -218,9 +218,9 @@ function withLatticeChain(packageDeps: string[]): string[] {
  * shares one shell, so each `cd` is kept inside a subshell; otherwise the
  * second relative `cd` would start from the first package and fail.
  */
-function workflowInstalls(packageDeps: string[], flags = ""): string {
+function workflowInstalls(packageDeps: string[], command = "install", flags = ""): string {
   return withLatticeChain(packageDeps)
-    .map((dep) => `          (cd code/packages/typescript/${dep} && npm install${flags})`)
+    .map((dep) => `          (cd code/packages/typescript/${dep} && npm ${command}${flags})`)
     .join("\n");
 }
 
@@ -491,6 +491,33 @@ ul {
 `;
 }
 
+/** How a generated app gets the lock file that `npm ci` installs from. */
+const LOCK_COMMAND = "npm install --package-lock-only --ignore-scripts";
+
+function rendererReadme(name: string, description: string): string {
+  return `# ${name}
+
+${description}
+
+## First: create and commit the lock file
+
+\`BUILD\` and the deploy workflow install with \`npm ci\`, which fails without a
+lock file. The generator does not write one, because resolving versions needs
+the registry. Run this once in this directory, and again whenever
+\`package.json\` changes, then commit \`package-lock.json\`:
+
+\`\`\`bash
+${LOCK_COMMAND}
+\`\`\`
+
+## Development
+
+\`\`\`bash
+bash BUILD
+\`\`\`
+`;
+}
+
 function rendererBuild(name: string, packageDeps: string[]): string {
   // The directive makes the build graph order test-bootstrap first; the next
   // two lines install and compile it so `npm test` can import it.
@@ -503,9 +530,10 @@ function rendererBuild(name: string, packageDeps: string[]): string {
   lines.push(
     ...packageDeps
       .filter((dep) => !LATTICE_BUILD_CHAIN.includes(dep))
-      .map((dep) => `cd ../../../packages/typescript/${dep} && npm install`),
+      .map((dep) => `cd ../../../packages/typescript/${dep} && npm ci`),
   );
-  lines.push(`cd ../../../programs/typescript/${name} && npm install`);
+  // `npm ci` needs the lock file that the author commits once (see the README).
+  lines.push(`cd ../../../programs/typescript/${name} && npm ci`);
   lines.push("npm run build");
   // Fails if the Lattice compiler ended up in what was just built.
   lines.push("node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist");
@@ -516,8 +544,8 @@ function rendererBuild(name: string, packageDeps: string[]): string {
 function visualizationWorkflow(name: string, pagesSlug: string, packageDeps: string[]): string {
   const dependencyPaths = withLatticeChain(packageDeps);
   const pathLines = dependencyPaths.map((dep) => `      - "code/packages/typescript/${dep}/**"`).join("\n");
-  // This job holds a write token, so no dependency may run an install script.
-  const installLines = workflowInstalls(packageDeps, " --ignore-scripts");
+  // Installs are locked and run no dependency's install scripts.
+  const installLines = workflowInstalls(packageDeps, "ci", " --ignore-scripts");
 
   return `name: Deploy ${titleFromKebab(name)}
 
@@ -530,11 +558,14 @@ ${pathLines === "" ? "" : `${pathLines}\n`}      - ".github/workflows/deploy-${p
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-deploy:
+  # Runs the dependency tree, so it holds no write access.
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -550,10 +581,11 @@ jobs:
         run: |
 ${installLines}
 
+      # Needs the app's committed package-lock.json.
       - name: Install app dependencies
         run: |
           cd code/programs/typescript/${name}
-          npm install --ignore-scripts
+          npm ci --ignore-scripts
 
       - name: Build
         run: |
@@ -566,11 +598,34 @@ ${installLines}
           cd code/programs/typescript/${name}
           node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
+      - name: Upload the built site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: code/programs/typescript/${name}/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the write token, so it runs nothing from this repository: no
+  # checkout and no install, only the built files and the publish action.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+
       - name: Deploy to GitHub Pages (${pagesSlug}/ subdirectory)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: \${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/${name}/dist
+          publish_dir: site
           destination_dir: ${pagesSlug}
           keep_files: true
 `;
@@ -943,6 +998,7 @@ export async function generateVisualizationApp(options: GenerateVisualizationOpt
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {
     ...commonFiles(options.name, options.description),
+    "README.md": rendererReadme(options.name, options.description),
     "package.json": rendererPackageJson(options.name, options.description, packageDeps),
     "tsconfig.json": rendererTsConfig(),
     "vite.config.ts": rendererViteConfig(pagesSlug),
@@ -1079,6 +1135,7 @@ export async function runCli(argv: string[]): Promise<void> {
     }, command.force);
 
     console.log(`Created visualization app at ${repoRelative(appDir(repoRoot, command.name), repoRoot)}`);
+    console.log(`Next: run \`${LOCK_COMMAND}\` there and commit package-lock.json.`);
     return;
   }
 
