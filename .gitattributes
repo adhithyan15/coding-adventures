@@ -120,3 +120,4 @@ code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vm-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/jit-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/brainfuck-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
