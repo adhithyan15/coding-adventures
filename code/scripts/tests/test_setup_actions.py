@@ -9,15 +9,14 @@ is executed with stand-in programs that only record how they were called, and
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import io
 import json
 import os
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -30,14 +29,12 @@ CHROME = ROOT / ".github/actions/setup-chrome"
 UV_USE = "./.github/actions/setup-uv"
 CHROME_USE = "./.github/actions/setup-chrome"
 
-spec = importlib.util.spec_from_file_location("setup_chrome_install", CHROME / "install.py")
-assert spec is not None and spec.loader is not None
-chrome = importlib.util.module_from_spec(spec)
-# Importing must not leave a __pycache__ inside the action's directory.
-previous = sys.dont_write_bytecode
-sys.dont_write_bytecode = True
-spec.loader.exec_module(chrome)
-sys.dont_write_bytecode = previous
+# Compiled from source rather than imported, so no __pycache__ appears inside
+# the action's directory.
+chrome = types.ModuleType("setup_chrome_install")
+chrome.__file__ = str(CHROME / "install.py")
+exec(compile((CHROME / "install.py").read_text(encoding="utf-8"), chrome.__file__, "exec"),
+     chrome.__dict__)
 
 
 def steps_using(use: str):
