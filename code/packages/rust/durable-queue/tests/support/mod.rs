@@ -112,7 +112,7 @@ where
 }
 
 /// The operator's way back into a damaged log.
-struct Salvage<M: LogMedium>(M);
+pub struct Salvage<M: LogMedium>(pub M);
 
 impl<M: LogMedium> RecordSource for Salvage<M> {
     type Error = M::Error;

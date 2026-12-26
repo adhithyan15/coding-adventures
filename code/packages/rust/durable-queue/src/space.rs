@@ -12,7 +12,7 @@
 
 use record_log::Geometry;
 
-use crate::record::{worst_history, META, WORST_KEY, WORST_LATEST, WORST_SUBSCRIBER};
+use crate::record::{worst_history, MAX_OWNER, META, WORST_KEY, WORST_LATEST, WORST_SUBSCRIBER};
 use crate::types::QueueConfig;
 
 /// Header size and record overhead of the `record-log` format (DQ00).
@@ -39,7 +39,7 @@ impl Packer {
             used: 0,
             segments: 1,
         };
-        packer.add(META);
+        packer.add(META + 1 + MAX_OWNER);
         packer
     }
 
@@ -106,6 +106,23 @@ mod tests {
             let mut packer = Packer::new(geometry);
             packer.add(len);
             assert_eq!(packer.segments != u64::MAX, fits, "{len}");
+        }
+    }
+
+    /// The first record of a snapshot may carry the longest owner tag.
+    #[test]
+    fn the_first_record_is_counted_with_the_longest_owner_tag() {
+        let geometry = Geometry {
+            segments: 4,
+            segment_bytes: 240,
+            erased: 0xFF,
+            write_unit: 1,
+        };
+        // 200 bytes, less the first record (24 + 19 + 33) and an overhead.
+        for (len, segments) in [(100, 1), (101, 2)] {
+            let mut packer = Packer::new(geometry);
+            packer.add(len);
+            assert_eq!(packer.segments, segments, "{len}");
         }
     }
 

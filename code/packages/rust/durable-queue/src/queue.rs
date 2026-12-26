@@ -520,12 +520,6 @@ impl<S: RecordStore> Queue<S> {
             None if self.state.next_id != 1 => return Err(QueueError::OtherOwner),
             None => {}
         }
-        // The snapshot must still fit with the longest tag in its first record.
-        let mut packer = Packer::new(self.geometry);
-        packer.add(1 + MAX_OWNER);
-        if packer.finish(&self.config) > u64::from(self.reserve) {
-            return Err(QueueError::Full);
-        }
         self.state.owner = Some(mark.to_vec());
         // A failure poisons the queue, so the tag in memory cannot be used.
         self.compact_now()

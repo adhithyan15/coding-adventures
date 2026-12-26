@@ -73,6 +73,8 @@ fn whatever_publish_accepted_still_compacts() {
             let Ok((mut q, _)) = open_with(&mut medium, reserve, small()) else {
                 continue;
             };
+            // The longest owner tag takes its place in the snapshot too.
+            let _ = q.claim_owner(&[7; MAX_OWNER]);
             q.subscribe(&topic(), &reader()).unwrap();
             let mut n = 0;
             loop {
@@ -123,13 +125,11 @@ fn a_queue_whose_messages_no_longer_fit_is_refused_and_left_alone() {
     assert_eq!(q.compact(), Ok(()));
 }
 
-/// Where the reserve has no slack at all, even the owner tag does not fit, and
-/// claiming says `Full` instead of promising a snapshot it cannot write.
+/// The reserve `open` accepts already has room for the longest owner tag, at
+/// every segment size.
 #[test]
-fn an_owner_tag_that_would_not_fit_the_snapshot_is_refused() {
-    let mut refused = 0;
-    for (segment_bytes, history) in (470..900).flat_map(|s| (0..6).map(move |h| (s, h))) {
-        let small = || QueueConfig { history, ..small() };
+fn an_accepted_queue_can_always_be_claimed_and_compacted() {
+    for segment_bytes in 470..900 {
         let geometry = Geometry {
             segments: 40,
             segment_bytes,
@@ -141,14 +141,7 @@ fn an_owner_tag_that_would_not_fit_the_snapshot_is_refused() {
         let Some(reserve) = smallest else { continue };
         let mut medium = MemoryMedium::new(geometry);
         let (mut q, _) = open_with(&mut medium, reserve, small()).unwrap();
-        match q.claim_owner(&[7; MAX_OWNER]) {
-            Ok(()) => assert_eq!(q.compact(), Ok(())),
-            Err(e) => {
-                assert_eq!(e, QueueError::Full);
-                assert_eq!(q.owner(), None);
-                refused += 1;
-            }
-        }
+        assert_eq!(q.claim_owner(&[7; MAX_OWNER]), Ok(()));
+        assert_eq!(q.compact(), Ok(()), "{segment_bytes}/{reserve}");
     }
-    assert!(refused > 0);
 }
