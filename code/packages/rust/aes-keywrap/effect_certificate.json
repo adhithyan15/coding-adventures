@@ -1,0 +1,27 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/aes-keywrap",
+  "source_digest": "9b73b51b0f48927a2eb7619ee8b382a63d22ffb1ed6b8b9530f6434a046f1452",
+  "manifest_digest": "1816c722e35fdd723a2290be18ac12f77af49b2b1c3f2bd3e44e7853bf8d4ffd",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new(key: &[u8; KEY_LEN]) -> Self",
+      "effects": []
+    },
+    {
+      "name": "wrap",
+      "signature": "pub fn wrap(&self, plain: &[u8], wrapped: &mut [u8]) -> Result<(), KeyWrapError>",
+      "effects": []
+    },
+    {
+      "name": "unwrap",
+      "signature": "pub fn unwrap(&self, wrapped: &[u8], plain: &mut [u8]) -> Result<(), KeyWrapError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

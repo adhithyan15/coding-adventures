@@ -867,6 +867,7 @@ members = [
     "ed25519",
     "aes",
     "aes-cmac",
+    "aes-keywrap",
     "aes-modes",
     "chacha20-poly1305",
     "blake2b",
