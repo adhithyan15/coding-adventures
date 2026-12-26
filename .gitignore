@@ -208,6 +208,7 @@ build_output.txt
 /code/packages/rust/mosaic-emit-webcomponent/CHANGELOG.md
 /code/packages/rust/mosaic-ios-project/CHANGELOG.md
 /code/packages/rust/mosaic-microbenchmark/CHANGELOG.md
+/code/packages/rust/mosaic-parser/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
