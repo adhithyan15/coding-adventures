@@ -553,8 +553,8 @@ export function CanvasTable<T>({
     );
     const logicalH = ROW_HEIGHT + data.length * ROW_HEIGHT;
 
-    // A very wide table is scaled by less, so that it still draws.
-    const dpr = backingRatio(ratio, logicalW);
+    // A very wide or tall table is scaled by less, so that it still draws.
+    const dpr = backingRatio(ratio, logicalW, logicalH);
 
     // Set canvas dimensions for DPR
     canvas.width = logicalW * dpr;

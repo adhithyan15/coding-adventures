@@ -12,8 +12,8 @@
 - **Behaviour:** `CanvasTable` now redraws when its container is resized, at
   most once per animation frame. `CanvasHost` needs `frames` for that.
 - **Behaviour:** the container's first width is capped like a reported one, and
-  a canvas wider than 32,767 device pixels is scaled by less instead of going
-  blank.
+  a canvas that would pass 32,767 device pixels in width or height is scaled by
+  less instead of going blank.
 - Removed two theme fallbacks that could never be reached (`color` after
   `--body-text`, `--tab-active` after `--panel-header`): each followed a value
   that already had a default.

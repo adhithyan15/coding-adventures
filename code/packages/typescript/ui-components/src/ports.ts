@@ -190,13 +190,17 @@ export function initialCanvasWidth(container: { readonly clientWidth: number }):
   return safeCanvasWidth(container.clientWidth || 800, 800);
 }
 
-/** The widest backing store a browser reliably gives a canvas, in device pixels. */
-export const MAX_BACKING_WIDTH = 32_767;
+/**
+ * The longest side of a backing store a browser reliably gives a canvas, in
+ * device pixels: past that it leaves the canvas blank.
+ */
+export const MAX_BACKING_SIDE = 32_767;
 
 /**
- * `ratio`, lowered where `logicalWidth` times it would pass
- * {@link MAX_BACKING_WIDTH}: past that a browser leaves the canvas blank.
+ * `ratio`, lowered as far as it must be for neither side times it to pass
+ * {@link MAX_BACKING_SIDE}.
  */
-export function backingRatio(ratio: number, logicalWidth: number): number {
-  return logicalWidth * ratio > MAX_BACKING_WIDTH ? MAX_BACKING_WIDTH / logicalWidth : ratio;
+export function backingRatio(ratio: number, logicalWidth: number, logicalHeight: number): number {
+  const longest = Math.max(logicalWidth, logicalHeight);
+  return longest * ratio > MAX_BACKING_SIDE ? MAX_BACKING_SIDE / longest : ratio;
 }

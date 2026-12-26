@@ -14,7 +14,7 @@ import { fakeCanvas, fakeDragTarget, fakeResize, fakeStyle, fakeTableHost } from
 import {
   backingRatio,
   initialCanvasWidth,
-  MAX_BACKING_WIDTH,
+  MAX_BACKING_SIDE,
   MAX_CANVAS_WIDTH,
   MAX_STYLE_VALUE_LENGTH,
   safeCanvasWidth,
@@ -406,20 +406,38 @@ describe("canvas width limits", () => {
   });
 
   it("CWE-400, CWE-1284: a wide canvas lowers its ratio so the backing store fits", () => {
-    for (const [width, scale] of [[20_000, MAX_BACKING_WIDTH / 20_000], [1000, 4]] as const) {
+    for (const [width, scale] of [[20_000, MAX_BACKING_SIDE / 20_000], [1000, 4]] as const) {
       const host = fakeCanvas({ ratio: 4 });
       const { container } = render(
         <CanvasTable host={host} columns={[{ id: "n", header: "N", accessor: "name", width }]} data={data} />,
       );
       const canvas = container.querySelector("canvas")!;
       const logical = parseFloat(canvas.style.width);
-      expect(canvas.width <= MAX_BACKING_WIDTH).toBe(true);
-      expect(canvas.width).toBe(Math.floor(logical * Math.min(4, MAX_BACKING_WIDTH / logical)));
+      expect(canvas.width <= MAX_BACKING_SIDE).toBe(true);
+      expect(canvas.width).toBe(Math.floor(logical * Math.min(4, MAX_BACKING_SIDE / logical)));
       if (width === 20_000) {
         expect(host.calls.find(([name]) => name === "setTransform")![1]).toEqual([scale, 0, 0, scale, 0, 0]);
       }
       cleanup();
     }
-    expect(backingRatio(2, 0)).toBe(2);
+    expect(backingRatio(2, 0, 0)).toBe(2);
+  });
+
+  it("CWE-400, CWE-1284: a tall table, and a wide and tall one, fit on both sides", () => {
+    const rows = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `${i}` }));
+    for (const [width, count] of [[100, 1000], [40_000, 1000], [20_000, 2000]] as const) {
+      const host = fakeCanvas({ ratio: 4 });
+      const { container } = render(
+        <CanvasTable host={host} columns={[{ id: "n", header: "N", accessor: "name", width }]} data={rows(count)} />,
+      );
+      const canvas = container.querySelector("canvas")!;
+      const [logicalW, logicalH] = [parseFloat(canvas.style.width), parseFloat(canvas.style.height)];
+      const scale = MAX_BACKING_SIDE / Math.max(logicalW, logicalH);
+      expect(logicalH * 4 > MAX_BACKING_SIDE).toBe(true);
+      expect(host.calls.find(([name]) => name === "setTransform")![1]).toEqual([scale, 0, 0, scale, 0, 0]);
+      expect([canvas.width, canvas.height]).toEqual([Math.floor(logicalW * scale), Math.floor(logicalH * scale)]);
+      expect(canvas.width <= MAX_BACKING_SIDE && canvas.height <= MAX_BACKING_SIDE).toBe(true);
+      cleanup();
+    }
   });
 });

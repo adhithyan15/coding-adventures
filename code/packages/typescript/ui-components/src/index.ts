@@ -68,7 +68,7 @@ export type {
   TableHost,
 } from "./ports.js";
 export {
-  MAX_BACKING_WIDTH,
+  MAX_BACKING_SIDE,
   MAX_CANVAS_WIDTH,
   MAX_PIXEL_RATIO,
   MAX_STYLE_VALUE_LENGTH,
