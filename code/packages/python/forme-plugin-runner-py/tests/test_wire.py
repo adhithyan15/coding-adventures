@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import tracemalloc
+from collections.abc import Callable
+
 from coding_adventures_test_bootstrap import (
-    MonkeyPatch,
     Suite,
     parametrize,
     raises,
@@ -9,7 +11,6 @@ from coding_adventures_test_bootstrap import (
     run_main,
 )
 
-from forme_plugin_runner import wire
 from forme_plugin_runner.wire import FrameDecoder, ProtocolError, decode_wire_value, encode_frame
 
 
@@ -43,18 +44,35 @@ def test_wire_rejects_invalid_envelopes_and_bounds() -> None:
         encode_frame({"value": bytes(4096)}, 4096)
 
 
+def _peak_bytes(call: Callable[[], object]) -> int:
+    """The most memory Python held at once while ``call`` ran."""
+    tracemalloc.start()
+    try:
+        call()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
 def test_wire_preflights_large_values_before_json_or_base64_allocation() -> None:
-    def unexpected(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("amplifying encoder was called before the bound check")
+    """An over-bound value is refused without being serialized first.
 
-    with MonkeyPatch() as monkeypatch:
-        monkeypatch.setattr(wire.json, "dumps", unexpected)
-        with raises(ProtocolError, match="bound"):
-            encode_frame({"value": "x" * 4096}, 64)
+    The inputs are 8 MB and already allocated.  JSON would copy the string and
+    base64 would expand the bytes to about 11 MB, so a peak under 1 MB shows
+    that neither encoder ran.
+    """
+    size = 8 * 1024 * 1024
+    text = {"value": "x" * size}
+    blob = {"value": bytes(size)}
 
-        monkeypatch.setattr(wire.base64, "b64encode", unexpected)
+    def refused(message: dict[str, object]) -> None:
         with raises(ProtocolError, match="bound"):
-            encode_frame({"value": bytes(4096)}, 64)
+            encode_frame(message, 64)
+
+    assert _peak_bytes(lambda: refused(text)) < 1024 * 1024
+    assert _peak_bytes(lambda: refused(blob)) < 1024 * 1024
+    # Negative control: when the encoders do run, the probe sees them.
+    assert _peak_bytes(lambda: encode_frame(blob, 2 * size)) > size
 
 
 def test_wire_serializes_one_bounded_private_snapshot() -> None:
