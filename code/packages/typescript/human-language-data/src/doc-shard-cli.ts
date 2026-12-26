@@ -628,6 +628,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/rust/html-tree-builder/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/state-machine-tokenizer/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

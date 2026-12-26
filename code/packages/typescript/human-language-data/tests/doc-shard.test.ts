@@ -156,6 +156,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // A 0.1.0 and an Unreleased section each; sharded before the #23619 change.
   "code/packages/rust/html-lexer/CHANGELOG.md": 2,
   "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
+  // One Unreleased section; sharded before the #23619 change.
+  "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
