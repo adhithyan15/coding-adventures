@@ -235,8 +235,8 @@ fn diff(old: &serde_json::Value, new: &serde_json::Value) -> (Vec<String>, Vec<S
     (out, skips)
 }
 
-/// The cells that got worse: good before and not good now, or failing before
-/// in one class and now in another.  `gen` prints these and refuses to record
+/// The cells that got worse: good before and not good now (including no longer
+/// run), gone altogether, or failing before in one class and now in another.  `gen` prints these and refuses to record
 /// them unless the regression is accepted on purpose.
 fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> {
     // How much evidence a class carries, lowest first:
@@ -262,15 +262,26 @@ fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> 
     let op = old["programs"].as_object().unwrap_or(&empty);
     let np = new["programs"].as_object().unwrap_or(&empty);
     let mut out = vec![];
-    for (id, nrow) in np {
-        let Some(orow) = op.get(id) else { continue };
-        let (oc, nc) = (orow["cells"].as_object().unwrap_or(&empty), nrow["cells"].as_object().unwrap_or(&empty));
-        for (col, ncell) in nc {
-            let (Some(o), Some(n)) = (oc.get(col).and_then(|c| c["class"].as_str()), ncell["class"].as_str()) else { continue };
-            if o == n || n.starts_with("not-run") {
+    // Walk the committed cells, so that one which has disappeared (or whose
+    // whole program has) is seen rather than silently never visited.
+    for (id, orow) in op {
+        let oc = orow["cells"].as_object().unwrap_or(&empty);
+        let nc = np.get(id).and_then(|r| r["cells"].as_object()).unwrap_or(&empty);
+        for (col, ocell) in oc {
+            let Some(o) = ocell["class"].as_str() else { continue };
+            let Some(n) = nc.get(col).and_then(|c| c["class"].as_str()) else {
+                out.push(format!("REGRESSED {id} [{col}]: {o} -> (absent)"));
+                continue;
+            };
+            if o == n {
                 continue;
             }
-            if rank(n) < rank(o) {
+            if n.starts_with("not-run") {
+                // Only good evidence can be lost by not running.
+                if rank(o) > 0 {
+                    out.push(format!("REGRESSED {id} [{col}]: {o} -> {n} (no longer run)"));
+                }
+            } else if rank(n) < rank(o) {
                 out.push(format!("REGRESSED {id} [{col}]: {o} -> {n} (less evidence)"));
             } else if rank(o) == 0 && rank(n) == 0 {
                 out.push(format!("REGRESSED {id} [{col}]: failure class changed {o} -> {n}"));
@@ -584,7 +595,28 @@ mod diff_rule {
         assert_eq!(regressions(&ledger("pass"), &ledger("wrong-result")).len(), 1);
         assert_eq!(regressions(&ledger("crash"), &ledger("wrong-result")).len(), 1);
         assert!(regressions(&ledger("wrong-result"), &ledger("pass")).is_empty());
-        assert!(regressions(&ledger("pass"), &ledger("not-run (tool missing: clang)")).is_empty());
+    }
+
+    #[test]
+    fn a_good_cell_that_stops_running_is_a_regression() {
+        use super::regressions;
+        let not_run = ledger("not-run (tool missing: clang)");
+        let found = regressions(&ledger("pass"), &not_run);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("no longer run"), "{found:?}");
+        // A failure that was not run again had no evidence to lose.
+        assert!(regressions(&ledger("crash"), &not_run).is_empty());
+    }
+
+    #[test]
+    fn a_removed_cell_or_program_is_a_regression() {
+        use super::regressions;
+        let mut gone = ledger("pass");
+        gone["programs"]["p"]["cells"].as_object_mut().unwrap().remove("vm");
+        assert_eq!(regressions(&ledger("pass"), &gone), ["REGRESSED p [vm]: pass -> (absent)"]);
+        let empty = json!({"programs": {}});
+        assert_eq!(regressions(&ledger("pass"), &empty).len(), 2);
+        assert!(regressions(&empty, &ledger("pass")).is_empty());
     }
 
     #[test]

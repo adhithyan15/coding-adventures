@@ -131,7 +131,8 @@ every toolchain, as the matrix hosts do). `gen` refuses to record a ledger with 
 `not-run` cell, so the committed ledger is always whole.
 
 `gen` also diffs against the committed ledger first, prints every REGRESSED cell
-(good to bad, or a changed failure class) and refuses to write unless
+(good to bad, a good cell no longer run, a removed cell or program, or a
+changed failure class) and refuses to write unless
 `NIB_CONFORMANCE_ACCEPT_REGRESSIONS=1`. And a rule in `defects.rs` attributes a
 cell to an issue only if that cell was **already failing in the committed
 ledger**: a cell that has just started to fail is `NEW` until a person looks at

@@ -35,6 +35,11 @@
 //! | `0`    | nothing held (the start state) |
 //! | `b+1`  | byte `b` has been peeked       |
 //!
+//! "Is a byte held?" is asked as `PEEK > 0`, never `PEEK != 0`. The two agree
+//! here, since the global only holds `0..=256`. But a compiled tier does not
+//! know a loaded global's kind (it could be a `bool`), and equality tells
+//! kinds apart where ordering does not, so only the ordered test compiles.
+//!
 //! End of input needs no code of its own: the host op already keeps
 //! returning `-1` once it has happened.
 
@@ -270,7 +275,7 @@ fn print_str() -> IIRFunction {
 fn next_byte() -> IIRFunction {
     let mut a = Asm::new();
     a.def("p", "global_load", vec![Operand::Str(PEEK.into())], "i64");
-    a.unless("cmp_ne", "p", 0, "held", "read");
+    a.unless("cmp_gt", "p", 0, "held", "read");
     a.konst("zero", 0);
     a.act("global_store", vec![Operand::Str(PEEK.into()), var("zero")]);
     a.konst("one", 1);
@@ -288,7 +293,7 @@ fn input_more() -> IIRFunction {
     a.def("p", "global_load", vec![Operand::Str(PEEK.into())], "i64");
     a.konst("yes", 1);
     a.konst("no", 0);
-    a.unless("cmp_eq", "p", 0, "empty", "have");
+    a.unless("cmp_le", "p", 0, "empty", "have");
     a.def("c", HOST_READ_BYTE, vec![], "i64");
     a.unless("cmp_ge", "c", 0, "byte", "end");
     a.def("h", "add", vec![var("c"), var("yes")], "i64");
