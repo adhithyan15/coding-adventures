@@ -10,6 +10,27 @@ injected originator custody, then idempotently replays its immutable D18T plan
 and exact D18G grants. Only after every public record verifies does one CAS
 advance the active epoch.
 
+Publishing is two-phase: `reserve_publish_using_active_epoch`, then
+`commit_reserved`. Retrying a failed commit with the same arguments is always
+safe, and completes the publish unless another writer has since reserved. In
+that case it returns `InvalidPlan`, even though the message may already be
+stored. To give the publish up instead, release exactly your own reservation:
+
+```rust,ignore
+let reservation = store.reserve_publish_using_active_epoch(&definition, request, body)?;
+if store.commit_reserved(&definition, &reservation, body, &signer).is_err() {
+    // `false` means your reservation is no longer the pending one.
+    store.abandon_pending_at(reservation.header().fields().sequence())?;
+}
+```
+
+Neither that `InvalidPlan` nor `abandon_pending_at` returning `false` means
+"not published". Check the message slot at your sequence before publishing
+again.
+
+The unconditional `abandon_pending` is unsafe for recovery: it can clear
+another writer's newer reservation.
+
 `EpochActivationStore::new` accepts only custody that reports itself durable.
 `new_for_testing` is an explicit escape hatch for the included deterministic
 `InMemoryKeyCustody`; it must not be used in production. Opaque
