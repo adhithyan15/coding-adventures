@@ -361,3 +361,97 @@ fn a_non_injective_debug_cannot_bypass_max_shrink_steps() {
     assert!(accepted.get() <= 2 * BUDGET + 1, "{}", accepted.get());
     assert!(accepted.get() >= BUDGET, "{}", accepted.get());
 }
+
+/// The stated invariant, over random starts and budgets, for the entry point
+/// that used to ignore it: no more steps than allowed, and a witness that
+/// still fails.
+#[test]
+fn property_check_property_never_exceeds_its_shrink_budget() {
+    let verdict = check_property(
+        15,
+        &options(0, 1000),
+        |rng| {
+            let budget = gen_bounded_int(rng, 0, 8) as usize;
+            Ok((gen_bounded_int(rng, 51, 1000), budget))
+        },
+        |&(start, budget)| {
+            let (_, message) = failure(check_property(
+                1,
+                &options(0, budget),
+                |_| Ok(start),
+                |&v| v <= 50,
+                shrink,
+            ));
+            let number = |after: &str| -> i128 {
+                let rest = &message[message.find(after).expect("field") + after.len()..];
+                let end = rest
+                    .find(|c: char| !c.is_ascii_digit())
+                    .unwrap_or(rest.len());
+                rest[..end].parse().expect("number")
+            };
+            number("after ") <= budget as i128 && (51..=start).contains(&number("minimal="))
+        },
+        |c, _| (c, 0),
+    );
+    assert_eq!(verdict, Verdict::Pass);
+}
+
+/// How the run below is made to end.
+#[derive(Clone, Copy, Debug)]
+enum Ending {
+    Holds,
+    Falsified,
+    TimedOut,
+    Panics,
+    GeneratorExhausted,
+    GeneratorFails,
+    NoCases,
+}
+
+/// Exhaustive over the runner's verdicts, in both privacy modes: every way a
+/// run can end gives its own registered failure ID.
+#[test]
+fn every_ending_has_its_own_verdict_in_both_modes() {
+    let table = [
+        (Ending::Holds, None),
+        (Ending::Falsified, Some(FID_COUNTEREXAMPLE)),
+        (Ending::TimedOut, Some(FID_TIMEOUT)),
+        (Ending::Panics, Some(FID_PANIC)),
+        (Ending::GeneratorExhausted, Some(FID_EXHAUSTED)),
+        (Ending::GeneratorFails, Some(FID_EXHAUSTED)),
+        (Ending::NoCases, Some(FID_EXHAUSTED)),
+    ];
+    for is_ci in [false, true] {
+        for (ending, expected) in table {
+            let opts = PbtOptions {
+                num_tests: usize::from(!matches!(ending, Ending::NoCases)),
+                is_ci,
+                ..options(2, 10)
+            };
+            let verdict = check_property_with(
+                1,
+                &opts,
+                Limits::default().max_steps(1),
+                |_| match ending {
+                    Ending::GeneratorExhausted => Err(FID_EXHAUSTED.to_string()),
+                    Ending::GeneratorFails => Err("broken".to_string()),
+                    _ => Ok(4i128),
+                },
+                |_, budget| match ending {
+                    Ending::Falsified => false,
+                    Ending::TimedOut => loop {
+                        budget.tick();
+                    },
+                    Ending::Panics => panic!("property"),
+                    _ => true,
+                },
+                shrink,
+            );
+            let found = match &verdict {
+                Verdict::Pass => None,
+                Verdict::Fail { failure_id, .. } => Some(&**failure_id),
+            };
+            assert_eq!(found, expected, "{ending:?} is_ci={is_ci}: {verdict:?}");
+        }
+    }
+}

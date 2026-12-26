@@ -19,8 +19,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use coding_adventures_test_bootstrap::pbt::{
-    check_property, frequency, gen_bounded_int, gen_bytes_slice, list, one_of, shrink_bytes,
-    shrink_int, shrink_list, Gen, PbtOptions, FID_COUNTEREXAMPLE, FID_EXHAUSTED, FID_PANIC,
+    bounded_u64, check_property, frequency, gen_bool, gen_bounded, gen_bounded_int, gen_bytes,
+    gen_bytes_slice, gen_i128, gen_primitive, gen_u64, gen_u8, list, one_of, shrink_bytes,
+    shrink_int, shrink_list, simulate_replay, Gen, PbtOptions, FID_COUNTEREXAMPLE, FID_EXHAUSTED,
+    FID_PANIC,
 };
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::Verdict;
@@ -756,4 +758,67 @@ fn shrink_bytes_finds_the_shortest_zero_filled_witness() {
 #[should_panic(expected = "must falsify")]
 fn shrinking_a_passing_start_is_rejected_loudly() {
     let _ = shrink_int(5, 0, 0, 10, |_| true, 10);
+}
+
+/// Above 2^32 the draw rejects the biased low words. With `n` just over 2^63
+/// about half of all words are rejected, so the redraw runs.
+#[test]
+fn large_bounds_redraw_and_stay_in_range() {
+    let n = (1u64 << 63) + 1;
+    let mut rng = SplitMix64::new(5);
+    let mut words = SplitMix64::new(5);
+    for _ in 0..64 {
+        assert!(bounded_u64(&mut rng, n) < n);
+        words.next_u64();
+    }
+    // More words were consumed than values drawn.
+    assert_ne!(rng.next_u64(), words.next_u64());
+}
+
+/// Edges of the list shrinkers: an empty start has nothing to delete.
+#[test]
+fn shrinking_an_empty_failing_input_takes_no_step() {
+    assert_eq!(shrink_list(&[], 0, |_| false, 10), (Vec::new(), 0));
+    assert_eq!(shrink_bytes(&[], |_| false, 10), (Vec::new(), 0));
+}
+
+/// A replay of a property that nothing falsifies is an error, not a witness.
+#[test]
+fn replaying_a_property_that_holds_is_an_error() {
+    assert_eq!(
+        simulate_replay(1, |_| true),
+        Err("property was not falsified within 1000 draws")
+    );
+}
+
+/// Each typed constructor draws exactly what its primitive draws from the same
+/// seed, so a seed replays whichever way the property was written.
+#[test]
+fn typed_generators_match_their_primitives() {
+    let mut a = SplitMix64::new(9);
+    let mut b = SplitMix64::new(9);
+    for _ in 0..16 {
+        assert_eq!(Gen::bool_gen().sample(&mut a), Ok(gen_bool(&mut b)));
+        assert_eq!(Gen::u8_gen().sample(&mut a), Ok(gen_u8(&mut b)));
+        assert_eq!(Gen::u64_gen().sample(&mut a), Ok(gen_u64(&mut b)));
+        assert_eq!(Gen::i128_gen().sample(&mut a), Ok(gen_i128(&mut b)));
+    }
+    assert_eq!(
+        Gen::bytes_gen(1, 4).sample(&mut a),
+        Ok(gen_bytes_slice(&mut b, 1, 4))
+    );
+}
+
+/// The corpus entry points draw from the same primitives, and refuse an
+/// unknown type or inverted bounds instead of guessing.
+#[test]
+fn reference_generators_draw_and_refuse() {
+    for name in ["bool", "u8", "u64", "i128"] {
+        assert_eq!(gen_primitive(3, name, 4).map(|v| v.len()), Ok(4), "{name}");
+    }
+    assert!(gen_primitive(3, "f32", 1).is_err());
+    assert_eq!(gen_bounded(3, -2, 2, 5).map(|v| v.len()), Ok(5));
+    assert!(gen_bounded(3, 2, -2, 1).is_err());
+    assert_eq!(gen_bytes(3, 0, 4, 5).map(|v| v.len()), Ok(5));
+    assert!(gen_bytes(3, 4, 0, 1).is_err());
 }

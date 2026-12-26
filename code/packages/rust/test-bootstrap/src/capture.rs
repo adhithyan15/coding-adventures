@@ -185,6 +185,29 @@ mod tests {
         );
     }
 
+    /// Panic messages are untrusted text. Whatever they are, normalizing
+    /// them must finish, leave no digit, and add at most the one closer.
+    #[test]
+    fn fuzz_normalization_is_total_and_bounded() {
+        use crate::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
+        let seeds = [b"a [1] {\"b\\\"} 2".to_vec(), vec![b'['; 8]];
+        let options = FuzzOptions {
+            max_iterations: 2000,
+            seed: 0x4E4F_524D,
+            max_input_len: 64,
+            base_energy: 4,
+        };
+        let report = fuzz_target(&seeds, &options, |input, coverage| {
+            let message = String::from_utf8_lossy(input);
+            let normal = normalize_panic_message(&message);
+            coverage.record_edge(normal.len().min(255));
+            assert!(!normal.bytes().any(|b| b.is_ascii_digit()));
+            assert!(normal.len() <= message.len() + 1);
+            FuzzOutcome::Pass
+        });
+        assert!(report.is_clean(), "{}", report.crashes.len());
+    }
+
     #[test]
     fn normalization_drops_what_depends_on_the_input() {
         let cases = [
