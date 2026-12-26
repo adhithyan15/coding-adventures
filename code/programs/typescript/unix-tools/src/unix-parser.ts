@@ -22,7 +22,12 @@
  * every tool does.
  */
 
-import { Parser as CliBuilderParser } from "@coding-adventures/cli-builder";
+import {
+  Parser as CliBuilderParser,
+  type HelpResult,
+  type ParseResult,
+  type VersionResult,
+} from "@coding-adventures/cli-builder";
 
 /** What a Unix tool accepts on its command line. */
 export const UNIX_ARGV_LIMITS = Object.freeze({
@@ -37,4 +42,52 @@ export class Parser extends CliBuilderParser {
   constructor(specFilePath: string, argv: string[]) {
     super(specFilePath, argv, { limits: UNIX_ARGV_LIMITS });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Reading what was parsed.
+// ---------------------------------------------------------------------------
+//
+// `parse()` returns one of three things: help text, a version string, or a
+// real invocation with flags and positional operands. A tool deals with the
+// first two and then reads the third through the two functions below, never by
+// naming the fields itself.
+//
+// That rule exists because twelve tools once read `result.args`. The field is
+// called `arguments`, so each of them silently ignored every file it was given
+// (issue #23043). With the name written in one place, there is one place to
+// get it right.
+
+/** Anything `parse()` can return. */
+export type Parsed = ParseResult | HelpResult | VersionResult;
+
+/** Narrow to a real invocation, or say plainly that this is not one. */
+function invocation(result: Parsed): ParseResult {
+  if (!("arguments" in result)) {
+    throw new Error("help and version results carry no flags or operands");
+  }
+  return result;
+}
+
+/**
+ * The positional operands, by the argument ids of the tool's JSON spec.
+ *
+ *     cp.json: { "id": "sources", "variadic": true }
+ *     cp a b d/   =>   operands(result).sources  is  ["a", "b", "d/"]
+ *
+ * A variadic argument that was given nothing is an empty array, not missing,
+ * so test its `length` before falling back to a default.
+ */
+export function operands(result: Parsed): Readonly<Record<string, unknown>> {
+  return invocation(result).arguments;
+}
+
+/**
+ * The flags, by the flag ids of the tool's JSON spec.
+ *
+ * Their types depend on that spec, which the compiler cannot see, so each
+ * value is left `any` for the tool to use as its spec declares.
+ */
+export function flagValues(result: Parsed): Readonly<Record<string, any>> {
+  return invocation(result).flags;
 }

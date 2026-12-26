@@ -52,7 +52,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -384,9 +384,11 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const filePath: string = result.args?.file || "-";
-  const prefix: string = result.args?.prefix || "x";
+  const flags = flagValues(result);
+  // The spec supplies both defaults, "-" and "x".
+  const args = operands(result);
+  const filePath = args.file as string;
+  const prefix = args.prefix as string;
 
   const suffixOpts: SuffixOptions = {
     suffixLength: flags.suffix_length ?? 2,

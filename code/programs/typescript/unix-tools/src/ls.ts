@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -458,8 +458,9 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const files: string[] = result.args?.files || ["."];
+  const flags = flagValues(result);
+  // The spec defaults this to ["."].
+  const files = operands(result).files as string[];
 
   const opts: ListOptions = {
     all: flags.all || false,

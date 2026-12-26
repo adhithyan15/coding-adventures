@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -137,7 +137,7 @@ function main(): void {
   // given, it defaults to "y". If multiple arguments were given, they are
   // joined with spaces.
 
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
   let strings = args["string"] as string[] | string | undefined;
 
   let line: string;

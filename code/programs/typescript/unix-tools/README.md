@@ -36,6 +36,15 @@ Each tool has a corresponding `.json` spec file (e.g., `pwd.json`) that declarat
 3. Add a script entry in `package.json`.
 4. Update the BUILD file to run the new tool.
 
+## Reading the command line
+
+A tool takes `Parser` from `src/unix-parser.ts` and reads the result with
+`operands(result)` (positional arguments, by their spec ids) and
+`flagValues(result)`. Do not name the result's fields directly: a misspelled
+one once made twelve tools ignore their file arguments (#23043).
+
+`npx tsc --noEmit` type-checks the sources.
+
 ## Development
 
 ```bash

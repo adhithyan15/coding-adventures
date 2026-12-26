@@ -65,7 +65,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -361,9 +361,10 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const file1Path: string = result.args?.file1 || "";
-  const file2Path: string = result.args?.file2 || "";
+  const flags = flagValues(result);
+  const args = operands(result);
+  const file1Path = args.file1 as string;
+  const file2Path = args.file2 as string;
 
   // Determine join fields. -j sets both; -1 and -2 override individually.
   let f1 = flags.join_field ?? flags.field1 ?? 1;

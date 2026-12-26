@@ -1,0 +1,234 @@
+/**
+ * operands.test.ts -- what you name on the command line is what gets used.
+ *
+ * The functions each tool exports were always tested; the few lines of `main`
+ * that hand them the parsed operands were not. Twelve tools read
+ * `result.args`, a field the parser does not have, so every operand was
+ * silently dropped (issue #23043). Only running the tool as a program sees
+ * that, so each test here does exactly that: a real process, in its own
+ * temporary directory, judged by its output and the files it leaves behind.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+/** tsx's loader as a URL, so a child process finds it from any directory. */
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+
+let tmp: string;
+
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "operands-test-"));
+});
+
+afterEach(() => {
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+/** Run a tool as a user would: `tool arg1 arg2 ...` inside `tmp`. */
+function run(tool: string, args: string[]) {
+  // A tool does not run `main` when VITEST is set, so the child's copy of the
+  // environment leaves it out. This process's environment is not touched.
+  const { VITEST: _vitest, ...env } = process.env;
+  const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
+  const child = spawnSync(
+    process.execPath,
+    ["--import", TSX, script, ...args],
+    { cwd: tmp, env, encoding: "utf-8", timeout: 30_000 },
+  );
+  return { code: child.status, out: child.stdout, err: child.stderr };
+}
+
+/** Create a file in `tmp`. */
+function file(name: string, content: string): void {
+  fs.writeFileSync(path.join(tmp, name), content);
+}
+
+/** Read a file in `tmp`. */
+function read(name: string): string {
+  return fs.readFileSync(path.join(tmp, name), "utf-8");
+}
+
+/** Does this name exist in `tmp`? */
+function exists(name: string): boolean {
+  return fs.existsSync(path.join(tmp, name));
+}
+
+describe("positional operands take effect", { timeout: 60_000 }, () => {
+  it("chmod MODE FILE... changes each named file", () => {
+    file("a", "");
+    file("b", "");
+
+    expect(run("chmod", ["444", "a", "b"]).code).toBe(0);
+
+    // The owner's write bit is the one every platform can express.
+    for (const name of ["a", "b"]) {
+      expect(fs.statSync(path.join(tmp, name)).mode & 0o200).toBe(0);
+    }
+  });
+
+  it("chown OWNER[:GROUP] FILE... visits each named file", () => {
+    file("a", "");
+    file("b", "");
+    // Giving a file to its present owner needs no privilege.
+    const owner = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+
+    const result = run("chown", ["-v", owner, "a", "b"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("'a'");
+    expect(result.out).toContain("'b'");
+  });
+
+  it("cmp FILE1 FILE2 compares the two named files", () => {
+    file("a", "same\nleft\n");
+    file("b", "same\nright\n");
+
+    const result = run("cmp", ["a", "b"]);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("a b differ: byte 6, line 2");
+  });
+
+  it("cp SOURCE DEST copies the source to the destination", () => {
+    file("source", "payload");
+
+    expect(run("cp", ["source", "dest"]).code).toBe(0);
+
+    expect(read("dest")).toBe("payload");
+    expect(read("source")).toBe("payload");
+  });
+
+  it("diff FILE1 FILE2 compares the two named files", () => {
+    file("a", "old\n");
+    file("b", "new\n");
+
+    // --brief names both files and does not depend on the output format.
+    const result = run("diff", ["--brief", "a", "b"]);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toBe("Files a and b differ\n");
+  });
+
+  it("env NAME=VALUE prints the assignment", () => {
+    const result = run("env", ["UNIX_TOOLS_OPERAND=taken"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out.split("\n")).toContain("UNIX_TOOLS_OPERAND=taken");
+  });
+
+  it("env NAME=VALUE COMMAND ARG... runs it without a shell", () => {
+    file(
+      "show.cjs",
+      "process.stdout.write(`${process.env.GREETING}|${process.argv[2]}`);",
+    );
+    // A shell would split this at `;` and run the second half.
+    const hostile = "a; echo INJECTED";
+
+    const result = run("env", [
+      "GREETING=hello",
+      process.execPath,
+      "show.cjs",
+      hostile,
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(`hello|${hostile}`);
+  });
+
+  it("env COMMAND reports 127 when there is no such command", () => {
+    expect(run("env", ["no-such-command-23043"]).code).toBe(127);
+  });
+
+  it("grep PATTERN FILE searches the named file for the pattern", () => {
+    file("notes", "hay\nneedle\nhay\n");
+
+    const result = run("grep", ["needle", "notes"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toBe("needle\n");
+  });
+
+  it("join FILE1 FILE2 joins the two named files", () => {
+    file("a", "1 apple\n");
+    file("b", "1 red\n");
+
+    const result = run("join", ["a", "b"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toBe("1 apple red\n");
+  });
+
+  it("ls DIR lists that directory, not the current one", () => {
+    fs.mkdirSync(path.join(tmp, "sub"));
+    file("sub/inside", "");
+    file("outside", "");
+
+    const result = run("ls", ["sub"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toBe("inside\n");
+  });
+
+  it("mv SOURCE DEST moves the source to the destination", () => {
+    file("source", "payload");
+
+    expect(run("mv", ["source", "dest"]).code).toBe(0);
+
+    expect(read("dest")).toBe("payload");
+    expect(exists("source")).toBe(false);
+  });
+
+  it("split FILE PREFIX splits that file under that prefix", () => {
+    file("whole", "one\ntwo\n");
+
+    expect(run("split", ["-l", "1", "whole", "part-"]).code).toBe(0);
+
+    expect(read("part-aa")).toBe("one\n");
+    expect(read("part-ab")).toBe("two\n");
+  });
+
+  // `-a FILE` rather than a pipe: xargs reads its standard input through the
+  // path /dev/stdin, which a spawned child (and Windows) does not offer.
+  it("xargs COMMAND ARG... runs that command on the input", () => {
+    file("items", "a b\n");
+
+    const result = run("xargs", ["-a", "items", "echo", "given"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out.trim()).toBe("given a b");
+  });
+
+  it("xargs with no command still defaults to echo", () => {
+    file("items", "a b\n");
+
+    const result = run("xargs", ["-a", "items"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out.trim()).toBe("a b");
+  });
+});
+
+describe("operands are read in one place", () => {
+  it("no tool names the parse result's operand field itself", () => {
+    // The mistake behind #23043 was spelling that field at each use. Tools
+    // go through operands() in unix-parser.ts, where the compiler checks it.
+    const sources = import.meta.glob("../src/*.ts", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }) as Record<string, string>;
+    // tar.ts is being changed separately and reads the field directly.
+    const exempt = ["/unix-parser.ts", "/tar.ts"];
+    const offenders = Object.entries(sources)
+      .filter(([file]) => !exempt.some((name) => file.endsWith(name)))
+      .filter(([, text]) => /\bresult\b[^;\n]*?\.arg(s|uments)\b/.test(text))
+      .map(([file]) => file);
+    expect(offenders).toEqual([]);
+  });
+});

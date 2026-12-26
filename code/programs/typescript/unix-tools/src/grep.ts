@@ -56,7 +56,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -394,9 +394,10 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const patternArg: string = result.args?.pattern || "";
-  const files: string[] = result.args?.files || [];
+  const flags = flagValues(result);
+  const args = operands(result);
+  const patternArg = (args.pattern as string | null) || "";
+  const files = args.files as string[];
 
   const opts: GrepOptions = {
     fixedStrings: flags.fixed_strings || false,

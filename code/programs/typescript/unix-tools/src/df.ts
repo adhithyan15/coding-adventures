@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -299,7 +299,7 @@ function main(): void {
   }
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
 
   const humanReadable = !!flags["human_readable"];
   const si = !!flags["si"];

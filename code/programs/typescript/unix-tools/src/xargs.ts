@@ -67,7 +67,7 @@ import { execSync } from "node:child_process";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -441,8 +441,10 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const baseCommand: string[] = result.args?.command || ["echo"];
+  const flags = flagValues(result);
+  // With no command named the list is empty, and xargs runs `echo`.
+  const command = operands(result).command as string[];
+  const baseCommand = command.length > 0 ? command : ["echo"];
 
   const opts: XargsOptions = {
     nullDelimiter: flags.null || false,

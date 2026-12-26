@@ -58,7 +58,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -228,7 +228,7 @@ function main(): void {
   // Join all positional arguments with spaces, apply flags, and output.
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
 
   // The "strings" argument is variadic, so it comes as an array.
   // If no arguments were given, it will be an empty array or undefined.
