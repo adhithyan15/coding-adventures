@@ -11,7 +11,7 @@ mod common;
 use common::{header, image, record, DATA, LIMITS};
 use fault_plan::FaultPlan;
 use record_log::{
-    Entry, FaultyMedium, Geometry, Log, LogError, MediumEffect, MediumError, MediumOp,
+    Entry, FaultyMedium, Geometry, Log, LogError, LogMedium, MediumEffect, MediumError, MediumOp,
     MemoryMedium, Position, RecordReader, SnapshotSource,
 };
 
@@ -178,4 +178,22 @@ fn salvage_survives_a_process_crash_and_then_a_power_cut() {
             assert_eq!(look(&left), Ok((vec![b"a".to_vec()], true)), "{at}");
         });
     }
+}
+
+/// A torn append sits in the page cache like any unsynced write: the next
+/// process reads it, and only a power cut can take it away again.
+#[test]
+fn a_torn_append_is_visible_until_power_is_lost() {
+    let mut faults = FaultPlan::new();
+    faults.queue(MediumOp::Append, MediumEffect::TornAppend { keep: 3 });
+    let mut medium = FaultyMedium::new(MemoryMedium::new(GEOMETRY), faults);
+    assert_eq!(medium.append(0, 0, b"abcdef"), Err(MediumError::Crashed));
+
+    let mut restarted = medium.restart(FaultPlan::new());
+    let mut seen = [0; 6];
+    restarted.read(0, 0, &mut seen).unwrap();
+    assert_eq!(seen, [b'a', b'b', b'c', 0xFF, 0xFF, 0xFF]);
+
+    let cut = restarted.reboot_keeping(&mut |_| false);
+    assert_eq!(cut.segment(0)[..6], [0xFF; 6]);
 }

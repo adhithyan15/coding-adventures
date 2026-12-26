@@ -389,7 +389,7 @@ reported as `VersionUnsupported(1)`; nothing is changed.
 pub enum MediumOp { Read, Append, Sync, Erase }
 pub enum MediumEffect {
     CrashBefore, CrashAfter,            // the medium dies; every later call fails
-    TornAppend { keep: u32 },           // prefix persisted, then crash
+    TornAppend { keep: u32 },           // prefix in the cache, unsynced, then crash
     LoseUnsynced,                       // crash that drops everything since the last sync
     FlipBit { offset: u32, bit: u8 },
     ReadError, SyncError, Full,

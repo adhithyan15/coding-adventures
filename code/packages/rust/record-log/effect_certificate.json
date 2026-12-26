@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/record-log",
-  "source_digest": "8e24fb02b8f31e5e29c194510ec143e8f06c4a1da5b4ea0e42dde9a9e4230aee",
+  "source_digest": "65da67cc254915b7259725d2488768d03ef0f5d31fa8f96110933f662af45afa",
   "manifest_digest": "688eae1b0f603cc4cbd7a000d1dec4c5d65571fe0670377ad3acd78c8a1b7202",
   "declared_effects": [],
   "entry_points": [

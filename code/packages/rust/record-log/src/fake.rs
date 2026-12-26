@@ -289,7 +289,10 @@ impl LogMedium for FaultyMedium {
             Some(MediumEffect::TornAppend { keep }) => {
                 self.current.check_append(seg, offset, data)?;
                 let part = &data[..data.len().min(keep as usize)];
-                self.durable.overwrite(seg, offset, part);
+                // Like any unsynced write, the part is in the cache: a
+                // restart sees it, a power cut may keep or lose it.
+                self.current.overwrite(seg, offset, part);
+                self.unsynced.push((seg, offset, part.to_vec()));
                 return self.die();
             }
             _ => {}
