@@ -43,8 +43,10 @@ npm install
 
 ## Usage
 
-Whatever a component needs from the browser, the application passes in (see
-`src/ports.ts`). The library has no defaults and catches nothing they throw.
+The application passes in the host ports listed in `src/ports.ts`. The library
+has no defaults for them and catches nothing they throw. One gap is recorded:
+`getComputedStyle` (`CanvasTable`, `DataTable`, `useCanvasTheme`) and
+`ResizeObserver` (`CanvasTable`) are still read from the browser directly.
 Make these once, outside any component:
 
 ```ts

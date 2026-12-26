@@ -110,3 +110,44 @@ describe("CalendarView week and agenda navigation on an injected clock", () => {
     }
   });
 });
+
+describe("CalendarView: an invalid date is refused in every view", () => {
+  const views = ["month", "week", "agenda", "day"] as const;
+  const good = (): Date => new Date(2026, 2, 10, 12);
+  const bad = (): Date => new Date(Number.NaN);
+  const view = (granularity: (typeof views)[number], now: () => Date, initialDate?: string) => (
+    <CalendarView items={[]} granularity={granularity} renderItem={() => null} now={now} initialDate={initialDate} />
+  );
+
+  it("CWE-20: an invalid clock is a RangeError, with or without an initial date", () => {
+    for (const granularity of views) {
+      for (const initialDate of [undefined, "2026-03-31"]) {
+        expect(() => render(view(granularity, bad, initialDate))).toThrow("now() is not a valid date");
+        cleanup();
+      }
+    }
+  });
+
+  it("CWE-20: an invalid initial date is a RangeError", () => {
+    for (const granularity of views) {
+      expect(() => render(view(granularity, good, "not-a-date"))).toThrow("initialDate is not a valid date");
+      cleanup();
+    }
+  });
+
+  it("CWE-20: the error is a RangeError", () => {
+    expect(() => render(view("agenda", bad))).toThrow(RangeError);
+  });
+
+  it("CWE-20: a clock gone invalid is refused on Go to today", () => {
+    for (const granularity of views) {
+      let time = good();
+      render(view(granularity, () => time, "2026-01-15"));
+      time = bad();
+      expect(() => fireEvent.click(screen.getByRole("button", { name: "Go to today" }))).toThrow(
+        "now() is not a valid date",
+      );
+      cleanup();
+    }
+  });
+});

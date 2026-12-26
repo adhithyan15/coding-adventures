@@ -81,7 +81,7 @@ export { resolveCellValue } from "./components/Table.js";
 
 // Hooks
 export { useTabs } from "./hooks/useTabs.js";
-export { useAnimationFrame, useAutoStep } from "./hooks/useAnimationFrame.js";
+export { useAnimationFrame, useAutoStep, MAX_STEPS_PER_SECOND } from "./hooks/useAnimationFrame.js";
 export { useAnimatedNumber } from "./hooks/useAnimatedNumber.js";
 export { useReducedMotion } from "./hooks/useReducedMotion.js";
 export { useCanvasTheme } from "./hooks/useCanvasTheme.js";

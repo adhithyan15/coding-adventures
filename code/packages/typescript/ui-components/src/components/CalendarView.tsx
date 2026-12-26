@@ -100,7 +100,10 @@ export interface CalendarItem {
 }
 
 export interface CalendarViewProps<T extends CalendarItem> {
-  /** The clock that says which day is today: `() => new Date()` in a browser. */
+  /**
+   * The clock that says which day is today: `() => new Date()` in a browser.
+   * An invalid date from it, like an invalid `initialDate`, is a `RangeError`.
+   */
   now: () => Date;
 
   /**
@@ -329,6 +332,17 @@ function splitTimedUntimed<T extends CalendarItem>(
   return { allDay, timed };
 }
 
+/**
+ * A date that can be drawn. An invalid one would fill a view with `NaN`, so it
+ * is refused (CWE-20).
+ */
+function validDate(date: Date, source: string): Date {
+  if (Number.isNaN(date.getTime())) {
+    throw new RangeError(`CalendarView: ${source} is not a valid date`);
+  }
+  return date;
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function CalendarView<T extends CalendarItem>({
@@ -343,14 +357,17 @@ export function CalendarView<T extends CalendarItem>({
   ariaLabel = "Calendar",
   now,
 }: CalendarViewProps<T>): React.ReactElement {
-  // ── Snapshot today once on mount ──────────────────────────────────────────
-  const today = now();
+  // ── Read the clock and the requested date ─────────────────────────────────
+  // Both are checked on every render, before any view is chosen.
+  const readToday = (): Date => validDate(now(), "now()");
+  const today = readToday();
+  const requested = initialDate ? validDate(parseLocalDate(initialDate), "initialDate") : undefined;
   const todayStr = toDateString(today);
 
   // ── Determine initial display date ────────────────────────────────────────
   // Priority: initialDate > initialYear/initialMonth (legacy) > today
   const initDate = useMemo<Date>(() => {
-    if (initialDate) return parseLocalDate(initialDate);
+    if (requested) return requested;
     if (initialYear !== undefined && initialMonth !== undefined) {
       return new Date(initialYear, initialMonth, 1);
     }
@@ -391,7 +408,7 @@ export function CalendarView<T extends CalendarItem>({
         ariaLabel={ariaLabel}
         onPrev={() => { const n = addMonthsTo(year, month, -1); setYear(n.year); setMonth(n.month); }}
         onNext={() => { const n = addMonthsTo(year, month, 1); setYear(n.year); setMonth(n.month); }}
-        onToday={() => { setYear(today.getFullYear()); setMonth(today.getMonth()); }}
+        onToday={() => { setYear(() => readToday().getFullYear()); setMonth(() => readToday().getMonth()); }}
       />
     );
   }
@@ -410,7 +427,7 @@ export function CalendarView<T extends CalendarItem>({
         ariaLabel={ariaLabel}
         onPrev={() => setRefDate((d) => addDaysTo(d, -7))}
         onNext={() => setRefDate((d) => addDaysTo(d, 7))}
-        onToday={() => setRefDate(new Date(today))}
+        onToday={() => setRefDate(readToday)}
       />
     );
   }
@@ -429,7 +446,7 @@ export function CalendarView<T extends CalendarItem>({
       ariaLabel={ariaLabel}
       onPrev={() => setRefDate((d) => addDaysTo(d, granularity === "day" ? -1 : -7))}
       onNext={() => setRefDate((d) => addDaysTo(d, granularity === "day" ? 1 : 7))}
-      onToday={() => setRefDate(new Date(today))}
+      onToday={() => setRefDate(readToday)}
     />
   );
 }

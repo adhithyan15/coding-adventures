@@ -2,7 +2,7 @@
 
 ### Changed
 
-- **Breaking:** components and hooks take what they need from the browser as
+- **Breaking:** components and hooks take their host ports as
   parameters (`src/ports.ts`): `Table`, `DataTable` and `CanvasTable` take
   `host`; `useReducedMotion` takes `matchMedia`; `useAnimatedNumber`,
   `useAnimationFrame` and `useAutoStep` take a frame scheduler first;
@@ -14,5 +14,11 @@
   (`MAX_PIXEL_RATIO`); a ratio that is not a positive number counts as 1.
 - **Behaviour:** `useAnimatedNumber` shows the target if the clock answers
   `NaN`, and stays between the two values if the clock jumps.
+- **Behaviour:** `CalendarView` throws `RangeError` in every view for an invalid
+  `now()` or `initialDate`, and "Go to today" reads the clock again.
+- **Behaviour:** `useAutoStep` runs nothing for a rate that is not a positive
+  finite number, and at most `MAX_STEPS_PER_SECOND` (10,000).
+- Known gap: `getComputedStyle` (both tables, `useCanvasTheme`) and
+  `ResizeObserver` (`CanvasTable`) are still read from the browser.
 - Tests run under `test-bootstrap --dom` on `dom-env`; Vitest and jsdom are
   gone. What a port throws propagates, and a test shows it for each port.

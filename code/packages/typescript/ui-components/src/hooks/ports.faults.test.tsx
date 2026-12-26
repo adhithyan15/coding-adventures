@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { useAnimatedNumber } from "./useAnimatedNumber.js";
-import { MAX_FRAME_DELTA_MS, useAnimationFrame, useAutoStep } from "./useAnimationFrame.js";
+import { MAX_FRAME_DELTA_MS, MAX_STEPS_PER_SECOND, useAnimationFrame, useAutoStep } from "./useAnimationFrame.js";
 import { useColumnResize } from "./useColumnResize.js";
 import { useReducedMotion } from "./useReducedMotion.js";
 import { fakeDragTarget, fakeFrames } from "../testing/fakes.js";
@@ -89,6 +89,27 @@ describe("frames: useAnimationFrame", () => {
     act(() => frames.step(16));
     act(() => frames.step(1e12));
     expect(steps).toBe(100);
+  });
+
+  it("CWE-20, CWE-1284: a rate that is not a positive number runs nothing, a huge one is capped", () => {
+    const frames = fakeFrames();
+    let steps = 0;
+    const { rerender } = renderHook(({ rate }) => useAutoStep(frames, () => steps++, rate, true), {
+      initialProps: { rate: 0 },
+    });
+    act(() => frames.step(16));
+    for (const [rate, expected] of [
+      [Infinity, 0],
+      [Number.NaN, 0],
+      [-100, 0],
+      [1e12, MAX_STEPS_PER_SECOND],
+      [100, 100],
+    ] as const) {
+      rerender({ rate });
+      steps = 0;
+      act(() => frames.step(1000));
+      expect(steps).toBe(expected);
+    }
   });
 
   it("CWE-672, CWE-755: a cancel that throws is seen, and a late frame does nothing", () => {

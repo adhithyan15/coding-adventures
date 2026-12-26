@@ -70,13 +70,20 @@ export function useAnimationFrame(
 }
 
 /**
+ * The fastest rate {@link useAutoStep} will run. With the one-second frame
+ * step it bounds the work of one frame to this many calls (CWE-400, CWE-1284).
+ */
+export const MAX_STEPS_PER_SECOND = 10_000;
+
+/**
  * Hook for auto-stepping at a configurable rate.
  *
  * Accumulates fractional steps across frames for smooth timing.
  * At 60fps with 100 steps/sec, executes ~1.67 steps per frame.
  *
  * @param stepFn - Function to execute each step.
- * @param stepsPerSecond - Target execution rate.
+ * @param stepsPerSecond - Target execution rate. One that is not a positive
+ * finite number runs nothing; one above {@link MAX_STEPS_PER_SECOND} is capped.
  * @param active - Whether auto-stepping is enabled.
  */
 export function useAutoStep(
@@ -89,8 +96,12 @@ export function useAutoStep(
 
   const onFrame = useCallback(
     (deltaMs: number) => {
-      const stepsThisFrame =
-        (deltaMs / 1000) * stepsPerSecond + accumulatorRef.current;
+      // Checked first: a NaN would stay in the accumulator for good.
+      const rate =
+        Number.isFinite(stepsPerSecond) && stepsPerSecond > 0
+          ? Math.min(stepsPerSecond, MAX_STEPS_PER_SECOND)
+          : 0;
+      const stepsThisFrame = (deltaMs / 1000) * rate + accumulatorRef.current;
       const wholeSteps = Math.floor(stepsThisFrame);
       accumulatorRef.current = stepsThisFrame - wholeSteps;
 

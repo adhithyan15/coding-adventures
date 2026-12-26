@@ -19,9 +19,13 @@
  *
  * The clock of `CalendarView` is a plain `() => Date`, declared on its props.
  *
- * What a port throws is never caught here: it propagates to the caller, to
- * React and so to the application's error handling. A component that drew
- * nothing and said nothing would hide a broken host.
+ * What a port throws is never caught here, but where it ends up depends on
+ * where it was called. A throw during render or an effect reaches React and its
+ * error boundaries. A throw inside a frame callback or an event listener does
+ * not: it goes to the host's global error handler.
+ *
+ * Not yet ports: `getComputedStyle` (the two tables and `useCanvasTheme`) and
+ * `ResizeObserver` (`CanvasTable`) are still read from the browser.
  */
 
 /**
