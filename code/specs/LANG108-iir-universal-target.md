@@ -269,6 +269,7 @@ Feature tags, one per `OpSpec` (§11.3):
 | `BigInt` | arbitrary-precision integers |
 | `TailCalls` | guaranteed tail calls |
 | `Concurrency` | tasks and channels |
+| `HostFunctions` | `host_call` to an embedder's functions (§17.1 HF rules) |
 
 Later features (`identity_swap`, `heap_snapshot`, `reflection`) get their own tags when they are
 specified.
@@ -616,6 +617,7 @@ pub trait IirEngine {
         stdout: Option<&mut dyn ByteOutput>,
         stderr: Option<&mut dyn ByteOutput>,
         ports: Option<&mut dyn Ports>,
+        host: Option<&mut dyn HostFunctions>,   // the embedder's functions (§17.1 HF)
         limits: Limits,          // fuel, max_call_depth, max_heap_bytes
     ) -> Result<Outcome, EngineError>;
 }
@@ -631,7 +633,7 @@ Choices behind the shape:
 - Each `run` starts from fresh program state. A REPL needs state that lasts across calls; that is a
   separate session interface with its own contract.
 - Debugging, profiling and coverage are not on this trait (§8.2).
-- `ByteInput`, `ByteOutput`, `Ports`, `Limits`, `Outcome`, `Ending`, `EngineError` and the contract
+- `ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `Limits`, `Outcome`, `Ending`, `EngineError` and the contract
   `Value` are those of LANG107 §3.2, and live in `interpreter-ir`. `Ports` is defined over the
   contract `Value`. No engine's internal value type crosses this trait.
 - There is no single host object. A driver injects each facility on its own, and only the ones the
@@ -652,6 +654,7 @@ Choices behind the shape:
 |---|---|
 | output bytes | program output written through the `stdout` and `stderr` `ByteOutput`s, each stream in order; interleaving between the two streams and the chunking of writes are unspecified |
 | outcome kind | returned, trapped, out of fuel, call depth exceeded, heap limit exceeded, or refused |
+| host calls | each `host_call` an engine makes: the function name and the argument values, in program order (§17.1 HF05) |
 | trap kind and error code | the closed trap table (LANG83) and stable error codes |
 | returned values | the abstract value of §3, with floats bit for bit and all NaNs as one |
 
@@ -1309,8 +1312,8 @@ It is an owner decision, so the LANG107 §9 pause does not block it (§11.5).
 |---|---|
 | DE01 | An engine or back end consumes **core ops** and **host calls**, and calls between the module's own functions. Nothing else. There is no `call_builtin` in the engine contract. |
 | DE02 | A core op is a registry row of tier `core` (LANG83 A3). Each has one bit-exact meaning, including its traps. The control-flow, call, memory and record ops are core. The named exceptions are `f64_sin`, `f64_cos`, `f64_ln`, `f64_exp`, `f64_atan`, `f64_tan` and `f64_pow`: they stay `core` but are **not bit-exact** across host math libraries. No other op may join the list without an amendment. Until they move to the prelude, the swap drill leaves a program that holds one out of its bit comparison and reports it as `inexact`, never as passing; and no pass constant-folds them. |
-| DE03 | The host calls are a closed, minimal set of rows of tier `host`: `host_read_byte` (`0..=255`; at end of input `-1`, or the value its operand gives, LANG83 A3), `host_write_byte`, and the A2 port ops. A host MUST open its byte streams in binary mode. Clock and file calls come later, each by amendment and behind a capability (Spec 13; CLAUDE.md rules 16 to 19). |
-| DE04 | An engine MUST NOT give a builtin, an opcode or a function name a meaning of its own: no builtin table, no registration by name, no override of a core op, no behaviour chosen by language. An embedder cannot register a builtin: the APIs for it (`register_builtin`, `builtins_mut().register`) do not exist. The one exception to the rule on names is a proven intrinsic, matched by name **and** digest (IN07). |
+| DE03 | The host calls are a closed, minimal set of rows of tier `host`: `host_read_byte` (`0..=255`; at end of input `-1`, or the value its operand gives, LANG83 A3), `host_write_byte`, the A2 port ops, and `host_call` for an embedding application's own functions (HF rules). A host MUST open its byte streams in binary mode. Clock and file calls come later, each by amendment and behind a capability (Spec 13; CLAUDE.md rules 16 to 19). |
+| DE04 | An engine MUST NOT give a builtin, an opcode or a function name a meaning of its own: no builtin table, no registration by name, no override of a core op, no behaviour chosen by language. An embedder cannot register a builtin: the APIs for it (`register_builtin`, `builtins_mut().register`) do not exist. An embedding application reaches its own code only through `host_call` (HF rules). The one exception to the rule on names is a proven intrinsic, matched by name **and** digest (IN07). |
 | DE05 | An engine MUST implement each core op and host call exactly, or refuse with a typed error before the first effect (§4.3). |
 | DE06 | The language runtimes (GC, dynamic dispatch, closures, the `dyn_*` family) stay as **core ops whose implementation lives in shared runtime crates** behind narrow interfaces (§17.6, decision 5). They are never inside one engine, and no engine holds code specific to a language. |
 | DE07 | IIR MAY grow richer forms, at the front-end-facing level only. A rich form is a registry row of tier `rich`, and it lands together with its lowering to the core. So the engine contract stays small. |
@@ -1324,15 +1327,30 @@ traits are in LANG107 §3.2.
 
 | ID | Rule |
 |---|---|
-| DE11 | Input, output and ports are separate narrow interfaces: `ByteInput`, `ByteOutput` (write and `flush`; `stdout` and `stderr` are two injections of it) and `Ports`. No single `Host` object carries them (LANG107 PI05). An engine constructs none of them and has no default. `None` means not granted. |
-| DE12 | The verifier derives a **capability manifest** from the `Core` module: the union, over every instruction of every function, of the capability **set** each host op declares (read input, write stdout, write stderr, port read, port write). The driver checks the manifest against its grants and refuses a missing or denied capability **before the first effect** (DE05). The engine checks it too: a needed interface that is `None` ends the run with `EngineError::Host` (`Denied`) before the first instruction. A runtime `Denied` from an interface, such as a port outside its scope, stays as defence in depth. |
-| DE13 | **Flush.** A **read** is a call of `ByteInput` or `Ports::io_in`. Before a read, the engine calls `flush` on every output stream, `stdout` **and** `stderr`, that holds an unflushed write, since it cannot know that the read will not block. It does the same before `run` returns any ending: returned, trapped, out of fuel, call depth or heap limit exceeded, or a run-time refusal. A failed flush there turns the ending into `EngineError::Host` (`WriteFailed`). On a read or port `HostError` the engine flushes, then reports that first error even if the flush fails too. After a `WriteFailed` it makes no further write or flush call. A compiled artifact obeys the same rules. |
+| DE11 | Input, output and ports are separate narrow interfaces: `ByteInput`, `ByteOutput` (write and `flush`; `stdout` and `stderr` are two injections of it), `Ports` and `HostFunctions`. No single `Host` object carries them (LANG107 PI05). An engine constructs none of them and has no default. `None` means not granted. |
+| DE12 | The verifier derives a **capability manifest** from the `Core` module: the union, over every instruction of every function, of the capability **set** each host op declares (read input, write stdout, write stderr, port read, port write), plus one entry for each declared host function (HF03). The driver checks the manifest against its grants and refuses a missing or denied capability **before the first effect** (DE05). The engine checks it too: a needed interface that is `None` ends the run with `EngineError::Host` (`Denied`) before the first instruction. A runtime `Denied` from an interface, such as a port outside its scope, stays as defence in depth. |
+| DE13 | **Flush.** A **read** is a call of `ByteInput` or `Ports::io_in`. Before a read, the engine calls `flush` on every output stream, `stdout` **and** `stderr`, that holds an unflushed write, since it cannot know that the read will not block. It does the same before `run` returns any ending: returned, trapped, out of fuel, call depth or heap limit exceeded, or a run-time refusal. A failed flush there turns the ending into `EngineError::Host` (`WriteFailed`). A `host_call` is treated as a read for flushing. On a read, port or host-call `HostError` the engine flushes, then reports that first error even if the flush fails too. After a `WriteFailed` it makes no further write or flush call. A compiled artifact obeys the same rules. |
 
 Reading input is Spec 13's `stdin:read:*`. Writing `stdout` **or** `stderr` is `stdout:write:*`:
 Spec 13's `stdout` category covers both streams. The manifest and the two injections still keep them
 apart, which is finer than a `required_capabilities.json` can say. Spec 13 has no pair
 for ports; that is a recorded gap, and a spec amendment there closes it before a port capability can
 appear in a `required_capabilities.json`.
+
+**Embedder host functions.** An application that embeds an engine (a Flash player, a game bridge)
+has functions of its own that the program calls: read a variable of the movie, stop the timeline,
+read a game global. These are host bindings, not language builtins, so no compiler can absorb them.
+They have one generic op, `host_call` (LANG83 A3), and nothing else.
+
+| ID | Rule |
+|---|---|
+| HF01 | `dest <- host_call f, a1, …, an` calls the embedder's function `f`. The engine does nothing but forward `f` and the argument values to an injected `HostFunctions` interface (LANG107 §3.2) and store the result. It holds no table of names and gives no name a meaning. |
+| HF02 | **Declared ahead.** The module carries a list of host-function declarations: name, parameter types and result type. A name is `[A-Za-z_][A-Za-z0-9_.]*`. A type is an integer type, `f64`, `bool`, `str` or `dyn`; a result may also be `void`. Only values cross: a `dyn` holds an integer, float, boolean, string or nil. No reference, array, closure, symbol or pair crosses, and there is no callback into the engine. Arity is fixed: a variadic function becomes several calls. The verifier checks every `host_call` against its declaration (LANG107 V29, V30). The list is part of the serialised module (§4.1). |
+| HF03 | **Capability scoped.** Each declaration adds its own entry, `host:<name>`, to the capability manifest (DE12). The driver grants names one by one and injects a `HostFunctions` that binds only the granted ones (CLAUDE.md rules 16 to 19). Before the first effect, the driver and the engine refuse a missing interface or a denied grant (`Denied`), a declared name with no binding (`Unbound`) and a binding whose signature differs (`Unbound`). This holds for every declaration, called or not. Spec 13 has no category for an embedder's functions: that is a recorded gap, closed by a spec amendment before such an entry appears in a `required_capabilities.json`. |
+| HF04 | **Typed errors.** A wrong argument at run time traps as a checked value does: `Trap.Type` for the wrong kind, `Trap.Overflow` for a value outside the parameter's type. A function that fails returns `HostError` (`CallFailed` or `Denied`); a result that does not match the declaration is `BadResult`. Each ends the run with `EngineError::Host`; none is a trap, and a program cannot catch it. |
+| HF05 | **Swap-unobservable.** The engine adds no semantics. It calls exactly once for each executed `host_call`, in program order, and no pass removes, repeats, reorders, speculates or constant-folds one. It flushes output before the call, as before a read (DE13). So the same binding, giving the same answers, gives the same result on every engine. The oracle and the conformance harness use a scripted fake. |
+| HF06 | **Who implements it.** `vm-core`, `jit-core` and the oracle do. A compiled column does only if its embedding model has a host callback, through an import or ABI symbol that its ABI document defines; until then it refuses the module, typed, before the first effect (DE05, §4.3). The `HostFunctions` feature tag carries this, and it is a published limit for HL16. |
+| HF07 | **Never for language builtins.** Language-neutral behaviour belongs in the core prelude, and a language's behaviour in its front end or language prelude. `host_call` is only for what the embedding application itself owns. The core prelude holds none. A front end emits it only for the declared interface of an embedding. The verifier refuses a name in the `__prelude_` namespace and a name that is a registry op or builtin. It cannot tell whether another name hides language behaviour, so that part is a review rule. |
 
 ### 17.2 Three stages
 
@@ -1432,7 +1450,8 @@ core prelude in `interpreter-ir` and the pass in `iir-builtin-lowering`). Behavi
 a language moves into that language's `*-to-IIR` front end.
 
 After the cutover an engine implements core ops and host calls, and nothing else (DE01). The host
-calls are `host_read_byte`, `host_write_byte`, and `io_in`/`io_out` through `Ports`.
+calls are `host_read_byte`, `host_write_byte`, `io_in`/`io_out` through `Ports`, and `host_call` for
+an embedding application's own functions (HF rules).
 
 **`call_builtin` leaves the engine contract entirely.** The alternative was to keep it at `Core` for
 the functions that have intrinsics. That is not needed: an intrinsic replaces a `call` of a prelude
@@ -1459,8 +1478,8 @@ The plan has at most four PRs.
 
 | PR | Scope | Deletes | Waits for |
 |---|---|---|---|
-| 1. Host ops | `tier` and `capabilities` on the registry; `host_read_byte`, `host_write_byte` and the port ops as `host` rows; `ByteInput`, `ByteOutput`, `Ports`, `HostError`, the capability manifest and the flush rules; the ops lowered on every engine and column, and in the oracle. No front end emits the two byte calls yet. | nothing | registry slice 3 |
-| 2. The sledgehammer | the `Core` stage; `str_from_bytes`; the core prelude and the lowering pass; `dyn_*` re-spelled as ops; every front end switched to emit core ops, host calls or `rich` rows for what is language-neutral; tests rewritten | every engine's builtin implementations and builtin tables, the registration APIs, the three Brainfuck opcode overrides (#22864), and the builtin code in harness hosts and column runtimes | PR 1; #22812, #22813 |
+| 1. Host ops | `tier` and `capabilities` on the registry; `host_read_byte`, `host_write_byte`, `host_call` and the port ops as `host` rows; `ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostError`, the host-function declarations, the capability manifest and the flush rules; the ops lowered on every engine and column (or refused, HF06), and in the oracle. No front end emits the two byte calls or `host_call` yet. V29 and V30 land with #22812, no later than PR 2. | nothing | registry slice 3 |
+| 2. The sledgehammer | the `Core` stage; `str_from_bytes`; the core prelude and the lowering pass; `dyn_*` re-spelled as ops; every front end switched to emit core ops, host calls or `rich` rows for what is language-neutral; the embedders converted to `host_call` (below); tests rewritten | every engine's builtin implementations and builtin tables, the registration APIs, the three Brainfuck opcode overrides (#22864), and the builtin code in harness hosts and column runtimes | PR 1; #22812, #22813 |
 | 3. Language builtins | the `py_*` builtins and every other language's own builtins become code in that language's front end or language prelude (§5.3); programs that PR 2 recorded as broken are restored and their tests converted | what is left of them outside their front ends | PR 2 |
 | 4. Intrinsics (optional) | native fast paths for hot prelude functions, each only with its proof (IN rules) | nothing | PR 2 |
 
@@ -1474,13 +1493,23 @@ The cutover is **done** when PRs 1 to 3 have merged. PR 2 is not finished until 
 conformance corpus of #23329 and a corpus for #23334 give identical results on every engine, with
 the negative controls red.
 
+**The embedders are converted, not left broken.** PR 2 deletes the registration APIs, so the same
+PR (or the split that deletes them) converts `flash-player-host` and `actionscript-compiler` (the
+`flash_*` names), `avm-bytecode-lifter` and `bsp3d-quake-c-bridge` (the `qc_*` names). Each name is
+split by what it is. State the application owns (trace output, movie variables and objects, timeline
+control, Quake-C globals) becomes a `HostFunctions` binding called by `host_call`. A language's own
+rule (ActionScript add and comparison, Quake-C vector and truth tests) becomes IIR from its front
+end or language prelude (HF07). Where that needs a `Dyn` float or string kind (G15) that has not
+landed, only that part is recorded as broken (CO04), with an issue.
+
 Brainfuck keeps its own rule that end of input stores `0`. Its front end says so in the call,
 `host_read_byte 0`, so the rule is in the front end (CL06) and its `u8` cells need no `-1`.
 
 Two consequences are accepted with the decision. Some columns are slower after PR 2, since a byte
 per host call is expensive on BEAM and on a managed host; a host runtime MAY buffer, within DE13,
-and PR 4 restores fast paths. And an embedder that registered a host function beyond bytes and ports
-has no replacement until an amendment adds a host op for it.
+and PR 4 restores fast paths. And an embedder's own function is served by `host_call` only if it
+fits HF02: one that takes or returns a reference, an array or a closure, or that calls back into the
+engine, has no replacement until an amendment adds one.
 
 ### 17.6 Decisions
 

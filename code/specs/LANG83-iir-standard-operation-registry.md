@@ -936,6 +936,7 @@ transitional tier (LANG108 §17.5).
 
 `OpSpec` gains `tier`, and `capabilities`: the **set** of host capabilities a row needs, empty for
 all but `host` rows (read input, write stdout, write stderr, port read, port write; LANG108 DE12).
+`host_call` is the one row whose set is per module: one entry for each declared function.
 
 | Tier | Meaning | May reach a back end | Lowered by |
 | --- | --- | --- | --- |
@@ -946,7 +947,7 @@ all but `host` rows (read input, write stdout, write stderr, port read, port wri
 | Tier | Rows after the cutover |
 | --- | --- |
 | `core` | every `Op` row except `print_str`, `i64_to_str` and the port ops, including the A1 and A2 rows, `str_from_bytes` (below) and `trap`; the `dyn_*` rows, re-spelled as ops; the control-flow and call ops of LANG107 §2.4 |
-| `host` | `host_read_byte`, `host_write_byte` (new, below); `io_in`, `io_out` (A2) |
+| `host` | `host_read_byte`, `host_write_byte`, `host_call` (new, below); `io_in`, `io_out` (A2) |
 | `rich` | `putchar`, `write_i64`, `print_i64`, `print_str`, `i64_to_str`, `getchar`, `input_more`, `input_i64`, `input_str` |
 
 A language's own builtins (`py_*` and the like) have **no row**: each becomes code in that
@@ -1044,6 +1045,27 @@ missing or denied capability before the first effect (LANG108 DE12). A runtime
 `Denied` stays as defence in depth. No engine or runtime acquires a stream by
 default. Clock and file calls are later amendments, each behind its own
 capability.
+
+**Embedder functions.** `host_call` is how a program calls a function that the embedding
+application owns. The rules are LANG108 §17 HF01 to HF07.
+
+| Name | Operand codes | `dest` | `may_trap` | `can_trap` | `has_effect` | `feature` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `host_call` | `v`, then `v*`: the function name (a `Var`, not a register, as for `call`), then the arguments | Optional | Type, Overflow | true | true | `HostFunctions` |
+
+It is `stable` once landed. `dest` is present exactly when the declared result is not `void`. The
+arguments and the result follow the declaration (LANG107 V30). It calls the injected
+`HostFunctions::call(id, args)` once and adds no meaning of its own.
+
+| `HostError` code | When |
+| --- | --- |
+| `Unbound` | a declared function has no binding, or its signature differs; raised before the first effect |
+| `Denied` | the function was not granted |
+| `CallFailed` | the function reports a failure |
+| `BadResult` | the result does not match the declared result type |
+
+A name in the `__prelude_` namespace, or one that is a registry op or builtin, is refused. No
+language builtin is ever a host function.
 
 **Ports.** `io_in` and `io_out` keep their A2 meaning and are reclassed `host`.
 They are not streams and do no printing.
@@ -1166,9 +1188,10 @@ sequences and post-state, is LANG108 §17 (IN rules).
 
 | Document | Change |
 | --- | --- |
-| LANG83 | `tier` and `capabilities` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `str_from_bytes`, `getchar`, `input_more`, `input_i64` and `input_str`; `dyn_*` rows become `Op`; conformance cases for every row |
+| LANG83 | `tier` and `capabilities` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `host_call`, `str_from_bytes`, `getchar`, `input_more`, `input_i64` and `input_str`; `dyn_*` rows become `Op`; conformance cases for every row |
 | LANG83 trap table | 'Raised by' gains: `Trap.Bounds`, `str_from_bytes` with `n` outside `0..=len`; `Trap.Null`, `str_from_bytes` of a null buffer; `Trap.ConvRange`, `input_i64`; `Trap.Overflow`, `host_write_byte` outside `0..=255`, `input_i64` outside `i64`, and `input_str` and `str_from_bytes` past the string ceiling; `Trap.Type`, `host_write_byte` of a non-integer and `str_from_bytes` given an operand of the wrong kind |
 | LANG107 | §2.11: a `Core` stage; §3.2: `Host` is replaced by `ByteInput`, `ByteOutput` and `Ports`, `read_input` by `read_byte() -> Result<Option<u8>, HostError>`, and `IirEngine::run` takes `&VerifiedModule<Core>`; `HostError` codes above |
+| LANG107, for `host_call` | rules V29 and V30; `HostFunctions`; the `HostError` codes `Unbound`, `CallFailed` and `BadResult` |
 | LANG108 | §17 |
 
 ## PR plan

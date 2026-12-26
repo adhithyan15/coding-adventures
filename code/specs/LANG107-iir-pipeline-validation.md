@@ -151,6 +151,8 @@ pub enum VerifyError {
     BadArrayHint { at: Location, hint: Name },               // V26
     BadTypeTarget { at: Location, target: Name },            // V27
     BadConstLiteral { at: Location, hint: Name },            // V28
+    BadHostDecl { name: Name },                              // V29
+    BadHostCall { at: Location },                            // V30
 }
 
 impl VerifyError {
@@ -195,7 +197,7 @@ Each `OpSpec` (`op_registry.rs:258`) gains:
 | `lowered_only` | `true` if a `Portable` module MUST NOT hold the op (LANG108 §6.5) |
 | `can_trap`, `has_effect` | read by optimizer passes (LANG108 §7.4, §11.3) |
 | `tier` | `core`, `host` or `rich` (LANG83 A3) |
-| `capabilities` | the set of host capabilities a `host` row needs, empty for all others (LANG108 §17 DE12) |
+| `capabilities` | the set of host capabilities a `host` row needs, empty for all others. `host_call` is the one row whose set is per module: one entry for each declared function (LANG108 §17 DE12, HF03) |
 
 The registry gains `REGISTRY_VERSION`.
 
@@ -238,7 +240,7 @@ standard table (`dispatch.rs:2635`), so an extension could change what a standar
 
 **Reserved ops.** `throw`, `catch`, `landingpad` and the concurrency ops are registered
 `experimental`. Their shapes are not fixed (the rows and rules for them below are provisional), and
-they do not gate the pause lift (§9).
+they are outside the pause-lift count (§9).
 
 The registry rows #22812 adds or completes. Operand kinds:
 
@@ -447,6 +449,8 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
 | V26 | The `type_hint` of `alloc_array` is `array<T>`. |
 | V27 | The target `T` of `cast` and `type_assert` is `srcs[1]` (`Operand::Str`) when present, else the `type_hint`. When both are present they are equal. `T` is in A2's list for that op. |
 | V28 | A `const` with a narrow hint (`u4 u8 u16 u32 i8 i16 i32`) has a literal inside that type's range. A `const` with a `ref<…>` hint has no integer literal other than `0`, which means `Null`. |
+| V29 | Host-function declarations are well formed: each name matches the grammar of LANG108 HF02, is at most 4,096 bytes, is unique, does not start with `__prelude_` and is not a registry name; each parameter type and the result type is one HF02 allows. At most 65,536 declarations. |
+| V30 | `host_call` `srcs[0]` is a `Var` naming a declared host function. The number of the other operands equals the declared parameter count, a literal operand fits its parameter type, and `dest` is present exactly when the declared result is not `void`, with the result type as its hint. |
 
 **Disagreement.** `CONCRETE_TYPES` (`opcodes.rs:93-98`) omits `u4`, which `vm-core` masks
 (`dispatch.rs:213`) and Nib front ends use. The corpus run of
@@ -486,9 +490,9 @@ lowering layer that produces it.
 
 | Stage | Where | Checks |
 |---|---|---|
-| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every portable pass | V01 to V28 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9), and so is any use of a `__prelude_` name |
+| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every portable pass | V01 to V30 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9), and so is any use of a `__prelude_` name |
 | `Core` | on the output of the shared lowering layer and of every core pass, before anything runs or lowers the module | the `Portable` rules as amended by LANG108 §17 DE08: no `rich` row, no `call_builtin`, shipped prelude code byte for byte |
-| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V28 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
+| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V30 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
 
 A consumer MUST verify before its first effect: before running, compiling, emitting or writing
 anything. This is enforced by type, not by call-site obligations. `VerifiedModule` is a typestate
@@ -524,7 +528,7 @@ impl<S: Stage> VerifiedModule<S> {
 }
 
 impl VerifiedModule<Core> {
-    /// Derived from the host ops present (LANG108 §17 DE12).
+    /// Derived from the host ops and host-function declarations present (LANG108 §17 DE12, HF03).
     pub fn required_capabilities(&self) -> CapabilitySet;
 }
 
@@ -635,7 +639,7 @@ In scope:
 - every non-experimental, portable `core` and `host` `STANDARD_OPS` entry that has a normative source (§3.9),
   including control flow and `call`;
 - **closures and cells** (`alloc_closure`, `call_closure`, and the heap cell ops). The Twig lane
-  depends on them;
+  depends on them, so they are covered before the pause lifts (§9);
 - every LANG83 trap kind;
 - ordered output.
 
@@ -651,6 +655,7 @@ lists such programs as a coverage gap. It never counts them as passing.
 pub fn run(module: &VerifiedModule<Core>, entry: &str, args: &[Value],
            input: Option<&mut dyn ByteInput>, stdout: Option<&mut dyn ByteOutput>,
            stderr: Option<&mut dyn ByteOutput>, ports: Option<&mut dyn Ports>,
+           host: Option<&mut dyn HostFunctions>,
            limits: Limits) -> Result<Outcome, SemError>;
 
 pub struct Limits { pub fuel: u64, pub max_call_depth: u32, pub max_heap_bytes: u64 }
@@ -685,20 +690,27 @@ pub trait Ports {
     fn io_in(&mut self, port: i64) -> Result<Value, HostError>;
     fn io_out(&mut self, port: i64, value: &Value) -> Result<(), HostError>;
 }
-pub enum HostError { ReadFailed, WriteFailed, Denied }   // LANG83 A3
+/// The embedding application's own functions (LANG108 §17 HF rules).
+pub trait HostFunctions {
+    /// The signature the embedder binds for `id`, or `None` if it binds none.
+    fn signature(&self, id: &str) -> Option<HostSignature>;
+    fn call(&mut self, id: &str, args: &[Value]) -> Result<Value, HostError>;
+}
+pub enum HostError { ReadFailed, WriteFailed, Denied, Unbound, CallFailed, BadResult }   // LANG83 A3
 ```
 
 `ByteInput`, `ByteOutput` and `Ports` are the narrow interfaces for input, output and ports. There is
 no single `Host` object (PI05): each is injected on its own, and `None` means not granted. LANG108
-§17 DE11 to DE13 fix the grants, the capability manifest and the flush rules. None has a method for
-a builtin: engines have none (§17.1). `read_byte` replaces the earlier `read_input(InputRequest)`: parsing lines and
+§17 DE11 to DE13 fix the grants, the capability manifest and the flush rules. None of those three has
+a method for a builtin: engines have none (§17.1). `HostFunctions` is the fourth injection, for an
+embedding application's own functions (LANG108 HF rules). `read_byte` replaces the earlier `read_input(InputRequest)`: parsing lines and
 numbers is IIR in the core prelude, not a host's job. The bytes of each output stream, in order, are
 part of the observable contract (LANG108 §8.2). The two streams are compared separately: how they
 interleave, and how writes are chunked, are unspecified. Only program output goes through them. An
 engine never writes a `trap:` line to them; the trap kind is in `Outcome` only (§2.13 E7). The oracle
 has no default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
 
-`ByteInput`, `ByteOutput`, `Ports`, `HostError`, `Limits`, `Outcome`, `Ending`, `EngineError` and the
+`ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostSignature`, `HostError`, `Limits`, `Outcome`, `Ending`, `EngineError` and the
 contract `Value` they use live in
 `interpreter-ir`, so that every engine can use them. The oracle's internal representation of the
 values of §3.3 is private and does not cross the boundary. `run` is the oracle's own API. The harness
@@ -855,17 +867,18 @@ Each op the oracle runs names the text it is written from. An op with **no norma
 | `cmp_*` | LANG01 "Comparison"; LANG83 "Families" | defined |
 | `jmp jmp_if_* label ret ret_void call` | LANG01 "Control flow", "Function calls"; V15 to V23 | defined |
 | other registry ops (`i64_*`, `f64_*`, conversions, `str_*`, `print_str`, `trap`, `dyn_*`) and registry builtins | LANG83 | defined |
-| `alloc_closure` `call_closure` | `LANG34-closures.md` | defined; **required** |
-| cells: `alloc` `field_load` `field_store` `is_null` | LANG83 A2 "Cells" | defined; **required** |
+| `alloc_closure` `call_closure` | `LANG34-closures.md` | defined; **required before the lift** |
+| cells: `alloc` `field_load` `field_store` `is_null` | LANG83 A2 "Cells" | defined; **required before the lift** |
 | `mov` | LANG83 A2 "`mov`" | defined |
 | `load_mem` `store_mem`, `io_in` `io_out`, `cast`, `type_assert` | LANG83 A2 "Byte memory", "Ports", "`cast`", "`type_assert`" | defined |
 | lowered-only forms (§2.4): `gc_*`, `safepoint`, `box`, `unbox`, `load_reg` `store_reg` | not portable IIR | never reach the oracle |
 | `alloc_bytes` `load_byte` `store_byte` | LANG83 A2 "Byte memory" | defined |
 | `alloc_array` `array_*` | LANG83 A2 "Arrays" | defined |
 | `global_load` `global_store` | LANG83 A2 "Globals" | defined |
+| `host_call` | LANG83 A3; LANG108 §17 HF rules (the oracle calls a scripted fake) | defined |
 
 An op with no row here is `Unsupported`, a gap the harness reports. LANG83 A2 (#22861) is the source
-for the data ops above. Where `vm-core` differs from A2 is tracked in
+for the data ops above, and is a lift condition (§9). Where `vm-core` differs from A2 is tracked in
 #22978.
 
 ## 4. Conformance ledger
@@ -1308,17 +1321,25 @@ features. A new op, type or trap kind is a new feature.
   builtin cutover of LANG108 §17.5 is another);
 - the Tetrad front end, under the owner exemption on #22854.
 
-**The pause lifts when both of these hold:**
+**The pause lifts when all of these hold:**
 
-1. The builtin cutover of [LANG108](LANG108-iir-universal-target.md) §17.5 is done: its PRs 1 to 3
-   have merged.
-2. No P0 is open.
+1. Every entry point of §2.11 requires or builds a `VerifiedModule`, so `verify` runs at each of them.
+2. The conformance ledger (§4) and the fault ledger (§7.6) exist and run in CI, as §4 and §7 specify.
+3. No P0 is open.
+4. Every P1 is fixed, or has a recorded owner decision.
+5. The oracle covers closures and cells (§3.1).
+6. LANG83 A2 (#22861) has merged, and no corpus program has `expect.ending` `oracle-gap`, except
+   programs that use `experimental` ops.
+7. The builtin cutover of [LANG108](LANG108-iir-universal-target.md) §17.5 (the CO rules) is done:
+   its PRs 1 to 3 have merged.
 
-The rest of this spec stays required work, but no longer gates the lift.
+Reserved (`experimental`) ops and their ledger cells are outside this count.
 
 The owner confirms the lift on #22579.
 
-The platform-interface migration (§6.3) is required work. It is not a lift condition (§10, Q10).
+The platform-interface migration (§6.3) is required work. Completing it is not a lift condition
+(§10, Q10). But before the lift the ratchet MUST run in CI, and every seam used by F01 to F06 MUST
+already be an injected interface.
 
 ## 10. Decisions
 
@@ -1332,11 +1353,11 @@ independent review; the owner may override** it.
 | Q3 | Out-of-range shift amounts, and `shr`? | An amount outside `0..=N-1` raises `Trap.Overflow`. Checked `shl` also traps on lost bits; `int_shl_wrap` discards them. `shr` is arithmetic on the 64-bit value. | default |
 | Q4 | Unsigned 64-bit? | No unsigned 64-bit semantics yet. `u64` on integer ops is `BadTypeHint`. | default |
 | Q5 | Should allow-list ops move into `STANDARD_OPS`? | Yes, now, as part of #22812: one source of truth (§2.4). | default |
-| Q6 | Closures, exceptions and concurrency in the oracle? | Closures and cells are in. `throw`, `catch`, `landingpad` and concurrency are reserved and experimental. | default |
+| Q6 | Closures, exceptions and concurrency in the oracle? | Closures and cells are in before the pause lifts. `throw`, `catch`, `landingpad` and concurrency are reserved and experimental. | default |
 | Q7 | Ceilings? | Accept the proposed ceilings; also bound type-hint length to 4,096 and parameters to 65,536. Check against the corpus. | default |
 | Q8 | Are `twig-aot` and the linked C runtimes in scope? | Yes. | default |
 | Q9 | Production defaults (#22819) or rule 17? | Rule 17 / PI03 wins for platform facilities. Policies may have defaults. | default |
-| Q10 | Must the platform-interface migration finish before the pause lifts? | No. It does not gate the lift (§9). | default |
+| Q10 | Must the platform-interface migration finish before the pause lifts? | No, but the ratchet must be in CI and every seam in F01 to F06 must already be an injected interface. | default |
 | Q11 | A checksum on the module format? | Not for now. Record the gap. | default |
 
 ## 11. Delivery map
