@@ -282,6 +282,9 @@ def _encoder_arm(e: dict) -> None:
              f"{what}: file_sha256 must be sha256 hex")
         need(type(w["lr"]) is float and w["lr"] in ENCODER_LRS and type(w["checkpoint"]) is int
              and w["checkpoint"] in ENCODER_CKPTS and w["tau"] in EV.TAUS15, f"{what}: setting is not in 19.13's budget")
+    # the name carries seed, rate and step (encoder_arm.ckpt_name): an entry cannot point at another run's file
+    need(all(w["file"] == f"e-s{s}-lr{w['lr']:g}-step{w['checkpoint']}.safetensors" for s, w in e["seeds"].items()),
+         "arm E: a file name does not match its seed, rate and checkpoint")
     need(len({w["lr"] for w in e["seeds"].values()}) == 1, "arm E: the three seeds must share one learning rate")
     need(len({w["file_sha256"] for w in e["seeds"].values()}) == len(SEEDS), "arm E: two seeds have the same weights")
 

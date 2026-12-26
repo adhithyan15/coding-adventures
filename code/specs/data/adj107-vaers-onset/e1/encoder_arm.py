@@ -315,10 +315,13 @@ def verified_encoder_dir(model_dir: Path, pins: P.Pins) -> None:
 # ---------------------------------------------------------------------------------------
 # train.
 # ---------------------------------------------------------------------------------------
-def chosen_lr(selection: Path) -> float:
+def chosen_lr(selection: Path, pins: P.Pins, code: dict) -> float:
     sel = read_json(selection, "seed-0 selection")
-    FZ.need(sel.get("seed") == 0 and sel.get("selected", {}).get("lr") in LRS and sorted(sel.get("lrs", [])) == list(LRS),
+    FZ.need(sel.get("seed") == 0 and sel.get("selected", {}).get("lr") in LRS and sorted(sel.get("lrs", [])) == list(LRS)
+            and sel.get("settings") == len(LRS) * len(CKPTS) * len(TAUS),
             "--selection must be the seed-0 selection over the three learning rates")
+    FZ.need(sel.get("reports_sha256") == pins.reports_sha256 and sel.get("code_sha256") == code,
+            "--selection was made from other data or other code")
     return sel["selected"]["lr"]
 
 
@@ -329,8 +332,9 @@ def cmd_train(a, *, pins: P.Pins = P.PRODUCTION, make=torch_backend, clock=time.
         lr = a.lr
     else:
         FZ.need(a.lr is None and a.selection is not None, "seeds 1 and 2 take their rate from --selection, not --lr")
-        lr = chosen_lr(a.selection)
     code = check_carried_code(pins)
+    if a.seed != 0:
+        lr = chosen_lr(a.selection, pins, code)
     verified_encoder_dir(a.model_dir, pins)
     run = private_dir(a.run, "--run")
     start, t0, c0 = clock(), time.time(), time.process_time()
@@ -455,6 +459,8 @@ def cmd_tag(a, *, pins: P.Pins = P.PRODUCTION, make=torch_backend, clock=time.mo
     rows = dev_rows(a.reports, pins)
     ids = [r["id"] for r in rows]
     backend = make(a.model_dir, rec["seed"])
+    FZ.need(backend.environment() == rec["environment"],
+            "the machine or library versions differ from the ones this run trained on: its tags would mix two")
     start = clock()
     for step in CKPTS:
         ck = rec["checkpoints"][str(step)]

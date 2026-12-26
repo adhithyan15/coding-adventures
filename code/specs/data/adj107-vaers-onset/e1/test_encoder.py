@@ -346,6 +346,30 @@ def test_tagging_resumes_and_refuses_a_tampered_checkpoint(bench):
         bench.tag("r")
 
 
+def test_a_stale_selection_cannot_set_the_rate(budget, tmp_path):
+    sel = json.loads((budget.tmp / "s0.json").read_text())
+    for key, value in (("code_sha256", {}), ("reports_sha256", "0" * 64), ("settings", 24)):
+        (tmp_path / f"{key}.json").write_text(json.dumps(dict(sel, **{key: value})))
+        with pytest.raises(FZ.Refused, match="selection"):
+            budget.train(f"stale-{key}", "--seed", 1, "--selection", tmp_path / f"{key}.json")
+
+
+def test_tagging_on_another_machine_is_refused(bench):
+    assert bench.train("r", "--seed", 0, "--lr", "2e-5") == 0
+
+    class Other(Fake):
+        def environment(self):
+            return {"fake": "2"}
+
+    with pytest.raises(FZ.Refused, match="differ from the ones"):
+        bench.tag("r", make=Other)
+
+
+def test_the_preflight_input_is_long_and_multibyte():
+    raw = AR.SYNTHETIC_LONG.encode("utf-8")
+    assert 1900 <= len(raw) <= 2000 and len(raw) > len(AR.SYNTHETIC_LONG) and "\u2028" in AR.SYNTHETIC_LONG
+
+
 def test_untagged_runs_cannot_be_selected(bench):
     for name, lr in (("a", "2e-5"), ("b", "3e-5"), ("c", "5e-5")):
         bench.train(name, "--seed", 0, "--lr", lr)
@@ -369,7 +393,7 @@ def world(tmp_path, checkpoints):  # noqa: F811
     w.pins = replace(w.pins, encoder_files=made[1])
     seeds = {}
     for s in range(3):
-        f = w.weights_dir / f"e-fake{s}.safetensors"
+        f = w.weights_dir / EA.ckpt_name(s, 3e-5, 1000)
         f.write_text(f"weights {s}")
         seeds[str(s)] = dict(file=f.name, file_sha256=sha(f), lr=3e-5, checkpoint=1000, tau=0.05)
     w.freeze["arms"]["E"] = dict(status="pinned", seeds=seeds)
@@ -401,9 +425,10 @@ def test_an_encoder_that_cannot_load_does_not_use_the_read(world):
 
 
 def test_a_changed_encoder_checkpoint_does_not_use_the_read(world):
-    (world.weights_dir / "e-fake1.safetensors").write_text("other")
-    world.refused("checkpoint e-fake1", runners_factory=factory_with(world, Fake))
-    (world.weights_dir / "e-fake1.safetensors").write_text("weights 1")
+    f = world.weights_dir / EA.ckpt_name(1, 3e-5, 1000)
+    f.write_text("other")
+    world.refused("checkpoint e-s1", runners_factory=factory_with(world, Fake))
+    f.write_text("weights 1")
 
 
 @pytest.mark.parametrize("change,match", [
@@ -411,9 +436,11 @@ def test_a_changed_encoder_checkpoint_does_not_use_the_read(world):
     (lambda s: s["0"].update(tau=0.06), "budget"),
     (lambda s: s["0"].update(lr=4e-5), "budget"),
     (lambda s: s["0"].update(checkpoint=3000), "budget"),
-    (lambda s: s["0"].update(lr=2e-5), "one learning rate"),
+    (lambda s: s["0"].update(lr=2e-5, file=EA.ckpt_name(0, 2e-5, 1000)), "one learning rate"),
     (lambda s: s["0"].update(file="../e.safetensors"), "bare .safetensors"),
     (lambda s: s["0"].update(file="e.npz"), "bare .safetensors"),
+    (lambda s: s["0"].update(checkpoint=500), "does not match"),
+    (lambda s: (s["0"].update(file=s["1"]["file"]), s["1"].update(file=EA.ckpt_name(0, 3e-5, 1000))), "does not match"),
     (lambda s: s["0"].update(file_sha256="0"), "sha256 hex"),
     (lambda s: s["0"].update(extra=1), "need exactly"),
     (lambda s: s["1"].update(file_sha256=s["0"]["file_sha256"]), "same weights"),

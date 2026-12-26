@@ -2170,7 +2170,7 @@ after `--max-minutes`, save its weights and optimiser state, and continue with t
 command. Batches are redrawn from the seed, so the continued run trains on the same batches;
 `probe` checks on the real libraries that a continued run gives the same weights as an
 unbroken one, and no run is started if it does not. The number of continuations is
-recorded. A continuation on another machine or with other versions is refused.
+recorded. A continuation on another machine or with other versions is refused, and so is tagging there.
 
 **Choices 19.13 left open.**
 
@@ -2185,10 +2185,11 @@ recorded. A continuation on another machine or with other versions is refused.
 
 **The evaluator.** E now has a runner, so a freeze may pin it. Its entry is
 `{"status": "pinned", "seeds": {"0": {file, file_sha256, lr, checkpoint, tau}, "1": ..,
-"2": ..}}`, which `collect` writes; `lr` must be one value across the seeds. Each seed is an
+"2": ..}}`, which `collect` writes; `lr` must be one value across the seeds, and `file`
+must be the name that carries that seed, rate and checkpoint. Each seed is an
 arm (`E/s0`..`E/s2`); criterion 5 and the 19.8 sample (seed 0) already expect those names.
-The preflight checks the encoder files and each checkpoint digest and runs one made-up
-sentence before the test split is claimed. Both new files are pinned by the freeze as
+The preflight checks the encoder files and each checkpoint digest and runs a made-up
+sentence and a made-up full-length multibyte input before the test split is claimed. Both new files are pinned by the freeze as
 evaluator files. This replaces "no runner for E" in 19.16.
 
 **Not settled here.**

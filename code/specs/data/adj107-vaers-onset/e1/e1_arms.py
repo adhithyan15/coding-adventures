@@ -33,6 +33,8 @@ import paths
 import score as S
 
 SYNTHETIC = "Patient developed a rash 2 days after the vaccine was given."
+#: made up: a full-length input with multibyte characters and U+2028, for the encoder's preflight
+SYNTHETIC_LONG = S.truncate((SYNTHETIC + " Temp 38\u00b0C, na\u00efve caf\u00e9 \U0001f912\u2028") * 60)[0]
 
 
 class APlus:
@@ -123,8 +125,8 @@ class Encoder(APlus):
         try:
             self.load()
             self.param_count = self.backend.param_count()
-            self.run([("0#1", SYNTHETIC)])
-        except (ImportError, OSError, RuntimeError, ValueError, KeyError, AttributeError) as e:
+            self.run([("0#1", SYNTHETIC), ("0#2", SYNTHETIC_LONG)])
+        except (ImportError, OSError, RuntimeError, ValueError, KeyError, AttributeError, MemoryError) as e:
             raise FZ.Refused(f"arm E cannot run ({type(e).__name__}: {e})") from None
 
     def candidates(self, shown: str) -> list[dict]:
