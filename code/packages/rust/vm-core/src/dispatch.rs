@@ -153,8 +153,10 @@ pub struct JitCall<'a> {
     pub callee: &'a interpreter_ir::function::IIRFunction,
     /// The resolved argument values, as many as the `call` passes.
     pub args: &'a [Value],
-    /// Does the `call` name a destination?  An interpreted callee that ends
-    /// in `ret_void` leaves it unwritten; a handler's result is written to it.
+    /// Does the `call` name a destination?  `ret_void` leaves it unwritten
+    /// and `ret` writes it.  For a callee with only `ret_void`, `call` writes
+    /// no handler result either; a handler for a callee with both cannot say
+    /// which it took, and must decline a call with a destination.
     pub has_dest: bool,
     /// The VM's `u8_wrap` mode.
     pub u8_wrap: bool,
@@ -173,7 +175,8 @@ pub struct JitCall<'a> {
 /// A compiled JIT handler: the call in, the function's result out.
 ///
 /// ```text
-///  Ok(Some(v))  the compiled code ran; v is the result
+///  Ok(Some(v))  the compiled code ran; v is the result (not written if the
+///               callee returns only by `ret_void`)
 ///  Ok(None)     declined, nothing ran: the interpreter runs the call
 ///  Err(e)       the compiled code ran and failed: the program stops
 /// ```
@@ -2144,7 +2147,12 @@ fn handle_call(
                 *ctx.metrics_jit_hits += 1;
             }
             if let Some(result) = outcome? {
-                if let Some(dest_idx) = ret_dest {
+                // A callee that ends only in `ret_void` writes no destination
+                // when interpreted (`handle_ret_void`), so none is written for
+                // its compiled form either.
+                let has = |op| callee.instructions.iter().any(|i| i.op == op);
+                let returns_nothing = has("ret_void") && !has("ret");
+                if let Some(dest_idx) = ret_dest.filter(|_| !returns_nothing) {
                     ctx.frames.last_mut().unwrap().store_index(dest_idx, result.clone())?;
                 }
                 return Ok(Some(result));

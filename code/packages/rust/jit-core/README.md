@@ -165,7 +165,7 @@ with `VMCore::execute` alone. Its handler declines, and the call is
 interpreted, when the executing module's function of that name is not the one
 compiled, when the arguments are not one per parameter and of the declared
 kinds, when the VM has a limit or mode compiled code ignores, or when the
-callee has a `ret_void` and the call a destination. vm-core itself refuses a
+callee has both `ret` and `ret_void` and the call a destination. vm-core itself refuses a
 missing callee and applies the frame limit first, and `register_opcode` removes
 every handler (the next run through `JITCore` restores those still right). The
 compiled entry, too, runs only for a module that defines it.

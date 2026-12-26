@@ -1661,8 +1661,8 @@ fn a_callee_does_not_escape_a_limit_or_mode_set_after_compiling() {
     }
 }
 
-/// An interpreted `ret_void` leaves the call's destination as it was; a
-/// compiled one returns `Null`, which would be written over it.
+/// An interpreted `ret_void` leaves the call's destination as it was, and so
+/// does the compiled callee: front ends (Nib) give every `call` one.
 #[test]
 fn a_void_callee_does_not_overwrite_the_callers_variable() {
     let mut work = typed("work", &[], vec![ins("ret_void", None, vec![], "void")]);
@@ -1679,21 +1679,44 @@ fn a_void_callee_does_not_overwrite_the_callers_variable() {
         let (mut vm, mut jit) = engine();
         let result = jit.execute_with_jit(&mut vm, &mut module.clone(), "main", &[]);
         assert_eq!(ending(result), expected);
+        assert_eq!(compiled_entries(&jit), 1, "{:?}", jit.report());
+        assert_eq!(run(&mut vm, &module), expected);
+        assert_eq!(compiled_entries(&jit), 2);
+    }
+}
+
+/// With both kinds of return, only the run knows whether the destination is
+/// written, so a call that has one is interpreted.
+#[test]
+fn a_callee_with_both_returns_is_interpreted_where_the_result_is_named() {
+    let mut work = typed(
+        "work",
+        &[("c", "bool")],
+        vec![
+            ins("jmp_if_false", None, vec![v("c"), v("out")], "void"),
+            ins("ret", None, vec![], "void"),
+            ins("label", None, vec![v("out")], "void"),
+            ins("ret_void", None, vec![], "void"),
+        ],
+    );
+    work.return_type = "void".into();
+    for (c, expected) in [(true, "Ok(Some(Null))"), (false, "Ok(Some(Int(7)))")] {
+        let module = module_of(vec![
+            work.clone(),
+            typed_main(vec![
+                int("r", 7),
+                ins("call", Some("r"), vec![v("work"), Operand::Bool(c)], "i64"),
+                ret_of(v("r")),
+            ]),
+        ]);
+        assert_eq!(interpreted(|_| {}, &module), expected);
+        let (mut vm, mut jit) = engine();
+        let result = jit.execute_with_jit(&mut vm, &mut module.clone(), "main", &[]);
+        assert_eq!(ending(result), expected);
         assert!(jit.is_compiled("work"), "{:?}", jit.report());
         assert_eq!(run(&mut vm, &module), expected);
+        assert_eq!(compiled_entries(&jit), 0);
     }
-    // With no destination the compiled code runs.
-    let module = module_of(vec![
-        work,
-        typed_main(vec![
-            ins("call", None, vec![v("work")], "void"),
-            ret_of(Operand::Int(0)),
-        ]),
-    ]);
-    let (mut vm, jit) = compiled_work(&module);
-    let before = compiled_entries(&jit);
-    assert_eq!(run(&mut vm, &module), interpreted(|_| {}, &module));
-    assert_eq!(compiled_entries(&jit), before + 1);
 }
 
 // ---------------------------------------------------------------------------

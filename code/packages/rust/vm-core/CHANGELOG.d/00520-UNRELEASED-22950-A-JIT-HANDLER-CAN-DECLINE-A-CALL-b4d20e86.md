@@ -7,5 +7,7 @@
 - Fix: before a handler is consulted, `call` requires the module to define the
   callee and applies the frame limit and the register checks an interpreted
   call makes.
+- Fix: a handler's result is not written over the destination of a callee that
+  returns only by `ret_void`, as when interpreted.
 - Fix: `register_opcode` removes every JIT handler.
 - `dispatch::STANDARD_OPCODES` lists the ops of the standard table.

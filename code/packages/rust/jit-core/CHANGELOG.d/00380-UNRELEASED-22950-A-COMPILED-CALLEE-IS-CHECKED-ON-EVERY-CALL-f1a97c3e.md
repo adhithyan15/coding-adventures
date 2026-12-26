@@ -3,8 +3,8 @@
 - Fix: a JIT handler declines a call whose arguments are not of the declared
   kinds (`work(x: i64)` given `true` failed where the interpreter returned
   `Bool(true)`), whose callee is not the function compiled, made under a limit
-  or mode set since compiling, or that would write `Null` over a destination an
-  interpreted `ret_void` leaves alone. The interpreter runs it.
+  or mode set since compiling, or with a destination where the callee has both
+  `ret` and `ret_void`. The interpreter runs it.
 - Fix: the compiled entry runs only for a module that defines it; `execute`
   answered for a missing function from another module's code.
 - Handlers that `VMCore::register_opcode` removes are registered again on the
