@@ -1,7 +1,7 @@
 """The YAML loader and the `if:` parser."""
 
 import pytest
-from conftest import GOOD
+from conftest import DIST, GOOD
 
 from coding_adventures_github_actions_simulator import (
     Unresolved,
@@ -148,8 +148,8 @@ def test_non_text_is_refused():
         ("        id: build\n", "        continue-on-error: ${{ x }}\n", "literal"),
         ("actions/checkout@v7", "evil/push-things@v1", "not modelled"),
         (
-            "name: site\n          path: dist",
-            "name: ${{ github.sha }}\n          path: dist",
+            f"name: site\n          path: {DIST}",
+            "name: ${{ github.sha }}\n          path: " + DIST,
             "expression in input",
         ),
         ("destination_dir: app", "force_orphan: true", "publish input"),

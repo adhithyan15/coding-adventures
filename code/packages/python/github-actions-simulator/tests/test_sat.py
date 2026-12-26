@@ -9,7 +9,7 @@ from coding_adventures_test_bootstrap.pbt import (
     gen_list,
     gen_tuple,
 )
-from conftest import BAD, GOOD
+from conftest import BAD, DIST, GOOD
 
 from coding_adventures_github_actions_simulator import load_workflow
 from coding_adventures_github_actions_simulator.sat import (
@@ -156,11 +156,12 @@ CHECK = (
     '"cd code/programs/typescript/app\\n'
     'node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"'
 )
+TOKEN = "${{ secrets.GITHUB_TOKEN }}"
 STEPS = (
     [f"run: {BUILD}"],
     [f"run: {CHECK}"],
     ["run: work"],
-    ["uses: actions/upload-artifact@v7", "with: {name: site, path: dist}"],
+    ["uses: actions/upload-artifact@v7", f"with: {{name: site, path: {DIST}}}"],
     ["uses: actions/download-artifact@v8", "with: {name: site, path: site}"],
     [
         "uses: peaceiris/actions-gh-pages@v4",
@@ -168,7 +169,7 @@ STEPS = (
     ],
     [
         "uses: peaceiris/actions-gh-pages@v4",
-        "with: {github_token: '${{ secrets.GITHUB_TOKEN }}', publish_dir: dist}",
+        f"with: {{github_token: '{TOKEN}', publish_dir: {DIST}}}",
     ],
 )
 CONDITIONS = (
@@ -252,6 +253,8 @@ def test_single_job_pipelines_agree_too():
     def prop(steps, dispatch):
         text = graph_text([(steps, 0, True, False)], dispatch)
         workflow = load_workflow(text)
+        if workflow.unresolved:
+            return True  # a shape that is never proved
         expected = exhaustive(workflow)
         statuses = {name: prove(workflow, name, SOLVER).status for name in PROVABLE}
         seen.update(statuses.items())

@@ -1,5 +1,6 @@
 """Workflow fixtures shared by the tests.  Plain text: the library opens nothing."""
 
+DIST = "code/programs/typescript/app/dist"
 CHECK_STEP = """      - name: Check
         run: |
           cd code/programs/typescript/app
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: site
-          path: dist
+          path: code/programs/typescript/app/dist
           if-no-files-found: error
           retention-days: 1
   publish:
@@ -80,10 +81,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: site
-          path: dist
+          path: code/programs/typescript/app/dist
       - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: dist
+          publish_dir: code/programs/typescript/app/dist
           destination_dir: app
 """

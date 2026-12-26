@@ -25,7 +25,8 @@ CHECK = [
     'node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"'
 ]
 WORK = "run: work"
-UPLOAD = ["uses: actions/upload-artifact@v7", "with: {name: site, path: dist}"]
+_DIST = f"{_APP}/dist"
+UPLOAD = ["uses: actions/upload-artifact@v7", f"with: {{name: site, path: {_DIST}}}"]
 DOWNLOAD = ["uses: actions/download-artifact@v8", "with: {name: site, path: site}"]
 _TOKEN = "github_token: '${{ secrets.GITHUB_TOKEN }}'"
 _ACTION = "uses: peaceiris/actions-gh-pages@v4"
@@ -76,7 +77,7 @@ def _three(middle):
 
 
 def _one_job(*middle, condition=""):
-    publish = [PUBLISH[0], PUBLISH[1].replace("site}", "dist}")]
+    publish = [PUBLISH[0], PUBLISH[1].replace("site}", f"{_APP}/dist}}")]
     if condition:
         publish = [*publish, f'if: "{condition}"']
     return pipeline(job("build", [BUILD, *middle, publish]))
