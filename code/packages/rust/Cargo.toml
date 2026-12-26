@@ -9,6 +9,7 @@ resolver = "2"
 exclude = ["os-kernel"]
 members = [
     "effect-machine",
+    "host-ports",
     "mono-clock",
     "fault-plan",
     "device-link",

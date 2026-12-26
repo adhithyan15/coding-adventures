@@ -1,0 +1,142 @@
+//! Inputs chosen to break things: absurd sizes, limits and times, and URLs
+//! built to slip a password past `Debug`.
+
+use std::time::Duration;
+
+use coding_adventures_test_bootstrap::counting_alloc::measure;
+use device_link::fake::MemoryConnector;
+use host_ports::effect::{PortCall, PortRequest, PortResult, Ports, MAX_RANDOM, MAX_READ};
+use host_ports::fake::*;
+use host_ports::*;
+use mono_clock::{SimClock, Ticks};
+
+coding_adventures_test_bootstrap::install_counting_allocator!();
+
+fn props() -> LinkProperties {
+    LinkProperties {
+        direction: Direction::Bidirectional,
+        duplex: Duplex::Full,
+        delivery: device_link::Delivery::Acked,
+        epoch: 0,
+    }
+}
+
+/// The driver sizes its buffers itself, so a machine cannot make it allocate
+/// without bound.
+#[test]
+fn absurd_read_and_random_sizes_are_bounded() {
+    let clock = SimClock::new();
+    let c = clock.clone();
+    let mut connector = MemoryConnector::new(clock.clone(), Default::default(), move |_| {
+        let mut link = MemoryLink::new(c.clone(), props(), Default::default());
+        link.push_incoming(b"abc");
+        link
+    });
+    let (mut secrets, mut journal) = (FakeSecrets::new(), FakeJournal::new());
+    let mut http = FakeHttp::new(clock.clone(), Box::new(conformance::fake_server));
+    let wall = FakeWallClock::new(0);
+    let (mut entropy, mut facts) = (FakeEntropy::new(), FakeFacts::default());
+    let mut pacer = clock.clone();
+    let mut ports = Ports {
+        connector: &mut connector,
+        http: &mut http,
+        secrets: &mut secrets,
+        journal: &mut journal,
+        clock: &clock,
+        pacer: &mut pacer,
+        wall: &wall,
+        entropy: &mut entropy,
+        facts: &mut facts,
+        link: None,
+    };
+    let mut perform = |call| {
+        ports.perform(PortRequest {
+            call,
+            deadline: Ticks(u64::MAX),
+        })
+    };
+    assert!(matches!(
+        perform(PortCall::Connect),
+        PortResult::Connected(Ok(_))
+    ));
+    let (read, stats) = measure(|| perform(PortCall::Read { max: usize::MAX }));
+    assert_eq!(read, PortResult::Read(Ok(b"abc".to_vec())));
+    assert!(stats.expect("counting").bytes_allocated <= 2 * MAX_READ as u64);
+    let (random, stats) = measure(|| perform(PortCall::Random { len: usize::MAX }));
+    assert_eq!(random, PortResult::Random(Err(EntropyError::Unavailable)));
+    assert_eq!(stats.expect("counting").allocations, 0);
+    assert!(matches!(
+        perform(PortCall::Random { len: MAX_RANDOM }),
+        PortResult::Random(Ok(bytes)) if bytes.0.len() == MAX_RANDOM
+    ));
+    assert_eq!(
+        perform(PortCall::JournalTruncate { len: usize::MAX }),
+        PortResult::JournalTruncated(Ok(()))
+    );
+}
+
+#[test]
+fn urls_made_to_leak_or_crash_debug() {
+    let mut r = HttpRequest {
+        method: Method::Get,
+        url: String::new(),
+        headers: Vec::new(),
+        body: Vec::new(),
+        max_response: 0,
+    };
+    for url in [
+        "",
+        "@",
+        "//",
+        "//@",
+        "https://",
+        "https://@@@/",
+        "hunter2@",
+        "https://é:hunter2@hôte/é?hunter2",
+        "#hunter2",
+        "?hunter2",
+    ] {
+        r.url = url.into();
+        assert!(!format!("{r:?}").contains("hunter2"), "{url}");
+    }
+    r.url = format!("https://{}@h/", "a@".repeat(100_000));
+    assert!(format!("{r:?}").contains("url: \"https://h/\""));
+}
+
+#[test]
+fn extreme_times_and_lengths_in_the_link() {
+    let clock = SimClock::new();
+    let mut link = FakeLink::new(clock.clone(), props(), Default::default());
+    link.next_reply(ReplyEffect::Late(Duration::MAX));
+    link.reply(b"never");
+    link.next_reply(ReplyEffect::Truncated { keep: usize::MAX });
+    link.reply(b"all");
+    let mut buf = [0; 16];
+    assert_eq!(link.read(&mut buf, Wait::NoWait), Ok(3));
+    assert_eq!(link.read(&mut buf, Wait::NoWait), Ok(0));
+    // An empty endless reply must not spin for ever.
+    link.next_reply(ReplyEffect::Endless);
+    link.reply(b"");
+    assert_eq!(link.read(&mut buf, Wait::NoWait), Ok(0));
+}
+
+/// Facts from a hostile device: empty, huge and non-text fields travel intact
+/// and print without their contents.
+#[test]
+fn hostile_usb_facts() {
+    for bytes in [Vec::new(), vec![0xff; 1 << 20], b"SN:;;;:::".to_vec()] {
+        let id = DeviceIdBytes::new(bytes.clone());
+        assert_eq!(
+            id.expose_with_serial(),
+            &bytes[..bytes.len().min(MAX_DEVICE_ID_ANSWER)]
+        );
+        assert_eq!(format!("{id:?}"), "DeviceIdBytes(***)");
+        let usb = UsbFacts {
+            interfaces: vec![Interface::default(); 10_000],
+            device_id: Some(id),
+            ..UsbFacts::default()
+        };
+        let mut facts = FakeFacts::new(DeviceFacts::default(), vec![usb.clone()]);
+        assert_eq!(facts.usb(), Ok(vec![usb]));
+    }
+}

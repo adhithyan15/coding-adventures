@@ -1,0 +1,27 @@
+[package]
+name = "host-ports"
+version = "0.1.0"
+edition = "2021"
+description = "The six host ports of the print stack: traits, effect twins, faulty fakes and conformance suites"
+license = "MIT"
+
+[features]
+default = []
+# The faulty fakes, one per port.
+fake = ["dep:fault-plan", "device-link/fake", "mono-clock/sim"]
+# The suites every real adapter (and every fake) must pass.
+conformance = []
+
+[dependencies]
+device-capabilities = { path = "../device-capabilities" }
+device-identity = { path = "../device-identity" }
+device-link = { path = "../device-link" }
+effect-machine = { path = "../effect-machine" }
+fault-plan = { path = "../fault-plan", optional = true }
+mono-clock = { path = "../mono-clock" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The crate's own tests always need both features, so `cargo test -p host-ports`
+# can never silently compile them out.
+host-ports = { path = ".", features = ["fake", "conformance"] }

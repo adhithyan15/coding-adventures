@@ -8078,6 +8078,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "host-ports"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "device-capabilities",
+ "device-identity",
+ "device-link",
+ "effect-machine",
+ "fault-plan",
+ "host-ports",
+ "mono-clock",
+]
+
+[[package]]
 name = "host-vm-lowering"
 version = "0.1.0"
 

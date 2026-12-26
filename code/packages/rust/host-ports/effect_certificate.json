@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/host-ports",
+  "source_digest": "bb380e3187e508946db529b795a5bb091bbd7abb1fbdab821674c41f9e812b58",
+  "manifest_digest": "10cddfc54e4bd3eef36d0897e1e75151ec9d5e74e6daf7afcd7255895f2576f8",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
