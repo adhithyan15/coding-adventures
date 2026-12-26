@@ -115,6 +115,28 @@ let cfg = WasiConfig {
 |  2 | PROCESS_CPUTIME (→ realtime)   |
 |  3 | THREAD_CPUTIME (→ realtime)    |
 
+## Step budget
+
+`WasmRuntime::with_step_budget` bounds every call made through the runtime,
+start functions included. Exhaustion is a `TrapError` whose `limit` is
+`Limit::StepBudget`. The default is unlimited.
+
+## Unsafe code and host APIs (inventory)
+
+This crate has no `unsafe`. LANG110 SM05 also forbids ambient host access,
+which it does not meet yet (all in `src/lib.rs`):
+
+| What | Why it is there | Proposed home |
+|---|---|---|
+| `SystemClock` (`SystemTime::now`, `Instant::now`, a `OnceLock` start time) | WASI `clock_time_get` | a `wasm-wasi-native` crate; `WasiClock` is already the injected interface |
+| `SystemRandom` (`SystemTime::now`, std hasher) | WASI `random_get` | the same crate, behind `WasiRandom` |
+| `impl Default for WasiConfig` picks both | convenience | remove the default: the application passes a clock and a random source (a breaking change) |
+| `NEXT_TAG_IDENTITY`, `NEXT_INSTANCE_IDENTITY` (`AtomicU64`) | unique tag and instance identities | not host authority; keep, or inject an id source |
+
+Standard streams are already injected as callbacks. There is no `std::fs`,
+environment, network or process access; WASI `args` and `env` come from
+`WasiConfig`, never from the host.
+
 ## Security Notes
 
 - `SystemRandom` (the default) is **NOT cryptographically secure**. It uses

@@ -48,6 +48,9 @@
 //! This crate is part of the coding-adventures monorepo, a ground-up
 //! implementation of the computing stack from transistors to operating systems.
 
+mod budget;
+pub use budget::{Limit, StepBudget};
+use budget::StepMeter;
 mod gc;
 
 use std::any::Any;
@@ -429,6 +432,10 @@ pub struct TrapError {
     /// always propagates exactly like this crate's pre-catch-matching
     /// (W21) behavior did.
     pub exception: Option<ExceptionPayload>,
+    /// `Some` when execution was stopped by a resource limit the embedder
+    /// set (today only [`StepBudget`]), not by anything the WASM program
+    /// did. `None` for every trap and exception. See [`Limit`].
+    pub limit: Option<Limit>,
 }
 
 /// A thrown WASM exception's real, comparable payload (W-next: real
@@ -491,6 +498,17 @@ impl TrapError {
             message: message.into(),
             is_exception: false,
             exception: None,
+            limit: None,
+        }
+    }
+
+    /// The error reported when an embedder's resource limit stops execution.
+    pub fn limit_exceeded(limit: Limit) -> Self {
+        TrapError {
+            message: limit.to_string(),
+            is_exception: false,
+            exception: None,
+            limit: Some(limit),
         }
     }
 
@@ -507,6 +525,7 @@ impl TrapError {
             message: message.into(),
             is_exception: true,
             exception: None,
+            limit: None,
         }
     }
 
@@ -532,6 +551,7 @@ impl TrapError {
                 tag_identity,
                 values,
             }),
+            limit: None,
         }
     }
 }
@@ -864,6 +884,20 @@ fn try_catch_exception(vm: &mut GenericVM, ctx: &mut WasmExecutionContext, err: 
     Ok(false)
 }
 
+/// The `VMError` a dispatch loop raises when [`StepMeter::charge`] refuses an
+/// instruction. It only has to unwind the call stack: the typed value is
+/// rebuilt from the meter at the public boundary. It carries no exception
+/// sentinel, so no `try_table` clause can catch it. Out of line so the
+/// recursive dispatch loop's stack frame does not grow.
+#[inline(never)]
+#[cold]
+fn budget_exhausted_error(steps: &StepMeter) -> VMError {
+    match steps.exhausted() {
+        Some(limit) => VMError::GenericError(limit.to_string()),
+        None => VMError::GenericError("step budget exhausted".to_string()),
+    }
+}
+
 /// Run every instruction of `code` from `vm.pc` until it halts or falls
 /// off the end, performing W-next's real exception catching at each
 /// dispatched instruction that fails. Shared by `call_function_inner`'s
@@ -883,7 +917,12 @@ fn run_dispatch_loop(vm: &mut GenericVM, ctx: &mut WasmExecutionContext, code: &
                 instr.opcode
             )));
         };
-        if let Err(e) = handler(vm, &instr, code, ctx) {
+        let outcome = if ctx.steps.charge() {
+            handler(vm, &instr, code, ctx)
+        } else {
+            Err(budget_exhausted_error(&ctx.steps))
+        };
+        if let Err(e) = outcome {
             if !try_catch_exception(vm, ctx, &e)? {
                 return Err(e);
             }
@@ -4530,6 +4569,8 @@ pub struct WasmExecutionContext {
     pub gc_state: gc::GcState,
     /// Current WASM call-nesting depth — see [`MAX_CALL_DEPTH`].
     pub call_depth: usize,
+    /// Instructions this top-level call may still dispatch (see [`StepBudget`]).
+    steps: StepMeter,
     /// Set by a `return_call`/`return_call_indirect` handler (WASM16) to
     /// signal `call_function_inner`'s outer loop that the CURRENT frame
     /// should be replaced with a new function, not that a new frame
@@ -9953,7 +9994,10 @@ fn dispatch_resolved_func_ref(vm: &mut GenericVM, ctx: &mut WasmExecutionContext
         }
         args.reverse();
         let memory = ctx.memories.first().map(|&ptr| unsafe { &mut *ptr });
-        let results = target.callable.call(&args, memory).map_err(VMError::from)?;
+        let results = target.callable.call(&args, memory).map_err(|e| {
+            ctx.steps.record(e.limit);
+            VMError::from(e)
+        })?;
         for r in results {
             push_wasm(vm, r);
         }
@@ -14354,7 +14398,10 @@ fn call_function_inner(
         if let Some(Some(host_func)) = ctx.host_functions.get(current_func_index) {
             let results = host_func
                 .call(&args, ctx.memories.first().map(|&ptr| unsafe { &mut *ptr }))
-                .map_err(VMError::from)?;
+                .map_err(|e| {
+                    ctx.steps.record(e.limit);
+                    VMError::from(e)
+                })?;
             for r in results {
                 push_wasm(vm, r);
             }
@@ -14491,7 +14538,12 @@ fn call_function_inner(
                     instr.opcode
                 )));
             };
-            if let Err(e) = handler(vm, &instr, &callee_code, ctx) {
+            let outcome = if ctx.steps.charge() {
+                handler(vm, &instr, &callee_code, ctx)
+            } else {
+                Err(budget_exhausted_error(&ctx.steps))
+            };
+            if let Err(e) = outcome {
                 if try_catch_exception(vm, ctx, &e)? {
                     // Caught: `vm.pc`/the stack/`ctx.label_stack` were
                     // already updated by `try_catch_exception` exactly as
@@ -14637,6 +14689,9 @@ pub struct WasmExecutionEngine {
     func_types: Vec<FuncType>,
     func_bodies: Vec<Option<FunctionBody>>,
     host_functions: Vec<Option<Rc<dyn HostFunction>>>,
+    /// Instruction budget for each top-level call; see
+    /// [`Self::set_step_budget`].
+    step_budget: StepBudget,
     /// Field counts per struct type index (LANG77 L3b-3a-3b).  Empty by default;
     /// set with [`WasmExecutionEngine::set_struct_field_counts`].  Flows into the
     /// execution context so `struct.new N` knows how many fields to pop.
@@ -14776,6 +14831,7 @@ impl WasmExecutionEngine {
             func_types: config.func_types,
             func_bodies: config.func_bodies,
             host_functions: config.host_functions,
+            step_budget: StepBudget::Unlimited,
             struct_field_counts: Vec::new(),
             struct_field_storage: Vec::new(),
             array_element_storage: Vec::new(),
@@ -14934,6 +14990,15 @@ impl WasmExecutionEngine {
     /// chaining.
     pub fn set_tags(&mut self, tags: Vec<u32>) -> &mut Self {
         self.tags = tags;
+        self
+    }
+
+    /// Bound the number of instructions each later top-level call may
+    /// dispatch (see [`StepBudget`] for what counts). Unset, the engine is
+    /// unlimited. Exhausting the budget fails the call with a [`TrapError`]
+    /// whose [`limit`](TrapError::limit) is [`Limit::StepBudget`].
+    pub fn set_step_budget(&mut self, budget: StepBudget) -> &mut Self {
+        self.step_budget = budget;
         self
     }
 
@@ -15262,6 +15327,7 @@ impl WasmExecutionEngine {
             array_element_storage: self.array_element_storage.clone(),
             gc_state: gc::GcState::default(),
             call_depth: 0,
+            steps: StepMeter::new(self.step_budget),
             pending_tail_call: None,
             data_segments: self.data_segments.clone(),
             dropped_data_segments: self.dropped_data_segments.clone(),
@@ -15420,7 +15486,10 @@ impl WasmExecutionEngine {
                                             }
                                             break Ok(func_type.results.len());
                                         }
-                                        Err(e) => break Err(VMError::from(e)),
+                                        Err(e) => {
+                                            ctx.steps.record(e.limit);
+                                            break Err(VMError::from(e));
+                                        }
                                     }
                                 }
 
@@ -15629,7 +15698,17 @@ impl WasmExecutionEngine {
             // this crate's own public `Result<_, TrapError>` API for a
             // top-level `call_function`, so it's the one place that flag
             // needs recovering.
-            Ok(exec_result) => exec_result.map_err(vm_error_to_trap_error)?,
+            Ok(exec_result) => match exec_result {
+                Ok(count) => count,
+                // A spent budget is reported from the meter, not parsed back
+                // out of the message the error travelled as.
+                Err(e) => {
+                    return Err(match ctx.steps.exhausted() {
+                        Some(limit) => TrapError::limit_exceeded(limit),
+                        None => vm_error_to_trap_error(e),
+                    })
+                }
+            },
             Err(DedicatedThreadFailure::SpawnFailed(spawn_err)) => {
                 return Err(TrapError::new(format!("failed to spawn dedicated execution thread: {spawn_err}")));
             }
@@ -19751,6 +19830,7 @@ mod tests {
             array_element_storage: Vec::new(),
             gc_state: gc::GcState::default(),
             call_depth: 0,
+            steps: StepMeter::new(StepBudget::Unlimited),
             pending_tail_call: None,
             data_segments: Vec::new(),
             dropped_data_segments: Vec::new(),
