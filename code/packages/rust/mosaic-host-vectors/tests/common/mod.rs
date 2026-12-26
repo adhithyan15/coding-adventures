@@ -65,8 +65,12 @@ pub struct FakeDriver {
     /// cannot be cloned on a small stack.
     pub surrender: bool,
     waiting: u32,
+    /// What `perform` claims for every `act`, whatever it would report.
+    pub claim: Option<StepOutcome>,
     /// How the step being polled is to end.
     expected: StepOutcome,
+    /// `act` steps performed since the last start.
+    acts: usize,
 }
 
 impl FakeDriver {
@@ -80,7 +84,9 @@ impl FakeDriver {
             starts: 0,
             surrender: false,
             waiting: 0,
+            claim: None,
             expected: StepOutcome::Done,
+            acts: 0,
         }
     }
 
@@ -109,6 +115,7 @@ impl Driver for FakeDriver {
 
     fn start(&mut self, _: &Fixture, _: Profile, _: &VectorGrant) -> Result<Progress, DriveError> {
         self.starts += 1;
+        self.acts = 0;
         match self.fault {
             Fault::Start(error) => Err(error),
             Fault::StartClaims(outcome) => Ok(Progress::Done(outcome)),
@@ -122,8 +129,15 @@ impl Driver for FakeDriver {
 
     fn perform(&mut self, step: &Step) -> Result<Progress, DriveError> {
         self.performed.push(step.clone());
+        // The step no longer says how it ends, so the fake answers from the
+        // observation it was built to report.
         self.expected = match step {
-            Step::Act { outcome, .. } => *outcome,
+            Step::Act { .. } => {
+                let answers = self.observation.outcomes.as_ref();
+                let next = answers.and_then(|all| all.get(self.acts).copied());
+                self.acts += 1;
+                self.claim.or(next).unwrap_or_default()
+            }
             _ => StepOutcome::Done,
         };
         match self.fault {
@@ -193,6 +207,16 @@ pub fn faithful(vector: &Vector, mode: DriveMode) -> Observation {
         port_calls: vector.expect.port_calls.clone(),
         props: vector.expect.props.clone(),
         transcript: vector.expect.transcript.clone().unwrap_or_default(),
+        outcomes: Some(
+            vector
+                .steps
+                .iter()
+                .filter_map(|step| match step {
+                    Step::Act { outcome, .. } => Some(*outcome),
+                    _ => None,
+                })
+                .collect(),
+        ),
         snapshot: match mode {
             DriveMode::Agent => vector.expect.snapshot.clone(),
             _ => None,

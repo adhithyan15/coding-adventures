@@ -16,7 +16,8 @@
     "tree": [
       { "present": { "role": "button", "name": "Save", "states": ["disabled"] } }
     ],
-    "transcript": [ "Save, button, dimmed" ]
+    "transcript": [ "Save, button, dimmed" ],
+    "snapshot": [ { "role": "group" }, { "role": "button", "withheld": true, "states": ["disabled"] } ]
   },
   "realizable": true,
   "origin": "profile"

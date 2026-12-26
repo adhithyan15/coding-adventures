@@ -89,7 +89,10 @@ Every vector has a **class**, taken from its steps and fixture:
 `outcome` is how the step ends: `done` (the default), `refused-disabled`,
 `stale`, `blocked`, `needs-confirmation`, `out-of-grant` or `budget-exceeded`.
 A step that ends otherwise is `Fail(Outcome)`, so a driver cannot turn a
-refusal into silence. `remove` is the application taking an element off the
+refusal into silence. A driver is **not told** the expected outcome, and an
+agent run must also report in `Observation::outcomes` the answers the host's
+audit sink recorded, which are compared one for each `act` step. Every vector
+with a refusal also states `expect.snapshot`. `remove` is the application taking an element off the
 screen; an agent that held a reference to it still holds it.
 
 | steps include | class | required modes |

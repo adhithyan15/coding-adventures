@@ -20,8 +20,8 @@
 //! each event was said to come from.
 
 use mosaic_agent::{
-    ActOutcome, AgentClock, AgentStamp, AgentSurface, AuditSink, Budget, Grant, GrantId, GrantSpec,
-    MAX_BUDGET,
+    ActOutcome, AgentClock, AgentStamp, AgentSurface, AuditFault, AuditRecord, AuditSink, Budget,
+    Grant, GrantId, GrantSpec, Recorded, Request, MAX_BUDGET,
 };
 use mosaic_host_vectors::run::{DriveError, Driver, Observation, Progress};
 use mosaic_host_vectors::schema::{
@@ -35,7 +35,47 @@ use crate::driver::{mount, observe, vector_role, vector_states, Held};
 use crate::kit::{Mounted, RecordClock};
 
 /// The surface a vector runs through.
-type Surface<C, S, K, L> = AgentSurface<Mounted<C, S>, K, L>;
+type Surface<C, S, K, L> = AgentSurface<Mounted<C, S>, K, Tee<L>>;
+
+/// The injected audit sink, with a copy of each answer it accepted. A vector's
+/// outcomes are read from here: from what was **recorded**, not from what
+/// `act` returned to this driver.
+struct Tee<L> {
+    inner: L,
+    /// `(sequence number, record)`, in the order written.
+    answers: Vec<(u64, Recorded)>,
+}
+
+impl<L: AuditSink> AuditSink for Tee<L> {
+    fn write(&mut self, record: &AuditRecord) -> Result<(), AuditFault> {
+        self.inner.write(record)?;
+        if matches!(record.request, Request::Act { .. }) {
+            self.answers.push((record.seq, record.outcome));
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, seq: u64, outcome: Recorded) -> Result<(), AuditFault> {
+        self.inner.finish(seq, outcome)?;
+        if let Some(answer) = self.answers.iter_mut().find(|a| a.0 == seq) {
+            answer.1 = outcome;
+        }
+        Ok(())
+    }
+}
+
+/// The recorded answers in a vector's words. A request that is not a finished
+/// answer (the host failed) is left out, and so fails the comparison.
+fn recorded<L>(audit: &Tee<L>) -> Vec<StepOutcome> {
+    audit
+        .answers
+        .iter()
+        .filter_map(|&(_, answer)| match answer {
+            Recorded::Outcome(outcome) => Some(step_outcome(outcome)),
+            _ => None,
+        })
+        .collect()
+}
 
 struct Session<C, S, K, L> {
     surface: Surface<C, S, K, L>,
@@ -181,7 +221,14 @@ where
         let screen = mount(fixture, self.started, self.clock.clone(), self.sink.clone())?;
         let grant = grant_for(wanted, self.started).ok_or(DriveError::Unsupported)?;
         self.session = Some(Session {
-            surface: AgentSurface::new(screen, self.agent_clock.clone(), self.audit.clone()),
+            surface: AgentSurface::new(
+                screen,
+                self.agent_clock.clone(),
+                Tee {
+                    inner: self.audit.clone(),
+                    answers: Vec::new(),
+                },
+            ),
             grant,
             held: Held::default(),
         });
@@ -223,6 +270,7 @@ where
         let snapshot = session.surface.snapshot(&mut session.grant);
         let snapshot = snapshot.map_err(|_| DriveError::Failed)?;
         seen.snapshot = Some(snapshot.nodes.iter().map(snapshot_node).collect());
+        seen.outcomes = Some(recorded(session.surface.audit()));
         Ok(seen)
     }
 }

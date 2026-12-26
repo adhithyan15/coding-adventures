@@ -790,6 +790,16 @@ impl Vector {
 }
 
 impl Step {
+    /// The step as a driver is given it: the same, without the answer. An
+    /// `act` reads `done`, whatever the vector expects.
+    pub fn blinded(&self) -> Step {
+        let mut step = self.clone();
+        if let Step::Act { outcome, .. } = &mut step {
+            *outcome = StepOutcome::Done;
+        }
+        step
+    }
+
     /// Only a user interface can do this.
     pub(crate) fn needs_ui(&self) -> bool {
         matches!(self, Step::Act { .. } | Step::Remove { .. } | Step::Back)

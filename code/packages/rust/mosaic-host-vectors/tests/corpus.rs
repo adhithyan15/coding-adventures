@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use mosaic_host_vectors::corpus::{AGENT, COUNTER, DRIVE_EXCEPTIONS, HOST_BUTTON};
 use mosaic_host_vectors::parse::parse;
-use mosaic_host_vectors::schema::{Drive, Vector};
+use mosaic_host_vectors::schema::{Drive, Step, StepOutcome, Vector};
 
 /// Every `(file stem, source)` under `vectors/`.
 fn committed() -> Vec<(String, String)> {
@@ -88,4 +88,20 @@ fn the_drive_check_catches_each_mistake() {
     assert_eq!(drive_problems(&one, &[("narrow", " ")]).len(), 1);
     assert_eq!(drive_problems(&[], &[("narrow", "why")]).len(), 1);
     assert!(drive_problems(&one, &[("narrow", "why")]).is_empty());
+}
+
+/// A refusal says the screen was left alone; the agent's own view says what it
+/// was looking at. Every vector with a refusal states both.
+#[test]
+fn every_refusal_vector_states_the_agents_snapshot() {
+    for (stem, source) in committed() {
+        let vector = parse(source.as_bytes()).unwrap();
+        let refused = vector
+            .steps
+            .iter()
+            .any(|step| matches!(step, Step::Act { outcome, .. } if *outcome != StepOutcome::Done));
+        if refused && vector.drive != Drive::Input {
+            assert!(vector.expect.snapshot.is_some(), "{stem}");
+        }
+    }
 }

@@ -60,7 +60,7 @@ fn observation(bytes: &[u8]) -> Observation {
     let mut seen = faithful(&vector, DriveMode::Input);
     for pair in bytes.chunks(2) {
         let at = usize::from(*pair.get(1).unwrap_or(&0));
-        match pair[0] % 7 {
+        match pair[0] % 8 {
             0 if !seen.dispatched.is_empty() => {
                 seen.dispatched.remove(at % seen.dispatched.len());
             }
@@ -72,6 +72,7 @@ fn observation(bytes: &[u8]) -> Observation {
             3 => seen.tree.extend(seen.tree.first().cloned()),
             4 => seen.props = None,
             5 => seen.snapshot = Some(Vec::new()),
+            6 => seen.outcomes = None,
             _ => {
                 if let Some(first) = seen.dispatched.first_mut() {
                     first.actor = Actor::Agent;

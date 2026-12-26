@@ -16,7 +16,8 @@
   ],
   "expect": {
     "dispatched": [ { "name": "onSave" }, { "name": "onSave" } ],
-    "portCalls": []
+    "portCalls": [],
+    "snapshot": [ { "role": "group" }, { "role": "button", "withheld": true } ]
   },
   "realizable": true,
   "origin": "profile"
