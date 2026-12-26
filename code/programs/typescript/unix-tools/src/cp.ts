@@ -67,7 +67,7 @@ import { fileURLToPath } from "node:url";
 import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
 import { type CopyRun, copyEntry, newRun } from "./copy-tree.js";
 import { runAsProgram } from "./node-io.js";
-import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Dir, type SafeFs, isWithin, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -120,6 +120,7 @@ export function startCopy(opts: CopyOptions): CopyRun {
     noClobber: opts.noClobber,
     update: opts.update ?? false,
     preserve: false,
+    exclusive: false,
     umask: opts.umask ?? 0o022,
   });
 }
@@ -242,9 +243,10 @@ const UNSUPPORTED = {
 // ---------------------------------------------------------------------------
 
 /** The whole program, given everything it may touch (see `tool-io.ts`). */
-export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
-  const result = parseCommandLine("cp", SPEC_FILE, argv, io, exit);
+export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("cp", SPEC_FILE, argv, terminal, exit);
   if (result === null) return;
+  const io = quoting(terminal);
 
   // --- Step 3: Refuse what we do not do, before touching anything ---------
 
@@ -310,4 +312,4 @@ export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): voi
 // Run the program.
 // ---------------------------------------------------------------------------
 
-runAsProgram(run);
+runAsProgram(import.meta.url, run);

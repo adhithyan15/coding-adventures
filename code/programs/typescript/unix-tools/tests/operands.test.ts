@@ -213,6 +213,26 @@ describe.runIf(linux)("the file-changing tools act safely (#23066)", { timeout: 
     succeed("chown", ["-R", "-h", `${process.getuid!()}:${process.getgid!()}`, "dir"]);
   });
 
+  it("CWE-88: chmod and chown ignore a planted `--` link after the operand", () => {
+    file("victim", "v");
+    fs.chmodSync(path.join(tmp, "victim"), 0o600);
+    fs.symlinkSync("victim", path.join(tmp, "--"));
+    succeed("chmod", ["666", "--", "a"]);
+    succeed("chown", [`${process.getuid!()}`, "--", "a"]);
+    expect(fs.statSync(path.join(tmp, "victim")).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.join(tmp, "a")).mode & 0o777).toBe(0o666);
+  });
+
+  it("F9: a stray VITEST variable does not turn a tool into a no-op", () => {
+    expect(run("cp", ["a", "c"], { VITEST: "true" })).toMatchObject({ code: 0, err: "" });
+    expect(read("c")).toBe("one\ntwo\n");
+  });
+
+  it("split -n works on a redirected file", () => {
+    succeed("split", ["-n", "2", "a", "n-"]);
+    expect(read("n-aa") + read("n-ab")).toBe("one\ntwo\n");
+  });
+
   it("split writes pieces, also from standard input", () => {
     succeed("split", ["-l", "1", "a", "part-"]);
     expect([read("part-aa"), read("part-ab")]).toEqual(["one\n", "two\n"]);

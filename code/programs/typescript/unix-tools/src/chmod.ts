@@ -62,9 +62,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { dropEndOfOptions, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
 import { runAsProgram } from "./node-io.js";
-import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -514,9 +514,10 @@ export function chmodRecursive(
 // ---------------------------------------------------------------------------
 
 /** The whole program, given everything it may touch (see `tool-io.ts`). */
-export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
-  const result = parseCommandLine("chmod", SPEC_FILE, argv, io, exit);
+export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("chmod", SPEC_FILE, argv, terminal, exit);
   if (result === null) return;
+  const io = quoting(terminal);
 
   const refused = unsupportedOption(givenFlags(result), { reference: "--reference" });
   if (refused !== null) {
@@ -528,7 +529,15 @@ export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): voi
   const args = operands(result);
 
   const modeStr = args.mode as string;
-  const files: string[] = Array.isArray(args.files) ? args.files : [args.files];
+  const files = dropEndOfOptions(
+    result,
+    argv,
+    Array.isArray(args.files) ? args.files : [args.files as string],
+  );
+  if (files.length === 0) {
+    io.stderr("chmod: missing file operand\n");
+    return exit(1);
+  }
 
   const opts: ChmodOptions = {
     recursive: flags.recursive || false,
@@ -583,4 +592,4 @@ export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): voi
 // Run the program.
 // ---------------------------------------------------------------------------
 
-runAsProgram(run);
+runAsProgram(import.meta.url, run);

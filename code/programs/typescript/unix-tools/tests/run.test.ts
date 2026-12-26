@@ -15,6 +15,10 @@ import { run as chown } from "../src/chown.js";
 import { run as cp } from "../src/cp.js";
 import { run as mv } from "../src/mv.js";
 import { run as split, type SplitIo } from "../src/split.js";
+import { createNodeIo, isEntry, runAsProgram, type Process, type Stdin } from "../src/node-io.js";
+import { dropEndOfOptions, operands, Parser } from "../src/unix-parser.js";
+import { printable } from "../src/tool-io.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createNodeFs } from "../src/node-safe-fs.js";
 import type { Exit, OpenFs } from "../src/tool-io.js";
 
@@ -50,7 +54,19 @@ function invoke(
     stdout: (text) => void (out += text),
     stderr: (text) => void (err += text),
     umask: () => 0o022,
-    stdin: () => ({ info: { dev: 0n, ino: 0n }, content: Buffer.from(stdin) }),
+    stdin: () => {
+      let rest = Buffer.from(stdin);
+      return {
+        info: { dev: 0n, ino: 0n },
+        size: null,
+        read(buffer) {
+          const n = rest.copy(buffer);
+          rest = rest.subarray(n);
+          return n;
+        },
+        close: () => {},
+      };
+    },
   };
   tools[tool]([tool, ...args], io, openFs, (status) => void statuses.push(status));
   // Exactly one status, always.
@@ -251,5 +267,145 @@ describe.runIf(linux)("split", () => {
     fs.mkdirSync(at("dir"));
     expect(invoke("split", [at("in"), at("dir/")]).code).toBe(0);
     expect(invoke("split", [at("in"), at("absent/p-")])).toMatchObject({ code: 1 });
+  });
+});
+
+describe.runIf(linux)("F1: `--` after the mode or owner ends the options", () => {
+  /** A victim, and a link to it planted under the name "--". */
+  beforeEach(() => {
+    write("victim", "v");
+    fs.chmodSync(at("victim"), 0o600);
+    fs.symlinkSync("victim", at("--"));
+    write("f", "f");
+  });
+  const mode = (name: string) => fs.statSync(at(name)).mode & 0o777;
+
+  // The planted link is relative, so it is only dangerous from inside `tmp`;
+  // `operands.test.ts` runs that. Here: what reaches the tool.
+  const files = (tool: string, argv: string[]) => {
+    const parsed = new Parser(fileURLToPath(new URL(`../${tool}.json`, import.meta.url)), argv).parse();
+    return {
+      raw: operands(parsed as never).files,
+      used: dropEndOfOptions(parsed, argv, operands(parsed as never).files as string[]),
+    };
+  };
+
+  for (const [tool, first] of [["chmod", "666"], ["chown", "0"]]) {
+    it(`CWE-88: ${tool} does not take it for a file`, () => {
+      // Negative control: the parser alone hands "--" over as a file.
+      expect(files(tool, [tool, first, "--", "f"])).toEqual({ raw: ["--", "f"], used: ["f"] });
+      expect(files(tool, [tool, "-R", first, "f", "--", "-x"]).used).toEqual(["f", "-x"]);
+    });
+
+    it(`${tool} keeps a "--" that follows an earlier one`, () => {
+      expect(files(tool, [tool, "--", first, "--", "f"]).used).toEqual(["--", "f"]);
+    });
+
+    it(`${tool} then reports a missing operand`, () => {
+      const result = invoke(tool, [first, "--"]);
+      expect(result).toMatchObject({ code: 1, err: expect.stringContaining("missing file operand") });
+    });
+  }
+
+  it("CWE-59: chmod 666 -- f changes f and leaves the victim", () => {
+    expect(invoke("chmod", ["666", "--", at("f")]).code).toBe(0);
+    expect([mode("f"), mode("victim")]).toEqual([0o666, 0o600]);
+  });
+});
+
+describe("messages", () => {
+  it("CWE-150: escape control characters in names", () => {
+    expect(printable("a\nb\x1b[31m\x9b")).toBe("a\\x0ab\\x1b[31m\\x9b");
+    const hostile = invoke("chmod", ["--\x1b[2J"]);
+    expect(hostile.err).not.toContain("\x1b");
+  });
+
+  it.runIf(linux)("keep one line per file, however it is named", () => {
+    write("a\nb", "x");
+    const result = invoke("cp", ["-v", at("a\nb"), at("c")]);
+    expect(result.out).toContain("a\\x0ab");
+    expect(result.out.trimEnd().split("\n")).toHaveLength(1);
+  });
+});
+
+describe.runIf(linux)("split input", () => {
+  it("-n needs an input of known size", () => {
+    const result = invoke("split", ["-n", "2", "-", at("p-")], { stdin: "abcd" });
+    expect(result).toMatchObject({ code: 1, err: expect.stringContaining("size of the input") });
+    expect(fs.readdirSync(tmp)).toEqual([]);
+  });
+
+  it("-a is capped", () => {
+    write("in", "x\n");
+    expect(invoke("split", ["-a", "1000000", at("in")]).err).toContain("at most 32");
+  });
+});
+
+describe("the process boundary", () => {
+  const self = fileURLToPath(new URL("../src/cp.ts", import.meta.url));
+  const url = pathToFileURL(self).href;
+  const fake = (script: string | undefined) => {
+    const written: string[] = [];
+    const host: Process = {
+      argv: ["node", script as string, "--version"],
+      platform: "linux",
+      stdout: { write: (t) => written.push(`out:${t}`) },
+      stderr: { write: (t) => written.push(`err:${t}`) },
+      umask: () => 0o027,
+    };
+    return { host, written };
+  };
+
+  it("F9: runs only as the program named on the command line", () => {
+    expect(isEntry(url, self)).toBe(true);
+    expect(isEntry(url, self.replace(/\.ts$/, ""))).toBe(true);
+    expect(isEntry(url, undefined)).toBe(false);
+    expect(isEntry(url, "/no/such/script")).toBe(false);
+    expect(isEntry(url, fileURLToPath(import.meta.url))).toBe(false);
+  });
+
+  it("wires argv, output and the exit status", () => {
+    const { host, written } = fake(self);
+    runAsProgram(url, (argv, io, openFs, exit) => {
+      expect(argv).toBe(host.argv);
+      expect(io.umask()).toBe(0o027);
+      io.stdout("o");
+      io.stderr("e");
+      if (linux) expect(openFs().euid).toBe(process.geteuid!());
+      exit(3);
+    }, host);
+    expect([written, host.exitCode]).toEqual([["out:o", "err:e"], 3]);
+  });
+
+  it("does nothing when imported", () => {
+    const { host } = fake("/no/such/script");
+    runAsProgram(url, () => expect.unreachable(), host);
+    expect(host.exitCode).toBeUndefined();
+  });
+
+  it("reads standard input, waiting when nothing has arrived yet", () => {
+    let calls = 0;
+    const stdin: Stdin = {
+      stat: () => ({ dev: 1n, ino: 2n, size: 9n, isFile: () => calls === 0 }),
+      read: () => {
+        calls++;
+        if (calls === 1) throw Object.assign(new Error("later"), { code: "EAGAIN" });
+        if (calls === 3) throw Object.assign(new Error("broken"), { code: "EIO" });
+        return 4;
+      },
+    };
+    const input = createNodeIo(fake(self).host, stdin).stdin();
+    expect(input.size).toBe(9);
+    expect(input.read(new Uint8Array(8))).toBe(4);
+    expect(() => input.read(new Uint8Array(8))).toThrow("broken");
+    expect(createNodeIo(fake(self).host, stdin).stdin().size).toBeNull();
+    input.close();
+  });
+
+  it("describes the real standard input by default", () => {
+    const input = createNodeIo(fake(self).host).stdin();
+    expect(typeof input.info.ino).toBe("bigint");
+    // A read of no bytes never blocks.
+    expect(input.read(new Uint8Array(0))).toBe(0);
   });
 });

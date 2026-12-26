@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
 import { copyEntry, newRun } from "./copy-tree.js";
 import { runAsProgram } from "./node-io.js";
-import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Dir, type Info, type SafeFs, hasCode, identity, isWithin, referent, sameFile, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@ export function moveFile(
         throw new Error(`'${dst}' is not a directory`);
       }
       const use = (to: Dir, toName: string, label: string): string[] => {
-        if (!place(from, source.name, info, to, toName, opts, written, src, label)) return [];
+        if (!place(fs.euid, from, source.name, info, to, toName, opts, written, src, label)) return [];
         return opts.verbose ? [`renamed '${src}' -> '${label}'`] : [];
       };
       if (!into) return use(parent, target.name, dst);
@@ -127,6 +127,7 @@ export function moveFile(
 
 /** Do the move between two held directories. false means "skipped". */
 function place(
+  euid: number,
   from: Dir,
   fromName: string,
   info: Info,
@@ -172,7 +173,7 @@ function place(
     written.add(identity(info));
   } catch (err: unknown) {
     if (!hasCode(err, "EXDEV")) throw err;
-    moveAcross(from, fromName, to, toName, opts, src, label);
+    moveAcross(euid, from, fromName, to, toName, opts, src, label);
     written.add(identity(to.lstat(toName)!));
   }
   return true;
@@ -180,6 +181,7 @@ function place(
 
 /** Copy, publish with one rename, then remove what was copied. */
 function moveAcross(
+  euid: number,
   from: Dir,
   fromName: string,
   to: Dir,
@@ -188,26 +190,36 @@ function moveAcross(
   src: string,
   label: string,
 ): void {
-  const run = newRun({ force: false, noClobber: false, update: false, preserve: true, umask: 0o077 });
+  const run = newRun({
+    force: false,
+    noClobber: false,
+    update: false,
+    preserve: true,
+    exclusive: true,
+    umask: 0o077,
+  });
   const stage = makeStage(to);
-  try {
-    using(to.openDir(stage), (staging) => {
+  using(to.openDir(stage), (staging) => {
+    // We made a directory; make sure it is what we opened. Another writer of
+    // `to` could have put a different one there. It is not ours to remove.
+    const { uid, mode } = staging.info();
+    if (uid !== euid || (mode & 0o777) !== 0o700 || staging.list().length !== 0) {
+      throw new Error(`staging directory '${stage}' was tampered with; not moving '${src}'`);
+    }
+    try {
       try {
         copyEntry(run, {
           from, fromName, to: staging, toName, label: src, toLabel: label, follow: false,
         });
-        if (opts.noClobber && to.lstat(toName) !== null) {
-          throw new Error(`'${label}' appeared while moving; not replacing it`);
-        }
-        publish(staging, toName, to);
+        publish(staging, toName, to, opts.noClobber, label);
       } finally {
         // Empty after a successful rename; our own partial copy otherwise.
         removeTree(staging, toName, () => true, true);
       }
-    });
-  } finally {
-    to.rmdir(stage);
-  }
+    } finally {
+      to.rmdir(stage);
+    }
+  });
   removeTree(from, fromName, (info) => run.copied.has(identity(info)));
 }
 
@@ -215,10 +227,21 @@ function moveAcross(
  * Rename the staged copy into place. Moving a directory to a new parent needs
  * write permission on the directory itself, so a read-only one is made
  * writable for the one step.
+ *
+ * With `noClobber` a non-directory is published by hard link, which refuses to
+ * replace. A directory has only a check: `rename` can replace nothing but an
+ * empty directory.
  */
-function publish(staging: Dir, name: string, to: Dir): void {
+function publish(staging: Dir, name: string, to: Dir, noClobber: boolean, label: string): void {
   using(staging.pin(name, false), (pinned) => {
     const { kind, mode } = pinned.info();
+    if (kind !== "dir" && noClobber) {
+      staging.link(name, to, name);
+      return staging.unlink(name);
+    }
+    if (noClobber && to.lstat(name) !== null) {
+      throw new Error(`'${label}' appeared while moving; not replacing it`);
+    }
     if (kind !== "dir") return staging.rename(name, to, name);
     pinned.chmod(mode | 0o700);
     staging.rename(name, to, name);
@@ -283,9 +306,10 @@ function requireDirectory(fs: SafeFs, dir: string): void {
 // ---------------------------------------------------------------------------
 
 /** The whole program, given everything it may touch (see `tool-io.ts`). */
-export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
-  const result = parseCommandLine("mv", SPEC_FILE, argv, io, exit);
+export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("mv", SPEC_FILE, argv, terminal, exit);
   if (result === null) return;
+  const io = quoting(terminal);
 
   const flags = flagValues(result);
   const args = [...(operands(result).sources as string[])];
@@ -339,4 +363,4 @@ export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): voi
 // Run the program.
 // ---------------------------------------------------------------------------
 
-runAsProgram(run);
+runAsProgram(import.meta.url, run);

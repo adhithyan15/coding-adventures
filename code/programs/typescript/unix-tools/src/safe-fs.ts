@@ -37,6 +37,7 @@ export interface Info {
   readonly gid: number;
   readonly mtimeNs: bigint;
   readonly atimeNs: bigint;
+  readonly size: bigint;
 }
 
 /** An open regular file. */
@@ -47,6 +48,8 @@ export interface File {
   write(data: Uint8Array): void;
   truncate(): void;
   chmod(mode: number): void;
+  chown(uid: number, gid: number): void;
+  setTimes(atimeNs: bigint, mtimeNs: bigint): void;
   close(): void;
 }
 
@@ -77,12 +80,14 @@ export interface Dir {
   openRead(name: string, follow: boolean): File;
   /**
    * Open for writing *without truncating*, never through a link. `created`
-   * says whether this call made the file (with mode 0600).
+   * says whether this call made the file (with mode 0600). With `exclusive`,
+   * a name that is already taken is an error.
    */
-  openWrite(name: string): { file: File; created: boolean };
+  openWrite(name: string, exclusive?: boolean): { file: File; created: boolean };
   mkdir(name: string, mode: number): void;
-  readlink(name: string): string;
-  symlink(target: string, name: string): void;
+  /** The link's text as bytes: it need not be UTF-8. */
+  readlink(name: string): Uint8Array;
+  symlink(target: Uint8Array | string, name: string): void;
   chownLink(name: string, uid: number, gid: number): void;
   /** Hard link `name` to `to/toName`; fails if `toName` exists. */
   link(name: string, to: Dir, toName: string): void;
@@ -94,6 +99,8 @@ export interface Dir {
 
 /** The capability itself: open a directory the user named. */
 export interface SafeFs {
+  /** The effective user, who owns whatever we create. */
+  readonly euid: number;
   openDir(path: string): Dir;
 }
 

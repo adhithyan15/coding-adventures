@@ -23,6 +23,8 @@ export interface CopyPolicy {
   update: boolean;
   /** Keep owner, mode and times exactly, as a move must. */
   preserve: boolean;
+  /** Everything must be new: nothing existing is opened or merged into. */
+  exclusive: boolean;
   umask: number;
 }
 
@@ -86,6 +88,7 @@ function copyContents(run: CopyRun, entry: Entry): void {
     if (info.kind !== "file") throw new Error(`'${entry.label}' is not a regular file`);
     const existing = to.lstat(toName);
     if (existing !== null) {
+      if (run.policy.exclusive) throw new Error(`'${entry.toLabel}' already exists`);
       // `stat` too: a destination link may lead back to the source.
       if (sameFile(info, to.stat(toName))) mayReplace(run, info, info, entry);
       if (!mayReplace(run, info, existing, entry)) return;
@@ -104,11 +107,11 @@ function writeFile(run: CopyRun, source: File, info: Info, entry: Entry): void {
   const { to, toName } = entry;
   let opened;
   try {
-    opened = to.openWrite(toName);
+    opened = to.openWrite(toName, run.policy.exclusive);
   } catch (err) {
     if (!run.policy.force || !hasCode(err, "EACCES", "EPERM")) throw err;
     to.unlink(toName);
-    opened = to.openWrite(toName);
+    opened = to.openWrite(toName, run.policy.exclusive);
   }
   const { file, created } = opened;
   using(file, () => {
@@ -121,12 +124,15 @@ function writeFile(run: CopyRun, source: File, info: Info, entry: Entry): void {
     if (target.kind !== "file") {
       throw new Error(`cannot overwrite '${entry.toLabel}': not a regular file`);
     }
+    // -n and -u again, about the file actually opened: it may have appeared
+    // or changed since the look by name.
+    if (!created && !mayReplace(run, info, target, entry)) return;
     file.truncate();
     const buffer = new Uint8Array(65536);
     for (let n = source.read(buffer); n > 0; n = source.read(buffer)) file.write(buffer.subarray(0, n));
     run.written.add(identity(target));
     run.copied.add(identity(info));
-    if (run.policy.preserve) preserve(to, toName, info);
+    if (run.policy.preserve) preserve(file, info);
     else if (created) file.chmod(info.mode & 0o777 & ~run.policy.umask);
   });
 }
@@ -136,24 +142,23 @@ function writeFile(run: CopyRun, source: File, info: Info, entry: Entry): void {
  * kept (we are not root), the set-id bits are dropped: a set-uid file must not
  * silently become set-uid *to whoever ran mv*.
  */
-function preserve(dir: Dir, name: string, info: Info): void {
-  using(dir.pin(name, false), (pinned) => {
-    let mode = info.mode;
-    try {
-      pinned.chown(info.uid, info.gid);
-    } catch (err) {
-      if (!hasCode(err, "EPERM", "EINVAL")) throw err;
-      mode &= 0o1777;
-    }
-    pinned.chmod(mode);
-    pinned.setTimes(info.atimeNs, info.mtimeNs);
-  });
+function preserve(held: Pick<File, "chown" | "chmod" | "setTimes">, info: Info): void {
+  let mode = info.mode;
+  try {
+    held.chown(info.uid, info.gid);
+  } catch (err) {
+    if (!hasCode(err, "EPERM", "EINVAL")) throw err;
+    mode &= 0o1777;
+  }
+  held.chmod(mode);
+  held.setTimes(info.atimeNs, info.mtimeNs);
 }
 
 function copyLink(run: CopyRun, info: Info, entry: Entry): void {
   const { to, toName } = entry;
   const existing = to.lstat(toName);
   if (existing !== null) {
+    if (run.policy.exclusive) throw new Error(`'${entry.toLabel}' already exists`);
     const pointedAt = referent(entry.from, entry.fromName);
     if (sameFile(pointedAt, existing)) mayReplace(run, existing, existing, entry); // throws
     if (!mayReplace(run, info, existing, entry)) return;
@@ -188,7 +193,7 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
   if (sameFile(info, existing)) {
     throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
   }
-  if (existing === null) entry.to.mkdir(entry.toName, 0o700);
+  if (run.policy.exclusive || existing === null) entry.to.mkdir(entry.toName, 0o700);
 
   using(entry.from.pin(entry.fromName, entry.follow), (held) =>
     using(held.openDir(), (from) =>
@@ -206,15 +211,17 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
               follow: false,
             });
           }
+          run.copied.add(identity(info));
+          // Permissions last (a read-only source must not stop us filling the
+          // copy), and through the handle that was filled, not by name.
+          if (run.policy.preserve) preserve(made, info);
+          else if (existing === null) {
+            // Keep a set-group-ID bit the new directory inherited.
+            const inherited = made.info().mode & 0o2000;
+            made.chmod((info.mode & 0o777 & ~run.policy.umask) | inherited);
+          }
         }),
       ),
     ),
   );
-
-  run.copied.add(identity(info));
-  // Permissions last: a read-only source must not stop us filling the copy.
-  if (run.policy.preserve) preserve(entry.to, entry.toName, info);
-  else if (existing === null) {
-    using(entry.to.pin(entry.toName, false), (made) => made.chmod(info.mode & 0o777 & ~run.policy.umask));
-  }
 }

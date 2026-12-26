@@ -29,6 +29,25 @@ export interface ToolIo {
 
 export type OpenFs = () => SafeFs;
 
+/** Show control characters as \xNN, so a file name cannot drive the terminal. */
+export function printable(text: string): string {
+  return text.replace(
+    /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g,
+    (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
+}
+
+/** `io` with every message escaped. A final newline is the message's own. */
+export function quoting<T extends ToolIo>(io: T): T {
+  const line = (text: string): string =>
+    text.endsWith("\n") ? printable(text.slice(0, -1)) + "\n" : printable(text);
+  return {
+    ...io,
+    stdout: (text: string) => io.stdout(line(text)),
+    stderr: (text: string) => io.stderr(line(text)),
+  };
+}
+
 /** Record the exit status. The caller returns straight after. */
 export type Exit = (status: number) => void;
 
@@ -49,7 +68,7 @@ export function parseCommandLine(
   } catch (err: unknown) {
     if (!err || typeof err !== "object" || !("errors" in err)) throw err;
     for (const error of (err as { errors: Array<{ message: string }> }).errors) {
-      io.stderr(`${tool}: ${error.message}\n`);
+      quoting(io).stderr(`${tool}: ${error.message}\n`);
     }
     exit(1);
     return null;

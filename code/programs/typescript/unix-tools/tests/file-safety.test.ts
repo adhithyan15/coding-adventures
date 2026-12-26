@@ -16,7 +16,7 @@ import { copyFile, copyMultiple, type CopyOptions } from "../src/cp.js";
 import { moveFile, moveMultiple, type MoveOptions } from "../src/mv.js";
 import { calculateMode, chmodFile, chmodRecursive } from "../src/chmod.js";
 import { chownFile, chownRecursive, parseOwnerSpec } from "../src/chown.js";
-import { parseCount, planChunks, readInput, writeChunks } from "../src/split.js";
+import { openInput, parseCount, planSplit, splitStream, type SplitMode } from "../src/split.js";
 import { createNodeFs } from "../src/node-safe-fs.js";
 import { splitOperand, type Dir, type SafeFs } from "../src/safe-fs.js";
 import { unsupportedOption } from "../src/unix-parser.js";
@@ -37,6 +37,9 @@ function faulty(hook: Hook, chownError?: () => Error): SafeFs {
         if (chownError && key === "chownLink") throw chownError();
         const result = method(...args.map((a) => inner.get(a as Dir) ?? a));
         if (key === "openDir" || key === "parent") return wrap(result);
+        if (key === "openWrite" && chownError) {
+          return { ...result, file: { ...result.file, chown: () => { throw chownError(); } } };
+        }
         if (key !== "pin") return result;
         const chown = chownError ? () => { throw chownError(); } : result.chown;
         return { ...result, chown, openDir: () => wrap(result.openDir()) };
@@ -45,7 +48,7 @@ function faulty(hook: Hook, chownError?: () => Error): SafeFs {
     inner.set(out as unknown as Dir, dir);
     return out as unknown as Dir;
   };
-  return { openDir: (p) => wrap(real.openDir(p)) };
+  return { euid: real.euid, openDir: (p) => wrap(real.openDir(p)) };
 }
 
 /** A hook that runs `act` once, at the first matching call. */
@@ -66,7 +69,8 @@ function crossDevice(also: Hook = () => {}): Hook {
   let failed = false;
   return (method, args) => {
     also(method, args);
-    if (method !== "rename" || failed) return;
+    // `mv -n` moves a non-directory with link(2), which fails the same way.
+    if ((method !== "rename" && method !== "link") || failed) return;
     failed = true;
     throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
   };
@@ -131,19 +135,13 @@ describe("rules that need no filesystem", () => {
 
   it("CWE-22: refuses a split suffix with a slash, and counts below one", () => {
     const suffix = { suffixLength: 2, numeric: false, hex: false, additionalSuffix: "" };
-    const data = Buffer.from("a\n");
-    expect(() => planChunks(data, {}, "x", { ...suffix, additionalSuffix: "/../e" })).toThrow(/separator/);
-    expect(() => planChunks(data, {}, "x", { ...suffix, suffixLength: 0 })).toThrow(/suffix length/);
-    expect(() => planChunks(data, { lines: 0 }, "x", suffix)).toThrow(/number of lines/);
-    expect(() => planChunks(data, { bytes: "0K" }, "x", suffix)).toThrow(/number of bytes/);
-    expect(() => planChunks(data, { number: "-2" }, "x", suffix)).toThrow(/number of chunks/);
-  });
-
-  it("splits bytes that are not UTF-8 unchanged, adding no newline", () => {
-    const suffix = { suffixLength: 2, numeric: false, hex: false, additionalSuffix: "" };
-    const data = Buffer.from([0xff, 0x0a, 0xfe]);
-    const chunks = planChunks(data, { lines: 1 }, "x", suffix);
-    expect(Buffer.concat(chunks.map(([, bytes]) => bytes))).toEqual(data);
+    expect(() => planSplit({}, { ...suffix, additionalSuffix: "/../e" })).toThrow(/separator/);
+    expect(() => planSplit({}, { ...suffix, suffixLength: 0 })).toThrow(/suffix length/);
+    expect(() => planSplit({}, { ...suffix, suffixLength: 33 })).toThrow(/at most 32/);
+    expect(planSplit({}, { ...suffix, suffixLength: 32 })).toEqual({ by: "lines", count: 1000 });
+    expect(() => planSplit({ lines: 0 }, suffix)).toThrow(/number of lines/);
+    expect(() => planSplit({ bytes: "0K" }, suffix)).toThrow(/number of bytes/);
+    expect(() => planSplit({ number: "-2" }, suffix)).toThrow(/number of chunks/);
   });
 
   it("applies the umask only to a mode with no ugoa", () => {
@@ -582,7 +580,7 @@ describe.runIf(linux)("chmod and chown", () => {
         };
       },
     });
-    return { safeFs: { openDir: (p) => record(real.openDir(p)) }, chowned };
+    return { safeFs: { euid: real.euid, openDir: (p) => record(real.openDir(p)) }, chowned };
   };
   const ino = (name: string) => fs.lstatSync(at(name), { bigint: true }).ino;
   const someone = { uid: 4321, gid: null };
@@ -633,9 +631,14 @@ describe.runIf(linux)("chmod and chown", () => {
 
 describe.runIf(linux)("split", () => {
   const suffix = { suffixLength: 2, numeric: false, hex: false, additionalSuffix: "" };
-  const split = (input: string, prefix: string, safeFs: SafeFs = real) => {
-    const read_ = readInput(safeFs, input);
-    writeChunks(safeFs, read_, planChunks(read_.content, { lines: 1 }, prefix, suffix), 0o022);
+  const byLine: SplitMode = { by: "lines", count: 1 };
+  const split = (input: string, prefix: string, safeFs: SafeFs = real, mode: SplitMode = byLine) => {
+    const source = openInput(safeFs, input);
+    try {
+      splitStream(safeFs, source, mode, prefix, suffix, 0o022);
+    } finally {
+      source.close();
+    }
   };
 
   it("writes the chunks", () => {
@@ -644,11 +647,38 @@ describe.runIf(linux)("split", () => {
     expect([read("xaa"), read("xab"), mode("xaa")]).toEqual(["1\n", "2\n", 0o644]);
   });
 
-  it("CWE-73: never overwrites its input, and writes nothing first", () => {
+  it("keeps bytes that are not UTF-8, and invents no newline", () => {
+    const data = Buffer.from([0xff, 0x0a, 0xfe]);
+    fs.writeFileSync(at("in"), data);
+    split(at("in"), at("x"));
+    expect(Buffer.concat([fs.readFileSync(at("xaa")), fs.readFileSync(at("xab"))])).toEqual(data);
+  });
+
+  it("streams an input larger than its buffer, by lines, bytes and pieces", () => {
+    const data = Buffer.from("0123456789\n".repeat(20_000));
+    fs.writeFileSync(at("big"), data);
+    const joined = (prefix: string) =>
+      Buffer.concat(
+        fs.readdirSync(tmp).filter((n) => n.startsWith(prefix)).sort().map((n) => fs.readFileSync(at(n))),
+      );
+    for (const [prefix, mode, pieces] of [
+      ["l-", { by: "lines", count: 7000 }, 3],
+      ["b-", { by: "bytes", count: 100_000 }, 3],
+      ["n-", { by: "number", count: 3 }, 3],
+    ] as const) {
+      split(at("big"), at(prefix), real, mode);
+      expect(fs.readdirSync(tmp).filter((n) => n.startsWith(prefix))).toHaveLength(pieces);
+      expect(joined(prefix).equals(data)).toBe(true);
+    }
+    expect(read("l-aa").split("\n")).toHaveLength(7001);
+  });
+
+  it("CWE-73: never overwrites its input", () => {
     write("xab", "1\n2\n");
     expect(() => split(at("xab"), at("x"))).toThrow(/overwrite input/);
     expect(read("xab")).toBe("1\n2\n");
-    expect(there("xaa")).toBe(false);
+    // Pieces before the refusal stay, as with GNU.
+    expect(read("xaa")).toBe("1\n");
   });
 
   it("CWE-59: does not write through a link planted as an output", () => {
@@ -663,5 +693,252 @@ describe.runIf(linux)("split", () => {
     const racing = faulty(once("openWrite", "xaa", () => link(at("outside/secret"), "xaa")));
     expect(() => split(at("in"), at("x"), racing)).toThrow(/xaa/);
     untouched();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Findings of the security review.
+// ---------------------------------------------------------------------------
+
+describe.runIf(linux)("F2: the mv staging directory", () => {
+  const stage = ".mv-staging-0";
+  /** Run `mv moved dest` across devices, tampering just before the re-open. */
+  const tampered = (tamper: () => void, euid?: number) => {
+    mkdir("moved");
+    write("moved/a", "a");
+    const safeFs = faulty(crossDevice(once("openDir", stage, tamper)));
+    return () => moveFile(euid === undefined ? safeFs : { ...safeFs, euid }, at("moved"), at("dest"), mv());
+  };
+  const intact = () => {
+    expect(read("moved/a")).toBe("a");
+    expect(there("dest")).toBe(false);
+  };
+
+  it("CWE-377: aborts if the directory has another mode", () => {
+    expect(tampered(() => fs.chmodSync(at(stage), 0o755))).toThrow(/tampered/);
+    intact();
+    expect(there(stage)).toBe(true); // not ours to remove
+  });
+
+  it("CWE-367: aborts if the directory is not empty", () => {
+    expect(tampered(() => write(`${stage}/planted`, "x"))).toThrow(/tampered/);
+    intact();
+    expect(read(`${stage}/planted`)).toBe("x");
+  });
+
+  it("CWE-377: aborts if someone else owns it", () => {
+    expect(tampered(() => {}, real.euid + 1)).toThrow(/tampered/);
+    intact();
+  });
+
+  it("CWE-377: creates staged files exclusively", () => {
+    mkdir("moved");
+    write("moved/a", "mine");
+    const racing = faulty(crossDevice(once("openWrite", "a", () => write(`${stage}/dest/a`, "planted"))));
+    expect(() => moveFile(racing, at("moved"), at("dest"), mv())).toThrow(/exists/);
+    expect(read("moved/a")).toBe("mine");
+  });
+
+  it("negative control: the same tampering goes unseen by a plain re-open", () => {
+    mkdir(stage);
+    fs.chmodSync(at(stage), 0o755);
+    write(`${stage}/planted`, "x");
+    expect(() => real.openDir(at(stage)).close()).not.toThrow();
+  });
+});
+
+describe.runIf(linux)("F3: names and link targets are bytes", () => {
+  const raw = Buffer.from([0x61, 0xff]); // "a" then a byte that is not UTF-8
+  const rawAt = (dir: string) => Buffer.concat([Buffer.from(`${at(dir)}/`), raw]);
+
+  it("copies a link target byte for byte, in cp and across devices", () => {
+    mkdir("src");
+    fs.symlinkSync(raw, at("src/l"));
+    copyFile(real, at("src"), at("copy"), cp({ recursive: true }));
+    expect(fs.readlinkSync(at("copy/l"), "buffer")).toEqual(raw);
+    moveFile(faulty(crossDevice()), at("copy"), at("dest"), mv());
+    expect(fs.readlinkSync(at("dest/l"), "buffer")).toEqual(raw);
+  });
+
+  it("negative control: decoding the target changes it", () => {
+    fs.symlinkSync(raw, at("l"));
+    expect(Buffer.from(fs.readlinkSync(at("l")))).not.toEqual(raw);
+  });
+
+  it("CWE-22: refuses a name it cannot reproduce instead of touching another", () => {
+    mkdir("d");
+    fs.writeFileSync(rawAt("d"), "raw");
+    write("d/a\uFFFD", "namesake"); // what the raw name decodes to
+    fs.chmodSync(at("d/a\uFFFD"), 0o644);
+    const errors: Error[] = [];
+    chmodRecursive(real, at("d"), "700", ch, (err) => errors.push(err as Error));
+    expect(errors.map((e) => e.message)).toEqual(expect.arrayContaining([expect.stringMatching(/not UTF-8/)]));
+    expect(errors).toHaveLength(2);
+    expect(mode("d/a\uFFFD")).toBe(0o644);
+    expect(() => chmodFile(real, at("d/a\uFFFD"), "700", ch)).toThrow(/not UTF-8/);
+    expect(() => real.openDir(at("a\uFFFD"))).toThrow(/not UTF-8/);
+  });
+
+  it("negative control: the decoded name is a different file", () => {
+    mkdir("d");
+    fs.writeFileSync(rawAt("d"), "raw");
+    write("d/a\uFFFD", "namesake");
+    const decoded = fs.readdirSync(at("d")).map((name) => read(`d/${name}`));
+    expect(decoded).toEqual(["namesake", "namesake"]);
+  });
+});
+
+describe.runIf(linux)("F4: cross-device mv -n", () => {
+  const moveNoClobber = (safeFs: SafeFs) => () => moveFile(safeFs, at("f"), at("dest"), mv({ noClobber: true }));
+
+  it("CWE-367: keeps a file that appears just before publishing", () => {
+    write("f", "mine");
+    const racing = faulty(crossDevice(once("link", "dest", () => write("dest", "theirs"))));
+    expect(moveNoClobber(racing)).toThrow(/exists/);
+    expect([read("f"), read("dest")]).toEqual(["mine", "theirs"]);
+    expect(fs.readdirSync(tmp).sort()).toEqual(["dest", "f", "outside"]);
+  });
+
+  it("publishes by link when nothing is there", () => {
+    write("f", "mine");
+    moveNoClobber(faulty(crossDevice()))();
+    expect([there("f"), read("dest")]).toEqual([false, "mine"]);
+    expect(fs.statSync(at("dest")).nlink).toBe(1);
+  });
+
+  it("refuses a directory that appears in the way", () => {
+    mkdir("f");
+    const racing = faulty(crossDevice(once("pin", "dest", () => mkdir("dest"))));
+    expect(moveNoClobber(racing)).toThrow(/appeared/);
+    expect(there("f")).toBe(true);
+  });
+
+  it("negative control: rename would have replaced it", () => {
+    write("f", "mine");
+    write("dest", "theirs");
+    fs.renameSync(at("f"), at("dest"));
+    expect(read("dest")).toBe("mine");
+  });
+});
+
+describe.runIf(linux)("F5: cp sets permissions on what it filled", () => {
+  const swap = () => {
+    fs.renameSync(at("dest"), at("filled"));
+    mkdir("dest");
+    fs.chmodSync(at("dest"), 0o700);
+  };
+
+  it("CWE-367: a directory swapped after filling keeps its own mode", () => {
+    mkdir("src");
+    write("src/a", "a");
+    fs.chmodSync(at("src"), 0o777);
+    copyFile(faulty(once("openWrite", "a", swap)), at("src"), at("dest"), cp({ recursive: true, umask: 0 }));
+    expect([mode("filled"), mode("dest")]).toEqual([0o777, 0o700]);
+  });
+
+  it("negative control: changing it by name hits the newcomer", () => {
+    mkdir("dest");
+    swap();
+    fs.chmodSync(at("dest"), 0o777);
+    expect(mode("dest")).toBe(0o777);
+  });
+});
+
+describe.runIf(linux)("F6: an inherited set-group-ID bit", () => {
+  it("is kept by cp -R", () => {
+    mkdir("shared");
+    fs.chmodSync(at("shared"), 0o2775);
+    mkdir("src/sub");
+    copyFile(real, at("src"), at("shared/copy"), cp({ recursive: true }));
+    expect(mode("shared/copy") & 0o2000).toBe(0o2000);
+    expect(mode("shared/copy/sub") & 0o2000).toBe(0o2000);
+  });
+
+  it("negative control: a plain chmod would drop it", () => {
+    mkdir("shared");
+    fs.chmodSync(at("shared"), 0o2775);
+    mkdir("shared/d");
+    expect(mode("shared/d") & 0o2000).toBe(0o2000);
+    fs.chmodSync(at("shared/d"), 0o755);
+    expect(mode("shared/d") & 0o2000).toBe(0);
+  });
+});
+
+describe.runIf(linux)("F7: cp -n and -u against a late arrival", () => {
+  const late = () => faulty(once("openWrite", "b", () => {
+    write("b", "theirs");
+    fs.utimesSync(at("b"), 2000, 2000);
+  }));
+  const copyOnto = (extra: Partial<CopyOptions>) => {
+    write("a", "mine");
+    fs.utimesSync(at("a"), 1000, 1000);
+    copyFile(late(), at("a"), at("b"), cp(extra));
+    return read("b");
+  };
+
+  it("CWE-367: -n keeps it", () => expect(copyOnto({ noClobber: true })).toBe("theirs"));
+  it("CWE-367: -u keeps a newer one", () => expect(copyOnto({ update: true })).toBe("theirs"));
+  it("negative control: without them it is replaced", () => expect(copyOnto({})).toBe("mine"));
+});
+
+describe.runIf(linux)("F8 and F10: what the adapter asks of the host", () => {
+  const { O_CREAT, O_EXCL } = fs.constants;
+
+  it("CWE-59: opens an existing file with O_CREAT, so protected_regular applies", () => {
+    write("f", "f");
+    const flags: number[] = [];
+    const recorded = createNodeFs("linux", {
+      openSync: (file, f, m) => {
+        if (file.endsWith("/f")) flags.push(f);
+        return fs.openSync(file, f, m);
+      },
+    });
+    const dir = recorded.openDir(tmp);
+    const opened = dir.openWrite("f");
+    opened.file.close();
+    expect(opened.created).toBe(false);
+    expect(flags.map((f) => [(f & O_CREAT) !== 0, (f & O_EXCL) !== 0])).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+    expect(() => dir.openWrite("f", true)).toThrow(/exists/);
+    dir.close();
+  });
+
+  it("refuses a /proc that does not lead back to what is held", () => {
+    const elsewhere = () => fs.statSync(tmp, { bigint: true });
+    expect(() => createNodeFs("linux", { statSync: elsewhere })).toThrow(/\/proc\/self\/fd is not usable/);
+    const missing = () => {
+      throw new Error("ENOENT");
+    };
+    expect(() => createNodeFs("linux", { statSync: missing })).toThrow(/not usable/);
+    expect(() => createNodeFs("linux")).not.toThrow(); // negative control
+  });
+
+  it("never shows a /proc path in an error", () => {
+    write("f", "f");
+    const dir = real.openDir(tmp);
+    const file = dir.pin("f", false);
+    const failures = [
+      () => dir.mkdir("f", 0o700),
+      () => dir.rmdir("f"),
+      () => dir.openDir("f"),
+      () => dir.readlink("f"),
+      () => dir.symlink("x", "f"),
+      () => dir.rename("none\nline", dir, "x"),
+      () => file.openDir(),
+    ];
+    for (const fail of failures) {
+      let message = "";
+      try {
+        fail();
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toMatch(/^'/);
+      expect(message).not.toContain("/proc");
+    }
+    file.close();
+    dir.close();
   });
 });

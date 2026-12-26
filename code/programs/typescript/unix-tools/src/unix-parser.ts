@@ -104,6 +104,27 @@ export function givenFlags(result: Parsed): ReadonlySet<string> {
 }
 
 // ---------------------------------------------------------------------------
+// "--" after the first operand.
+// ---------------------------------------------------------------------------
+//
+// In `posix` parsing mode the first operand ends option parsing, so the "--" in
+// `chmod 666 -- f` arrives as a *file name*. GNU chmod reads it as "options
+// end here". The difference matters: a symbolic link planted as ./-- would
+// then be changed along with f.
+
+/**
+ * `files` without the "--" that ended the options. If the parser already ate
+ * an earlier one (`chmod -- 666 -- f`), a later "--" really is a file name.
+ */
+export function dropEndOfOptions(result: Parsed, argv: string[], files: string[]): string[] {
+  const at = files.indexOf("--");
+  const count = (list: unknown[]): number => list.filter((word) => word === "--").length;
+  const inOperands = count(Object.values(operands(result)).flat());
+  if (at < 0 || count(argv) !== inOperands) return files;
+  return [...files.slice(0, at), ...files.slice(at + 1)];
+}
+
+// ---------------------------------------------------------------------------
 // Options a tool does not implement.
 // ---------------------------------------------------------------------------
 //

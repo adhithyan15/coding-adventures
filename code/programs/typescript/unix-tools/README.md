@@ -104,8 +104,14 @@ They need Linux (`/proc/self/fd`); on macOS and Windows they refuse with exit
 status 2 after answering `--help` and `--version`. Options they do not implement are
 refused too: `cp -a -i -l -s --preserve --no-preserve` and `-R -L`, `mv -i`,
 `chmod --reference`, `chown --reference`, `-R --dereference` and `OWNER:`.
-`split` reads regular files and standard input, not named FIFOs or devices,
-and writes through no link. `cp`, and `mv` across devices, refuse devices,
+`split` streams its input, so size is no limit. It reads regular files and
+standard input, not named FIFOs or devices; `-n` needs a regular file; `-a` is
+at most 32; and it writes through no link.
+
+The first `--` ends the options even after `chmod`'s mode or `chown`'s owner.
+A file name that is not valid UTF-8 (or contains U+FFFD) is refused, because it
+could not be passed back to the system unchanged. Control characters in names
+are shown as `\xNN` in messages. `/proc/self/fd` is checked at start-up. `cp`, and `mv` across devices, refuse devices,
 FIFOs and sockets.
 Very deep trees can run out of file descriptors, which stops the run safely.
 

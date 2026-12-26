@@ -22,3 +22,12 @@
 - CWE-22, CWE-88: split suffixes cannot contain `/`; IDs and counts are
   matched whole; a mode such as `+w` respects the umask.
 - Options that were accepted and ignored are now honoured or refused.
+- From the security review: a `--` after `chmod`'s mode or `chown`'s owner is
+  not a file name (CWE-88); the `mv` staging directory is verified before use
+  (CWE-377); names that cannot be reproduced exactly are refused and link
+  targets are copied as bytes; `mv -n` across devices cannot replace a file;
+  `cp` sets permissions through held handles, keeps inherited set-group-ID and
+  re-checks `-n`/`-u` on the open file; existing files are opened with
+  `O_CREAT`; `/proc` is verified; control characters are escaped.
+- `split` streams its input and caps `-a` at 32. A tool run with `VITEST` set
+  in its environment no longer does nothing.

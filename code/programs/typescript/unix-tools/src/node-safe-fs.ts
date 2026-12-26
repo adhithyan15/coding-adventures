@@ -46,18 +46,29 @@ function toInfo(stat: fs.BigIntStats): Info {
     gid: Number(stat.gid),
     mtimeNs: stat.mtimeNs,
     atimeNs: stat.atimeNs,
+    size: stat.size,
   };
 }
 
 const fdPath = (fd: number): string => `/proc/self/fd/${fd}`;
 const infoOfFd = (fd: number): Info => toInfo(fs.fstatSync(fd, { bigint: true }));
 
+/**
+ * Node decodes file names and arguments as UTF-8, putting U+FFFD where the
+ * bytes are not. Encoding that again names a *different* file, so any name
+ * carrying it is refused.
+ */
+function faithful(name: string): string {
+  if (name.includes("\uFFFD")) throw new Error(`unsupported file name (not UTF-8): ${JSON.stringify(name)}`);
+  return name;
+}
+
 /** A `Dir` name must stay inside its directory (CWE-22). */
 function component(name: string): string {
   if (name === "" || name === ".." || name.includes("/") || name.includes("\0")) {
     throw new Error(`invalid file name: ${JSON.stringify(name)}`);
   }
-  return name;
+  return faithful(name);
 }
 
 /**
@@ -69,7 +80,8 @@ function named<T>(name: string, body: () => T): T {
     return body();
   } catch (err) {
     const { code, message } = err as NodeJS.ErrnoException;
-    const reason = message.replace(/^\w+: /, "").replace(/, \w+( '.*)?$/, "");
+    // Drop the code in front, and the system call and paths behind.
+    const reason = message.replace(/^[A-Z0-9]+: /, "").replace(/, [a-z]+( '[\s\S]*)?$/, "");
     throw Object.assign(new Error(`'${name}': ${reason}`), { code });
   }
 }
@@ -83,11 +95,13 @@ function fileFrom(fd: number): File {
     },
     truncate: () => fs.ftruncateSync(fd, 0),
     chmod: (mode) => fs.fchmodSync(fd, mode),
+    chown: (uid, gid) => fs.fchownSync(fd, uid, gid),
+    setTimes: (atimeNs, mtimeNs) => fs.futimesSync(fd, Number(atimeNs) / 1e9, Number(mtimeNs) / 1e9),
     close: () => fs.closeSync(fd),
   };
 }
 
-function pinnedFrom(fd: number, name: string): Pinned {
+function pinnedFrom(fd: number, name: string, open: Open): Pinned {
   return {
     info: () => infoOfFd(fd),
     chmod: (mode) => named(name, () => fs.chmodSync(fdPath(fd), mode)),
@@ -95,7 +109,8 @@ function pinnedFrom(fd: number, name: string): Pinned {
     chown: (uid, gid) => named(name, () => fs.chownSync(fdPath(fd), uid, gid)),
     setTimes: (atimeNs, mtimeNs) =>
       named(name, () => fs.utimesSync(fdPath(fd), Number(atimeNs) / 1e9, Number(mtimeNs) / 1e9)),
-    openDir: () => named(name, () => dirFrom(fs.openSync(`${fdPath(fd)}/.`, O_PATH | O_DIRECTORY))),
+    openDir: () =>
+      named(name, () => dirFrom(fs.openSync(`${fdPath(fd)}/.`, O_PATH | O_DIRECTORY), open)),
     close: () => fs.closeSync(fd),
   };
 }
@@ -103,7 +118,7 @@ function pinnedFrom(fd: number, name: string): Pinned {
 /** The descriptor behind each Dir we made, for two-directory operations. */
 const descriptors = new WeakMap<Dir, number>();
 
-function dirFrom(fd: number): Dir {
+function dirFrom(fd: number, open: Open): Dir {
   const at = (name: string): string => `${fdPath(fd)}/${component(name)}`;
   const entry = (name: string): string => (name === "." ? `${fdPath(fd)}/.` : at(name));
   const other = (dir: Dir): number => {
@@ -125,35 +140,41 @@ function dirFrom(fd: number): Dir {
 
   const dir: Dir = {
     info: () => infoOfFd(fd),
-    parent: () => dirFrom(fs.openSync(`${fdPath(fd)}/..`, O_PATH | O_DIRECTORY)),
+    parent: () =>
+      named("..", () => dirFrom(fs.openSync(`${fdPath(fd)}/..`, O_PATH | O_DIRECTORY), open)),
     list: () => named(".", () => fs.readdirSync(`${fdPath(fd)}/.`)),
     lstat: (name) => statOf(name, false),
     stat: (name) => statOf(name, true),
     pin: (name, follow) =>
       named(name, () =>
-        pinnedFrom(fs.openSync(entry(name), O_PATH | (follow ? 0 : O_NOFOLLOW)), name),
+        pinnedFrom(fs.openSync(entry(name), O_PATH | (follow ? 0 : O_NOFOLLOW)), name, open),
       ),
     openDir: (name) =>
-      named(name, () => dirFrom(fs.openSync(at(name), O_PATH | O_DIRECTORY | O_NOFOLLOW))),
+      named(name, () => dirFrom(fs.openSync(at(name), O_PATH | O_DIRECTORY | O_NOFOLLOW), open)),
     openRead(name, follow) {
       // O_NONBLOCK: opening a FIFO must not hang before we can refuse it.
       const flags = O_RDONLY | O_NONBLOCK | (follow ? 0 : O_NOFOLLOW);
       return named(name, () => fileFrom(fs.openSync(at(name), flags)));
     },
-    openWrite(name) {
+    openWrite(name, exclusive = false) {
       return named(name, () => {
         const flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK;
         try {
-          return { file: fileFrom(fs.openSync(at(name), flags | O_CREAT | O_EXCL, 0o600)), created: true };
+          return { file: fileFrom(open(at(name), flags | O_CREAT | O_EXCL, 0o600)), created: true };
         } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-          return { file: fileFrom(fs.openSync(at(name), flags)), created: false };
+          if (exclusive || (err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+          // Still O_CREAT: without it the kernel skips `protected_regular`,
+          // which stops us writing into another user's file in /tmp.
+          return { file: fileFrom(open(at(name), flags | O_CREAT, 0o600)), created: false };
         }
       });
     },
     mkdir: (name, mode) => named(name, () => fs.mkdirSync(at(name), mode)),
-    readlink: (name) => named(name, () => fs.readlinkSync(at(name))),
-    symlink: (target, name) => named(name, () => fs.symlinkSync(target, at(name))),
+    readlink: (name) => named(name, () => fs.readlinkSync(at(name), "buffer")),
+    symlink: (target, name) =>
+      named(name, () =>
+        fs.symlinkSync(typeof target === "string" ? target : Buffer.from(target), at(name)),
+      ),
     chownLink: (name, uid, gid) => named(name, () => fs.lchownSync(at(name), uid, gid)),
     link: (name, to, toName) =>
       named(toName, () => fs.linkSync(at(name), `${fdPath(other(to))}/${component(toName)}`)),
@@ -167,17 +188,47 @@ function dirFrom(fd: number): Dir {
   return Object.freeze(dir);
 }
 
+/** The host calls a test may stand in for. */
+export interface Host {
+  openSync?: Open;
+  statSync?: (path: string, options: { bigint: true }) => { dev: bigint; ino: bigint };
+  geteuid?: () => number;
+}
+
+type Open = (path: string, flags: number, mode?: number) => number;
+
+/**
+ * Everything here rests on "/proc/self/fd/N" being the object held as N. A
+ * missing or unusual /proc must not be discovered half way through a tree.
+ */
+function verifyProc(open: Open, stat: NonNullable<Host["statSync"]>): void {
+  const fd = open("/", O_PATH | O_DIRECTORY);
+  try {
+    const held = fs.fstatSync(fd, { bigint: true });
+    const through = stat(`${fdPath(fd)}/.`, { bigint: true });
+    if (held.dev !== through.dev || held.ino !== through.ino) throw new Error("mismatch");
+  } catch {
+    throw new Error("not supported here: /proc/self/fd is not usable (see #23066)");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Build the capability.
  *
  * @param platform  Injected so that the refusal can be tested anywhere.
  */
-export function createNodeFs(platform: string): SafeFs {
+export function createNodeFs(platform: string, host: Host = {}): SafeFs {
   if (platform !== "linux") {
     throw new Error(`not supported on ${platform}: safe file operations need Linux /proc (see #23066)`);
   }
+  const open: Open = host.openSync ?? fs.openSync;
+  verifyProc(open, host.statSync ?? fs.statSync);
   return Object.freeze({
+    euid: (host.geteuid ?? process.geteuid!)(),
     // The user's own path: links in it are theirs to follow.
-    openDir: (path: string) => named(path, () => dirFrom(fs.openSync(path, O_PATH | O_DIRECTORY))),
+    openDir: (path: string) =>
+      named(path, () => dirFrom(fs.openSync(faithful(path), O_PATH | O_DIRECTORY), open)),
   });
 }

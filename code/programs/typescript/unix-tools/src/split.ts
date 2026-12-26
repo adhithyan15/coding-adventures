@@ -63,7 +63,7 @@ import { fileURLToPath } from "node:url";
 
 import { flagValues, operands } from "./unix-parser.js";
 import { runAsProgram } from "./node-io.js";
-import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type File, type Info, type SafeFs, sameFile, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -366,13 +366,21 @@ export function splitByChunks(
 }
 
 // ---------------------------------------------------------------------------
-// Business Logic: read the input, write the pieces.
+// Business Logic: stream the input into the pieces.
 // ---------------------------------------------------------------------------
+//
+// The input is read a buffer at a time and copied straight out, so a file
+// larger than memory splits like any other:
+//
+//     read 64 KiB ──cut at line or byte limit──> current piece ──> next piece
 
-/** The input: its bytes, and which file they came from. */
+/** The input: which file it is, how big if known, and its bytes in turn. */
 export interface SplitInput {
   readonly info: Pick<Info, "dev" | "ino">;
-  readonly content: Buffer;
+  /** null for a pipe or terminal. */
+  readonly size: number | null;
+  read(buffer: Uint8Array): number;
+  close(): void;
 }
 
 /** Split also reads standard input. */
@@ -380,71 +388,23 @@ export interface SplitIo extends ToolIo {
   stdin(): SplitInput;
 }
 
-/** Read a named input through the capability. */
-export function readInput(fs: SafeFs, filePath: string): SplitInput {
+/** Open a named input through the capability. */
+export function openInput(fs: SafeFs, filePath: string): SplitInput {
   const { parent, name } = splitOperand(filePath);
-  return using(fs.openDir(parent), (dir) =>
-    using(dir.openRead(name, true), (file: File) => {
-      const info = file.info();
-      if (info.kind !== "file") throw new Error(`'${filePath}' is not a regular file`);
-      const parts: Buffer[] = [];
-      const buffer = new Uint8Array(65536);
-      for (let n = file.read(buffer); n > 0; n = file.read(buffer)) {
-        parts.push(Buffer.from(buffer.slice(0, n)));
-      }
-      return { info, content: Buffer.concat(parts) };
-    })
-  );
-}
-
-/**
- * Write each chunk to its file, never over the input and never through a
- * link.
- *
- * @param created  Told each name just before it is written.
- */
-export function writeChunks(
-  fs: SafeFs,
-  input: SplitInput,
-  chunks: Array<[string, Uint8Array]>,
-  umask: number,
-  created: (filename: string) => void = () => {}
-): void {
-  const refuseInput = (info: Info | null, filename: string): void => {
-    if (info !== null && sameFile(info, input.info as Info)) {
-      throw new Error(`'${filename}' would overwrite input; aborting`);
+  return using(fs.openDir(parent), (dir) => {
+    const file = dir.openRead(name, true);
+    const info = file.info();
+    if (info.kind !== "file") {
+      file.close();
+      throw new Error(`'${filePath}' is not a regular file`);
     }
-  };
-  const inDirectory = (filename: string, body: (dir: ReturnType<SafeFs["openDir"]>, name: string) => void) => {
-    const { parent, name, mustBeDir } = splitOperand(filename);
-    if (mustBeDir || name === ".") throw new Error(`'${filename}' is not a file name`);
-    using(fs.openDir(parent), (dir) => body(dir, name));
-  };
-
-  // First pass: look at every name, so a refusal leaves nothing half done.
-  for (const [filename] of chunks) {
-    inDirectory(filename, (dir, name) => {
-      const existing = dir.lstat(name);
-      if (existing === null) return;
-      refuseInput(dir.stat(name), filename);
-      if (existing.kind !== "file") throw new Error(`'${filename}' is not a regular file`);
-    });
-  }
-
-  for (const [filename, content] of chunks) {
-    created(filename);
-    inDirectory(filename, (dir, name) => {
-      const { file, created: isNew } = dir.openWrite(name);
-      using(file, () => {
-        const info = file.info();
-        refuseInput(info, filename);
-        if (info.kind !== "file") throw new Error(`'${filename}' is not a regular file`);
-        file.truncate();
-        file.write(content);
-        if (isNew) file.chmod(0o666 & ~umask);
-      });
-    });
-  }
+    return {
+      info,
+      size: Number(info.size),
+      read: (buffer: Uint8Array) => file.read(buffer),
+      close: () => file.close(),
+    };
+  });
 }
 
 /** A count on the command line: a whole, positive number. */
@@ -456,39 +416,127 @@ export function parseCount(text: string, what: string): number {
   return value;
 }
 
-/**
- * The chunks the flags ask for.
- *
- * Lines are cut as bytes (latin1 maps each byte to one character and back),
- * so data that is not UTF-8 is not rewritten, and no newline is invented at
- * the end of a file that had none.
- */
-export function planChunks(
-  content: Buffer,
+/** A name can hold 255 bytes; a longer suffix is a mistake, not a wish. */
+export const MAX_SUFFIX_LENGTH = 32;
+
+export interface SplitMode {
+  by: "lines" | "bytes" | "number";
+  count: number;
+}
+
+/** Check the flags before anything is opened. */
+export function planSplit(
   flags: Readonly<Record<string, any>>,
-  prefix: string,
   suffixOpts: SuffixOptions
-): Array<[string, Buffer]> {
+): SplitMode {
   if (suffixOpts.additionalSuffix.includes("/")) {
     throw new Error(`invalid suffix '${suffixOpts.additionalSuffix}', contains directory separator`);
   }
-  parseCount(String(suffixOpts.suffixLength), "suffix length");
+  const length = parseCount(String(suffixOpts.suffixLength), "suffix length");
+  if (length > MAX_SUFFIX_LENGTH) {
+    throw new Error(`invalid suffix length: '${length}' (at most ${MAX_SUFFIX_LENGTH})`);
+  }
   if (flags.bytes !== undefined && flags.bytes !== null) {
-    const byteCount = parseByteSize(flags.bytes);
-    parseCount(String(byteCount), "number of bytes");
-    return splitByBytes(content, byteCount, prefix, suffixOpts);
+    const count = parseByteSize(flags.bytes);
+    return { by: "bytes", count: parseCount(String(count), "number of bytes") };
   }
   if (flags.number !== undefined && flags.number !== null) {
-    const numChunks = parseCount(flags.number, "number of chunks");
-    return splitByChunks(content, numChunks, prefix, suffixOpts);
+    return { by: "number", count: parseCount(flags.number, "number of chunks") };
   }
-  const lineCount = parseCount(String(flags.lines ?? 1000), "number of lines");
-  const lines = splitByLines(content.toString("latin1"), lineCount, prefix, suffixOpts);
-  const unterminated = content.length > 0 && content[content.length - 1] !== 0x0a;
-  return lines.map(([name, text], i) => [
-    name,
-    Buffer.from(unterminated && i === lines.length - 1 ? text.slice(0, -1) : text, "latin1"),
-  ]);
+  return { by: "lines", count: parseCount(String(flags.lines ?? 1000), "number of lines") };
+}
+
+/**
+ * Open one piece for writing: never the input, never through a link. The last
+ * word is had by the *open* file, before it is truncated.
+ */
+function openPiece(fs: SafeFs, input: SplitInput, filename: string, umask: number): File {
+  const { parent, name, mustBeDir } = splitOperand(filename);
+  if (mustBeDir || name === ".") throw new Error(`'${filename}' is not a file name`);
+  return using(fs.openDir(parent), (dir) => {
+    const irregular = `'${filename}' is not a regular file`;
+    const existing = dir.lstat(name);
+    if (existing !== null && existing.kind !== "file") throw new Error(irregular);
+    const { file, created } = dir.openWrite(name);
+    try {
+      const info = file.info();
+      if (sameFile(info, input.info as Info)) {
+        throw new Error(`'${filename}' would overwrite input; aborting`);
+      }
+      if (info.kind !== "file") throw new Error(irregular);
+      file.truncate();
+      if (created) file.chmod(0o666 & ~umask);
+      return file;
+    } catch (err) {
+      file.close();
+      throw err;
+    }
+  });
+}
+
+/**
+ * Copy the input into pieces. Lines are cut as bytes, so data that is not
+ * UTF-8 is not rewritten and no newline is invented.
+ *
+ * @param created  Told each name just before it is written.
+ */
+export function splitStream(
+  fs: SafeFs,
+  input: SplitInput,
+  mode: SplitMode,
+  prefix: string,
+  suffixOpts: SuffixOptions,
+  umask: number,
+  created: (filename: string) => void = () => {}
+): void {
+  let limit = mode.count;
+  if (mode.by === "number") {
+    if (input.size === null) throw new Error("cannot determine the size of the input for -n");
+    limit = Math.ceil(input.size / mode.count);
+  }
+
+  const buffer = Buffer.alloc(65536);
+  let piece: File | null = null;
+  let pieces = 0;
+  let filled = 0; // lines or bytes in the current piece
+  const finish = (): void => {
+    piece?.close();
+    piece = null;
+    filled = 0;
+  };
+
+  try {
+    for (let n = input.read(buffer); n > 0; n = input.read(buffer)) {
+      for (let start = 0; start < n; ) {
+        if (piece === null) {
+          const filename = generateFilename(prefix, pieces++, suffixOpts);
+          created(filename);
+          piece = openPiece(fs, input, filename, umask);
+        }
+        // The last of -n takes whatever is left, even if the file has grown.
+        const last = mode.by === "number" && pieces === mode.count;
+        let end = start;
+        if (mode.by === "lines") {
+          while (end < n && filled < limit) {
+            const newline = buffer.indexOf(0x0a, end);
+            if (newline < 0 || newline >= n) end = n;
+            else {
+              end = newline + 1;
+              filled++;
+            }
+          }
+        } else {
+          end = last ? n : Math.min(n, start + limit - filled);
+          filled += end - start;
+        }
+        piece.write(buffer.subarray(start, end));
+        start = end;
+        if (filled >= limit && !last) finish();
+      }
+    }
+  } finally {
+    finish();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -496,9 +544,10 @@ export function planChunks(
 // ---------------------------------------------------------------------------
 
 /** The whole program, given everything it may touch (see `tool-io.ts`). */
-export function run(argv: string[], io: SplitIo, openFs: OpenFs, exit: Exit): void {
-  const result = parseCommandLine("split", SPEC_FILE, argv, io, exit);
+export function run(argv: string[], terminal: SplitIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("split", SPEC_FILE, argv, terminal, exit);
   if (result === null) return;
+  const io = quoting(terminal);
 
   const flags = flagValues(result);
   // The spec supplies both defaults, "-" and "x".
@@ -517,10 +566,12 @@ export function run(argv: string[], io: SplitIo, openFs: OpenFs, exit: Exit): vo
   if (fs === null) return;
 
   try {
-    const input: SplitInput = filePath === "-" ? io.stdin() : readInput(fs, filePath);
-    const chunks = planChunks(input.content, flags, prefix, suffixOpts);
-    writeChunks(fs, input, chunks, io.umask(), (filename) => {
-      if (flags.verbose) io.stderr(`creating file '${filename}'\n`);
+    const mode = planSplit(flags, suffixOpts);
+    const input = filePath === "-" ? io.stdin() : openInput(fs, filePath);
+    using(input, () => {
+      splitStream(fs, input, mode, prefix, suffixOpts, io.umask(), (filename) => {
+        if (flags.verbose) io.stderr(`creating file '${filename}'\n`);
+      });
     });
   } catch (err: unknown) {
     if (err instanceof Error) {
@@ -535,4 +586,4 @@ export function run(argv: string[], io: SplitIo, openFs: OpenFs, exit: Exit): vo
 // Run the program.
 // ---------------------------------------------------------------------------
 
-runAsProgram(run);
+runAsProgram(import.meta.url, run);
