@@ -41,8 +41,9 @@ pub enum Actor<A> {
     Person,
     /// An agent, through the agent surface, with that surface's stamp.
     Agent(A),
-    /// A person's key activation of an element an **agent** had moved focus
-    /// to. The key was the person's; the choice of target was not, so this is
+    /// A person's first key activation after an **agent** moved focus,
+    /// whether or not they Tabbed on from there. The key was the person's; the
+    /// choice of target may not have been, so this is
     /// not a confirmation of anything. A sink that asks "did a person do
     /// this?" by comparing with [`Actor::Person`] gets "no", which is the safe
     /// answer.

@@ -53,7 +53,7 @@ assert_eq!(ui.press(button)?, Press::Dispatched);
 | A press on a disabled or hidden button | dispatches nothing, recorded as ignored |
 | A pointer press | does not move keyboard focus |
 | `Tab` | reading order, skipping disabled and hidden elements (UI81) |
-| `Enter`, `Space` | press the focused button; if an agent put focus there, as `PersonAtAgentFocus` |
+| `Enter`, `Space` | press the focused button; the first activation after an agent placed focus is `PersonAtAgentFocus`, however far the person Tabbed |
 | A refused dispatch | recorded, returned, never retried |
 | A failed clock, or a full log (`MAX_RECORDS`) | nothing happens |
 
