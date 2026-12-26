@@ -55,16 +55,28 @@ text. And grammar-tools emits grammar *data*, never parser code.
    - table integrity;
    - field and constructor limits.
 4. The hand-written parsers become **differential oracles** until §6 passes, and are then
-   removed. VER04 §5 stands as written; §11's P006b, VER04c §2 and VER04g's parser sections are
-   amended to point here.
+   removed. No consumer switches to a generated parser before then. VER04 §5 stands as written;
+   VER04 §11's P006b, VER04c's "Parser architecture and consumption contract" and VER04g's parser
+   sections are amended to point here. VER04c's budgets, ceilings and closed error model stay
+   normative after the hand-written parser is gone: they are this spec's §3.
 
 ## 3. The generated parser's contract
 
 The generated parser must keep every guarantee VER04c gives, because it parses untrusted input:
 
-- **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with the VER04c defaults and
-  ceilings. Depth is the depth of the **tree built**, so repetition folds track it as well
-  (#21525). A tree of exactly `max_depth` levels is accepted; one more is refused.
+- **One entry point.** The only public parse function runs lexing, parsing and the validation
+  pass (§2 item 3) in that order. An unvalidated AST is never exported, and a refusal returns
+  no partial result.
+- **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with VER04c's defaults and
+  ceilings, unchanged. Depth is bounded twice, as in VER04c:
+  - **Call depth.** Every recursive call spends depth before it recurses, so parentheses and
+    precedence ladders, which use stack without adding tree depth, are bounded too.
+  - **Tree depth.** The depth of the **tree built** is bounded, so repetition folds track it as
+    well (#21525). A tree of exactly `max_depth` levels is accepted; one more is refused.
+- **Work.** One work unit is one token consumed or one rule entered, whichever the generated
+  code does. The default stays VER04c's `3 * token_count` and its ceiling stays. If the
+  generated code needs more steps per token, that is a generator defect, not a reason to raise
+  the budget.
 - **No backtracking.** The generator checks that the grammar is LL(k) for a stated small k, and
   refuses to emit otherwise. No packrat table, no unbounded lookahead. Parse work is linear in
   the number of tokens.
@@ -72,10 +84,20 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
   No token text appears in any message, field or `Debug` output (CWE-209).
 - **Spans.** Every node carries a normalized range or a synthetic zero-width boundary, and maps
   to original bytes through the VER04a `SourceDocument`.
-- **Layout.** The generated lexer emits INDENT, DEDENT and NEWLINE with VER04b's zero-width
-  origins and its admission limits (1 MiB source, CRLF normalization, the W0001 refusals).
-- **Typed AST.** Grammar rules carry AST-constructor annotations, a new grammar-tools DSL feature
-  that ignores annotations it does not know, so that existing grammars are unaffected. The
+- **Admission and layout.**
+  - The generated lexer takes **bytes**, not a decoded string, in both languages, and applies
+    VER04a in full. UTF-8 decoding is fatal (no replacement characters). A BOM, NUL or bare CR is
+    refused. Spans are byte offsets, never UTF-16 units.
+  - It emits INDENT, DEDENT and NEWLINE with VER04b's zero-width origins.
+  - It keeps every VER04a and VER04b budget, ceiling and refusal kind: the source size, token
+    count, indent depth and scan work limits, and the tab and inconsistent-dedent refusals.
+- **Linear scanning.** The generator emits a scanner that runs in time linear in the input, or it
+  refuses a token pattern it cannot prove linear. No backtracking `RegExp` is used for tokens.
+- **Typed AST.** Grammar rules carry AST-constructor annotations, a new grammar-tools DSL
+  feature. Grammars that do not opt in are unaffected. For a grammar that opts into a typed AST,
+  the parser backend refuses an unknown or missing annotation rather than dropping it.
+  Annotations are identifiers from a closed set, and they are never spliced into the generated
+  code as code. The
   emitted parser builds the same typed `WarrantFile`/`Expression` structures the hand-written
   parser does today, so its roughly 120 dependent test files keep working.
 
@@ -97,11 +119,14 @@ but the Rust parser refuses must be refused by the validation pass.
    generic parser's verdicts are measured after each step, but no consumer depends on it.
 3. The grammar-tools Rust backend: per-rule code generation, the LL(k) check, budget counters,
    annotations and closed errors. This is the riskiest step.
-4. The TypeScript backend, generated from the same grammar. Its output is bundled into
-   `warrant-compiler` and `test-bootstrap`, replacing their hand-written parsers.
-5. The shared validation pass.
+4. The TypeScript backend, generated from the same grammar, emitted and tested next to the
+   hand-written parsers. **No consumer is switched yet.**
+5. The shared validation pass. Every check runs in linear or O(n log n) time: duplicate names
+   are found by sorting or hashing, never pairwise. Digit-length limits are applied before any
+   numeric conversion, and any recursion is bounded by `max_depth`.
 6. The differential gate (§6).
-7. Callers switch over, the hand-written parsers are removed, and the lessons are recorded.
+7. Only after §6 passes: callers switch over, including the bundles in `warrant-compiler` and
+   `test-bootstrap`. Then the hand-written parsers are removed and the lessons are recorded.
 
 ## 6. Acceptance
 
@@ -110,8 +135,9 @@ but the Rust parser refuses must be refused by the validation pass.
   verdict, the same error kind and span on refusal, and the same AST on acceptance.
 - **TypeScript parses everything that should parse.** The TypeScript parser accepts every file
   that is not a negative fixture (746 or more today).
-- **Hostile shapes.** Adversarial depth, node and work cases are refused at exactly one past
-  each limit, on a 2 MiB thread stack in a debug build.
+- **Hostile shapes.** Adversarial depth (call and tree), node, work, token-count, indent-depth
+  and scan-work cases are refused at exactly one past each limit. In Rust they run on a 2 MiB
+  thread stack in a debug build. In TypeScript they must never surface a `RangeError`.
 - **Every check can fail.** Mutants of the grammar, the generator and the validation pass each
   fail a test: dropping one depth check, one rule or one refusal.
 - **Byte-exact regeneration.** Regenerating every language's output reproduces the committed
