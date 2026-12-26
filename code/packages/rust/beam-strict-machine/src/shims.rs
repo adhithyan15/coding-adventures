@@ -37,6 +37,11 @@
 //! needs Erlang's shortest round-trip digits, and `math:pow/sin/...` take
 //! their last bit from the C library. Only `math:sqrt` is exact by IEEE 754.
 
+/// The platform release whose library behaviour the rows below state (LANG110
+/// SM26a). CI installs this release; the shim differential refuses to compare
+/// against any other, so a toolchain bump forces a review of the table.
+pub const PLATFORM_RELEASE: &str = "27";
+
 /// How the back end calls a function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Use {

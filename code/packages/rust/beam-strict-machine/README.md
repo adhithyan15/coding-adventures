@@ -25,7 +25,10 @@ Chunk set and table indices; labels defined once and branches staying in their
 function; call and import arities; X registers written before they are read and
 within each live count; Y slots written before any collection point; `allocate`
 matched by `deallocate` on every path; list cells only on heap `test_heap`
-reserved. `erl` itself checks almost none of this on load.
+reserved. `erl` itself checks little of this on load, but it does refuse a
+function that ends in an odd number of labels, so this does too.
+
+The library rows state OTP 27 behaviour (`PLATFORM_RELEASE`).
 
 ## What it runs
 

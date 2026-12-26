@@ -57,7 +57,7 @@ pub use error::{LoadCode, LoadError, LoadLimit};
 pub use interp::{ByteInput, ByteOutput, Fault, Host, IoFailed, LimitKind, Limits, Outcome, Report, Value};
 pub use limits::LoadLimits;
 pub use load::Module;
-pub use shims::{ShimRow, Use, SHIMS};
+pub use shims::{ShimRow, Use, SHIMS, PLATFORM_RELEASE};
 
 /// Parse, link and check a module within [`LoadLimits::DEFAULT`].
 ///

@@ -117,6 +117,23 @@ fn agree(module: &str, bytes: &[u8], stdin: &[u8], real: bool) -> Observed {
     ours
 }
 
+/// SM26a: the shim rows state the behaviour of one release.
+#[test]
+fn the_installed_erl_is_the_release_the_shims_name() {
+    if !erl_ok("the_installed_erl_is_the_release_the_shims_name") {
+        return;
+    }
+    let out = Command::new("erl")
+        .args(["-noshell", "-eval", "io:format(\"~s\", [erlang:system_info(otp_release)]), halt()."])
+        .output()
+        .expect("erl");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        beam_strict_machine::PLATFORM_RELEASE,
+        "re-review beam-strict-machine's shim table, then move the pin"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // The hand-written edge module
 // ---------------------------------------------------------------------------
@@ -314,6 +331,7 @@ fn machine_and_erl_agree_on_the_edge_module() {
 
 /// Each way of failing is named the same by both.
 #[test]
+#[allow(clippy::type_complexity)] // a table of (ending, body)
 fn machine_and_erl_agree_on_failures() {
     let real = erl_ok("machine_and_erl_agree_on_failures");
     let cases: [(&str, fn(&mut Beam)); 6] = [
@@ -361,6 +379,7 @@ const CAT: &str = ",[.,]";
 const HELLO: &str = "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.";
 
 #[test]
+#[allow(clippy::type_complexity)] // a table of programs
 fn machine_and_erl_agree_on_compiled_programs() {
     let real = erl_ok("machine_and_erl_agree_on_compiled_programs");
     let programs: [(Language, &str, &[u8], &[u8], &str); 8] = [
