@@ -33,8 +33,11 @@ pub struct ModelLimits {
     /// Feed margin range, in dots.
     pub min_margin: u16,
     pub max_margin: u16,
-    /// Zero bytes a job must begin with.
+    /// Zero bytes a job must begin with, and the most it may.
     pub min_invalidate: u32,
+    pub max_invalidate: u32,
+    /// Most pages (copies counted) in one job.
+    pub max_pages: u32,
     /// The tapes this model takes.
     pub tapes: &'static [Tape],
 }
@@ -42,8 +45,10 @@ pub struct ModelLimits {
 /// No model may ask for more lines than this: it keeps one page's buffer
 /// (at most 255 bytes a line) bounded whatever the caller passes.
 pub const LINE_CEILING: u32 = 1_000_000;
-/// The longest preamble a model may demand.
+/// The longest preamble a model may demand or allow.
 pub const INVALIDATE_CEILING: u32 = 1 << 20;
+/// No model may allow more pages in one job than this.
+pub const PAGE_CEILING: u32 = 100_000;
 
 macro_rules! tape {
     ($w:literal, $right:literal, $print:literal) => {
@@ -74,6 +79,8 @@ impl ModelLimits {
         min_margin: 35,
         max_margin: 1500,
         min_invalidate: 400,
+        max_invalidate: 4096,
+        max_pages: 999,
         tapes: QL_800_TAPES,
     };
 
@@ -91,7 +98,11 @@ impl ModelLimits {
             && self.min_lines <= self.max_lines
             && self.max_lines <= LINE_CEILING
             && self.min_margin <= self.max_margin
-            && self.min_invalidate <= INVALIDATE_CEILING
+            && self.max_invalidate > 0
+            && self.min_invalidate <= self.max_invalidate
+            && self.max_invalidate <= INVALIDATE_CEILING
+            && self.max_pages > 0
+            && self.max_pages <= PAGE_CEILING
             && !self.tapes.is_empty()
             && self.tapes.iter().all(|t| {
                 t.print_pins > 0

@@ -122,7 +122,12 @@ impl Rules {
             fail(rule, Some(kind))?;
         }
         match node.id {
-            INVALIDATE if node.len < u64::from(model.min_invalidate) => fail(V1, None)?,
+            INVALIDATE
+                if !(u64::from(model.min_invalidate)..=u64::from(model.max_invalidate))
+                    .contains(&node.len) =>
+            {
+                fail(V1, None)?
+            }
             PRINT_INFO => {
                 let (kind, width, length, page) = (value(1), value(2), value(3), value(5));
                 let width = u8::try_from(width).unwrap_or(0);
@@ -141,6 +146,10 @@ impl Rules {
                     || loaded.is_some_and(|l| !l.is_continuous() || l.width_mm != width)
                 {
                     fail(V5, None)?;
+                }
+                // Refused as the page opens, before any of it is taken.
+                if self.pages >= model.max_pages {
+                    fail(V8, None)?;
                 }
                 if page != u64::from(self.pages > 0) {
                     fail(V6, None)?;

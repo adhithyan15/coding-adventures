@@ -302,8 +302,9 @@ contradict itself. The validator streams and never builds it; `Job::parse` does,
 under the same rules (without the page count and loaded tape, which only the
 application knows), and `Job::write` returns only bytes `Job::parse` accepts.
 
-**Model limits**: line bytes, line count range, margin range, invalidate length
-and the tape table are a `ModelLimits` value the caller passes in
+**Model limits**: line bytes, line count range, margin range, invalidate range,
+most pages in a job (QL-800: 4096 zeros, 999 pages; both enforced by reader and
+writer) and the tape table are a `ModelLimits` value the caller passes in
 (`Expectations.model`, `Job::parse`, `Job::write`, `QlDecoder::new`). The numbers
 in the table below are the QL-800's. Limits that contradict themselves are
 refused (`QL-MODEL`).

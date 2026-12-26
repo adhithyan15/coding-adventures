@@ -4,7 +4,7 @@
 
 mod common;
 
-use brother_ql_lang::model::{INVALIDATE_CEILING, LINE_CEILING};
+use brother_ql_lang::model::{INVALIDATE_CEILING, LINE_CEILING, PAGE_CEILING};
 use brother_ql_lang::validator::MODEL_RULE;
 use brother_ql_lang::{
     DecodeErrorKind as Kind, DecodedEvent, Expectations, Job, ModelLimits, QlDecoder, QlValidator,
@@ -262,6 +262,26 @@ fn an_inconsistent_model_fails_closed() {
         },
         ModelLimits {
             min_invalidate: INVALIDATE_CEILING + 1,
+            ..good
+        },
+        ModelLimits {
+            max_invalidate: 0,
+            ..good
+        },
+        ModelLimits {
+            max_invalidate: 399,
+            ..good
+        },
+        ModelLimits {
+            max_invalidate: INVALIDATE_CEILING + 1,
+            ..good
+        },
+        ModelLimits {
+            max_pages: 0,
+            ..good
+        },
+        ModelLimits {
+            max_pages: PAGE_CEILING + 1,
             ..good
         },
         ModelLimits {

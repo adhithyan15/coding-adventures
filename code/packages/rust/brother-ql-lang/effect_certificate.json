@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/brother-ql-lang",
-  "source_digest": "fcb794925bf4f735ed08971c138573fa8c6cd3e418fd1f707e3b26611baa6478",
+  "source_digest": "30ae42cb9650701865aec80748a2d9007ecc952159a7ede4c351543224b25016",
   "manifest_digest": "e9c73b8929d9826c651731933dc80145f111bc2e721fba9b39004f0d67a52930",
   "declared_effects": [],
   "entry_points": [],

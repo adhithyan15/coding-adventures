@@ -6,7 +6,7 @@ mod common;
 
 use brother_ql_lang::model::inside_print_area;
 use brother_ql_lang::validator::*;
-use brother_ql_lang::{Expectations, QlValidator};
+use brother_ql_lang::{Expectations, Job, ModelLimits, QlValidator};
 use command_stream::validate::{JobValidator, RuleId, ValidationError};
 use command_stream::ErrorKind;
 use common::*;
@@ -343,4 +343,44 @@ fn a_line_beyond_the_declared_count_is_refused_at_once() {
         assert_eq!(error.rule, V2);
         assert_eq!(v.finish().unwrap_err(), error);
     }
+}
+
+/// A job may not open with more zeros, or hold more pages, than the injected
+/// model allows; the reader and the writer agree on both.
+#[test]
+fn the_models_job_bounds_are_enforced() {
+    let model = ModelLimits {
+        max_invalidate: 401,
+        max_pages: 2,
+        ..MODEL
+    };
+    let expect = |pages| Expectations {
+        model,
+        pages,
+        ..HARDWARE
+    };
+    let padded = |extra| {
+        let mut bytes = vec![0; extra];
+        bytes.extend(good());
+        bytes
+    };
+    assert!(validate(expect(1), &padded(1), usize::MAX).is_ok());
+    let error = validate(expect(1), &padded(2), usize::MAX).unwrap_err();
+    assert_eq!(error.rule, V1);
+    assert!(validate(expect(2), &job(2, 150), usize::MAX).is_ok());
+    // Refused as the third page opens.
+    let three = job(3, 150);
+    let error = validate(expect(3), &three[..three.len() - 150 * 93], usize::MAX);
+    assert_eq!(error.unwrap_err().rule, V8);
+
+    let mut tree = Job::parse(&job(2, 150), &model).unwrap();
+    assert!(tree.write(&model).is_ok());
+    tree.invalidate = 402;
+    assert_eq!(tree.write(&model).unwrap_err().rule, V1);
+    tree.invalidate = 400;
+    tree.pages.push(tree.pages[0].clone());
+    assert_eq!(tree.write(&model).unwrap_err().rule, V8);
+    tree.pages.truncate(1);
+    tree.pages[0].lines = vec![vec![0; 90]; 11_812];
+    assert_eq!(tree.write(&model).unwrap_err().rule, V4);
 }

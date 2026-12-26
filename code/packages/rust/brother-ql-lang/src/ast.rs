@@ -27,7 +27,7 @@ use command_stream::{Error, ErrorKind};
 use crate::flaw::{Flaw, Flaws};
 use crate::model::ModelLimits;
 use crate::table::*;
-use crate::validator::{Engine, MODEL_RULE};
+use crate::validator::{Engine, MODEL_RULE, V1, V3, V4, V8};
 
 /// The free fields of the print-information command.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,6 +153,29 @@ impl Job {
         Ok(out)
     }
 
+    fn check_counts(&self, model: &ModelLimits) -> Result<(), ValidationError> {
+        let count = command_stream::widen;
+        if self.invalidate > model.max_invalidate {
+            return Err(bad_input(V1));
+        }
+        if count(self.pages.len()) > u64::from(model.max_pages) {
+            return Err(bad_input(V8));
+        }
+        for page in &self.pages {
+            if count(page.lines.len()) > u64::from(model.max_lines) {
+                return Err(bad_input(V4));
+            }
+            if page
+                .lines
+                .iter()
+                .any(|l| l.len() != usize::from(model.line_bytes))
+            {
+                return Err(bad_input(V3));
+            }
+        }
+        Ok(())
+    }
+
     /// The length [`Job::encode`] would produce, without producing it.
     fn encoded_len(&self) -> Option<u64> {
         // `1B 40` once; per page the mode switch, print information, three
@@ -183,7 +206,8 @@ impl Job {
         if !model.is_consistent() {
             return Err(bad_input(MODEL_RULE));
         }
-        // Refuse an absurd size before allocating for it.
+        // The model's counts, then the total size, all before any allocation.
+        self.check_counts(model)?;
         if self.encoded_len().is_none_or(|n| n > budget) {
             return Err(bad_input(RuleId::PARSE));
         }

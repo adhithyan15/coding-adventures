@@ -51,6 +51,8 @@ pub const SMALL: ModelLimits = ModelLimits {
     min_margin: 0,
     max_margin: 10,
     min_invalidate: 8,
+    max_invalidate: 64,
+    max_pages: 3,
     tapes: &[Tape {
         width_mm: 9,
         right_pins: 3,
