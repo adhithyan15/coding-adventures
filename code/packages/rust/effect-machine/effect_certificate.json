@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-machine",
-  "source_digest": "757470677b83d07bb766baccca8610b0783f4cd9561ac892551775854b70a6ba",
+  "source_digest": "15393c62bc5ece7ee21af2010cfa992bbe8a7ed52d8cdde2a8f8261ea285613b",
   "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
   "declared_effects": [],
   "entry_points": [
@@ -36,8 +36,8 @@
       "effects": []
     },
     {
-      "name": "take_expired",
-      "signature": "pub fn take_expired(&mut self, now: Ticks) -> Option<(EffectId, Effect)> where Effect: Timed,",
+      "name": "take_effects",
+      "signature": "pub fn take_effects(&mut self) -> Vec<(EffectId, Effect)>",
       "effects": []
     },
     {
@@ -46,23 +46,28 @@
       "effects": []
     },
     {
-      "name": "pending_events",
-      "signature": "pub fn pending_events(&self) -> usize",
+      "name": "accepted",
+      "signature": "pub fn accepted(&self) -> u64",
       "effects": []
     },
     {
-      "name": "dropped_effects",
-      "signature": "pub fn dropped_effects(&self) -> u64",
+      "name": "torn_steps",
+      "signature": "pub fn torn_steps(&self) -> u64",
       "effects": []
     },
     {
-      "name": "take_effects",
-      "signature": "pub fn take_effects(&mut self) -> Vec<(EffectId, Effect)>",
+      "name": "owed_reports",
+      "signature": "pub fn owed_reports(&self) -> u64",
       "effects": []
     },
     {
       "name": "take_events",
       "signature": "pub fn take_events(&mut self) -> Vec<Event>",
+      "effects": []
+    },
+    {
+      "name": "pending_events",
+      "signature": "pub fn pending_events(&self) -> usize",
       "effects": []
     },
     {
@@ -77,7 +82,7 @@
     },
     {
       "name": "run_blocking",
-      "signature": "pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>( machine: &mut M, driver: &mut D, out: &mut Outbox<M::Effect, M::Event>, first: M::Input, max_steps: usize, ) -> End",
+      "signature": "pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>( machine: &mut M, driver: &mut D, out: &mut Outbox<M::Effect, M::Event>, first: &mut Option<M::Input>, max_steps: usize, ) -> End",
       "effects": []
     },
     {

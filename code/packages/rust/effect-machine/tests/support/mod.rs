@@ -122,7 +122,7 @@ impl Machine for Jobs {
             }
             In::Lapsed(lapsed) => {
                 let (id, in_doubt) = match lapsed {
-                    Lapsed::NotStarted { id } => (id, false),
+                    Lapsed::NotStarted { id } | Lapsed::Abandoned { id } => (id, false),
                     Lapsed::InDoubt { id, .. } => (id, true),
                 };
                 let job = self.asked.iter().find(|(i, _)| *i == id).expect("asked").1;
@@ -165,9 +165,8 @@ pub struct Host {
     /// The ground truth: every job that left, with its effect id.
     pub performed: Vec<(EffectId, u32)>,
     pub notes: Vec<Note>,
-    /// What the replica driver of `properties.rs` keeps between calls.
-    pub replica_in_flight: Option<EffectId>,
-    pub replica_jumped: bool,
+    /// A host defect for a negative control: sends a job in doubt again.
+    pub retries_unknown: bool,
     /// Dies once in the first `now` after a job has left.
     pub dies_on_now: bool,
     /// Dies once before taking an event.
@@ -210,6 +209,9 @@ impl Driver<Jobs> for Host {
         } else {
             Reply::Confirmed
         };
+        if reply == Reply::Unknown && self.retries_unknown {
+            self.performed.push((id, job));
+        }
         In::Done(job, reply)
     }
     fn wait_until(&mut self, at: Ticks) -> In {
@@ -235,4 +237,4 @@ impl Driver<Jobs> for Host {
 
 /// The signature of [`effect_machine::run_blocking`], so that a property can
 /// be handed a deliberately broken loop instead. Nothing is patched.
-pub type Run = fn(&mut Jobs, &mut Host, &mut Outbox<Job, Note>, In, usize) -> End;
+pub type Run = fn(&mut Jobs, &mut Host, &mut Outbox<Job, Note>, &mut Option<In>, usize) -> End;

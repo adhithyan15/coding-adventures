@@ -80,7 +80,8 @@
 //! }
 //!
 //! let mut host = Host(Vec::new());
-//! let end = run_blocking(&mut Doubler, &mut host, &mut Outbox::new(), Input::Start, 10);
+//! let mut first = Some(Input::Start);
+//! let end = run_blocking(&mut Doubler, &mut host, &mut Outbox::new(), &mut first, 10);
 //! assert_eq!((end, host.0), (End::Idle, vec![42]));
 //! ```
 
@@ -126,8 +127,10 @@ pub trait Timed {
 ///
 /// ```text
 ///   queued ──(deadline reached)──────────────► NotStarted   nothing happened
+///   queued by a step that unwound ───────────► Abandoned    nothing happened
 ///   queued ──► performing ──(returns late)───► InDoubt      may have happened
 ///                        └──(unwinds, caught)► InDoubt      may have happened
+///   result ──► handle unwinds ───────────────► InDoubt      may have happened
 /// ```
 ///
 /// **This is memory, not a journal.** The last row holds only for a panic the
@@ -140,6 +143,14 @@ pub trait Timed {
 pub enum Lapsed<Input> {
     /// It was never performed.
     NotStarted {
+        /// The effect.
+        id: EffectId,
+    },
+    /// The [`Machine::handle`] that asked for it did not return, so it was
+    /// never performed. Do not ask again on your own: the machine's state may
+    /// be half updated, and the input it was handling may come again. A person
+    /// decides.
+    Abandoned {
         /// The effect.
         id: EffectId,
     },
@@ -171,11 +182,11 @@ pub trait Machine {
     /// port: everything it wants goes into `out`. A timer input may arrive
     /// early or when nothing is due, so a machine compares `now` itself.
     ///
-    /// **If this panics** and the host catches it, `handle` may be asked about
-    /// the same effect again, with the machine's own state partly updated.
-    /// Whatever the failed call had queued with `out` is discarded unperformed
-    /// (counted by [`Outbox::dropped_effects`]), so ask again if it is still
-    /// wanted, and do not assume that something noted as asked for was done.
+    /// **A step commits when `handle` returns.** If it panics and the host
+    /// catches it, nothing the call queued with `out` is performed; each such
+    /// effect is reported [`Lapsed::Abandoned`]. A report it was handling is
+    /// given again, with the machine's own state possibly half updated; a
+    /// result it was handling comes again as [`Lapsed::InDoubt`].
     fn handle(
         &mut self,
         input: Self::Input,
@@ -184,32 +195,88 @@ pub trait Machine {
     );
 }
 
+/// Where [`run_blocking`] is. Anything but `Idle` on entry means the last call
+/// unwound, and says exactly what was lost.
+#[derive(Clone, Copy)]
+enum Phase {
+    Idle,
+    /// Inside [`Driver::perform`], or reading the clock right after it.
+    Performing(EffectId),
+    /// Making the input and running [`Machine::handle`]. `mark` is the last id
+    /// issued before: what is queued above it belongs to this step.
+    Handling {
+        mark: u64,
+        source: Source,
+    },
+}
+
+/// Where the input of the step being handled came from, and so what is still
+/// owed if the step is torn.
+#[derive(Clone, Copy)]
+enum Source {
+    /// The caller's `first`. Already taken: a torn one is not replayed.
+    First,
+    /// A timer for the wake-up at this instant, which is owed again.
+    Timer(Ticks),
+    /// The front of the owed reports, which stays there until the commit.
+    Owed,
+    /// The result of this effect, which becomes a report of doubt.
+    Performed(EffectId),
+}
+
+/// Why an effect has no result to hand over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    NotStarted,
+    InDoubt,
+    Abandoned,
+}
+
+/// Reports owed to the machine for the ids `first..=last`, all with one
+/// outcome. A range, so that a step torn over and over costs no memory.
+#[derive(Clone, Copy)]
+struct Owed {
+    first: u64,
+    last: u64,
+    outcome: Outcome,
+}
+
+/// A deliberate defect of the loop, for the negative controls in the tests.
+/// Nothing can set one unless the test-only feature `mutants` is on.
+#[doc(hidden)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Flaw {
+    DueFirst,
+    ForgetsEarly,
+    SkipsExpired,
+    AcceptsLate,
+    ExtraStep,
+    PopOwedEarly,
+    AcceptAfterDeliver,
+    ClearWakeBeforeWait,
+    KeepAboveMark,
+}
+
 /// What a machine asked for and said, waiting for the host to take it.
 ///
-/// One outbox lives as long as its machine, so ids are never reused.
+/// One outbox lives as long as its machine, so ids are never reused. It is
+/// also the driver's memory between calls: see [`run_blocking`].
 pub struct Outbox<Effect, Event> {
     last_id: u64,
     effects: VecDeque<(EffectId, Effect)>,
     events: VecDeque<Event>,
     wake: Option<Ticks>,
-    /// A wake-up whose timer input the machine has not yet handled. If the
-    /// host unwinds before that, the next [`run_blocking`] owes it again.
-    waking: Option<Ticks>,
     /// Whether the last thing [`run_blocking`] did was to deliver a due timer
     /// while an effect was waiting. It lives here, not in the loop, so that a
     /// host which lends a few steps at a time still gets its turns.
     timer_jumped: bool,
-    /// The effect [`run_blocking`] took from the queue and whose result or
-    /// lapse the machine has not yet handled, and whether it was handed to
-    /// `perform`. It is cleared only when [`Machine::handle`] returns, so a
-    /// panic anywhere on the way (the driver, its clock, the machine) that the
-    /// host **catches and survives with this same outbox** is reported on the
-    /// next call. It is memory only: see [`Lapsed`] for a process that dies.
-    in_flight: Option<(EffectId, bool)>,
-    /// The last id issued before the [`Machine::handle`] now running. Still
-    /// set on entry only if that step unwound: what it queued is discarded.
-    step_mark: Option<u64>,
-    dropped: u64,
+    phase: Phase,
+    owed: VecDeque<Owed>,
+    accepted: u64,
+    torn: u64,
+    /// The defect under test, if any.
+    #[cfg(feature = "mutants")]
+    pub flaw: Option<Flaw>,
 }
 
 impl<Effect, Event> Default for Outbox<Effect, Event> {
@@ -231,11 +298,13 @@ impl<Effect, Event> Outbox<Effect, Event> {
             effects: VecDeque::new(),
             events: VecDeque::new(),
             wake: None,
-            waking: None,
             timer_jumped: false,
-            in_flight: None,
-            step_mark: None,
-            dropped: 0,
+            phase: Phase::Idle,
+            owed: VecDeque::new(),
+            accepted: 0,
+            torn: 0,
+            #[cfg(feature = "mutants")]
+            flaw: None,
         }
     }
 
@@ -265,25 +334,23 @@ impl<Effect, Event> Outbox<Effect, Event> {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
     }
 
-    /// The oldest effect not yet taken.
+    /// Takes the oldest queued effect, **by hand**: for testing a machine
+    /// without a driver. An effect taken this way is outside every guarantee
+    /// of [`run_blocking`]: no deadline is checked and it is never reported.
+    ///
+    /// Gives nothing while a step is running or torn, so that what a torn
+    /// step queued cannot be performed.
     pub fn next_effect(&mut self) -> Option<(EffectId, Effect)> {
-        self.effects.pop_front()
+        match self.phase {
+            Phase::Idle => self.effects.pop_front(),
+            _ => None,
+        }
     }
 
-    /// Removes the oldest queued effect whose deadline has been reached at
-    /// `now`, wherever it is in the queue. It must not be performed; tell the
-    /// machine [`Lapsed::NotStarted`].
-    ///
-    /// A host that takes effects itself, instead of using [`run_blocking`],
-    /// calls this before [`Outbox::next_effect`] and watches the deadlines of
-    /// the effects it has taken.
-    pub fn take_expired(&mut self, now: Ticks) -> Option<(EffectId, Effect)>
-    where
-        Effect: Timed,
-    {
-        let late = |(_, e): &(EffectId, Effect)| Wait::Until(e.deadline()).is_expired(now);
-        let at = self.effects.iter().position(late)?;
-        self.effects.remove(at)
+    /// All queued effects, oldest first, **by hand**: the same warning as
+    /// [`Outbox::next_effect`].
+    pub fn take_effects(&mut self) -> Vec<(EffectId, Effect)> {
+        core::iter::from_fn(|| self.next_effect()).collect()
     }
 
     /// How many effects are queued and not yet taken.
@@ -291,38 +358,33 @@ impl<Effect, Event> Outbox<Effect, Event> {
         self.effects.len()
     }
 
-    /// How many events are still waiting to be delivered. More than zero
-    /// after [`run_blocking`] unwound means the sink is stuck.
-    pub fn pending_events(&self) -> usize {
-        self.events.len()
+    /// How many `first` inputs [`run_blocking`] has had handled to the end.
+    pub fn accepted(&self) -> u64 {
+        self.accepted
     }
 
-    /// How many queued effects were discarded, never performed, because the
-    /// step that asked for them did not return (see [`Machine::handle`]).
-    pub fn dropped_effects(&self) -> u64 {
-        self.dropped
+    /// How many steps did not return: the machine, or the making of its input,
+    /// unwound.
+    pub fn torn_steps(&self) -> u64 {
+        let now = matches!(self.phase, Phase::Handling { .. });
+        self.torn + u64::from(now)
     }
 
-    /// Discards what a step that unwound had queued. None of it was performed:
-    /// [`run_blocking`] performs only after `handle` returns. The same input or
-    /// report will come again and ask again, so keeping these would do the work
-    /// twice.
-    fn drop_unfinished_step(&mut self) {
-        if let Some(mark) = self.step_mark.take() {
-            let queued = self.effects.len();
-            self.effects.retain(|(id, _)| id.0 <= mark);
-            self.dropped += (queued - self.effects.len()) as u64;
-        }
-    }
-
-    /// All effects not yet taken, oldest first.
-    pub fn take_effects(&mut self) -> Vec<(EffectId, Effect)> {
-        self.effects.drain(..).collect()
+    /// How many lapse reports the machine has not yet handled. What the last
+    /// call lost to an unwind is added when the next call starts.
+    pub fn owed_reports(&self) -> u64 {
+        self.owed.iter().map(|o| o.last - o.first + 1).sum()
     }
 
     /// All events not yet taken, oldest first.
     pub fn take_events(&mut self) -> Vec<Event> {
         core::mem::take(&mut self.events).into()
+    }
+
+    /// How many events are still waiting to be delivered. More than zero
+    /// after [`run_blocking`] unwound means the sink is stuck.
+    pub fn pending_events(&self) -> usize {
+        self.events.len()
     }
 
     /// The pending wake-up time, left in place.
@@ -333,6 +395,90 @@ impl<Effect, Event> Outbox<Effect, Event> {
     /// Removes and returns the pending wake-up time.
     pub fn take_wake(&mut self) -> Option<Ticks> {
         self.wake.take()
+    }
+
+    fn has(&self, flaw: Flaw) -> bool {
+        #[cfg(feature = "mutants")]
+        return self.flaw == Some(flaw);
+        #[cfg(not(feature = "mutants"))]
+        {
+            let _ = flaw;
+            false
+        }
+    }
+
+    fn owe(&mut self, first: u64, last: u64, outcome: Outcome) {
+        match self.owed.back_mut() {
+            Some(o) if o.outcome == outcome && o.last + 1 == first => o.last = last,
+            _ => self.owed.push_back(Owed {
+                first,
+                last,
+                outcome,
+            }),
+        }
+    }
+
+    fn owe_first(&mut self, id: EffectId, outcome: Outcome) {
+        self.owed.push_front(Owed {
+            first: id.0,
+            last: id.0,
+            outcome,
+        });
+    }
+
+    fn settle_one(&mut self) {
+        if let Some(front) = self.owed.front_mut() {
+            if front.first < front.last {
+                front.first += 1;
+            } else {
+                self.owed.pop_front();
+            }
+        }
+    }
+
+    /// Turns what an unwound call left behind into what is now owed. It calls
+    /// nobody until every field is written.
+    fn recover(&mut self) {
+        match core::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Idle => {}
+            Phase::Performing(id) => self.owe_first(id, Outcome::InDoubt),
+            Phase::Handling { mark, source } => {
+                self.torn += 1;
+                // Ids only grow along the queue, so this step's effects are
+                // its tail.
+                let at = self.effects.iter().position(|(id, _)| id.0 > mark);
+                let at = at.filter(|_| !self.has(Flaw::KeepAboveMark));
+                let abandoned = at.map(|at| self.effects.split_off(at));
+                match source {
+                    Source::Timer(at) => self.wake_at(at),
+                    Source::Performed(id) => self.owe_first(id, Outcome::InDoubt),
+                    Source::Owed | Source::First => {}
+                }
+                if let Some(queue) = &abandoned {
+                    if let (Some((low, _)), Some((high, _))) = (queue.front(), queue.back()) {
+                        self.owe(low.0, high.0, Outcome::Abandoned);
+                    }
+                }
+                // A payload's `Drop` is the caller's code: it runs last.
+                drop(abandoned);
+            }
+        }
+    }
+
+    /// Moves the oldest queued effect whose deadline has been reached at `now`
+    /// to the owed reports, and returns it to be dropped.
+    fn expire(&mut self, now: Ticks) -> Option<Effect>
+    where
+        Effect: Timed,
+    {
+        if self.has(Flaw::SkipsExpired) {
+            return None;
+        }
+        let late = |(_, e): &(EffectId, Effect)| Wait::Until(e.deadline()).is_expired(now);
+        let at = self.effects.iter().position(late)?;
+        let (id, effect) = self.effects.remove(at)?;
+        self.owe(id.0, id.0, Outcome::NotStarted);
+        Some(effect)
     }
 }
 
@@ -360,21 +506,36 @@ pub trait Driver<M: Machine> {
 /// Why [`run_blocking`] returned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum End {
-    /// Nothing left to do: no effect pending or unreported, and no wake-up
-    /// asked for.
+    /// Nothing left to do: `first` is gone, no effect is queued or unreported,
+    /// every event is delivered and no wake-up is asked for.
     Idle,
-    /// The step budget ran out. Undelivered effects stay in the outbox.
+    /// The step budget ran out. What is left stays in the outbox (and in
+    /// `first`, if it was not reached).
     OutOfSteps,
+}
+
+/// What one turn of the loop has ready to hand over.
+enum Turn<Input> {
+    /// The caller's `first`, still in its `Option`.
+    First,
+    /// The front of the owed reports.
+    Report,
+    /// A timer input, or a result that came in time.
+    Ready(Input),
+    /// A result that came at or after the deadline.
+    Late(EffectId, Input),
 }
 
 /// Runs `machine` on the calling thread until it has nothing left to ask for,
 /// or until it has handled `max_steps` inputs.
 ///
-/// The order, each time round:
+/// Each turn delivers the waiting events, picks **one** input and hands it to
+/// the machine:
 ///
-/// | waiting                  | next input                        |
+/// | waiting                  | input                             |
 /// |--------------------------|-----------------------------------|
-/// | a result or lapse lost to an unwind | [`Lapsed::InDoubt`] with no result, or [`Lapsed::NotStarted`] again |
+/// | a lapse not yet handled  | [`Lapsed`]                        |
+/// | else `first`             | `first`                           |
 /// | else a wake-up now due \* | the timer                         |
 /// | else a queued effect past its deadline | [`Lapsed::NotStarted`] |
 /// | else an effect           | its result, or [`Lapsed::InDoubt`] if it came back at or after the deadline |
@@ -384,103 +545,149 @@ pub enum End {
 /// \* A due wake-up and a waiting effect **take turns**: after a timer that
 /// went ahead of an effect, the effect goes next. A machine that asks to be
 /// woken "now" on every turn would otherwise keep its own effects waiting for
-/// ever. So a due timer is late by at most one effect, and an effect by at
-/// most one timer.
-///
-/// A wait that returns before the instant asked for does not use up the
-/// wake-up: the machine hears the early timer, and another follows.
+/// ever. A wait that returns before the instant asked for does not use up the
+/// wake-up.
 ///
 /// The budget is what makes this loop bounded even if a machine spins or the
 /// clock stops.
 ///
-/// **Unwinding.** If anything here panics and the host catches it and calls
-/// again with the same outbox, nothing owed is dropped: an effect's result or
-/// lapse the machine had not finished handling is reported again, undelivered
-/// events are delivered again, and a wake-up stays owed. Effects queued by a
-/// `handle` that did not return are discarded unperformed. Events left over are
-/// delivered before `first` is handled; if the sink fails again, the call
-/// unwinds with `first` unhandled (send it again) and
-/// [`Outbox::pending_events`] shows the stuck sink.
+/// ## A step commits when `handle` returns
+///
+/// If anything panics and the host catches it and calls again with the same
+/// outbox, the call first works out what was lost, from the outbox alone:
+///
+/// | unwound during | then |
+/// |---|---|
+/// | `perform`, or the clock after it | the effect is [`Lapsed::InDoubt`] |
+/// | `handle` | what it queued is [`Lapsed::Abandoned`], never performed |
+/// | ... handling a result | and that effect is [`Lapsed::InDoubt`] |
+/// | ... handling a report | and the report is given again |
+/// | ... handling a timer | and the wake-up is owed again |
+/// | ... handling `first` | and `first` is gone, not accepted |
+/// | the event sink | the event is offered again (at least once) |
+///
+/// **`first`** tells the caller which of three things happened, after a return
+/// or an unwind alike:
+///
+/// | `first` | [`Outbox::accepted`] | meaning |
+/// |---|---|---|
+/// | `Some` | unchanged | not touched: it may be sent again |
+/// | `None` | one more | handled to the end: never send it again |
+/// | `None` | unchanged | torn (see [`Outbox::torn_steps`]): a person decides |
 pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
     machine: &mut M,
     driver: &mut D,
     out: &mut Outbox<M::Effect, M::Event>,
-    first: M::Input,
+    first: &mut Option<M::Input>,
     max_steps: usize,
 ) -> End {
-    out.drop_unfinished_step();
-    // Owed from a call that unwound before the machine heard the timer.
-    if let Some(at) = out.waking.take() {
-        out.wake_at(at);
-    }
-    // A sink that failed last time is tried before anything new is handled, so
-    // one that always fails cannot make the queue grow call after call.
-    deliver(driver, out);
-    let mut input = first;
-    // Whether `input` answers for the effect in `in_flight`.
-    let mut reports = false;
-    for step in 1..=max_steps {
-        let now = driver.now();
-        out.step_mark = Some(out.last_id);
-        machine.handle(input, now, out);
-        out.step_mark = None;
-        if core::mem::take(&mut reports) {
-            out.in_flight = None;
-        }
-        out.waking = None;
+    out.recover();
+    let budget = max_steps.saturating_add(usize::from(out.has(Flaw::ExtraStep)));
+    let mut uncounted = 0;
+    for _ in 0..budget {
         deliver(driver, out);
-        // Do not perform an effect whose result nobody will be handed.
-        if step == max_steps {
-            let idle = out.effects.is_empty() && out.wake.is_none() && out.in_flight.is_none();
-            return if idle { End::Idle } else { End::OutOfSteps };
-        }
-        let now = driver.now();
-        let due = out.wake.is_some_and(|at| at <= now);
-        let effects_turn = out.timer_jumped && !out.effects.is_empty();
-        input = if let Some((id, performed)) = out.in_flight {
-            reports = true;
-            M::lapsed(if performed {
-                Lapsed::InDoubt { id, late: None }
-            } else {
-                Lapsed::NotStarted { id }
-            })
-        } else if due && !effects_turn {
-            out.waking = out.wake;
-            out.timer_jumped = !out.effects.is_empty();
-            let timer = driver.wait_until(now);
-            out.wake = None;
-            timer
-        } else if let Some((id, _)) = out.take_expired(now) {
-            out.timer_jumped = false;
-            out.in_flight = Some((id, false));
-            reports = true;
-            M::lapsed(Lapsed::NotStarted { id })
-        } else if let Some((id, effect)) = out.next_effect() {
-            out.timer_jumped = false;
-            let deadline = Wait::Until(effect.deadline());
-            out.in_flight = Some((id, true));
-            let result = driver.perform(id, effect);
-            reports = true;
-            if deadline.is_expired(driver.now()) {
-                let late = Some(Box::new(result));
-                M::lapsed(Lapsed::InDoubt { id, late })
-            } else {
-                result
+        out.accepted += core::mem::take(&mut uncounted);
+        let (source, now, turn) = loop {
+            if !out.owed.is_empty() {
+                break (Source::Owed, driver.now(), Turn::Report);
             }
-        } else if let Some(at) = out.wake {
-            let timer = driver.wait_until(at);
-            out.wake = None;
-            out.waking = Some(at);
-            // The driver gave up early: the wake-up is still owed.
-            if driver.now() < at {
-                out.wake_at(at);
+            if first.is_some() {
+                break (Source::First, driver.now(), Turn::First);
             }
-            timer
-        } else {
-            return End::Idle;
+            let before = driver.now();
+            let due = out.wake.filter(|&at| at <= before);
+            let effects_turn = out.timer_jumped && !out.effects.is_empty();
+            if let Some(at) = due.filter(|_| !effects_turn || out.has(Flaw::DueFirst)) {
+                out.timer_jumped = !out.effects.is_empty();
+                let timer = wait(driver, out, before);
+                break (Source::Timer(at), driver.now(), Turn::Ready(timer));
+            }
+            if let Some(expired) = out.expire(before) {
+                out.timer_jumped = false;
+                drop(expired);
+                continue;
+            }
+            if let Some(deadline) = out.effects.front().map(|(_, e)| e.deadline()) {
+                if let Some((id, effect)) = out.effects.pop_front() {
+                    out.timer_jumped = false;
+                    out.phase = Phase::Performing(id);
+                    let result = driver.perform(id, effect);
+                    let now = driver.now();
+                    let late = Wait::Until(deadline).is_expired(now);
+                    let turn = if late && !out.has(Flaw::AcceptsLate) {
+                        Turn::Late(id, result)
+                    } else {
+                        Turn::Ready(result)
+                    };
+                    break (Source::Performed(id), now, turn);
+                }
+            }
+            let Some(at) = out.wake else {
+                return End::Idle;
+            };
+            let timer = wait(driver, out, at);
+            break (Source::Timer(at), driver.now(), Turn::Ready(timer));
         };
+        // One write: from here the wake-up, if reached, is this step's.
+        if let Source::Timer(at) = source {
+            if now >= at || out.has(Flaw::ForgetsEarly) {
+                out.wake = None;
+            }
+        }
+        let mark = out.last_id;
+        out.phase = Phase::Handling { mark, source };
+        let input = match turn {
+            Turn::First => first.take(),
+            // The report stays owed while the caller's `lapsed` runs.
+            Turn::Report => out.owed.front().map(|owed| {
+                let id = EffectId(owed.first);
+                M::lapsed(match owed.outcome {
+                    Outcome::NotStarted => Lapsed::NotStarted { id },
+                    Outcome::InDoubt => Lapsed::InDoubt { id, late: None },
+                    Outcome::Abandoned => Lapsed::Abandoned { id },
+                })
+            }),
+            Turn::Ready(input) => Some(input),
+            Turn::Late(id, result) => Some(M::lapsed(Lapsed::InDoubt {
+                id,
+                late: Some(Box::new(result)),
+            })),
+        };
+        if out.has(Flaw::PopOwedEarly) && matches!(source, Source::Owed) {
+            out.settle_one();
+        }
+        if let Some(input) = input {
+            machine.handle(input, now, out);
+        }
+        // The commit: field writes only.
+        out.phase = Phase::Idle;
+        match source {
+            Source::First if out.has(Flaw::AcceptAfterDeliver) => uncounted = 1,
+            Source::First => out.accepted += 1,
+            Source::Owed if !out.has(Flaw::PopOwedEarly) => out.settle_one(),
+            _ => {}
+        }
     }
-    End::OutOfSteps
+    deliver(driver, out);
+    out.accepted += uncounted;
+    let settled = out.effects.is_empty() && out.owed.is_empty() && out.wake.is_none();
+    if settled && first.is_none() {
+        End::Idle
+    } else {
+        End::OutOfSteps
+    }
+}
+
+/// [`Driver::wait_until`], with the wake-up left in place while it runs.
+fn wait<M: Machine, D: Driver<M> + ?Sized>(
+    driver: &mut D,
+    out: &mut Outbox<M::Effect, M::Event>,
+    until: Ticks,
+) -> M::Input {
+    if out.has(Flaw::ClearWakeBeforeWait) {
+        out.wake = None;
+    }
+    driver.wait_until(until)
 }
 
 /// Delivers the waiting events in order, keeping each until the sink returns.

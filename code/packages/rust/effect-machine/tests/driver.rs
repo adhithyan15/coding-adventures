@@ -151,7 +151,7 @@ fn effects_are_performed_oldest_first_then_the_wake_up() {
         &mut m,
         &mut host,
         &mut Outbox::new(),
-        Input::Go(vec![3, 4]),
+        &mut Some(Input::Go(vec![3, 4])),
         100,
     );
     assert_eq!(end, End::Idle);
@@ -181,7 +181,7 @@ fn a_due_wake_up_goes_before_the_next_effect() {
         &mut m,
         &mut host,
         &mut Outbox::new(),
-        Input::Go(vec![1, 2]),
+        &mut Some(Input::Go(vec![1, 2])),
         100,
     );
     let inputs: Vec<Input> = m.heard.iter().map(|(i, _)| i.clone()).collect();
@@ -200,7 +200,13 @@ fn a_stopped_clock_ends_in_out_of_steps_not_a_hang_and_recovers() {
     let mut out = Outbox::new();
     // Inject.
     host.stalled = true;
-    let end = run_blocking(&mut m, &mut host, &mut out, Input::Go(vec![]), 20);
+    let end = run_blocking(
+        &mut m,
+        &mut host,
+        &mut out,
+        &mut Some(Input::Go(vec![])),
+        20,
+    );
     // Handle.
     assert_eq!(end, End::OutOfSteps);
     assert_eq!(m.heard.len(), 20);
@@ -208,7 +214,7 @@ fn a_stopped_clock_ends_in_out_of_steps_not_a_hang_and_recovers() {
     host.stalled = false;
     m.spin = false;
     assert_eq!(
-        run_blocking(&mut m, &mut host, &mut out, Input::Timer, 20),
+        run_blocking(&mut m, &mut host, &mut out, &mut Some(Input::Timer), 20),
         End::Idle
     );
 }
@@ -218,7 +224,13 @@ fn the_budget_never_performs_an_effect_whose_result_would_be_dropped() {
     let mut m = Recorder::default();
     let mut host = Host::new();
     let mut out = Outbox::new();
-    let end = run_blocking(&mut m, &mut host, &mut out, Input::Go(vec![1, 2, 3]), 2);
+    let end = run_blocking(
+        &mut m,
+        &mut host,
+        &mut out,
+        &mut Some(Input::Go(vec![1, 2, 3])),
+        2,
+    );
     assert_eq!(end, End::OutOfSteps);
     assert_eq!(host.performed, vec![1]);
     assert_eq!(out.take_effects().len(), 2);
@@ -228,7 +240,13 @@ fn the_budget_never_performs_an_effect_whose_result_would_be_dropped() {
 fn a_zero_budget_does_nothing() {
     let mut m = Recorder::default();
     let mut host = Host::new();
-    let end = run_blocking(&mut m, &mut host, &mut Outbox::new(), Input::Timer, 0);
+    let end = run_blocking(
+        &mut m,
+        &mut host,
+        &mut Outbox::new(),
+        &mut Some(Input::Timer),
+        0,
+    );
     assert_eq!(end, End::OutOfSteps);
     assert!(m.heard.is_empty());
 }
@@ -248,7 +266,7 @@ fn a_due_wake_up_on_every_turn_cannot_starve_effects() {
         &mut m,
         &mut host,
         &mut Outbox::new(),
-        Input::Go(vec![1, 2]),
+        &mut Some(Input::Go(vec![1, 2])),
         20,
     );
     assert_eq!(end, End::OutOfSteps, "the timer storm is still bounded");
@@ -268,7 +286,7 @@ fn a_small_budget_cannot_starve_effects_either() {
     let mut out = Outbox::new();
     let mut input = Input::Go(vec![1, 2]);
     for _ in 0..10 {
-        run_blocking(&mut m, &mut host, &mut out, input, 2);
+        run_blocking(&mut m, &mut host, &mut out, &mut Some(input), 2);
         input = Input::Timer;
     }
     assert_eq!(host.performed, vec![1, 2]);
@@ -291,7 +309,13 @@ fn a_wait_that_gives_up_early_does_not_lose_the_wake_up() {
     };
     // Inject.
     host.gives_up = 2;
-    let end = run_blocking(&mut m, &mut host, &mut Outbox::new(), Input::Go(vec![]), 20);
+    let end = run_blocking(
+        &mut m,
+        &mut host,
+        &mut Outbox::new(),
+        &mut Some(Input::Go(vec![])),
+        20,
+    );
     // Handle: the early timers arrive, and nothing is taken to be expired.
     let early: Vec<Ticks> = m.heard[1..3].iter().map(|(_, now)| *now).collect();
     assert!(early.iter().all(|&now| !deadline.is_expired(now)));
