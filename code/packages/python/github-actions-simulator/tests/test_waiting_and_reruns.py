@@ -277,14 +277,6 @@ def test_ninety_nine_pending_and_one_rejected():
     assert trace.runs["r99"].jobs == {} and trace.runs["r99"].conclusion == "failure"
 
 
-def two_apps(y_at):
-    simulator = make(starved=())
-    simulator.submit(RunRequest("x", load_workflow(GOOD)))
-    other = load_workflow(GOOD.replace("name: Good", "name: Other"))
-    simulator.submit(RunRequest("y", other, at=y_at))
-    return simulator.run()
-
-
 def test_a_starved_head_of_queue_blocks_another_app_until_it_expires():
     simulator = make(starved={"x/build"})
     other = load_workflow(GOOD.replace("name: Good", "name: Other"))
@@ -293,9 +285,13 @@ def test_a_starved_head_of_queue_blocks_another_app_until_it_expires():
     assert violations(simulator.run())["I8"]
 
 
-def test_a_short_wait_behind_another_app_is_not_a_violation():
-    trace = two_apps(0.5)
-    assert trace.of_kind("blocked_by_other") and not violations(trace)["I8"]
+def test_even_a_short_wait_behind_another_app_is_reported_with_its_length():
+    simulator = make()
+    simulator.submit(RunRequest("x", load_workflow(GOOD)))
+    other = load_workflow(GOOD.replace("name: Good", "name: Other"))
+    simulator.submit(RunRequest("y", other, at=0.5))
+    found = violations(simulator.run())["I8"]
+    assert found == ["y waited behind Good for 6.5 minutes"]
 
 
 # ── job-level concurrency ───────────────────────────────────────────────
@@ -311,14 +307,14 @@ def three(queue):
 def test_a_single_slot_job_group_cancels_another_app():
     trace = three("")
     assert trace.runs["b"].conclusion == "cancelled"
-    assert violations(trace)["I8"] == ["b was cancelled by c"]
+    assert "b was cancelled by c" in violations(trace)["I8"]
     assert [p.run_id for p in trace.publications] == ["a", "c"]
 
 
 def test_a_queued_job_group_publishes_everyone():
     trace = three("      queue: max\n")
     assert [p.run_id for p in trace.publications] == ["a", "b", "c"]
-    assert not any(violations(trace)[i] for i in ("I3", "I8", "I9"))
+    assert not any(violations(trace)[i] for i in ("I3", "I9"))
 
 
 def test_a_full_job_queue_rejects_the_job():

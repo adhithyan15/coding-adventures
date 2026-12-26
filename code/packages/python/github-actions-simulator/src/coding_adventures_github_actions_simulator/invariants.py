@@ -9,7 +9,7 @@ I5    an injected failure never ends green; a re-run never publishes, and
       never ends green without publishing
 I6    every job's time is bounded by a chosen limit
 I7    only ``main`` is ever published
-I8    another app cannot delay a deploy past 30 minutes, or cancel it
+I8    one app cannot delay or cancel another app's deploy
 I9    a queued, dropped or failed run shows as not successful, without
       waiting for the 35-day limit
 ====  ============================================================
@@ -21,9 +21,6 @@ from .model import DEFAULT_TIMEOUT
 from .simulator import MAIN, Event, Trace
 
 INVARIANTS = tuple(f"I{number}" for number in range(1, 10))
-# A healthy publish takes about a minute, so waiting this long behind another
-# app means that app is stuck or slow.
-BLOCK_TOLERANCE = 30.0
 
 
 def violations(trace: Trace) -> dict[str, list[str]]:
@@ -101,11 +98,8 @@ def violations(trace: Trace) -> dict[str, list[str]]:
             found["I5"].append(f"{event.run_id} ended green despite: {event.detail}")
         if event.kind == "blocked_by_other":
             minutes = _blocked_for(trace, event)
-            if minutes > BLOCK_TOLERANCE:
-                found["I8"].append(
-                    f"{event.run_id} waited behind {event.detail} "
-                    f"for {minutes:g} minutes"
-                )
+            found["I8"].append(
+                f"{event.run_id} waited behind {event.detail} for {minutes:g} minutes")
         if event.kind == "dropped_by_other":
             found["I8"].append(f"{event.run_id} was cancelled by {event.detail}")
         lost = event.kind in ("dropped", "refused", "rejected")

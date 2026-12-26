@@ -179,7 +179,7 @@ non-fast-forward rejection and has to be re-run.
 | I5 | Every injected failure ends in a non-success conclusion; a re-run never publishes, and never ends green without publishing | simulation, SAT |
 | I6 | Every job declares `timeout-minutes` (the 360-minute default is not a chosen bound) and no job outlives it | simulation only (time) |
 | I7 | Only `main` content is ever published | simulation, SAT |
-| I8 | Another app neither delays a deploy by more than 30 minutes nor cancels it | simulation only (time) |
+| I8 | One app never delays or cancels another app's deploy; a delay is reported with its length | simulation only (time) |
 | I9 | A queued, dropped or failed run shows a non-success without waiting for the 35-day limit | simulation only (time) |
 
 Each invariant has a negative control: a deliberately bad workflow that the
@@ -210,8 +210,38 @@ brute-force solver remains in the tests only, as a second opinion.
 Proofs cover first attempts. Jobs that cannot run on attempt 1 and that nothing
 needs are left out of the circuit.
 
+## Three designs for the concurrency group
+
+A: one shared workflow-level group with `queue: max` (today). B: a per-app
+workflow-level group without `queue`, plus a job-level `gh-pages-publish` group
+without `queue`. C: the per-app group only. "B-queued" is B with `queue: max`
+on the publish group. Each cell lists what the simulator found broken.
+
+| Story | A | B | B-queued | C |
+|---|---|---|---|---|
+| same app, order not kept | I3 | none | none | none |
+| two or three apps at once | I8 (waits) | I8 (waits; a third cancels the second) | I8 (waits) | losers of the push race go red |
+| build never gets a runner | I8, I9: every app blocked | I9: that app only | I9: that app only | I9: that app only |
+| publish never gets a runner | I8, I9: every app blocked | I8, I9: every publish blocked | I8, I9: every publish blocked | I9: that app only |
+| one commit triggers all nine split deploys: published | 9 | 3 | 9 | 2 |
+
+In the last row ML Learning, which has one more job, publishes later than the
+other eight, so it is one of the survivors under B and C.
+
+I5 held everywhere: a lost or cancelled publish was never green. The B and
+B-queued publish-starvation rows rest on an assumption the docs do not settle
+(a job waiting for a runner holds its group).
+
+Recommendation: B-queued. A starved build then stops one app only, no publish
+is lost to another app, and nothing needs re-dispatching. Its weak point is a
+publish job that never gets a runner. The choice is the repository owner's.
+
 ## Known gaps in the workflows
 
 The scenario suite records each gap it finds as an expected failure, naming the
 gap. Fixing a workflow makes the test pass, which fails the run until the
 marker is removed.
+
+After the job split, I1, I4, I5 and I7 are proved and I3 (re-runs), I6 and I7
+hold on every split workflow. What remains comes from the shared group: I3 when
+queued runs start out of order, I8 and I9.

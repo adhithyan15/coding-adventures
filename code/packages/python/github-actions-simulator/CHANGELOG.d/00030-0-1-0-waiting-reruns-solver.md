@@ -11,7 +11,7 @@
 
 ### Changed
 
-- I5 also covers re-runs; I8 allows 30 minutes of waiting and counts
+- I5 also covers re-runs; I8 reports how long a wait was and counts
   cancellation by another app; I9 flags runs that only the 35-day limit ends.
 - A full queue is a documented rejection, no longer UNRESOLVED.
 - `queue: max` with `cancel-in-progress: true` is a workflow error.

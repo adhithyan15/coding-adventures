@@ -14,8 +14,11 @@ Nothing is executed: no process, network or git.
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
+from dataclasses import replace
+from itertools import product
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -29,6 +32,7 @@ from coding_adventures_github_actions_simulator import (
     ConcurrencyController,
     GhPagesRemote,
     Rule,
+    RunnerPool,
     RunRequest,
     ScriptedExecutor,
     Simulator,
@@ -41,38 +45,28 @@ from coding_adventures_github_actions_simulator import (
     violations,
 )
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
+from coding_adventures_github_actions_simulator.model import Concurrency
 from coding_adventures_github_actions_simulator.sat import PROVABLE, encode, prove
 from coding_adventures_sat_solver import Solver
 
-SPLIT = ("code39", "crypto", "ml-learning", "nib-web")
+SPLIT = ("code39", "crypto", "ml-learning", "nib-web", "arithmetic", "eniac",
+         "logic-gates", "transistors", "electronics-visualizers")
 GENERATOR = "code/programs/typescript/web-app-scaffold-generator/src/index.ts"
 SHARED_GROUP = "gh-pages-deployment"
 
-NO_TIMEOUT = "no job sets timeout-minutes; only GitHub's 360-minute default"
-ANY_BRANCH = "workflow_dispatch from any branch publishes that branch"
-STALE_RERUN = "re-running an old failed run overwrites a newer site"
-NO_GROUP = "no concurrency group: a slow older run overwrites a newer site"
-BLOCKS = "one shared group: a slow app delays every other app"
-SILENT = "a queued run has no time limit and can stay pending unnoticed"
+BLOCKS = "one shared group: one app's deploy delays every other app's"
+SILENT = "a queued run can stay pending until GitHub's 35-day limit"
+REORDER = "`queue: max` does not guarantee order: an older commit can publish last"
 
-REAL_GAPS = {
-    "I3_rerun": STALE_RERUN,
-    "I6": NO_TIMEOUT,
-    "I7": ANY_BRANCH,
-    "I8": BLOCKS,
-    "I9": SILENT,
-}
-GAPS = {name: REAL_GAPS for name in SPLIT}
-GAPS["template"] = {
-    "I3_race": NO_GROUP,
-    "I3_rerun": STALE_RERUN,
-    "I6": NO_TIMEOUT,
-    "I7": ANY_BRANCH,
-}
+# The job-split change closed I3 (re-run), I6 and I7 everywhere.  What is left
+# comes from the one shared concurrency group.
+SHARED_GAPS = {"I3_reorder": REORDER, "I8": BLOCKS, "I9": SILENT}
+GAPS = {name: SHARED_GAPS for name in (*SPLIT, "template")}
 
 # check -> (invariant, fault that exposes it)
 CHECKS = {
     "I3_race": ("I3", "older-run-finishes-last"),
+    "I3_reorder": ("I3", "three-pushes-while-busy"),
     "I3_rerun": ("I3", "rerun-old-after-new"),
     "I6": ("I6", "no-fault"),
     "I7": ("I7", "dispatch-from-branch"),
@@ -122,12 +116,16 @@ WORKFLOWS = {name: load_workflow(text) for name, text in texts().items()}
 
 def broken(name: str, check: str) -> list[str]:
     invariant, fault_name = CHECKS[check]
-    return violations(simulate(WORKFLOWS[name], fault(fault_name)))[invariant]
+    trace = simulate(
+        WORKFLOWS[name], fault(fault_name), newest_first=check == "I3_reorder"
+    )
+    return violations(trace)[invariant]
 
 
 # Words that must appear in the violation each gap marker stands for.
 WITNESS = {
     "I3_race": "over a newer commit",
+    "I3_reorder": "over a newer commit",
     "I3_rerun": "over a newer commit",
     "I6": "has no timeout-minutes",
     "I7": "from refs/heads/feature",
@@ -188,12 +186,40 @@ class ScenarioBase:
                 for run in simulate(self.workflow, fault(name)).runs.values():
                     self.assertNotEqual(run.conclusion, "success")
 
-    def test_an_expired_artifact_fails_the_rerun_loudly(self) -> None:
+    def test_every_rerun_is_red_and_publishes_nothing(self) -> None:
+        """Both kinds, after a failed build and after a failed publish.
+
+        The two undocumented questions are tried both ways: is the skipped
+        `refuse-rerun` job re-evaluated, and may an artifact name be reused?
+        """
+        for item in CATALOGUE:
+            if item.story not in ("rerun-failed", "rerun-all"):
+                continue
+            for skipped, replaces in product((False, True), repeat=2):
+                with self.subTest(fault=item.name, rerun_skipped=skipped,
+                                  rerun_replaces=replaces):
+                    trace = simulate(self.workflow, item, rerun_skipped=skipped,
+                                     rerun_replaces=replaces)
+                    run = trace.runs["old"]
+                    self.assertEqual((run.attempt, run.conclusion), (2, "failure"))
+                    self.assertEqual(trace.publications, [])
+                    self.assertEqual(violations(trace)["I5"], [])
+
+    def test_a_rerun_of_a_green_run_is_refused(self) -> None:
         trace = simulate(self.workflow, fault("rerun-after-expiry"))
-        self.assertEqual(trace.runs["old"].conclusion, "failure")
         self.assertEqual(trace.publications, [])
-        self.assertTrue(any(e.detail == "artifact expired"
-                            for e in trace.of_kind("fault")))
+        simulator = runner()
+        simulator.submit(RunRequest("done", self.workflow))
+        simulator.rerun_all("done", at=60)
+        trace = simulator.run()
+        self.assertEqual(trace.runs["done"].conclusion, "failure")
+        self.assertEqual([p.attempt for p in trace.publications], [1])
+
+    def test_a_starved_runner_leaves_the_run_pending(self) -> None:
+        for name in ("runner-never-assigned", "publish-runner-never-assigned"):
+            with self.subTest(fault=name):
+                found = violations(simulate(self.workflow, fault(name)))
+                self.assertIn("35-day limit", found["I9"][0])
 
 
 def scenario_class(name: str) -> type:
@@ -215,9 +241,6 @@ def scenario_class(name: str) -> type:
             proof = proof_of(self.workflow_name, invariant)
             self.assertEqual(proof.status, "proved", f"{invariant}: {proof.faults}")
 
-        if invariant == "I7":
-            proof_test.__doc__ = f"KNOWN GAP: {ANY_BRANCH}"
-            proof_test = unittest.expectedFailure(proof_test)
         members[f"test_proof_{invariant}"] = proof_test
     title = "".join(part.title() for part in name.split("-"))
     return type(f"{title}ScenarioTests", (ScenarioBase, unittest.TestCase), members)
@@ -241,14 +264,19 @@ class GapWitnessTests(unittest.TestCase):
                     self.assertIn(WITNESS[check], found[0])
 
 
-class ProofWitnessTests(unittest.TestCase):
-    def test_the_i7_counterexample_is_a_branch_dispatch(self) -> None:
-        for name in WORKFLOWS:
-            with self.subTest(workflow=name):
-                proof = proof_of(name, "I7")
-                self.assertEqual(
-                    (proof.status, proof.faults), ("counterexample", ("ref-main",)))
+def without(text: str, pattern: str) -> str:
+    changed, count = re.subn(pattern, "", text)
+    if not count:
+        raise AssertionError(f"nothing to remove: {pattern}")
+    return changed
 
+
+MAIN_ONLY = r"\n    if: github\.ref == 'refs/heads/main'"
+RERUN_STEP = r"\n      - run: \|\n          if \[ \"\$\{\{ github\.run_attempt.*"
+TIMEOUTS = r"\n    timeout-minutes: \d+"
+
+
+class ProofCoverageTests(unittest.TestCase):
     def test_every_proof_covers_cancellations(self) -> None:
         for name, workflow in WORKFLOWS.items():
             with self.subTest(workflow=name):
@@ -258,14 +286,46 @@ class ProofWitnessTests(unittest.TestCase):
                     self.assertEqual(proof_of(name, invariant).note, "")
 
 
+class GuardControlTests(unittest.TestCase):
+    """Take one guard out of each real workflow: it must be noticed."""
+
+    def test_without_the_main_condition_i7_has_a_counterexample(self) -> None:
+        for name, text in texts().items():
+            with self.subTest(workflow=name):
+                changed = load_workflow(without(text, MAIN_ONLY))
+                proof = prove(changed, "I7", CdclSolver(Solver))
+                self.assertEqual(
+                    (proof.status, proof.faults), ("counterexample", ("ref-main",)))
+
+    def test_without_the_step_guard_a_rerun_publishes(self) -> None:
+        for name, text in texts().items():
+            with self.subTest(workflow=name):
+                changed = load_workflow(without(text, RERUN_STEP))
+                found = violations(simulate(changed, fault("rerun-old-after-new")))
+                self.assertIn("old: a re-run published", found["I5"])
+                self.assertIn("over a newer commit", found["I3"][0])
+
+    def test_without_timeouts_i6_is_reported(self) -> None:
+        for name, text in texts().items():
+            with self.subTest(workflow=name):
+                changed = load_workflow(without(text, TIMEOUTS))
+                found = violations(simulate(changed, fault("no-fault")))
+                self.assertIn("has no timeout-minutes", found["I6"][0])
+
+
+def runner(groups=None, rules=(), starved=()) -> Simulator:
+    return Simulator(
+        ScriptedExecutor(tuple(rules)), VirtualClock(), ArtifactStore(),
+        GhPagesRemote(), groups or ConcurrencyController(),
+        RunnerPool(frozenset(starved)),
+    )
+
+
 class SharedGroupTests(unittest.TestCase):
     """What the one `gh-pages-deployment` group does across real workflows."""
 
     def play(self, groups, rules=()):
-        return Simulator(
-            ScriptedExecutor(tuple(rules)), VirtualClock(), ArtifactStore(),
-            GhPagesRemote(), groups,
-        )
+        return runner(groups, rules)
 
     def test_the_split_workflows_share_one_group(self) -> None:
         for name in SPLIT:
@@ -274,16 +334,29 @@ class SharedGroupTests(unittest.TestCase):
                               setting.cancel_in_progress),
                              (SHARED_GROUP, True, False), name)
 
-    def test_one_hung_app_delays_another_by_the_default_six_hours(self) -> None:
+    def test_one_hung_app_delays_another_until_its_timeout(self) -> None:
         simulator = self.play(
             ConcurrencyController(),
             [Rule(StepResult(status="hang"), label="build", run_id="stuck")])
         simulator.submit(RunRequest("stuck", WORKFLOWS["code39"]))
         simulator.submit(RunRequest("victim", WORKFLOWS["crypto"], at=1))
         trace = simulator.run()
-        self.assertGreaterEqual(trace.publications[0].time, 360)
+        self.assertGreaterEqual(trace.publications[0].time, 30)
+        self.assertLess(trace.publications[0].time, 45)
         self.assertEqual(trace.runs["victim"].conclusion, "success")
         self.assertTrue(violations(trace)["I8"])
+
+    def test_one_starved_run_blocks_every_site(self) -> None:
+        """Observed: 33 hours and still queued, with the queue filling up."""
+        groups = ConcurrencyController()
+        simulator = runner(groups, starved={"head/build"})
+        simulator.submit(RunRequest("head", WORKFLOWS["code39"]))
+        others = [name for name in WORKFLOWS if name != "code39"]
+        for number, name in enumerate(others):
+            simulator.submit(RunRequest(name, WORKFLOWS[name], at=number + 1))
+        trace = simulator.run(until=33 * 60)
+        self.assertEqual(trace.publications, [])
+        self.assertEqual(len(groups.pending[SHARED_GROUP]), len(others))
 
     def test_the_observed_zero_job_failure(self) -> None:
         """Runs stay pending behind a holder; a later one fails with no jobs."""
@@ -320,11 +393,113 @@ class SharedGroupTests(unittest.TestCase):
                             for e in trace.of_kind("fault")))
 
 
+# ── three designs for the concurrency group ─────────────────────────────
+
+DESIGN_APPS = ("code39", "crypto", "nib-web")
+
+
+def shaped(name: str, design: str):
+    """A: as written.  B: per-app group plus a publish group.  C: per-app only.
+
+    "B-queued" is B with `queue: max` on the publish group.
+    """
+    workflow = WORKFLOWS[name]
+    if design == "A":
+        return workflow
+    workflow = replace(
+        workflow, concurrency=Concurrency(f"deploy-{name}", False, False))
+    if design == "C":
+        return workflow
+    publish = Concurrency("gh-pages-publish", False, design == "B-queued")
+    return replace(workflow, jobs=tuple(
+        replace(job, concurrency=publish) if job.id == "publish" else job
+        for job in workflow.jobs))
+
+
+def compare(design, submits, starved=(), newest_first=False):
+    simulator = runner(
+        ConcurrencyController(newest_first=newest_first), starved=starved)
+    for seq, (run_id, name, at) in enumerate(submits):
+        simulator.submit(RunRequest(
+            run_id, shaped(name, design), sha=run_id, seq=seq, at=at))
+    trace = simulator.run()
+    found = violations(trace)
+    races = sum("non-fast-forward" in e.detail for e in trace.of_kind("fault"))
+    broke = {name for name in ("I3", "I5", "I8", "I9") if found[name]}
+    return broke, races, trace
+
+
+TOGETHER = [("x", "code39", 0), ("y", "crypto", 0), ("z", "nib-web", 0)]
+REORDERED = [("a", "code39", 0), ("b", "code39", 0.1), ("c", "code39", 0.2)]
+STARVED_BUILD = [("x", "code39", 0), ("y", "crypto", 2), ("x2", "code39", 4)]
+STARVED_PUBLISH = [("x", "code39", 0), ("y", "crypto", 10), ("z", "nib-web", 20)]
+
+# story -> design -> (invariants broken, publishes lost to the push race)
+TABLE = {
+    "same-app reordering": (
+        {"submits": REORDERED, "newest_first": True},
+        {"A": ({"I3"}, 0), "B": (set(), 0), "B-queued": (set(), 0),
+         "C": (set(), 0)}),
+    "two apps at once": (
+        {"submits": TOGETHER[:2]},
+        {"A": ({"I8"}, 0), "B": ({"I8"}, 0), "B-queued": ({"I8"}, 0),
+         "C": (set(), 1)}),
+    "three apps at once": (
+        {"submits": TOGETHER},
+        {"A": ({"I8"}, 0), "B": ({"I8"}, 0), "B-queued": ({"I8"}, 0),
+         "C": (set(), 2)}),
+    "starved build": (
+        {"submits": STARVED_BUILD, "starved": {"x/build"}},
+        {"A": ({"I8", "I9"}, 0), "B": ({"I9"}, 0), "B-queued": ({"I9"}, 0),
+         "C": ({"I9"}, 0)}),
+    "starved publish": (
+        {"submits": STARVED_PUBLISH, "starved": {"x/publish"}},
+        {"A": ({"I8", "I9"}, 0), "B": ({"I8", "I9"}, 0),
+         "B-queued": ({"I8", "I9"}, 0), "C": ({"I9"}, 0)}),
+}
+
+
+class DesignComparisonTests(unittest.TestCase):
+    def test_the_comparison_table(self) -> None:
+        for story, (setup, rows) in TABLE.items():
+            for design, expected in rows.items():
+                with self.subTest(story=story, design=design):
+                    broke, races, _ = compare(design, **setup)
+                    self.assertEqual((broke, races), expected)
+
+    def test_the_unqueued_publish_group_cancels_a_third_app(self) -> None:
+        trace = compare("B", TOGETHER)[2]
+        self.assertEqual(trace.runs["y"].conclusion, "cancelled")
+        self.assertTrue(any("cancelled by" in m for m in violations(trace)["I8"]))
+        self.assertEqual(len(compare("B-queued", TOGETHER)[2].publications), 3)
+
+    def test_one_commit_that_triggers_every_deploy(self) -> None:
+        """A shared package is in many `paths` filters, so this is ordinary."""
+        everyone = [(name, name, 0) for name in (*SPLIT,)]
+        published = {
+            design: len(compare(design, everyone)[2].publications)
+            for design in ("A", "B", "B-queued", "C")
+        }
+        self.assertEqual(published, {"A": 9, "B": 3, "B-queued": 9, "C": 2})
+
+    def test_the_push_race_loser_recovers_by_dispatch(self) -> None:
+        simulator = runner()
+        simulator.submit(RunRequest("x", shaped("code39", "C"), sha="x"))
+        simulator.submit(RunRequest("y", shaped("crypto", "C"), sha="y"))
+        simulator.submit(RunRequest(
+            "again", shaped("crypto", "C"), event="workflow_dispatch",
+            sha="y", at=60))
+        trace = simulator.run()
+        self.assertEqual(trace.runs["y"].conclusion, "failure")
+        self.assertEqual(trace.runs["again"].conclusion, "success")
+
+
 class TemplateReaderTests(unittest.TestCase):
     def test_the_template_is_the_split_shape(self) -> None:
         workflow = WORKFLOWS["template"]
-        self.assertEqual([job.id for job in workflow.jobs], ["build", "publish"])
-        self.assertIsNone(workflow.concurrency)
+        self.assertEqual([job.id for job in workflow.jobs],
+                         ["refuse-rerun", "build", "publish"])
+        self.assertEqual(workflow.concurrency.group, SHARED_GROUP)
 
 
 if __name__ == "__main__":
