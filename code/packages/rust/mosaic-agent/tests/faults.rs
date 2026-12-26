@@ -301,7 +301,8 @@ fn a_clock_regression_is_on_the_record() {
     );
 }
 
-/// A clock that fails every second time it is read.
+/// A clock that fails every second time it is read, and otherwise says how
+/// many times it has been: time passes through many budget windows.
 #[derive(Clone, Default)]
 struct Flapping(std::rc::Rc<std::cell::Cell<u64>>);
 
@@ -312,28 +313,34 @@ impl AgentClock for Flapping {
         if reads.is_multiple_of(2) {
             Err(ClockFault)
         } else {
-            Ok(0)
+            Ok(reads)
         }
     }
 }
 
-/// Re-review LOW-2: a clock that comes and goes does not write without limit.
+/// Re-review LOW-2: a clock that comes and goes does not write without limit,
+/// and no request goes uncounted.
 #[test]
 fn a_flapping_clock_leaves_a_bounded_number_of_records() {
     let (host, save) = one_button();
     let audit = Audit::default();
-    let mut ui = AgentSurface::new(host, Flapping::default(), audit.clone());
+    let clock = Flapping::default();
+    let mut ui = AgentSurface::new(host, clock.clone(), audit.clone());
     let mut spec = full();
     spec.budget.acts = 0;
+    let window = spec.budget.window_millis;
     let mut none = grant(spec);
     for _ in 0..10_000 {
         let _ = ui.act(&mut none, save, Invoke);
     }
-    // One budget refusal and one clock failure in the window.
+    let windows = clock.0.get().div_ceil(window);
+    assert!(windows > 5, "{windows}");
+    // At most one budget refusal and one clock failure in each window.
     let records = audit.records.borrow();
-    assert_eq!(records.len(), 2);
+    let written = records.len() as u64;
+    assert!(written > windows && written <= 2 * windows, "{written}");
     let counted: u64 = records.iter().map(|r| r.suppressed.total()).sum();
-    assert_eq!(counted + none.suppressed().total() + 2, 10_000);
+    assert_eq!(written + counted + none.close().total(), 10_000);
 }
 
 /// Re-review INFO-6: what was folded is told apart by kind, and closing a
