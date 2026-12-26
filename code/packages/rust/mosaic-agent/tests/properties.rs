@@ -154,7 +154,7 @@ fn holds(program: &[u8]) -> bool {
     // When a refusal of each kind was last written, and whether this clock
     // outage was.
     let (mut act_told, mut snapshot_told): (Option<u64>, Option<u64>) = (None, None);
-    let mut clock_told = false;
+    let mut clock_told: Option<u64> = None;
     let told = |at: Option<u64>, now: u64| at.is_some_and(|at| now - at < WINDOW);
     // Requests made, and requests the log accounts for.
     let mut asked = 0u64;
@@ -200,12 +200,15 @@ fn holds(program: &[u8]) -> bool {
                 // Whether this request should write a record.
                 let mut writes = !unwritten;
                 let want = if broken {
-                    writes &= !clock_told;
-                    unwritable += u64::from(!clock_told && unwritten);
-                    clock_told |= !unwritten;
+                    // Judged by the latest time seen, as the clock cannot say.
+                    let folded = told(clock_told, latest);
+                    writes &= !folded;
+                    unwritable += u64::from(!folded && unwritten);
+                    if writes {
+                        clock_told = Some(latest);
+                    }
                     Err(ActFault::Clock)
                 } else {
-                    clock_told = false;
                     latest = latest.max(clock.now.get());
                     admitted.retain(|&at| latest - at < WINDOW);
                     let room = admitted.len() < ACTS;
@@ -310,7 +313,6 @@ fn holds(program: &[u8]) -> bool {
                 let view = ui.snapshot(&mut allowed);
                 latest = latest.max(clock.now.get());
                 asked += 1;
-                clock_told = false;
                 let refused = view == Err(SnapshotRefusal::BudgetExceeded);
                 let folded = refused && told(snapshot_told, latest);
                 if refused && !folded {

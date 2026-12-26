@@ -101,7 +101,7 @@ emitted as code); 362 (every change takes `&mut`); 918 (no network).
 
 | Fault | Outcome |
 |---|---|
-| a flood | one refusal of each kind (act budget, snapshot budget, clock) is written per window or outage; the rest are counted in the next record's `suppressed`, saturating |
+| a flood | one refusal of each kind (act budget, snapshot budget, clock) is written per budget window; the rest are counted in the next record's `suppressed`, saturating |
 | audit write fails | nothing is done; `Unrecorded`, whatever the answer would have been |
 | audit finish fails | `OutcomeUnrecorded`; the record stays `Started` |
 | the host fails to dispatch or focus | `Host`, recorded `HostFailed`, never retried |
