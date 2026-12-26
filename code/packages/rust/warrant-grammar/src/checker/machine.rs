@@ -211,6 +211,10 @@ pub struct CheckedMachine {
     pub state_layout: Vec<FlatLeaf>,
     pub input_layout: Vec<FlatLeaf>,
     pub out_layout: Vec<FlatLeaf>,
+    /// Every record the state and the inputs type mention, by name, with its fields
+    /// in declaration order and their resolved types: what the evaluator needs to
+    /// tell whether a value handed to `run_machine` really is a `state` or `inputs`.
+    pub records: BTreeMap<String, Vec<(String, Type)>>,
     pub span: (usize, usize),
 }
 
@@ -553,6 +557,24 @@ impl<'a> Checker<'a> {
         Ok(out)
     }
 
+    /// The records `ty` mentions, transitively.  Each is visited once (the map is the
+    /// visited set), and `ty` has passed `ft_check`, so the walk is at most
+    /// [`MAX_FT_DEPTH`] levels deep.
+    fn collect_records(&self, ty: &Type, out: &mut BTreeMap<String, Vec<(String, Type)>>) {
+        match ty {
+            Type::Tuple(items) => items.iter().for_each(|t| self.collect_records(t, out)),
+            Type::Adt(name) if !out.contains_key(name) => {
+                if let Some(ctor) = self.adts.get(name).and_then(|a| a.ctors.first()) {
+                    out.insert(name.clone(), ctor.fields.clone());
+                    for (_, field) in &ctor.fields {
+                        self.collect_records(field, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn flatten_into(
         &self,
         ty: &Type,
@@ -870,7 +892,12 @@ impl<'a> Checker<'a> {
             None => None,
         };
 
+        let mut records = BTreeMap::new();
+        self.collect_records(&state, &mut records);
+        self.collect_records(&inputs, &mut records);
+
         Ok(CheckedMachine {
+            records,
             name: d.name.to_string(),
             state_layout: self.layout_of(&state, state_row.span)?,
             input_layout: self.layout_of(&inputs, inputs_row.span)?,
