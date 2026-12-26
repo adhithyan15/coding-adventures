@@ -33,17 +33,35 @@ remain outside this package.
 ## Injected Transport
 
 The client reads and writes through two small traits, `Connector` and
-`Connection`. `get` and `post_form` use `TcpConnector` (the `tcp-client`
-package); `get_with` and `post_form_with` take any other implementation, such as
-a fake in a test. `Connection` has no shutdown method.
+`Connection`, and takes time from a third, `Clock`. `get` and `post_form` use
+`TcpConnector` (the `tcp-client` package) and `SystemClock`; `get_with` and
+`post_form_with` take any other implementation, such as a fake in a test.
+`Connection` has no shutdown method, and its one read returns what has arrived.
 
 ```rust,no_run
-use http1_client::{HttpClient, TcpConnector};
+use http1_client::{HttpClient, SystemClock, TcpConnector};
 
 let client = HttpClient::default();
-let response = client.get_with(&TcpConnector, "http://info.cern.ch/")?;
+let response = client.get_with(&TcpConnector, &SystemClock::default(), "http://info.cern.ch/")?;
 # Ok::<(), http1_client::HttpClientError>(())
 ```
+
+## Limits and Refusals
+
+The status line and `Content-Length` must be exactly formed; `1xx` interim
+responses are skipped (at most 8) and `101` is refused; heads are limited to
+64 KiB, bodies to 64 MiB, URLs to 64 KiB, and a whole call, redirects
+included, to 300 seconds. Every setting has an accepted range that
+`HttpClient::validate` enforces. See
+[NET05](../../../specs/NET05-http1.0-client.md) and the contract
+[`code/specs/http1-client.warrant`](../../../specs/http1-client.warrant).
+
+## Capabilities
+
+`get` and `post_form` use DNS, TCP and the system clock, which
+`required_capabilities.json` declares. `get_with` and `post_form_with` receive
+them as arguments. Refuse a destination by wrapping the `Connector`: it sees
+the host and port of every hop, redirects included.
 
 ## Browser Integration
 

@@ -6,7 +6,8 @@
 //! loopback tests cannot do deterministically: the order of operations,
 //! transport faults, and hostile or oddly segmented response bytes.
 
-use http1_client::{Connection, Connector, HttpClient, HttpClientError};
+use http1_client::{Clock, Connection, Connector, HttpClient, HttpClientError};
+use std::time::Duration;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::error::Error as _;
@@ -93,30 +94,6 @@ impl Connection for Stream {
         self.script.borrow_mut().record(Event::Flush)
     }
 
-    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
-        self.script.borrow_mut().record(Event::Read)?;
-        let end = self
-            .input
-            .iter()
-            .position(|byte| *byte == delimiter)
-            .map_or(self.input.len(), |index| index + 1);
-        if end > max_bytes {
-            return Err(TcpError::ReadLimitExceeded { limit: max_bytes });
-        }
-        Ok(self.input.drain(..end).collect())
-    }
-
-    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError> {
-        self.script.borrow_mut().record(Event::Read)?;
-        if n > self.input.len() {
-            return Err(TcpError::UnexpectedEof {
-                expected: n,
-                received: self.input.len(),
-            });
-        }
-        Ok(self.input.drain(..n).collect())
-    }
-
     fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
         let mut script = self.script.borrow_mut();
         script.record(Event::Read)?;
@@ -127,6 +104,15 @@ impl Connection for Stream {
         };
         let count = max_bytes.min(cap).min(self.input.len());
         Ok(self.input.drain(..count).collect())
+    }
+}
+
+/// A clock that never moves.
+struct Still;
+
+impl Clock for Still {
+    fn now(&self) -> Duration {
+        Duration::ZERO
     }
 }
 
@@ -162,7 +148,7 @@ fn writes_the_request_then_flushes_before_reading() {
     let fake = Fake::serving(&[&response("Content-Length: 2\r\n", b"ok")]);
 
     let result = HttpClient::new()
-        .post_form_with(&fake, "http://example.test:8080/submit?a=1", b"q=1")
+        .post_form_with(&fake, &Still, "http://example.test:8080/submit?a=1", b"q=1")
         .unwrap();
 
     assert_eq!(result.body, b"ok");
@@ -183,7 +169,7 @@ fn writes_the_request_then_flushes_before_reading() {
 fn defaults_the_path_and_omits_the_default_port() {
     for url in ["http://example.test", "http://example.test:80"] {
         let fake = Fake::serving(&[&response("Content-Length: 0\r\n", b"")]);
-        HttpClient::new().get_with(&fake, url).unwrap();
+        HttpClient::new().get_with(&fake, &Still, url).unwrap();
         assert_eq!(fake.events()[0], Event::Connect("example.test".into(), 80));
         let Event::Write(head) = &fake.events()[1] else {
             panic!("expected the request head");
@@ -200,7 +186,7 @@ fn every_transport_fault_is_reported_and_stops_the_exchange() {
         let bytes = response(framing, b"body");
         let clean = Fake::serving(&[&bytes]);
         HttpClient::new()
-            .post_form_with(&clean, URL, b"x=1")
+            .post_form_with(&clean, &Still, URL, b"x=1")
             .unwrap();
         let operations = clean.events().len();
 
@@ -209,7 +195,7 @@ fn every_transport_fault_is_reported_and_stops_the_exchange() {
             fake.0.borrow_mut().fail_at = Some(fail_at);
 
             let error = HttpClient::new()
-                .post_form_with(&fake, URL, b"x=1")
+                .post_form_with(&fake, &Still, URL, b"x=1")
                 .unwrap_err();
 
             assert!(
@@ -237,7 +223,7 @@ fn body_is_independent_of_segmentation() {
         let fake = Fake::serving(&[&response(&framing, &body)]);
         fake.0.borrow_mut().segment = 1 + rng.below(9_000);
 
-        let result = HttpClient::new().get_with(&fake, URL).unwrap();
+        let result = HttpClient::new().get_with(&fake, &Still, URL).unwrap();
 
         assert_eq!(result.body, body, "case {case}");
     }
@@ -258,7 +244,7 @@ fn eof_body_limit_is_exact() {
                     ..HttpClient::new()
                 };
 
-                match client.get_with(&fake, URL) {
+                match client.get_with(&fake, &Still, URL) {
                     Ok(result) => {
                         assert!(length <= limit);
                         assert_eq!(result.body, body);
@@ -319,7 +305,7 @@ fn refuses_the_hostile_corpus() {
     for (label, bytes) in corpus {
         let fake = Fake::serving(&[bytes]);
         assert!(
-            HttpClient::new().get_with(&fake, URL).is_err(),
+            HttpClient::new().get_with(&fake, &Still, URL).is_err(),
             "accepted {label}"
         );
     }
@@ -356,7 +342,7 @@ fn survives_mutated_responses() {
             ..HttpClient::new()
         };
 
-        if let Ok(result) = client.get_with(&fake, URL) {
+        if let Ok(result) = client.get_with(&fake, &Still, URL) {
             assert!(result.body.len() <= 8, "case {case}");
         }
     }
@@ -370,7 +356,7 @@ fn bodyless_and_non_redirect_responses_are_returned_as_they_are() {
         b"HTTP/1.0 201 Created\r\nLocation: /made\r\nContent-Length: 0\r\n\r\n",
     ] {
         let fake = Fake::serving(&[bytes]);
-        let result = HttpClient::new().get_with(&fake, URL).unwrap();
+        let result = HttpClient::new().get_with(&fake, &Still, URL).unwrap();
         assert!(result.body.is_empty());
         assert_eq!(fake.connections(), 1);
     }
@@ -388,7 +374,7 @@ fn redirects_open_a_bounded_number_of_connections() {
             ..HttpClient::new()
         };
 
-        let error = client.get_with(&fake, URL).unwrap_err();
+        let error = client.get_with(&fake, &Still, URL).unwrap_err();
 
         assert!(matches!(error, HttpClientError::TooManyRedirects { .. }));
         assert_eq!(fake.connections(), limit + 1);
@@ -412,7 +398,7 @@ fn convenience_entry_points_validate_before_connecting() {
 #[test]
 fn errors_describe_themselves_and_expose_their_source() {
     let fake = Fake::serving(&[b"garbage\r\n\r\n"]);
-    let http = HttpClient::new().get_with(&fake, URL).unwrap_err();
+    let http = HttpClient::new().get_with(&fake, &Still, URL).unwrap_err();
     assert!(http.to_string().starts_with("HTTP response error: "));
     assert!(http.source().is_some());
 
@@ -420,7 +406,7 @@ fn errors_describe_themselves_and_expose_their_source() {
     assert!(tcp.to_string().starts_with("TCP error: "));
     assert!(tcp.source().is_some());
 
-    let url = HttpClient::new().get_with(&fake, "not a url").unwrap_err();
+    let url = HttpClient::new().get_with(&fake, &Still, "not a url").unwrap_err();
     assert!(url.to_string().starts_with("URL error: "));
 
     use HttpClientError as E;

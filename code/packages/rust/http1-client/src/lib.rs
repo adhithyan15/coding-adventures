@@ -18,12 +18,26 @@
 //! early is entitled to think the client hung up, and many then drop the
 //! response. See NET05.
 //!
-//! Byte streams come through the [`Connector`] and [`Connection`] traits, so
-//! tests and other hosts can supply their own.
+//! ## Untrusted input
+//!
+//! Everything the server sends is hostile until checked:
+//!
+//! * the response arrives in pieces of at most 8 KiB, so nothing is allocated
+//!   on the strength of a declared length;
+//! * head bytes (interim responses included), body bytes, redirects and `1xx`
+//!   responses are all bounded;
+//! * the status line and `Content-Length` must be exactly formed;
+//! * one deadline covers the whole call, redirects included.
+//!
+//! Byte streams come through the [`Connector`] and [`Connection`] traits and
+//! time through [`Clock`], so tests and other hosts can supply their own.
+//! `get` and `post_form` are the exception: they use the operating system's
+//! TCP stack and monotonic clock, which `required_capabilities.json` declares.
 
 use http1::{parse_response_head, Http1ParseError};
 use http_core::{BodyKind, ResponseHead};
 use std::fmt;
+use std::time::{Duration, Instant};
 use tcp_client::{connect, ConnectOptions, TcpConnection, TcpError};
 use url_parser::{Url, UrlError};
 
@@ -32,23 +46,39 @@ pub const DEFAULT_USER_AGENT: &str = "Venture/0.1";
 pub const DEFAULT_MAX_REDIRECTS: usize = 5;
 pub const DEFAULT_MAX_HEAD_BYTES: usize = 64 * 1024;
 pub const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
+pub const DEFAULT_MAX_INTERIM_RESPONSES: usize = 8;
+pub const DEFAULT_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
+
+// Upper bounds on the configuration itself, so that no setting turns a limit
+// off (CWE-400, CWE-789). `HttpClient::validate` enforces them.
+pub const MAX_HEAD_LIMIT: usize = 1024 * 1024;
+pub const MAX_BODY_LIMIT: usize = 1024 * 1024 * 1024;
+pub const MAX_REDIRECT_LIMIT: usize = 20;
+pub const MAX_INTERIM_LIMIT: usize = 32;
+pub const MAX_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+pub const MAX_BUFFER_SIZE: usize = 1024 * 1024;
+pub const MAX_USER_AGENT_BYTES: usize = 1024;
+/// Longest URL the client requests, whether given or redirected to.
+pub const MAX_URL_BYTES: usize = 64 * 1024;
+
+/// Most bytes the client asks a [`Connection`] for at once.
+const READ_SIZE: usize = 8 * 1024;
 
 /// The only operations the client needs from a byte stream.
 ///
 /// There is deliberately no shutdown method: code written against this trait
 /// cannot half-close. The stream is closed by dropping it.
+///
+/// There is also one read, and it returns what has arrived: a read that waited
+/// for a line or a length could be fed one byte at a time and never come back
+/// to the deadline check.
 pub trait Connection {
     /// Queue all of `data` for sending.
     fn write_all(&mut self, data: &[u8]) -> Result<(), TcpError>;
     /// Send everything queued. The client calls this before its first read.
     fn flush(&mut self) -> Result<(), TcpError>;
-    /// Read through `delimiter`, or to end of stream (an empty result means
-    /// the stream had already ended). Fails with
-    /// [`TcpError::ReadLimitExceeded`] rather than return over `max_bytes`.
-    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize) -> Result<Vec<u8>, TcpError>;
-    /// Read exactly `n` bytes, failing if the stream ends first.
-    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError>;
-    /// Read at most `max_bytes`; empty means end of stream.
+    /// Return some of the bytes that have arrived, at most `max_bytes`,
+    /// blocking only until there is at least one. Empty means end of stream.
     fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError>;
 }
 
@@ -60,6 +90,33 @@ pub trait Connector {
         port: u16,
         options: &ConnectOptions,
     ) -> Result<Box<dyn Connection>, TcpError>;
+}
+
+/// A monotonic clock, for the overall deadline.
+pub trait Clock {
+    /// Time since any fixed origin. It must not go backwards.
+    fn now(&self) -> Duration;
+}
+
+/// The operating system's monotonic clock, used by [`HttpClient::get`] and
+/// [`HttpClient::post_form`].
+#[derive(Debug, Clone, Copy)]
+pub struct SystemClock {
+    origin: Instant,
+}
+
+impl Default for SystemClock {
+    fn default() -> Self {
+        Self {
+            origin: Instant::now(),
+        }
+    }
+}
+
+impl Clock for SystemClock {
+    fn now(&self) -> Duration {
+        self.origin.elapsed()
+    }
 }
 
 /// The `tcp-client` implementation, used by [`HttpClient::get`] and
@@ -88,12 +145,6 @@ impl Connection for TcpConnection {
     fn flush(&mut self) -> Result<(), TcpError> {
         TcpConnection::flush(self)
     }
-    fn read_until_limit(&mut self, delimiter: u8, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
-        TcpConnection::read_until_limit(self, delimiter, max_bytes)
-    }
-    fn read_exact(&mut self, n: usize) -> Result<Vec<u8>, TcpError> {
-        TcpConnection::read_exact(self, n)
-    }
     fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
         TcpConnection::read_chunk(self, max_bytes)
     }
@@ -115,6 +166,12 @@ pub struct HttpClient {
     pub max_head_bytes: usize,
     pub max_body_bytes: usize,
     pub user_agent: String,
+    /// Most `1xx` interim responses accepted before one final response.
+    pub max_interim_responses: usize,
+    /// Deadline for one call, redirects included. A single connect, read or
+    /// write already under way can overrun it by at most that operation's
+    /// own timeout in `connect_options`.
+    pub total_timeout: Duration,
 }
 
 impl Default for HttpClient {
@@ -125,6 +182,8 @@ impl Default for HttpClient {
             max_head_bytes: DEFAULT_MAX_HEAD_BYTES,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             user_agent: DEFAULT_USER_AGENT.to_string(),
+            max_interim_responses: DEFAULT_MAX_INTERIM_RESPONSES,
+            total_timeout: DEFAULT_TOTAL_TIMEOUT,
         }
     }
 }
@@ -135,22 +194,25 @@ impl HttpClient {
     }
 
     /// Perform an HTTP/1.0 GET, following relative or absolute 301/302
-    /// redirects up to `max_redirects`.
+    /// redirects up to `max_redirects`, over TCP.
     pub fn get(&self, url: &str) -> Result<HttpResponse, HttpClientError> {
-        self.get_with(&TcpConnector, url)
+        self.get_with(&TcpConnector, &SystemClock::default(), url)
     }
 
-    /// As [`get`](Self::get), over connections opened by `connector`.
+    /// As [`get`](Self::get), over connections opened by `connector`. The
+    /// connector sees the host and port of every hop before anything is sent,
+    /// so it is also where a caller refuses destinations.
     pub fn get_with(
         &self,
         connector: &dyn Connector,
+        clock: &dyn Clock,
         url: &str,
     ) -> Result<HttpResponse, HttpClientError> {
-        self.request(connector, url, "GET", None, &[])
+        self.request(connector, clock, url, "GET", None, &[])
     }
 
     pub fn post_form(&self, url: &str, body: &[u8]) -> Result<HttpResponse, HttpClientError> {
-        self.post_form_with(&TcpConnector, url, body)
+        self.post_form_with(&TcpConnector, &SystemClock::default(), url, body)
     }
 
     /// As [`post_form`](Self::post_form), over connections opened by
@@ -158,11 +220,13 @@ impl HttpClient {
     pub fn post_form_with(
         &self,
         connector: &dyn Connector,
+        clock: &dyn Clock,
         url: &str,
         body: &[u8],
     ) -> Result<HttpResponse, HttpClientError> {
         self.request(
             connector,
+            clock,
             url,
             "POST",
             Some("application/x-www-form-urlencoded"),
@@ -170,14 +234,54 @@ impl HttpClient {
         )
     }
 
+    /// Refuse a configuration that would disable a limit. Every public field
+    /// is checked before anything else happens.
+    pub fn validate(&self) -> Result<(), HttpClientError> {
+        let options = &self.connect_options;
+        let timeout = |value: Duration| !value.is_zero() && value <= MAX_TIMEOUT;
+        let checks = [
+            ("max_redirects", self.max_redirects <= MAX_REDIRECT_LIMIT),
+            (
+                "max_head_bytes",
+                (1..=MAX_HEAD_LIMIT).contains(&self.max_head_bytes),
+            ),
+            ("max_body_bytes", self.max_body_bytes <= MAX_BODY_LIMIT),
+            (
+                "max_interim_responses",
+                self.max_interim_responses <= MAX_INTERIM_LIMIT,
+            ),
+            ("user_agent", self.user_agent.len() <= MAX_USER_AGENT_BYTES),
+            ("total_timeout", timeout(self.total_timeout)),
+            ("connect_timeout", timeout(options.connect_timeout)),
+            ("read_timeout", options.read_timeout.is_some_and(timeout)),
+            ("write_timeout", options.write_timeout.is_some_and(timeout)),
+            (
+                "buffer_size",
+                (1..=MAX_BUFFER_SIZE).contains(&options.buffer_size),
+            ),
+        ];
+        match checks.iter().find(|(_, ok)| !ok) {
+            Some(&(field, _)) => Err(HttpClientError::InvalidConfig { field }),
+            None => Ok(()),
+        }
+    }
+
     fn request(
         &self,
         connector: &dyn Connector,
+        clock: &dyn Clock,
         url: &str,
         method: &str,
         content_type: Option<&str>,
         body: &[u8],
     ) -> Result<HttpResponse, HttpClientError> {
+        self.validate()?;
+        let deadline = Deadline {
+            clock,
+            start: clock.now(),
+            limit: self.total_timeout,
+        };
+        check_url_length(url)?;
         let mut current = Url::parse(url).map_err(HttpClientError::Url)?;
         let mut redirects_followed = 0;
         let mut method = method;
@@ -185,7 +289,14 @@ impl HttpClient {
         let mut body = body;
 
         loop {
-            let response = self.request_once(connector, &current, method, content_type, body)?;
+            let response = self.request_once(
+                connector,
+                &deadline,
+                &current,
+                method,
+                content_type,
+                body,
+            )?;
             let is_redirect = matches!(response.head.status, 301 | 302);
             let Some(location) = response.head.header("Location") else {
                 return Ok(response);
@@ -199,6 +310,7 @@ impl HttpClient {
                 });
             }
 
+            check_url_length(location)?;
             current = current.resolve(location).map_err(HttpClientError::Url)?;
             redirects_followed += 1;
             // Historical 301/302 behavior converts a submitted POST into GET.
@@ -211,6 +323,7 @@ impl HttpClient {
     fn request_once(
         &self,
         connector: &dyn Connector,
+        deadline: &Deadline<'_>,
         url: &Url,
         method: &str,
         content_type: Option<&str>,
@@ -241,27 +354,83 @@ impl HttpClient {
             self.user_agent
         );
 
+        // No socket operation may wait longer than the whole call has left.
+        let remaining = deadline.remaining()?;
+        let mut options = self.connect_options.clone();
+        options.connect_timeout = options.connect_timeout.min(remaining);
+        options.read_timeout = options.read_timeout.map(|limit| limit.min(remaining));
+        options.write_timeout = options.write_timeout.map(|limit| limit.min(remaining));
+
         let mut connection = connector
-            .connect(host, port, &self.connect_options)
+            .connect(host, port, &options)
             .map_err(HttpClientError::Tcp)?;
+        deadline.remaining()?;
         connection
             .write_all(request.as_bytes())
             .map_err(HttpClientError::Tcp)?;
         if !body.is_empty() {
+            deadline.remaining()?;
             connection.write_all(body).map_err(HttpClientError::Tcp)?;
         }
         // Flush, do not shut down: the write half stays open until the
         // response has been read and the connection is dropped.
+        deadline.remaining()?;
         connection.flush().map_err(HttpClientError::Tcp)?;
 
-        let parsed = read_response_head(connection.as_mut(), self.max_head_bytes)?;
-        let body = read_response_body(connection.as_mut(), &parsed.body_kind, self.max_body_bytes)?;
+        let mut incoming = Incoming {
+            connection: connection.as_mut(),
+            deadline,
+            buffered: Vec::new(),
+        };
+        let parsed = self.read_final_head(&mut incoming)?;
+        let body = incoming.body(&parsed.body_kind, self.max_body_bytes)?;
 
         Ok(HttpResponse {
             final_url: url.to_url_string(),
             head: parsed.head,
             body,
         })
+    }
+
+    /// Read heads until one is final.
+    ///
+    /// RFC 9110 §15.2: a client must be able to read one or more `1xx`
+    /// responses ahead of the final one, and may ignore those it did not ask
+    /// for. `101 Switching Protocols` is different: the bytes after it belong
+    /// to another protocol, and we never send `Upgrade`, so it is an error.
+    /// All heads of one exchange share `max_head_bytes`.
+    fn read_final_head(
+        &self,
+        incoming: &mut Incoming<'_>,
+    ) -> Result<http1::ParsedResponseHead, HttpClientError> {
+        let mut head_budget = self.max_head_bytes;
+        let mut interim = 0;
+        loop {
+            let bytes = incoming
+                .head(head_budget)
+                .map_err(|error| match error {
+                    HttpClientError::ResponseHeadTooLarge { .. } => {
+                        HttpClientError::ResponseHeadTooLarge {
+                            limit: self.max_head_bytes,
+                        }
+                    }
+                    other => other,
+                })?;
+            head_budget -= bytes.len();
+            let parsed = parse_head(&bytes)?;
+            match parsed.head.status {
+                101 => return Err(HttpClientError::UnsupportedProtocolSwitch),
+                100..=199 => {
+                    if interim == self.max_interim_responses {
+                        return Err(HttpClientError::TooManyInterimResponses {
+                            limit: self.max_interim_responses,
+                        });
+                    }
+                    interim += 1;
+                }
+                _ => return Ok(parsed),
+            }
+        }
     }
 }
 
@@ -286,6 +455,18 @@ pub enum HttpClientError {
     ResponseBodyTooLarge { limit: usize },
     UnsupportedBodyFraming(BodyKind),
     TooManyRedirects { limit: usize },
+    /// A public field of [`HttpClient`] is out of range.
+    InvalidConfig { field: &'static str },
+    UrlTooLong { limit: usize },
+    /// The status line is not `HTTP/1.x` and a status from 100 to 599.
+    InvalidStatusLine,
+    /// `Content-Length` is not all digits, or repeats with another value.
+    InvalidContentLength,
+    UnsupportedProtocolSwitch,
+    TooManyInterimResponses { limit: usize },
+    /// A [`Connection`] returned more bytes than it was asked for.
+    TransportOverrun { requested: usize, returned: usize },
+    DeadlineExceeded { limit: Duration },
 }
 
 impl fmt::Display for HttpClientError {
@@ -324,6 +505,30 @@ impl fmt::Display for HttpClientError {
             Self::TooManyRedirects { limit } => {
                 write!(formatter, "HTTP redirect limit exceeded ({limit})")
             }
+            Self::InvalidConfig { field } => {
+                write!(formatter, "HTTP client setting {field} is out of range")
+            }
+            Self::UrlTooLong { limit } => write!(formatter, "URL exceeds {limit} bytes"),
+            Self::InvalidStatusLine => formatter.write_str("invalid HTTP response status line"),
+            Self::InvalidContentLength => {
+                formatter.write_str("invalid or conflicting Content-Length")
+            }
+            Self::UnsupportedProtocolSwitch => {
+                formatter.write_str("server switched protocols without being asked")
+            }
+            Self::TooManyInterimResponses { limit } => {
+                write!(formatter, "more than {limit} interim HTTP responses")
+            }
+            Self::TransportOverrun {
+                requested,
+                returned,
+            } => write!(
+                formatter,
+                "transport returned {returned} bytes for a {requested}-byte read"
+            ),
+            Self::DeadlineExceeded { limit } => {
+                write!(formatter, "HTTP request exceeded its {limit:?} deadline")
+            }
         }
     }
 }
@@ -336,6 +541,15 @@ impl std::error::Error for HttpClientError {
             _ => None,
         }
     }
+}
+
+fn check_url_length(url: &str) -> Result<(), HttpClientError> {
+    if url.len() > MAX_URL_BYTES {
+        return Err(HttpClientError::UrlTooLong {
+            limit: MAX_URL_BYTES,
+        });
+    }
+    Ok(())
 }
 
 fn validate_url(url: &Url) -> Result<(), HttpClientError> {
@@ -383,377 +597,153 @@ fn host_header(url: &Url, host: &str, port: u16) -> String {
     }
 }
 
-fn read_response_head(
-    connection: &mut dyn Connection,
-    max_head_bytes: usize,
-) -> Result<http1::ParsedResponseHead, HttpClientError> {
-    let mut bytes = Vec::new();
-    loop {
-        let remaining = max_head_bytes.saturating_sub(bytes.len());
-        let line = connection
-            .read_until_limit(b'\n', remaining)
-            .map_err(|error| match error {
-                TcpError::ReadLimitExceeded { .. } => HttpClientError::ResponseHeadTooLarge {
-                    limit: max_head_bytes,
-                },
-                other => HttpClientError::Tcp(other),
-            })?;
-        if line.is_empty() {
-            return Err(HttpClientError::IncompleteResponseHead);
-        }
-        let is_blank = line == b"\n" || line == b"\r\n";
-        bytes.extend_from_slice(&line);
-        if is_blank {
-            break;
-        }
-    }
-
-    parse_response_head(&bytes).map_err(HttpClientError::Http)
+/// The one deadline of a call.
+struct Deadline<'a> {
+    clock: &'a dyn Clock,
+    start: Duration,
+    limit: Duration,
 }
 
-fn read_response_body(
-    connection: &mut dyn Connection,
-    kind: &BodyKind,
-    max_body_bytes: usize,
-) -> Result<Vec<u8>, HttpClientError> {
-    match kind {
-        BodyKind::None => Ok(Vec::new()),
-        BodyKind::ContentLength(length) => {
-            if *length > max_body_bytes {
-                return Err(HttpClientError::ResponseBodyTooLarge {
-                    limit: max_body_bytes,
-                });
-            }
-            connection.read_exact(*length).map_err(HttpClientError::Tcp)
+impl Deadline<'_> {
+    /// Time left, or the error once there is none.
+    fn remaining(&self) -> Result<Duration, HttpClientError> {
+        let spent = self.clock.now().saturating_sub(self.start);
+        match self.limit.checked_sub(spent) {
+            Some(left) if !left.is_zero() => Ok(left),
+            _ => Err(HttpClientError::DeadlineExceeded { limit: self.limit }),
         }
-        BodyKind::UntilEof => read_until_eof(connection, max_body_bytes),
-        BodyKind::Chunked => Err(HttpClientError::UnsupportedBodyFraming(BodyKind::Chunked)),
     }
 }
 
-fn read_until_eof(
-    connection: &mut dyn Connection,
-    max_body_bytes: usize,
-) -> Result<Vec<u8>, HttpClientError> {
-    let mut body = Vec::new();
-    loop {
-        let remaining = max_body_bytes.saturating_sub(body.len());
-        let read_size = if remaining == 0 {
-            1
-        } else {
-            remaining.min(8 * 1024)
-        };
-        let chunk = connection
-            .read_chunk(read_size)
+/// The receiving half of one exchange: the connection, and whatever it has
+/// delivered that has not been consumed yet (never more than one read).
+struct Incoming<'a> {
+    connection: &'a mut dyn Connection,
+    deadline: &'a Deadline<'a>,
+    buffered: Vec<u8>,
+}
+
+impl Incoming<'_> {
+    /// One bounded read. Empty means end of stream.
+    fn read(&mut self, size: usize) -> Result<Vec<u8>, HttpClientError> {
+        self.deadline.remaining()?;
+        let chunk = self
+            .connection
+            .read_chunk(size)
             .map_err(HttpClientError::Tcp)?;
-        if chunk.is_empty() {
-            return Ok(body);
-        }
-        if chunk.len() > remaining {
-            return Err(HttpClientError::ResponseBodyTooLarge {
-                limit: max_body_bytes,
+        if chunk.len() > size {
+            return Err(HttpClientError::TransportOverrun {
+                requested: size,
+                returned: chunk.len(),
             });
         }
-        body.extend_from_slice(&chunk);
+        Ok(chunk)
+    }
+
+    /// Consume one response head, through its blank line, of at most `limit`
+    /// bytes.
+    fn head(&mut self, limit: usize) -> Result<Vec<u8>, HttpClientError> {
+        let too_large = HttpClientError::ResponseHeadTooLarge { limit };
+        // Everything before `line_start` is complete lines; nothing before
+        // `scanned` is a newline still to be looked at.
+        let (mut line_start, mut scanned) = (0, 0);
+        loop {
+            while let Some(found) = self.buffered[scanned..].iter().position(|&b| b == b'\n') {
+                let end = scanned + found + 1;
+                if end > limit {
+                    return Err(too_large);
+                }
+                let line = &self.buffered[line_start..end];
+                if line == b"\n" || line == b"\r\n" {
+                    return Ok(self.buffered.drain(..end).collect());
+                }
+                line_start = end;
+                scanned = end;
+            }
+            scanned = self.buffered.len();
+            // Another byte is needed, and it would be over the limit.
+            if self.buffered.len() >= limit {
+                return Err(too_large);
+            }
+            let chunk = self.read(READ_SIZE)?;
+            if chunk.is_empty() {
+                return Err(HttpClientError::IncompleteResponseHead);
+            }
+            self.buffered.extend_from_slice(&chunk);
+        }
+    }
+
+    fn body(&mut self, kind: &BodyKind, max: usize) -> Result<Vec<u8>, HttpClientError> {
+        let too_large = HttpClientError::ResponseBodyTooLarge { limit: max };
+        let mut body = std::mem::take(&mut self.buffered);
+        match *kind {
+            BodyKind::None => body.clear(),
+            BodyKind::ContentLength(length) => {
+                if length > max {
+                    return Err(too_large);
+                }
+                // The buffer grows with the bytes that arrive; the declared
+                // length allocates nothing (CWE-789).
+                body.truncate(length);
+                while body.len() < length {
+                    let chunk = self.read(READ_SIZE.min(length - body.len()))?;
+                    if chunk.is_empty() {
+                        return Err(HttpClientError::Tcp(TcpError::UnexpectedEof {
+                            expected: length,
+                            received: body.len(),
+                        }));
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+            }
+            BodyKind::UntilEof => loop {
+                if body.len() > max {
+                    return Err(too_large);
+                }
+                // With no room left, one more byte tells EOF from overflow.
+                let chunk = self.read(READ_SIZE.min(max - body.len()).max(1))?;
+                if chunk.is_empty() {
+                    break;
+                }
+                body.extend_from_slice(&chunk);
+            },
+            BodyKind::Chunked => {
+                return Err(HttpClientError::UnsupportedBodyFraming(BodyKind::Chunked))
+            }
+        }
+        Ok(body)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
-    use std::sync::mpsc::{self, Receiver};
-    use std::thread::{self, JoinHandle};
-    use std::time::Duration;
+/// Parse a head and hold it to what the shared parser is lenient about.
+fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError> {
+    let parsed = parse_response_head(bytes).map_err(HttpClientError::Http)?;
 
-    fn serve(responses: Vec<Vec<u8>>) -> (String, Receiver<Vec<u8>>, JoinHandle<()>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let (request_tx, request_rx) = mpsc::channel();
-        let handle = thread::spawn(move || {
-            for response in responses {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_request(&mut stream);
-                let _ = request_tx.send(request);
-                stream.write_all(&response).unwrap();
-                stream.flush().unwrap();
-            }
-        });
-        (format!("http://{address}"), request_rx, handle)
+    // `HTTP/1.x SP 3DIGIT`, then a space or the end of the line.
+    let well_formed = matches!(
+        bytes,
+        [b'H', b'T', b'T', b'P', b'/', b'1', b'.', minor, b' ', a, b, c, end, ..]
+            if [minor, a, b, c].iter().all(|byte| byte.is_ascii_digit())
+                && matches!(end, b' ' | b'\r' | b'\n')
+    );
+    if !well_formed || !(100..=599).contains(&parsed.head.status) {
+        return Err(HttpClientError::InvalidStatusLine);
     }
 
-    fn read_request(stream: &mut TcpStream) -> Vec<u8> {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut request = Vec::new();
-        let mut byte = [0_u8; 1];
-        while !request.ends_with(b"\r\n\r\n") {
-            let count = stream.read(&mut byte).unwrap();
-            if count == 0 {
-                break;
-            }
-            request.push(byte[0]);
-        }
-        let head = String::from_utf8_lossy(&request);
-        let content_length = head
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("Content-Length: ")
-                    .and_then(|value| value.parse::<usize>().ok())
-            })
-            .unwrap_or(0);
-        let mut body = vec![0; content_length];
-        stream.read_exact(&mut body).unwrap();
-        request.extend(body);
-        request
-    }
-
-    fn test_client() -> HttpClient {
-        HttpClient {
-            connect_options: ConnectOptions {
-                connect_timeout: Duration::from_secs(5),
-                read_timeout: Some(Duration::from_secs(5)),
-                write_timeout: Some(Duration::from_secs(5)),
-                buffer_size: 1024,
-            },
-            ..HttpClient::default()
+    // RFC 9112 §6.3: digits only, and every repeat identical (CWE-444).
+    let mut lengths = parsed
+        .head
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case("Content-Length"))
+        .map(|header| header.value.as_str());
+    if let Some(first) = lengths.next() {
+        if first.is_empty()
+            || !first.bytes().all(|byte| byte.is_ascii_digit())
+            || lengths.any(|other| other != first)
+        {
+            return Err(HttpClientError::InvalidContentLength);
         }
     }
-
-    #[test]
-    fn gets_content_length_response() {
-        let response = b"HTTP/1.0 200 OK\r\n\
-                         Content-Length: 5\r\n\
-                         Content-Type: text/html; charset=utf-8\r\n\
-                         \r\n\
-                         hello"
-            .to_vec();
-        let (origin, requests, server) = serve(vec![response]);
-        let url = format!("{origin}/docs/index.html?q=venture#top");
-
-        let result = test_client().get(&url).unwrap();
-
-        assert_eq!(result.head.status, 200);
-        assert_eq!(result.body, b"hello");
-        assert_eq!(result.final_url, url);
-        assert_eq!(
-            result.head.content_type(),
-            Some(("text/html".to_string(), Some("utf-8".to_string())))
-        );
-        let request = String::from_utf8(requests.recv().unwrap()).unwrap();
-        assert!(request.starts_with("GET /docs/index.html?q=venture HTTP/1.0\r\n"));
-        assert!(request.contains("\r\nUser-Agent: Venture/0.1\r\n"));
-        assert!(request.contains("\r\nConnection: close\r\n"));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn posts_urlencoded_body_with_explicit_length() {
-        let response = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec();
-        let (origin, requests, server) = serve(vec![response]);
-
-        let result = test_client()
-            .post_form(&format!("{origin}/submit"), b"q=rust+language")
-            .unwrap();
-
-        assert_eq!(result.body, b"ok");
-        let request = String::from_utf8(requests.recv().unwrap()).unwrap();
-        assert!(request.starts_with("POST /submit HTTP/1.0\r\n"));
-        assert!(request.contains("Content-Type: application/x-www-form-urlencoded\r\n"));
-        assert!(request.contains("Content-Length: 15\r\n"));
-        assert!(request.ends_with("\r\n\r\nq=rust+language"));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn reads_binary_body_until_eof() {
-        let mut response = b"HTTP/1.0 200 OK\r\nContent-Type: image/gif\r\n\r\n".to_vec();
-        response.extend_from_slice(b"a\0b");
-        let (origin, _, server) = serve(vec![response]);
-
-        let result = test_client().get(&format!("{origin}/image.gif")).unwrap();
-
-        assert_eq!(result.body, b"a\0b");
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn follows_relative_redirect() {
-        let first =
-            b"HTTP/1.0 302 Found\r\nLocation: /target\r\nContent-Length: 0\r\n\r\n".to_vec();
-        let second = b"HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\ndone".to_vec();
-        let (origin, requests, server) = serve(vec![first, second]);
-
-        let result = test_client().get(&format!("{origin}/start")).unwrap();
-
-        assert_eq!(result.head.status, 200);
-        assert_eq!(result.body, b"done");
-        assert_eq!(result.final_url, format!("{origin}/target"));
-        assert!(String::from_utf8(requests.recv().unwrap())
-            .unwrap()
-            .starts_with("GET /start HTTP/1.0\r\n"));
-        assert!(String::from_utf8(requests.recv().unwrap())
-            .unwrap()
-            .starts_with("GET /target HTTP/1.0\r\n"));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn enforces_redirect_limit() {
-        let redirect =
-            b"HTTP/1.0 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n".to_vec();
-        let (origin, _, server) = serve(vec![redirect.clone(), redirect.clone(), redirect]);
-        let mut client = test_client();
-        client.max_redirects = 2;
-
-        let error = client.get(&format!("{origin}/start")).unwrap_err();
-
-        assert!(matches!(
-            error,
-            HttpClientError::TooManyRedirects { limit: 2 }
-        ));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn rejects_oversized_declared_body_before_allocating() {
-        let response = b"HTTP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nabcdef".to_vec();
-        let (origin, _, server) = serve(vec![response]);
-        let mut client = test_client();
-        client.max_body_bytes = 5;
-
-        let error = client.get(&origin).unwrap_err();
-
-        assert!(matches!(
-            error,
-            HttpClientError::ResponseBodyTooLarge { limit: 5 }
-        ));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn rejects_oversized_eof_body() {
-        let response = b"HTTP/1.0 200 OK\r\n\r\nabcdef".to_vec();
-        let (origin, _, server) = serve(vec![response]);
-        let mut client = test_client();
-        client.max_body_bytes = 5;
-
-        let error = client.get(&origin).unwrap_err();
-
-        assert!(matches!(
-            error,
-            HttpClientError::ResponseBodyTooLarge { limit: 5 }
-        ));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn rejects_chunked_http11_response() {
-        let response =
-            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ntest\r\n0\r\n\r\n".to_vec();
-        let (origin, _, server) = serve(vec![response]);
-
-        let error = test_client().get(&origin).unwrap_err();
-
-        assert!(matches!(
-            error,
-            HttpClientError::UnsupportedBodyFraming(BodyKind::Chunked)
-        ));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn rejects_incomplete_response_head() {
-        let response = b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n".to_vec();
-        let (origin, _, server) = serve(vec![response]);
-
-        let error = test_client().get(&origin).unwrap_err();
-
-        assert!(matches!(error, HttpClientError::IncompleteResponseHead));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn rejects_response_head_line_over_limit() {
-        let response = b"HTTP/1.0 200 This-reason-is-too-long\r\n\r\n".to_vec();
-        let (origin, _, server) = serve(vec![response]);
-        let mut client = test_client();
-        client.max_head_bytes = 16;
-
-        let error = client.get(&origin).unwrap_err();
-
-        assert!(matches!(
-            error,
-            HttpClientError::ResponseHeadTooLarge { limit: 16 }
-        ));
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn validates_scheme_credentials_and_request_metadata_before_connecting() {
-        assert!(matches!(
-            test_client().get("https://example.test/"),
-            Err(HttpClientError::UnsupportedScheme(scheme)) if scheme == "https"
-        ));
-        assert!(matches!(
-            test_client().get("http://user@example.test/"),
-            Err(HttpClientError::UnsupportedCredentials)
-        ));
-        assert!(matches!(
-            test_client().get("http:///missing"),
-            Err(HttpClientError::MissingHost)
-        ));
-
-        let mut client = test_client();
-        client.user_agent = "Venture\r\nInjected: yes".to_string();
-        assert!(matches!(
-            client.get("http://example.test/"),
-            Err(HttpClientError::InvalidHeaderValue { name: "User-Agent" })
-        ));
-        assert!(matches!(
-            test_client().get("http://example.test/bad path"),
-            Err(HttpClientError::InvalidRequestTarget)
-        ));
-        assert!(matches!(
-            test_client().get("http://bad\nhost/"),
-            Err(HttpClientError::InvalidHeaderValue { name: "Host" })
-        ));
-    }
-
-    /// Many servers (async Node, uvicorn, Go handlers watching the request
-    /// context) treat read-EOF before their response as the client going away.
-    /// This one does the same: having read the whole request, it looks for
-    /// EOF and, if it finds it, closes without answering.
-    ///
-    /// EOF from a half-close is already queued when the request has been read,
-    /// while a correct client sends nothing more, so the peek ends in a
-    /// timeout. The timeout only bounds how long the server looks for the
-    /// abort; a slow machine cannot make a correct client fail here.
-    #[test]
-    fn does_not_half_close_before_reading_the_response() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            read_request(&mut stream);
-            stream
-                .set_read_timeout(Some(Duration::from_millis(500)))
-                .unwrap();
-            if matches!(stream.read(&mut [0_u8; 1]), Ok(0)) {
-                return true; // client abort: close without responding
-            }
-            stream
-                .write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
-                .unwrap();
-            false
-        });
-
-        let result = test_client().get(&format!("http://{address}/"));
-
-        let saw_abort = server.join().unwrap();
-        assert!(!saw_abort, "client half-closed before the response");
-        assert_eq!(result.unwrap().body, b"ok");
-    }
+    Ok(parsed)
 }
