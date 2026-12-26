@@ -13,6 +13,10 @@
 - Both checks require every flip-flop to be clocked by the 1-bit input `clk`: a flop on any other
   wire, or on a gated or derived clock, would change within a bus clock where the cone walk does
   not look.
+- Both checks refuse `clk` used as data: it may not be in the combinational cone of a slave's
+  `rdata` or of a checked master output ("<output> depends on the bus clk as data"), since such
+  a value changes partway through a bus clock.  HNLF already refuses this when a flip-flop uses
+  `clk`; the new rule covers netlists with no flip-flop.
 - Both checks refuse a netlist that is not valid HNLF, and one too large to analyse (more than
   2^20 input bits or 2^23 ids), before allocating for it.
 - Tests: the traffic of real 4004 programs from `intel4004-simulator` replayed through the

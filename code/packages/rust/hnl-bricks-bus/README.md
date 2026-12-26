@@ -57,7 +57,11 @@ reference finds it (the replay test shows both halves).  The structural checks l
 of a netlist, not at its values.  "Within a clock" means through gates and through a flip-flop's
 asynchronous reset or set pins; what reaches `D` shows only a clock later.  That holds only for edges of the
 bus clock, so both checks also require every flip-flop to be clocked by the 1-bit input `clk`
-itself (no other input, no gated or derived clock).
+itself (no other input, no gated or derived clock).  Nor may `clk` be used as data: it may not be
+in the combinational cone of a slave's `rdata` or of a checked master output, because such a value
+changes partway through a bus clock even with no flip-flop at all.  (With flip-flops on `clk`, HNLF
+itself already refuses `clk` as data, and the check reports the netlist as not valid.)  Driving a
+flop's `CLK` pin is not a use as data.
 
 ### Notes on the structural checks
 

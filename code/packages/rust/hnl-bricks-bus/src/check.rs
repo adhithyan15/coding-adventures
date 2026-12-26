@@ -32,6 +32,14 @@
 //! `wdata`, in the middle of a bus clock.  The reference simulator cannot show this (it steps
 //! every flop together, whatever its `CLK` pin reads), so the shape check has to.
 //!
+//! The same goes for `clk` used as **data**.  `rdata = AND(.., clk)` has no flop at all, yet its
+//! answer changes partway through a bus clock.  So `clk` may not be in the combinational cone of
+//! a slave's `rdata`, nor of any checked master output (the eight of [`check_cbus4_master`]).
+//! HNLF already refuses a netlist that reads its flops' clock as data (such a netlist is reported
+//! here as not valid), but it knows a wire is a clock only if some flop uses it; without flops
+//! these checks are what stops it.  A flop's `CLK` pin is not in any cone, so clocking a flop
+//! with `clk` is not a use of it as data.
+//!
 //! ```text
 //!    exec ──┐
 //!    opa  ──┼──[ AND/OR ]── rdata
@@ -237,7 +245,8 @@ fn input_bit(net: &FlatNetlist, name: &str) -> Option<u64> {
 
 /// Check the shape of a `cbus4` slave netlist: see the module documentation.  A slave has the
 /// master signals it needs as inputs, an output `rdata`, and any number of pin outputs of its own.
-/// Every flip-flop in it is clocked by the input `clk`.
+/// Every flip-flop in it is clocked by the input `clk`, and `rdata` does not depend on `clk` as
+/// data.
 pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
     if let Some(p) = net
         .outputs
@@ -263,6 +272,8 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
     }
     // A slave need not take `wdata` at all (a read-only one); then nothing can reach it.
     let wdata = input_bit(net, "wdata").unwrap_or(0);
+    // A slave with no flop need not take `clk` either.
+    let clk = input_bit(net, "clk").unwrap_or(0);
     bus_clocked(net)?;
     let set = cones(net)?;
     for (k, &id) in rdata.bits.iter().enumerate() {
@@ -270,6 +281,9 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
             continue; // a constant answers nothing
         }
         let m = *set.get(id as usize).ok_or("rdata id out of range")?;
+        if m & clk != 0 {
+            return Err(format!("rdata[{k}] depends on the bus clk as data"));
+        }
         if m & wdata != 0 {
             return Err(format!(
                 "rdata[{k}] depends on wdata in the same clock (through gates, or through a flip-flop's asynchronous reset or set): a read must answer with stored state, not the master's data"
@@ -291,9 +305,11 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
 
 /// Check the master-side rule of ING04 section 5.2 on a master netlist: no `cbus4` output and no `rom_addr` depends
 /// combinationally on the input `rdata`, through gates or through a flip-flop's asynchronous
-/// reset or set.  Every flip-flop in it is clocked by the input `clk`.
+/// reset or set.  Every flip-flop in it is clocked by the input `clk`, and none of those outputs
+/// depends on `clk` as data.
 pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
     let rdata = input_bit(net, "rdata").ok_or("a master has an input `rdata`")?;
+    let clk = input_bit(net, "clk").unwrap_or(0);
     bus_clocked(net)?;
     let set = cones(net)?;
     for p in &net.outputs {
@@ -301,13 +317,11 @@ pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
             continue;
         }
         for (k, &id) in p.bits.iter().enumerate() {
-            if set
-                .get(id as usize)
-                .copied()
-                .ok_or("output id out of range")?
-                & rdata
-                != 0
-            {
+            let m = *set.get(id as usize).ok_or("output id out of range")?;
+            if m & clk != 0 {
+                return Err(format!("{}[{k}] depends on the bus clk as data", p.name));
+            }
+            if m & rdata != 0 {
                 return Err(format!(
                     "{}[{k}] depends combinationally on rdata (through gates, or through a flip-flop's asynchronous reset or set): the question feeds on the answer",
                     p.name

@@ -73,20 +73,23 @@ fn the_planted_ram_bank_that_reads_wdata_is_refused_by_name() {
     check_cbus4_slave(&module(|b| ram_bank(b, 0, Plant::None))).unwrap();
 }
 
+/// The eight checked master outputs.
+const MASTER: [&str; 8] = [
+    "opa",
+    "rom_addr",
+    "cm_ram",
+    "exec",
+    "src_strobe",
+    "wdata",
+    "src",
+    "cm_rom",
+];
+
 #[test]
 fn a_master_may_not_put_the_answer_in_the_question() {
     let i = ["rdata", "x"];
     check_cbus4_master(&net(&i, &[("opa", &["x"]), ("acc", &["rdata"])])).unwrap();
-    for name in [
-        "opa",
-        "rom_addr",
-        "cm_ram",
-        "exec",
-        "src_strobe",
-        "wdata",
-        "src",
-        "cm_rom",
-    ] {
+    for name in MASTER {
         let e = check_cbus4_master(&net(&i, &[(name, &["x", "rdata"])])).unwrap_err();
         assert!(e.starts_with(&format!("{name}[0]")), "{e}");
     }
@@ -312,6 +315,41 @@ fn a_gated_or_derived_clock_and_a_missing_clk_are_refused() {
     assert_eq!(none, "flop 0 is clocked by `x[0]`, not the bus clk");
     let wide = e(&[("clk", 2), ("rdata", 1)], 2);
     assert_eq!(wide, "flop 0 is clocked by `clk[0]`, not the bus clk");
+}
+
+/// `clk` used as data changes an answer partway through a bus clock, with no flop anywhere.
+#[test]
+fn a_slave_whose_answer_is_gated_by_clk_is_refused() {
+    let with = ["clk", "exec", "src_strobe", "opa", "cm_rom", "cm_ram"];
+    check_cbus4_slave(&net(&with, &[("rdata", &ALL)])).unwrap();
+    let e = check_cbus4_slave(&net(&with, &[("rdata", &with)])).unwrap_err();
+    assert_eq!(e, "rdata[0] depends on the bus clk as data");
+}
+
+#[test]
+fn a_master_may_not_use_clk_as_data() {
+    let i = ["clk", "rdata", "x"];
+    check_cbus4_master(&net(&i, &[("exec", &["x"]), ("acc", &["clk"])])).unwrap();
+    for name in MASTER {
+        let e = check_cbus4_master(&net(&i, &[(name, &["x", "clk"])])).unwrap_err();
+        assert_eq!(e, format!("{name}[0] depends on the bus clk as data"));
+    }
+}
+
+/// With a flop on `clk`, the netlist format itself refuses `clk` as data.
+#[test]
+fn a_netlist_with_flops_that_reads_clk_as_data_is_not_valid() {
+    let mut net = hand_clocked(&[("clk", 1), ("x", 1), ("rdata", 1)], 2);
+    net.outputs[0].bits = vec![6]; // AND(clk, x)
+    let e = check_cbus4_master(&net).unwrap_err();
+    assert!(e.starts_with("not a valid netlist"), "{e}");
+}
+
+/// `clk` on a flop's `CLK` pin is its clock, not data: the flop's `Q` may be the answer.
+#[test]
+fn a_clk_clocked_flop_may_drive_the_answer() {
+    check_cbus4_slave(&clocked_by("clk", "wdata", "rdata", true)).unwrap();
+    check_cbus4_master(&clocked_by("clk", "rdata", "wdata", false)).unwrap();
 }
 
 const TOO_LARGE: &str = "netlist too large for the structural check";
