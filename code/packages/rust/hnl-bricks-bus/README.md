@@ -55,7 +55,18 @@ A monitor sees the wires, never a slave's state.  A slave that writes the wrong 
 for a bank that was not addressed, breaks no rule on the wires; only comparing its answers with a
 reference finds it (the replay test shows both halves).  The structural checks look at the shape
 of a netlist, not at its values.  "Within a clock" means through gates and through a flip-flop's
-asynchronous reset or set pins; what reaches `D` shows only a clock later.
+asynchronous reset or set pins; what reaches `D` shows only a clock later.  That holds only for edges of the
+bus clock, so both checks also require every flip-flop to be clocked by the 1-bit input `clk`
+itself (no other input, no gated or derived clock).
+
+### Notes on the structural checks
+
+* A netlist may have at most 64 input ports: a cone is held as a `u64` mask, one bit per port.
+* The cone masks are 8 bytes per id, so a maximal netlist (2^23 ids) makes a check allocate up to
+  64 MiB.
+* On a master only the eight named outputs of ING04 section 5.2 are checked (`exec`,
+  `src_strobe`, `src`, `cm_rom`, `cm_ram`, `opa`, `wdata`, `rom_addr`).  Any other output may
+  depend on `rdata`.
 
 ## Where it fits
 

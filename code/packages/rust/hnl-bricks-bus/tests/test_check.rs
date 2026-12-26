@@ -6,7 +6,7 @@ use common::module;
 use common::slaves::{ram_bank, Plant};
 use hnl_bricks_bus::*;
 use hnl_builder::NetlistBuilder;
-use hnl_flat::{FlatNetlist, InputPort, OutputPort};
+use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort};
 
 /// A netlist with the named 1-bit inputs and one output per `(name, inputs ANDed)`.
 fn net(inputs: &[&str], outputs: &[(&str, &[&str])]) -> FlatNetlist {
@@ -219,6 +219,99 @@ fn a_master_may_not_put_the_answer_in_the_question_through_a_reset_or_set() {
             check_cbus4_master(&net).unwrap();
         }
     }
+}
+
+/// A netlist with inputs `clk x exec src_strobe opa cm_ram` plus `data`, one `DFF(d=1)` clocked
+/// by the input `clock`, and `out = AND(exec, opa, cm_ram, src_strobe, q)` (or `q` alone).
+fn clocked_by(clock: &str, data: &str, out: &str, gated: bool) -> FlatNetlist {
+    module(|b: &mut NetlistBuilder| {
+        b.define_module("clocked", |m| {
+            let names = ["clk", "x", "exec", "src_strobe", "opa", "cm_ram", data];
+            let sigs: Vec<_> = names.iter().map(|n| (*n, m.input_bit(n))).collect();
+            let sig = |n: &str| sigs.iter().find(|(k, _)| *k == n).unwrap().1;
+            let one = m.konst(true);
+            let q = m.dff(one, sig(clock));
+            let y = if gated {
+                let from = [sig("exec"), sig("opa"), sig("cm_ram"), sig("src_strobe"), q];
+                m.and_n(&from)
+            } else {
+                q
+            };
+            m.output_sig(out, y);
+        });
+        "clocked".to_string()
+    })
+}
+
+/// A flop on another wire has edges inside a bus clock, which the cone walk cannot see.
+#[test]
+fn a_flop_not_clocked_by_the_bus_clk_is_refused() {
+    check_cbus4_slave(&clocked_by("clk", "wdata", "rdata", true)).unwrap();
+    let e = check_cbus4_slave(&clocked_by("wdata", "wdata", "rdata", true)).unwrap_err();
+    assert_eq!(e, "flop 0 is clocked by `wdata[0]`, not the bus clk");
+
+    check_cbus4_master(&clocked_by("clk", "rdata", "wdata", false)).unwrap();
+    let e = check_cbus4_master(&clocked_by("rdata", "rdata", "wdata", false)).unwrap_err();
+    assert_eq!(e, "flop 0 is clocked by `rdata[0]`, not the bus clk");
+}
+
+/// Hand-built: inputs in the order given (ids from 2), one flop on id `clock`, then one cell
+/// `AND2(2, 3)`, and an output `opa` that reads the flop.
+fn hand_clocked(inputs: &[(&str, u32)], clock: u32) -> FlatNetlist {
+    let q = 2 + inputs.iter().map(|(_, w)| w).sum::<u32>();
+    FlatNetlist {
+        top: "hand".to_string(),
+        inputs: inputs
+            .iter()
+            .map(|&(n, width)| InputPort {
+                name: n.to_string(),
+                width,
+            })
+            .collect(),
+        outputs: vec![OutputPort {
+            name: "opa".to_string(),
+            bits: vec![q],
+        }],
+        flops: vec![Flop {
+            kind: FlopKind::Dff,
+            d: 1,
+            clk: clock,
+            r: None,
+            s: None,
+        }],
+        cells: vec![Cell {
+            kind: CellKind::And2,
+            ins: vec![2, 3],
+        }],
+        ..FlatNetlist::default()
+    }
+}
+
+#[test]
+fn a_gated_or_derived_clock_and_a_missing_clk_are_refused() {
+    let e = |i: &[(&str, u32)], c| check_cbus4_master(&hand_clocked(i, c)).unwrap_err();
+    let i = [("clk", 1), ("x", 1), ("rdata", 1)];
+    // The control: without the gate (which uses `clk` as data) the flop on `clk` is fine.
+    let mut plain = hand_clocked(&i, 2);
+    plain.cells.clear();
+    check_cbus4_master(&plain).unwrap();
+    // Ids: clk=2, x=3, rdata=4, q=5, AND(clk, x)=6.
+    for (clock, what) in [
+        (6, "the output of cell 0"),
+        (5, "the output of flop 0"),
+        (3, "`x[0]`"),
+        (0, "the constant 0"),
+    ] {
+        assert_eq!(
+            e(&i, clock),
+            format!("flop 0 is clocked by {what}, not the bus clk")
+        );
+    }
+    // No input `clk` at all, and a `clk` that is not one wire.
+    let none = e(&[("x", 1), ("y", 1), ("rdata", 1)], 2);
+    assert_eq!(none, "flop 0 is clocked by `x[0]`, not the bus clk");
+    let wide = e(&[("clk", 2), ("rdata", 1)], 2);
+    assert_eq!(wide, "flop 0 is clocked by `clk[0]`, not the bus clk");
 }
 
 const TOO_LARGE: &str = "netlist too large for the structural check";

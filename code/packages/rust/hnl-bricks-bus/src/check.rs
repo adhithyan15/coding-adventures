@@ -23,6 +23,15 @@
 //! `q_eff = R ? 0 : S ? 1 : Q`), so the walk carries on through `R` and `S`.  `D` and `CLK` are
 //! not followed.
 //!
+//! ## The clock rule
+//!
+//! Not following `D` and `CLK` is sound only if "a clock edge" means an edge of the **bus
+//! clock**.  So both checks refuse any flop whose `CLK` pin is not the 1-bit input `clk` itself:
+//! not another input, not a gated or derived clock, and no flop at all when there is no such
+//! input.  Otherwise `DFF(d=1, clk=wdata)` would look registered while `Q` changes on an edge of
+//! `wdata`, in the middle of a bus clock.  The reference simulator cannot show this (it steps
+//! every flop together, whatever its `CLK` pin reads), so the shape check has to.
+//!
 //! ```text
 //!    exec ──┐
 //!    opa  ──┼──[ AND/OR ]── rdata
@@ -41,7 +50,7 @@
 //! These are **structural** checks: a netlist can have the right cone and still be wrong.  The
 //! values are the monitor's and the replay's job.
 
-use hnl_flat::{FlatNetlist, Limits};
+use hnl_flat::{escape_token, FlatNetlist, Limits};
 
 /// The signals only the master drives (ING04 section 5.2), plus the clock and reset.
 pub const CBUS4_MASTER_SIGNALS: [&str; 9] = [
@@ -91,6 +100,58 @@ fn checked_size(input_bits: Option<u64>, flops: usize, cells: usize) -> Result<u
         return Err(too_large());
     }
     usize::try_from(ids).map_err(|_| too_large())
+}
+
+/// Refuse a flop that is not clocked by the bus clock: the 1-bit input named `clk` (see the
+/// module documentation, "The clock rule").
+///
+/// Ids are handed out as in [`cones`]: 0 and 1 are the constants, then every input port takes
+/// `width` ids in order.  This runs before the netlist is validated, so that the answer names the
+/// offending wire; hence it only adds (saturating) and never indexes or allocates by a width.
+fn bus_clocked(net: &FlatNetlist) -> Result<(), String> {
+    let mut at = 2u64;
+    let mut clk = None;
+    for p in &net.inputs {
+        if p.name == "clk" && p.width == 1 {
+            clk = Some(at);
+        }
+        at = at.saturating_add(u64::from(p.width));
+    }
+    match net
+        .flops
+        .iter()
+        .enumerate()
+        .find(|(_, f)| Some(u64::from(f.clk)) != clk)
+    {
+        Some((k, f)) => Err(format!(
+            "flop {k} is clocked by {}, not the bus clk",
+            wire_name(net, f.clk)
+        )),
+        None => Ok(()),
+    }
+}
+
+/// What drives id `id`, for an error message.  Names are escaped and cut short, because the
+/// netlist has not been validated.
+fn wire_name(net: &FlatNetlist, id: u32) -> String {
+    let id = u64::from(id);
+    if id < 2 {
+        return format!("the constant {id}");
+    }
+    let mut at = 2u64;
+    for p in &net.inputs {
+        let next = at.saturating_add(u64::from(p.width));
+        if id < next {
+            return format!("`{}[{}]`", escape_token(p.name.as_bytes()), id - at);
+        }
+        at = next;
+    }
+    let flops = net.flops.len() as u64;
+    if id - at < flops {
+        format!("the output of flop {}", id - at)
+    } else {
+        format!("the output of cell {}", id - at - flops)
+    }
 }
 
 /// For every bit id of `net`, which input ports (by index) its combinational cone reaches, as a
@@ -176,6 +237,7 @@ fn input_bit(net: &FlatNetlist, name: &str) -> Option<u64> {
 
 /// Check the shape of a `cbus4` slave netlist: see the module documentation.  A slave has the
 /// master signals it needs as inputs, an output `rdata`, and any number of pin outputs of its own.
+/// Every flip-flop in it is clocked by the input `clk`.
 pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
     if let Some(p) = net
         .outputs
@@ -201,6 +263,7 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
     }
     // A slave need not take `wdata` at all (a read-only one); then nothing can reach it.
     let wdata = input_bit(net, "wdata").unwrap_or(0);
+    bus_clocked(net)?;
     let set = cones(net)?;
     for (k, &id) in rdata.bits.iter().enumerate() {
         if id < 2 {
@@ -228,9 +291,10 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
 
 /// Check the master-side rule of ING04 section 5.2 on a master netlist: no `cbus4` output and no `rom_addr` depends
 /// combinationally on the input `rdata`, through gates or through a flip-flop's asynchronous
-/// reset or set.
+/// reset or set.  Every flip-flop in it is clocked by the input `clk`.
 pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
     let rdata = input_bit(net, "rdata").ok_or("a master has an input `rdata`")?;
+    bus_clocked(net)?;
     let set = cones(net)?;
     for p in &net.outputs {
         if !MASTER_OUTPUTS.contains(&p.name.as_str()) {

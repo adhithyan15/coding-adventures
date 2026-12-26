@@ -10,6 +10,9 @@
   combinationally, drives no master signal and no same-clock path leads from `wdata` to its
   `rdata`; no same-clock path leads from `rdata` to a master output).  A same-clock path goes
   through gates and through a flip-flop's asynchronous reset or set pins, not through `D`.
+- Both checks require every flip-flop to be clocked by the 1-bit input `clk`: a flop on any other
+  wire, or on a gated or derived clock, would change within a bus clock where the cone walk does
+  not look.
 - Both checks refuse a netlist that is not valid HNLF, and one too large to analyse (more than
   2^20 input bits or 2^23 ids), before allocating for it.
 - Tests: the traffic of real 4004 programs from `intel4004-simulator` replayed through the
