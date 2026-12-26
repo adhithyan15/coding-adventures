@@ -1,0 +1,1 @@
+- Added create-or-load persistence that never overwrites an existing credential.

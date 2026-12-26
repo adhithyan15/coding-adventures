@@ -21,8 +21,12 @@ import (
 // ValidateNoTrackedNodeModules fails when any tracked path has a path component
 // named node_modules. The check uses NUL-delimited index output so whitespace,
 // tabs, and newlines in filenames cannot make a tracked artifact invisible.
-func ValidateNoTrackedNodeModules(repoRoot string) error {
-	cmd := gitexec.Command(repoRoot, "ls-files", "--stage", "-z")
+//
+// git is the program and environment the composer resolved (issue #22197):
+// an inherited GIT_INDEX_FILE or GIT_DIR cannot point the check at another
+// index. The zero value fails the validation rather than passing it.
+func ValidateNoTrackedNodeModules(git gitexec.Git, repoRoot string) error {
+	cmd := git.Command(repoRoot, "ls-files", "--stage", "-z")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

@@ -8,8 +8,10 @@ readme = "README.md"
 
 [dependencies]
 
-# The trusted kernel certifies the solver's UNSAT answers in tests. It is a
-# dev-dependency only: the kernel never depends on the solver (VER11 §3.1),
-# and the solver does not need the kernel to run.
+# The trusted kernels certify the solver's UNSAT answers in tests. They are
+# dev-dependencies only: a kernel never depends on the solver (VER11 §3.1),
+# and the solver does not need either to run. `lrat-check` is the second,
+# independently written checker (VER11 section 8).
 [dev-dependencies]
 drat-check = { path = "../drat-check" }
+lrat-check = { path = "../lrat-check" }

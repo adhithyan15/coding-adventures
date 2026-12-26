@@ -82,6 +82,13 @@ pub enum StateMachineOutcome {
     /// In `state`, no transition guard holds and no exit criterion holds — a dead
     /// end; a grounded abstention ("no transition applies in state …").
     Stuck { state: String },
+    /// A presence guard's proof search hit the resolver limit. Reading that as
+    /// "does not hold" could take a later transition or halt early.
+    SearchLimit {
+        state: String,
+        phase: FailurePhase,
+        expression: String,
+    },
     /// An expression could only be decided after discarding exact input
     /// identity, so the machine abstained there.
     ///
@@ -196,6 +203,7 @@ impl StateMachineOutcome {
             StateMachineOutcome::StepBudgetExceeded { .. } => "step_budget_exceeded",
             StateMachineOutcome::NonTerminating { .. } => "non_terminating",
             StateMachineOutcome::Stuck { .. } => "stuck",
+            StateMachineOutcome::SearchLimit { .. } => "search_limit_exceeded",
             StateMachineOutcome::PrecisionLoss { .. } => "precision_loss",
             StateMachineOutcome::ComputationError { .. } => "computation_error",
         }
@@ -314,6 +322,16 @@ pub fn run_state_machine(sm: &LoweredStateMachine, base_kb: &KnowledgeBase) -> S
                         },
                     };
                 }
+                GuardEvaluation::SearchLimit => {
+                    return StateMachineRun {
+                        outcome: StateMachineOutcome::SearchLimit {
+                            state: state.clone(),
+                            phase: FailurePhase::ExitGuard,
+                            expression: render_guard(&exit.guard),
+                        },
+                        steps: trace,
+                    };
+                }
                 GuardEvaluation::PrecisionLoss => {
                     return StateMachineRun {
                         outcome: StateMachineOutcome::PrecisionLoss {
@@ -388,6 +406,16 @@ pub fn run_state_machine(sm: &LoweredStateMachine, base_kb: &KnowledgeBase) -> S
                     selected = Some(transition);
                     break;
                 }
+                GuardEvaluation::SearchLimit => {
+                    return StateMachineRun {
+                        outcome: StateMachineOutcome::SearchLimit {
+                            state: state.clone(),
+                            phase: FailurePhase::TransitionGuard,
+                            expression: render_guard(&transition.guard),
+                        },
+                        steps: trace,
+                    };
+                }
                 GuardEvaluation::PrecisionLoss => {
                     return StateMachineRun {
                         outcome: StateMachineOutcome::PrecisionLoss {
@@ -451,6 +479,8 @@ pub fn run_state_machine(sm: &LoweredStateMachine, base_kb: &KnowledgeBase) -> S
 enum GuardEvaluation {
     Holds,
     DoesNotHold,
+    /// The search for a presence guard gave up, so it is neither.
+    SearchLimit,
     PrecisionLoss,
     ComputationError(ComputationFailure),
 }
@@ -496,7 +526,9 @@ fn evaluate_guard(g: &LoweredGuard, kb: &KnowledgeBase) -> GuardEvaluation {
                 return GuardEvaluation::Holds;
             }
             let dag = enumerate_all(&g.subject, kb);
-            if dag.proofs.is_empty() {
+            if dag.truncated {
+                GuardEvaluation::SearchLimit
+            } else if dag.proofs.is_empty() {
                 GuardEvaluation::DoesNotHold
             } else {
                 GuardEvaluation::Holds

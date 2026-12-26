@@ -4,7 +4,8 @@
 //! 1. the layout tokens, parsed declarations and checker output of the two
 //!    repository specifications hash to the values the *pre-change* crate
 //!    produced (printed from `origin/main` before the change and pinned here);
-//! 2. every `.warrant` file under `code/specs` parses and type-checks, and the
+//! 2. every `.warrant` file directly in `code/specs`, and every contract
+//!    `code/specs/contracts/<c>/<c>.warrant`, parses and type-checks, and the
 //!    documents that existed before WX-B (`V0_DOCUMENTS`) are still v0;
 //! 3. for every package that binds a specification (`evidence.bindings`),
 //!    regenerating the evidence harness reproduces the checked-in file byte for
@@ -18,8 +19,12 @@
 //! what `gen_evidence --check` does).  It never relaxes the v0 assertions: the
 //! v0 documents are pinned by name, so a v0 document cannot silently become v1.
 
+#[path = "support/warrant_docs.rs"]
+mod warrant_docs;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use warrant_docs::warrant_documents;
 
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
@@ -171,14 +176,21 @@ fn repo_root() -> PathBuf {
 const V0_DOCUMENTS: [&str; 2] = ["ct-compare", "gf256"];
 
 fn warrant_files() -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(repo_root().join("code/specs"))
-        .expect("code/specs")
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "warrant"))
-        .collect();
-    out.sort();
-    out
+    warrant_documents(&repo_root().join("code/specs")).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Admit, lay out, parse and check one document; answer its language version.
+fn check_document(path: &Path) -> Result<Version, String> {
+    let fail = |e: String| format!("{}: {e}", path.display());
+    let bytes = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
+    let doc = SourceDocument::admit(&bytes, SourceLimits::default())
+        .map_err(|e| fail(format!("{e:?}")))?;
+    let layout =
+        capture_layout(&doc, LayoutLimits::default()).map_err(|e| fail(format!("{e:?}")))?;
+    let file = parse_document(&layout, &doc, ParserLimits::default())
+        .map_err(|e| fail(format!("{e:?}")))?;
+    check_warrant(&file).map_err(|e| fail(format!("{e:?}")))?;
+    Ok(file.version)
 }
 
 #[test]
@@ -234,20 +246,15 @@ fn every_warrant_file_in_the_repository_still_checks_and_the_v0_ones_stay_v0() {
     );
     let mut v0_seen = Vec::new();
     for path in files {
-        let bytes = std::fs::read(&path).unwrap();
-        let doc = SourceDocument::admit(&bytes, SourceLimits::default()).unwrap();
-        let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
-        let file = parse_document(&layout, &doc, ParserLimits::default())
-            .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
+        let version = check_document(&path).unwrap_or_else(|e| panic!("{e}"));
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
         // None of the documents that predate WX-B carries the `v1` header:
         // that is what "no existing document changes meaning" rests on.  A
         // newer document may be v1 (it opts in explicitly with the header).
         if V0_DOCUMENTS.contains(&stem.as_str()) {
-            assert_eq!(file.version, Version::V0, "{}", path.display());
+            assert_eq!(version, Version::V0, "{}", path.display());
             v0_seen.push(stem);
         }
-        check_warrant(&file).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
     }
     v0_seen.sort();
     assert_eq!(v0_seen, V0_DOCUMENTS, "every pinned v0 document is present");
@@ -412,4 +419,111 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
         table_packages.contains(&"board-vm-protocol".to_string()),
         "CRC table adopter was not discovered"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The scan itself, on throwaway trees: it must find a contract, fail on a
+// broken one, and refuse every other place a document could hide.
+// ---------------------------------------------------------------------------
+
+/// A minimal document that parses and checks.
+const GOOD: &str = "warrant m v1\n  error E = A\n";
+
+/// A fresh specs directory holding `files` (relative path, contents).
+fn specs_tree(label: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("warrant-docs-{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    root
+}
+
+#[test]
+fn a_contract_document_is_found_and_checked() {
+    let root = specs_tree(
+        "found",
+        &[
+            ("top.warrant", GOOD),
+            ("contracts/lz/lz.warrant", GOOD),
+            ("contracts/lz/README.md", "prose"),
+            ("contracts/README.md", "prose"),
+        ],
+    );
+    let found = warrant_documents(&root).unwrap();
+    assert_eq!(
+        found,
+        [
+            root.join("top.warrant"),
+            root.join("contracts/lz/lz.warrant")
+        ]
+    );
+    for path in found {
+        check_document(&path).unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_contract_document_with_a_syntax_error_fails_the_check() {
+    let root = specs_tree(
+        "broken",
+        &[("contracts/lz/lz.warrant", "warrant m v1\n  error = = =\n")],
+    );
+    let found = warrant_documents(&root).unwrap();
+    assert_eq!(found.len(), 1, "the broken document must be scanned");
+    let error = check_document(&found[0]).expect_err("a syntax error must fail");
+    assert!(error.contains("lz.warrant"), "{error}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn misnamed_and_nested_contract_documents_are_refused() {
+    for (label, rel, why) in [
+        (
+            "misnamed",
+            "contracts/lz/other.warrant",
+            "must be contracts",
+        ),
+        ("loose", "contracts/lz.warrant", "must be contracts"),
+        ("dotted", "contracts/l.z/l.z.warrant", "must be contracts"),
+        (
+            "nested",
+            "contracts/lz/sub/sub.warrant",
+            "nested too deeply",
+        ),
+        ("deeper", "contracts/lz/a/b/lz.warrant", "nested too deeply"),
+    ] {
+        let root = specs_tree(label, &[(rel, GOOD)]);
+        let error = warrant_documents(&root).expect_err(label);
+        assert!(error.contains(why), "{label}: {error}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinks_under_contracts_are_refused() {
+    use std::os::unix::fs::symlink;
+    // (label, the link to create, what it points at).  The targets are real
+    // and legal, so the only thing wrong is the link.
+    for (label, link, target) in [
+        ("file", "contracts/lz/lz.warrant", "real/lz/lz.warrant"),
+        ("directory", "contracts/lz", "real/lz"),
+        ("root", "contracts", "real"),
+        ("below", "contracts/ok/sub/link", "real"),
+    ] {
+        let root = specs_tree(&format!("link-{label}"), &[("real/lz/lz.warrant", GOOD)]);
+        std::fs::create_dir_all(root.join(link).parent().unwrap()).unwrap();
+        symlink(root.join(target), root.join(link)).unwrap();
+        let error = warrant_documents(&root).expect_err(label);
+        assert!(
+            error.contains("symlinks are refused") || error.contains("real directory"),
+            "{label}: {error}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

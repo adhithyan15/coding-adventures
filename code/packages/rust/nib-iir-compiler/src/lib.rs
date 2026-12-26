@@ -834,6 +834,23 @@ impl Compiler {
         out: &mut Vec<IIRInstr>,
     ) -> Result<String, CompileError> {
         // primary is one of: INT_LIT | HEX_LIT | NAME | call_expr | "(" expr ")" | …
+        // `true` / `false` (NIB00 N1, S8 / #21479).  They are `bool` primaries, so
+        // they materialise as a `bool`-typed `const` with a boolean immediate
+        // (`Operand::Bool`), the same type a comparison's destination carries.
+        // The immediate must be a boolean, not the integer 1 or 0: the VM's `==`
+        // compares tagged values, so `(x > y) == true` is false for a `Bool`
+        // result against an `Int(1)` literal.
+        // This used to fall through to the `primary: primary` error below, because
+        // `parse_literal` only knows the integer token kinds.
+        if let Some(value) = parse_bool_literal(node) {
+            let v = self.fresh_var();
+            self.emit_to(
+                out,
+                IIRInstr::new("const", Some(v.clone()), vec![Operand::Bool(value)], "bool"),
+            );
+            return Ok(v);
+        }
+
         if let Some(value) = parse_literal(node) {
             let v = self.fresh_var();
             // An integer literal materialises as `i64` (the machine-word convention
@@ -1858,6 +1875,18 @@ fn fold_const_primary(
             .ok_or_else(|| format!("unknown const `{name}` in const-expression"));
     }
     fold_single_const_child(node, consts, declared)
+}
+
+/// The value of a `true` / `false` primary, or `None` for any other
+/// primary.  Only a keyword token that is a *direct* child of `primary` counts,
+/// so `(true)` (a parenthesised `expr` child) is reached through the
+/// parenthesis path instead.
+fn parse_bool_literal(node: &GrammarASTNode) -> Option<bool> {
+    node.children.iter().find_map(|child| match child {
+        ASTNodeOrToken::Token(token) if token.value == "true" => Some(true),
+        ASTNodeOrToken::Token(token) if token.value == "false" => Some(false),
+        _ => None,
+    })
 }
 
 fn parse_const_literal(node: &GrammarASTNode) -> Option<i64> {
@@ -3314,6 +3343,27 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// #21479: `true` / `false` lower to a `bool`-typed `const` holding `Operand::Bool` instead
+    /// of failing with `primary: primary`.
+    #[test]
+    fn bool_literals_lower_to_bool_consts() {
+        for (src, want) in [
+            ("fn main() -> u8 { if true { return 1; } return 0; }", true),
+            (
+                "fn main() -> u8 { let b: bool = false; if b { return 1; } return 0; }",
+                false,
+            ),
+        ] {
+            let m = compile_source(src, "test").unwrap_or_else(|e| panic!("{src}: {e}"));
+            assert!(
+                m.functions[0].instructions.iter().any(|i| i.op == "const"
+                    && i.type_hint == "bool"
+                    && i.srcs == vec![Operand::Bool(want)]),
+                "{src}: expected a bool const {want}"
+            );
+        }
     }
 
     #[test]

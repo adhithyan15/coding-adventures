@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -128,24 +128,23 @@ func refuseDirty(src Source) error {
 	for _, f := range u[:min(3, len(u))] {
 		shown = append(shown, short(f))
 	}
-	return fmt.Errorf("tree is not clean: %d untracked file(s), e.g. %s (run legacy-plan before any BUILD)",
-		len(u), strings.Join(shown, ", "))
+	return errTreeNotClean(len(u), strings.Join(shown, ", "))
 }
 
 // BuildPlan computes every package's legacy key for opt.OS (KILN03).
 func BuildPlan(g *Graph, opt Options) (*Plan, error) {
 	if opt.Source == nil || opt.Host == nil {
-		return nil, fmt.Errorf("legacy plan: source and host are required")
+		return nil, errors.New(msgLegacySrcHost)
 	}
 	known := false
 	for _, o := range OSes {
 		known = known || o == opt.OS
 	}
 	if !known {
-		return nil, fmt.Errorf("legacy plan: unknown os %q (want linux, darwin or windows)", short(opt.OS))
+		return nil, errUnknownOS(msgLegacyPlanP, short(opt.OS), msgWantOSes)
 	}
 	if opt.Arch != "x64" && opt.Arch != "arm64" {
-		return nil, fmt.Errorf("legacy plan: unknown arch %q", short(opt.Arch))
+		return nil, errUnknownArch(msgLegacyPlanP, short(opt.Arch))
 	}
 	if err := refuseDirty(opt.Source); err != nil {
 		return nil, err
@@ -187,7 +186,7 @@ func BuildPlan(g *Graph, opt Options) (*Plan, error) {
 	if err := forEach(len(recs), opt.workers(), func(i int) error {
 		r, err := pl.record(i)
 		if err != nil {
-			return fmt.Errorf("package %s: %w", short(g.Packages[i].Name), err)
+			return errPackage(short(g.Packages[i].Name), err)
 		}
 		recs[i] = r
 		return nil
@@ -556,10 +555,10 @@ func (p *Plan) Marshal() ([]byte, error) {
 func ParsePlan(data []byte) (*Plan, error) {
 	var p Plan
 	if err := strictDecode(data, &p); err != nil {
-		return nil, fmt.Errorf("plan: %w", err)
+		return nil, wrap(msgPlan, err)
 	}
 	if p.Schema != PlanSchema {
-		return nil, fmt.Errorf("plan: schema %q, want %q", short(p.Schema), PlanSchema)
+		return nil, errSchema(msgPlan, short(p.Schema), PlanSchema)
 	}
 	return &p, nil
 }
@@ -576,14 +575,14 @@ func ReadPlanFile(path string) (*Plan, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("plan %s: not a regular file", path)
+		return nil, errNotRegular(msgPlan, path)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxPlanBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > MaxPlanBytes {
-		return nil, fmt.Errorf("plan %s exceeds the %d byte limit", path, MaxPlanBytes)
+		return nil, errExceedsLimit(msgPlan+msgSpace+path, MaxPlanBytes)
 	}
 	return ParsePlan(data)
 }
@@ -606,7 +605,7 @@ func (p *Plan) Find(name string) (Record, bool) {
 func WriteFileAtomic(path string, data []byte) error {
 	if fi, err := os.Lstat(path); err == nil {
 		if !fi.Mode().IsRegular() {
-			return fmt.Errorf("%s: refusing to replace a symlink or non-regular file", path)
+			return errNoReplace(path)
 		}
 	} else if !os.IsNotExist(err) {
 		return err

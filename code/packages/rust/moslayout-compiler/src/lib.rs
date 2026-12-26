@@ -667,6 +667,9 @@ pub enum ErrorKind {
     InvalidPrimitiveUsage,
     /// The AST has an unexpected shape (internal error).
     InternalError,
+    /// The interface descriptor passed to [`validate`] is not a well-formed
+    /// mosmodel descriptor (#22282, UI14 §9). Nothing is checked against it.
+    MalformedInterface,
 }
 
 impl std::fmt::Display for CompileError {
@@ -807,7 +810,15 @@ pub fn validate(
 
     // Build known slot/emit name sets from interface descriptor.
     let (known_slots, known_emits, slot_kinds) = if let Some(json) = interface_json {
-        parse_interface_sets(json)
+        // A corrupted hand-off is refused before anything is checked
+        // against it (#22282): an empty or partial slot set would blame
+        // the layout for the descriptor's defect, or pass it vacuously.
+        parse_interface_sets(json).map_err(|message| {
+            vec![CompileError {
+                kind: ErrorKind::MalformedInterface,
+                message,
+            }]
+        })?
     } else {
         (HashSet::new(), HashSet::new(), HashMap::new())
     };
@@ -822,7 +833,7 @@ pub fn validate(
     // `index:`) bindings onto the stack for the duration of its
     // children walk. The stack is per-call rather than per-tree-level
     // — siblings never see each other's bindings, only ancestors'.
-    let loop_bindings: HashSet<String> = HashSet::new();
+    let mut loop_bindings: HashSet<String> = HashSet::new();
     let mut child_mount_count = 0;
 
     if def.root.is_child_slot_mount() {
@@ -839,7 +850,7 @@ pub fn validate(
         &known_emits,
         &slot_kinds,
         has_interface,
-        &loop_bindings,
+        &mut loop_bindings,
         &mut child_mount_count,
         &mut parts,
         &mut part_names,
@@ -867,7 +878,7 @@ fn validate_node(
     known_emits: &HashSet<String>,
     slot_kinds: &HashMap<String, InterfaceSlotKind>,
     has_interface: bool,
-    loop_bindings: &HashSet<String>,
+    loop_bindings: &mut HashSet<String>,
     child_mount_count: &mut usize,
     parts: &mut Vec<PartEntry>,
     part_names: &mut HashSet<String>,
@@ -916,8 +927,7 @@ fn validate_node(
     // landmark is the defect the primitive exists to fix: a pane the screen
     // reader announces as "pane" is no better than the two `Column`s it
     // replaced, and by lowering time the author is gone.
-    if node.tag == "HostNavigationSplit"
-        && !node.props.iter().any(|prop| prop.name == "pane-title")
+    if node.tag == "HostNavigationSplit" && !node.props.iter().any(|prop| prop.name == "pane-title")
     {
         errors.push(CompileError {
             kind: ErrorKind::InvalidPrimitiveUsage,
@@ -1061,34 +1071,23 @@ fn validate_node(
     // wins?") — defaulting to "For wins" by construction since the
     // loop_bindings scope is checked before the slot-known set in any
     // emitter's name-resolution.
-    let child_loop_bindings: HashSet<String> = if node.tag == "For" {
-        let mut extended = loop_bindings.clone();
-        if let Some(as_name) =
-            node.props
-                .iter()
-                .find(|p| p.name == "as")
-                .and_then(|p| match &p.value {
-                    LayoutPropValue::Keyword(s) => Some(s.clone()),
-                    _ => None,
-                })
-        {
-            extended.insert(as_name);
+    //
+    // The scope is one set for the whole walk, changed in place: a `For`
+    // adds its first `as:` and `index:` for its children and takes out
+    // again what it added. Copying it for every node's children cost
+    // O(scope × nodes), and binder names can be long (#22424 review).
+    let mut added: Vec<String> = Vec::new();
+    if node.tag == "For" {
+        for binder in ["as", "index"] {
+            let first = node.props.iter().find(|p| p.name == binder);
+            if let Some(LayoutPropValue::Keyword(name)) = first.map(|p| &p.value) {
+                if !loop_bindings.contains(name) {
+                    loop_bindings.insert(name.clone());
+                    added.push(name.clone());
+                }
+            }
         }
-        if let Some(idx_name) = node
-            .props
-            .iter()
-            .find(|p| p.name == "index")
-            .and_then(|p| match &p.value {
-                LayoutPropValue::Keyword(s) => Some(s.clone()),
-                _ => None,
-            })
-        {
-            extended.insert(idx_name);
-        }
-        extended
-    } else {
-        loop_bindings.clone()
-    };
+    }
 
     // Recurse into children.
     for child in &node.children {
@@ -1098,12 +1097,15 @@ fn validate_node(
             known_emits,
             slot_kinds,
             has_interface,
-            &child_loop_bindings,
+            loop_bindings,
             child_mount_count,
             parts,
             part_names,
             errors,
         );
+    }
+    for name in added {
+        loop_bindings.remove(&name);
     }
 }
 
@@ -1154,8 +1156,19 @@ fn validate_for_node(
     let mut saw_each = false;
     let mut saw_as = false;
     let mut saw_index = false;
+    // How many times each of `each:`, `as:` and `index:` appears. Each may
+    // appear once (UI29 §3.1, #22424): a loop iterates one collection and
+    // binds one element and one index. A repeat is reported once per prop,
+    // with its count, however many times it repeats.
+    let mut counts = [("each:", 0usize), ("as:", 0), ("index:", 0)];
 
     for prop in &node.props {
+        if let Some((_, count)) = counts
+            .iter_mut()
+            .find(|(name, _)| name.trim_end_matches(':') == prop.name)
+        {
+            *count += 1;
+        }
         match prop.name.as_str() {
             "each" => {
                 saw_each = true;
@@ -1233,6 +1246,19 @@ fn validate_for_node(
                     ),
                 });
             }
+        }
+    }
+
+    for (prop, count) in counts {
+        if count > 1 {
+            errors.push(CompileError {
+                kind: ErrorKind::InvalidPrimitiveUsage,
+                message: format!(
+                    "`For` binds `{prop}` more than once ({count} times); a loop iterates one \
+                     collection and binds one element (`as:`) and at most one index \
+                     (`index:`) (UI29 §3.1)"
+                ),
+            });
         }
     }
 
@@ -1353,7 +1379,7 @@ fn check_bare_names(
         omitted: 0,
         errors,
     };
-    walk.visit(&def.root, None, &HashSet::new());
+    walk.visit(&def.root, None, &mut HashSet::new());
     if walk.omitted > 0 {
         let component = echo(&def.component_name);
         walk.errors.push(CompileError {
@@ -1389,7 +1415,7 @@ impl BareNameCheck<'_> {
 
     /// Visit `node`, the `position`-th child of its parent (`None` for the
     /// root), with `loops` the `For` bindings in scope.
-    fn visit(&mut self, node: &LayoutNode, position: Option<usize>, loops: &HashSet<String>) {
+    fn visit(&mut self, node: &LayoutNode, position: Option<usize>, loops: &mut HashSet<String>) {
         let tag = echo(&node.tag);
         self.path.push(match (&node.part_name, position) {
             (Some(part), _) => format!("{tag}[{}]", echo(part)),
@@ -1415,25 +1441,29 @@ impl BareNameCheck<'_> {
         }
 
         // A `For`'s own props are evaluated outside it; only its children
-        // see its `as:` and `index:`. Only a `For` adds bindings, so only a
-        // `For` pays for a copy of the scope; every other node passes its
-        // own scope down unchanged.
+        // see its `as:` and `index:`. The scope is one set for the whole
+        // walk, changed in place: a `For` adds the names it binds that are
+        // not bound yet, and takes them out after its children. Copying it
+        // at every `For` cost O(depth × loops × scope); with 20,000 repeated
+        // `as:` over 20,000 nested loops, 18 s (#22424 review).
+        let mut added = Vec::new();
         if node.tag == "For" {
-            let mut inner = loops.clone();
             for prop in &node.props {
                 if let ("as" | "index", LayoutPropValue::Keyword(name)) =
                     (prop.name.as_str(), &prop.value)
                 {
-                    inner.insert(name.clone());
+                    if !loops.contains(name) {
+                        loops.insert(name.clone());
+                        added.push(name.clone());
+                    }
                 }
             }
-            for (index, child) in node.children.iter().enumerate() {
-                self.visit(child, Some(index), &inner);
-            }
-        } else {
-            for (index, child) in node.children.iter().enumerate() {
-                self.visit(child, Some(index), loops);
-            }
+        }
+        for (index, child) in node.children.iter().enumerate() {
+            self.visit(child, Some(index), loops);
+        }
+        for name in added {
+            loops.remove(&name);
         }
         self.path.pop();
     }
@@ -2299,10 +2329,23 @@ fn unescape_string_literal(raw: &str) -> Result<String, CompileError> {
 // Interface descriptor parsing (for validation)
 // ===========================================================================
 
-/// Parse slot names and emit names from an interface descriptor JSON.
+/// Read the slot and emit names from an interface descriptor.
 ///
-/// The descriptor JSON is produced by `mosmodel_compiler::compile()`.
-/// This is a minimal parser — we only need name sets, not full types.
+/// The descriptor is `mosmodel_compiler::compile().descriptor_json`: the
+/// serde form of `MosmodelComponent`. It is read into the typed shape below,
+/// not poked at through `serde_json::Value`, so the hand-off fails closed
+/// (#22282, UI14 §9 `MalformedInterface`):
+///
+/// | document                          | `Value` poking (before) | typed (now) |
+/// |-----------------------------------|-------------------------|-------------|
+/// | not JSON, truncated, BOM          | empty sets              | error       |
+/// | `slots` or `emits` missing        | empty set               | error       |
+/// | a slot without a string `name`    | that slot skipped       | error       |
+/// | `slots` given twice               | last copy wins          | error       |
+/// | extra keys (`component`, …)       | ignored                 | ignored     |
+///
+/// Only the names and the `node` / `list<node>` kinds are needed here, so
+/// `type` is kept as a raw value and classified below.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InterfaceSlotKind {
     Node,
@@ -2310,50 +2353,71 @@ enum InterfaceSlotKind {
     Other,
 }
 
-fn parse_interface_sets(
-    json: &str,
-) -> (
+#[derive(Deserialize)]
+struct InterfaceDoc {
+    slots: Vec<InterfaceSlotDoc>,
+    emits: Vec<InterfaceEmitDoc>,
+}
+
+#[derive(Deserialize)]
+struct InterfaceSlotDoc {
+    name: String,
+    #[serde(rename = "type")]
+    slot_type: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct InterfaceEmitDoc {
+    name: String,
+}
+
+type InterfaceSets = (
     HashSet<String>,
     HashSet<String>,
     HashMap<String, InterfaceSlotKind>,
-) {
+);
+
+fn parse_interface_sets(json: &str) -> Result<InterfaceSets, String> {
+    let doc: InterfaceDoc = serde_json::from_str(json).map_err(|error| {
+        format!(
+            "MalformedInterface: the interface descriptor is not a valid mosmodel \
+             descriptor ({}); refusing to validate against it",
+            bounded_serde_error(&error)
+        )
+    })?;
     let mut slots = HashSet::new();
-    let mut emits = HashSet::new();
     let mut slot_kinds = HashMap::new();
-
-    // Simple string scanning: look for "name": "..." inside slot/emit arrays.
-    // Works for the JSON format produced by mosmodel-compiler.
-    let v: serde_json::Value = match serde_json::from_str(json) {
-        Ok(v) => v,
-        Err(_) => return (slots, emits, slot_kinds),
-    };
-
-    if let Some(slot_arr) = v["slots"].as_array() {
-        for s in slot_arr {
-            if let Some(name) = s["name"].as_str() {
-                slots.insert(name.to_string());
-                let kind = match &s["type"] {
-                    serde_json::Value::String(value) if value == "node" => InterfaceSlotKind::Node,
-                    serde_json::Value::Object(value)
-                        if value.get("list") == Some(&serde_json::Value::String("node".into())) =>
-                    {
-                        InterfaceSlotKind::NodeList
-                    }
-                    _ => InterfaceSlotKind::Other,
-                };
-                slot_kinds.insert(name.to_string(), kind);
+    for slot in doc.slots {
+        let kind = match &slot.slot_type {
+            serde_json::Value::String(value) if value == "node" => InterfaceSlotKind::Node,
+            serde_json::Value::Object(value)
+                if value.get("list") == Some(&serde_json::Value::String("node".into())) =>
+            {
+                InterfaceSlotKind::NodeList
             }
-        }
+            _ => InterfaceSlotKind::Other,
+        };
+        slot_kinds.insert(slot.name.clone(), kind);
+        slots.insert(slot.name);
     }
-    if let Some(emit_arr) = v["emits"].as_array() {
-        for e in emit_arr {
-            if let Some(name) = e["name"].as_str() {
-                emits.insert(name.to_string());
-            }
-        }
-    }
+    let emits = doc.emits.into_iter().map(|emit| emit.name).collect();
+    Ok((slots, emits, slot_kinds))
+}
 
-    (slots, emits, slot_kinds)
+/// serde's message for a hand-off error, safe to put in a diagnostic.
+///
+/// serde can quote the offending input (`invalid type: string "…"`), and
+/// the input may be huge or hold control characters. So the message is cut
+/// to 160 characters and printed with `{:?}`: one bounded line that cannot
+/// forge another (CWE-117).
+pub(crate) fn bounded_serde_error(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    let cut: String = text.chars().take(160).collect();
+    if cut.len() < text.len() {
+        format!("{cut:?}…")
+    } else {
+        format!("{cut:?}")
+    }
 }
 
 // ===========================================================================
@@ -2407,11 +2471,13 @@ mod host_navigation_split_tests {
                 3,
             ),
         ] {
-            let errors = compile(&layout(children), None)
-                .expect_err("only two children may compile");
+            let errors =
+                compile(&layout(children), None).expect_err("only two children may compile");
             let named = errors.iter().find(|error| {
                 error.kind == ErrorKind::InvalidPrimitiveUsage
-                    && error.message.contains("HostNavigationSplit takes exactly two children")
+                    && error
+                        .message
+                        .contains("HostNavigationSplit takes exactly two children")
             });
             let error = named.unwrap_or_else(|| {
                 panic!("{count} children must be refused by name, got {errors:?}")
@@ -2496,7 +2562,7 @@ mod tests {
         let mut parts: Vec<PartEntry> = Vec::new();
         let mut part_names: HashSet<String> = HashSet::new();
         let mut mounts = 0;
-        let bindings: HashSet<String> = HashSet::new();
+        let mut bindings: HashSet<String> = HashSet::new();
 
         let mut check = |node: &LayoutNode| {
             let mut errs = Vec::new();
@@ -2506,7 +2572,7 @@ mod tests {
                 &HashSet::new(),
                 &HashMap::new(),
                 false,
-                &bindings,
+                &mut bindings,
                 &mut mounts,
                 &mut parts,
                 &mut part_names,
@@ -2550,7 +2616,7 @@ mod tests {
             &HashSet::new(),
             &HashMap::new(),
             false,
-            &HashSet::new(),
+            &mut HashSet::new(),
             &mut mounts,
             &mut parts,
             &mut part_names,
@@ -2575,13 +2641,16 @@ mod tests {
             &HashSet::new(),
             &HashMap::new(),
             false,
-            &HashSet::new(),
+            &mut HashSet::new(),
             &mut mounts,
             &mut parts,
             &mut part_names,
             &mut errs,
         );
-        assert!(errs.is_empty(), "UI61 must not police a Column's props: {errs:?}");
+        assert!(
+            errs.is_empty(),
+            "UI61 must not police a Column's props: {errs:?}"
+        );
     }
 
     use super::*;
@@ -3689,10 +3758,9 @@ layout Connector {
 
     #[test]
     fn host_progress_ring_with_slot_bound_value_compiles() {
-        let interface = mosmodel_compiler::compile(
-            "component Ring { slot ring-percent-value : number ; }",
-        )
-        .expect("compile interface");
+        let interface =
+            mosmodel_compiler::compile("component Ring { slot ring-percent-value : number ; }")
+                .expect("compile interface");
         let source = r#"
 layout Ring {
   HostProgressRing [ ring-circle ] (

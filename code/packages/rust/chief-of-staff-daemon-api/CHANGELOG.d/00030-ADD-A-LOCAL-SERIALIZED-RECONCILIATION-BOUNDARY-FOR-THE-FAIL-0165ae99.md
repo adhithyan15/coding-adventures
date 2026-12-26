@@ -1,0 +1,1 @@
+- Add a local serialized reconciliation boundary for the fail-closed daemon scheduler.

@@ -99,6 +99,18 @@ type RunReceipt struct {
 	CleanupError error
 }
 
+// OpenReceipt preserves cleanup facts from one OpenWithReceipt admission.
+// HandleAcquired means Backend.Open returned a nonnil handle. CloseAttempted
+// records the one close attempt made after a later admission refusal; a nil
+// CloseError then means that attempt returned nil. A nonnil CloseError does
+// not prove that the backend released the handle.
+type OpenReceipt struct {
+	ID             ID
+	HandleAcquired bool
+	CloseAttempted bool
+	CloseError     error
+}
+
 type runState uint8
 
 const (
@@ -115,11 +127,20 @@ type runRecord struct {
 	writer      *Writer
 }
 
-// Store is a caller-serialized owner. It supports one writer at a time and
-// bounded concurrent-by-lifecycle readers, but callers must not invoke its
-// methods concurrently. Close is terminal for create/open/write operations;
-// explicit Remove remains available afterward for known-owned IDs.
+// Store is a caller-serialized owner. Calls through every alias must be
+// non-overlapping, including Backend callbacks; callback reentry is
+// unsupported. Store supports one writer at a time and bounded
+// concurrent-by-lifecycle readers, but methods are not safe for concurrent
+// use. Close is terminal for create/open/write operations; explicit Remove
+// remains available afterward for known-owned IDs.
 type Store struct {
+	state *storeState
+}
+
+// storeState is the one mutable owner shared by every value copy of a
+// constructed Store. Resource handles retain this state rather than the
+// exported Store wrapper, which a caller can reassign.
+type storeState struct {
 	backend Backend
 	limits  Limits
 
@@ -144,13 +165,13 @@ func New(backend Backend, limits Limits) (*Store, error) {
 	if err := validateLimits(limits); err != nil {
 		return nil, err
 	}
-	return &Store{
+	return &Store{state: &storeState{
 		backend: backend,
 		limits:  limits,
 		nextID:  1,
 		readers: make(map[ID]*RunReader),
 		records: make(map[ID]*runRecord),
-	}, nil
+	}}, nil
 }
 
 // Begin reserves a fresh ID, run slot, and MaxRunBytes before calling the
@@ -161,43 +182,47 @@ func (store *Store) Begin() (*Writer, Attempt, error) {
 	if store == nil {
 		return nil, Attempt{}, ErrNilBackend
 	}
-	if store.closed {
-		return nil, Attempt{}, ErrStoreClosed
-	}
-	if store.active != nil {
-		return nil, Attempt{}, ErrWriterActive
-	}
-	if store.attempts >= store.limits.MaxAttempts {
+	state := store.state
+	if state == nil {
 		return nil, Attempt{}, ErrAttemptLimit
 	}
-	if store.liveRuns >= store.limits.MaxRuns {
+	if state.closed {
+		return nil, Attempt{}, ErrStoreClosed
+	}
+	if state.active != nil {
+		return nil, Attempt{}, ErrWriterActive
+	}
+	if state.attempts >= state.limits.MaxAttempts {
+		return nil, Attempt{}, ErrAttemptLimit
+	}
+	if state.liveRuns >= state.limits.MaxRuns {
 		return nil, Attempt{}, ErrRunLimit
 	}
-	maximum := store.limits.Run.MaxRunBytes
-	if maximum > store.limits.MaxRetainedBytes-store.retained {
+	maximum := state.limits.Run.MaxRunBytes
+	if maximum > state.limits.MaxRetainedBytes-state.retained {
 		return nil, Attempt{}, ErrRetainedLimit
 	}
-	if store.exhausted || store.nextID == 0 {
+	if state.exhausted || state.nextID == 0 {
 		return nil, Attempt{}, ErrIdentifierExhausted
 	}
-	id := ID(store.nextID)
-	if store.nextID == math.MaxUint64 {
-		store.exhausted = true
+	id := ID(state.nextID)
+	if state.nextID == math.MaxUint64 {
+		state.exhausted = true
 	} else {
-		store.nextID++
+		state.nextID++
 	}
-	store.attempts++
-	store.liveRuns++
-	store.retained += maximum
-	file, outcome, createErr := store.backend.CreateExclusive(id)
+	state.attempts++
+	state.liveRuns++
+	state.retained += maximum
+	file, outcome, createErr := state.backend.CreateExclusive(id)
 	attempt := Attempt{ID: id, Outcome: outcome}
 	if absent(file) {
 		file = nil
 	}
 	switch outcome {
 	case CreateNoEffect:
-		store.liveRuns--
-		store.retained -= maximum
+		state.liveRuns--
+		state.retained -= maximum
 		if file != nil {
 			attempt.CleanupError = file.Close()
 			if createErr == nil {
@@ -210,7 +235,7 @@ func (store *Store) Begin() (*Writer, Attempt, error) {
 		}
 		return nil, attempt, createErr
 	case CreateUnknown:
-		store.records[id] = &runRecord{state: runUnknown, reservation: maximum}
+		state.records[id] = &runRecord{state: runUnknown, reservation: maximum}
 		if file != nil {
 			attempt.CleanupError = file.Close()
 		}
@@ -220,7 +245,7 @@ func (store *Store) Begin() (*Writer, Attempt, error) {
 		return nil, attempt, createErr
 	case CreateCreated:
 		record := &runRecord{state: runOwnedUnsealed, reservation: maximum}
-		store.records[id] = record
+		state.records[id] = record
 		if createErr != nil {
 			if file != nil {
 				attempt.CleanupError = file.Close()
@@ -230,18 +255,18 @@ func (store *Store) Begin() (*Writer, Attempt, error) {
 		if file == nil {
 			return nil, attempt, ErrNilFile
 		}
-		codec, err := orderedrun.NewWriter(file, store.limits.Run)
+		codec, err := orderedrun.NewWriter(file, state.limits.Run)
 		if err != nil {
 			attempt.CleanupError = file.Close()
 			return nil, attempt, err
 		}
-		writer := &Writer{store: store, id: id, record: record, file: file, codec: codec}
+		writer := &Writer{owner: state, id: id, record: record, file: file, codec: codec}
 		record.state = runOwnedOpen
 		record.writer = writer
-		store.active = writer
+		state.active = writer
 		return writer, attempt, nil
 	default:
-		store.records[id] = &runRecord{state: runUnknown, reservation: maximum}
+		state.records[id] = &runRecord{state: runUnknown, reservation: maximum}
 		if file != nil {
 			attempt.CleanupError = file.Close()
 		}
@@ -256,50 +281,69 @@ func (store *Store) Begin() (*Writer, Attempt, error) {
 // It checks the backend's advertised extent before constructing the codec;
 // terminal Next must verify an identical receipt before clean EOF is exposed.
 func (store *Store) Open(id ID) (*RunReader, error) {
+	reader, _, err := store.OpenWithReceipt(id)
+	return reader, err
+}
+
+// OpenWithReceipt admits one reader and reports whether a backend handle was
+// acquired and whether failed admission attempted to close it. Its returned
+// error is the unchanged primary admission error; close refusal remains
+// separate in the receipt. A successfully admitted handle is owned by the
+// returned RunReader and is not closed by this method.
+func (store *Store) OpenWithReceipt(id ID) (*RunReader, OpenReceipt, error) {
+	receipt := OpenReceipt{ID: id}
 	if store == nil {
-		return nil, ErrNilBackend
+		return nil, receipt, ErrNilBackend
 	}
-	if store.closed {
-		return nil, ErrStoreClosed
+	state := store.state
+	if state == nil {
+		return nil, receipt, ErrUnknownID
 	}
-	record := store.records[id]
+	if state.closed {
+		return nil, receipt, ErrStoreClosed
+	}
+	record := state.records[id]
 	if record == nil {
-		return nil, ErrUnknownID
+		return nil, receipt, ErrUnknownID
 	}
 	if record.state != runSealed {
-		return nil, ErrRunUnsealed
+		return nil, receipt, ErrRunUnsealed
 	}
-	if store.readers[id] != nil {
-		return nil, ErrRunOpen
+	if state.readers[id] != nil {
+		return nil, receipt, ErrRunOpen
 	}
-	if uint64(len(store.readers)) >= store.limits.MaxOpenReaders {
-		return nil, ErrReaderLimit
+	if uint64(len(state.readers)) >= state.limits.MaxOpenReaders {
+		return nil, receipt, ErrReaderLimit
 	}
-	file, size, err := store.backend.Open(id)
+	file, size, err := state.backend.Open(id)
 	if absent(file) {
 		file = nil
 	}
+	receipt.HandleAcquired = file != nil
 	if err != nil {
 		if file != nil {
-			_ = file.Close()
+			receipt.CloseAttempted = true
+			receipt.CloseError = file.Close()
 		}
-		return nil, err
+		return nil, receipt, err
 	}
 	if file == nil {
-		return nil, ErrNilFile
+		return nil, receipt, ErrNilFile
 	}
 	if size < 0 || uint64(size) != record.receipt.FileBytes {
-		_ = file.Close()
-		return nil, ErrExtentMismatch
+		receipt.CloseAttempted = true
+		receipt.CloseError = file.Close()
+		return nil, receipt, ErrExtentMismatch
 	}
-	codec, err := orderedrun.Open(file, size, store.limits.Run)
+	codec, err := orderedrun.Open(file, size, state.limits.Run)
 	if err != nil {
-		_ = file.Close()
-		return nil, err
+		receipt.CloseAttempted = true
+		receipt.CloseError = file.Close()
+		return nil, receipt, err
 	}
-	reader := &RunReader{store: store, id: id, record: record, file: file, codec: codec}
-	store.readers[id] = reader
-	return reader, nil
+	reader := &RunReader{owner: state, id: id, record: record, file: file, codec: codec}
+	state.readers[id] = reader
+	return reader, receipt, nil
 }
 
 // Remove retries cleanup for one known-created ID. It never removes Unknown
@@ -309,22 +353,26 @@ func (store *Store) Remove(id ID) error {
 	if store == nil {
 		return ErrNilBackend
 	}
-	record := store.records[id]
+	state := store.state
+	if state == nil {
+		return ErrUnknownID
+	}
+	record := state.records[id]
 	if record == nil {
 		return ErrUnknownID
 	}
 	if record.state == runUnknown {
 		return ErrNotOwned
 	}
-	if record.state == runOwnedOpen || record.writer != nil || store.readers[id] != nil {
+	if record.state == runOwnedOpen || record.writer != nil || state.readers[id] != nil {
 		return ErrRunOpen
 	}
-	if err := store.backend.Remove(id); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := state.backend.Remove(id); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	delete(store.records, id)
-	store.liveRuns--
-	store.retained -= record.reservation
+	delete(state.records, id)
+	state.liveRuns--
+	state.retained -= record.reservation
 	return nil
 }
 
@@ -337,59 +385,88 @@ func (store *Store) Close() error {
 	if store == nil {
 		return nil
 	}
-	if store.closed {
-		return store.closeErr
+	state := store.state
+	if state == nil {
+		store.state = &storeState{closed: true}
+		return nil
 	}
-	store.closed = true
-	if store.active != nil {
-		writer := store.active
-		store.active = nil
+	if state.closed {
+		return state.closeErr
+	}
+	state.closed = true
+	if state.active != nil {
+		writer := state.active
+		state.active = nil
 		writerErr := writer.closeFile()
-		if writerErr != nil && store.closeErr == nil {
-			store.closeErr = writerErr
+		if writerErr != nil && state.closeErr == nil {
+			state.closeErr = writerErr
 		}
 		writer.aborted = true
 		writer.record.writer = nil
 		writer.record.state = runOwnedUnsealed
 	}
-	readerIDs := make([]ID, 0, len(store.readers))
-	for id := range store.readers {
+	readerIDs := make([]ID, 0, len(state.readers))
+	for id := range state.readers {
 		readerIDs = append(readerIDs, id)
 	}
 	sort.Slice(readerIDs, func(left, right int) bool { return readerIDs[left] < readerIDs[right] })
 	for _, id := range readerIDs {
-		reader := store.readers[id]
-		if err := reader.closeFile(); err != nil && store.closeErr == nil {
-			store.closeErr = err
+		reader := state.readers[id]
+		if err := reader.closeFile(); err != nil && state.closeErr == nil {
+			state.closeErr = err
 		}
 	}
-	return store.closeErr
+	return state.closeErr
 }
 
 // RetainedBytes is a detached accounting snapshot. It includes the full
 // conservative reservation for every incomplete or uncertain attempt.
 func (store *Store) RetainedBytes() uint64 {
-	if store == nil {
+	if store == nil || store.state == nil {
 		return 0
 	}
-	return store.retained
+	state := store.state
+	return state.retained
+}
+
+// RemainingAttempts reports remaining MaxAttempts quota only. Other admission
+// conditions can still refuse Begin; the snapshot lets a serialized scheduler
+// reject a plan that cannot fit this quota before it starts.
+func (store *Store) RemainingAttempts() uint64 {
+	if store == nil || store.state == nil || store.state.attempts >= store.state.limits.MaxAttempts {
+		return 0
+	}
+	state := store.state
+	return state.limits.MaxAttempts - state.attempts
+}
+
+// MaxRunBytes reports the Store's full reservation for one in-progress output.
+// Schedulers can use it to reserve aggregate temporary space before Begin.
+func (store *Store) MaxRunBytes() uint64 {
+	if store == nil || store.state == nil {
+		return 0
+	}
+	state := store.state
+	return state.limits.Run.MaxRunBytes
 }
 
 // Attempts returns the number of IDs consumed, including known-no-effect
 // attempts. It never exceeds Limits.MaxAttempts.
 func (store *Store) Attempts() uint64 {
-	if store == nil {
+	if store == nil || store.state == nil {
 		return 0
 	}
-	return store.attempts
+	state := store.state
+	return state.attempts
 }
 
 // LiveRuns reports owned or uncertain entries still charged against MaxRuns.
 func (store *Store) LiveRuns() uint64 {
-	if store == nil {
+	if store == nil || store.state == nil {
 		return 0
 	}
-	return store.liveRuns
+	state := store.state
+	return state.liveRuns
 }
 
 func validateLimits(limits Limits) error {

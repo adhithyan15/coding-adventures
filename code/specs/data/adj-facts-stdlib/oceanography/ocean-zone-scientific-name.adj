@@ -10,10 +10,11 @@
 % scientific_name)` table names the alternate scientific name the SAME
 % already-cited WHOI "Ocean Zones" page states for the midnight zone,
 % decoded from a clause already sitting unused inside both siblings' own
-% header truth tables -- no new WebFetch. Neither parent table's schema has
-% a column for an alternate NAME (one tables sequence position, the other
-% tables depth); the already-quoted midnight-zone sentence also carries a
-% second, scientific name for that zone that never made it into a row:
+% header truth tables -- copied, not re-checked against the page at authoring.
+% Neither parent table's schema has a column for an alternate NAME (one tables
+% sequence position, the other tables depth); the already-quoted midnight-zone
+% sentence also carries a second, scientific name for that zone that never made
+% it into a row:
 %
 %   midnight_zone → bathypelagic
 %     "The midnight zone, or bathypelagic, extends to about 4,000 meters
@@ -45,11 +46,11 @@
 % Provenance: reproduces, byte-for-byte, the SAME midnight-zone span
 % already quoted inside `ocean-zone-depth.adj`'s own header/provenance
 % section, from the SAME Woods Hole Oceanographic Institution (WHOI)
-% "Ocean Zones" page both siblings already cite -- no new WebFetch, only a
-% different schema decoding a part of that already-verified quote. `trust
-% consensus` -- the same tier both siblings already carry (WHOI is a
-% reputable, long-running oceanographic research institution but not a
-% .gov domain).
+% "Ocean Zones" page both siblings already cite -- copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a part of
+% that already-verified quote. `trust consensus` -- the same tier both siblings
+% already carry (WHOI is a reputable, long-running oceanographic research
+% institution but not a .gov domain).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

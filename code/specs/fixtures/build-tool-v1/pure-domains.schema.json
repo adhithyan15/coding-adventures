@@ -1048,7 +1048,7 @@
           "properties": {
             "language": {
               "enum": [
-                "c", "cpp", "csharp", "dart", "dotnet", "elixir",
+                "adj", "c", "cpp", "csharp", "dart", "dotnet", "elixir",
                 "fsharp", "go", "haskell", "java", "kotlin", "lua",
                 "mosaic", "ocaml", "perl", "python", "ruby", "rust",
                 "starlark", "swift", "twig", "typescript", "wasm"
@@ -3050,6 +3050,7 @@
     "cli_language": {
       "enum": [
         "all",
+        "adj",
         "c",
         "cpp",
         "csharp",

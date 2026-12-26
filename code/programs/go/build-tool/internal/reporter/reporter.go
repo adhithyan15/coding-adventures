@@ -18,14 +18,17 @@
 //
 // The report is sorted by package name for consistent output across runs.
 // Status names are uppercased for visual prominence.
+//
+// # Package-controlled text
+//
+// On GitHub Actions, the package table, each failed package's output and the
+// selected success output are each quoted so the runner obeys nothing inside
+// them (see guard.go).
 package reporter
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
@@ -53,9 +56,28 @@ func formatDuration(seconds float64) string {
 	return fmt.Sprintf("%.1fs", seconds)
 }
 
+// Printed in place of a block that could not be quoted safely. These are the
+// build tool's own words: no package text, no "::".
+const (
+	tableSuppressed   = "Package table suppressed: could not create a GitHub Actions log guard.\n"
+	failureSuppressed = "Failed package output suppressed: could not create a GitHub Actions log guard.\n"
+	successSuppressed = "Selected successful output suppressed: could not create a GitHub Actions log guard.\n"
+)
+
+// writeGuarded appends body to buf, quoted by guard, or the notice if body
+// cannot be quoted.
+func writeGuarded(buf *strings.Builder, guard LogGuard, body, notice string) {
+	quoted, ok := guard.wrap(body)
+	if !ok {
+		quoted = notice
+	}
+	buf.WriteString(quoted)
+}
+
 // FormatReport produces the build report as a string. This is the pure
-// function — it doesn't print anything, making it easy to test.
-func FormatReport(results map[string]executor.BuildResult) string {
+// function — it doesn't print anything, making it easy to test. The guard
+// quotes package-controlled text for the log that will receive it.
+func FormatReport(results map[string]executor.BuildResult, guard LogGuard) string {
 	var buf strings.Builder
 
 	buf.WriteString("\nBuild Report\n")
@@ -74,8 +96,10 @@ func FormatReport(results map[string]executor.BuildResult) string {
 		}
 	}
 
-	// Header row.
-	buf.WriteString(fmt.Sprintf("%-*s   %-16s %-14s %s\n", maxNameLen, "Package", "Status", "Duration", "Reason"))
+	// Header row. The rows carry package names and reason codes, so the
+	// whole table is built apart and quoted as one block.
+	var table strings.Builder
+	table.WriteString(fmt.Sprintf("%-*s   %-16s %-14s %s\n", maxNameLen, "Package", "Status", "Duration", "Reason"))
 
 	// Sort results by package name for consistent output.
 	names := make([]string, 0, len(results))
@@ -97,26 +121,32 @@ func FormatReport(results map[string]executor.BuildResult) string {
 		} else if result.Status == "dep-unsupported" {
 			duration = "- (dep unsupported)"
 		}
-		buf.WriteString(fmt.Sprintf("%-*s   %-16s %-14s %s\n", maxNameLen, name, status, duration, result.ReasonCode))
+		table.WriteString(fmt.Sprintf("%-*s   %-16s %-14s %s\n", maxNameLen, name, status, duration, result.ReasonCode))
 	}
 
-	// Show error details for failed packages.
+	writeGuarded(&buf, guard, table.String(), tableSuppressed)
+
+	// Show error details for failed packages, one quoted block each. The
+	// blank line before a block is ours and stays outside it.
 	for _, name := range names {
 		result := results[name]
 		if result.Status == "failed" && (result.Stderr != "" || result.Stdout != "") {
-			buf.WriteString(fmt.Sprintf("\n--- FAILED: %s ---\n", name))
+			var block strings.Builder
+			block.WriteString("--- FAILED: " + name + " ---\n")
+			// A .NET coverage failure with no hits recorded is a lost hits
+			// file far more often than missing tests; say so before the
+			// misleading "below the specified 80" (see coverage.go).
+			if coverageNotCollected(result) {
+				block.WriteString(coverageNotCollectedMessage + "\n")
+			}
 			if result.Stderr != "" {
-				buf.WriteString(result.Stderr)
-				if !strings.HasSuffix(result.Stderr, "\n") {
-					buf.WriteString("\n")
-				}
+				writePayloadSection(&block, result.Stderr)
 			}
 			if result.Stdout != "" {
-				buf.WriteString(result.Stdout)
-				if !strings.HasSuffix(result.Stdout, "\n") {
-					buf.WriteString("\n")
-				}
+				writePayloadSection(&block, result.Stdout)
 			}
+			buf.WriteString("\n")
+			writeGuarded(&buf, guard, block.String(), failureSuppressed)
 		}
 	}
 
@@ -175,24 +205,26 @@ func FormatReport(results map[string]executor.BuildResult) string {
 	return buf.String()
 }
 
-// PrintReport prints the build report to the given writer (or stdout).
-func PrintReport(results map[string]executor.BuildResult, w io.Writer) {
-	if w == nil {
-		w = os.Stdout
-	}
-	report := FormatReport(results)
-	fmt.Fprint(w, report)
+// PrintResults writes everything the build tool says about a finished run, in
+// the order that matters: the quoted report first, then the tool's own
+// annotations (outside every quote, so no package output can mute them), then
+// the optional selected success output, quoted again.
+func PrintResults(results map[string]executor.BuildResult, selected string, w io.Writer, guard LogGuard) {
+	PrintReport(results, w, guard)
+	PrintCoverageAnnotations(results, w, guard)
+	PrintSelectedSuccessOutput(results, selected, w, guard)
+}
+
+// PrintReport writes the build report to the given writer.
+func PrintReport(results map[string]executor.BuildResult, w io.Writer, guard LogGuard) {
+	_, _ = io.WriteString(w, FormatReport(results, guard))
 }
 
 // PrintSelectedSuccessOutput writes the captured output for one selected,
 // successfully built package. It is opt-in so the default report remains
 // unchanged. Both streams go to the same writer as the report; section
 // boundaries are outside the captured payload bytes.
-func PrintSelectedSuccessOutput(results map[string]executor.BuildResult, packageName string, w io.Writer) {
-	printSelectedSuccessOutput(results, packageName, w, os.Getenv("GITHUB_ACTIONS") == "true", rand.Reader)
-}
-
-func printSelectedSuccessOutput(results map[string]executor.BuildResult, packageName string, w io.Writer, githubActions bool, random io.Reader) {
+func PrintSelectedSuccessOutput(results map[string]executor.BuildResult, packageName string, w io.Writer, guard LogGuard) {
 	if packageName == "" {
 		return
 	}
@@ -200,30 +232,21 @@ func printSelectedSuccessOutput(results map[string]executor.BuildResult, package
 	if !ok || result.Status != "built" {
 		return
 	}
-	if w == nil {
-		w = os.Stdout
-	}
-	if githubActions {
-		token, err := githubActionsStopToken(random)
-		if err != nil {
-			fmt.Fprintln(w, "Selected successful output suppressed: could not create a GitHub Actions log guard.")
-			return
-		}
-		if _, err := fmt.Fprintf(w, "::stop-commands::%s\n", token); err != nil {
-			return
-		}
-		fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stdout ---\n", packageName)
-		writePayloadSection(w, result.Stdout)
-		fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stderr ---\n", packageName)
-		writePayloadSection(w, result.Stderr)
-		fmt.Fprintf(w, "::%s::\n", token)
-		return
-	}
 
-	fmt.Fprintf(w, "\n--- SUCCESS OUTPUT: %s stdout ---\n", packageName)
-	writePayloadSection(w, result.Stdout)
-	fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stderr ---\n", packageName)
-	writePayloadSection(w, result.Stderr)
+	var block strings.Builder
+	block.WriteString("--- SUCCESS OUTPUT: " + packageName + " stdout ---\n")
+	writePayloadSection(&block, result.Stdout)
+	block.WriteString("--- SUCCESS OUTPUT: " + packageName + " stderr ---\n")
+	writePayloadSection(&block, result.Stderr)
+
+	// A terminal gets a blank line before the sections; a runner log starts
+	// straight with the stop line.
+	var out strings.Builder
+	if !guard.Actions {
+		out.WriteString("\n")
+	}
+	writeGuarded(&out, guard, block.String(), successSuppressed)
+	_, _ = io.WriteString(w, out.String())
 }
 
 // writePayloadSection writes payload without trimming or normalizing it, then
@@ -233,14 +256,4 @@ func writePayloadSection(w io.Writer, payload string) {
 	if !strings.HasSuffix(payload, "\n") {
 		_, _ = io.WriteString(w, "\n")
 	}
-}
-
-// githubActionsStopToken returns a 128-bit opaque token for the workflow
-// command stop/resume protocol. Callers must not fall back to a fixed token.
-func githubActionsStopToken(random io.Reader) (string, error) {
-	var raw [16]byte
-	if _, err := io.ReadFull(random, raw[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(raw[:]), nil
 }
