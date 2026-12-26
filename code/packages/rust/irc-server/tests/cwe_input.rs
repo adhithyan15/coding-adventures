@@ -631,11 +631,59 @@ fn cwe863_a_banned_client_cannot_join() {
     assert!(out[0].1.ends_with(" MODE #c +b *!car?l@10.0.*\r\n"), "{out:?}");
     only_to(&mut s, 3, "JOIN", &["#C"], " 474 carol #c ");
     assert_eq!(modes(&mut s), "+", "`b` is not a channel flag");
-    // An invitation does not lift a ban.
-    say(&mut s, 1, "INVITE", &["carol", "#c"]);
-    only_to(&mut s, 3, "JOIN", &["#c"], " 474 ");
     say(&mut s, 1, "MODE", &["#c", "-b", "*!car?l@10.0.*"]);
     assert!(joins(&mut s, 3, "#c"));
+}
+
+/// RFC 2811 §4.3.1: an operator's invitation gets a banned user in, and no
+/// further.
+#[test]
+fn cwe863_an_operators_invite_lifts_a_ban_on_join_but_not_on_speech() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+b", "carol"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 474 ");
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    assert!(joins(&mut s, 3, "#c"));
+    cannot_send(&mut s, 3, "#c");
+    say(&mut s, 1, "MODE", &["#c", "+v", "carol"]);
+    assert_eq!(say(&mut s, 3, "PRIVMSG", &["#c", "hi"]).len(), 2);
+    // The invitation is used up: the ban holds again after leaving.
+    say(&mut s, 3, "PART", &["#c"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 474 ");
+}
+
+#[test]
+fn cwe862_a_members_invite_does_not_lift_a_ban() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+b", "carol"]);
+    assert_eq!(say(&mut s, 2, "INVITE", &["carol", "#c"]).len(), 2);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 474 ");
+}
+
+#[test]
+fn cwe20_an_unregistered_connection_is_no_such_nick() {
+    let mut s = two_in_a_channel();
+    s.on_connect(ConnId(9), "10.0.0.9");
+    say(&mut s, 9, "NICK", &["ghost"]);
+    only_to(&mut s, 1, "PRIVMSG", &["GHOST", "hi"], " 401 alice GHOST ");
+    only_to(&mut s, 1, "WHOIS", &["ghost"], " 401 alice ghost ");
+    assert!(say(&mut s, 1, "NOTICE", &["ghost", "hi"]).is_empty());
+    // The nick is still taken, and works once registration finishes.
+    only_to(&mut s, 2, "NICK", &["ghost"], " 433 ");
+    say(&mut s, 9, "USER", &["g", "0", "*", "G"]);
+    assert_eq!(say(&mut s, 1, "PRIVMSG", &["ghost", "hi"]).len(), 1);
+    assert!(has(&say(&mut s, 1, "WHOIS", &["ghost"]), 1, " 311 "));
+}
+
+#[test]
+fn cwe20_a_channel_name_cannot_hold_bel() {
+    let mut s = two_in_a_channel();
+    only_to(&mut s, 1, "JOIN", &["#a\x07b"], " 403 ");
+    only_to(&mut s, 1, "INVITE", &["bob", "#a\x07b"], " 403 ");
+    let list = say(&mut s, 1, "LIST", &[]);
+    assert!(list.iter().all(|(_, l)| !l.contains('\x07')), "{list:?}");
 }
 
 #[test]

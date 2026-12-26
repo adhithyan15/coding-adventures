@@ -191,7 +191,12 @@ fn is_channel_target(target: &str) -> bool {
 
 /// A name a channel may have.  It is a middle param of 353, 332 and friends.
 fn valid_channel_name(name: &str) -> bool {
-    is_channel_target(name) && is_middle(name) && name.len() <= MAX_CHANNEL_NAME_BYTES
+    // BEL (^G) is excluded by name in RFC 2811 §2.1; a comma cannot get here
+    // from `JOIN`, which splits on it.
+    is_channel_target(name)
+        && is_middle(name)
+        && !name.contains('\x07')
+        && name.len() <= MAX_CHANNEL_NAME_BYTES
 }
 
 /// 1 to 23 printable ASCII characters that can sit in a comma-separated list
@@ -484,16 +489,18 @@ impl Channel {
     }
 
     /// Why this client may not `JOIN`, if it may not (`irc-server.md`, "JOIN
-    /// and sending (detail)").  An invitation lifts `+i` and nothing else.
+    /// and sending (detail)").  An invitation, which only an operator can have
+    /// recorded, lifts `+i` and `+b` (RFC 2811 §4.3.1), not `+k` or `+l`.
     fn join_refusal(
         &self,
         mask: &str,
         nick_key: &str,
         key: Option<&str>,
     ) -> Option<(&'static str, &'static str)> {
-        if self.ban_list.iter().any(|ban| mask_matches(ban, mask)) {
+        let invited = self.invite_list.contains(nick_key);
+        if !invited && self.ban_list.iter().any(|ban| mask_matches(ban, mask)) {
             Some((ERR_BANNEDFROMCHAN, "Cannot join channel (+b)"))
-        } else if self.modes.contains(&'i') && !self.invite_list.contains(nick_key) {
+        } else if !invited && self.modes.contains(&'i') {
             Some((ERR_INVITEONLYCHAN, "Cannot join channel (+i)"))
         } else if self.key.is_some() && self.key.as_deref() != key {
             Some((ERR_BADCHANNELKEY, "Cannot join channel (+k)"))
@@ -1577,8 +1584,7 @@ impl IRCServer {
             }
         } else {
             // ── Private message to a nick ─────────────────────────────────────
-            let target_conn_opt = self.nicks.get(&target.to_lowercase()).cloned();
-            match target_conn_opt {
+            match self.registered_conn(&target) {
                 None => {
                     return vec![Response {
                         conn_id,
@@ -1587,13 +1593,6 @@ impl IRCServer {
                     }];
                 }
                 Some(target_conn) => {
-                    if !self.clients.contains_key(&target_conn) {
-                        return vec![Response {
-                            conn_id,
-                            msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                                &[echo(&target), "No such nick/channel"]),
-                        }];
-                    }
                     if !fits(&out_msg) {
                         return self.too_long(conn_id);
                     }
@@ -1868,6 +1867,18 @@ impl IRCServer {
         responses
     }
 
+    /// The registered client using `nick`, if any.  A connection that has sent
+    /// `NICK` but not finished registering is in the nick index, so that the
+    /// nick is taken, but it is nobody yet.
+    fn registered_conn(&self, nick: &str) -> Option<ConnId> {
+        self.nicks
+            .get(&nick.to_lowercase())
+            .copied()
+            // `get`, not indexing: a transport that reused a live `ConnId`
+            // would leave a stale nick behind, and that must not panic.
+            .filter(|id| self.clients.get(id).is_some_and(|c| c.registered))
+    }
+
     /// Drop `nick` from every channel's invite list.
     fn forget_invitations(&mut self, nick: &str) {
         let key = nick.to_lowercase();
@@ -1932,15 +1943,8 @@ impl IRCServer {
             }
         }
 
-        // Find the target.  A connection that has sent `NICK` but not finished
-        // registering is in the nick index, but is nobody yet.
-        let target = self
-            .nicks
-            .get(&typed_nick.to_lowercase())
-            // `get`, not indexing: a transport that reused a live `ConnId`
-            // would leave a stale nick behind, and that must not panic.
-            .filter(|id| self.clients.get(*id).is_some_and(|c| c.registered))
-            .copied();
+        // Find the target.
+        let target = self.registered_conn(typed_nick);
         let Some(target_conn) = target else {
             return vec![Response {
                 conn_id,
@@ -2398,24 +2402,13 @@ impl IRCServer {
         let target_nick = msg.params[0].clone();
         let nick = self.clients[&conn_id].nick.clone().unwrap_or_else(|| "*".to_string());
 
-        let target_conn = match self.nicks.get(&target_nick.to_lowercase()).cloned() {
-            None => {
-                return vec![Response {
-                    conn_id,
-                    msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                        &[echo(&target_nick), "No such nick/channel"]),
-                }];
-            }
-            Some(tc) => tc,
-        };
-
-        if !self.clients.contains_key(&target_conn) {
+        let Some(target_conn) = self.registered_conn(&target_nick) else {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
                     &[echo(&target_nick), "No such nick/channel"]),
             }];
-        }
+        };
 
         let target_nick_str = self.clients[&target_conn].nick.clone()
             .unwrap_or_else(|| target_nick.clone());
