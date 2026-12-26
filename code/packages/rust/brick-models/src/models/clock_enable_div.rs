@@ -245,3 +245,28 @@ impl DivOracle {
 pub fn closed_tick(div: u64, t: u64) -> bool {
     div != 0 && t % div == div - 1
 }
+
+/// Part 2 of the ING05 2.10 pattern for one width: hold every `div` in turn and run the
+/// plain-integer machine **alone** from reset for three periods, comparing each clock with
+/// [`closed_tick`].  Returns the number of runs and of clocks, or the first disagreement.
+/// Refuses (panics) bad parameters; the cost grows with `4^div_w`.
+pub fn check_held_divisors(p: Params) -> Result<(u64, u64), String> {
+    let spec = native(p);
+    let (mut runs, mut clocks) = (0u64, 0u64);
+    for div in 0..=p.max() {
+        let mut state = 0;
+        for t in 0..3 * div + 3 {
+            let out = spec(&NativeIo {
+                inputs: vec![0, 0, div],
+                state,
+            });
+            if out.outputs != [u64::from(closed_tick(div, t))] {
+                return Err(format!("{p:?} div={div} clock {t}"));
+            }
+            state = out.next;
+            clocks += 1;
+        }
+        runs += 1;
+    }
+    Ok((runs, clocks))
+}

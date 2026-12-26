@@ -477,3 +477,56 @@ pub fn closed_count(p: Params, reload_mode: bool, cmp: u64, clocks: u64) -> (u64
     let first_event = if p.compare { cmp + 1 } else { size };
     (ticks % period, ticks >= first_event)
 }
+
+/// Part 2 of the ING05 2.10 pattern for one configuration: for every `cmp`, both modes and
+/// `clear_flag` low or high, run the plain-integer machine **alone** from the reset state with the
+/// timer enabled, for two periods of the free counter, and compare each clock with arithmetic on
+/// the clock number ([`closed_count`]).  With `clear_flag` high the flag shows exactly the event
+/// of the clock before, which is the set-beats-clear rule.  Returns the number of runs and of
+/// clocks, or the first disagreement.
+pub fn check_free_running(p: Params) -> Result<(u64, u64), String> {
+    let spec = native(p);
+    let tick_every = Params::ones(p.pre_w) + 1;
+    let size = Params::ones(p.cnt_w) + 1;
+    let cmps = if p.compare { size } else { 1 };
+    let modes: &[bool] = if p.reload { &[false, true] } else { &[false] };
+    let (mut runs, mut clocks) = (0u64, 0u64);
+    for &mode in modes {
+        for cmp in 0..cmps {
+            for clear in [false, true] {
+                // the control register already holds: enabled, and the mode
+                let mut state = 1 | (u64::from(mode) << 1);
+                let mut event_before = false;
+                for t in 0..2 * size * tick_every + 3 {
+                    let mut inputs = vec![0, 0, 1, 0, 0, 0, 0];
+                    if p.compare {
+                        inputs.push(cmp);
+                    }
+                    inputs.push(u64::from(clear));
+                    let out = spec(&NativeIo { inputs, state });
+                    let (cnt, ever) = closed_count(p, mode, cmp, t);
+                    let tick = (t + 1) % tick_every == 0;
+                    let overflow = tick && cnt == size - 1;
+                    let matched = p.compare && tick && cnt == cmp;
+                    let flag = if clear { event_before } else { ever };
+                    let mut want = vec![cnt, u64::from(overflow)];
+                    if p.compare {
+                        want.push(u64::from(matched));
+                    }
+                    want.push(u64::from(flag));
+                    if out.outputs != want {
+                        return Err(format!(
+                            "{p:?} mode={mode} cmp={cmp} clear={clear} clock {t}: the machine shows {:?}, the closed form {want:?}",
+                            out.outputs
+                        ));
+                    }
+                    event_before = overflow || matched;
+                    state = out.next;
+                    clocks += 1;
+                }
+                runs += 1;
+            }
+        }
+    }
+    Ok((runs, clocks))
+}

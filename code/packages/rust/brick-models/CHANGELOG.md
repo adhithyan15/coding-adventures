@@ -3,9 +3,9 @@
 ## Unreleased (B6, #21582)
 
 - `timer` (`TimerModel`, nine wrong variants, `TimerRst`, `native`, the countdown oracle
-  `TimerOracle` and the closed form `closed_count`).
+  `TimerOracle`, the closed form `closed_count` and the free-running check `check_free_running`).
 - `clock_enable_div` (`DivModel`, five wrong variants, `DivRst`, `DivInRange`, `native`, the
-  timestamp oracle `DivOracle` and the closed form `closed_tick`).
+  timestamp oracle `DivOracle`, the closed form `closed_tick` and `check_held_divisors`).
 - Out-of-range parameters are refused with release-mode asserts and checked shifts.
 
 ## Unreleased (B9, #21584)
