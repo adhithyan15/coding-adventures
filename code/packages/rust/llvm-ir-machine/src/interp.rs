@@ -44,8 +44,6 @@ pub(crate) enum Stop {
     Trap,
     Steps,
     Memory,
-    /// The memory ceiling, reached by a heap this machine never collects.
-    Heap,
     Frames,
     Unmodelled(String),
     Io(String),
@@ -194,7 +192,6 @@ impl From<Stop> for Outcome {
             Stop::Trap => Outcome::Trapped,
             Stop::Steps => Outcome::Limit(crate::Limit::Steps),
             Stop::Memory => Outcome::Limit(crate::Limit::Memory),
-            Stop::Heap => Outcome::Unmodelled("no-gc".into()),
             Stop::Frames => Outcome::Limit(crate::Limit::Frames),
             Stop::Unmodelled(w) => Outcome::Unmodelled(w),
             Stop::Io(e) => Outcome::HostError(e),
@@ -633,13 +630,13 @@ impl Machine<'_, '_> {
             return Ok(0);
         }
         self.tick(n as u64 / 64)?;
-        self.memory.alloc(n as u64, HEAP_ALIGN, &[], true, false).map_err(|_| Stop::Heap)
+        self.memory.alloc(n as u64, HEAP_ALIGN, &[], true, false).map_err(|_| Stop::Memory)
     }
 
     /// A fresh `[i64 len][bytes]` string block.
     fn new_string(&mut self, bytes: &[u8]) -> Result<u64, Stop> {
         let len = bytes.len() as u64;
-        let handle = self.heap(i64::try_from(len.saturating_add(8)).map_err(|_| Stop::Heap)?)?;
+        let handle = self.heap(i64::try_from(len.saturating_add(8)).map_err(|_| Stop::Memory)?)?;
         let mut block = len.to_le_bytes().to_vec();
         block.extend_from_slice(bytes);
         self.memory.write(Pointer { addr: handle, base: handle }, &block, 8)?;
@@ -720,9 +717,15 @@ impl Machine<'_, '_> {
             }
             Shim::Printf => {
                 // Only the `"%lld"` that `@__iir_write_i64` uses.
+                // Read it as `printf` would, a byte at a time: a shorter
+                // format such as `"%d"` ends before five bytes, and is a
+                // format we do not model rather than an out-of-bounds read.
                 let p = ptr(0)?;
-                if self.bytes(p, 5)? != b"%lld\0" {
-                    return Err(Stop::Unmodelled("a printf format other than %lld".into()));
+                for (i, want) in b"%lld\0".iter().enumerate() {
+                    let at = Pointer { addr: p.addr.wrapping_add(i as u64), base: p.base };
+                    if self.bytes(at, 1)? != [*want] {
+                        return Err(Stop::Unmodelled("a printf format other than %lld".into()));
+                    }
                 }
                 // `%lld` reads a `long long`: passing any other type is
                 // undefined behaviour in C, whatever the bits hold.

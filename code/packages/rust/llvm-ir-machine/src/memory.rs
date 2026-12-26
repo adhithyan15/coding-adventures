@@ -117,12 +117,21 @@ impl Memory {
         }
         let next = base.checked_add(len).and_then(|end| end.checked_add(GAP)).ok_or(OutOfMemory)?;
         self.charge(cost)?;
-        let size = usize::try_from(len).map_err(|_| OutOfMemory)?;
         let fill = if zeroed { WRITTEN } else { mark_of(Poison::Uninitialised) };
-        let mut data = filled(size, 0)?;
-        let start = init.len().min(size);
+        // The host may still not have the bytes. Then nothing was allocated,
+        // so the charge goes back.
+        let buffers = usize::try_from(len)
+            .map_err(|_| OutOfMemory)
+            .and_then(|size| Ok((filled(size, 0)?, filled(size, fill)?)));
+        let (mut data, mark) = match buffers {
+            Ok(buffers) => buffers,
+            Err(e) => {
+                self.refund(cost);
+                return Err(e);
+            }
+        };
+        let start = init.len().min(data.len());
         data[..start].copy_from_slice(&init[..start]);
-        let mark = filled(size, fill)?;
         self.next = next;
         self.objects.insert(base, Alloc { data, mark, len, live: true, constant, pointers: BTreeMap::new() });
         Ok(base)
@@ -256,4 +265,19 @@ fn filled(size: usize, byte: u8) -> Result<Vec<u8>, OutOfMemory> {
     v.try_reserve_exact(size).map_err(|_| OutOfMemory)?;
     v.resize(size, byte);
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The budget accepts a size the host cannot provide. The refusal must
+    /// leave the budget as it was, or later allocations fail for nothing.
+    #[test]
+    fn a_failed_allocation_is_refunded() {
+        let mut memory = Memory::new(u64::MAX);
+        assert_eq!(memory.alloc(1 << 62, 8, &[], true, false), Err(OutOfMemory));
+        assert_eq!(memory.used, 0);
+        assert!(memory.alloc(8, 8, &[], true, false).is_ok());
+    }
 }
