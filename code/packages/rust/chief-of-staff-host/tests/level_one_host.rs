@@ -31,6 +31,7 @@ use chief_of_staff_process_supervisor::DurableHostLaunchBindings;
 use chief_of_staff_process_supervisor::{
     HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError, MonotonicClock,
     ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource,
+    ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -609,6 +610,7 @@ fn real_level_one_host_runs_one_authenticated_turn_and_terminates_cleanly() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
@@ -670,6 +672,7 @@ fn a_failed_tool_execution_reaches_the_model_and_the_host_keeps_running() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
@@ -733,6 +736,7 @@ fn an_unavailable_data_plane_during_tool_execution_stays_terminal() {
         Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
@@ -985,6 +989,7 @@ ollama_models = [
         launch_bindings,
         Arc::new(generate_identity_keypair()),
         clock,
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher)
