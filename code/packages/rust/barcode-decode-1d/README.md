@@ -56,7 +56,7 @@ result is the right payload or nothing.
 | Rotation 90/180/270 | read | `rotation` |
 | Bar growth or shrink | read at 25% of a module; no misread up to 80% | `bar_growth` |
 | Partial occlusion | read when a corner is covered; no misread for random blobs | `partial_occlusion` |
-| Glare over the full height | no misread; **ITF exception below** | `glare_over_the_full_height` |
+| Glare over the full height | no misread in the seeded cases; **misreads are possible, see the limits below** | `glare_over_the_full_height` |
 | Missing quiet zone | rejected | `missing_quiet_zone` |
 | Truncated code (out of frame) | rejected, at every cut point, either end | `truncated_code` |
 | Two codes in one frame | both read, stacked or side by side | `two_codes_in_one_frame` |
@@ -87,6 +87,20 @@ mitigation is `require_itf_check_digit`, for labels that carry a check digit.
 Code 39 and Codabar have no checksum either; they rely on their framing
 characters, quiet zones and scanline agreement.
 
+### Known limit: full-height damage on checksummed symbologies
+
+Damage that crosses **every scanline** can turn a Code 128, EAN or UPC symbol
+into a different message that is still reported as `Verified`. All scanlines
+see the same damage, so their agreement proves nothing, and only the check
+character is left. A check makes such a misread less likely; it does not rule
+it out. When two or more characters change, about 1 in 10 gets past the EAN and
+UPC check digit and about 1 in 103 past Code 128's. In fuzzing this came to
+about 1 in 9,000 damaged symbols each for Code 128 and EAN-13. One Code 128
+case is kept as a test
+(`full_height_damage_can_get_past_the_code128_check_character`). A caller that
+knows which messages are possible (a price list, a length, a prefix) should
+check the read against them.
+
 ## Limits
 
 Images up to 8,192 pixels a side and 16 Mpixel; work grows with
@@ -100,7 +114,7 @@ Each is a `check_property` test with a fixed seed and `num_tests > 0`.
 | # | Invariant | Test | Mutant that must fail |
 | --- | --- | --- | --- |
 | P1 | A printed, degraded label reads exactly once, as its payload, for each of the seven symbologies. | `tests/roundtrip.rs` | `a_broken_decoder_is_caught` (drops a character) |
-| P2 | Damage to a checksummed label never produces another message of that symbology. | `p2_damage_never_produces_another_message` | `p2_mutant_damage_is_strong_enough_to_stop_reads` |
+| P2 | In the seeded sample, damage to a checksummed label produces no other message of that symbology. This is not a guarantee: see the limit on full-height damage. | `p2_damage_never_produces_another_message` | `p2_mutant_damage_is_strong_enough_to_stop_reads` |
 | P3 | Quarter turns and mirroring keep the message and report orientation and direction. | `p3_turning_or_mirroring_keeps_the_message` | the column pass turned off |
 | P4 | Random stripes read as nothing. | `p4_random_stripes_read_as_nothing` | `min_itf_digits = 2` |
 | P5 | A picture too thin for two independent scanlines reads as nothing. | `p5_a_thin_picture_cannot_agree_with_itself` | `min_confirmations = 1` |

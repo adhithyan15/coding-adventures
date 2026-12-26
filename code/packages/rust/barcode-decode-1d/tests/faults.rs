@@ -7,7 +7,7 @@
 
 mod common;
 
-use barcode_decode_1d::{decode_image, DecodeOptions, Symbology};
+use barcode_decode_1d::{decode_image, CheckStatus, DecodeOptions, Symbology};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use common::{print_modules, sample_label, Label, Picture, Print, ALL};
 
@@ -629,4 +629,54 @@ fn every_limit_is_exact() {
             Err(DecodeError::InvalidOptions)
         );
     }
+}
+
+/// A documented limit, pinned so that it cannot change unnoticed.
+///
+/// White over the whole height of a symbol damages every scanline alike, so
+/// agreement between scanlines adds nothing and only the check character is
+/// left. It lets about one wrong message in 103 through (Code 128), and here
+/// these three stripes make one: a `Verified` read of something never printed.
+/// If a stricter matcher starts refusing it, change this test and the README.
+#[test]
+fn full_height_damage_can_get_past_the_code128_check_character() {
+    let runs = code128::expand_code128_runs("z!nqus^^~3lu").unwrap();
+    let print = Print {
+        quiet: 12.0, // 36 px
+        bar_height: 30,
+        ..Print::default()
+    };
+    // Drawn directly: `print_modules` adds rows and columns of its own.
+    let (module, quiet) = (3, 36);
+    let modules = common::modules_of(&runs);
+    let width = 2 * quiet + module * modules.iter().sum::<u32>() as usize;
+    assert_eq!(width, 573);
+    let mut picture = Picture::blank(width, print.bar_height, 255);
+    let mut x = quiet;
+    for (index, m) in modules.iter().enumerate() {
+        let next = x + module * *m as usize;
+        if index % 2 == 0 {
+            picture = picture.occlude(x, 0, next - x, print.bar_height, 0);
+        }
+        x = next;
+    }
+    let read = |picture: &Picture| {
+        picture
+            .decode()
+            .into_iter()
+            .map(|d| (d.text, d.check))
+            .collect::<Vec<_>>()
+    };
+    let clean = read(&picture);
+    assert_eq!(clean.len(), 1);
+    assert_eq!(clean[0].0, "z!nqus^^~3lu");
+
+    // Columns, first and last included.
+    for (first, last) in [(239, 245), (298, 300), (217, 220)] {
+        picture = picture.occlude(first, 0, last - first + 1, print.bar_height, 255);
+    }
+    assert_eq!(
+        read(&picture),
+        [("z!nqh(^^~3lu".to_string(), CheckStatus::Verified)]
+    );
 }

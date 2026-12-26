@@ -55,7 +55,8 @@ Also checked, outside the registry:
 - No VER01 assurance report.
 - Fuzzing is seeded and mutation-based, not coverage-guided.
 - A wrong read is made unlikely, not impossible: ITF, Code 39 and Codabar have
-  no mandatory checksum (see README, "Known limit: ITF").
+  no mandatory checksum (see README, "Known limit: ITF"). Code 128, EAN and
+  UPC have one, but damage across every scanline can still get past it.
 - CPU time is bounded by the caps but not measured by a test.
 - A crafted picture can fill the sighting or group caps and hide a real symbol
   (a missed read); this can also hide the longer ITF read that would have

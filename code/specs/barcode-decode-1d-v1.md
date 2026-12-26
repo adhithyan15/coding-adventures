@@ -137,6 +137,12 @@ scanline is dropped.
   wrong digits of the **same length**, which a length check cannot catch.
   Fuzzing saw this in about 1% of heavily damaged symbols. The mitigation is
   `require_itf_check_digit`, for labels that carry a check digit.
+- Damage that spans **every scanline** can make Code 128, EAN and UPC report a
+  different message as verified, because only the check character is left to
+  catch it. A check reduces such misreads but does not eliminate them: given
+  two or more changed characters, about 1 in 10 passes the EAN and UPC check
+  digit and 1 in 103 Code 128's. Fuzzing saw about 1 in 9,000 damaged symbols
+  each for Code 128 and EAN-13.
 - Code 39 and Codabar have no checksum; a damaged character can in principle
   become a different valid one on two scanlines that cross the same damage.
 - Skew beyond a few degrees needs the bars to be tall enough that one row still
