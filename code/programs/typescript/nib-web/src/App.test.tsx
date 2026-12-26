@@ -48,8 +48,9 @@ describe("Nib web playground", () => {
 
 /*
  * The app takes no host capability: it reads its textarea and renders text. So
- * there is no port to fault. CWE-1333 has no regex on the source here, and
- * CWE-835 no way in: Nib's loops have fixed bounds and a run takes at most its
+ * there is no port to fault. CWE-1333: `nib-lexer` tokenizes the source with
+ * RegExp patterns; they were reviewed as linear, so no ReDoS was found.
+ * CWE-835 has no way in: Nib's loops have fixed bounds and a run takes at most its
  * step limit.
  */
 describe("Nib web playground: what a user types (BR05 §8.1)", () => {

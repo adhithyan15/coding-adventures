@@ -1184,8 +1184,12 @@ Known gaps the pilot's tests did not need:
   implementations; they are not yet migrated, so theirs are imported, not
   injected. What a port throws propagates to the caller: the library catches
   nothing, so it needs no error-reporting port.
-- **Follow-up.** `getComputedStyle` (both tables) and `ResizeObserver`
-  (`CanvasTable`) are still read from the browser. They should become ports.
+- **Recorded gap.** `getComputedStyle` (`CanvasTable`, `DataTable`,
+  `useCanvasTheme`) and `ResizeObserver` (`CanvasTable`) are still ambient.
+  Both become ports in slice 10.
+- **Before slice 9 is pushed.** `nib-web`'s coverage gate (78 lines, 62
+  branches, 83 functions) is below the 80% rule. It must be measured and raised
+  to 80% or more on each.
 - **`nib-web`** takes no host capability: it uses no clipboard, canvas or pixel
   ratio, so there was nothing to inject.
 - **§7.6 for an app.** Workspace sources import types without saying `type`,

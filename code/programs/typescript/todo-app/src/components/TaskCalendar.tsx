@@ -34,7 +34,10 @@ import { store } from "../state.js";
 import { t } from "../strings.js";
 import type { Task } from "../types.js";
 
-/** The clock the calendar reads today from. */
+/**
+ * The clock the calendar reads today from. It is defined here, not injected,
+ * until this app is migrated.
+ */
 const now = (): Date => new Date();
 
 // ── Priority colour mapping ──────────────────────────────────────────────────

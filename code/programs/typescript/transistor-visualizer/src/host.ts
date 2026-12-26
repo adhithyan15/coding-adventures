@@ -1,6 +1,7 @@
 /**
- * The browser's side of the host ports `ui-components` takes. Only production
- * wiring lives here; a test of this app passes its own fakes.
+ * The browser's side of the host ports `ui-components` takes. The app's modules
+ * import these directly; they are not injected, so a test cannot replace them
+ * until the app is migrated.
  */
 export const frames = {
   now: (): number => performance.now(),

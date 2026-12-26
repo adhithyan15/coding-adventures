@@ -33,7 +33,10 @@ import type { Task, Priority } from "../types.js";
 import type { CalendarViewConfig } from "../views.js";
 import { applyTaskFilter, isTaskInDateRange, resolveDateRange } from "../views.js";
 
-/** The clock the calendar reads today from. */
+/**
+ * The clock the calendar reads today from. It is defined here, not injected,
+ * until this app is migrated.
+ */
 const now = (): Date => new Date();
 
 // ── Priority chip color classes ────────────────────────────────────────────
