@@ -20,6 +20,10 @@ without its empty comment extensions, which giflib 5.2.2 misreads (IC19 4.3).
 A second, `png-sbit`, gives `pngtopam` alone a PNG without its `sBIT` chunk,
 which would make it rescale the samples and warn.
 
+Anything a successful tool writes to standard error makes the case
+inconclusive, with one exception, for `pngtopam` only and only as the whole
+output: `libpng warning: iCCP: known incorrect sRGB profile`.
+
 ## Usage
 
 ```rust,ignore

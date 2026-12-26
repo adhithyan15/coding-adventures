@@ -747,3 +747,48 @@ fn png_sbit_is_removed_for_pngtopam_only() {
         }
     }
 }
+
+/// One libpng warning about colour metadata is excused, for `pngtopam` only and
+/// only as the whole of standard error.
+#[test]
+fn only_the_exact_srgb_profile_warning_from_pngtopam_is_excused() {
+    const LINE: &str = "libpng warning: iCCP: known incorrect sRGB profile";
+    let pam =
+        b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n\x01\x02\x03\x04";
+    let said = |stdout: &[u8], stderr: &str| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: stdout.to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        })
+    };
+    let png = |stderr: &str| {
+        let answer = said(pam, stderr);
+        ask(Format::Png, 1, 1, ToolLimits::default(), answer).0
+    };
+    assert!(matches!(png(&format!("{LINE}\n")), Ok(Reference::Image(_))));
+    for other in [
+        LINE.to_string(),
+        format!("x{LINE}\n"),
+        format!("pngtopam: {LINE}\n"),
+        format!(" {LINE}\n"),
+        format!("{LINE}.\n"),
+        format!("{LINE} \n"),
+        format!("{LINE}\r\n"),
+        format!("{}\n", LINE.to_uppercase()),
+        format!("{}\n", LINE.replace("sRGB", "srgb")),
+        format!("{}\n", &LINE[..LINE.len() - 1]),
+        "iCCP: known incorrect sRGB profile\n".to_string(),
+        format!("{LINE}\n{LINE}\n"),
+        format!("{LINE}\nlibpng warning: bKGD: invalid\n"),
+        format!("libpng warning: bKGD: invalid\n{LINE}\n"),
+        format!("{LINE}\n\n"),
+    ] {
+        assert_eq!(png(&other), Err(ReferenceError::Warned), "{other:?}");
+    }
+    // The same line from any other tool is a warning like any other.
+    let line = format!("{LINE}\n");
+    assert_eq!(jpeg(said(PPM, &line)), Err(ReferenceError::Warned));
+    let (result, _) = gif_of((1, 1), whole(), said(PPM, &line), exit(0, OPAQUE));
+    assert_eq!(result, Err(ReferenceError::Warned));
+}

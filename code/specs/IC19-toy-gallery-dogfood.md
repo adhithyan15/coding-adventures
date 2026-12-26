@@ -181,9 +181,8 @@ oracle carries. If that control run fails, the answer is "unavailable" and the
 case is `inconclusive`.
 
 A reference that exits 0 but writes anything to standard error is also
-`inconclusive`: its pixels may be a guess. None of the versions in use writes
-anything for any fixture, so there is no list of harmless warnings; adding one
-needs the exact text and a citation.
+`inconclusive`: its pixels may be a guess. Excusing a warning needs its exact
+text and a citation; one is excused (section 4.3).
 
 **Comparison rules** (in `image-oracle`, one table, reviewed):
 
@@ -414,8 +413,22 @@ of a sample were once meaningful; it does not change the stored samples.
 netpbm 11.05 `pngtopam` rescales to that depth and, when the channels differ,
 warns on standard error (PngSuite `basn3p02` and `basn3p04`), and a tool that
 warns is not believed. So `pngtopam` alone is given the file without `sBIT`.
-No other warning is excused.
+What we compare against is what a browser shows, and browsers and libpng's
+default read path do not rescale by `sBIT`: libpng rescales only if the caller
+asks with `png_set_shift` (libpng manual), and Chromium's PNG decoder
+([`png_image_decoder.cc`, 130.0.6723.58](https://github.com/chromium/chromium/blob/130.0.6723.58/third_party/blink/renderer/platform/image-decoders/png/png_image_decoder.cc))
+neither reads `sBIT` nor calls it.
 
+**Named excused warning: `iCCP: known incorrect sRGB profile`.** libpng
+recognises a few old sRGB profiles with bad header data and warns
+([libpng 1.6.43 `png.c`](https://raw.githubusercontent.com/pnggroup/libpng/v1.6.43/png.c),
+`png_compare_ICC_profile_with_sRGB`). The profile is colour metadata that is
+not applied to the samples, so `pngtopam`'s output does not depend on it. The
+chunk is left in the file. The warning is excused for `pngtopam` only, and only
+when its standard error is exactly the line
+`libpng warning: iCCP: known incorrect sRGB profile`; anything more, less or
+different leaves the case inconclusive. libpng 1.6.47 no longer contains the
+message, so an upgrade can only stop the excuse from matching.
 
 ### 5.1 Two modes
 

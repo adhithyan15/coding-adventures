@@ -83,6 +83,25 @@ const CONTROL_PNG: [u8; 67] = [
     0x42, 0x60, 0x82,
 ];
 
+/// The one warning that does not disqualify an answer, as libpng writes it.
+///
+/// libpng 1.6.43 `png.c`, `png_compare_ICC_profile_with_sRGB`, recognises a few
+/// old sRGB profiles with bad header data by their checksums and reports
+/// `known incorrect sRGB profile` for the `iCCP` chunk (`png_icc_set_sRGB`
+/// calls it from `png_colorspace_set_ICC`):
+/// <https://raw.githubusercontent.com/pnggroup/libpng/v1.6.43/png.c>.
+/// The complaint is about the colour profile, which libpng does not apply to
+/// samples and `pngtopam -alphapam` does not read, so the pixels are the same
+/// with or without it. Such profiles are common in real files.
+const ICCP_SRGB_WARNING: &[u8] = b"libpng warning: iCCP: known incorrect sRGB profile\n";
+
+/// Whether `stderr`, all of it, is a warning known not to touch the pixels of
+/// `tool`. Equality, not a search: one byte more or less, or a second line,
+/// and the answer is not believed.
+fn harmless_warning(tool: Tool, stderr: &[u8]) -> bool {
+    tool == Tool::PngImage && stderr == ICCP_SRGB_WARNING
+}
+
 /// The programs that may be asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -137,8 +156,9 @@ pub struct ProcessOutput {
     pub stderr: Vec<u8>,
 }
 
-/// How much of standard error a runner keeps. Anything at all on a successful
-/// run disqualifies the answer, so only its presence matters.
+/// How much of standard error a runner keeps. On a successful run anything but
+/// the one excused line disqualifies the answer, and that line is far shorter
+/// than this, so a cut-off output can never pass for it.
 pub const MAX_STDERR_BYTES: usize = 1 << 12;
 
 /// Why the program could not be run to completion.
@@ -309,11 +329,14 @@ impl<R: ProcessRunner> OracleReference<R> {
             return Err(ReferenceError::Unavailable);
         }
         match (tool, output.status) {
-            // A warning with exit status 0 may mean the pixels are a guess.
-            // None of the versions in use writes anything for a good file, so
-            // there is no list of harmless messages; adding one would need the
-            // exact text and where it is documented.
-            (_, Some(0)) if !output.stderr.is_empty() => Err(ReferenceError::Warned),
+            // A warning with exit status 0 may mean the pixels are a guess, so
+            // anything on standard error disqualifies the answer, except the
+            // one line `harmless_warning` names.
+            (_, Some(0))
+                if !output.stderr.is_empty() && !harmless_warning(tool, &output.stderr) =>
+            {
+                Err(ReferenceError::Warned)
+            }
             (_, Some(0)) => Ok(Some(output.stdout)),
             (Tool::Djpeg, Some(1 | 2))
             | (Tool::GifText | Tool::GifImage | Tool::GifAlpha | Tool::PngImage, Some(1)) => {
