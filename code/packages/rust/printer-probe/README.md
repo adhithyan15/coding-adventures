@@ -18,7 +18,11 @@ the device ID does not declare cannot be recognised.
 
 `probe` does no I/O. `probe_asking` may send one request, the 3-byte status
 request (`ESC i S`), through your `StatusPort`: once, only to the one attached
-printer it can drive, and only if you gave no status for it. The request is a
+printer it can drive, and only if you gave no status for it. First your port
+drains what the printer already sent (bounded by `DRAIN_LIMIT`); if the input
+does not go quiet, nothing is written. Only a frame of type "reply to status
+request" counts. A reply left over from an earlier probe carries nothing to
+tell it from a new one, so the drain is the only thing that stops it. The request is a
 `StatusQuery`, which cannot be made outside the crate, so this crate cannot ask
 a port to print, feed, cut or set anything. What your port writes is your code.
 `testing::FakeStatusPort` is a fault-injecting port.
@@ -98,7 +102,7 @@ printer in file-transfer mode, so unknown file-mode ids still get help.
 
 ## Tests
 
-`src/property_tests.rs` (PRN12 PP-P1 to PP-P13, each with a `cfg(test)` defect
+`src/property_tests.rs` (PRN12 PP-P1 to PP-P15, each with a `cfg(test)` defect
 that must falsify it), `tests/no_test_hooks.rs`, `tests/probe.rs`,
 `tests/faults.rs`, `tests/hostile.rs`, `tests/serial.rs`,
 `tests/fuzz_targets.rs`. Properties are sampled, not proved.

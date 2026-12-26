@@ -49,8 +49,37 @@ pub enum QueryError {
     Os(i64),
 }
 
+/// How much waiting input a port may throw away before the request.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DrainLimit {
+    pub max_bytes: usize,
+    pub max_millis: u32,
+}
+
+/// The limit [`probe_asking`] gives: a status reply is 32 bytes, so this is
+/// far more than a quiet printer has waiting.
+pub const DRAIN_LIMIT: DrainLimit = DrainLimit {
+    max_bytes: 4096,
+    max_millis: 250,
+};
+
+/// What a drain did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Drained {
+    /// How many bytes were read and thrown away.
+    pub bytes: usize,
+    /// True only if the last read found nothing more waiting. False when a
+    /// limit was reached first.
+    pub quiet: bool,
+}
+
 /// A host's way to ask one device a question.
 pub trait StatusPort {
+    /// Reads and throws away whatever the device at `at` has already sent, so
+    /// that an old status frame is not taken as the answer to the request.
+    /// Stops at either limit and then says `quiet: false`. It writes nothing.
+    fn drain(&mut self, at: usize, limit: DrainLimit) -> Result<Drained, QueryError>;
+
     /// Writes `query.bytes()` to the device at place `at` of the list given to
     /// [`probe_asking`], and returns what it answered. The port bounds its
     /// own wait.
@@ -61,9 +90,10 @@ pub trait StatusPort {
 ///
 /// Only when exactly one attached device is a printable model in printer mode,
 /// and the host gave no status for it, is anything asked: once, of that
-/// device. A device we do not know is never written to. A request that fails
-/// is not repeated, and the answer is then "no reply"; calling again asks
-/// again.
+/// device. A device we do not know is never written to. Its waiting input is
+/// drained first; if that fails or the input does not go quiet, nothing is
+/// written and the answer is "no reply". A request that fails is not
+/// repeated, and the answer is then "no reply"; calling again asks again.
 pub fn probe_asking(devices: &[UsbFacts], port: &mut dyn StatusPort) -> Report {
     let mut facts: Vec<UsbFacts> = devices.to_vec();
     let asked = match flawed!(asks_every_device) {
@@ -76,6 +106,14 @@ pub fn probe_asking(devices: &[UsbFacts], port: &mut dyn StatusPort) -> Report {
             continue;
         };
         if device.status.is_some() {
+            continue;
+        }
+        let quiet = flawed!(drain_skipped)
+            || port.drain(at, DRAIN_LIMIT).is_ok_and(|d| {
+                flawed!(noisy_input_ignored) || (d.quiet && d.bytes <= DRAIN_LIMIT.max_bytes)
+            });
+        if !quiet {
+            device.status = Some(StatusBytes::default());
             continue;
         }
         device.status = match port.ask(at, StatusQuery::new()) {

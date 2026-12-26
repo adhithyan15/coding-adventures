@@ -9,7 +9,7 @@ use std::vec;
 use std::vec::Vec;
 
 use brother_ql_lang::ModelLimits;
-use brother_ql_raster::{encode_status, idle_status, ErrorSet, MediaKind, Phase};
+use brother_ql_raster::{encode_status, idle_status, ErrorSet, MediaKind, Phase, StatusKind};
 use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
@@ -377,4 +377,48 @@ fn pp_p13_a_request_that_fails_stops_printing() {
         },
         on(|f| f.failed_query_ignored = true),
     );
+}
+
+#[test]
+fn pp_p14_only_a_reply_to_the_request_counts() {
+    holds_and_kills(
+        |&case| {
+            let mut status = idle_status(62);
+            let mut case = case;
+            status.kind = pick(
+                &mut case,
+                &[
+                    StatusKind::Reply,
+                    StatusKind::Completed,
+                    StatusKind::Error,
+                    StatusKind::TurnedOff,
+                    StatusKind::Notification,
+                    StatusKind::PhaseChange,
+                    StatusKind::Other(0xFF),
+                ],
+            );
+            let report = probe(&[with_reply(encode_status(&status).to_vec())]);
+            report.can_print == (status.kind == StatusKind::Reply)
+        },
+        on(|f| f.other_kinds_accepted = true),
+    );
+}
+
+#[test]
+fn pp_p15_old_input_is_never_taken_as_the_answer() {
+    let prop = |&case: &u64| {
+        let mut case = case;
+        let clean = encode_status(&idle_status(62)).to_vec();
+        // The printer's state now is an open cover: it must never print.
+        let mut status = idle_status(62);
+        status.errors = ErrorSet(1 << 12);
+        let mut port = FakeStatusPort::answering([Answer::Reply(encode_status(&status).to_vec())]);
+        for _ in 0..pick(&mut case, &[0, 1, 3]) {
+            port.stale.push_back(clean.clone());
+        }
+        port.chatter = pick(&mut case, &[false, true]).then_some(clean);
+        !probe_asking(&[good()], &mut port).can_print
+    };
+    holds_and_kills(prop, on(|f| f.drain_skipped = true));
+    holds_and_kills(prop, on(|f| f.noisy_input_ignored = true));
 }

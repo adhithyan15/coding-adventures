@@ -97,7 +97,9 @@ use device_identity::{
 };
 
 pub use advice::{Advice, FileModeStep, Problem};
-pub use query::{probe_asking, QueryError, StatusPort, StatusQuery};
+pub use query::{
+    probe_asking, DrainLimit, Drained, QueryError, StatusPort, StatusQuery, DRAIN_LIMIT,
+};
 
 /// USB interface class numbers (USB-IF "Defined Class Codes").
 pub const CLASS_PRINTER: u8 = 7;
@@ -473,6 +475,11 @@ fn printable(d: &UsbFacts, m: &'static Model) -> Report {
             Err(_) if !flawed!(bad_reply_is_ready) => return needs(m, vec![Problem::NoReply]),
             Err(_) => {}
             Ok(status) => {
+                // Only the answer to a request describes the printer now.
+                // Anything it sends on its own may be old.
+                if status.kind != StatusKind::Reply && !flawed!(other_kinds_accepted) {
+                    return needs(m, vec![Problem::NoReply]);
+                }
                 if status.model_code != MODEL_QL800 && !flawed!(reply_model_ignored) {
                     return conflicting(d);
                 }
@@ -512,8 +519,7 @@ fn ql_problems(s: &QlStatus) -> Vec<Problem> {
         .map(|&(_, p)| p)
         .collect();
     if found.is_empty() {
-        if to_printer_status(s, &ModelLimits::QL_800).has_error() || s.kind == StatusKind::TurnedOff
-        {
+        if to_printer_status(s, &ModelLimits::QL_800).has_error() {
             found.push(Problem::PrinterError);
         } else if s.phase != Phase::Receiving {
             found.push(Problem::StillPrinting);

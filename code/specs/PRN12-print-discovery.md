@@ -176,8 +176,18 @@ its width is reported. Die-cut media is `wrong_media`.
 `probe` does no I/O. `probe_asking` may send one thing: the status request
 `ESC i S`, as a `StatusQuery` value that cannot be made outside the crate,
 through an injected `StatusPort`. It is sent once, only when exactly one
-printable model in printer mode is attached and no status was given for it. It
-is not preceded by the flush and reset of the print dialect (PRN04), so a
+printable model in printer mode is attached and no status was given for it.
+
+Before the request the port drains what the printer has already sent
+(`DrainLimit`: at most 4096 bytes and 250 ms). If the drain fails, reaches a
+limit or reads more than allowed, nothing is written and the answer is
+`no_reply`. Only a status frame of type "reply to status request" is accepted;
+every other type (completed, error, turned off, notification, phase change,
+unknown) is `no_reply`, including in a status the host gathered itself. A
+reply left over from an earlier probe cannot be told from a new one: the frame
+carries nothing to match it with, so only the drain stops it.
+
+It is not preceded by the flush and reset of the print dialect (PRN04), so a
 printer holding half a job may not answer; that reads as `no_reply`. Not yet
 tried on hardware. Longer exchanges stay with the link layer (`device-link`).
 
@@ -204,3 +214,5 @@ it, and appears only as the name of an unknown device, after
 | PP-P11 | only the status request is ever asked to be written | query also prints |
 | PP-P12 | only the one printer is asked, once | every device asked |
 | PP-P13 | a failed request stops printing | failure ignored |
+| PP-P14 | only a reply to the request describes the printer | other frame types accepted |
+| PP-P15 | old input is never the answer | drain skipped; input that never goes quiet ignored |

@@ -36,6 +36,12 @@ pub(crate) struct Flaws {
     pub(crate) asks_every_device: bool,
     /// PP-P13.
     pub(crate) failed_query_ignored: bool,
+    /// PP-P14.
+    pub(crate) other_kinds_accepted: bool,
+    /// PP-P15.
+    pub(crate) drain_skipped: bool,
+    /// PP-P15.
+    pub(crate) noisy_input_ignored: bool,
 }
 
 std::thread_local! {

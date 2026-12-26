@@ -149,3 +149,78 @@ fn the_printer_is_asked_among_other_devices() {
     assert_eq!(report.device, Some(1));
     assert_eq!(port.asked[0].device, 1);
 }
+
+fn cover_open() -> Vec<u8> {
+    let mut status = idle_status(62);
+    status.errors = ErrorSet(1 << 12);
+    encode_status(&status).to_vec()
+}
+
+fn clean() -> Vec<u8> {
+    encode_status(&idle_status(62)).to_vec()
+}
+
+#[test]
+fn a_stale_reply_is_drained_before_the_request() {
+    let mut port = FakeStatusPort::answering([Answer::Reply(cover_open())]);
+    port.stale.push_back(clean());
+    let report = probe_asking(&[printer()], &mut port);
+    assert_eq!(problem(&report), Some(Problem::CoverOpen));
+    assert!(port.stale.is_empty());
+    assert_eq!(port.asked.len(), 1);
+}
+
+/// Injects a drain fault: nothing is written, and the next probe recovers.
+fn drain_fault(mut port: FakeStatusPort) {
+    let report = probe_asking(&[printer()], &mut port);
+    assert_eq!(problem(&report), Some(Problem::NoReply));
+    assert!(port.asked.is_empty());
+    port.chatter = None;
+    port.stale.clear();
+    port.script.push_back(ready());
+    assert!(probe_asking(&[printer()], &mut port).can_print);
+}
+
+#[test]
+fn input_that_never_goes_quiet_is_refused() {
+    let mut port = FakeStatusPort::default();
+    port.chatter = Some(clean());
+    drain_fault(port);
+    // More waiting than the limit.
+    let mut port = FakeStatusPort::default();
+    port.stale = std::iter::repeat_with(clean)
+        .take(DRAIN_LIMIT.max_bytes / 32 + 1)
+        .collect();
+    drain_fault(port);
+}
+
+#[test]
+fn a_drain_that_fails_is_refused() {
+    let mut port = FakeStatusPort::default();
+    port.drain_error = Some(QueryError::Disconnected);
+    drain_fault(port);
+}
+
+/// A port that says it is quiet but threw away more than it was allowed.
+struct Overran(usize);
+
+impl StatusPort for Overran {
+    fn drain(&mut self, _: usize, limit: DrainLimit) -> Result<Drained, QueryError> {
+        Ok(Drained {
+            bytes: limit.max_bytes + 1,
+            quiet: true,
+        })
+    }
+
+    fn ask(&mut self, _: usize, _: StatusQuery) -> Result<StatusBytes, QueryError> {
+        self.0 += 1;
+        Ok(StatusBytes::new(clean()))
+    }
+}
+
+#[test]
+fn a_drain_past_its_limit_is_refused() {
+    let mut port = Overran(0);
+    assert!(!probe_asking(&[printer()], &mut port).can_print);
+    assert_eq!(port.0, 0);
+}

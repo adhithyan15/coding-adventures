@@ -1,9 +1,7 @@
 //! One test per row of the decision table and the model table, plus negative
 //! controls: the things that must not be taken for a printer we can use.
 
-use brother_ql_raster::{
-    encode_status, idle_status, ErrorSet, MediaKind, Phase, QlStatus, StatusKind,
-};
+use brother_ql_raster::{encode_status, idle_status, ErrorSet, MediaKind, Phase, QlStatus};
 use device_identity::BoundedText;
 use printer_probe::*;
 
@@ -212,7 +210,6 @@ fn every_problem_a_status_can_report() {
     let base = idle_status(62);
     let bit = |n: u16| QlStatus {
         errors: ErrorSet(1 << n),
-        kind: StatusKind::Error,
         ..base
     };
     let mut die_cut = idle_status(62);
@@ -238,13 +235,6 @@ fn every_problem_a_status_can_report() {
                 ..base
             },
             Problem::StillPrinting,
-        ),
-        (
-            QlStatus {
-                kind: StatusKind::TurnedOff,
-                ..base
-            },
-            Problem::PrinterError,
         ),
     ];
     for (status, want) in cases {
