@@ -1,0 +1,827 @@
+"""Tests for code/scripts/ci_warehouse.py (spec CI-S19 section 9).
+
+Nothing here touches the network or a git repository, and nothing is patched.
+The decisions are tested against three in-memory fakes (GitHub, git, a clock).
+The two adapters that would start `gh` and `git` take their process runner as
+a parameter, so they are tested against a scripted one.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import ci_warehouse as cw
+
+NOW = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+MAIN_TIP = "m" * 40
+
+
+def sha(letter: str) -> str:
+    return letter * 40
+
+
+def commit(
+    letter: str,
+    message: str = "feat: work",
+    *trailers: str,
+    time: int = 100,
+    merge: bool = False,
+) -> cw.Commit:
+    """A commit whose trailers are written where git would find them."""
+    block = "\n".join(trailers)
+    full = f"{message}\n\n{block}\n" if block else f"{message}\n"
+    return cw.Commit(sha(letter), time, full, block, merge)
+
+
+def pull(
+    number: int,
+    head: str = "claude/x",
+    *,
+    merged: bool = False,
+    state: str = "open",
+    base: str = "main",
+) -> cw.PullRequest:
+    return cw.PullRequest(number, state, merged, base, head, sha("f"))
+
+
+class FakeClock:
+    def now(self) -> datetime:
+        return NOW
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.queued_ages: list[float] = []  # minutes
+        self.queued_total: int | None = None
+        self.running = 3
+        self.unfinished: dict[str, int] = {}
+        self.pulls: dict[int, cw.PullRequest] = {}
+        self.containing: dict[str, list[int]] = {}
+        self.writes: list[tuple] = []
+        self.auto_merge_error: Exception | None = None
+
+    def add(self, *pulls: cw.PullRequest) -> None:
+        self.pulls.update({p.number: p for p in pulls})
+
+    def queued_runs(self):
+        created = [NOW - timedelta(minutes=m) for m in self.queued_ages]
+        total = len(created) if self.queued_total is None else self.queued_total
+        return total, created
+
+    def running_count(self):
+        return self.running
+
+    def unfinished_runs(self, head_sha):
+        return self.unfinished.get(head_sha, 0)
+
+    def pull(self, number):
+        return self.pulls.get(number)
+
+    def pulls_for_head(self, branch):
+        return [p for p in self.pulls.values() if p.head_ref == branch]
+
+    def pulls_with_commit(self, commit_sha):
+        return [self.pulls[n] for n in self.containing.get(commit_sha, [])]
+
+    def create_pull(self, *, head, title, body):
+        self.writes.append(("create_pull", head, title, body))
+        return 77
+
+    def enable_auto_merge(self, number):
+        self.writes.append(("enable_auto_merge", number))
+        if self.auto_merge_error:
+            raise self.auto_merge_error
+
+
+class FakeGit:
+    """Branches are lists of commits since main, oldest first."""
+
+    def __init__(self) -> None:
+        self.branches: dict[str, list[cw.Commit]] = {}
+        self.off_main: set[str] = set()  # branches not yet brought onto main
+        self.on_main: set[str] = set()  # commit ids that are ancestors of main
+        self.fetches = 0
+
+    def fetch(self):
+        self.fetches += 1
+
+    def is_valid_branch(self, name):
+        return not any(bad in name for bad in (" ", "..", "~", "\n"))
+
+    def list_branches(self, prefix):
+        return sorted(n for n in self.branches if n.startswith(prefix))
+
+    def commits(self, branch, exclude=None):
+        found = self.branches[branch]
+        ids = [c.sha for c in found]
+        if exclude in ids:
+            return found[ids.index(exclude) + 1 :]
+        return list(found)
+
+    def has_commit(self, commit_sha):
+        everything = [c.sha for b in self.branches.values() for c in b]
+        return commit_sha in everything or commit_sha in self.on_main
+
+    def is_ancestor(self, ancestor, descendant):
+        if ancestor == cw.MAIN_REF:
+            return descendant.removeprefix(cw.REMOTE_PREFIX) not in self.off_main
+        return ancestor in self.on_main
+
+
+class Harness(unittest.TestCase):
+    def setUp(self) -> None:
+        self.github = FakeGitHub()
+        self.git = FakeGit()
+        self.warehouse = cw.Warehouse(self.github, self.git)
+
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cw.main(
+            list(argv),
+            github=self.github,
+            git=self.git,
+            clock=FakeClock(),
+            out=out,
+            err=err,
+        )
+        return code, out.getvalue(), err.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# The queue
+# ---------------------------------------------------------------------------
+
+
+class QueueTests(Harness):
+    def test_zombies_are_left_out_of_depth_and_age(self) -> None:
+        self.github.queued_ages = [
+            5,
+            cw.ZOMBIE_AFTER_MIN,
+            cw.ZOMBIE_AFTER_MIN + 1,
+            90000,
+        ]
+        state = cw.measure_queue(self.github, FakeClock())
+        self.assertEqual(state, cw.QueueState(2, float(cw.ZOMBIE_AFTER_MIN)))
+
+    def test_empty_queue_and_depth_never_negative(self) -> None:
+        self.assertEqual(
+            cw.measure_queue(self.github, FakeClock()), cw.QueueState(0, 0.0)
+        )
+        self.github.queued_total, self.github.queued_ages = 0, [99999]
+        self.assertEqual(cw.measure_queue(self.github, FakeClock()).depth, 0)
+
+    def test_threshold_edge_is_49_room_50_full(self) -> None:
+        self.github.queued_ages = [1] * 49
+        self.assertEqual(self.run_cli("can-release")[0], 0)
+        self.github.queued_ages = [1] * 50
+        code, out, _ = self.run_cli("can-release")
+        self.assertEqual(code, 1)
+        self.assertIn("no: queue is full: 50 queued, limit 49", out)
+
+    def test_back_pressure_when_the_head_aged_by_the_whole_interval(self) -> None:
+        self.github.queued_ages = [68]  # was 10, an hour ago: aged 58 of 60
+        flags = ("--previous-oldest-min", "10", "--elapsed-min", "60")
+        code, out, _ = self.run_cli("can-release", *flags)
+        self.assertEqual(code, 1)
+        self.assertIn("back pressure", out)
+
+    def test_no_back_pressure_when_the_head_moved(self) -> None:
+        self.github.queued_ages = [67]  # aged 57 of 60: beyond the tolerance
+        flags = ("--previous-oldest-min", "10", "--elapsed-min", "60")
+        self.assertEqual(self.run_cli("can-release", *flags)[0], 0)
+        self.assertEqual(self.run_cli("can-release")[0], 0)  # not asked
+
+    def test_back_pressure_flags_are_checked(self) -> None:
+        for flags in (
+            ["--previous-oldest-min", "1"],
+            ["--elapsed-min", "60"],
+            ["--previous-oldest-min", "1", "--elapsed-min", "2"],
+            ["--previous-oldest-min", "-1", "--elapsed-min", "60"],
+        ):
+            with self.subTest(flags), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    self.run_cli("can-release", *flags)
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_status(self) -> None:
+        self.github.queued_ages = [30, 90000]
+        code, out, _ = self.run_cli("status")
+        self.assertEqual(code, 0)
+        for line in ("queued: 1 ", "running: 3", "oldest queued: 30 min", "not asked"):
+            self.assertIn(line, out)
+
+    def test_status_reports_only_open_prs_with_unfinished_runs_in_flight(self) -> None:
+        busy, idle, closed = pull(1), pull(2), pull(3, state="closed")
+        idle = cw.PullRequest(2, "open", False, "main", "claude/y", sha("e"))
+        self.github.add(busy, idle, closed)
+        self.github.unfinished = {sha("f"): 2}
+        argv = ["status"] + [a for n in (1, 2, 3, 4) for a in ("--mine", str(n))]
+        self.assertIn("in flight: #1\n", self.run_cli(*argv)[1])
+        self.assertIn("in flight: none", self.run_cli("status", "--mine", "2")[1])
+
+
+# ---------------------------------------------------------------------------
+# Trailers and bodies
+# ---------------------------------------------------------------------------
+
+
+class TrailerTests(unittest.TestCase):
+    def test_later_commit_wins_and_after_accumulates(self) -> None:
+        meta = cw.read_metadata(
+            [
+                commit(
+                    "a",
+                    "one",
+                    "Warehouse-Title: old",
+                    "Warehouse-After: #1",
+                    "Warehouse-Base: " + sha("1"),
+                    "Warehouse-Closes: #5",
+                ),
+                commit(
+                    "b", "two", "Warehouse-After: claude/dep", "Warehouse-After: #1"
+                ),
+                commit(
+                    "c",
+                    "three",
+                    "warehouse-title: new",
+                    "Warehouse-Base: " + sha("2"),
+                    "Warehouse-Closes: #6",
+                    "Warehouse-Closes: #7",
+                    "Co-Authored-By: a <a@b>",
+                ),
+            ]
+        )
+        self.assertEqual(meta.title, "new")
+        self.assertEqual(meta.after, ("#1", "claude/dep"))
+        self.assertEqual(meta.base, sha("2"))
+        self.assertEqual(meta.closes, ("#6", "#7"))
+        self.assertEqual(meta.misplaced, ())
+
+    def test_base_none_clears_an_earlier_base(self) -> None:
+        meta = cw.read_metadata(
+            [
+                commit("a", "x", "Warehouse-Base: " + sha("1")),
+                commit("b", "y", "Warehouse-Base: none"),
+            ]
+        )
+        self.assertIsNone(meta.base)
+
+    def test_a_line_outside_the_trailer_block_is_reported(self) -> None:
+        lost = cw.Commit(
+            sha("a"), 1, "x\n\nWarehouse-After: #3\n\nSigned: y\n", "Signed: y"
+        )
+        self.assertEqual(cw.read_metadata([lost]).misplaced, ("Warehouse-After: #3",))
+        fixed = [lost, commit("b", "fix", "Warehouse-After: #3")]
+        self.assertEqual(cw.read_metadata(fixed).misplaced, ())
+
+    def test_stripping_keeps_other_trailers_and_prose(self) -> None:
+        message = (
+            "subject\n\nWarehouse-After: in prose stays\nmore prose\n\n"
+            "Warehouse-Title: a long\n  folded title\nCo-Authored-By: a <a@b>\n"
+            "Warehouse-After: #1\n"
+        )
+        item = cw.Commit(sha("a"), 1, message, "Warehouse-After: #1")
+        self.assertEqual(
+            cw.strip_warehouse_trailers(item),
+            "subject\n\nWarehouse-After: in prose stays\nmore prose\n\n"
+            "Co-Authored-By: a <a@b>",
+        )
+
+    def test_stripping_a_block_of_only_warehouse_trailers(self) -> None:
+        item = commit("a", "subject\n\nbody", "Warehouse-After: #1")
+        self.assertEqual(cw.strip_warehouse_trailers(item), "subject\n\nbody")
+
+    def test_message_without_our_trailers_is_untouched(self) -> None:
+        item = commit("a", "subject\n\nWarehouse-After: prose")
+        self.assertIn("Warehouse-After: prose", cw.strip_warehouse_trailers(item))
+
+    def test_body_is_oldest_first_without_merges_and_with_closes(self) -> None:
+        commits = [
+            commit("a", "first", "Warehouse-Title: T"),
+            commit("b", "Merge origin/main", merge=True),
+            commit("c", "second"),
+        ]
+        self.assertEqual(
+            cw.pr_body(commits, ("#4, #5", "#4")),
+            "first\n\nsecond\n\nCloses #4\nCloses #5",
+        )
+
+    def test_an_oversized_body_is_cut_but_keeps_closes(self) -> None:
+        body = cw.pr_body([commit("a", "x" * 70000)], ("#9",))
+        self.assertEqual(len(body), cw.MAX_BODY_CHARS)
+        self.assertTrue(
+            body.endswith("(truncated: see the commit messages)\n\nCloses #9")
+        )
+        self.assertEqual(
+            len(cw.pr_body([commit("a", "x" * 70000)], ())), cw.MAX_BODY_CHARS
+        )
+
+
+# ---------------------------------------------------------------------------
+# list and next
+# ---------------------------------------------------------------------------
+
+
+class ListingTests(Harness):
+    def test_branches_with_any_pr_or_no_commits_are_not_warehoused(self) -> None:
+        for name in ("claude/open", "claude/merged", "claude/closed", "claude/new"):
+            self.git.branches[name] = [commit("a")]
+        self.git.branches["claude/empty"] = []
+        self.git.branches["other/thing"] = [commit("b")]
+        self.git.branches["claude/bad name"] = [commit("c")]
+        self.github.add(
+            pull(1, "claude/open"),
+            pull(2, "claude/merged", merged=True, state="closed"),
+            pull(3, "claude/closed", state="closed"),
+        )
+        names = [b.name for b in self.warehouse.listing("claude/")]
+        self.assertEqual(names, ["claude/new"])
+
+    def test_after_entries(self) -> None:
+        self.git.branches["claude/a"] = [
+            commit(
+                "a",
+                "x",
+                "Warehouse-After: #1",
+                "Warehouse-After: #2",
+                "Warehouse-After: #3",
+                "Warehouse-After: #404",
+                "Warehouse-After: claude/done",
+                "Warehouse-After: claude/pending",
+                "Warehouse-After: -oops",
+            )
+        ]
+        self.github.add(
+            pull(1, merged=True, state="closed"),
+            pull(2),
+            pull(3, merged=True, state="closed", base="claude/feature"),
+            pull(9, "claude/done", merged=True, state="closed"),
+        )
+        branch = self.warehouse.load("claude/a")
+        text = " | ".join(branch.blockers)
+        for waiting in ("PR #2 ", "PR #3 ", "PR #404 ", "claude/pending", "'-oops'"):
+            self.assertIn(waiting, text)
+        self.assertNotIn("PR #1 ", text)
+        self.assertNotIn("claude/done", text)
+        self.assertEqual(len(branch.blockers), 5)
+
+    def test_stacked_branches_are_released_bottom_up(self) -> None:
+        low = commit("a", "base work", "Warehouse-Title: base", time=100)
+        high = commit("b", "top work", "Warehouse-Base: " + sha("a"), time=200)
+        self.git.branches["claude/base"] = [low]
+        self.git.branches["claude/top"] = [low, high]
+        self.git.branches["claude/later"] = [commit("c", time=300)]
+
+        listed = {b.name: b for b in self.warehouse.listing("claude/")}
+        top = listed["claude/top"]
+        # Its own commits only: not the base's title, age or message.
+        self.assertEqual(top.commits, (high,))
+        self.assertEqual((top.title, top.warehoused_at), ("top work", 200))
+        self.assertEqual(top.blockers, (f"base {sha('a')[:12]} has not reached main",))
+        self.assertEqual(self.warehouse.next_branch("claude/").name, "claude/base")
+
+        # The base merges as a squash: its commit is in a merged PR, not on main.
+        del self.git.branches["claude/base"]
+        self.github.add(pull(5, "claude/base", merged=True, state="closed"))
+        self.github.containing[sha("a")] = [5]
+        self.assertEqual(self.warehouse.next_branch("claude/").name, "claude/top")
+
+    def test_base_that_is_an_ancestor_of_main_has_reached_it(self) -> None:
+        self.git.on_main.add(sha("1"))
+        self.git.branches["claude/a"] = [
+            commit("a", "x", "Warehouse-Base: " + sha("1"))
+        ]
+        self.assertTrue(self.warehouse.load("claude/a").releasable)
+
+    def test_unknown_or_malformed_base_blocks(self) -> None:
+        for value, expected in (
+            (sha("9"), "has not reached main"),
+            ("--output=/x", "not a full commit id"),
+            ("abc123", "not a full commit id"),
+        ):
+            self.git.branches["claude/a"] = [
+                commit("a", "x", "Warehouse-Base: " + value)
+            ]
+            (blocker,) = self.warehouse.load("claude/a").blockers
+            self.assertIn(expected, blocker)
+
+    def test_fifo_by_oldest_own_commit_ignoring_merges(self) -> None:
+        self.git.branches["claude/z-old"] = [commit("a", time=10)]
+        self.git.branches["claude/a-new"] = [
+            commit("b", "Merge", merge=True, time=1),
+            commit("c", time=20),
+        ]
+        self.git.branches["claude/oldest-but-blocked"] = [
+            commit("d", "x", "Warehouse-After: #8", time=5)
+        ]
+        code, out, _ = self.run_cli("next")
+        self.assertEqual((code, out), (0, "claude/z-old\n"))
+        names = [b.name for b in self.warehouse.listing("claude/")]
+        self.assertEqual(
+            names, ["claude/oldest-but-blocked", "claude/z-old", "claude/a-new"]
+        )
+
+    def test_merge_only_branch_has_an_age_and_no_title(self) -> None:
+        self.git.branches["claude/a"] = [commit("a", "Merge", merge=True, time=7)]
+        branch = self.warehouse.load("claude/a")
+        self.assertEqual((branch.warehoused_at, branch.title), (7, ""))
+
+    def test_list_output_is_sanitised(self) -> None:
+        self.git.branches["claude/a"] = [
+            commit(
+                "a",
+                "evil \x1b[31m title",
+                "Warehouse-After: #8",
+                "Warehouse-Base: " + sha("9"),
+                "Warehouse-Closes: #2",
+            )
+        ]
+        code, out, _ = self.run_cli("list")
+        self.assertEqual(code, 0)
+        self.assertNotIn("\x1b", out)
+        for text in (
+            "blocked",
+            "after: #8",
+            "base: 999",
+            "closes: #2",
+            "why blocked: ",
+            "1 warehoused branch(es)",
+        ):
+            self.assertIn(text, out)
+
+    def test_next_with_nothing_releasable(self) -> None:
+        code, out, err = self.run_cli("next")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("nothing releasable", err)
+
+
+# ---------------------------------------------------------------------------
+# release
+# ---------------------------------------------------------------------------
+
+
+class ReleaseTests(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.git.branches["claude/a"] = [
+            commit(
+                "a",
+                "feat: first\n\nWhy.",
+                "Warehouse-Title: feat: the thing",
+                "Warehouse-Closes: #12",
+                time=1,
+            ),
+            commit("b", "test: second", time=2),
+        ]
+
+    def assert_refused(self, why: str, *argv: str) -> None:
+        code, out, err = self.run_cli(*(argv or ("release", "claude/a")))
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn(why, err)
+        self.assertEqual(self.github.writes, [])
+
+    def test_happy_path_makes_exactly_these_calls(self) -> None:
+        code, out, err = self.run_cli("release", "claude/a")
+        self.assertEqual((code, out), (0, "77\n"))
+        self.assertIn("/babysit-pr 77", err)
+        self.assertEqual(self.git.fetches, 1)
+        self.assertEqual(
+            self.github.writes,
+            [
+                (
+                    "create_pull",
+                    "claude/a",
+                    "feat: the thing",
+                    "feat: first\n\nWhy.\n\ntest: second\n\nCloses #12",
+                ),
+                ("enable_auto_merge", 77),
+            ],
+        )
+
+    def test_title_falls_back_to_the_oldest_subject(self) -> None:
+        self.git.branches["claude/a"] = [commit("a", "fix: one"), commit("b", "two")]
+        self.run_cli("release", "claude/a")
+        self.assertEqual(self.github.writes[0][2], "fix: one")
+
+    def test_dry_run_writes_nothing(self) -> None:
+        code, out, _ = self.run_cli("release", "claude/a", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.github.writes, [])
+        for text in (
+            "would open a PR: claude/a -> main",
+            "title: feat: the thing",
+            "Closes #12",
+            "would enable squash auto-merge",
+        ):
+            self.assertIn(text, out)
+
+    def test_refuses_a_full_queue(self) -> None:
+        self.github.queued_ages = [1] * 50
+        self.assert_refused("queue is full")
+
+    def test_refuses_under_back_pressure(self) -> None:
+        self.github.queued_ages = [70]
+        self.assert_refused(
+            "back pressure",
+            "release",
+            "claude/a",
+            "--previous-oldest-min",
+            "10",
+            "--elapsed-min",
+            "60",
+        )
+
+    def test_refuses_an_unreleasable_branch(self) -> None:
+        self.git.branches["claude/a"].append(commit("c", "x", "Warehouse-After: #8"))
+        self.assert_refused("waiting for PR #8")
+
+    def test_refuses_a_branch_that_has_a_pr(self) -> None:
+        self.github.add(pull(4, "claude/a", state="closed"))
+        self.assert_refused("already has a PR: #4")
+
+    def test_refuses_a_branch_not_brought_onto_main(self) -> None:
+        self.git.off_main.add("claude/a")
+        self.assert_refused("does not contain the current origin/main")
+
+    def test_refuses_a_branch_that_is_not_pushed(self) -> None:
+        self.assert_refused("not on origin", "release", "claude/nothing")
+
+    def test_refuses_a_branch_without_commits(self) -> None:
+        self.git.branches["claude/a"] = []
+        self.assert_refused("no commits of its own")
+
+    def test_refuses_a_branch_without_a_title(self) -> None:
+        self.git.branches["claude/a"] = [commit("a", "Merge", merge=True)]
+        self.assert_refused("has no title")
+
+    def test_refuses_main(self) -> None:
+        self.assert_refused("main is not a warehoused branch", "release", "main")
+
+    def test_refuses_hostile_names(self) -> None:
+        for name in ("-rf", "--upload-pack=x", "a b", "x..y", "@{-1}"):
+            with self.subTest(name):
+                # "--" lets argparse hand a leading dash to our own check.
+                self.assert_refused("not a valid branch name", "release", "--", name)
+
+    def test_auto_merge_failure_still_reports_the_pr(self) -> None:
+        self.github.auto_merge_error = cw.CommandError("boom")
+        code, out, err = self.run_cli("release", "claude/a")
+        self.assertEqual((code, out), (2, "77\n"))
+        self.assertIn("PR #77 is open but auto-merge was NOT enabled: boom", err)
+
+
+# ---------------------------------------------------------------------------
+# The adapters, against a scripted process runner
+# ---------------------------------------------------------------------------
+
+
+class Script:
+    """A runner that answers from a queue and records what it was asked."""
+
+    def __init__(self, *answers) -> None:
+        self.answers = list(answers)
+        self.calls: list[tuple[list[str], str | None]] = []
+
+    def __call__(self, argv, stdin=None):
+        self.calls.append((list(argv), stdin))
+        return self.answers.pop(0)
+
+
+def ok(stdout="") -> cw.Completed:
+    if not isinstance(stdout, str):
+        stdout = json.dumps(stdout)
+    return cw.Completed(0, stdout, "")
+
+
+def fail(stderr="nope", code=1) -> cw.Completed:
+    return cw.Completed(code, "", stderr)
+
+
+def pull_json(number=1, ref="claude/a", merged_at=None) -> dict:
+    return {
+        "number": number,
+        "state": "closed",
+        "merged_at": merged_at,
+        "base": {"ref": "main"},
+        "head": {"ref": ref, "sha": sha("f")},
+    }
+
+
+class GhCliTests(unittest.TestCase):
+    def make(self, *answers):
+        script = Script(*answers)
+        return cw.GhCli(script, "o/r"), script
+
+    def test_queued_runs_reads_every_page(self) -> None:
+        run = {"created_at": "2026-12-26T11:00:00Z"}
+        api, script = self.make(
+            ok({"total_count": 101, "workflow_runs": [run] * 100}),
+            ok({"total_count": 101, "workflow_runs": [run]}),
+        )
+        total, created = api.queued_runs()
+        self.assertEqual((total, len(created)), (101, 101))
+        self.assertEqual(created[0], NOW - timedelta(hours=1))
+        self.assertIn("page=2", script.calls[1][0][-1])
+
+    def test_queued_runs_stops_at_the_page_cap(self) -> None:
+        run = {"created_at": "2026-12-26T11:00:00Z"}
+        page = ok({"total_count": 5000, "workflow_runs": [run] * 100})
+        api, script = self.make(*[page] * cw.MAX_RUN_PAGES)
+        self.assertEqual(api.queued_runs()[0], 5000)
+        self.assertEqual(len(script.calls), cw.MAX_RUN_PAGES)
+
+    def test_counts(self) -> None:
+        api, _ = self.make(
+            ok({"total_count": 4}), ok({"total_count": 1}), ok({"total_count": 2})
+        )
+        self.assertEqual(api.running_count(), 4)
+        self.assertEqual(api.unfinished_runs(sha("a")), 3)
+
+    def test_pull_and_missing_pull(self) -> None:
+        api, _ = self.make(ok(pull_json(3, merged_at="t")), fail("HTTP 404"))
+        self.assertTrue(api.pull(3).reached_main)
+        self.assertIsNone(api.pull(4))
+
+    def test_head_filter_is_escaped_and_answers_are_checked(self) -> None:
+        api, script = self.make(ok([pull_json(1, "claude/a&b"), pull_json(2, "other")]))
+        self.assertEqual([p.number for p in api.pulls_for_head("claude/a&b")], [1])
+        self.assertEqual(
+            script.calls[0][0],
+            [
+                "gh",
+                "api",
+                "repos/o/r/pulls?head=o%3Aclaude%2Fa%26b&state=all&per_page=100",
+            ],
+        )
+
+    def test_pulls_with_commit(self) -> None:
+        api, _ = self.make(ok([pull_json()]), fail("gh: No commit found (HTTP 422)"))
+        self.assertEqual(len(api.pulls_with_commit(sha("a"))), 1)
+        self.assertEqual(api.pulls_with_commit(sha("b")), [])
+
+    def test_create_and_auto_merge_calls(self) -> None:
+        api, script = self.make(ok({"number": 8}), ok(""))
+        self.assertEqual(api.create_pull(head="claude/a", title="@t", body="`$(x)`"), 8)
+        api.enable_auto_merge(8)
+        argv, stdin = script.calls[0]
+        self.assertEqual(
+            argv, ["gh", "api", "-X", "POST", "--input", "-", "repos/o/r/pulls"]
+        )
+        self.assertEqual(
+            json.loads(stdin),
+            {
+                "title": "@t",
+                "head": "claude/a",
+                "base": "main",
+                "body": "`$(x)`",
+                "draft": False,
+            },
+        )
+        self.assertEqual(
+            script.calls[1],
+            (
+                [
+                    "gh",
+                    "api",
+                    "-X",
+                    "PUT",
+                    "-f",
+                    "merge_method=squash",
+                    "repos/o/r/pulls/8/ccr/auto_merge",
+                ],
+                None,
+            ),
+        )
+
+    def test_failures_are_command_errors(self) -> None:
+        for answer, text in (
+            (fail("HTTP 500"), "HTTP 500"),
+            (cw.Completed(1, "", ""), "no message"),
+            (ok("<html>"), "unreadable"),
+        ):
+            api, _ = self.make(answer)
+            with self.assertRaisesRegex(cw.CommandError, text):
+                api.running_count()
+
+
+class GitCliTests(unittest.TestCase):
+    def make(self, *answers):
+        script = Script(*answers)
+        return cw.GitCli(script, "/repo"), script
+
+    def test_log_is_parsed_record_by_record(self) -> None:
+        output = (
+            f"{sha('a')}\x005\x00{sha('0')}\x00one\n\x00\x00\n"
+            f"{sha('b')}\x006\x00{sha('a')} {sha('1')}\x00two\n\nK: v\n\x00K: v\n\x00\n"
+        )
+        git, script = self.make(ok(output))
+        self.assertEqual(
+            git.commits("claude/a", exclude=sha("c")),
+            [
+                cw.Commit(sha("a"), 5, "one\n", "", False),
+                cw.Commit(sha("b"), 6, "two\n\nK: v\n", "K: v\n", True),
+            ],
+        )
+        argv = script.calls[0][0]
+        self.assertEqual(argv[:4], ["git", "-C", "/repo", "log"])
+        self.assertEqual(
+            argv[-4:],
+            ["refs/remotes/origin/claude/a", "^" + cw.MAIN_REF, "^" + sha("c"), "--"],
+        )
+
+    def test_branches_refs_and_ancestry(self) -> None:
+        git, script = self.make(
+            ok(""),
+            ok("refs/remotes/origin/claude/a\nrefs/remotes/origin/HEAD\n"),
+            ok("claude/a\n"),
+            ok("main\n"),
+            fail(),
+            ok(),
+            fail(),
+            ok(),
+            fail(),
+        )
+        git.fetch()
+        self.assertEqual(git.list_branches("claude/"), ["claude/a"])
+        self.assertTrue(git.is_valid_branch("claude/a"))
+        self.assertFalse(git.is_valid_branch("@{-1}"))  # git expanded it
+        self.assertFalse(git.is_valid_branch("a..b"))
+        self.assertTrue(git.has_commit(sha("a")))
+        self.assertFalse(git.has_commit(sha("b")))
+        self.assertTrue(git.is_ancestor("x", "y"))
+        self.assertFalse(git.is_ancestor("x", "y"))
+        self.assertEqual(script.calls[0][0][3:], ["fetch", "--quiet", "origin"])
+
+    def test_a_failed_git_call_is_a_command_error(self) -> None:
+        git, _ = self.make(fail("fatal: bad", 128))
+        with self.assertRaisesRegex(cw.CommandError, "git log .*128.*fatal: bad"):
+            git.commits("claude/a")
+
+
+class BoundaryTests(Harness):
+    def test_gh_failure_is_a_clean_error(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        code = cw.main(
+            ["status"],
+            github=cw.GhCli(Script(fail("HTTP 502: Bad gateway"))),
+            git=self.git,
+            clock=FakeClock(),
+            out=out,
+            err=err,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("error: gh api actions/runs failed (1): HTTP 502", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_unexpected_answer_is_a_clean_error(self) -> None:
+        err = io.StringIO()
+        code = cw.main(
+            ["status"],
+            github=cw.GhCli(Script(ok({"surprise": 1}))),
+            git=self.git,
+            clock=FakeClock(),
+            out=io.StringIO(),
+            err=err,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("unexpected answer", err.getvalue())
+
+    def test_default_adapters_use_the_injected_runner(self) -> None:
+        run = Script(fail("fatal: not a git repository", 128))
+        err = io.StringIO()
+        code = cw.main(
+            ["-C", "/elsewhere", "list"], run=run, out=io.StringIO(), err=err
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("error: git for-each-ref", err.getvalue())
+        self.assertEqual(run.calls[0][0][:3], ["git", "-C", "/elsewhere"])
+
+        run = Script(ok({"total_count": 0, "workflow_runs": []}))
+        out = io.StringIO()
+        code = cw.main(["--repo", "o/r", "can-release"], run=run, out=out, err=err)
+        self.assertEqual(code, 0)
+        self.assertIn("repos/o/r/actions/runs", run.calls[0][0][-1])
+
+    def test_runner_passes_arguments_and_stdin_without_a_shell(self) -> None:
+        program = "import sys; print(sys.argv[1] + sys.stdin.read())"
+        done = cw.subprocess_runner([sys.executable, "-c", program, "$(x);"], "in")
+        self.assertEqual((done.returncode, done.stdout), (0, "$(x);in\n"))
+
+    def test_runner_reports_a_missing_program(self) -> None:
+        with self.assertRaisesRegex(cw.CommandError, "cannot run"):
+            cw.subprocess_runner(["/nonexistent-ci-warehouse"])
+
+    def test_system_clock_is_timezone_aware(self) -> None:
+        self.assertIsNotNone(cw.SystemClock().now().tzinfo)
+
+
+if __name__ == "__main__":
+    unittest.main()
