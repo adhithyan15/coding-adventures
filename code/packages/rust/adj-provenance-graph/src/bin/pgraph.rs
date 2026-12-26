@@ -33,79 +33,18 @@ use adj_provenance_graph::lower::lower;
 use adj_provenance_graph::values::DefaultReader;
 use adj_provenance_graph::{verify, Limits, Report, Schema};
 
-const USAGE: &str = "usage:
-  pgraph verify  --schema S --doc D --graph G
-  pgraph canon   --schema S --doc D --graph G
-  pgraph lower   --schema S --doc D --graph G --atom A
-  pgraph compare --schema S --doc D --graph G --atom A
-  pgraph batch   --schema S   (JSON lines on stdin)";
+#[path = "pgraph/cli.rs"]
+mod cli;
+use cli::{Args, Outcome};
+
+/// The command line: commands, flags and placeholders (see `pgraph/cli.rs`).
+const SPEC: &str = include_str!("pgraph/pgraph.json");
 
 /// `Schema::from_json` refuses files over 1 MiB; reading one byte more than
 /// that lets it see an oversize file rather than a silently truncated one.
 const MAX_SCHEMA: u64 = 1 << 20;
 /// The longest `batch` input line.
 const MAX_LINE: usize = 64 << 20;
-
-/// The parsed command line.
-struct Args {
-    command: String,
-    schema: String,
-    doc: Option<String>,
-    graph: Option<String>,
-    atom: Option<String>,
-}
-
-fn parse_args(argv: &[String]) -> Result<Args, String> {
-    let (command, rest) = argv.split_first().ok_or("no command")?;
-    let mut schema = None;
-    let (mut doc, mut graph, mut atom) = (None, None, None);
-    let mut it = rest.iter();
-    while let Some(flag) = it.next() {
-        let slot = match flag.as_str() {
-            "--schema" => &mut schema,
-            "--doc" => &mut doc,
-            "--graph" => &mut graph,
-            "--atom" => &mut atom,
-            other => return Err(format!("unknown argument {other:?}")),
-        };
-        let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
-        if slot.replace(value.clone()).is_some() {
-            return Err(format!("{flag} given twice"));
-        }
-    }
-    let schema = schema.ok_or("--schema is required")?;
-    let needs = match command.as_str() {
-        "verify" | "canon" => (true, false),
-        "lower" | "compare" => (true, true),
-        "batch" => (false, false),
-        other => return Err(format!("unknown command {other:?}")),
-    };
-    if needs.0 != (doc.is_some() && graph.is_some())
-        || (!needs.0 && (doc.is_some() || graph.is_some()))
-    {
-        return Err(format!(
-            "{command} takes {}",
-            if needs.0 {
-                "--doc and --graph"
-            } else {
-                "neither --doc nor --graph"
-            }
-        ));
-    }
-    if needs.1 != atom.is_some() {
-        return Err(format!(
-            "{command} {} --atom",
-            if needs.1 { "requires" } else { "does not take" }
-        ));
-    }
-    Ok(Args {
-        command: command.clone(),
-        schema,
-        doc,
-        graph,
-        atom,
-    })
-}
 
 /// Read at most `cap` bytes of `path`; a longer file is returned cut at
 /// `cap`, which the caller sizes one past its own limit so the limit check
@@ -159,8 +98,14 @@ fn read_line(
     }
 }
 
-fn run(argv: &[String]) -> Result<ExitCode, String> {
-    let args = parse_args(argv)?;
+/// A flag value the spec requires of the command being run.
+fn required<'a>(value: &'a Option<String>, flag: &str) -> Result<&'a str, String> {
+    value
+        .as_deref()
+        .ok_or_else(|| format!("--{flag} is required"))
+}
+
+fn run(args: &Args) -> Result<ExitCode, String> {
     // The negative-control build skips V5, so it must never write a graph or
     // facts that could pass for the real build's: `canon`, `lower` and
     // `compare` are refused outright. (`batch` still runs, for the
@@ -175,8 +120,11 @@ fn run(argv: &[String]) -> Result<ExitCode, String> {
         ));
     }
     let limits = Limits::default();
-    let schema = Schema::from_json(&read_capped(&args.schema, MAX_SCHEMA + 1)?)
-        .map_err(|e| e.to_string())?;
+    let schema = Schema::from_json(&read_capped(
+        required(&args.schema, "schema")?,
+        MAX_SCHEMA + 1,
+    )?)
+    .map_err(|e| e.to_string())?;
     let stdout = io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     let io_err = |e: io::Error| format!("stdout: {e}");
@@ -204,8 +152,8 @@ fn run(argv: &[String]) -> Result<ExitCode, String> {
         });
     }
 
-    let doc_path = args.doc.as_deref().expect("parse_args checked --doc");
-    let graph_path = args.graph.as_deref().expect("parse_args checked --graph");
+    let doc_path = required(&args.doc, "doc")?;
+    let graph_path = required(&args.graph, "graph")?;
     let doc = read_capped(doc_path, limits.max_doc as u64 + 1)?;
     let raw = read_capped(graph_path, limits.max_bytes as u64 + 1)?;
     let report: Report = verify(&raw, &doc, &schema, &limits, &DefaultReader);
@@ -225,7 +173,7 @@ fn run(argv: &[String]) -> Result<ExitCode, String> {
     match args.command.as_str() {
         "canon" => out.write_all(verified.canonical()).map_err(io_err)?,
         command => {
-            let atom = args.atom.as_deref().expect("parse_args checked --atom");
+            let atom = required(&args.atom, "atom")?;
             let facts = if command == "lower" {
                 lower(verified, atom)
             } else {
@@ -247,26 +195,31 @@ fn main() -> ExitCode {
             "pgraph: WARNING: built with control-skip-v5, a test-only build that skips check V5"
         );
     }
-    let Ok(argv) = std::env::args_os()
+    let Ok(rest) = std::env::args_os()
         .skip(1)
         .map(|a| a.into_string())
         .collect::<Result<Vec<String>, _>>()
     else {
-        eprintln!("pgraph: arguments must be UTF-8\n{USAGE}");
+        eprintln!("pgraph: arguments must be UTF-8");
         return ExitCode::from(2);
     };
-    if argv.first().map(String::as_str) == Some("--help") || argv.is_empty() {
-        println!("{USAGE}");
-        return if argv.is_empty() {
-            ExitCode::from(2)
-        } else {
-            ExitCode::SUCCESS
-        };
-    }
-    match run(&argv) {
+    let mut argv = vec!["pgraph".to_string()];
+    argv.extend(rest);
+    let args = match cli::parse(SPEC, &argv) {
+        Ok(Outcome::Run(args)) => args,
+        Ok(Outcome::Print(text)) => {
+            print!("{text}");
+            return ExitCode::SUCCESS;
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(&args) {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("pgraph: {message}\n{USAGE}");
+            eprintln!("pgraph: {message}");
             ExitCode::from(2)
         }
     }
@@ -282,28 +235,59 @@ mod tests {
 
     #[test]
     fn argument_parsing() {
-        let a = parse_args(&args("lower --schema s --doc d --graph g --atom c0")).unwrap();
-        assert_eq!((a.command.as_str(), a.schema.as_str()), ("lower", "s"));
+        let parse = |s: &str| cli::parse(SPEC, &args(s));
+        let Ok(Outcome::Run(a)) = parse("pgraph lower --schema s --doc d --graph g --atom c0")
+        else {
+            panic!("not parsed");
+        };
+        assert_eq!(
+            (a.command.as_str(), a.schema.as_deref()),
+            ("lower", Some("s"))
+        );
         assert_eq!(
             (a.doc.as_deref(), a.graph.as_deref(), a.atom.as_deref()),
             (Some("d"), Some("g"), Some("c0"))
         );
-        assert!(parse_args(&args("batch --schema s")).is_ok());
-        assert!(parse_args(&args("verify --schema s --doc d --graph g")).is_ok());
-        for bad in [
-            "",
-            "verify --doc d --graph g",
-            "verify --schema s --doc d",
-            "verify --schema s --doc d --graph g --atom c0",
-            "lower --schema s --doc d --graph g",
-            "batch --schema s --doc d",
-            "batch --schema s --graph g",
-            "bogus --schema s",
-            "verify --schema s --schema t --doc d --graph g",
-            "verify --schema",
-            "verify --schema s --colour red",
+        for good in [
+            "pgraph batch --schema s",
+            "pgraph verify --schema=s --doc=d --graph=g",
         ] {
-            assert!(parse_args(&args(bad)).is_err(), "{bad}");
+            assert!(matches!(parse(good), Ok(Outcome::Run(_))), "{good}");
+        }
+        for print in ["pgraph --help", "pgraph verify -h", "pgraph --version"] {
+            assert!(matches!(parse(print), Ok(Outcome::Print(_))), "{print}");
+        }
+        for bad in [
+            "pgraph",
+            "pgraph verify --doc d --graph g",
+            "pgraph verify --schema s --doc d",
+            "pgraph verify --schema s --doc d --graph g --atom c0",
+            "pgraph lower --schema s --doc d --graph g",
+            "pgraph batch --schema s --doc d",
+            "pgraph bogus --schema s",
+            "pgraph verify --schema s --schema t --doc d --graph g",
+            "pgraph verify --schema",
+            "pgraph verify --schema s --colour red",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert!(cli::parse("{}", &args("pgraph")).is_err());
+    }
+
+    /// cli-builder would accept a flag added to the spec and nothing would
+    /// read it, so every flag must be one `Args` has a field for, and every
+    /// flag a command takes must be required.
+    #[test]
+    fn the_spec_declares_only_flags_that_are_read() {
+        let spec = cli_builder::load_spec_from_str(SPEC).unwrap();
+        for flag in spec.commands.iter().flat_map(|c| &c.flags) {
+            assert!(
+                ["schema", "doc", "graph", "atom"].contains(&flag.id.as_str()),
+                "{}",
+                flag.id
+            );
+            assert_eq!(flag.long.as_deref(), Some(flag.id.as_str()));
+            assert!(flag.required, "{}", flag.id);
         }
     }
 

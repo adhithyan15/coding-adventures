@@ -108,6 +108,31 @@ malformed), 2 a usage or I/O error. A `batch` input line is
 place of `graph` for bytes that are not UTF-8. The output fields are listed
 in `src/batch.rs`.
 
+### The command line is a spec
+
+The commands, their flags and the value placeholders are declared in
+[`src/bin/pgraph/pgraph.json`](src/bin/pgraph/pgraph.json), in the
+[cli-builder](../../../specs/cli-builder-spec.md) format.
+[`cli-builder`](../cli-builder/) does all the parsing and writes all the help
+and usage-error text, so `pgraph` behaves like the other CLIs built on it:
+
+* `pgraph --help` (or `-h`) lists the commands; `pgraph COMMAND --help` lists
+  that command's flags; `pgraph --version` prints the version.
+* A flag's value may be written `--schema S` or `--schema=S`. It may not be
+  empty.
+* Every mistake on a command line is reported at once, numbered, under
+  `parse errors:`, with a suggestion for a near-miss flag name. Exit status 2.
+* Two cli-builder gaps: a repeated flag left without a value at the end of the
+  line (`... --graph g --graph`) is ignored, and so is `=value` on `--help` or
+  `--version` (the command runs).
+* A line with no command is refused with a pointer to `--help`.
+
+Errors found while running (an unreadable file, a bad schema or document atom)
+print one `pgraph: ...` line and exit 2.
+
+To add a command or a flag, edit the spec. A new flag also needs a field in
+`Args` (`src/bin/pgraph/cli.rs`); a unit test fails until it has one.
+
 ## No host authority
 
 The library takes bytes and returns values. It never opens a file, reads the
@@ -170,7 +195,8 @@ cargo test -p adj-provenance-graph --features control-skip-v5 --test control --t
   fixture in the ADJ110 5.3 layout, one negative control per Section rule,
   the overlap sweep, and 20,000 overlapping Sections checked in one sort.
 * `tests/cli.rs` runs the executable: every subcommand, exit statuses, usage
-  errors, an oversize schema and the batch protocol.
+  errors, an oversize schema and the batch protocol. Its golden tests compare
+  exact stdout, stderr and exit status.
 * `tests/control.rs` is the negative control above.
 * `tests/batch_caps.rs` counts allocations with a test-only allocator. It
   checks that an oversize batch line is not decoded or copied.
@@ -181,7 +207,8 @@ builds merged; 2,465 lines, 38 missed, after PG-1.1).
 ## Dependencies
 
 Repository crates only: `adjudication-ir`, `coding_adventures_bounded_json`
-and `coding_adventures_sha256`. The spec also named `multi-directed-graph` for
+and `coding_adventures_sha256` for the library, and `cli-builder` (which uses
+`serde` and `serde_json`) for the `pgraph` binary. The spec also named `multi-directed-graph` for
 the graph store. It is not used: its `add_node` merges duplicate ids and its
 `add_edge` creates missing endpoints, both of which would hide V3 failures,
 and lowering and comparison are linear scans in canonical order that need no
