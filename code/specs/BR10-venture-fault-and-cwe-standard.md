@@ -11,13 +11,10 @@ registry, [`data/weakness-registry-v2.json`](data/weakness-registry-v2.json));
 **Scope:** every Rust package in the dependency closure of a Venture
 composition root. Other languages are out of scope until Venture is ported.
 
-**About "BR05".** In this document "BR05" (§4.3, §10, §11: contracts, test
-kits, seeded perturbation) means the Venture headless-engine and layering spec
-drafted in pull request #23302. It is not yet on `main`, so it is referred to
-by name and not linked. It is not
-[BR05-react-testing-dom](BR05-react-testing-dom.md). The per-contract fault
-tables and the seeded harness tracked in issue #23138 are meant to satisfy the
-rules here.
+**BR12** (§4.3, §10, §11: contracts, test kits, seeded perturbation) is the
+Venture headless-engine and layering spec,
+`code/specs/BR12-venture-headless-engine.md`. The per-contract fault tables and
+the seeded harness tracked in issue #23138 are meant to satisfy the rules here.
 
 ## Motivation
 
@@ -145,7 +142,7 @@ evidence" is required **in addition to** the exploit test. Codes:
 | **S-NUM** | the numeric lint set (§3.9) denied |
 | **S-UNSAFE** | `#![forbid(unsafe_code)]` in every crate root, or the unsafe audit of §3.5 |
 | **S-CAP** | `ca-capability-analyzer-rs` clean against `required_capabilities.json` (CAP001–003) |
-| **S-DEP** | dependency closure check (§3.9) |
+| **S-DEP** | shipped dependency closure check (§3.9) |
 | **F:** *property* | a fuzz target (VER06; until then a seeded mutation loop) asserting the property on every input |
 | **P:** *property* | a property test (VER05) |
 | **X:** *claim* | a SAT or constraint proof (`cdcl-sat`) of a bounded arithmetic or state claim |
@@ -175,7 +172,7 @@ registry lacks are proposed as additions to it (§7.4), so there is one list.
 | **407** Algorithmic Complexity | quadratic work on linear input is a cheap attack | inputs of size n and 2n for the known bad shape; assert a counted-steps ratio ≤ 2.5, not wall time | step counter exposed through the limits/budget; P over sizes |
 | **252/392** Unchecked Return Value, Missing Report | `let _ =` and `Err(_) => break` turn damage into a silent success | truncate or corrupt at every position; the result must be an error or carry a damage report, never clean `Ok` | lints `let_underscore_must_use`, `unused_must_use`; F: truncation is never a clean success |
 | **209/532** Sensitive Information in errors and logs | errors travel to pages, logs and bug reports | put a marker secret in every input that may carry one (URL userinfo, cookie, header, file path); assert no error `Display`/`Debug` contains it | R: does any error hold input bytes? lengths and offsets are preferred |
-| **1104/1357/1395** Third-party components | Spec 13 Layer 0: the closure is repo-owned | add a registry dependency in a scratch copy; S-DEP must fail (negative control of the check, run in the checker's own tests, not per package) | S-DEP |
+| **1104/1357/1395** Third-party components | Spec 13 Layer 0: what ships to customers is repo-owned | in a scratch copy, add a registry dependency to the shipped closure; S-DEP must fail. Add the same crate as a dev-dependency only; S-DEP must pass (both controls run in the checker's own tests, not per package) | S-DEP |
 | **250/272/1220** Unnecessary privilege, coarse access control | a library that can open any socket is authority nobody granted | call every public entry point under a recording fake and assert no capability outside the declaration was used | S-CAP; no native default backend inside a reusable crate (rule 17) |
 | **416/415/787/476/908** memory safety | only with `unsafe` or FFI | — | S-UNSAFE closes these as `excluded: forbid-unsafe`; otherwise §3.5 |
 
@@ -205,7 +202,7 @@ HTTP, TLS, URL, cookies, redirects, name resolution policy.
 | **444** HTTP Request/Response Smuggling; **436** | framing disagreement with any intermediary | two different `Content-Length`; `Content-Length` with `Transfer-Encoding`; `+5`, `0x10`, ` 5 `, `5,5`; obs-fold; bare-LF line ends; chunk size with extensions and overflow; 1xx then final | strict grammar: reject, never guess; X: framing lengths |
 | **601** Open Redirect; **918** SSRF; **441** Confused Deputy; **610** | a redirect or a page's URL makes the engine reach where the page could not | redirect to `127.0.0.1`, `[::1]`, `169.254.169.254`, `10/8`, `192.168/16`, `fc00::/7`, `0.0.0.0`, IPv4-mapped IPv6, and a public name that resolves to each; redirect to `file:`, `javascript:`, `data:`, `app:` | policy is checked on **every hop** and on the **connected address**; FI: DNS fake returning private, mixed and changing answers |
 | **1389** Parsing Numbers with Different Radices; **180/177/174** canonicalization order, URL encoding, double decoding | a filter and the connector must agree on what the host is | `0177.0.0.1`, `0x7f.1`, `2130706433`, `127.1`, `%31%32%37…`, trailing dot, mixed case, IDNA/punycode look-alikes, `%2e%2e`, `%252e` | P: parse → serialize → parse is the identity; checks run on the parsed record, never the string |
-| **350/346** Origin Validation (DNS rebinding) | the name was checked, a different address is used | resolver fake answers public first and private second; many answers; an empty answer; a TTL of 0 | resolve once, check, connect to the checked address (BR05 §11) |
+| **350/346** Origin Validation (DNS rebinding) | the name was checked, a different address is used | resolver fake answers public first and private second; many answers; an empty answer; a TTL of 0 | resolve once, check, connect to the checked address (BR12 §11) |
 | **295/297** Certificate validation, host mismatch | TLS | expired, not-yet-valid, self-signed, wrong name, wildcard misuse (`*.com`, `a.*.example`), NUL in a name, chain to an untrusted root, wrong key usage | FI: clock set to before and after validity; every validation failure is a distinct typed fault and never falls back |
 | **319** Cleartext Transmission; **757** Downgrade | HTTPS must never become HTTP | `https` URL with no TLS provider; redirect `https` → `http`; server offering only a weak version or suite | typed fault, zero bytes written (recording fake) |
 | **326/327** crypto strength and algorithms | TLS | offer of each disallowed suite, group and signature scheme | allowlist with a test listing every registry value outside it |
@@ -238,7 +235,7 @@ Scheduling, pollable handles, state machines, caches, storage (including Indexed
 | **362/366/367** Race, TOCTOU | check-then-use across a poll, a callback or a storage read | change the state between validate and commit: form value, permission, origin of a navigating frame, file size between stat and read | decisions are re-checked at commit, or the checked value is the one used; FI: random poll order (§4.6) |
 | **672** Operation after Expiration; **825** | handles outlive what they name | use a handle after cancel, after close, after navigation; a handle from another engine instance; an out-of-range and a forged id | generation-tagged handles; every stale use is a typed fault |
 | **1265** Unintended Reentrant Invocation | callbacks call back in: sink → parser, notifier → poll, script → DOM | a fake that re-enters the component from inside every callback | no `RefCell` borrow is held across a callback; re-entry is either supported or a typed fault, never a `BorrowMutError` panic |
-| **841** Workflow enforcement; **696** order | load and navigation state machines | every event in every state, including after a terminal state; duplicate completion; completion after cancel | X: one terminal outcome, no stuck state (BR05 §10); P: model-based random event sequences |
+| **841** Workflow enforcement; **696** order | load and navigation state machines | every event in every state, including after a terminal state; duplicate completion; completion after cancel | X: one terminal outcome, no stuck state (BR12 §10); P: model-based random event sequences |
 | **404/772/459/460/401** release and cleanup | early returns and cancellation leak connections, timers, `Rc` cycles | fail or cancel at every step and count open resources on the recording fake afterwards; build a DOM cycle and drop it | resources are released on every path; A: live heap returns to baseline |
 | **833/667** Deadlock, locking | a notifier may be called from any thread | notifier fake that calls `notify` while the engine holds its state; lost and duplicate wake-ups | no lock held across a collaborator call; FI |
 | **770/400** queues and caches | unbounded task queues, timers, caches, history | 10^6 timers; a task that schedules two tasks; cache entries of maximum size; storage writes to quota | every queue and cache has a limit and an eviction rule; boundary tests |
@@ -258,7 +255,7 @@ Scheduling, pollable handles, state machines, caches, storage (including Indexed
 | **762/763/590** mismatched or invalid release | memory crosses allocators | free on the wrong side; free of an interior pointer | ownership rule per type stated in the header and tested |
 | **22/23/36/59/41** Path Traversal, Link Following, equivalence | file adapters turn names into paths | `../`, absolute paths, `..\`, `%2e%2e/`, NUL, a symlink out of the root, case and Unicode-normalization twins, device names (`CON`, `NUL`), ADS (`file::$DATA`) | handles are descriptors, not prefixes (VER00 §8.6.4); negative test with a real symlink in a scratch directory |
 | **367/377/732/276** TOCTOU, temp files, permissions | check then open; world-readable profile data | swap a file for a symlink between check and open; inspect created modes | open then check on the handle; exclusive create; explicit modes |
-| **78/88** Command, Argument Injection | handing a URL or file to the OS | `x"; calc`, `-flag`, `$(…)`, `file:` with spaces, unknown schemes | the engine never passes an unknown scheme to the OS (BR05 §11); argument arrays, never a shell string |
+| **78/88** Command, Argument Injection | handing a URL or file to the OS | `x"; calc`, `-flag`, `$(…)`, `file:` with spaces, unknown schemes | the engine never passes an unknown scheme to the OS (BR12 §11); argument arrays, never a shell string |
 | **426/427** search path | loading libraries and helpers | a planted library earlier on the path | absolute, verified paths |
 | **362/820** data races | `unsafe impl Send/Sync`, callbacks from other threads | concurrent calls from two threads under a race detector | no hand-written `Send`/`Sync` without a proof; Miri with threads |
 | **526/15** environment and configuration | ambient environment read by adapters | hostile environment values through the injected environment | adapters receive an environment capability; the core reads none (S-CAP) |
@@ -283,7 +280,7 @@ against it.
 
 ### 3.7 (g) Web-platform security (`webpolicy`)
 
-Policy lives in small, I/O-free model packages (BR05 §10), so each rule has a
+Policy lives in small, I/O-free model packages (BR12 §10), so each rule has a
 constraint proof as well as exploit tests.
 
 | CWE | Applies because | Exploit recipe | Further evidence |
@@ -292,7 +289,7 @@ constraint proof as well as exploit tests.
 | **79/693** XSS, protection failure (CSP) | script, style and frame loads | each directive with allowed and blocked sources; nonce reuse; `'unsafe-inline'` with a nonce; `base-uri` hijack; redirect to an unlisted host; policy in a `<meta>` after the script | default deny when a policy is unparseable; P: adding a directive never allows more |
 | **942/346** CORS | cross-origin reads | `Access-Control-Allow-Origin: *` with credentials; reflected origin with `null`; preflight skipped by a "simple" header that is not; redirect during preflight; cached preflight reused across credentials modes | X: the response-tainting decision table |
 | **319/311** Mixed content | HTTPS page loading HTTP | active and passive sub-resources, form posts, redirects to HTTP, WebSocket `ws:` | block or upgrade by a table; nothing is fetched in clear before the decision (recording fake) |
-| **601/939/94** Navigation and schemes | `file:`, `javascript:`, `data:`, custom schemes | network page linking, redirecting, framing and sub-resourcing `file:`; `javascript:` as a redirect target and in `href` with scripting off; top-level `data:` navigation; an unknown scheme; `app:` path traversal | scheme router is default-deny (BR05 §11); one test per scheme per entry route |
+| **601/939/94** Navigation and schemes | `file:`, `javascript:`, `data:`, custom schemes | network page linking, redirecting, framing and sub-resourcing `file:`; `javascript:` as a redirect target and in `href` with scripting off; top-level `data:` navigation; an unknown scheme; `app:` path traversal | scheme router is default-deny (BR12 §11); one test per scheme per entry route |
 | **1021** Clickjacking | framing | a framed page with `X-Frame-Options: DENY`, `frame-ancestors 'none'`, conflicting headers, and nested ancestors of mixed origin | all ancestors are checked, not the parent alone |
 | **352/1275** CSRF, `SameSite` | cross-site requests carrying cookies | cross-site POST, top-level GET, sub-resource and redirect chains for each `SameSite` value | X: the site-for-cookies decision |
 | **918/441/1389** Private-network policy | a public page reaching loopback or a private address | every recipe of §3.2 SSRF, from a public origin, by fetch, image, form, frame, redirect and WebSocket | enforced on the connected address after resolution; the address rule is an injected policy with a recording fake |
@@ -312,7 +309,7 @@ and a reviewer's judgement is not a reason.
 | `forbid-unsafe` | checker: `#![forbid(unsafe_code)]` in every crate root of the package, and CAP002 clean |
 | `capabilities-empty` | checker: `"capabilities": []` and S-CAP clean (closes path, command, temp-file and environment classes) |
 | `no-capability:<category>` | checker: no declared capability of that category |
-| `no-dependency:<crate>` | checker: the crate is absent from `cargo metadata` (for example no regex or grammar engine) |
+| `no-dependency:<crate>` | checker: the crate is absent from the shipped closure of §3.9 (for example no regex or grammar engine) |
 
 A row that none of these closes stays open until it has an exploit test. Adding
 a reason is a change to this spec and to the checker, with a negative control
@@ -334,7 +331,25 @@ code may not.
 | **S-NP** | clippy: `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo`, `unimplemented`, `indexing_slicing`, `string_slice`, `get_unwrap`, `unwrap_in_result`, `panic_in_result_fn`, `exit`, `let_underscore_must_use`, `mem_forget`; rustc: `unused_must_use` |
 | **S-NUM** | clippy: `arithmetic_side_effects`, `as_conversions`, `cast_possible_truncation`, `cast_possible_wrap`, `cast_sign_loss`, `cast_precision_loss`, `float_cmp`, `integer_division_remainder_used` where division by an input occurs |
 | **S-UNSAFE** | rustc: `unsafe_code = "forbid"`; in `host` crates instead: clippy `undocumented_unsafe_blocks`, `multiple_unsafe_ops_per_block`, rustc `unsafe_op_in_unsafe_fn` |
-| **S-DEP** | a script over `cargo metadata`: every package in the closure has `source == null` (path dependency). `cargo deny` (`sources`, `bans`) and `cargo audit` are equivalent ready-made tools, and are required for any `host` crate that is allowed a registry dependency such as `libc` |
+| **S-DEP** | a script over `cargo metadata`: every package in the **shipped closure** (below) has `source == null` (path dependency). `cargo deny` (`sources`, `bans`) and `cargo audit` are ready-made tools for the same questions, and are required for any `host` crate that is allowed a shipped registry dependency such as `libc` |
+
+**The shipped closure.** S-DEP governs what ships to customers, not what only
+tests it. The closure starts at the crates that ship and follows **normal and
+build** dependency edges, in every table form: `[dependencies]`,
+`[build-dependencies]` and their `[target.*]` forms, including
+`[target.*.dependencies]` for targets the checker does not run on, renamed and
+`optional` entries included.
+
+Dev-dependencies, and crates explicitly marked test-only, may come from a
+registry, provided **no shipping crate reaches them through a non-dev edge or a
+feature**. A test-only mark does not exempt a crate that a shipping crate can
+reach; that is an S-DEP failure.
+
+For example, a decoder may use `image` or `zune-jpeg` as a dev-dependency and
+differential reference oracle (the CWE-436 recipe): the test decodes the same
+file with both and compares. The same crate under `[dependencies]`,
+`[build-dependencies]` or a `[target.*.dependencies]` table of a shipping crate
+is a failure.
 
 An `#[expect(lint, reason = "…")]` in library code is not a waiver. It is a
 claim that the operation cannot fail, and the reason must name the test or
@@ -362,7 +377,7 @@ not proven code.
 | **pollable handle** | pending forever (to the deadline); ready then pending; cancel at every poll index; drop without cancel; poll after completion; poll after cancel | an id never issued; an id from another instance |
 | **allocation** | refusal of any single request above the limit-derived bound; refusal of the Nth size-derived reservation; budget exhausted mid-operation | — |
 | **storage** | quota and disk full on every write; short write; corruption at every offset on read; missing; newer format version; crash before and after commit (reopen and check); concurrent writer; read-only | success with different bytes than written |
-| **callback / sink / visitor** | refusal at every call; re-entry into the caller; a result at the edge of its type (`NaN`, empty, maximum); a panic (unwinding builds only, BR05 §10) | inconsistent answers to the same question |
+| **callback / sink / visitor** | refusal at every call; re-entry into the caller; a result at the edge of its type (`NaN`, empty, maximum); a panic (unwinding builds only, BR12 §10) | inconsistent answers to the same question |
 | **scheduler / timers** | late, early-by-jitter, reordered and coalesced timers; a timer that never fires; 10^6 timers | firing after cancel |
 | **budget** | refusal at every charge point | — |
 
@@ -391,10 +406,10 @@ injection is therefore by parameter.
 - **Generators are local and seeded.** The fake owns a small PRNG seeded from
   the plan. No ambient randomness, clock or environment is read: a seed is a
   function argument (§4.6).
-- **Until BR05's test kits exist**, a package keeps its fakes in
+- **Until BR12's test kits exist**, a package keeps its fakes in
   `tests/support/`. When its contract crate lands, the fakes move to
   `<contract>-testkit` and the package deletes its copies. The kit's own test
-  fails if a fault variant has no way to be injected (BR05 §4.3).
+  fails if a fault variant has no way to be injected (BR12 §4.3).
 
 ### 4.3 Allocation failure
 
@@ -439,7 +454,7 @@ surprise*, rather than pretending every `Vec::push` is recoverable.
 6. **Residual risk, recorded and not called passed:** real exhaustion on an
    incidental allocation still aborts. The bound in step 3 is what keeps that
    out of a page's reach. A shared, injected allocation budget across
-   components (§5.3) arrives with the BR05 contracts.
+   components (§5.3) arrives with the BR12 contracts.
 
 ### 4.4 What "handles gracefully" means
 
@@ -542,7 +557,7 @@ Limits are named constants as defaults, never constants only.
 | injected allocation budget (a counter object charged at each reservation) | one budget across components; a fake can refuse at any charge, which gives true "fail the Nth allocation" coverage | a collaborator in otherwise pure code; every reservation site must be routed through it; needs a shared contract type that does not exist yet |
 | injected allocator trait | the most complete | Rust's allocator API is unstable; forces generic or custom collections through every crate; not portable to the planned ports |
 
-So: the limits value is required now. The budget arrives **with BR05's
+So: the limits value is required now. The budget arrives **with BR12's
 contracts**, where "budgets … as parameters" is already a contract rule: the
 contract's budget type is passed per call, the decoder charges it at its
 size-derived reservations, and the limits value becomes the attenuated,
@@ -681,7 +696,7 @@ reviewer walks the package's rows and answers each **R:** question in the PR.
 | 0 | this spec; then, to be built, the profile data file, the schema, the checker and its negative controls | checker runs report-only |
 | 1 | the four in-flight PRs meet §7 "now" | reviewer |
 | 2 | checker blocking for gated packages (touched, or already declared) | CI |
-| 3 | BR05 contract crates: each test kit ships the fault fake for §4.1, and packages move their fakes into it; allocation budget; pollable cancellation | per contract PR |
+| 3 | BR12 contract crates: each test kit ships the fault fake for §4.1, and packages move their fakes into it; allocation budget; pollable cancellation | per contract PR |
 | 4 | nightly random-seed workflow; failing seeds become regression cases | nightly |
 | 5 | sweep of untouched closure packages, in order: `network`, `decoder`, `webpolicy`, `engine`, `layout`, `host` | tracked as GitHub issues, one per package |
 
@@ -862,8 +877,8 @@ Only these, and each must be stated in the declaration when it applies:
 
 | evidence | waits for |
 |---|---|
-| shared allocation budget across calls | BR05 contract budget type |
-| cancellation at every poll index | pollable handles (BR05 §4.1) |
+| shared allocation budget across calls | BR12 contract budget type |
+| cancellation at every poll index | pollable handles (BR12 §4.1) |
 | fakes in a shared `-testkit` | each contract crate |
 | nightly random seeds | the nightly workflow (phase 4) |
 | coverage-guided fuzzing | VER06 for Rust; seeded mutation is the stand-in |
@@ -880,7 +895,7 @@ binaries wait for nothing.
   already tracked by issue #22459.
 - **CI-S16:** one sentence allowing `#[global_allocator]` in a single-test
   integration binary under the conditions of §4.3.
-- **BR05 §4.3:** the fault-fake table gains the "lies" column of §4.1 and
+- **BR12 §4.3:** the fault-fake table gains the "lies" column of §4.1 and
   the `Plan` type.
 - **Warrant (VER04):** a `weakness` block, so the declaration can be generated.
 
