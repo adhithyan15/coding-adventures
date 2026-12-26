@@ -73,7 +73,9 @@
 
 use std::collections::HashMap;
 
-use aarch64_encoder::{Assembler, Cond, EncodeError, ExternalReloc, LabelId, Reg};
+use aarch64_encoder::{Assembler, Cond, ExternalReloc, LabelId, Reg};
+/// The encoder's error, carried by [`BackendError::Encoder`].
+pub use aarch64_encoder::EncodeError;
 pub use aarch64_encoder::ExternalReloc as Reloc;
 
 /// LANG83: this backend's declaration for every standard operation (see the
@@ -325,26 +327,45 @@ fn v1_builtin_names() -> Vec<&'static str> {
 }
 
 // ===========================================================================
-// Compile error — all variants encoder-internal so callers see only Option
+// Compile errors
 // ===========================================================================
 
-/// Internal compile errors.  Variants carry diagnostic context that's
-/// surfaced to the caller through `format!("{e:?}")`; the data isn't
-/// reached structurally, hence the `dead_code` allowance.
-#[derive(Debug)]
-#[allow(dead_code)]
-enum BackendError {
+/// Why this backend refused to compile a function.
+///
+/// Every public compile function returns this, so a caller can tell the
+/// causes apart by matching instead of reading a message. (The
+/// [`Backend`] trait still returns only `Option`.) The strings inside
+/// [`UnsupportedOp`](Self::UnsupportedOp) and
+/// [`MalformedInstr`](Self::MalformedInstr) are diagnostic text for people;
+/// their wording is not part of the API.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackendError {
     /// CIR contains an opcode this backend doesn't yet support.
     UnsupportedOp(String),
-    /// CIR uses more parameters than AAPCS64 register-arg slots (8).
+    /// More parameters than the AAPCS64 register-argument slots (8); carries
+    /// the number asked for.
     TooManyParams(usize),
-    /// Frame requires more than 12-bit `sub sp` immediate (≈ 4088 bytes).
+    /// Frame requires more than the 12-bit `sub sp` immediate allows (the
+    /// limit is 4080 bytes); carries the frame size needed.
     FrameTooLarge(u32),
-    /// An instruction is missing a required `dest` or `srcs` field.
+    /// An instruction is missing a required `dest` or `srcs` field, or
+    /// carries one the op cannot take.
     MalformedInstr(String),
-    /// Encoder rejected an immediate.
+    /// Encoder rejected an immediate or branch.
     Encoder(EncodeError),
 }
+
+/// `aarch64-backend: ` followed by the `Debug` form. These are the exact
+/// strings the compile functions returned while their error type was
+/// `String`, so anything that printed them still prints the same text.
+/// `Debug` also escapes control characters in the embedded names.
+impl std::fmt::Display for BackendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "aarch64-backend: {self:?}")
+    }
+}
+
+impl std::error::Error for BackendError {}
 
 impl From<EncodeError> for BackendError {
     fn from(e: EncodeError) -> Self { BackendError::Encoder(e) }
@@ -387,10 +408,9 @@ pub struct GlobalWordReloc {
 /// Public-ish entry point used by tests.  Production callers go through
 /// the `Backend` trait.  Relocations are silently discarded; use
 /// [`compile_with_relocs`] when you need them for AOT cross-function linking.
-pub fn compile(ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Result<Vec<u8>, String> {
+pub fn compile(ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
     compile_inner(ctx, ir, &HashMap::new())
         .map(|(bytes, _ext, _glob, _sm)| bytes)
-        .map_err(|e| format!("aarch64-backend: {e:?}"))
 }
 
 /// Like [`compile`] but also returns external (cross-function) relocations.
@@ -402,10 +422,9 @@ pub fn compile(ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Result<Vec<u8>, St
 pub fn compile_with_relocs(
     ctx: &FunctionContext<'_>,
     ir: &[CIRInstr],
-) -> Result<(Vec<u8>, Vec<ExternalReloc>), String> {
+) -> Result<(Vec<u8>, Vec<ExternalReloc>), BackendError> {
     compile_inner(ctx, ir, &HashMap::new())
         .map(|(bytes, ext, _glob, _sm)| (bytes, ext))
-        .map_err(|e| format!("aarch64-backend: {e:?}"))
 }
 
 /// Like [`compile_with_relocs`] but also handles `global_load`/`global_store`
@@ -427,10 +446,9 @@ pub fn compile_with_globals(
     ctx: &FunctionContext<'_>,
     ir: &[CIRInstr],
     global_slots: &HashMap<String, usize>,
-) -> Result<(Vec<u8>, Vec<ExternalReloc>, Vec<GlobalWordReloc>), String> {
+) -> Result<(Vec<u8>, Vec<ExternalReloc>, Vec<GlobalWordReloc>), BackendError> {
     compile_inner(ctx, ir, global_slots)
         .map(|(bytes, ext, glob, _sm)| (bytes, ext, glob))
-        .map_err(|e| format!("aarch64-backend: {e:?}"))
 }
 
 /// Like [`compile_with_globals`] but *also* returns the function's **GC stack map**
@@ -454,9 +472,9 @@ pub fn compile_with_globals_and_stackmap(
     global_slots: &HashMap<String, usize>,
 ) -> Result<
     (Vec<u8>, Vec<ExternalReloc>, Vec<GlobalWordReloc>, Vec<StackMapRecord>),
-    String,
+    BackendError,
 > {
-    compile_inner(ctx, ir, global_slots).map_err(|e| format!("aarch64-backend: {e:?}"))
+    compile_inner(ctx, ir, global_slots)
 }
 
 // Same intrinsic tuple shape as `compile_with_globals`; not a refactor target.
@@ -2578,7 +2596,7 @@ mod tests {
     fn sm_compile(
         ctx: &FunctionContext<'_>,
         ir: &[CIRInstr],
-    ) -> Result<(Vec<u8>, Vec<StackMapRecord>), String> {
+    ) -> Result<(Vec<u8>, Vec<StackMapRecord>), BackendError> {
         compile_with_globals_and_stackmap(ctx, ir, &HashMap::new())
             .map(|(code, _ext, _glob, sm)| (code, sm))
     }
@@ -3296,7 +3314,7 @@ mod tests {
     fn rejects_more_than_8_params() {
         let params: Vec<(String, String)> = (0..9).map(|i| (format!("p{i}"), "u64".into())).collect();
         let err = compile(&ctx("toomany", &params, "u64"), &[]).unwrap_err();
-        assert!(err.contains("TooManyParams"), "got: {err}");
+        assert_eq!(err, BackendError::TooManyParams(params.len()));
     }
 
     #[test]
@@ -4492,5 +4510,49 @@ mod tests {
         assert_eq!(run_u64(&e8_round_module("real_to_int_trunc", 2, 4.7)) as i64, -2);
         // Round-trip identity: int_to_real(45) − 0.0 → 45.0 → 45.
         assert_eq!(run_u64(&e8_round_module("real_to_int_trunc", 45, 0.0)), 45);
+    }
+
+    // ── Refusal causes are typed (#23031) ────────────────────────────────
+    //
+    // A caller must be able to ask *why* a function was refused without
+    // reading a message string.
+
+    #[test]
+    fn an_unsupported_op_is_refused_by_variant() {
+        let ir = vec![CIRInstr {
+            op: "frobnicate".to_string(),
+            dest: None,
+            srcs: vec![],
+            ty: "u64".to_string(),
+            deopt_to: None,
+        }];
+        let err = compile(&ctx("f", &[], "u64"), &ir).unwrap_err();
+        assert_eq!(err, BackendError::UnsupportedOp("frobnicate".into()));
+    }
+
+    /// A frame is 16 bytes of `fp`/`lr` plus 8 per virtual, rounded to 16, and
+    /// is refused above 4080: 600 parameterless constants need 4816.
+    #[test]
+    fn a_too_large_frame_is_refused_by_variant() {
+        let ir: Vec<CIRInstr> = (0..600)
+            .map(|i| CIRInstr {
+                op: "const_u64".to_string(),
+                dest: Some(format!("v{i}")),
+                srcs: vec![jit_core::cir::CIROperand::Int(0)],
+                ty: "u64".to_string(),
+                deopt_to: None,
+            })
+            .collect();
+        let err = compile(&ctx("f", &[], "u64"), &ir).unwrap_err();
+        assert_eq!(err, BackendError::FrameTooLarge(4816));
+    }
+
+    /// The text form is the one the functions returned when their error type
+    /// was `String`, so anything that printed it prints the same thing.
+    #[test]
+    fn refusal_display_keeps_the_former_message() {
+        let e = BackendError::TooManyParams(9);
+        assert_eq!(e.to_string(), "aarch64-backend: TooManyParams(9)");
+        let _: &dyn std::error::Error = &e;
     }
 }
