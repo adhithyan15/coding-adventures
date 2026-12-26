@@ -24,7 +24,9 @@ mod support;
 use gallery_corpus::{ByteStore, Format, StoreError};
 use image_oracle::{CodecUnderTest, Decoded, Refusal};
 use image_oracle_process::{ProcessOutput, ProcessRequest, ProcessRunner, RunError, Tool};
-use support::{corpus_dir, gif, picture, scratch, At, FakeHost, Fixed, Shelf};
+#[cfg(unix)]
+use support::corpus_dir;
+use support::{gif, picture, scratch, At, FakeHost, Fixed, Shelf};
 use toy_gallery::app::{ingest, thumbnail, GalleryLimits, GalleryStore, IngestError, Upload};
 use toy_gallery::cli::{run, ToolPaths};
 use toy_gallery::codecs::{Gif, Jpeg, Png};
@@ -347,14 +349,12 @@ mod links {
 }
 
 /// Writes an executable shell script.
+#[cfg(unix)]
 fn script(dir: &std::path::Path, name: &str, body: &str) -> String {
     let path = dir.join(name);
     std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path.to_string_lossy().into_owned()
 }
 
