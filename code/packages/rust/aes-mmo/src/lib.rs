@@ -197,6 +197,12 @@ impl AesMmo {
     /// Pad, and give the hash. The result of hashing a secret is a secret; the
     /// caller wipes it.
     pub fn finalize(self) -> Result<[u8; DIGEST_LEN], MmoError> {
+        Ok(*self.checked_finish()?)
+    }
+
+    /// [`AesMmo::finalize`] with the result still in a wipe-on-drop buffer, for
+    /// the uses inside this crate where it is key material.
+    fn checked_finish(self) -> Result<Zeroizing<[u8; DIGEST_LEN]>, MmoError> {
         if self.length > MAX_MESSAGE_LEN && !flawed!(length_unchecked) {
             return Err(MmoError::MessageTooLong);
         }
@@ -204,7 +210,7 @@ impl AesMmo {
     }
 
     /// Pad and finish a message already known to be short enough.
-    fn finish(mut self) -> [u8; DIGEST_LEN] {
+    fn finish(mut self) -> Zeroizing<[u8; DIGEST_LEN]> {
         let bits = (self.length << 3) as u32;
         let long = self.length >= LONG_FORM_FROM && !flawed!(always_short_length);
         // Where the length starts inside the last block.
@@ -223,7 +229,7 @@ impl AesMmo {
         } else {
             self.push(&(bits as u16).to_be_bytes());
         }
-        *self.state
+        Zeroizing::new(*self.state)
     }
 }
 
@@ -239,6 +245,10 @@ pub fn aes_mmo_hash(message: &[u8]) -> Result<[u8; DIGEST_LEN], MmoError> {
 /// a shorter one is padded with zeros, as FIPS 198-1 says.
 ///
 /// The result is often a key in its own right, so it is wiped on drop.
+///
+/// The longest message is [`MAX_MESSAGE_LEN`] - 16 bytes: the inner hash takes
+/// the 16-byte padded key in front of the message. A longer one is
+/// [`MmoError::MessageTooLong`].
 pub fn keyed_hash(key: &[u8], message: &[u8]) -> Result<Zeroizing<[u8; DIGEST_LEN]>, MmoError> {
     let mut block = Zeroizing::new([0u8; DIGEST_LEN]);
     if key.len() <= DIGEST_LEN {
@@ -246,11 +256,13 @@ pub fn keyed_hash(key: &[u8], message: &[u8]) -> Result<Zeroizing<[u8; DIGEST_LE
     } else if flawed!(long_key_truncated) {
         block.copy_from_slice(&key[..DIGEST_LEN]);
     } else {
-        *block = aes_mmo_hash(key)?;
+        let mut hash = AesMmo::new();
+        hash.update(key);
+        block = hash.checked_finish()?;
     }
 
-    let inner = Zeroizing::new(one_pass(&block, 0x36, message)?);
-    Ok(Zeroizing::new(one_pass(&block, 0x5c, &inner[..])?))
+    let inner = one_pass(&block, 0x36, message)?;
+    one_pass(&block, 0x5c, &inner[..])
 }
 
 /// `H( (K0 XOR pad) || message )`.
@@ -258,7 +270,7 @@ fn one_pass(
     block: &[u8; DIGEST_LEN],
     pad: u8,
     message: &[u8],
-) -> Result<[u8; DIGEST_LEN], MmoError> {
+) -> Result<Zeroizing<[u8; DIGEST_LEN]>, MmoError> {
     let mut padded = Zeroizing::new(*block);
     for byte in padded.iter_mut() {
         *byte ^= pad;
@@ -266,7 +278,7 @@ fn one_pass(
     let mut hash = AesMmo::new();
     hash.update(&padded[..]);
     hash.update(message);
-    hash.finalize()
+    hash.checked_finish()
 }
 
 /// Check a received keyed hash, in constant time.
@@ -381,6 +393,6 @@ impl InstallCode {
         let mut hash = AesMmo::new();
         hash.update(&self.bytes[..len]);
         // At most 18 bytes, so there is no length to refuse.
-        Zeroizing::new(hash.finish())
+        hash.finish()
     }
 }

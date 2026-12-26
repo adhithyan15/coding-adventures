@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/aes-mmo",
-  "source_digest": "2bc9691e0ff0e6381e7ed5666c1fd5da16f2d97423ea80cbd096806554d5732e",
+  "source_digest": "a0d8c6c0fb012efab4e82c6b064f1a021f6bf5f4999f7e2a70d2db54cda1ede9",
   "manifest_digest": "d040a41ecc6a001f571cc170551533435b919ec450c07f20c27a3f8fabb5e780",
   "declared_effects": [],
   "entry_points": [

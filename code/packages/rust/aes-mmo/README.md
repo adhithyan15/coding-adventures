@@ -34,7 +34,10 @@ assert_eq!(link_key[..4], [0x66, 0xb6, 0x90, 0x09]);
 | `InstallCode::parse` | 8, 10, 14 or 18 bytes, CRC included; typed error |
 | `InstallCode::link_key` | the preconfigured link key |
 
-A message of 2^29 bytes or more is refused (`MmoError::MessageTooLong`). Which
+A message of 2^29 bytes or more is refused (`MmoError::MessageTooLong`).
+`keyed_hash` and `keyed_hash_verify` refuse a message above
+`MAX_MESSAGE_LEN - 16` bytes, because the 16-byte padded key is hashed in front
+of it. Which
 keyed-hash inputs give the key-transport, key-load and verify-key values is the
 Zigbee security layer's business, not this crate's.
 
