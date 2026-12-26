@@ -202,6 +202,43 @@ adds nothing to it: Deno reads a port-less entry as every port of that host, and
 a connect grant already covers resolving its own host name. A `SKILL.md` that
 declares `net:listen` is refused: there is no listen grammar yet, and
 `--allow-net` would also grant outbound connections, so skills cannot listen.
+
+The other flags follow the same rule: a `SKILL.md` capability either has a Deno
+flag that fits it, or is refused.
+
+| Capability | Accepted target | Deno flag |
+|---|---|---|
+| `fs:read` | an absolute path, or a path below `~/` | `--allow-read` |
+| `fs:write` | the same | `--allow-write` |
+| `proc:exec` | one program name, or its absolute path | `--allow-run` |
+| `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*` | `--allow-env` |
+
+An `fs` target may not be `/` or `~`, may not have an empty, `.` or `..`
+component, and may not contain a wildcard. A `proc:exec` target may not contain
+a wildcard, `..` or whitespace, and is not a relative path. No target may hold a
+comma, a backslash or a control character. A `~/` path stays in the manifest but
+reaches no flag: Deno does not expand `~`, so a launcher has to expand it first.
+
+These are refused, each because its only flag grants more:
+
+| Refused | The flag would also allow |
+|---|---|
+| `fs:list` (`--allow-read`) | reading file contents |
+| `fs:create`, `fs:delete` (`--allow-write`) | overwriting, and each other |
+| `proc:fork`, `proc:signal` (`--allow-run`) | executing the program |
+| `env:write` (`--allow-env`) | reading the variable |
+| `ffi:call`, `ffi:load` (`--allow-ffi`) | anything: native code is outside Deno's sandbox |
+
+Deno limits remain that no projection can remove, and a launcher must not treat
+the flags as the whole boundary:
+
+- `env:read` also lets the agent set the variable inside its process.
+- `fs:write` also allows removing and renaming.
+- A directory grant covers everything below it, and the parser cannot tell that
+  a path is a home directory or a symbolic link.
+- `proc:exec` runs the program with its own authority, not the agent's, and the
+  parser does not check that the skill cannot write to that program.
+
 Time and standard-stream capabilities remain manifest declarations but do not
 widen Deno OS permissions.
 The shared manifest codec continues to accept installed schema-v1 packages and

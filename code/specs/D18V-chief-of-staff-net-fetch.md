@@ -141,6 +141,13 @@ to the address it checked, not to a fresh lookup. That closes DNS rebinding:
 an allowed name cannot be resolved once to pass the check and again to reach
 `127.0.0.1`, where the daemon's own control API listens.
 
+**Deno's own network grant does not enforce this rule.** `--allow-net` matches
+the name the agent asks for, so an allowed `name:port` that resolves to a
+loopback or private address is reachable directly from Deno. Anything that
+launches Deno with the `SKILL.md` projection needs an egress layer that applies
+this check, or deny rules for those address ranges at launch time. Neither
+exists yet; `net.fetch` above is the path that enforces the rule today.
+
 **V-R3 — no redirects.** A 3xx response is returned as is, including
 `location`. Following it would send the request, and possibly the credential,
 to a host the manifest never named. The agent can call `net.fetch` again on

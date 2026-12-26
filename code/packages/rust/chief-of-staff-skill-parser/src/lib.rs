@@ -22,7 +22,8 @@ pub struct ParsedSkill {
     /// Generated typed agent manifest.
     pub manifest: AgentManifest,
     /// Sorted and deduplicated Deno permission arguments. `--allow-net` names
-    /// only the `net:connect` targets, each an exact `name:port`.
+    /// only the `net:connect` targets, each an exact `name:port`. A `~/` path
+    /// is in the manifest but in no flag, because Deno does not expand `~`.
     pub deno_permissions: Vec<String>,
 }
 
@@ -61,7 +62,10 @@ pub enum SkillParseError {
     AmbiguousCapabilitiesSection,
     /// A capability bullet is malformed or outside the taxonomy.
     InvalidCapability(String),
-    /// A well-formed capability that a skill cannot be granted: `net:listen`.
+    /// A well-formed capability that a skill cannot be granted, because no
+    /// Deno flag expresses it without granting more: `net:listen`,
+    /// `proc:fork`, `proc:signal`, `env:write`, `fs:list`, `fs:create`,
+    /// `fs:delete` and every `ffi` action.
     UnsupportedCapability(String),
     /// The required tool section is absent.
     MissingToolsSection,
@@ -160,10 +164,14 @@ impl Display for SkillParseError {
                 write!(formatter, "invalid SKILL.md capability: {value}")
             }
             Self::UnsupportedCapability(value) => {
-                write!(
-                    formatter,
-                    "unsupported SKILL.md capability: {value} (skills cannot listen yet)"
-                )
+                let mut parts = value.split(':');
+                let category = parts.next().unwrap_or_default();
+                let action = parts.next().unwrap_or_default();
+                write!(formatter, "unsupported SKILL.md capability: {value}")?;
+                match unsupported_reason(category, action) {
+                    Some(reason) => write!(formatter, " ({reason})"),
+                    None => Ok(()),
+                }
             }
             Self::DuplicateCapability(value) => {
                 write!(formatter, "duplicate SKILL.md capability: {value}")
@@ -645,13 +653,14 @@ fn parse_capabilities(
             return Err(SkillParseError::InvalidCapability(value));
         }
         // Refused, not silently dropped: a declaration that grants nothing
-        // would mislead its author and whoever signs the manifest. There is no
-        // listen grammar and no listen-only Deno flag (`--allow-net` also
-        // permits outbound connections).
-        if category == "net" && action == "listen" {
+        // would mislead its author and whoever signs the manifest.
+        if unsupported_reason(category, action).is_some() {
             return Err(SkillParseError::UnsupportedCapability(format!(
                 "{category}:{action}:{target}"
             )));
+        }
+        if !valid_skill_target(category, target) {
+            return Err(SkillParseError::InvalidCapability(value));
         }
         let key = format!("{category}:{action}:{target}");
         if !seen.insert(key.clone()) {
@@ -689,35 +698,163 @@ fn valid_capability(category: &str, action: &str) -> bool {
     )
 }
 
+/// Why a skill cannot be granted `category:action`, or `None` if it can.
+///
+/// Every pair here is in the taxonomy, so a hand-written manifest may still
+/// name it. A skill may not, because the only Deno flag for it grants more
+/// than the words say:
+///
+/// ```text
+///   declared      the flag it would need   what that flag also allows
+///   net:listen    --allow-net              outbound connections
+///   proc:signal   --allow-run              executing the program
+///   proc:fork     --allow-run              executing the program
+///   env:write     --allow-env              reading the variable
+///   fs:list       --allow-read             reading file contents
+///   fs:create     --allow-write            overwriting and removing
+///   fs:delete     --allow-write            creating and overwriting
+///   ffi:*         --allow-ffi              anything at all: native code runs
+///                                          outside Deno's sandbox
+/// ```
+fn unsupported_reason(category: &str, action: &str) -> Option<&'static str> {
+    match (category, action) {
+        ("net", "listen") => Some("skills cannot listen yet"),
+        ("proc", "fork" | "signal") => Some("Deno can only grant executing a program"),
+        ("env", "write") => Some("Deno cannot grant writing a variable without reading it"),
+        ("fs", "list") => Some("Deno cannot grant listing without reading file contents"),
+        ("fs", "create" | "delete") => {
+            Some("Deno cannot grant this without also granting overwrite")
+        }
+        ("ffi", _) => Some("native code escapes the sandbox"),
+        _ => None,
+    }
+}
+
+/// Whether `target` names exactly one thing of its category.
+///
+/// `net` targets are checked by [`valid_net_target`] instead. The remaining
+/// categories (`time`, `stdin`, `stdout`) become no flag, so their targets are
+/// not restricted here.
+fn valid_skill_target(category: &str, target: &str) -> bool {
+    match category {
+        "proc" => valid_program(target),
+        "env" => valid_variable_name(target),
+        "fs" => valid_fs_path(target),
+        _ => true,
+    }
+}
+
+/// Characters that could turn one name into a pattern or a list, or that a
+/// reader cannot see. `\` is refused because Windows reads it as a separator,
+/// which would hide a `..` component from the check below.
+fn has_pattern_or_control(target: &str) -> bool {
+    target.chars().any(|character| {
+        matches!(character, '*' | '?' | '[' | ']' | '{' | '}' | ',' | '\\')
+            || character.is_control()
+    })
+}
+
+/// Whether every `/`-separated component names something: none is empty, `.`
+/// or `..`. `a//b`, `a/.` and `a/..` all spell some other path.
+fn plain_components(path: &str) -> bool {
+    path.split('/')
+        .all(|component| !matches!(component, "" | "." | ".."))
+}
+
+/// An executable for `proc:exec`: a bare program name or an absolute path.
+///
+/// ```text
+///   git, python3.12, /usr/bin/git    ok
+///   *, git*                          NO    more than one program
+///   ./run.sh, bin/git, ~/bin/git     NO    relative: depends on where it runs
+///   git status                       NO    a command line, not a program
+///   /usr/bin/, /usr/../bin/sh        NO    not one plain file path
+/// ```
+fn valid_program(target: &str) -> bool {
+    if has_pattern_or_control(target)
+        || target.chars().any(char::is_whitespace)
+        || target.contains("..")
+    {
+        return false;
+    }
+    match target.strip_prefix('/') {
+        Some(path) => plain_components(path),
+        None => !target.contains('/') && !matches!(target, "" | "." | "~"),
+    }
+}
+
+/// One environment variable name: `[A-Za-z_][A-Za-z0-9_]*`.
+///
+/// Deno reads `PREFIX*` as every variable with that prefix, so this is an
+/// allowlist of characters and not a search for `*`.
+fn valid_variable_name(target: &str) -> bool {
+    target
+        .bytes()
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && target
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// An `fs` target: an absolute path, or a path below `~/`.
+///
+/// ```text
+///   /tmp/cache, /tmp/cache/, ~/notes      ok
+///   /, ~, ~/, $HOME                       NO    the whole disk or home
+///   cache, ./cache, ~alice/x              NO    relative to something unstated
+///   /a/../b, /a/./b, /a//b                NO    spells some other path
+///   /var/*.log                            NO    a pattern
+/// ```
+///
+/// A grant on a directory covers everything below it. The parser has no
+/// filesystem, so it cannot tell that an absolute path happens to be a home
+/// directory, or where a symbolic link leads.
+fn valid_fs_path(target: &str) -> bool {
+    let Some(path) = target
+        .strip_prefix('/')
+        .or_else(|| target.strip_prefix("~/"))
+    else {
+        return false;
+    };
+    !has_pattern_or_control(target) && plain_components(path.strip_suffix('/').unwrap_or(path))
+}
+
 /// Lower the declared capabilities into Deno permission flags.
 ///
-/// A projection may only narrow what was declared, which matters for `net`
-/// because one Deno flag, `--allow-net`, covers several things:
+/// A projection may only narrow what was declared, so each arm names one
+/// `category:action` pair and there is no catch-all by category:
 ///
 /// ```text
 ///   declared                      projected
+///   fs:read:/srv/data             --allow-read=/srv/data
+///   fs:write:/srv/out             --allow-write=/srv/out
+///   fs:read:~/notes               nothing: Deno does not expand `~`, so the
+///                                 flag would name a directory under the
+///                                 working directory instead
 ///   net:connect:api.example:443   --allow-net=api.example:443
 ///   net:dns:api.example           nothing: a port-less entry would allow every
 ///                                 port, and a connect grant already resolves
 ///                                 its own host name
-///   net:listen:anything           nothing: the flag also permits outbound
-///                                 connections (the parser refuses it first)
+///   proc:exec:git                 --allow-run=git
+///   env:read:HOME                 --allow-env=HOME (Deno also lets it be set)
+///   anything else                 nothing
 /// ```
 fn deno_permissions(capabilities: &[Capability]) -> Vec<String> {
     let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for capability in capabilities {
+        // Never widen an arm to a whole category: see `unsupported_reason` for
+        // what each missing action would be given.
         let flag = match (capability.category.as_str(), capability.action.as_str()) {
-            ("fs", "read" | "list") => Some("--allow-read"),
-            ("fs", _) => Some("--allow-write"),
-            // Never widen this arm: `connect` targets are the only ones that
-            // are validated as an exact `name:port`.
+            ("fs", "read") => Some("--allow-read"),
+            ("fs", "write") => Some("--allow-write"),
             ("net", "connect") => Some("--allow-net"),
-            ("proc", _) => Some("--allow-run"),
-            ("env", _) => Some("--allow-env"),
-            ("ffi", _) => Some("--allow-ffi"),
+            ("proc", "exec") => Some("--allow-run"),
+            ("env", "read") => Some("--allow-env"),
             _ => None,
         };
-        if let Some(flag) = flag {
+        let unexpanded_home = capability.category == "fs" && capability.target.starts_with('~');
+        if let Some(flag) = flag.filter(|_| !unexpanded_home) {
             groups.entry(flag).or_default().insert(&capability.target);
         }
     }
@@ -969,12 +1106,265 @@ mod tests {
 
     #[test]
     fn taxonomy_permissions_cover_every_mapped_category() {
-        let source = "# Operator\n\nExercises every supported Deno permission mapping safely.\n\n## Capabilities needed\n- proc:exec:git\n- env:read:HOME\n- ffi:load:libdemo\n- stdin:read:stdin\n- stdout:write:stdout\n- time:sleep:clock\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n";
-        let skill = parse_skill(source).unwrap();
-        assert_eq!(
-            skill.deno_permissions,
-            ["--allow-env=HOME", "--allow-ffi=libdemo", "--allow-run=git",]
+        let source = skill_with_capabilities(
+            "- fs:read:/srv/data\n- fs:write:/srv/out\n- net:connect:example.com:443\n- proc:exec:git\n- env:read:HOME\n- stdin:read:stdin\n- stdout:write:stdout\n- time:sleep:clock\n",
         );
+        assert_eq!(
+            parse_skill(&source).unwrap().deno_permissions,
+            [
+                "--allow-env=HOME",
+                "--allow-net=example.com:443",
+                "--allow-read=/srv/data",
+                "--allow-run=git",
+                "--allow-write=/srv/out",
+            ]
+        );
+    }
+
+    /// The flags projected from a skill that declares exactly one capability.
+    fn flags_for(capability: &str) -> Vec<String> {
+        parse_skill(&skill_with_capabilities(&format!("- {capability}\n")))
+            .unwrap_or_else(|error| panic!("{capability}: {error}"))
+            .deno_permissions
+    }
+
+    fn assert_unsupported(capability: &str) {
+        let source = skill_with_capabilities(&format!("- {capability}\n"));
+        assert_eq!(
+            parse_skill(&source),
+            Err(SkillParseError::UnsupportedCapability(
+                capability.to_string()
+            )),
+            "{capability}"
+        );
+    }
+
+    fn assert_invalid_target(category_action: &str, target: &str) {
+        let bullet = format!("{category_action}:{target}");
+        let source = skill_with_capabilities(&format!("- `{bullet}`\n"));
+        assert!(
+            matches!(
+                parse_skill(&source),
+                Err(SkillParseError::InvalidCapability(_))
+            ),
+            "{bullet:?} was not refused: {:?}",
+            parse_skill(&source).map(|skill| skill.deno_permissions)
+        );
+    }
+
+    #[test]
+    fn every_pair_in_the_taxonomy_projects_to_at_most_its_own_flag() {
+        // The projection is checked directly, so that it stays narrow even if
+        // one of the parser's refusals is ever relaxed.
+        for (category, action, flag) in [
+            ("fs", "read", Some("--allow-read")),
+            ("fs", "write", Some("--allow-write")),
+            ("fs", "list", None),
+            ("fs", "create", None),
+            ("fs", "delete", None),
+            ("net", "connect", Some("--allow-net")),
+            ("net", "dns", None),
+            ("net", "listen", None),
+            ("proc", "exec", Some("--allow-run")),
+            ("proc", "fork", None),
+            ("proc", "signal", None),
+            ("env", "read", Some("--allow-env")),
+            ("env", "write", None),
+            ("ffi", "call", None),
+            ("ffi", "load", None),
+            ("time", "read", None),
+            ("time", "sleep", None),
+            ("stdin", "read", None),
+            ("stdout", "write", None),
+        ] {
+            let capability = Capability {
+                category: category.to_string(),
+                action: action.to_string(),
+                target: "/x".to_string(),
+                justification: "Projection table row.".to_string(),
+            };
+            let expected: Vec<String> = flag.iter().map(|flag| format!("{flag}=/x")).collect();
+            assert_eq!(
+                deno_permissions(&[capability]),
+                expected,
+                "{category}:{action}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_exec_may_run_a_program() {
+        assert_eq!(flags_for("proc:exec:git"), ["--allow-run=git"]);
+        assert_eq!(
+            flags_for("proc:exec:/usr/bin/python3.12"),
+            ["--allow-run=/usr/bin/python3.12"]
+        );
+        for capability in ["proc:signal:git", "proc:fork:git", "proc:signal:*"] {
+            assert_unsupported(capability);
+        }
+    }
+
+    #[test]
+    fn an_exec_target_is_one_program() {
+        for target in [
+            "*",
+            "git*",
+            "gi?",
+            "[gs]h",
+            "{sh,git}",
+            "..",
+            ".",
+            "~",
+            "a..b",
+            "git,sh",
+            "git status",
+            "git\u{a0}x",
+            "gi\u{85}t",
+            "git\tx",
+            "./run.sh",
+            "bin/git",
+            "~/bin/git",
+            "/",
+            "/usr/bin/",
+            "/usr//bin/git",
+            "/usr/./bin/git",
+            "/usr/../bin/sh",
+            "C:\\tools\\git.exe",
+        ] {
+            assert_invalid_target("proc:exec", target);
+        }
+    }
+
+    #[test]
+    fn a_variable_grant_names_one_variable_for_reading() {
+        for name in ["HOME", "_x", "API_KEY_2"] {
+            assert_eq!(
+                flags_for(&format!("env:read:{name}")),
+                [format!("--allow-env={name}")]
+            );
+        }
+        assert_unsupported("env:write:HOME");
+        for target in [
+            "*",
+            "AWS_*",
+            "*_KEY",
+            "A?",
+            "1ABC",
+            "A-B",
+            "A.B",
+            "A=B",
+            "A B",
+            "HOME,PATH",
+            "$HOME",
+            "\u{c9}",
+        ] {
+            assert_invalid_target("env:read", target);
+        }
+    }
+
+    #[test]
+    fn an_empty_target_is_refused_in_every_category() {
+        for category_action in ["env:read", "env:write", "proc:exec", "fs:read", "ffi:load"] {
+            assert_invalid_target(category_action, "");
+        }
+    }
+
+    #[test]
+    fn fs_read_and_write_each_get_their_own_flag() {
+        for path in ["/tmp/cache", "/tmp/cache/", "/srv/my data", "/srv/.hidden"] {
+            assert_eq!(
+                flags_for(&format!("fs:read:{path}")),
+                [format!("--allow-read={path}")]
+            );
+            assert_eq!(
+                flags_for(&format!("fs:write:{path}")),
+                [format!("--allow-write={path}")]
+            );
+        }
+        for capability in ["fs:list:/srv", "fs:create:/srv/a", "fs:delete:/srv/a"] {
+            assert_unsupported(capability);
+        }
+    }
+
+    #[test]
+    fn a_home_relative_path_is_declared_but_never_passed_to_deno_as_is() {
+        let source = skill_with_capabilities(
+            "- fs:read:~/notes\n- fs:write:~/notes/out\n- fs:read:/srv/data\n",
+        );
+        let skill = parse_skill(&source).unwrap();
+        assert_eq!(skill.deno_permissions, ["--allow-read=/srv/data"]);
+        assert_eq!(skill.manifest.capabilities.len(), 3);
+    }
+
+    #[test]
+    fn an_fs_target_is_one_path_below_the_root_or_home() {
+        for target in [
+            "/",
+            "//",
+            "/.",
+            "/..",
+            "~",
+            "~/",
+            "~//",
+            "~/.",
+            "~/..",
+            "~/a/../..",
+            "~alice/notes",
+            "$HOME",
+            "$HOME/notes",
+            "notes",
+            "./notes",
+            "../notes",
+            "/a/../b",
+            "/a/..",
+            "/a/./b",
+            "/a//b",
+            "/a//",
+            "/var/*.log",
+            "/var/log?",
+            "/var/[ab]",
+            "/var/{a,b}",
+            "/tmp/one,/tmp/two",
+            "/a\\..\\b",
+            "C:\\Users",
+            "/a\tb",
+            "/a\u{85}b",
+        ] {
+            assert_invalid_target("fs:read", target);
+            assert_invalid_target("fs:write", target);
+        }
+    }
+
+    #[test]
+    fn a_skill_cannot_load_native_code() {
+        for capability in ["ffi:call:libdemo", "ffi:load:libdemo", "ffi:load:*"] {
+            assert_unsupported(capability);
+        }
+    }
+
+    #[test]
+    fn a_refusal_says_why() {
+        for (capability, reason) in [
+            ("proc:fork:git", "Deno can only grant executing a program"),
+            (
+                "env:write:HOME",
+                "Deno cannot grant writing a variable without reading it",
+            ),
+            (
+                "fs:list:/srv",
+                "Deno cannot grant listing without reading file contents",
+            ),
+            (
+                "fs:delete:/srv",
+                "Deno cannot grant this without also granting overwrite",
+            ),
+            ("ffi:load:libdemo", "native code escapes the sandbox"),
+        ] {
+            assert_eq!(
+                SkillParseError::UnsupportedCapability(capability.to_string()).to_string(),
+                format!("unsupported SKILL.md capability: {capability} ({reason})")
+            );
+        }
     }
 
     #[test]

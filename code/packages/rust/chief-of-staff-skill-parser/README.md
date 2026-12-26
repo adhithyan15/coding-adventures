@@ -25,6 +25,24 @@ agent manifest applies (D18V V-A0).
 There is no listen grammar, and Deno's `--allow-net` would also grant outbound
 connections.
 
+Each target names one thing:
+
+| Capability | Target | Flag |
+|---|---|---|
+| `fs:read`, `fs:write` | an absolute path or a `~/` path; not `/`, not the home directory, no `.`, `..` or empty component, no wildcard | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
+| `proc:exec` | a program name or an absolute path; no wildcard, `..` or whitespace | `--allow-run` |
+| `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*` | `--allow-env` |
+
+No target may hold a comma, a backslash or a control character.
+
+`proc:fork`, `proc:signal`, `env:write`, `fs:list`, `fs:create`, `fs:delete` and
+every `ffi` action are refused (`UnsupportedCapability`), because the only Deno
+flag for each grants more than it says (D18 lists what).
+
+Some grants are still wider than their words, because Deno cannot narrow them:
+`env:read` also lets the variable be set, `fs:write` also allows removing and
+renaming, and a directory grant covers everything below it.
+
 In the derived flags, `--allow-net` names the `net:connect` targets only. A
 `net:dns` declaration adds nothing, because a port-less entry would allow every
 port and a connect grant already resolves its own host name.
