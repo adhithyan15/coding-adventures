@@ -115,10 +115,13 @@ Thread and Zigbee see only this.
 - An acknowledgement is matched on sequence number (and address where the frame
   version carries one). No match by the deadline: retransmit the **identical**
   secured bytes (RAD-I12) up to a bounded count, then `NoAck`.
+- Seal at first transmission, not at enqueue; at most one sealed unacknowledged
+  frame per destination. Counters then leave in the order they were taken.
 - The capability record of the radio port says whether hardware does CSMA-CA,
   acknowledgements or retries. The MAC does exactly what the hardware does not.
 - Duplicate suppression: the last sequence number per source, at most 32
-  sources, expiring. A duplicate is acknowledged and not delivered.
+  sources, expiring. A duplicate is acknowledged and not delivered. Secured
+  frames enter the duplicate table only after they open.
 - Acknowledgements are unauthenticated: `Success` means a radio answered, not
   that a layer above acted. A forged acknowledgement can hide a loss; layers
   that need certainty acknowledge end to end.
@@ -153,37 +156,62 @@ Thread and Zigbee see only this.
   in itself, so the MAC admits a new source only if its own neighbor table has
   room, and never evicts an entry to make room (RAD-I10).
 - After a reboot, genuine frames at or below the ceiling are refused until the
-  sender passes it, or until freshness is re-established by the layer above
-  (MLE challenge and response; Zigbee rejoin), which may then lower nothing but
-  may start a new window under a new key.
+  sender passes it, or until the layer above proves freshness (MLE challenge and
+  response). A freshness proof under the same key sets the window floor to the
+  proven counter.
+- Ceilings are kept through the injected `ReplayCeilingStore`. After recovering
+  it from a torn write, every ceiling it may have lost is advanced by a whole
+  block before anything is received (RAD-I13).
+- A window is dropped only if that source must then prove freshness before
+  anything is delivered; a source with no window and no stored ceiling is
+  treated the same way. Zigbee has no such handshake (to verify, V21), so it
+  retains ceilings: its table is sized per key generation, and a full table
+  refuses new peers.
 - The minimum level has no default. Levels without integrity are refused where
   security is required. Application data is never accepted unsecured.
-- A replaced key: the old window is forgotten only once the old key is no longer
-  accepted.
+- A replaced key: the old window and ceiling are forgotten only once the old key
+  is no longer accepted.
 
 ### 5.5 The counter store
 
 `FrameCounterStore` (`load`, `compare_and_store`) is implemented over RAD02's
 `TwoSlot`. One counter per source address is shared by **all** keys and layers
-(MAC, MLE, Zigbee NWK and APS), which is safe because it only rises. The pair is
-formatted and the record provisioned only when fresh keys are installed; a
-missing or corrupt record is never taken as zero. Exhausting the 32-bit space
-stops secured sending until the device is wiped and given new keys. The block
+(MAC, MLE, Zigbee NWK and APS), which is safe because it only rises.
+
+The counter record lives in its own flash region. Leave, factory reset, rekey
+and recommissioning never erase or reformat it. If it is lost or exhausted, the
+device sends nothing secured under that extended address; it recovers only with
+a new extended address where the protocol allows one, or after the network
+operator attests that the network and link keys were replaced.
+
+The record is first created only by an explicit provisioning step for an
+extended address that has never sent a secured frame; no reset path does it, and
+a blank, missing or corrupt record is never taken as zero. The block
 size trades flash wear against values skipped per reset (default 1,024).
+
+### 5.6 Unsecured input
+
+Unsecured frames are accepted only for: beacons/scan, association, MLE
+discovery, joiner DTLS on the joiner port, Zigbee join/rejoin and initial
+Transport-Key. Each goes only to its state machine, under a deadline and rate
+limit, never to routing or application. A joiner router relays only to the
+commissioner, with bounded sessions. Which of these frames each standard sends
+unsecured is to verify (V21).
 
 ## 6. What `ieee802154-security` still lacks for this stack
 
 The lease API is used as it is. These are gaps to be closed **in that crate**
 (never by taking raw CCM* from `hazmat` in a protocol brick):
 
-| Id | Gap | Needed by |
-|---|---|---|
-| S1 | `seal_frame` always writes an extended source address; a mesh that sends short source addresses needs the extended address to stay in the nonce and leave the header | MAC, Thread |
-| S2 | `open_frame` takes the source from the frame; it needs the caller's extended address for short-addressed frames | MAC, Thread |
-| S3 | no send or receive path for MLE's security layout | Thread MLE |
-| S4 | `seal_zigbee` has no matching open with replay protection | Zigbee NWK and APS |
-| S5 | 2015 frames with information elements and encrypted command frames are refused | Thread features using them |
-| S6 | the crate is `std` | bare metal |
+| Id | Gap | Required shape | Needed by |
+|---|---|---|---|
+| S1 | `seal_frame` always writes an extended source address | The nonce address comes only from the lease; the caller chooses just the header's short address. | MAC, Thread |
+| S2 | `open_frame` takes the source from the frame | The extended address comes from the authenticated neighbor table; the window is keyed by it. | MAC, Thread |
+| S3 | no send or receive path for MLE's security layout | `seal_mle` spends a lease; `open_mle` owns replay; address inputs and associated data per V4. | Thread MLE |
+| S4 | `seal_zigbee` has no matching open with replay protection | Open accepts a caller-bound extended address when the frame omits it; the security level comes from local network policy, never the received bits. | Zigbee NWK and APS |
+| S5 | 2015 frames with information elements and encrypted command frames are refused | Counter suppression and 5-byte counters stay refused. | Thread features using them |
+| S6 | the crate is `std` | `no_std` | bare metal |
+| S7 | no key derivation | Thread MAC and MLE keys, and Zigbee key-transport, key-load and install-code keys, are derived in the security crate. | Thread, Zigbee |
 
 Until S1 and S2 exist, no claim of interoperating with another Thread
 implementation can be made. Until the branch merges, nothing secured is built.
@@ -196,15 +224,17 @@ up to **1,280 bytes** between link addresses.
 - IPHC and UDP header compression (RFC 6282) and fragmentation (RFC 4944).
   Compression contexts come from the network layer; an unknown context id drops
   the datagram. An elided UDP checksum is refused.
-- Reassembly is keyed by (source, destination, size, tag). At most 4 buffers of
+- Reassembly is separate per security class; unsecured input cannot touch,
+  discard or exhaust secured buffers. Within a class it is keyed by (source,
+  destination, size, tag): at most 4 secured buffers and 1 unsecured, each of
   1,280 bytes, 1 per source; a source at its quota cannot take another's.
 - A declared size above 1,280 or a fragment outside it drops the datagram.
   Overlapping or conflicting fragments discard the whole datagram; an identical
   duplicate is ignored. Non-final fragments must be multiples of 8 bytes.
 - A buffer is freed at its deadline (default 5 s, never above the RFC's limit),
   counted from the first fragment and not extended by later ones.
-- A fragmented datagram mixes no security levels: the delivered level is the
-  weakest of its fragments, and a secured datagram rejects an unsecured fragment.
+- A fragmented datagram mixes no classes: an unsecured fragment never joins a
+  secured datagram, and the delivered level is the weakest of its fragments.
 - Mesh-under forwarding and fragment forwarding are not used in v1.
 
 ## 8. Thread
@@ -217,7 +247,10 @@ candidates), child id request, child id response, each with challenge and
 response where the specification requires it. Parent choice is deterministic for
 the same inputs. A lost parent leads to re-attach with exponential back-off and
 jitter, never a tight loop. MLE is secured with keys derived from the network
-key and key sequence (V4); only the current and next sequence are accepted.
+key and key sequence (V4); only the current and next sequence are accepted
+(whether the previous one must be is V15). The key sequence is persisted before
+use and never decreases. It advances only on an authenticated trigger, subject
+to the guard time (V15).
 Children: at most 32 per router; neighbor table 32.
 
 ### 8.2 Routing, leader, network data, partitions
@@ -267,8 +300,15 @@ a separate composition, not Thread commissioning.
   per (source, key), bounded, never evicted. A network key change is staged and
   switched once, on the switch command.
 - **Trust centre.** Join is off by default and closes by itself within 254
-  seconds (RAD-F13). Install-code link keys are preferred; the well-known default
-  link key is refused unless the caller's policy names it (RAD-F14). Touchlink is
+  seconds (RAD-F13). Install codes are required by default. The well-known key is
+  a documented hazard: anyone listening learns the network key; v1 does not allow
+  it (section 17; RAD-F14 lets a policy name it). After a join the trust centre
+  updates the device's link key. A ZDO permit-join never overrides trust-centre
+  policy. Transport-Key, Switch-Key and Remove are accepted only APS-secured
+  under the trust-centre link key, from its address. A key or sequence already
+  held changes nothing and resets no window. Unsecured trust-centre rejoin is
+  refused unless the device has a unique link key. (These command rules are to
+  verify against the standard, V21.) Touchlink is
   refused. Dynamic link key establishment in the newest revision is
   `Unsupported`.
 - **APS.** Delivery, acknowledgement with retries, duplicate rejection, groups,
@@ -288,11 +328,13 @@ Defaults are constructor parameters with hard ceilings (RAD00 section 8).
 |---|---|
 | frame | 127 bytes |
 | MAC: pending confirms / indirect frames / duplicate entries | 8 / 8 / 32 |
-| replay entries (source, key) | 64 |
-| reassembly: 6LoWPAN / APS | 4 x 1,280 bytes / 4 x 1 KiB |
+| replay windows and ceilings (source, key) | 64 per accepted key generation, at most 2 generations |
+| reassembly: 6LoWPAN / APS | 4 x 1,280 bytes secured and 1 unsecured / 4 x 1 KiB |
 | neighbors / routes / children | 32 / 64 / 32 |
 | MLE parent candidates / commissioning sessions | 8 / 1 |
 | broadcast transaction entries | 16 |
+| joiner relay sessions | 2, each with a deadline |
+| unsecured frames handled per second | 16 |
 | events per layer | 32 |
 
 ## 11. Fault matrix
@@ -312,6 +354,8 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-F5 | association flood; address conflict; lost response | bounded table; `TransactionOverflow` or timeout | honest device associates |
 | M-F6 | sleepy child misses polls; wakes late; clock drift at the limit | frame expires; `TransactionExpired` | next frame delivered on poll |
 | M-F7 | radio reset, missed completion interrupt, queue overflow | `RadioFault`; epoch ends; nothing resent above | new radio handle, rejoin |
+| M-F8 | a forged secured frame with the next sequence number, then the genuine one; several frames queued to one destination | forgery does not open and leaves the duplicate table alone; one sealed frame outstanding, sealed when sent | genuine frame delivered |
+| M-F9 | unsecured data, routing and command frames, also as a flood and through a joiner router | only the listed kinds reach their state machine, rate limited; nothing routed or delivered; relay only to the commissioner | secured traffic unaffected; an honest joiner joins |
 
 ### 11.2 Security and persistence
 
@@ -324,15 +368,17 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-S5 | wrong key, altered header or payload, weaker level, unsecured frame | not delivered | right frame delivered |
 | M-S6 | key rotation in mid-traffic, lost switch message | current and next accepted only | laggard catches up or rejoins |
 | M-S7 | entropy failure | no key, challenge or join | healthy source works |
+| M-S8 | leave, factory reset, rekey, recommissioning; counter record blank, corrupt or exhausted | the record is untouched by every reset path; lost or exhausted: `CounterUnavailable`, nothing secured sent | a new extended address where allowed, or the operator attests new network and link keys |
 
 ### 11.3 6LoWPAN
 
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
 | M-L1 | drop, reorder, duplicate a fragment | reassembled or dropped whole | next datagram arrives |
-| M-L2 | overlapping, conflicting, oversize, unsecured fragment | datagram discarded | |
+| M-L2 | overlapping, conflicting or oversize fragment; an unsecured fragment matching a secured datagram | the class's own datagram discarded; the secured one is untouched by unsecured input | |
 | M-L3 | first fragments only, from many sources | quota per source; deadline frees | honest sender reassembles |
 | M-L4 | unknown context, elided checksum, bad IPHC combination | dropped, counted | |
+| M-L5 | unsecured fragment flood | only the unsecured buffer fills | secured datagrams reassemble throughout |
 
 ### 11.4 Thread
 
@@ -353,12 +399,14 @@ scripted fault that never fires fails the test (AIR-F4).
 |---|---|---|---|
 | M-Z1 | lost route request or reply; node on route dies | route error; bounded rediscovery | new route |
 | M-Z2 | broadcast storm; table full | dropped, counted; no amplification | traffic resumes |
-| M-Z3 | join while closed; default key without policy; wrong install code | refused | permitted join works |
+| M-Z3 | join while closed; well-known key; wrong install code; ZDO permit-join against policy | refused | permitted join with an install code works |
 | M-Z4 | power cut during join, key switch or counter save | old or new network state | rejoin works |
 | M-Z5 | replayed, altered or unsecured NWK or APS frame | not delivered | |
 | M-Z6 | lost APS acknowledgement or fragment | retry then typed failure; no double delivery | next transfer works |
 | M-Z7 | hostile ZDO or ZCL lengths, counts, types | typed error or status | next request answered |
 | M-Z8 | coordinator absent; partition; sleepy device outlasts its parent entry | stated failure; rejoin with back-off | network restored |
+| M-Z9 | Transport-Key, Switch-Key or Remove not APS-secured, under another key or from another address; a repeat of a held key or sequence | ignored; no window or key changed | the trust centre's genuine command works |
+| M-Z10 | unsecured trust-centre rejoin by a device without a unique link key | refused | secured rejoin, or an install-code join |
 
 ## 12. Properties
 
@@ -388,6 +436,14 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P20 | joining is closed unless opened, and closes by its deadline | window never expires |
 | MS-P21 | keys and secrets appear in no error, event, trace or `Debug` text | derived `Debug` |
 | MS-P22 | the same seed gives the same network trace | iteration over an unordered map |
+| MS-P23 | no leave, reset, rekey or recommissioning lowers, erases or recreates the frame counter record | factory reset reprovisions 0 |
+| MS-P24 | frames to one destination are sealed when first sent, one unacknowledged at a time | sealed at enqueue |
+| MS-P25 | a secured frame enters the duplicate table only after it opens | inserted before the open |
+| MS-P26 | an unsecured frame reaches only the state machine for its kind, never routing or application | unsecured frame routed |
+| MS-P27 | unsecured input cannot touch, discard or exhaust secured reassembly buffers | one shared buffer pool |
+| MS-P28 | key and removal commands act only when APS-secured under the trust-centre link key from its address, and a held key changes nothing | NWK security alone accepted; repeated key resets the window |
+| MS-P29 | no network key is delivered under a well-known or shared link key | well-known key used for an unsecured rejoin |
+| MS-P30 | the key sequence is persisted before use, never decreases and advances only on an authenticated trigger after the guard time | used before persisted; unauthenticated frame advances it |
 
 Exhaustive or proof candidates: frame addressing combinations, fragment offset
 arithmetic, counter block arithmetic. Fuzz every decoder and byte-decoded
@@ -440,7 +496,7 @@ Certification and use of the protocol names are out of scope and are not claimed
 | Order | Issue | Brick | Takes | Sections | `required_capabilities` |
 |---|---|---|---|---|---|
 | 1 | [#23408](https://github.com/adhithyan15/coding-adventures/issues/23408) | frame codec | bytes | 4 | `[]` |
-| 2 | [#23409](https://github.com/adhithyan15/coding-adventures/issues/23409) | MAC | `Ieee802154RadioPort`, `FrameCounterStore`, keys, clock, entropy | 5, 6 | `[]` |
+| 2 | [#23409](https://github.com/adhithyan15/coding-adventures/issues/23409) | MAC | `Ieee802154RadioPort`, counter service, `ReplayCeilingStore`, keys, clock, entropy | 5, 6 | `[]` |
 | 3 | [#23410](https://github.com/adhithyan15/coding-adventures/issues/23410) | 6LoWPAN | `MacService`, clock | 7 | `[]` |
 | 4 | [#23411](https://github.com/adhithyan15/coding-adventures/issues/23411) | MLE | `MacService`, `MeshDatagram`, keys, store | 8.1 | `[]` |
 | 5 | [#23412](https://github.com/adhithyan15/coding-adventures/issues/23412) | mesh | MLE, `MeshDatagram`, store | 8.2 | `[]` |
@@ -450,6 +506,10 @@ Certification and use of the protocol names are out of scope and are not claimed
 | any | [#23416](https://github.com/adhithyan15/coding-adventures/issues/23416), [#23417](https://github.com/adhithyan15/coding-adventures/issues/23417) | radio drivers | implement `Ieee802154RadioPort` | RAD02 | the one radio peripheral |
 | last | [#23418](https://github.com/adhithyan15/coding-adventures/issues/23418) | firmware images | composition only | all | union of its adapters: radio, flash regions, clock, `rand:read` |
 | with 4 | [#23419](https://github.com/adhithyan15/coding-adventures/issues/23419) | oracle | RAD01 trace and bridge | 13 | dev-only; process and loopback network for the oracle only |
+
+One injected counter service is shared by all layers; `ReplayCeilingStore` is a
+named port. No layer makes its own counter or ceiling store. Both are taken by
+the MAC, MLE, and NWK and APS bricks.
 
 Crypto from RAD00 section 6.3: AES-CCM for the MAC, AES-MMO for Zigbee, P-256
 and EC J-PAKE for commissioning.
