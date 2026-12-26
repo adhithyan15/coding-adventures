@@ -439,3 +439,82 @@ fn features(cut: CutSupport, native_copies: u16) -> FeatureSet {
         cancel_while_printing: false,
     }
 }
+
+/// Raster narrowing takes the shorter of two limits, "unbounded" being the
+/// longest, and a form with no room left is dropped. Every pair of cut abilities
+/// yields what both have.
+#[test]
+fn narrowing_at_its_edges() {
+    let raster = |max_width_px, max_length_px| {
+        InputForm::Raster(RasterAccept {
+            layouts: vec![PixelLayout::Mono1],
+            resolutions: vec![Resolution {
+                x_dpi: 300,
+                y_dpi: 300,
+            }],
+            max_width_px,
+            max_length_px,
+        })
+    };
+    let caps = |form, cut| PrinterCapabilities {
+        inputs: vec![form],
+        media: MediaSupport::default(),
+        features: features(cut, 1),
+        status_model: StatusModel {
+            unsolicited: false,
+            poll_idle: false,
+            poll_busy: false,
+            completion: Completion::None,
+            page_flow: PageFlow::Stream,
+        },
+    };
+    let report = |form, cut| CapabilityReport {
+        inputs: Some(vec![InputForm::Document(DocumentFormat::Pdf), form]),
+        features: Some(features(cut, 0)),
+        ..CapabilityReport::default()
+    };
+    for (held, said, want) in [
+        (None, None, Some(raster(8, None))),
+        (None, Some(5), Some(raster(8, Some(5)))),
+        (Some(5), None, Some(raster(8, Some(5)))),
+        (Some(5), Some(3), Some(raster(8, Some(3)))),
+        (Some(5), Some(0), None),
+    ] {
+        let fixed = caps(raster(8, held), CutSupport::Both);
+        let out = merge(
+            &fixed,
+            Some(&report(raster(9, said), CutSupport::Both)),
+            None,
+        );
+        assert_eq!(out.inputs.first(), want.as_ref(), "{held:?} {said:?}");
+    }
+    let fixed = caps(raster(8, None), CutSupport::Both);
+    let out = merge(
+        &fixed,
+        Some(&report(raster(0, None), CutSupport::None)),
+        None,
+    );
+    assert!(out.inputs.is_empty());
+    let all = [
+        CutSupport::None,
+        CutSupport::EveryPage,
+        CutSupport::EndOfJob,
+        CutSupport::Both,
+    ];
+    for a in all {
+        for b in all {
+            let want = match (a, b) {
+                (x, y) if x == y => x,
+                (CutSupport::Both, other) | (other, CutSupport::Both) => other,
+                _ => CutSupport::None,
+            };
+            let out = merge(
+                &caps(raster(8, None), a),
+                None,
+                Some(&report(raster(8, None), b)),
+            );
+            assert_eq!(out.features.cut, want, "{a:?} {b:?}");
+            assert_eq!(out.features.native_copies, 1);
+        }
+    }
+}

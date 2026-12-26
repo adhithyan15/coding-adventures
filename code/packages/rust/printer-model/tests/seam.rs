@@ -386,3 +386,22 @@ fn injected_status_reaches_the_word_and_clears() {
         assert_eq!(again, printer::CONNECTED | printer::READY);
     }
 }
+
+/// A link error keeps its meaning when a driver reports it as a device error.
+#[test]
+fn link_errors_map_to_device_errors() {
+    use device_link::LinkError as L;
+    for (link, device) in [
+        (L::Busy, DeviceError::Busy),
+        (L::Timeout, DeviceError::Timeout),
+        (L::Disconnected, DeviceError::Disconnected),
+        (L::Closed, DeviceError::Disconnected),
+        (L::Os(7), DeviceError::Os(7)),
+        (L::Unsupported, DeviceError::Unsupported),
+        (L::AccessDenied, DeviceError::Unsupported),
+        (L::Protocol, DeviceError::Protocol),
+        (L::TooLarge, DeviceError::Protocol),
+    ] {
+        assert_eq!(DeviceError::from(link), device, "{link:?}");
+    }
+}
