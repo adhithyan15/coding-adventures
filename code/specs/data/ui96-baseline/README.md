@@ -13,6 +13,6 @@ and one line of reasoning.
 
 `reading-1.tsv` and `reading-2.tsv` are two classifications of the same 218
 issues. They agree on 210 (96.3 %). They were made by one reader in one
-sitting, so they are **not** independent: §11.3 says so, and a blind third
-reading by a different reader is pending. The catch rate is
+sitting, so they are **not** independent. `reading-3-blind.tsv` is an independent
+blind reading by a different reader (§11.3 compares them). The catch rate is
 (A + B) / (A + B + C) with a 95 % Wilson interval.

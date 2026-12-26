@@ -1510,6 +1510,40 @@ so.
 - NT: #17349, #18891, #21737
 - X: #13008, #13022, #13040, #13550, #13559, #13629, #14049, #14360, #14704, #14709, #14790, #14842, #14843, #14857, #14861, #14892, #14924, #15098, #15143, #15170, #15420, #15463, #16080, #16928, #16931, #17098, #17126, #17308, #17356, #17386, #17481, #22239, #22245, #22247, #22280, #22283, #22286, #22437, #22597, #23173, #23203, #23606
 
+#### The blind third reading
+
+A different reader, who never saw readings 1 or 2, classified the same 218
+issues from their full text (`code/specs/data/ui96-baseline/reading-3-blind.tsv`).
+Counting each bug for every platform it affects, as above:
+
+| Platform | Reading 1 | Reading 3 (blind) |
+|---|---|---|
+| Android | 85 % [73, 92], n = 54 | 85 % [73, 92], n = 53 |
+| Apple | 97 % [86, 100], n = 36 | 97 % [86, 100], n = 36 |
+| Windows | 76 % [63, 86], n = 51 | 76 % [63, 86], n = 51 |
+| Qt | 100 % [93, 100], n = 48 | 98 % [89, 100], n = 48 |
+| Flutter | 98 % [92, 100], n = 66 | 88 % [78, 94], n = 65 |
+| Web | 94 % [81, 98], n = 34 | 88 % [73, 95], n = 34 |
+| Our engine | 43 % [16, 75], n = 7 | 43 % [16, 75], n = 7 |
+
+- **Agreement.** Caught versus escaped, on the 171 issues both readers rated:
+  93.6 %, Cohen's κ 0.78. The exact tier (A, B, C, I or X): 79.4 %, κ 0.62.
+  Most tier disagreements are A versus B (12), and whether an issue is a
+  platform bug at all (X versus B, 13). Neither changes the catch rate much.
+- **Where they differ.** The blind reader rated Flutter and web lower. It put
+  real-layout symptoms in C where reading 1 traced them to a dropped property
+  (B).
+- **What it changes.** Windows is below 80 % in both readings, and is the
+  platform the XAML structural check must lift. Flutter and web stay above
+  80 % in both, with less margin than reading 1 suggested.
+- **Ambiguities the blind reader named.** These become definitions:
+  1. headless Qt measures layout, so its geometry bugs are tier B;
+  2. the XAML structural check includes C# and XAML compile errors;
+  3. a visual symptom caused by a dropped property is B;
+  4. whether tier A's model includes accessible names (it does, §5);
+  5. hand-written hosts count as tier B when their logic sits behind the
+     same ports.
+
 ## 12. CI
 
 The rule from the owner: package-local checks and a reconciliation pass on
