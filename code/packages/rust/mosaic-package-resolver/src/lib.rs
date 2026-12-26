@@ -141,6 +141,7 @@ pub const KERNEL_PRIMITIVES: &[&str] = &[
     "Spacer",
     "Divider",
     "Icon",
+    "Scroll",
     // Control flow (§3)
     "If",
     "Else",
@@ -173,6 +174,8 @@ pub const KERNEL_PRIMITIVES: &[&str] = &[
     // HostSwitch similarly preserves the native switch role, announced
     // on/off state, keyboard/touch behavior, and platform rendering.
     "HostInput",
+    // The older spelling of `HostInput`, which every backend still lowers.
+    "Input",
     "HostButton",
     "HostTable",
     "HostScroll",
@@ -3449,9 +3452,7 @@ impl CallScope {
             return Some((pkg.to_string(), comp.to_string()));
         }
         let (pkg, exports) = self.local_package.as_ref()?;
-        exports
-            .contains(&node.tag)
-            .then(|| (pkg.clone(), node.tag.clone()))
+        names_a_sibling(&node.tag, exports).then(|| (pkg.clone(), node.tag.clone()))
     }
 }
 
@@ -5036,9 +5037,7 @@ impl NestedInterfaces {
         if let Some((pkg, comp)) = node.package_ref() {
             return Some((pkg.to_string(), comp.to_string()));
         }
-        self.exports
-            .contains(&node.tag)
-            .then(|| (self.pkg.clone(), node.tag.clone()))
+        names_a_sibling(&node.tag, &self.exports).then(|| (self.pkg.clone(), node.tag.clone()))
     }
 
     /// Whether `word`, bound to `prop` at a call site of `target`, is one of
@@ -5358,11 +5357,19 @@ fn to_camel_case_first_lower(s: &str) -> String {
     out
 }
 
+/// Whether the bare tag `tag`, inside a package with `exports`, mounts a
+/// sibling component. **The kernel wins** (UI29 §2.5): a sibling export that
+/// shares a kernel name (`Column`, `Input`) is mounted only as
+/// `pkg::P::Name`. Every place that reads a bare tag asks this one question.
+fn names_a_sibling(tag: &str, exports: &HashSet<String>) -> bool {
+    !KERNEL_PRIMITIVES.contains(&tag) && exports.contains(tag)
+}
+
 /// How many nodes in `node`'s subtree [`qualify_local_refs`] will qualify:
 /// unqualified tags that name one of the package's own exports. The same
 /// test, so the charge and the write agree.
 fn local_ref_count(node: &LayoutNode, pkg_exports: &HashSet<String>) -> usize {
-    let own = usize::from(node.package_ref().is_none() && pkg_exports.contains(&node.tag));
+    let own = usize::from(node.package_ref().is_none() && names_a_sibling(&node.tag, pkg_exports));
     node.children.iter().fold(own, |count, child| {
         count.saturating_add(local_ref_count(child, pkg_exports))
     })
@@ -5385,7 +5392,7 @@ fn renamed_part_count(root: &LayoutNode, caller_named_root: bool) -> usize {
 }
 
 fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &HashSet<String>) {
-    if node.package_ref().is_none() && pkg_exports.contains(&node.tag) {
+    if node.package_ref().is_none() && names_a_sibling(&node.tag, pkg_exports) {
         node.tag = format!("pkg::{}::{}", pkg, node.tag);
     }
     for child in &mut node.children {
@@ -6242,6 +6249,37 @@ version = "1"
         ));
     }
 
+    /// UI29 §2.5: inside a package that exports `Column`, a bare `Column`
+    /// is still the kernel container; the component is `pkg::P::Column`.
+    #[test]
+    fn a_sibling_export_named_like_a_primitive_does_not_shadow_it() {
+        let tmp = TempDir::new().unwrap();
+        let pkgs = tmp.path().join("packages");
+        fs::create_dir_all(&pkgs).unwrap();
+        let lib = make_pkg(
+            &pkgs,
+            "mosaic-pkg-lib",
+            "mosaic-pkg-lib",
+            &["Card", "Column"],
+        );
+        write_component(
+            &lib,
+            "Card",
+            "component Card { }",
+            "layout Card { Column [ body ] { } }",
+        );
+        write_component(
+            &lib,
+            "Column",
+            "component Column { }",
+            "layout Column { Box }",
+        );
+        let resolver = LayoutPackageResolver::new(vec![pkgs]);
+        let mut layout = consumer_layout("layout App { pkg::mosaic-pkg-lib::Card }");
+        resolver.resolve(&mut layout).expect("resolves");
+        assert_eq!(layout.root.tag, "Column");
+    }
+
     #[test]
     fn layout_inliner_rewrites_expression_binding_identifiers() {
         let tmp = TempDir::new().unwrap();
@@ -6262,7 +6300,7 @@ version = "1"
 }"#,
             r#"layout Selector {
   If ( when: selectedIndex == 0 ) {
-    Text [ selected-label ] ( slot: label )
+    Text [ selected-label ] ( content: label )
   }
 }"#,
         );
@@ -6290,7 +6328,7 @@ version = "1"
         );
         assert!(
             layout.root.children[0].props.iter().any(|prop| {
-                prop.name == "slot"
+                prop.name == "content"
                     && prop.value == LayoutPropValue::SlotRef("outer-label".to_string())
             }),
             "nested direct slot binding should still be rewritten"
@@ -6321,7 +6359,7 @@ version = "1"
     Else {
       Row [ inline ] { }
     }
-    Text [ caption ] ( slot: label )
+    Text [ caption ] ( content: label )
   }
 }"#,
         );
@@ -9048,5 +9086,24 @@ version = "1"
             "unsatisfied or unparseable manifests:\n{}",
             failures.join("\n")
         );
+    }
+}
+
+/// The two kernel lists, this crate's and the layout compiler's, are one list:
+/// a name on only one of them would be a primitive to one and a call site, or
+/// an unknown tag, to the other.
+#[cfg(test)]
+mod kernel_roster_tests {
+    use super::KERNEL_PRIMITIVES;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn the_kernel_list_is_the_layout_compiler_s_roster() {
+        let ours: BTreeSet<&str> = KERNEL_PRIMITIVES.iter().copied().collect();
+        let theirs: BTreeSet<&str> = moslayout_compiler::NODE_ROSTER
+            .iter()
+            .map(|(tag, _)| *tag)
+            .collect();
+        assert_eq!(ours, theirs);
     }
 }

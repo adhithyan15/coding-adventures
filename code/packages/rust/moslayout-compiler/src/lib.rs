@@ -712,7 +712,6 @@ pub fn validate_with_components(
     validate_node(
         &def.root,
         &known_slots,
-        &known_emits,
         &slot_kinds,
         has_interface,
         &mut loop_bindings,
@@ -724,12 +723,12 @@ pub fn validate_with_components(
 
     // UI29 §2.5 — every tag and prop name is on the closed roster. Unlike the
     // name checks below it needs no interface.
-    roster::check_roster(
-        def,
-        components,
-        has_interface.then_some(&payloads),
-        &mut errors,
-    );
+    let interface = has_interface.then_some(roster::Interface {
+        slots: &known_slots,
+        emits: &known_emits,
+        payloads: &payloads,
+    });
+    roster::check_roster(def, components, interface, &mut errors);
 
     // UI29 §3.4 — every name must be bound, bare or inside an expression.
     // Like `UnknownSlot`, this needs the interface: without one the slots are
@@ -750,7 +749,6 @@ pub fn validate_with_components(
 fn validate_node(
     node: &LayoutNode,
     known_slots: &HashSet<String>,
-    known_emits: &HashSet<String>,
     slot_kinds: &HashMap<String, InterfaceSlotKind>,
     has_interface: bool,
     loop_bindings: &mut HashSet<String>,
@@ -825,7 +823,7 @@ fn validate_node(
                 kind: ErrorKind::UnknownSlot,
                 message: format!(
                     "Unknown child slot '{}' referenced in layout — not declared in .mil",
-                    slot_name
+                    echo(slot_name)
                 ),
             });
         } else if has_interface
@@ -888,35 +886,6 @@ fn validate_node(
         }
     }
 
-    // Validate slot/emit references in props.
-    for prop in &node.props {
-        match &prop.value {
-            LayoutPropValue::SlotRef(slot_name)
-                if has_interface && !known_slots.contains(slot_name) =>
-            {
-                errors.push(CompileError {
-                    kind: ErrorKind::UnknownSlot,
-                    message: format!(
-                        "Unknown slot '{}' referenced in layout — not declared in .mil",
-                        slot_name
-                    ),
-                });
-            }
-            LayoutPropValue::EmitRef(emit_name)
-                if has_interface && !known_emits.contains(emit_name) =>
-            {
-                errors.push(CompileError {
-                    kind: ErrorKind::UnknownEmit,
-                    message: format!(
-                        "Unknown emit '{}' referenced in layout — not declared in .mil",
-                        emit_name
-                    ),
-                });
-            }
-            _ => {}
-        }
-    }
-
     // U29-G2 — sibling-context check for `Else`. We walk the children list
     // with a windowed view so each `Else` is verified to immediately follow
     // an `If`. Doing this here (not inside `validate_else_node`) is the
@@ -969,7 +938,6 @@ fn validate_node(
         validate_node(
             child,
             known_slots,
-            known_emits,
             slot_kinds,
             has_interface,
             loop_bindings,
@@ -1111,17 +1079,8 @@ fn validate_for_node(
                     });
                 }
             }
-            other => {
-                errors.push(CompileError {
-                    kind: ErrorKind::InvalidPrimitiveUsage,
-                    message: format!(
-                        "`For` does not accept prop `{}`; allowed props are `each:`, `as:`, \
-                         and optional `index:`{}",
-                        other,
-                        did_you_mean(other, ["each", "as", "index"])
-                    ),
-                });
-            }
+            // Reported by the roster walk, under its cap.
+            _ => {}
         }
     }
 
@@ -1716,7 +1675,8 @@ pub fn did_you_mean<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str
         .map(|c| (edit_distance(&written, c), c))
         .filter(|(edits, _)| *edits <= allowed)
         .min()
-        .map(|(_, c)| format!("; did you mean `{c}`?"))
+        // A candidate can be a name a package's author wrote.
+        .map(|(_, c)| format!("; did you mean `{}`?", c.escape_debug()))
         .unwrap_or_default()
 }
 
@@ -1800,38 +1760,27 @@ fn validate_if_node(node: &LayoutNode, errors: &mut Vec<CompileError>) {
 
     let mut saw_when = false;
     for prop in &node.props {
-        match prop.name.as_str() {
-            "when" => {
-                saw_when = true;
-                // U29-G3 broadened the accepted shape: a boolean slot ref
-                // (`when: slot: editing`) OR any expression (`when: r == editRow`,
-                // `when: editing && !readonly`, `when: !disabled`). Bare NAME
-                // values (parsed as `Keyword(...)`) are still rejected — those
-                // mean a name in the *property-value enum* sense (`row`,
-                // `true`, `false`, `center`), not a bound-name reference.
-                // Once scoping (UI29 §3.4) is implemented we can let those in
-                // too, but for now require either a slot ref or an explicit
-                // expression with at least one operator / `.` / `[]` / `(`.
-                if !matches!(
-                    prop.value,
-                    LayoutPropValue::SlotRef(_) | LayoutPropValue::Expr(_)
-                ) {
-                    errors.push(CompileError {
-                        kind: ErrorKind::InvalidPrimitiveUsage,
-                        message: "`If` prop `when:` must be a slot reference or expression \
-                             (e.g. `when: slot: editing` or `when: r == editRow`)"
-                            .to_string(),
-                    });
-                }
-            }
-            other => {
+        // Any other prop is reported by the roster walk, under its cap.
+        if prop.name == "when" {
+            saw_when = true;
+            // U29-G3 broadened the accepted shape: a boolean slot ref
+            // (`when: slot: editing`) OR any expression (`when: r == editRow`,
+            // `when: editing && !readonly`, `when: !disabled`). Bare NAME
+            // values (parsed as `Keyword(...)`) are still rejected — those
+            // mean a name in the *property-value enum* sense (`row`,
+            // `true`, `false`, `center`), not a bound-name reference.
+            // Once scoping (UI29 §3.4) is implemented we can let those in
+            // too, but for now require either a slot ref or an explicit
+            // expression with at least one operator / `.` / `[]` / `(`.
+            if !matches!(
+                prop.value,
+                LayoutPropValue::SlotRef(_) | LayoutPropValue::Expr(_)
+            ) {
                 errors.push(CompileError {
                     kind: ErrorKind::InvalidPrimitiveUsage,
-                    message: format!(
-                        "`If` does not accept prop `{}`; allowed props are `when:` only{}",
-                        other,
-                        did_you_mean(other, ["when"])
-                    ),
+                    message: "`If` prop `when:` must be a slot reference or expression \
+                     (e.g. `when: slot: editing` or `when: r == editRow`)"
+                        .to_string(),
                 });
             }
         }
@@ -2666,7 +2615,8 @@ fn parse_interface_sets(json: &str) -> Result<InterfaceSets, String> {
     let mut payloads = HashMap::new();
     for emit in doc.emits {
         let params = emit.params.as_array().into_iter().flatten();
-        let names = params
+        // A set: a node's props are looked up in it, not compared with a list.
+        let names: HashSet<String> = params
             .filter_map(|p| p.get("name")?.as_str().map(str::to_string))
             .collect();
         payloads.insert(emit.name.clone(), names);
@@ -2840,7 +2790,6 @@ mod tests {
             validate_node(
                 node,
                 &HashSet::new(),
-                &HashSet::new(),
                 &HashMap::new(),
                 false,
                 &mut bindings,
@@ -2884,7 +2833,6 @@ mod tests {
         validate_node(
             &scroll_node(Some(LayoutPropValue::Number(2.0))),
             &HashSet::new(),
-            &HashSet::new(),
             &HashMap::new(),
             false,
             &mut HashSet::new(),
@@ -2908,7 +2856,6 @@ mod tests {
         node.tag = "Column".to_string();
         validate_node(
             &node,
-            &HashSet::new(),
             &HashSet::new(),
             &HashMap::new(),
             false,
@@ -3009,8 +2956,8 @@ mod tests {
         let src = r#"
           layout FormulaBar {
             Row [ root ] {
-              Text [ address ] ( slot: cell-address )
-              Text [ formula ] ( slot: formula )
+              Text [ address ] ( content: cell-address )
+              Text [ formula ] ( content: formula )
             }
           }
         "#;
@@ -3268,9 +3215,9 @@ mod tests {
         let src = r#"
           layout FormulaBar {
             Row [ root ] {
-              Text [ address ] ( slot: cell-address )
+              Text [ address ] ( content: cell-address )
               Box  [ divider ] { }
-              Text [ formula ] ( slot: formula )
+              Text [ formula ] ( content: formula )
             }
           }
         "#;
@@ -3292,7 +3239,7 @@ mod tests {
         let src = r#"
           layout Button {
             Box [ root ] ( a11y-role: group ) {
-              Text [ label ] ( slot: label )
+              Text [ label ] ( content: label )
             }
           }
         "#;
@@ -3333,7 +3280,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For ( each: slot: rows, as: row, index: r ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }
@@ -3354,7 +3301,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For ( each: slot: rows, as: row ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }
@@ -3369,7 +3316,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For ( as: row ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }
@@ -3388,7 +3335,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For ( each: slot: rows ) {
-                Text ( slot: rows )
+                Text ( content: rows )
               }
             }
           }
@@ -3408,7 +3355,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For ( each: 5 , as: row ) {
-                Text ( slot: rows )
+                Text ( content: rows )
               }
             }
           }
@@ -3428,7 +3375,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For [ loop ] ( each: slot: rows, as: row ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }
@@ -3447,7 +3394,7 @@ mod tests {
           layout L {
             Column [ root ] {
               For ( each: slot: rows, as: row, limit: 10 ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }
@@ -3469,7 +3416,7 @@ mod tests {
               For ( each: slot: viewport-rows, as: row, index: r ) {
                 Row {
                   For ( each: slot: columns, as: col, index: c ) {
-                    Text ( slot: row )
+                    Text ( content: row )
                   }
                 }
               }
@@ -3495,7 +3442,7 @@ mod tests {
           layout L {
             Column [ root ] {
               If ( when: slot: editing ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -3513,10 +3460,10 @@ mod tests {
           layout L {
             Column [ root ] {
               If ( when: slot: editing ) {
-                Text ( slot: edit-buf )
+                Text ( content: edit-buf )
               }
               Else {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -3535,7 +3482,7 @@ mod tests {
           layout L {
             Column [ root ] {
               If {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -3560,7 +3507,7 @@ mod tests {
           layout L {
             Column [ root ] {
               If ( when: true ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -3579,7 +3526,7 @@ mod tests {
           layout L {
             Column [ root ] {
               If ( when: slot: editing, mode: row ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -3598,7 +3545,7 @@ mod tests {
           layout L {
             Column [ root ] {
               If [ cond ] ( when: slot: editing ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -3617,9 +3564,9 @@ mod tests {
         let src = r#"
           layout L {
             Column [ root ] {
-              Text ( slot: label )
+              Text ( content: label )
               Else {
-                Text ( slot: alt )
+                Text ( content: alt )
               }
             }
           }
@@ -3639,7 +3586,7 @@ mod tests {
           layout L {
             Column [ root ] {
               Else {
-                Text ( slot: alt )
+                Text ( content: alt )
               }
             }
           }
@@ -3658,10 +3605,10 @@ mod tests {
           layout L {
             Column [ root ] {
               If ( when: slot: editing ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
               Else ( mode: row ) {
-                Text ( slot: alt )
+                Text ( content: alt )
               }
             }
           }
@@ -3680,10 +3627,10 @@ mod tests {
           layout L {
             Column [ root ] {
               If ( when: slot: editing ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
               Else [ neg ] {
-                Text ( slot: alt )
+                Text ( content: alt )
               }
             }
           }
@@ -4111,7 +4058,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: r == editRow ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4136,7 +4083,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: editing && readonly ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4158,7 +4105,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: col.editable ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4189,7 +4136,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: ( status == "done" ) ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4212,7 +4159,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: ( label == "he said \"hi\"" ) ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4241,7 +4188,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: ( count > 3 ) ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4262,7 +4209,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: row[c] ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4286,7 +4233,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: r == editRow && c == editCol ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4312,7 +4259,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: (a && b) ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4334,7 +4281,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: !editing ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4356,7 +4303,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               For ( each: cols.visible, as: col ) {
-                Text ( slot: col )
+                Text ( content: col )
               }
             }
           }
@@ -4380,7 +4327,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: r == editRow ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4405,7 +4352,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               If ( when: slot: editing ) {
-                Text ( slot: label )
+                Text ( content: label )
               }
             }
           }
@@ -4427,7 +4374,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               For ( each: slot: rows, as: row ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }
@@ -4648,7 +4595,7 @@ layout Ring {
           layout L {
             Column [ root ] {
               For ( each: slot: rows, as: row ) {
-                Text ( slot: row )
+                Text ( content: row )
               }
             }
           }

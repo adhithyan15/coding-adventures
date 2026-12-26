@@ -22,9 +22,12 @@ pinned by UI29 §2.5). It lists only what an emitter reads.
   passed to `compile_with_components` / `validate_with_components`;
   otherwise `ErrorKind::UnknownPrimitive`.
 - A prop a tag does not list is `ErrorKind::UnknownProp`. Visual nodes also
-  take the UI36 size props, `background` and `state-when-<state>`; a generic
-  container with an emit reference takes the emit's parameter names (UI37).
+  take the UI36 size props, `background` and `state-when-<state>` (on a named
+  part; the artifact builder checks the state against the `.msl`). A generic
+  container whose `onClick` / `onTap` is an emit also takes that emit's
+  parameter names (UI37).
 - Both suggest the nearest valid name. Neither needs an interface.
+- A kernel name wins over a sibling component of the same name.
 - Call-site props of `pkg::P::C` are checked by `mosaic-package-resolver`.
 
 | Name     | Children? | Common props                                |

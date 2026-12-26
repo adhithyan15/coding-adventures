@@ -5456,8 +5456,7 @@ fn emit_image(
     let pad = " ".repeat(indent);
     let style = part_style_attr(node, part_styles);
 
-    let source_attr = match find_prop_value(node, "source").or_else(|| find_prop_value(node, "src"))
-    {
+    let source_attr = match find_prop_value(node, "source") {
         Some(LayoutPropValue::SlotRef(slot)) => {
             let property = ctx.slot_property_name(slot);
             if !is_safe_identifier(&property) {
@@ -13938,7 +13937,7 @@ fn emit_host_number_input(
             // the generated helper for a row-cell indexer like
             // `row[1]` returns the cell's own element type, which is
             // `string` when the slot is `list<list<text>>` — the same
-            // implicit-conversion story as `Image.src`'s `ImageSource`
+            // implicit-conversion story as `Image.source`'s `ImageSource`
             // target below, verified against a real `dotnet build`.
             match lower_expr_for_xbind(src, ctx) {
                 ExprLowering::Bindable(path) => {
@@ -21583,7 +21582,7 @@ mod tests {
     /// `LayoutPropValue::Expr` — but for different attributes:
     /// `HostTooltip.text`, `HostInput.value`/`.placeholder`,
     /// `HostNumberInput.value`, `HostDialog.title`, `a11y-label` on
-    /// `Text`/`HostSlider`, and `Image.src`. Each is fixed here by
+    /// `Text`/`HostSlider`, and `Image.source`. Each is fixed here by
     /// routing through the same `lower_expr_for_xbind` helper the label
     /// sites use, and each match is now exhaustive over every
     /// `LayoutPropValue` variant (no `_`), so a future 7th variant is a
@@ -21658,7 +21657,7 @@ mod tests {
                         LayoutNode {
                             tag: "Image".to_string(),
                             part_name: None,
-                            props: vec![expr_prop("src")],
+                            props: vec![expr_prop("source")],
                             children: Vec::new(),
                         },
                     ],
@@ -21673,7 +21672,7 @@ mod tests {
             ("HostInput.placeholder", " PlaceholderText=\"{x:Bind"),
             ("HostNumberInput.value", " Value=\"{x:Bind"),
             ("HostDialog.title", " Title=\"{x:Bind"),
-            ("Image.src", " Source=\"{x:Bind"),
+            ("Image.source", " Source=\"{x:Bind"),
         ] {
             assert!(
                 r.xaml.contains(needle),
@@ -28059,7 +28058,7 @@ mod tests {
                 "AutomationProperties.Name",
             ),
             ("HostSurface content", leaf("HostSurface", None, vec![literal("content", BRACE_LITERAL)]), "Content"),
-            ("Image src", leaf("Image", None, vec![literal("src", BRACE_LITERAL)]), "Source"),
+            ("Image source", leaf("Image", None, vec![literal("source", BRACE_LITERAL)]), "Source"),
             ("Icon glyph", leaf("Icon", None, vec![literal("glyph", BRACE_LITERAL)]), "Glyph"),
             ("HostInput value", leaf("HostInput", None, vec![literal("value", BRACE_LITERAL)]), "Text"),
             (

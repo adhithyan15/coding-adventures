@@ -1,7 +1,7 @@
 //! Every node tag and prop name resolves against a closed roster, and a bare
 //! value resolves only to its declared spelling (UI29 §2.5 and §3.4, #23294).
 
-use moslayout_compiler::{compile, CompileError, ErrorKind};
+use moslayout_compiler::{compile, compile_with_components, CompileError, ErrorKind};
 
 const MIL: &str = r#"component Card {
   slot title : text ;
@@ -38,16 +38,17 @@ fn a_misspelt_prop_is_refused_and_the_nearest_name_suggested() {
 
 #[test]
 fn a_misspelt_control_flow_prop_suggests_too() {
-    let message = refused(
-        "For ( eahc : slot: title , as : t ) { Text }",
-        ErrorKind::InvalidPrimitiveUsage,
-    );
-    assert!(message.contains("did you mean `each`?"), "{message}");
-    let message = refused(
-        "If ( whne : slot: title ) { Text }",
-        ErrorKind::InvalidPrimitiveUsage,
-    );
-    assert!(message.contains("did you mean `when`?"), "{message}");
+    for (body, right) in [
+        ("For ( eahc : slot: title , as : t ) { Text }", "each"),
+        ("If ( whne : slot: title ) { Text }", "when"),
+    ] {
+        let errors = check(body).expect_err(body);
+        let hint = format!("did you mean `{right}`?");
+        assert!(
+            errors.iter().any(|e| e.message.contains(&hint)),
+            "{errors:?}"
+        );
+    }
 }
 
 #[test]
@@ -98,7 +99,7 @@ fn a_bare_value_is_never_case_folded() {
 #[test]
 fn shared_style_and_state_props_are_accepted_on_visual_nodes() {
     check(
-        "Box ( width : 2 , min-height : 3 , background : title , \
+        "Box [ cell ] ( width : 2 , min-height : 3 , background : title , \
          state-when-selected : title , onClick : emit: onClick )",
     )
     .expect("bound style props");
@@ -198,4 +199,147 @@ fn many_emit_references_and_many_parameters_stay_cheap() {
         "{:?}",
         &errors[..errors.len().min(3)]
     );
+}
+
+// ---------------------------------------------------------------------------
+// Security review follow-ups (#23294)
+// ---------------------------------------------------------------------------
+
+/// M1: 200 emits of 200 parameters, one node that names them all, and 20,000
+/// unknown props. Looking each prop up in every parameter of every emit is
+/// 8 × 10^8 comparisons; the bound is far above what two set lookups a prop
+/// cost and far below that.
+#[test]
+fn many_emits_times_many_parameters_times_many_props_stays_cheap() {
+    let mil: String = (0..200)
+        .map(|e| {
+            let params: Vec<String> = (0..100).map(|k| format!("p{k} : number")).collect();
+            format!("emit on{e} ( {} ) ; ", params.join(", "))
+        })
+        .collect();
+    let descriptor = mosmodel_compiler::compile(&format!("component Card {{ {mil} }}"))
+        .expect("interface")
+        .descriptor_json;
+    let mut props: Vec<String> = (0..200)
+        .map(|e| format!("onClick : emit : on{e}"))
+        .collect();
+    props.extend(std::iter::repeat_n("q : 1".to_string(), 20_000));
+    let source = format!("layout Card {{ Box ( {} ) }}", props.join(", "));
+    let ast = moslayout_compiler::parse_layout(&source).expect("parses");
+    let def = moslayout_compiler::analyze(&ast).expect("analyzes");
+
+    let start = std::time::Instant::now();
+    let errors = moslayout_compiler::validate(&def, Some(&descriptor)).expect_err("q");
+    let took = start.elapsed();
+    println!("validate took {took:?}");
+    assert!(took.as_secs() < 3, "validate took {took:?}");
+    assert_eq!(errors.len(), 101);
+}
+
+/// M3: the other frameworks' spellings are refused with what to write.
+#[test]
+fn slot_and_src_shorthands_are_refused_with_the_prop_to_write() {
+    for (body, write) in [
+        ("Text ( slot : title )", "content"),
+        ("Image ( slot : title )", "source"),
+        ("Image ( src : title )", "source"),
+    ] {
+        let message = refused(body, ErrorKind::UnknownProp);
+        assert!(
+            message.ends_with(&format!("; write `{write}:`")),
+            "{message}"
+        );
+    }
+}
+
+/// M2, the half the layout can check: a state needs a part to be styled on.
+#[test]
+fn a_state_predicate_needs_a_part_name() {
+    let message = refused(
+        "Box ( state-when-selected : slot: title )",
+        ErrorKind::InvalidPrimitiveUsage,
+    );
+    assert!(message.contains("needs a part name"), "{message}");
+    check("Box [ cell ] ( state-when-selected : slot: title )").expect("named");
+}
+
+/// L1 and L2: a payload prop is a value named after a parameter of the emit
+/// in `onClick` / `onTap`, with or without an interface.
+#[test]
+fn an_emit_under_an_unknown_name_is_never_a_payload_prop() {
+    for body in [
+        "Box ( contnet : emit: onPick )",
+        "Box ( onClick : emit: onPick , contnet : emit: onPick )",
+        "Box ( onClick : emit: onPick , row : emit: onPick )",
+    ] {
+        refused(body, ErrorKind::UnknownProp);
+        let source = format!("layout Card {{ Column {{ {body} }} }}");
+        assert!(compile(&source, None).is_err(), "{body}");
+    }
+    // Only `onClick` / `onTap` carry a payload.
+    refused(
+        "Box ( onFocus : emit: onPick , row : 1 )",
+        ErrorKind::UnknownProp,
+    );
+    check("Box ( onTap : emit: onPick , row : 1 )").expect("a parameter");
+    // Without an interface the parameters of a clicked emit are unknown, and
+    // a node with no emit still takes only its own props.
+    compile(
+        "layout C { Column { Box ( onClick : emit: a , row : 1 ) } }",
+        None,
+    )
+    .expect("unknown");
+    assert!(compile("layout C { Column { Box ( row : 1 ) } }", None).is_err());
+}
+
+/// L3: a sibling export that shares a kernel name does not shadow it.
+#[test]
+fn a_sibling_named_like_a_primitive_is_still_the_primitive() {
+    let siblings = ["Input".to_string(), "Column".to_string()].into();
+    let source = "layout C { Column { Input ( header : 1 ) } }";
+    let errors = compile_with_components(source, None, &siblings).expect_err("kernel Input");
+    assert!(
+        errors[0].message.contains("`Input` has no prop `header`"),
+        "{errors:?}"
+    );
+}
+
+/// L4: every kind of report is cut to size and counted under the cap.
+#[test]
+fn unknown_references_and_control_flow_props_are_bounded_too() {
+    let long = "x".repeat(10_000);
+    let many = |prop: &str| vec![prop; 500].join(", ");
+    for body in [
+        format!("Text ( content : slot: {long} )"),
+        format!("Box ( onClick : emit: {long} )"),
+        format!("If ( when : slot: title , {long} : 1 ) {{ Text }}"),
+        format!("Box ( {} )", many("content : slot: nope")),
+        format!("Box ( {} )", many("onClick : emit: nope")),
+        format!("If ( when : slot: title , {} ) {{ Text }}", many("zz : 1")),
+    ] {
+        let errors = check(&body).expect_err("refused");
+        let size: usize = errors.iter().map(|e| e.message.len()).sum();
+        assert!(
+            errors.len() <= 104 && size < 40_000,
+            "{} {size}",
+            errors.len()
+        );
+    }
+}
+
+/// L5: the summary of what the cap cut carries the kind that was cut.
+#[test]
+fn the_cap_summary_has_the_kind_that_was_cut() {
+    for (prop, kind) in [
+        ("content : slot: nope", ErrorKind::UnknownSlot),
+        ("onClick : emit: nope", ErrorKind::UnknownEmit),
+        ("zz : 1", ErrorKind::UnknownProp),
+    ] {
+        let body = format!("Text ( {} )", vec![prop; 150].join(", "));
+        let errors = check(&body).expect_err("refused");
+        let summary = errors
+            .iter()
+            .find(|e| e.message.contains("omitted") && e.kind == kind);
+        assert!(summary.is_some(), "{prop}: {:?}", errors.last());
+    }
 }
