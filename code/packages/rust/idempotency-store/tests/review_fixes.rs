@@ -161,3 +161,24 @@ fn the_count_limit_cannot_evict_a_completion_younger_than_min_age() {
     let table = store.table().unwrap();
     assert_eq!(table.decide(&key(5), &FP), Begin::Replay(Outcome::empty()));
 }
+
+/// A stated limit, not a guarantee. `Torn` assumes only the last write is
+/// damaged (DQ00). One damaged region that covers both the last entry and its
+/// commit record still reads as a torn tail, so releasing the hold lets an
+/// acknowledged request be `Fresh` again. The operator must check the effects'
+/// own records first.
+#[test]
+fn damage_across_the_entry_and_its_commit_is_beyond_a_torn_hold() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let granted = open(&mut medium).begin(&key(0), &FP, Note::empty());
+    assert_eq!(granted, Ok(Begin::Fresh));
+    // Everything after the 40-byte segment header: the entry and the commit.
+    let end = medium.segment(0).iter().rposition(|&b| b != 0xFF).unwrap() + 1;
+    medium.overwrite(0, 40, &vec![0; end - 40]);
+
+    let mut store = open(&mut medium);
+    assert_eq!(store.held(), Some(HoldCause::Torn));
+    assert_eq!(store.begin(&key(0), &FP, Note::empty()), Ok(Begin::Held));
+    store.clear_torn_hold().unwrap();
+    assert_eq!(store.begin(&key(0), &FP, Note::empty()), Ok(Begin::Fresh));
+}

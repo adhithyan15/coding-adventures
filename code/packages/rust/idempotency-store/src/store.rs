@@ -290,8 +290,14 @@ impl<S: RecordStore> Store<S> {
         self.table.held()
     }
 
-    /// A person has accounted for the one record a torn write may have cost.
-    /// A salvage hold stays. Does nothing if no torn hold is taken.
+    /// A person has accounted for what a torn write may have cost. A salvage
+    /// hold stays. Does nothing if no torn hold is taken.
+    ///
+    /// A torn hold means at most one record is gone, assuming only the last
+    /// write is damaged (DQ00). Damage that covers the last entry and its
+    /// commit record together is also reported as torn, so before releasing,
+    /// check the effects' own records for every recent request, not for one
+    /// effect only. After release a lost key answers [`Begin::Fresh`].
     ///
     /// Call this only on a human decision, never from a retry loop.
     pub fn clear_torn_hold(&mut self) -> Result<(), StoreError<S::Error>> {

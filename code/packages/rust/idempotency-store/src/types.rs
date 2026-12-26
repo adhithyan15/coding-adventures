@@ -101,7 +101,10 @@ pub enum Begin {
 /// Why records may be missing. The order is the order of severity.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum HoldCause {
-    /// An interrupted or rotted last write: at most that one record is gone.
+    /// An interrupted or rotted last write: at most one record is gone,
+    /// **assuming only the last write is damaged** (DQ00). One damaged region
+    /// that covers the last entry and its commit record looks the same and
+    /// loses both.
     Torn,
     /// The log was salvaged: any number of records may be gone.
     Salvaged,

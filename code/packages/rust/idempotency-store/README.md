@@ -52,8 +52,13 @@ absent key until a person releases every cause. `held()` reports the worst:
 
 | Cause | Means | Released by |
 |---|---|---|
-| `HoldCause::Torn` | at most the last record is gone | `clear_torn_hold()` |
+| `HoldCause::Torn` | at most one record is gone, assuming only the last write is damaged (DQ00) | `clear_torn_hold()` |
 | `HoldCause::Salvaged` | any number of records may be gone | `clear_salvage_hold()` |
+
+Before `clear_torn_hold()`, check the effects' own records for every recent
+request, not just one effect: one damaged region can cover the last entry and
+its `Commit`, still read as `Torn`, and that key then answers `Fresh` again
+(`tests/review_fixes.rs`).
 
 The two are separate, so releasing a torn hold never releases a salvage hold.
 Never call either from a retry loop. Any interrupted write costs a human
@@ -147,8 +152,9 @@ Nothing here is proved. The table is tested; the store is `not-yet-provable`.
   patterns, plus random scripts.
 - The table against a reference model: exhaustive over all sequences of four
   ops on two keys, two fingerprints and two outcomes.
-- Coverage (`cargo llvm-cov --branch`, all tests): lines 97.4% (release run)
-  and 98.2% (debug run); branches 88.4% as `llvm-cov` counts them, 93.8%
+- Coverage (`cargo +nightly llvm-cov --branch -p idempotency-store`, all
+  tests): lines 97.35% (with `--release`) and 98.18% (debug); branches 88.39%
+  (99/112) in both as `llvm-cov` counts them, 93.8%
   (105/112) counting each source branch once across instantiations. Both are
   short of IDM00's 95%. Six of the seven uncovered arms are reached only with a
   test-only mutant switch off or cannot be reached given the check before them;
