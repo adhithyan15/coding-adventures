@@ -487,6 +487,113 @@ class TestStop:
 
 
 # ---------------------------------------------------------------------------
+# 6b. stop() is never lost (CWE-364)
+# ---------------------------------------------------------------------------
+#
+# A program installs its SIGTERM handler and *then* calls run().  The signal can
+# land in the gap between the two, so the handler calls stop() on a loop that is
+# not running yet.  If run() forgets that request, the operator's "shut down"
+# is silently dropped and the server keeps serving.  That is a signal handler
+# race condition, CWE-364.
+#
+# The rule these tests pin: a stop() stays pending until one run() honours it.
+
+
+class _StopsDuringStartup:
+    """Fault fake: a listener that receives a stop while run() is setting up.
+
+    ``run()`` asks the listener for its file descriptor before entering the
+    loop.  Raising the stop from there imitates a signal that lands in the
+    middle of startup, without any real signal or timing luck.
+    """
+
+    def __init__(self, inner: SelectorsListener, loop: SelectorsEventLoop) -> None:
+        self._inner = inner
+        self._loop = loop
+
+    def fileno(self) -> int:
+        self._loop.stop()
+        return self._inner.fileno()
+
+
+def _returns(thread: threading.Thread, loop: SelectorsEventLoop) -> bool:
+    """Did ``run()`` return by itself?  Always leaves the loop stopped."""
+    thread.join(timeout=2.0)
+    returned = not thread.is_alive()
+    if not returned:
+        loop.stop()  # clean up so a failing test does not leak a thread
+        thread.join(timeout=2.0)
+    return returned
+
+
+def _echoes(port: int) -> None:
+    """Assert that a loop on ``port`` is really serving."""
+    with _connect(port) as sock:
+        sock.sendall(b"ping")
+        assert _recv_all_timeout(sock, 4) == b"ping"
+
+
+class TestStopIsNeverLost:
+    """A stop() that arrives before or during startup ends the run (CWE-364)."""
+
+    def test_stop_before_run_makes_run_return(self) -> None:
+        loop = SelectorsEventLoop()
+        listener, _ = _make_listener()
+        loop.stop()
+        srv = _start_loop(loop, listener, EchoHandler(loop))
+
+        assert _returns(srv, loop), "stop() before run() was lost"
+        listener.close()
+
+    def test_stop_before_run_serves_no_one(self) -> None:
+        """A client already waiting in the backlog is not accepted."""
+        loop = SelectorsEventLoop()
+        listener, port = _make_listener()
+        handler = EchoHandler(loop)
+        with _connect(port):
+            loop.stop()
+            srv = _start_loop(loop, listener, handler)
+            assert _returns(srv, loop), "stop() before run() was lost"
+        assert handler.connect_events == []
+        listener.close()
+
+    def test_stop_during_startup_makes_run_return(self) -> None:
+        loop = SelectorsEventLoop()
+        listener, _ = _make_listener()
+        faulty: Any = _StopsDuringStartup(listener, loop)
+        srv = _start_loop(loop, faulty, EchoHandler(loop))
+
+        assert _returns(srv, loop), "stop() during startup was lost"
+        listener.close()
+
+    def test_without_stop_run_keeps_serving(self) -> None:
+        """Negative control: run() does not return on its own."""
+        loop = SelectorsEventLoop()
+        listener, port = _make_listener()
+        srv = _start_loop(loop, listener, EchoHandler(loop))
+
+        _echoes(port)
+        assert srv.is_alive()
+        assert not _returns(srv, loop)
+        assert not srv.is_alive()
+        listener.close()
+
+    def test_an_honoured_stop_does_not_stop_the_next_run(self) -> None:
+        """Negative control: one stop() ends one run(), not every later one."""
+        loop = SelectorsEventLoop()
+        listener, port = _make_listener()
+        loop.stop()
+        first = _start_loop(loop, listener, EchoHandler(loop))
+        assert _returns(first, loop), "stop() before run() was lost"
+
+        second = _start_loop(loop, listener, EchoHandler(loop))
+        _echoes(port)
+        loop.stop()
+        assert _returns(second, loop)
+        listener.close()
+
+
+# ---------------------------------------------------------------------------
 # 7. Selectors-specific: no extra threads
 # ---------------------------------------------------------------------------
 

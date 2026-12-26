@@ -602,7 +602,8 @@ class SelectorsEventLoop:
         # when the loop is not running.
         self._sel: selectors.BaseSelector | None = None
 
-        # Stop signal.  Set by stop(); checked by run() each iteration.
+        # Stop request.  Set by stop(), checked by run() each iteration, and
+        # cleared by run() only as it returns (see "A stop is never lost").
         self._stop_event: threading.Event = threading.Event()
 
         # Next connection ID to allocate.  Starts at 1; 0 is reserved as
@@ -640,8 +641,19 @@ class SelectorsEventLoop:
             buffer.  When the buffer drains completely, we remove
             ``EVENT_WRITE`` from the registration to avoid a busy-loop.
         """
-        # Reset the stop flag so the loop can run again after a previous stop.
-        self._stop_event.clear()
+        # A stop is never lost (CWE-364).
+        #
+        # We deliberately do NOT clear ``_stop_event`` here.  A program
+        # installs its SIGTERM handler first and calls run() second, so the
+        # signal can arrive in between:
+        #
+        #     install handler ──► SIGTERM: stop() sets the flag ──► run()
+        #
+        # Clearing on the way in would erase that request and the server
+        # would keep serving after being told to shut down.  Instead the
+        # ``while`` test below sees the pending flag and skips the loop, and
+        # the ``finally`` block clears it on the way out, once honoured, so
+        # the same loop object can be run again.
 
         # Create a fresh selector for this run.
         sel = selectors.DefaultSelector()
@@ -693,11 +705,15 @@ class SelectorsEventLoop:
                 conn.close()
             self._conns.clear()
             sel.close()
+            # This run is over, so its stop request has been used up.
+            self._stop_event.clear()
 
     def stop(self) -> None:
         """Signal the event loop to stop after the current select() returns.
 
         Thread-safe: may be called from any thread, including signal handlers.
+        Calling it before ``run()`` is fine: the request stays pending and the
+        next ``run()`` returns at once.
         The loop checks ``_stop_event`` after each ``select()`` call, so
         shutdown takes at most ``_SELECTOR_TIMEOUT_SECONDS`` (100 ms).
         """

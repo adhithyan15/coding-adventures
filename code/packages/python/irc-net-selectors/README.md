@@ -39,6 +39,11 @@ loop = SelectorsEventLoop()
 loop.run(listener, my_handler)   # blocks until loop.stop()
 ```
 
+`stop()` can be called from another thread or a signal handler at any time.
+It stays pending until one `run()` honours it, so a signal that arrives before
+`run()` starts still shuts the server down. A `stop()` made after a run has
+returned therefore ends the *next* run immediately.
+
 The `Handler` protocol is identical to `irc-net-stdlib`:
 
 ```python
