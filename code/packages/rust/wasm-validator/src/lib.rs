@@ -1193,7 +1193,7 @@ mod tests {
                 FuncType { params: vec![], results: vec![ValueType::ConcreteFuncRef(0)] },
             ],
             functions: vec![1],
-            code: vec![FunctionBody { locals: vec![], code: vec![0xD0, 0x63, 0x00, 0x0B] }],
+            code: vec![FunctionBody { locals: vec![], code: vec![0xD0, 0x00, 0x0B] }],
             ..Default::default()
         };
         assert!(validate(&module).is_ok());
@@ -1204,7 +1204,7 @@ mod tests {
         let module = WasmModule {
             globals: vec![Global {
                 global_type: GlobalType { value_type: ValueType::ConcreteFuncRef(7), mutable: false },
-                init_expr: vec![0xD0, 0x63, 0x07, 0x0B],
+                init_expr: vec![0xD0, 0x07, 0x0B],
             }],
             ..Default::default()
         };

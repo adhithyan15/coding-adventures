@@ -927,3 +927,14 @@ the same full-diff methodology once that instruction pair lands, since it
 is very likely to unblock the LARGE majority of both files' remaining
 NYS counts in one move (mirroring how slice 3's `any.convert_extern`
 unblocked the majority of `ref_test.wast`/`ref_cast.wast`).
+
+## Correction (2026-12-26, #23661): heap types are `s33` on the wire
+
+Where this document says a concrete heap type is written as an unsigned
+LEB128 index, or that `ref.null $t` is `0xD0 0x63 idx`, it no longer
+describes the code. Every heap type is now the specification's `s33`
+(Core Specification 3.0, Binary Format, "Heap Types"): a single byte
+`0x69..=0x74` is an abstract type, a non-negative signed LEB128 is a type
+index, and `ref.null` takes that heap type with no `0x63`/`0x64` prefix.
+The one codec is `wasm_types::HeapType`; every writer and reader uses it.
+`none` is `0x71` and `any` is `0x6E`; `0x0F` names neither.

@@ -3440,7 +3440,7 @@ fn invalid_v128_load8x8_s_explicit_nonzero_memidx_is_rejected_not_silently_redir
 fn valid_ref_null_is_null() {
     let module = module_with_body(
         wasm_types::FuncType { params: vec![], results: vec![wasm_types::ValueType::I32] },
-        vec![0xD0, 0x0F, 0xD1, 0x0B],
+        vec![0xD0, 0x71, 0xD1, 0x0B],
     );
     wasm_validator::validate(&module).expect("ref.is_null must consume a reference and produce i32");
 }
@@ -5104,4 +5104,76 @@ fn invalid_cross_kind_sub_declarations_are_rejected() {
            (type $s0 (sub (struct)))
            (type $a0 (sub $s0 (array i32))))",
     );
+}
+
+// ── Heap-type immediates on hand-written bytes (#23661) ──────────────────────
+
+mod heap_type_bytes {
+    use wasm_types::{FuncType, FunctionBody, ValueType, WasmModule};
+    use wasm_validator::validate;
+
+    /// One `[] -> [result]` function with the given body, in a module of 111
+    /// function types so that type index 110 (`0x6E`, the `any` byte) exists.
+    fn heap_type_module(result: ValueType, body: &[u8]) -> WasmModule {
+        let mut types = vec![FuncType { params: vec![], results: vec![] }; 111];
+        types[0].results = vec![result];
+        WasmModule {
+            types,
+            functions: vec![0],
+            code: vec![FunctionBody { locals: vec![], code: body.to_vec() }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ref_null_reads_the_specification_heap_type_bytes() {
+        // (result, bytes): `ref.null ht; end`.
+        let accepted: [(ValueType, &[u8]); 3] = [
+            (ValueType::Anyref, &[0xD0, 0x6E, 0x0B]),
+            (ValueType::NullRef, &[0xD0, 0x71, 0x0B]),
+            (ValueType::ConcreteFuncRef(110), &[0xD0, 0xEE, 0x00, 0x0B]),
+        ];
+        for (result, body) in accepted {
+            assert!(validate(&heap_type_module(result, body)).is_ok(), "{body:02X?}");
+        }
+        // 0x40 is s33 -64 and 0x68 is -24: neither is a heap type. 0x6E alone is
+        // `any`, not type index 110.
+        let rejected: [(ValueType, &[u8]); 3] = [
+            (ValueType::Funcref, &[0xD0, 0x40, 0x0B]),
+            (ValueType::Funcref, &[0xD0, 0x68, 0x0B]),
+            (ValueType::ConcreteFuncRef(110), &[0xD0, 0x6E, 0x0B]),
+        ];
+        for (result, body) in rejected {
+            assert!(validate(&heap_type_module(result, body)).is_err(), "{body:02X?}");
+        }
+    }
+
+    #[test]
+    fn ref_test_cast_and_br_on_cast_consume_an_s33_heap_type() {
+        // ref.null any; ref.test (ref 110); end
+        let test = [0xD0, 0x6E, 0xFB, 0x14, 0xEE, 0x00, 0x0B];
+        assert!(validate(&heap_type_module(ValueType::I32, &test)).is_ok());
+        // ref.null any; ref.cast (ref null 110); br_on_cast 0 (110 -> 110); end
+        let cast = [
+            0xD0, 0x6E, 0xFB, 0x17, 0xEE, 0x00, 0xFB, 0x18, 0x03, 0x00, 0xEE, 0x00, 0xEE, 0x00, 0x0B,
+        ];
+        assert!(validate(&heap_type_module(ValueType::Anyref, &cast)).is_ok());
+        // An unknown abstract heap type is an error, not a type index.
+        for sub in [0x14, 0x16] {
+            let body = [0xD0, 0x6E, 0xFB, sub, 0x40, 0x1A, 0x0B];
+            let module = heap_type_module(ValueType::I32, &body);
+            let message = validate(&module).map(|_| ()).unwrap_err().to_string();
+            assert!(message.contains("unknown abstract heap type byte 0x40"), "{message}");
+        }
+    }
+
+    #[test]
+    fn blocktype_reference_types_decode_their_heap_type() {
+        // block (result (ref null 110)); ref.null 110; end; end
+        let concrete = [0x02, 0x63, 0xEE, 0x00, 0xD0, 0xEE, 0x00, 0x0B, 0x0B];
+        assert!(validate(&heap_type_module(ValueType::ConcreteFuncRef(110), &concrete)).is_ok());
+        // block (result (ref null any)); ref.null any; end; end
+        let abstract_type = [0x02, 0x63, 0x6E, 0xD0, 0x6E, 0x0B, 0x0B];
+        assert!(validate(&heap_type_module(ValueType::Anyref, &abstract_type)).is_ok());
+    }
 }

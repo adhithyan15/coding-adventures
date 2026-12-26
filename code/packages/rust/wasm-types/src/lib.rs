@@ -45,6 +45,9 @@
 //! A ground-up implementation of the computing stack from transistors to
 //! operating systems, written in multiple languages for learning purposes.
 
+mod heap_type;
+pub use heap_type::{AbstractHeapType, HeapType, HeapTypeError, REF_NULL_PREFIX, REF_PREFIX};
+
 // W34 first slice (`code/specs/W34-wasm-gc-canonical-type-equivalence.md`):
 // `CanonicalGroup`'s own `Rc`-backed sharing (see that type's doc comment
 // for why `Rc`, not an owned/boxed copy, at every embed site).
@@ -94,7 +97,7 @@ use std::rc::Rc;
 /// ├────────────────────────┼──────────────────────┼──────────────────────────┤
 /// │  anyref (null any)     │ 0x6E                 │ Nullable "top" ref type  │
 /// │  i31ref (non-null i31) │ 0x6C                 │ Boxed 31-bit integer     │
-/// │  (ref null $T)         │ 0x63 + LEB128(idx)   │ Nullable concrete struct │
+/// │  (ref null $T)         │ 0x63 + s33(idx)      │ Nullable concrete struct │
 /// └────────────────────────┴──────────────────────┴──────────────────────────┘
 /// ```
 ///
@@ -110,7 +113,7 @@ use std::rc::Rc;
 ///
 /// `StructRef(idx)` is a *nullable concrete reference* to a specific named
 /// struct type at type-section index `idx`.  The binary encoding is a 2-byte
-/// sequence `0x63 <LEB128(idx)>`.
+/// sequence `0x63 <s33(idx)>`.
 ///
 /// ## Encoding note
 ///
@@ -190,7 +193,7 @@ pub enum ValueType {
     /// `(ref null $T)` — nullable reference to a concrete struct type (WasmGC).
     ///
     /// The `u32` payload is the index into the type section that names struct
-    /// type `$T`.  Encoded as `0x63` followed by LEB128(index).
+    /// type `$T`.  Encoded as `0x63` followed by s33(index).
     ///
     /// Example: if `$LispyPair` is defined at type-section index 1, then a
     /// local variable holding a nullable `$LispyPair` reference has type
@@ -217,7 +220,7 @@ pub enum ValueType {
     /// -- the SAME index space a plain `(type $t)` reference elsewhere
     /// already resolves to, unlike `StructRef`'s `+ types.len()`-offset
     /// struct-type index. Encoded the same 2-byte shape as `StructRef`:
-    /// `0x63` followed by `LEB128(idx)` -- see `StructRef`'s own doc
+    /// `0x63` followed by `s33(idx)` -- see `StructRef`'s own doc
     /// comment for why the two never collide despite sharing a tag byte.
     ConcreteFuncRef(u32),
 
@@ -341,7 +344,7 @@ pub enum ValueType {
     /// `ConcreteFuncRef <: Funcref` (W11-B) and the four W32-first-slice
     /// bottom types already established one level of this lattice up.
     ///
-    /// Binary: `0x64 <LEB128(idx)>` -- the function-references proposal's
+    /// Binary: `0x64 <s33(idx)>` -- the function-references proposal's
     /// "non-null" type-constructor byte, independently verified against
     /// the real reference interpreter's `interpreter/binary/decode.ml`
     /// (`ref_type`'s `-0x1c -> (NoNull, heap_type s)` arm: `-28 mod 128 =
@@ -373,7 +376,7 @@ pub enum ValueType {
     /// not derived by chaining -- see [`ValueType::is_non_null_subtype_of`])
     /// -- never the reverse.
     ///
-    /// Binary: `0x64 <LEB128(idx)>`, same 2-byte shape and same
+    /// Binary: `0x64 <s33(idx)>`, same 2-byte shape and same
     /// independently-verified tag byte as `NonNullStructRef`'s own doc
     /// comment describes -- disambiguated from it purely by which index
     /// space `idx` falls in, exactly like `StructRef`/`ConcreteFuncRef`'s
@@ -408,7 +411,7 @@ pub enum ValueType {
     /// parser (`WasmModule::type_kinds`-aware) and any hand-built module
     /// that never populates `type_kinds` at all.
     ///
-    /// Binary encoding: `0x63 <LEB128(idx)>`, the identical two-byte shape
+    /// Binary encoding: `0x63 <s33(idx)>`, the identical two-byte shape
     /// `StructRef`/`ConcreteFuncRef` already share -- disambiguated purely
     /// by which index space `idx` falls in, exactly like those two
     /// disambiguate from each other.
@@ -416,7 +419,7 @@ pub enum ValueType {
 
     /// `(ref $t)` -- the NON-NULL counterpart of [`ValueType::ArrayRef`],
     /// same relationship [`ValueType::NonNullStructRef`] has to
-    /// `StructRef`. Binary encoding: `0x64 <LEB128(idx)>`, same tag byte as
+    /// `StructRef`. Binary encoding: `0x64 <s33(idx)>`, same tag byte as
     /// `NonNullStructRef`/`NonNullConcreteFuncRef`.
     NonNullArrayRef(u32),
 
@@ -512,6 +515,13 @@ pub enum ValueType {
     NonNullAnyref,
 }
 
+/// `prefix` followed by the type index written as a heap type.
+fn concrete_ref(prefix: u8, index: u32) -> Vec<u8> {
+    let mut bytes = vec![prefix];
+    bytes.extend(HeapType::Concrete(index).encode());
+    bytes
+}
+
 impl ValueType {
     /// Return the single-byte tag for this type, or `None` for multi-byte types.
     ///
@@ -572,13 +582,12 @@ impl ValueType {
     /// F64        → [0x7C]
     /// Anyref     → [0x6E]
     /// I31ref     → [0x6C]
-    /// StructRef(n) → [0x63, ...LEB128(n)]
+    /// StructRef(n) → [0x63, ...s33(n)]
     /// ```
     ///
-    /// The LEB128 encoding for small indices fits in one byte, so
-    /// `StructRef(0)` → `[0x63, 0x00]` and `StructRef(127)` → `[0x63, 0x7F]`.
+    /// The index is a *signed* LEB128 (`s33`), so one byte holds only 0..=63:
+    /// `StructRef(0)` → `[0x63, 0x00]` and `StructRef(64)` → `[0x63, 0xC0, 0x00]`.
     pub fn encode(&self) -> Vec<u8> {
-        use wasm_leb128::encode_unsigned;
         match self {
             ValueType::I32 => vec![0x7F],
             ValueType::I64 => vec![0x7E],
@@ -589,18 +598,12 @@ impl ValueType {
             ValueType::Eqref => vec![0x6D],
             ValueType::StructRefAny => vec![0x6B],
             ValueType::I31ref => vec![0x6C],
-            ValueType::StructRef(idx) => {
-                // 0x63 = nullable concrete reference tag.
-                let mut bytes = vec![0x63u8];
-                bytes.extend(encode_unsigned(*idx as u64));
-                bytes
-            }
-            ValueType::ConcreteFuncRef(idx) => {
-                // Same 2-byte shape as StructRef -- see ConcreteFuncRef's
-                // own doc comment for why the two never collide.
-                let mut bytes = vec![0x63u8];
-                bytes.extend(encode_unsigned(*idx as u64));
-                bytes
+            // Concrete references: a prefix byte, then the type index as a
+            // heap type (`s33`, see `heap_type`). `StructRef`,
+            // `ConcreteFuncRef` and `ArrayRef` share a shape; which one a
+            // reader means comes from the kind of type the index names.
+            ValueType::StructRef(idx) | ValueType::ConcreteFuncRef(idx) | ValueType::ArrayRef(idx) => {
+                concrete_ref(REF_NULL_PREFIX, *idx)
             }
             ValueType::Funcref => vec![0x70],
             ValueType::Externref => vec![0x6F],
@@ -610,36 +613,10 @@ impl ValueType {
             ValueType::NullExternref => vec![0x72],
             ValueType::NullExnref => vec![0x74],
             ValueType::NullRef => vec![0x71],
-            // W32 second slice: `0x64` -- the function-references
-            // proposal's "non-null" type-constructor byte, independently
-            // verified against the real reference interpreter's
-            // `interpreter/binary/decode.ml` (see `NonNullStructRef`'s own
-            // doc comment for the derivation) -- one more than `StructRef`/
-            // `ConcreteFuncRef`'s `0x63` ("nullable"), same 2-byte shape.
-            ValueType::NonNullStructRef(idx) => {
-                let mut bytes = vec![0x64u8];
-                bytes.extend(encode_unsigned(*idx as u64));
-                bytes
-            }
-            ValueType::NonNullConcreteFuncRef(idx) => {
-                let mut bytes = vec![0x64u8];
-                bytes.extend(encode_unsigned(*idx as u64));
-                bytes
-            }
-            // W33 fourth slice: same two tag bytes as the struct/func
-            // concrete-reference variants -- see `ArrayRef`/`NonNullArrayRef`'s
-            // own doc comments for why they never collide (different index
-            // space, not a different byte).
-            ValueType::ArrayRef(idx) => {
-                let mut bytes = vec![0x63u8];
-                bytes.extend(encode_unsigned(*idx as u64));
-                bytes
-            }
-            ValueType::NonNullArrayRef(idx) => {
-                let mut bytes = vec![0x64u8];
-                bytes.extend(encode_unsigned(*idx as u64));
-                bytes
-            }
+            // The non-null counterparts: prefix `0x64` instead of `0x63`.
+            ValueType::NonNullStructRef(idx)
+            | ValueType::NonNullConcreteFuncRef(idx)
+            | ValueType::NonNullArrayRef(idx) => concrete_ref(REF_PREFIX, *idx),
             ValueType::NonNullArrayAny => vec![0x64, 0x6A],
             // W38 slice 0: single-byte abstract hierarchy top -- see
             // `byte_tag()`.
@@ -3815,7 +3792,7 @@ mod tests {
         // Large index: 128 needs 2 LEB128 bytes.
         let enc = ValueType::StructRef(128).encode();
         assert_eq!(enc[0], 0x63);
-        assert!(enc.len() >= 3); // 0x63 + 2 LEB128 bytes for 128
+        assert!(enc.len() >= 3); // 0x63 + 2 s33 bytes for 128
     }
 
     // Test 25: Anyref and I31ref encode as single bytes

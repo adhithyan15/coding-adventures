@@ -166,9 +166,8 @@ fn non_null_abstract_reference_types_present_and_missing() {
     assert_eq!(present.len() + missing.len(), abstract_heap_types);
 }
 
-/// A concrete heap type is an `s33`. Up to index 63 that is the same single
-/// byte as a `u32`; index 64 is where the crate deviates, recorded by the
-/// ignored test in `spec_transcription.rs` (#23661).
+/// A concrete heap type is an `s33`. Up to index 63 that is one byte; larger
+/// indices are covered by `heap_type.rs` (#23661).
 #[test]
 fn concrete_type_indices_up_to_63_are_one_byte() {
     for i in [0u8, 1, 63] {

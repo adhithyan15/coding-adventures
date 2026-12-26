@@ -64,7 +64,10 @@ use virtual_machine::{
 };
 use wasm_leb128::{decode_signed, decode_unsigned, decode_unsigned_bounded};
 use wasm_opcodes::get_opcode;
-use wasm_types::{CanonicalGroup, FuncType, FunctionBody, GlobalType, TypeKind, TypeSubtyping, ValueType};
+use wasm_types::{
+    AbstractHeapType, CanonicalGroup, FuncType, FunctionBody, GlobalType, HeapType, TypeKind,
+    TypeSubtyping, ValueType, REF_NULL_PREFIX, REF_PREFIX,
+};
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Section 1: WasmValue — Typed WASM values
@@ -2813,21 +2816,16 @@ pub fn evaluate_const_expr_gc(
             // is the same null in this crate's model" reasoning as the
             // main decode loop's own `0xD0` handler -- see that handler's
             // doc comment -- so this just needs to skip the immediate
-            // (one byte for every abstract heap type, or `0x63` + a
-            // LEB128 type index for a concrete `(ref.null $t)`) and push
+            // (an `s33` heap type: one byte for every abstract tier, a signed
+            // LEB128 index for a concrete `(ref.null $t)`) and push
             // `Ref(None)`.
             0xD0 => {
                 if pos >= expr.len() {
                     return Err(TrapError::new("truncated ref.null in constant expression"));
                 }
-                if expr[pos] == 0x63 {
-                    pos += 1;
-                    let (_idx, consumed) = decode_unsigned(expr, pos)
-                        .map_err(|e| TrapError::new(format!("ref.null: {}", e.message)))?;
-                    pos += consumed;
-                } else {
-                    pos += 1;
-                }
+                let (_, consumed) = HeapType::decode(expr, pos)
+                    .map_err(|e| TrapError::new(format!("ref.null: {e}")))?;
+                pos += consumed;
                 stack.push(WasmValue::Ref(None));
             }
             // `ref.func <funcidx>` (`0xD2`) as a constant expression --
@@ -2997,8 +2995,8 @@ pub enum DecodedOperand {
     /// | 0x1C | ref.i31             | —        | —         | —     |
     /// | 0x1D | i31.get_s           | —        | —         | —     |
     /// | 0x1E | i31.get_u           | —        | —         | —     |
-    /// | 0x18 | br_on_cast          | ht1      | labelidx  | ht2 (+ `flags`, W39 slice 4) |
-    /// | 0x19 | br_on_cast_fail     | ht1      | labelidx  | ht2 (+ `flags`, W39 slice 4) |
+    /// | 0x18 | br_on_cast          | —        | labelidx  | — (+ `flags`, `source_heap_type` = ht1, `heap_type` = ht2) |
+    /// | 0x19 | br_on_cast_fail     | —        | labelidx  | — (+ `flags`, `source_heap_type` = ht1, `heap_type` = ht2) |
     ///
     /// Carrying all five together (rather than a bare `Int(sub)`) lets the
     /// single `0xFB` handler dispatch *and* read its indices from one place.
@@ -3010,6 +3008,8 @@ pub enum DecodedOperand {
         field_idx: u32,
         extra: u32,
         flags: u8,
+        source_heap_type: Option<HeapType>,
+        heap_type: Option<HeapType>,
     },
     /// An atomic memory operation's (WASM18) decoded immediates: the
     /// `0xFE` sub-opcode plus the memarg offset. Unlike `Gc` (which needs
@@ -3198,6 +3198,10 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
             } else {
                 0
             };
+            // The heap-type immediates of ref.test/ref.cast/br_on_cast are
+            // `s33`, not indices, so they live apart from `type_idx`.
+            let mut source_heap_type = None;
+            let mut heap_type = None;
             let (type_idx, field_idx, extra, flags) = match sub {
                 // struct.new / struct.new_default: one index immediate (the
                 // struct type).
@@ -3207,33 +3211,15 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
                     (t, 0, 0, 0)
                 }
                 // ref.test (0x14) / ref.test null (0x15) / ref.cast (0x16) /
-                // ref.cast null (0x17): one heap-type immediate each (LANG77
-                // L3b-3a-4; W33 second slice added 0x16/0x17's decoding —
-                // previously unhandled, falling into the `_ => (0, 0)` catch-
-                // all below and silently NOT consuming the immediate's LEB
-                // bytes, which would have corrupted decoding of whatever
-                // followed). For McCarthy `pair?` the heap type is the
-                // concrete `$LispyPair` struct type, whose small typeidx
-                // encodes identically as a signed or unsigned LEB, so we read
-                // it as a typeidx.
-                //
-                // W39 slice 2: an ABSTRACT heap type (`i31`/`eq`/`struct`/
-                // `array`/`any`/`func`/`extern`/the four bottom types) is
-                // now also a real, encoded possibility here -- `wasm-wast-
-                // parser`'s encoder emits it as a single tag byte in
-                // `0x69..=0x74` (see `parse_ref_null_heap_type`'s own byte
-                // table). Every one of those bytes has its LEB128
-                // continuation bit (`0x80`) clear, so `decode_leb_u32`
-                // already reads exactly the right ONE byte for an abstract
-                // tag with zero decode-loop changes needed -- only the
-                // VALUE it returns is now sometimes a raw tag byte instead
-                // of a real type-section index; `AbstractHeapType::from_
-                // byte` (below) is where that distinction is actually made,
-                // at USE time, not here.
+                // ref.cast null (0x17): one heap-type immediate each, an
+                // `s33` (Core Spec 3.0, Binary Instructions): an abstract
+                // tier is one byte (0x69..=0x74), a type index a
+                // non-negative signed LEB128.
                 0x14..=0x17 => {
-                    let (t, sz) = decode_leb_u32(code, offset);
+                    let (heap, sz) = decode_heap_type_immediate(code, offset);
+                    heap_type = heap;
                     offset += sz;
-                    (t, 0, 0, 0)
+                    (0, 0, 0, 0)
                 }
                 // struct.get / struct.get_s / struct.get_u / struct.set: two
                 // index immediates (type, field).
@@ -3342,28 +3328,20 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
                 // `Int` operand already decodes elsewhere (just spilled into
                 // this op's own `field_idx` slot instead, since a `Gc`
                 // operand carries no bare `Int` alongside it). `ht1`/`ht2`
-                // are decoded IDENTICALLY to `ref.test`/`ref.cast`'s own
-                // single heap-type immediate just above (`0x14..=0x17`) --
-                // an abstract single-byte tag or a real type-section index,
-                // indistinguishable at decode time, disambiguated later at
-                // USE time by `AbstractHeapType::from_byte` (reused
-                // verbatim, not reimplemented). Unlike every other GcOp
-                // above, this is the one WasmGC instruction pair that needs
-                // all FOUR numeric slots simultaneously (`type_idx` = ht1,
-                // `field_idx` = labelidx, `extra` = ht2, plus the new
-                // `flags` field) -- there is no existing field left over to
-                // repurpose the flags byte into without risking corruption
-                // of a legitimately large label index or type index under
-                // adversarial input, so `GcOp` grows a real fourth field
-                // instead (see `GcOp::flags`'s own doc comment).
+                // are `s33` heap types, decoded exactly like `ref.test`/
+                // `ref.cast`'s single immediate above. `source_heap_type`
+                // is ht1 and `heap_type` is ht2, so `type_idx` and `extra`
+                // stay 0 for this pair.
                 0x18 | 0x19 => {
                     let f = if offset < code.len() { code[offset] } else { 0 };
                     offset += 1;
                     let (label_idx, sz1) = decode_leb_u32(code, offset);
-                    let (ht1, sz2) = decode_leb_u32(code, offset + sz1);
-                    let (ht2, sz3) = decode_leb_u32(code, offset + sz1 + sz2);
+                    let (ht1, sz2) = decode_heap_type_immediate(code, offset + sz1);
+                    let (ht2, sz3) = decode_heap_type_immediate(code, offset + sz1 + sz2);
+                    source_heap_type = ht1;
+                    heap_type = ht2;
                     offset += sz1 + sz2 + sz3;
-                    (ht1, label_idx, ht2, f)
+                    (0, label_idx, 0, f)
                 }
                 // ref.i31 / i31.get_s / i31.get_u (W20) (and any unknown
                 // sub-opcode): no immediates.
@@ -3371,7 +3349,15 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
             };
             instructions.push(DecodedInstruction {
                 opcode: 0xFB,
-                operand: DecodedOperand::Gc { sub, type_idx, field_idx, extra, flags },
+                operand: DecodedOperand::Gc {
+                    sub,
+                    type_idx,
+                    field_idx,
+                    extra,
+                    flags,
+                    source_heap_type,
+                    heap_type,
+                },
             });
             continue;
         }
@@ -3735,30 +3721,16 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
         // ── `ref.null` (`0xD0 <heap_type>`) ────────────────────────────────────
         //
         // `ref.null` is a *single-byte* primary opcode (not `0xFB`-prefixed)
-        // followed by a heap-type immediate (the encoder emits `none` =
-        // `0x0F` for the abstract case).  We must consume that immediate
-        // explicitly, otherwise its byte(s) would be mis-decoded as a
-        // separate instruction.  The heap type doesn't change runtime
-        // behaviour (every null is the same null in our model), so we drop
-        // it and carry no operand.
-        //
-        // W11 addendum: a concrete `$t` reference (`wasm-wast-parser`'s
-        // `parse_ref_null_heap_type`) emits a MULTI-byte immediate -- tag
-        // `0x63` followed by an unsigned LEB128 type-section index, the
-        // same 2-byte shape `ValueType::ConcreteFuncRef`'s own `.encode()`
-        // uses. Every other heap type here is exactly one byte, so this is
-        // the only case that needs the general LEB128 decoder rather than
-        // a flat `+= 1`.
+        // followed by an `s33` heap type (Core Spec 3.0, Binary Instructions,
+        // `0xD0 ht:Bheaptype`; `none` = `0x71`, a type index is a signed
+        // LEB128). We must consume that immediate explicitly, otherwise its
+        // byte(s) would be mis-decoded as a separate instruction.  The heap
+        // type doesn't change runtime behaviour (every null is the same null
+        // in our model), so we drop it and carry no operand. A malformed one
+        // is `wasm-validator`'s to reject; here we just step over one byte.
         if opcode_byte == 0xD0 {
             if offset < code.len() {
-                if code[offset] == 0x63 {
-                    offset += 1; // the 0x63 tag byte itself
-                    if let Ok((_idx, size)) = decode_unsigned(code, offset) {
-                        offset += size; // the LEB128 type index
-                    }
-                } else {
-                    offset += 1; // skip the single-byte abstract heap type
-                }
+                offset += HeapType::decode(code, offset).map_or(1, |(_, size)| size);
             }
             instructions.push(DecodedInstruction {
                 opcode: 0xD0,
@@ -3786,7 +3758,7 @@ pub fn decode_function_body(body: &FunctionBody) -> Vec<DecodedInstruction> {
             offset += bt_size;
             let block_type = match blocktype_operand {
                 DecodedOperand::Int(v) => v,
-                _ => 0x40, // defensive fallback: empty blocktype (never reached -- `decode_immediates(..., &["blocktype"])` always returns `Int`).
+                _ => BLOCK_TYPE_EMPTY_S33, // defensive fallback: empty blocktype (never reached -- `decode_immediates(..., &["blocktype"])` always returns `Int`).
             };
             let (catch_count, cc_size) = decode_leb_u32(code, offset);
             offset += cc_size;
@@ -3996,7 +3968,7 @@ fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (Decode
                 // `br_on_cast` itself parses (see `wasm-validator`'s
                 // matching `decode_blocktype` fix for the full account).
                 0x40 | 0x7F | 0x7E | 0x7D | 0x7C | 0x7B | 0x70 | 0x6F | 0x69 | 0x71..=0x74 | 0x6A..=0x6E => {
-                    (DecodedOperand::Int(byte as i64), 1)
+                    (DecodedOperand::Int(block_type_shorthand(byte)), 1)
                 }
                 // `(ref null $t)` / `(ref $t)` as a single-value blocktype
                 // result (W32 second slice: same real gap `wasm-validator`'s
@@ -4012,22 +3984,12 @@ fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (Decode
                 // declared types (`0x63`/`0x64` decode as standalone SLEB128
                 // values -29/-28 on their own).
                 //
-                // `block_arity` doesn't need the ACTUAL type index -- a
-                // single-value blocktype is always exactly (0 params, 1
-                // result) regardless of WHICH concrete type it names -- so
-                // this discards the index after skipping it and returns the
-                // SAME sentinel value `decode_signed` would have produced
-                // for the tag byte alone (`-29`/`-28`), taught to
-                // `block_arity` as its own explicit arm below (distinct
-                // from a real type-section index, which is never negative
-                // in this repr).
-                0x63 => {
-                    let (_idx, idx_size) = decode_unsigned(code, offset + 1).unwrap_or((0, 1));
-                    (DecodedOperand::Int(-29), 1 + idx_size)
-                }
-                0x64 => {
-                    let (_idx, idx_size) = decode_unsigned(code, offset + 1).unwrap_or((0, 1));
-                    (DecodedOperand::Int(-28), 1 + idx_size)
+                // `block_arity` doesn't need the heap type -- a single-value
+                // blocktype is always (0 params, 1 result) -- so it is
+                // skipped and the prefix's own shorthand value is returned.
+                REF_NULL_PREFIX | REF_PREFIX => {
+                    let (_, heap_size) = decode_heap_type_immediate(code, offset + 1);
+                    (DecodedOperand::Int(block_type_shorthand(byte)), 1 + heap_size)
                 }
                 _ => {
                     // Type index (signed LEB128)
@@ -4120,10 +4082,7 @@ fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (Decode
             while seen < count && pos < code.len() {
                 let tag = code[pos];
                 let sz = match tag {
-                    0x63 | 0x64 => {
-                        let (_, idx_sz) = decode_leb_u32(code, pos + 1);
-                        1 + idx_sz
-                    }
+                    REF_NULL_PREFIX | REF_PREFIX => 1 + decode_heap_type_immediate(code, pos + 1).1,
                     _ => 1,
                 };
                 pos += sz;
@@ -4133,6 +4092,13 @@ fn decode_immediates(code: &[u8], offset: usize, immediates: &[&str]) -> (Decode
         }
         _ => (DecodedOperand::None, 0),
     }
+}
+
+/// Decode an `s33` heap-type immediate, returning it and its length. A
+/// malformed one yields `None` and steps one byte, like the other immediate
+/// helpers here; `wasm-validator` rejects such a module.
+fn decode_heap_type_immediate(data: &[u8], offset: usize) -> (Option<HeapType>, usize) {
+    HeapType::decode(data, offset).map_or((None, 1), |(heap, size)| (Some(heap), size))
 }
 
 /// Convenience: decode an unsigned LEB128 u64 (W25 / memory64 proposal --
@@ -4417,7 +4383,7 @@ pub struct WasmExecutionContext {
     /// W39-wasm-gc-ref-eq-cast-br-on-cast.md`) — mirrors [`wasm_types::
     /// WasmModule::type_kinds`] exactly (one [`TypeKind`] per flat
     /// type-section index, `Func`/`Struct(k)`/`Array(k)`). Empty unless the
-    /// embedder set it, in which case `ref_matches_concrete_type` falls
+    /// embedder set it, in which case `ref_matches_heap_type` falls
     /// back to its pre-W39 `type_idx < ctx.types.len()` heuristic.
     ///
     /// This exists because that length-based heuristic is UNSOUND in
@@ -4432,7 +4398,7 @@ pub struct WasmExecutionContext {
     /// `() -> ()` signature entry — ends up with struct type indices
     /// SMALLER than `ctx.types.len()`, so the old heuristic would
     /// misclassify a real struct `type_idx` as a function one, sending
-    /// `ref_matches_concrete_type` down the wrong branch entirely (this
+    /// `ref_matches_heap_type` down the wrong branch entirely (this
     /// was caught by this slice's own corpus re-verification, not assumed:
     /// `test-sub`/`test-canon` both traps as "unreachable" until this field
     /// was added). Set with [`WasmExecutionEngine::set_type_kinds`].
@@ -5299,24 +5265,20 @@ pub struct GcOp {
     pub field_idx: u32,
     /// `array.new_fixed`'s literal element-count immediate (W33 fourth
     /// slice; 0 for every other op, which has no count immediate at all).
-    /// W39 slice 4 (`code/specs/W39-wasm-gc-ref-eq-cast-br-on-cast.md`)
-    /// REPURPOSES this same slot for `br_on_cast`/`br_on_cast_fail`'s
-    /// SECOND heap-type immediate (`ht2`) — neither op ever touches an
-    /// array literal count, so there is no real ambiguity, same reuse
-    /// discipline as `field_idx`'s own doc comment above.
     pub extra: u32,
     /// `br_on_cast`/`br_on_cast_fail`'s raw flags byte (W39 slice 4): bit 0
     /// = "rt1 (the operand's static type) is nullable", bit 1 = "rt2 (the
     /// cast target) is nullable" — the two bits the real spec's own binary
     /// grammar packs into one immediate byte ahead of the label index. `0`
     /// for every other op (none of which carries a flags byte at all).
-    /// Genuinely a NEW field, unlike `field_idx`/`extra` above: this is the
-    /// one WasmGC op needing all three existing `u32` slots (`type_idx` =
-    /// ht1, `field_idx` = labelidx, `extra` = ht2) simultaneously, with no
-    /// spare slot left to steal bits from without risking silent
-    /// corruption of a legitimately large label or type index under
-    /// adversarial input.
     pub flags: u8,
+    /// `br_on_cast`/`br_on_cast_fail`'s first heap-type immediate (`ht1`, the
+    /// operand's static type). `None` for every other op.
+    pub source_heap_type: Option<HeapType>,
+    /// The heap type tested by `ref.test`/`ref.cast`, and the cast target
+    /// (`ht2`) of `br_on_cast`/`br_on_cast_fail`. `None` for every other op,
+    /// or if the immediate was not a valid `s33` heap type.
+    pub heap_type: Option<HeapType>,
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -5383,7 +5345,7 @@ fn convert_operand(
             br_table_targets.push(table);
             Some(Operand::Index(idx))
         }
-        DecodedOperand::Gc { sub, type_idx, field_idx, extra, flags } => {
+        DecodedOperand::Gc { sub, type_idx, field_idx, extra, flags, source_heap_type, heap_type } => {
             let idx = gc_ops.len();
             gc_ops.push(GcOp {
                 sub: *sub,
@@ -5391,6 +5353,8 @@ fn convert_operand(
                 field_idx: *field_idx,
                 extra: *extra,
                 flags: *flags,
+                source_heap_type: *source_heap_type,
+                heap_type: *heap_type,
             });
             Some(Operand::Index(idx))
         }
@@ -5830,82 +5794,10 @@ fn resolve_array_elem_segment<'a>(ctx: &'a WasmExecutionContext, idx: usize, op:
     }
 }
 
-// ── Helper: abstract heap-type tags for ref.test/ref.cast (W39 slice 2) ───
-//
-// The twelve single-byte abstract heap-type tags `ref.test`/`ref.cast`'s
-// binary type immediate can now carry, alongside a real type-section index
-// -- the SAME byte values `wasm-wast-parser::parse_ref_null_heap_type`
-// already establishes as correct for `ref.null`'s own heap-type immediate,
-// reused here verbatim rather than reinvented.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AbstractHeapType {
-    Any,
-    Eq,
-    I31,
-    Struct,
-    Array,
-    Func,
-    Extern,
-    /// `none` / bare-atom `nullref` — bottom of the `any` hierarchy.
-    None,
-    /// `nofunc` / bare-atom `nullfuncref` — bottom of the `func` hierarchy.
-    NoFunc,
-    /// `noextern` / bare-atom `nullexternref` — bottom of the `extern` hierarchy.
-    NoExtern,
-    /// `noexn` / bare-atom `nullexnref` — bottom of the exceptions hierarchy
-    /// (not exercised by the vendored `ref_test.wast`/`ref_cast.wast`
-    /// corpus, included for completeness alongside its sibling bottom
-    /// types).
-    NoExn,
-    /// `exn` — top of the exceptions hierarchy (same "not exercised, kept
-    /// for completeness" note as `NoExn`).
-    Exn,
-}
-
-impl AbstractHeapType {
-    /// Recognize one of the twelve single-byte abstract heap-type tags a
-    /// decoded `ref.test`/`ref.cast` type immediate might carry. `type_idx`
-    /// is whatever the `0xFB` decode loop's `decode_leb_u32` returned for
-    /// the immediate — for a real abstract tag, that immediate is always
-    /// exactly one byte (every one of `0x69..=0x74`'s LEB128 continuation
-    /// bits, `0x80`, is clear), so the decoded `u32` equals the raw byte
-    /// value verbatim.
-    ///
-    /// KNOWN, DOCUMENTED AMBIGUITY: `wasm-wast-parser`'s encoder emits a
-    /// CONCRETE type index as a bare unsigned LEB128 (`wasm_leb128::
-    /// encode_unsigned`), not the real spec's own signed `s33` encoding —
-    /// so a module declaring 105+ GC types, where a `ref.test`/`ref.cast`
-    /// names one of the type indices `0x69..=0x74` (105..=116) specifically,
-    /// would be misread as the corresponding abstract tag instead of that
-    /// real concrete type. No vendored corpus module comes anywhere close
-    /// to this many types (the largest GC-subtyping fixture declares well
-    /// under 20), so this is a real but currently-unreachable limitation,
-    /// flagged here rather than silently accepted — see `code/specs/
-    /// W39-wasm-gc-ref-eq-cast-br-on-cast.md`'s own Design §2b for why this
-    /// is the same encoding trade-off that spec deliberately makes.
-    fn from_byte(type_idx: u32) -> Option<Self> {
-        match type_idx {
-            0x6E => Some(Self::Any),
-            0x6D => Some(Self::Eq),
-            0x6C => Some(Self::I31),
-            0x6B => Some(Self::Struct),
-            0x6A => Some(Self::Array),
-            0x70 => Some(Self::Func),
-            0x6F => Some(Self::Extern),
-            0x71 => Some(Self::None),
-            0x73 => Some(Self::NoFunc),
-            0x72 => Some(Self::NoExtern),
-            0x74 => Some(Self::NoExn),
-            0x69 => Some(Self::Exn),
-            _ => None,
-        }
-    }
-}
-
 // ── Helper: structural dynamic type test for ref.test/ref.cast against an
 //    abstract heap-type immediate (W39 slice 2b) ──────────────────────────
 //
-// `ref_matches_concrete_type` (below) answers a NOMINAL question ("is this
+// `ref_matches_heap_type` (below) answers a NOMINAL question ("is this
 // value an instance of type-section entry N, or one of its declared
 // subtypes"); this answers a STRUCTURAL one instead ("which tier of the GC
 // hierarchy does this value's own runtime SHAPE belong to") — there is no
@@ -5914,7 +5806,7 @@ impl AbstractHeapType {
 //
 // `payload` is a NON-NULL ref's raw `u32` (the caller already special-cased
 // `WasmValue::Ref(None)` via the nullable-sub-opcode flag before ever
-// reaching here — see `ref_matches_concrete_type`'s own doc comment for
+// reaching here — see `ref_matches_heap_type`'s own doc comment for
 // what `payload` can mean for a func-shaped value). A plain i31 value is
 // carried as `WasmValue::I32` on the operand stack, never as a `WasmValue::
 // Ref` at all (see `pop_i31_payload`'s own doc comment) — its own dynamic
@@ -6004,11 +5896,10 @@ fn i31_matches_abstract_heap_type(tag: AbstractHeapType) -> bool {
 // `ref.cast` need (null itself is handled by each opcode's own caller via the
 // nullable-sub-opcode flag, not here).
 //
-// W39 slice 2: `type_idx` may now ALSO be one of `AbstractHeapType::from_
-// byte`'s twelve recognized tag bytes rather than a real type-section
-// index — that check runs FIRST, unconditionally (see below for why), and
-// dispatches to the STRUCTURAL test (`ref_matches_abstract_heap_type`)
-// instead of anything nominal.
+// W39 slice 2: the heap type may be abstract, which dispatches to the
+// STRUCTURAL test (`ref_matches_abstract_heap_type`) instead of anything
+// nominal. The two cases are distinct `HeapType` variants (#23661), so type
+// index 110 can no longer be mistaken for `any` (byte 0x6E).
 //
 // Same "no `sub` anywhere → preserve the pre-W33 behavior untouched" gating
 // as `call_indirect_type_matches` above, for the identical reason: this
@@ -6050,7 +5941,7 @@ fn i31_matches_abstract_heap_type(tag: AbstractHeapType) -> bool {
 // own Design §2a).
 // ── Helper: is a flat type-section index a struct/array type? (W39 slice 2) ──
 //
-// `ref_matches_concrete_type`'s pre-W39 rule was a bare length check,
+// `ref_matches_heap_type`'s pre-W39 rule was a bare length check,
 // `type_idx < ctx.types.len()` means func, else struct/array — sound ONLY
 // because the one pre-W39 consumer (`ref.cast`/`ref.test` against the
 // McCarthy `$LispyPair` struct type) always ran against a module whose
@@ -6088,10 +5979,11 @@ fn type_idx_is_struct_or_array(ctx: &WasmExecutionContext, type_idx: u32) -> boo
     }
 }
 
-fn ref_matches_concrete_type(ctx: &WasmExecutionContext, type_idx: u32, payload: u32) -> bool {
-    if let Some(tag) = AbstractHeapType::from_byte(type_idx) {
-        return ref_matches_abstract_heap_type(ctx, tag, payload);
-    }
+fn ref_matches_heap_type(ctx: &WasmExecutionContext, heap_type: HeapType, payload: u32) -> bool {
+    let type_idx = match heap_type {
+        HeapType::Abstract(tag) => return ref_matches_abstract_heap_type(ctx, tag, payload),
+        HeapType::Concrete(index) => index,
+    };
     if !wasm_types::any_declares_subtyping(&ctx.type_subtyping) {
         return true;
     }
@@ -6155,13 +6047,13 @@ fn ref_matches_concrete_type(ctx: &WasmExecutionContext, type_idx: u32, payload:
 // ── Helper: does a full VALUE (not just a non-null payload) match reference
 //    type `(ref null? type_idx)`? (W39 slice 4) ──────────────────────────
 //
-// `ref_matches_concrete_type`/`ref_matches_abstract_heap_type` above only
+// `ref_matches_heap_type`/`ref_matches_abstract_heap_type` above only
 // ever answer "does this NON-NULL payload match" — the caller (`ref.test`/
 // `ref.cast`'s own `0x14..=0x17` handler) has always had to separately
 // special-case `WasmValue::Ref(None)` (against the sub-opcode's own
 // nullable bit) and `WasmValue::I32(_)` (a live i31 payload, tested via
 // `i31_matches_abstract_heap_type` instead, since a live i31 never reaches
-// `ref_matches_concrete_type` as a `Ref` at all — see that function's own
+// `ref_matches_heap_type` as a `Ref` at all — see that function's own
 // doc comment) around every call site. `br_on_cast`/`br_on_cast_fail` (W39
 // slice 4) need the EXACT same three-way dispatch — this factors it into
 // one shared helper so both instruction families call the identical logic
@@ -6174,13 +6066,20 @@ fn ref_matches_concrete_type(ctx: &WasmExecutionContext, type_idx: u32, payload:
 // real spec's own rule that whether a null value takes the branch depends
 // purely on rt2, never rt1 (`code/specs/
 // W39-wasm-gc-ref-eq-cast-br-on-cast.md`'s own "Real spec text" section).
-fn value_matches_reftype(ctx: &WasmExecutionContext, type_idx: u32, nullable: bool, value: &WasmValue) -> bool {
+fn value_matches_reftype(ctx: &WasmExecutionContext, heap_type: HeapType, nullable: bool, value: &WasmValue) -> bool {
     match *value {
-        WasmValue::Ref(Some(payload)) => ref_matches_concrete_type(ctx, type_idx, payload),
+        WasmValue::Ref(Some(payload)) => ref_matches_heap_type(ctx, heap_type, payload),
         WasmValue::Ref(None) => nullable,
-        WasmValue::I32(_) => AbstractHeapType::from_byte(type_idx).is_some_and(i31_matches_abstract_heap_type),
+        WasmValue::I32(_) => matches!(heap_type, HeapType::Abstract(tag) if i31_matches_abstract_heap_type(tag)),
         _ => false, // any other numeric/v128 value is not a ref at all
     }
+}
+
+/// The heap-type immediate of a cast instruction, or a trap if the bytes did
+/// not decode (only reachable for a module that skipped validation).
+fn gc_heap_type(op: &GcOp) -> VMResult<HeapType> {
+    op.heap_type
+        .ok_or_else(|| VMError::GenericError(format!("malformed heap type in 0xFB 0x{:02X}", op.sub)))
 }
 
 // ── Helper: pop a *non-null* i31ref payload (W20) ─────────────────────────
@@ -6375,56 +6274,24 @@ fn push_table_result(vm: &mut GenericVM, is64: bool, v: i32) {
 // had this exact wrong-table bug fixed once; `block_arity` had the same
 // bug, just never reachable before this crate could parse a multi-value
 // blocktype (a type-index blocktype) at all.
+/// The `s33` value of the empty blocktype byte `0x40`.
+const BLOCK_TYPE_EMPTY_S33: i64 = block_type_shorthand(0x40);
+
+/// The `s33` value of a one-byte negative number: the byte minus 128.
+const fn block_type_shorthand(byte: u8) -> i64 {
+    byte as i64 - 0x80
+}
+
 fn block_arity(block_type: i64, types: &[FuncType]) -> (usize, usize) {
+    // The blocktype is an `s33` (Core Spec 3.0, Binary Instructions,
+    // `Bblocktype`): `0x40` and the value-type bytes are the negative
+    // numbers, type indices are the non-negative ones, so they cannot
+    // collide. (#23661: this used to compare raw bytes, so type index 112
+    // was read as `funcref`.)
     match block_type {
-        0x40 => (0, 0),                        // empty
-        // Single value type, no params -- the 4 MVP scalars (0x7C..=0x7F)
-        // plus v128 (0x7B, SIMD) and funcref/externref (0x70/0x6F, WASM17),
-        // matching the raw-byte blocktype cases `decode_function_body`'s
-        // own "blocktype" operand decoder now carries for all 7 (see that
-        // match's own doc comment for why this was a real, previously-
-        // undetected gap for the 3 non-MVP-scalar types).
-        0x7C..=0x7F | 0x7B | 0x70 | 0x6F => (0, 1),
-        // W39 slice 4: `eqref`/`i31ref`/`structref`/`arrayref`/`anyref`
-        // (`0x6A`-`0x6E`) -- same real, previously-latent gap as `0x69`/
-        // `0x71..=0x74` below: without this arm, the raw byte (correctly
-        // now recognized as a plain `Int(byte)` sentinel by
-        // `decode_function_body`'s own "blocktype" operand decoder, see
-        // that match's own doc comment) fell into the generic `n if n>=0`
-        // arm's `false` branch below and silently returned `(0, 0)`
-        // instead of the correct `(0, 1)` -- a wrong control-flow arity a
-        // validated module could now genuinely reach at runtime once
-        // `wasm-validator`'s matching `decode_blocktype` fix lets these
-        // blocktypes validate successfully.
-        0x6A..=0x6E => (0, 1),
-        // `exnref` (`0x69` = 105, W24) -- MUST be matched here, before the
-        // generic type-index arm below: 105 is a plausible real type-section
-        // index for a module declaring 106+ types, so without this explicit
-        // arm a large-enough module would silently misinterpret an `exnref`
-        // blocktype as "look up type #105" instead. See `decode_function_body`'s
-        // matching "blocktype" operand-decode fix for the full story, and
-        // `wasm-types::ValueType::Exnref`'s own doc comment for why `0x69`
-        // (not this crate's originally-chosen `0xE9`) is the byte that's
-        // actually safe to special-case here (security review, W24):
-        // `0x69`'s LEB128 continuation bit is clear, so — unlike `0xE9` —
-        // it can never be the leading byte of a genuine multi-byte type
-        // index, only ever a complete, self-contained value on its own.
-        0x69 => (0, 1),
-        // The four W32-first-slice bottom reference types -- same
-        // explicit-arm treatment as `0x69` above, for the same reason
-        // (each byte value, 105/113/114/116 in decimal, is a plausible
-        // real type-section index). See `decode_function_body`'s matching
-        // "blocktype" operand-decode arm just above for the full
-        // rationale and the tag-byte verification.
-        0x71..=0x74 => (0, 1),
-        // `(ref null $t)` / `(ref $t)` single-value blocktype results (W32
-        // second slice) -- the sentinels `decode_function_body`'s matching
-        // "blocktype" operand-decode arm returns for the two-byte `0x63`/
-        // `0x64` tag+index encodings (`-29`/`-28`, `decode_signed`'s own
-        // single-byte-SLEB128 reading of each tag byte alone -- see that
-        // arm's own doc comment). Always exactly one result, zero params,
-        // regardless of which concrete type the index actually names.
-        -29 | -28 => (0, 1),
+        BLOCK_TYPE_EMPTY_S33 => (0, 0),
+        // Any single value type, including `(ref ht)`/`(ref null ht)`.
+        n if n < 0 => (0, 1),
         n if n >= 0 && (n as usize) < types.len() => {
             let t = &types[n as usize];
             (t.params.len(), t.results.len())
@@ -7337,14 +7204,14 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             // 1 if it is an instance of the heap type, else 0. ref.cast
             // (0x16) / ref.cast null (0x17): pop a reference, push it back
             // unchanged if it's an instance, else trap "cast failure" (W33
-            // second slice, item 4 — see `ref_matches_concrete_type`'s own
+            // second slice, item 4 — see `ref_matches_heap_type`'s own
             // doc comment for the real dynamic-type check; extended W39
             // slice 2 to concrete struct/array types and abstract heap
             // types — see `code/specs/W39-wasm-gc-ref-eq-cast-br-on-cast.md`).
             //
             // A plain i31 value is carried as `WasmValue::I32`, never
             // `WasmValue::Ref` (see `pop_i31_payload`'s own doc comment), so
-            // it can never reach `ref_matches_concrete_type` — testing/
+            // it can never reach `ref_matches_heap_type` — testing/
             // casting it against a CONCRETE type (func/struct/array) is
             // always `false` (an i31 is never an instance of any of those),
             // but testing it against an ABSTRACT tag needs its own check,
@@ -7353,13 +7220,13 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             0x14 | 0x15 => {
                 let nullable = op.sub == 0x15;
                 let value = pop_wasm(vm)?;
-                let matches = value_matches_reftype(ctx, op.type_idx, nullable, &value);
+                let matches = value_matches_reftype(ctx, gc_heap_type(&op)?, nullable, &value);
                 push_wasm(vm, WasmValue::I32(if matches { 1 } else { 0 }));
             }
             0x16 | 0x17 => {
                 let nullable = op.sub == 0x17;
                 let value = pop_wasm(vm)?;
-                let matches = value_matches_reftype(ctx, op.type_idx, nullable, &value);
+                let matches = value_matches_reftype(ctx, gc_heap_type(&op)?, nullable, &value);
                 if !matches {
                     return Err(VMError::GenericError("cast failure".into()));
                 }
@@ -7414,7 +7281,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
             0x18 | 0x19 => {
                 let null2 = op.flags & 0b10 != 0;
                 let value = peek_wasm(vm)?;
-                let matches = value_matches_reftype(ctx, op.extra, null2, &value);
+                let matches = value_matches_reftype(ctx, gc_heap_type(&op)?, null2, &value);
                 let take_branch = if op.sub == 0x18 { matches } else { !matches };
                 if take_branch {
                     let label_index = op.field_idx as usize;
@@ -8084,7 +7951,7 @@ fn register_numeric_i64(vm: &mut GenericVM) {
     // expected-type argument, mirroring `ref.is_null`'s own `0xD1` arm)
     // that a genuinely ill-typed module could reach this handler with
     // mismatched operand kinds, and a defensive runtime `false` is the
-    // same discipline `ref_matches_concrete_type`'s own `_ => false`
+    // same discipline `ref_matches_heap_type`'s own `_ => false`
     // already follows for a non-reference payload -- never a runtime
     // panic for any operand-kind combination.
     vm.register_context_opcode(0xD3, |vm, _instr, _code, _ctx| {
@@ -13836,7 +13703,7 @@ fn register_control(vm: &mut GenericVM) {
         let ctx = get_ctx(ctx);
         let idx = operand_int(instr) as usize;
         let info = ctx.try_table_infos.get(idx).cloned().unwrap_or(TryTableInfo {
-            block_type: 0x40, // empty blocktype -- defensive fallback, never reached for a validated module.
+            block_type: BLOCK_TYPE_EMPTY_S33, // defensive fallback, never reached for a validated module.
             catches: Vec::new(),
         });
         let (param_arity, arity) = block_arity(info.block_type, &ctx.types);
@@ -14913,7 +14780,7 @@ impl WasmExecutionEngine {
     /// [`Self::set_type_section`] (`type_kinds[N]` describes what KIND of
     /// composite `type_section[N]` really is: `Func`/`Struct(k)`/`Array(k)`).
     ///
-    /// Left unset (empty), `ref_matches_concrete_type` falls back to its
+    /// Left unset (empty), `ref_matches_heap_type` falls back to its
     /// pre-W39 `type_idx < ctx.types.len()` length heuristic — correct only
     /// when every struct/array type in the module happens to be declared
     /// AFTER every function signature ends up registered in `type_section`
@@ -14953,7 +14820,7 @@ impl WasmExecutionEngine {
     /// `wasm_types::canonicalize_types`'s own output shape, or
     /// `wasm_validator::ValidatedModule::canonical_types`'s, which
     /// `wasm-runtime` clones from at instantiation time). Left unset
-    /// (empty), `call_indirect_type_matches`/`ref_matches_concrete_type`
+    /// (empty), `call_indirect_type_matches`/`ref_matches_heap_type`
     /// fall back to nominal-only dispatch (their pre-W34 behavior) --
     /// `nominal_subtype_chain`'s own doc comment guarantees an empty slice
     /// here changes nothing for a module that predates this slice, or
@@ -17075,9 +16942,9 @@ mod tests {
 
     #[test]
     fn test_decode_ref_null_consumes_heap_type_byte() {
-        // ref.null none (0xD0 0x0F) must be ONE instruction — the 0x0F heap-type
+        // ref.null none (0xD0 0x71) must be ONE instruction — the 0x71 heap-type
         // byte must be consumed, not decoded as a separate instruction.
-        let body = FunctionBody { locals: vec![], code: vec![0xD0, 0x0F, 0xD1, 0x0B] };
+        let body = FunctionBody { locals: vec![], code: vec![0xD0, 0x71, 0xD1, 0x0B] };
         let instrs = decode_function_body(&body);
         assert_eq!(instrs.len(), 3, "ref.null, ref.is_null, end");
         assert_eq!(instrs[0].opcode, 0xD0);
@@ -17162,7 +17029,7 @@ mod tests {
     #[test]
     fn test_ref_null_is_null_true_and_false() {
         // ref.is_null(ref.null)            → 1
-        let code_null = vec![0xD0, 0x0F, 0xD1, 0x0B];
+        let code_null = vec![0xD0, 0x71, 0xD1, 0x0B];
         let mut e1 = gc_engine(code_null, vec![ValueType::I32], vec![]);
         assert_eq!(e1.call_function(0, &[]).unwrap(), vec![WasmValue::I32(1)]);
 
@@ -17205,7 +17072,7 @@ mod tests {
 
         // pair?(nil) → 0  — the null reference is not a cons.
         let nil = vec![
-            0xD0, 0x0F, // ref.null
+            0xD0, 0x71, // ref.null
             0xFB, 0x14, 0x00, // ref.test $LispyPair (non-null)
             0x0B,
         ];
@@ -17217,7 +17084,7 @@ mod tests {
     fn test_ref_test_null_variant_accepts_null() {
         // The nullable `ref.test null` (0x15) additionally matches the null ref.
         let nil = vec![
-            0xD0, 0x0F, // ref.null
+            0xD0, 0x71, // ref.null
             0xFB, 0x15, 0x00, // ref.test null $LispyPair
             0x0B,
         ];
@@ -17229,7 +17096,7 @@ mod tests {
     fn test_struct_get_on_null_traps_cleanly() {
         // (CAR nil) — struct.get on ref.null must be a clean Err, not a panic.
         let code = vec![
-            0xD0, 0x0F, // ref.null
+            0xD0, 0x71, // ref.null
             0xFB, 0x02, 0x00, 0x00, // struct.get 0 0
             0x0B,
         ];
@@ -17264,7 +17131,7 @@ mod tests {
     // `ref.eq` (0xD3) -- reference-IDENTITY equality, never structural/deep
     // equality, and never a trap for any operand-kind combination. Each
     // test below exercises exactly one of the representation pairs
-    // `ref_matches_concrete_type`'s own doc comment and `ref.eq`'s own
+    // `ref_matches_heap_type`'s own doc comment and `ref.eq`'s own
     // runtime handler enumerate: two handles to the SAME heap object, two
     // handles to DIFFERENT objects of the SAME concrete type (proving the
     // comparison discriminates by handle, not just "any struct matches"),
@@ -17306,7 +17173,7 @@ mod tests {
     fn test_ref_eq_different_struct_objects_same_type_is_false() {
         // TWO separate `struct.new_default` calls against the SAME
         // concrete type -- must be false. This is the discriminating case
-        // `ref_matches_concrete_type`'s own pre-W39 struct/array stub
+        // `ref_matches_heap_type`'s own pre-W39 struct/array stub
         // ("any live struct-heap object matches any concrete struct type")
         // would get WRONG if `ref.eq` naively reused that stub instead of
         // real handle equality.
@@ -17824,7 +17691,15 @@ mod tests {
         assert!(
             matches!(
                 instrs[0].operand,
-                DecodedOperand::Gc { sub: 0x18, type_idx: 0x6E, field_idx: 0, extra: 0x6B, flags: 0x03 }
+                DecodedOperand::Gc {
+                    sub: 0x18,
+                    type_idx: 0,
+                    field_idx: 0,
+                    extra: 0,
+                    flags: 0x03,
+                    source_heap_type: Some(HeapType::Abstract(AbstractHeapType::Any)),
+                    heap_type: Some(HeapType::Abstract(AbstractHeapType::Struct)),
+                }
             ),
             "br_on_cast's own four immediates must decode to (ht1=any, labelidx=0, ht2=struct, flags=3), got {:?}",
             instrs[0].operand
@@ -18020,7 +17895,7 @@ mod tests {
     #[test]
     fn test_extern_convert_any_null_stays_null() {
         let code = vec![
-            0xD0, 0x0F, // ref.null (anyref)
+            0xD0, 0x71, // ref.null (anyref)
             0xFB, 0x1B, // extern.convert_any
             0xD1, // ref.is_null
             0x0B,
@@ -18286,7 +18161,7 @@ mod tests {
     #[test]
     fn test_array_get_on_null_traps_cleanly() {
         let code = vec![
-            0xD0, 0x0F, // ref.null
+            0xD0, 0x71, // ref.null
             0x41, 0, // index 0
             0xFB, 0x0B, 0x00, // array.get 0
             0x0B,
@@ -18475,7 +18350,7 @@ mod tests {
         // despite this spec's own prose paraphrase suggesting otherwise
         // (this handler's own doc comment documents the re-verification).
         let code = vec![
-            0xD0, 0x0F, // ref.null
+            0xD0, 0x71, // ref.null
             0x41, 0, // offset 0
             0x41, 0, // value 0
             0x41, 0, // count 0
@@ -18614,7 +18489,7 @@ mod tests {
         let code = vec![
             0x41, 3, 0xFB, 0x07, 0x00, // array.new_default 0 -> src
             0x21, 0x00,
-            0xD0, 0x0F, // ref.null (dest)
+            0xD0, 0x71, // ref.null (dest)
             0x41, 0, // d = 0
             0x20, 0x00, // src ref
             0x41, 0, // s = 0
@@ -18635,7 +18510,7 @@ mod tests {
             0x21, 0x00,
             0x20, 0x00, // dest ref
             0x41, 0, // d = 0
-            0xD0, 0x0F, // ref.null (src)
+            0xD0, 0x71, // ref.null (src)
             0x41, 0, // s = 0
             0x41, 0, // n = 0
             0xFB, 0x11, 0x00, 0x00, // array.copy dest=0 src=0
@@ -18934,7 +18809,7 @@ mod tests {
         // Mirrors `array.fill`/`array.copy`'s own identical null-check
         // convention (`pop_array_ref`'s unconditional null check).
         let code = vec![
-            0xD0, 0x0F, // ref.null (arrayref)
+            0xD0, 0x71, // ref.null (arrayref)
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 0, // n = 0
@@ -19144,7 +19019,7 @@ mod tests {
         // Mirrors `array.init_data`'s own identical null-check convention
         // (`pop_array_ref`'s unconditional null check).
         let code = vec![
-            0xD0, 0x0F, // ref.null (arrayref)
+            0xD0, 0x71, // ref.null (arrayref)
             0x41, 0, // d = 0
             0x41, 0, // s = 0
             0x41, 0, // n = 0
@@ -24824,7 +24699,7 @@ mod tests {
         let decoded = decode_function_body(&body);
         assert_eq!(decoded[0].opcode, 0x02);
         match &decoded[0].operand {
-            DecodedOperand::Int(v) => assert_eq!(*v, 0x40),
+            DecodedOperand::Int(v) => assert_eq!(*v, -64),
             _ => panic!("expected Int operand for blocktype"),
         }
     }
@@ -24843,24 +24718,23 @@ mod tests {
         let decoded = decode_function_body(&body); // must not panic
         assert_eq!(decoded[0].opcode, 0x02);
         match &decoded[0].operand {
-            DecodedOperand::Int(v) => assert_eq!(*v, 0x40),
+            DecodedOperand::Int(v) => assert_eq!(*v, -64),
             _ => panic!("expected Int operand for blocktype"),
         }
     }
 
     #[test]
-    fn test_decode_block_type_v128_funcref_externref_are_raw_bytes_not_signed_leb128() {
+    fn test_decode_block_type_v128_funcref_externref_are_one_byte_s33_values() {
         // Real bug (task #81, found vendoring simd_const.wast): these 3
         // single-byte blocktypes fell through to the signed-LEB128
-        // type-index branch instead of being carried as their raw byte
-        // (like the 4 MVP scalars already were) -- 0x7B/0x70/0x6F decode
-        // to -5/-16/-17 as signed LEB128, which is NOT what `block_arity`
-        // (or wasm-validator's `decode_blocktype`) expects.
+        // type-index branch, which `block_arity` did not recognise. The
+        // blocktype is now carried as its `s33` value (#23661): 0x7B/0x70/
+        // 0x6F are -5/-16/-17, disjoint from every type index.
         for byte in [0x7Bu8, 0x70, 0x6F] {
             let body = FunctionBody { locals: vec![], code: vec![0x02, byte, 0x0B, 0x0B] };
             let decoded = decode_function_body(&body);
             match &decoded[0].operand {
-                DecodedOperand::Int(v) => assert_eq!(*v, byte as i64, "blocktype byte {byte:#x}"),
+                DecodedOperand::Int(v) => assert_eq!(*v, i64::from(byte) - 0x80, "blocktype byte {byte:#x}"),
                 _ => panic!("expected Int operand for blocktype {byte:#x}"),
             }
         }

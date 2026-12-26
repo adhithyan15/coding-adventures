@@ -47,10 +47,11 @@
 
 use std::rc::Rc;
 
-use wasm_leb128::{decode_signed, decode_unsigned, decode_unsigned_bounded};
+use wasm_leb128::{decode_signed, decode_signed_bounded, decode_unsigned, decode_unsigned_bounded};
 use wasm_opcodes::get_opcode;
 use wasm_types::{
-    ArrayType, CanonicalGroup, FieldType, FuncType, FunctionBody, GlobalType, StorageType, StructType, TypeKind, ValueType, WasmModule, nominal_subtype_chain,
+    AbstractHeapType, ArrayType, CanonicalGroup, FieldType, FuncType, FunctionBody, GlobalType, HeapType, StorageType, StructType, TypeKind, ValueType,
+    WasmModule, nominal_subtype_chain, REF_NULL_PREFIX, REF_PREFIX,
 };
 
 use crate::ValidationError;
@@ -696,28 +697,15 @@ fn decode_blocktype(module: TypeContext<'_>, code: &[u8], offset: usize) -> Resu
         // type list or the block cannot be type-checked at all, so an
         // out-of-range index here is unconditionally a real error
         // (exactly the "unknown type" `ref.wast` itself expects).
-        0x63 => {
-            let (idx, size) = decode_idx(code, offset + 1)?;
-            if idx as usize >= module.types.len() {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "blocktype references type index {idx}, but only {} types exist",
-                    module.types.len()
-                )));
-            }
-            Ok((vec![], vec![ValueType::ConcreteFuncRef(idx)], 1 + size))
-        }
-        0x64 => {
-            let (idx, size) = decode_idx(code, offset + 1)?;
-            if idx as usize >= module.types.len() {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "blocktype references type index {idx}, but only {} types exist",
-                    module.types.len()
-                )));
-            }
-            Ok((vec![], vec![ValueType::NonNullConcreteFuncRef(idx)], 1 + size))
+        REF_NULL_PREFIX | REF_PREFIX => {
+            let (value_type, size) = decode_ref_valtype(module, code, offset, "blocktype")?;
+            Ok((vec![], vec![value_type], size))
         }
         _ => {
-            let (idx, size) = decode_signed(code, offset).map_err(|e| ValidationError::Other(format!("bad blocktype immediate: {e}")))?;
+            // A type index in a blocktype is an `s33` (Core Spec 3.0,
+            // Binary Instructions, `Bblocktype`).
+            let (idx, size) = decode_signed_bounded(code, offset, 33)
+                .map_err(|e| ValidationError::Other(format!("bad blocktype immediate: {e}")))?;
             let ty = module
                 .types
                 .get(idx as usize)
@@ -754,27 +742,69 @@ fn decode_valtype(module: TypeContext<'_>, code: &[u8], offset: usize) -> Result
         0x72 => Ok((ValueType::NullExternref, 1)),
         0x74 => Ok((ValueType::NullExnref, 1)),
         0x71 => Ok((ValueType::NullRef, 1)),
-        0x63 => {
-            let (idx, size) = decode_idx(code, offset + 1)?;
-            if idx as usize >= module.types.len() {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "select result type references type index {idx}, but only {} types exist",
-                    module.types.len()
-                )));
-            }
-            Ok((ValueType::ConcreteFuncRef(idx), 1 + size))
-        }
-        0x64 => {
-            let (idx, size) = decode_idx(code, offset + 1)?;
-            if idx as usize >= module.types.len() {
-                return Err(ValidationError::TypeIndexOutOfBounds(format!(
-                    "select result type references type index {idx}, but only {} types exist",
-                    module.types.len()
-                )));
-            }
-            Ok((ValueType::NonNullConcreteFuncRef(idx), 1 + size))
-        }
+        0x6D => Ok((ValueType::Eqref, 1)),
+        0x6B => Ok((ValueType::StructRefAny, 1)),
+        0x6A => Ok((ValueType::ArrayRefAny, 1)),
+        REF_NULL_PREFIX | REF_PREFIX => decode_ref_valtype(module, code, offset, "select result type"),
         other => Err(ValidationError::Other(format!("invalid valtype byte 0x{other:02X}"))),
+    }
+}
+
+/// Decode `0x63 ht` / `0x64 ht` starting at `code[offset]` (the prefix),
+/// returning the value type and the total number of bytes.
+///
+/// A concrete index resolves to a *function* reference: the text front end has
+/// no way to put a struct type index in these positions. It must be in range,
+/// because neither position has an "unknown type" fallback.
+fn decode_ref_valtype(
+    module: TypeContext<'_>,
+    code: &[u8],
+    offset: usize,
+    what: &str,
+) -> Result<(ValueType, usize), ValidationError> {
+    let nullable = code.get(offset) == Some(&REF_NULL_PREFIX);
+    let (heap, size) = decode_heap_type(code, offset + 1)?;
+    if let HeapType::Concrete(idx) = heap {
+        if idx as usize >= module.types.len() {
+            return Err(ValidationError::TypeIndexOutOfBounds(format!(
+                "{what} references type index {idx}, but only {} types exist",
+                module.types.len()
+            )));
+        }
+    }
+    let value_type = heap
+        .to_value_type(nullable, |idx, nullable| {
+            if nullable {
+                ValueType::ConcreteFuncRef(idx)
+            } else {
+                ValueType::NonNullConcreteFuncRef(idx)
+            }
+        })
+        .ok_or_else(|| ValidationError::Other(format!("unsupported non-null reference type in {what}: (ref {heap:?})")))?;
+    Ok((value_type, 1 + size))
+}
+
+/// Decode an `s33` heap type immediate.
+fn decode_heap_type(code: &[u8], offset: usize) -> Result<(HeapType, usize), ValidationError> {
+    HeapType::decode(code, offset).map_err(|e| ValidationError::Other(e.to_string()))
+}
+
+/// The static type `ref.null ht` pushes.
+///
+/// A concrete index at or past `types.len()` is not rejected, only left
+/// `Unknown`. The abstract tiers `eq`, `i31`, `struct`, `array` and `exn` are
+/// `Unknown` too: `is_assignable` does not model all of their subtype edges.
+fn ref_null_type(heap: HeapType, type_count: usize) -> StackType {
+    use AbstractHeapType as A;
+    match heap {
+        HeapType::Concrete(idx) if (idx as usize) < type_count => {
+            StackType::Known(ValueType::ConcreteFuncRef(idx))
+        }
+        HeapType::Concrete(_) => StackType::Unknown,
+        HeapType::Abstract(a @ (A::Func | A::Extern | A::Any | A::None | A::NoFunc | A::NoExtern | A::NoExn)) => {
+            StackType::Known(a.nullable_value_type())
+        }
+        HeapType::Abstract(A::Eq | A::I31 | A::Struct | A::Array | A::Exn) => StackType::Unknown,
     }
 }
 
@@ -1699,30 +1729,9 @@ fn const_expr_type(expr: &[u8], ctx: &ModuleContext, global_limit: Option<u32>) 
             // byte value below, including why an out-of-range `0x63`
             // concrete index falls back to `Unknown` rather than erroring).
             0xD0 => {
-                let heap_type = *expr
-                    .get(offset)
-                    .ok_or_else(|| ValidationError::Other("truncated ref.null heap-type immediate in constant expression".to_string()))?;
-                offset += 1;
-                let result = match heap_type {
-                    0x70 => StackType::Known(ValueType::Funcref),
-                    0x6F => StackType::Known(ValueType::Externref),
-                    0x0F => StackType::Known(ValueType::Anyref),
-                    0x73 => StackType::Known(ValueType::NullFuncref),
-                    0x72 => StackType::Known(ValueType::NullExternref),
-                    0x74 => StackType::Known(ValueType::NullExnref),
-                    0x71 => StackType::Known(ValueType::NullRef),
-                    0x63 => {
-                        let (idx, size) = decode_idx(expr, offset)?;
-                        offset += size;
-                        if (idx as usize) < ctx.module.types.len() {
-                            StackType::Known(ValueType::ConcreteFuncRef(idx))
-                        } else {
-                            StackType::Unknown
-                        }
-                    }
-                    _ => StackType::Unknown,
-                };
-                stack.push(result);
+                let (heap, size) = decode_heap_type(expr, offset)?;
+                offset += size;
+                stack.push(ref_null_type(heap, ctx.module.types.len()));
             }
             // `ref.func <funcidx>` -- a real, spec-legal constant
             // instruction (function-references proposal). Real result
@@ -2699,7 +2708,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                     0x14 | 0x15 => {
                         // ref.test / ref.test null <heap_type>: pops a ref,
                         // pushes an I32 boolean.
-                        let (_, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad ref.test heap type: {e}")))?;
+                        let (_, size) = decode_heap_type(code, offset)?; // ref.test ht
                         offset += size;
                         pop_val(&mut stack, frame!())?;
                         push_val(&mut stack, ValueType::I32);
@@ -2719,7 +2728,7 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         // after it in the same function body -- confirmed
                         // via this slice's own `type-subtyping.wast`
                         // diagnostic trace, not assumed).
-                        let (_, size) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad ref.cast heap type: {e}")))?;
+                        let (_, size) = decode_heap_type(code, offset)?; // ref.cast ht
                         offset += size;
                         pop_val(&mut stack, frame!())?;
                         stack.push(StackType::Unknown);
@@ -2764,8 +2773,8 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         // `ref.cast`'s own heap-type immediate just above.
                         offset += 1; // flags: a single raw byte, not LEB128
                         let (depth, sz1) = decode_idx(code, offset)?;
-                        let (_, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad br_on_cast ht1: {e}")))?;
-                        let (_, sz3) = decode_unsigned(code, offset + sz1 + sz2).map_err(|e| ValidationError::Other(format!("bad br_on_cast ht2: {e}")))?;
+                        let (_, sz2) = decode_heap_type(code, offset + sz1)?;
+                        let (_, sz3) = decode_heap_type(code, offset + sz1 + sz2)?;
                         offset += sz1 + sz2 + sz3;
                         resolve_label_target(control_stack.len(), depth)
                             .ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: br_on_cast/br_on_cast_fail target {depth} out of range")))?;
@@ -2818,83 +2827,16 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                 }
             }
             0xD0 => {
-                // ref.null <heap_type byte>: pushes a null reference.
-                // WASM17 upgrade: push the REAL static type for the two
-                // heap types this repo's `wasm-wast-parser` actually emits
-                // (`func` = 0x70, `extern` = 0x6F, and the pre-existing bare
-                // `ref.null` convention `none` = 0x0F, which stays Anyref)
-                // instead of the previously-unconditional `Unknown` -- this
-                // is what lets `select`/`global.set`/etc.'s existing
-                // type-mismatch checks catch a funcref-vs-externref mixup,
-                // which they couldn't when both looked like the same
-                // `Unknown`.
-                //
-                // W11 addendum: a concrete `$t` reference is now ALSO a
-                // real static type, not a blanket `Unknown` fallback --
-                // `wasm-wast-parser`'s `parse_ref_null_heap_type` emits it
-                // as the tag byte `0x63` followed by an unsigned LEB128
-                // type-section index (the SAME 2-byte shape `ValueType::
-                // ConcreteFuncRef`'s own `.encode()` uses in a value-type
-                // position; see that variant's doc comment for why this
-                // repo's own `wasm-wast-parser`/`wasm-execution`/
-                // `wasm-validator` agree on it without needing to match
-                // the real spec's sign-disambiguated binary heap-type
-                // encoding). Any OTHER heap-type byte still falls back to
-                // `Unknown` -- full subtyping remains outside this
-                // validator phase for every other GC reference type.
-                //
-                // The SAME `0x63` tag byte is also `StructRef`'s own
-                // 2-byte encoding, whose index lives in a DIFFERENT,
-                // offset space (`types.len() + k` -- see `StructRef`'s own
-                // doc comment and `struct_field_count`'s identical
-                // convention). This crate's own `wasm-wast-parser` has no
-                // text-format struct-type declarations at all (so no
-                // TEXT-format `ref.null $StructType` can reach this code
-                // today), but a `0x63`-tagged index at or past
-                // `ctx.module.types.len()` is exactly what a real one
-                // WOULD look like -- so only an index strictly BELOW that
-                // bound is treated as a genuine `ConcreteFuncRef` here; an
-                // index at or past it falls back to the same permissive
-                // `Unknown` every other not-yet-modeled case already gets,
-                // rather than being rejected as out-of-bounds (a security
-                // review round confirmed hard-erroring there would be a
-                // real regression the moment struct-type text declarations
-                // exist, not just a hypothetical one).
-                let heap_type = *code.get(offset).ok_or_else(|| ValidationError::Other(format!("function #{func_idx}: truncated ref.null heap-type immediate")))?;
-                offset += 1;
-                match heap_type {
-                    0x70 => push_val(&mut stack, ValueType::Funcref),
-                    0x6F => push_val(&mut stack, ValueType::Externref),
-                    0x0F => push_val(&mut stack, ValueType::Anyref),
-                    // The four BOTTOM heap types (W32 first slice:
-                    // `code/specs/W32-wasm-non-null-concrete-reference-
-                    // types.md`; real corpus vendoring pass --
-                    // `ref_null.wast`'s own `(ref.null nofunc)`/
-                    // `(ref.null noextern)`/`(ref.null noexn)`/
-                    // `(ref.null none)`) -- `wasm-wast-parser::module::
-                    // parse_ref_null_heap_type` now emits the REAL,
-                    // independently-verified GC/function-references
-                    // proposal tag bytes for these (matching `ValueType::
-                    // Null{Funcref,Externref,Exnref,Ref}::byte_tag()`), so
-                    // this handler pushes the genuine bottom-type static
-                    // type instead of falling back to `Unknown` -- this is
-                    // what lets `is_assignable`'s bottom-type lattice
-                    // actually fire on a `ref.null nofunc` result flowing
-                    // into a `funcref`-typed slot.
-                    0x73 => push_val(&mut stack, ValueType::NullFuncref),
-                    0x72 => push_val(&mut stack, ValueType::NullExternref),
-                    0x74 => push_val(&mut stack, ValueType::NullExnref),
-                    0x71 => push_val(&mut stack, ValueType::NullRef),
-                    0x63 => {
-                        let (idx, size) = decode_idx(code, offset)?;
-                        offset += size;
-                        if (idx as usize) < ctx.module.types.len() {
-                            push_val(&mut stack, ValueType::ConcreteFuncRef(idx));
-                        } else {
-                            stack.push(StackType::Unknown);
-                        }
-                    }
-                    _ => stack.push(StackType::Unknown),
+                // ref.null ht: pushes a null reference. The immediate is an
+                // `s33` heap type (Core Spec 3.0, Binary Instructions,
+                // `0xD0 ht:Bheaptype`): `any` is the byte 0x6E, `none` 0x71,
+                // and a type index is a non-negative number with no prefix.
+                // See `ref_null_type` for what each one pushes.
+                let (heap, size) = decode_heap_type(code, offset)?;
+                offset += size;
+                match ref_null_type(heap, ctx.module.types.len()) {
+                    StackType::Known(value_type) => push_val(&mut stack, value_type),
+                    StackType::Unknown => stack.push(StackType::Unknown),
                 }
             }
             0xD1 => {
