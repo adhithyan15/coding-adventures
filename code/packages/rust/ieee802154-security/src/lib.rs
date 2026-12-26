@@ -9,12 +9,14 @@
 
 mod counters;
 mod fake;
+mod replay;
 
 pub use counters::{
     CounterStoreError, FrameCounterStore, OutgoingFrameCounterLease, OutgoingFrameCounters,
     MAX_OUTGOING_FRAME_COUNTER,
 };
 pub use fake::{CounterWriteFault, InMemoryFrameCounterStore};
+pub use replay::IncomingReplayGuard;
 
 use coding_adventures_aes::aes128_encrypt_block_fixed;
 use coding_adventures_ct_compare::ct_eq;
@@ -415,47 +417,6 @@ impl KeyStoreSummary {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReplayDecision {
-    Accept,
-    RejectReplay,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReplayWindow {
-    highest_seen: Option<u64>,
-}
-
-impl ReplayWindow {
-    pub fn new() -> Self {
-        Self { highest_seen: None }
-    }
-
-    pub fn highest_seen(&self) -> Option<u64> {
-        self.highest_seen
-    }
-
-    pub fn check_and_update(&mut self, frame_counter: u64) -> ReplayDecision {
-        match self.highest_seen {
-            None => {
-                self.highest_seen = Some(frame_counter);
-                ReplayDecision::Accept
-            }
-            Some(highest) if frame_counter > highest => {
-                self.highest_seen = Some(frame_counter);
-                ReplayDecision::Accept
-            }
-            Some(_) => ReplayDecision::RejectReplay,
-        }
-    }
-}
-
-impl Default for ReplayWindow {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityError {
     SourceAddressRequired,
@@ -483,6 +444,10 @@ pub enum SecurityError {
         len: usize,
     },
     AuthenticationFailed,
+    /// A level with no MIC cannot be checked for freshness.
+    UnauthenticatedSecurityLevel,
+    /// Authentic, but not newer than a frame already accepted.
+    ReplayedFrame,
     OutgoingFrameCounterExhausted,
     /// No persisted record for this source address: see
     /// [`OutgoingFrameCounters::provision`].
@@ -533,6 +498,10 @@ impl fmt::Display for SecurityError {
                 write!(f, "authenticated data is too long for this encoder: {len}")
             }
             Self::AuthenticationFailed => write!(f, "authentication failed"),
+            Self::UnauthenticatedSecurityLevel => {
+                write!(f, "security level carries no message integrity code")
+            }
+            Self::ReplayedFrame => write!(f, "frame counter was already used"),
             Self::OutgoingFrameCounterExhausted => {
                 write!(f, "outgoing frame counter space is exhausted")
             }
@@ -881,17 +850,6 @@ mod tests {
             security_context_from_parts(Address::Extended(1), &header),
             Err(SecurityError::UnsupportedFrameCounterSize)
         );
-    }
-
-    #[test]
-    fn replay_window_accepts_only_monotonic_counters() {
-        let mut window = ReplayWindow::new();
-
-        assert_eq!(window.check_and_update(10), ReplayDecision::Accept);
-        assert_eq!(window.check_and_update(10), ReplayDecision::RejectReplay);
-        assert_eq!(window.check_and_update(9), ReplayDecision::RejectReplay);
-        assert_eq!(window.check_and_update(11), ReplayDecision::Accept);
-        assert_eq!(window.highest_seen(), Some(11));
     }
 
     #[test]
