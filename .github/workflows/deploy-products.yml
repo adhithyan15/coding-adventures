@@ -340,8 +340,7 @@ jobs:
           path: code/sites/products/.forme/deploy-input
           include-hidden-files: true
           if-no-files-found: error
-          # "Re-run failed jobs" works this long; after that re-run all jobs.
-          retention-days: 7
+          retention-days: 1
 
   # The only job that can write to the repository. It runs no npm and no build
   # code: it checks the built files against their manifest and pushes them.
@@ -372,6 +371,7 @@ jobs:
 
       # The deploy input comes from the build, so it is untrusted: --allow is
       # the only part of gh-pages this site may create, change or delete.
+      # A re-run of an older run than the one last published does nothing.
       - name: Publish to GitHub Pages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

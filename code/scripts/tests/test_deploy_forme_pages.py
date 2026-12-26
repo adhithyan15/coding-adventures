@@ -16,6 +16,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -30,6 +31,13 @@ serialise_ownership = SCRIPT["serialise_ownership"]
 blob_sha = SCRIPT["blob_sha"]
 Author = SCRIPT["Author"]
 DeployError = SCRIPT["DeployError"]
+Run = SCRIPT["Run"]
+output_path = SCRIPT["output_path"]
+add_setting = git_environment.__globals__["add_setting"]
+
+WORKFLOW = "o/r/.github/workflows/deploy-blog.yml"
+ORDER = ".forme/publish-order/blog.json"
+TOKEN = "ghs_not_a_real_token"
 
 ENVIRONMENT = git_environment({"PATH": os.environ.get("PATH", os.defpath)})
 
@@ -117,6 +125,7 @@ class Fixture(unittest.TestCase):
             "input_dir": folder, "owner": "blog", "allowed": ["blog/"],
             "remote": self.remote, "author": Author("bot", "bot@example.com"),
             "environment": ENVIRONMENT, "token": None, "work_root": work,
+            "run": Run(WORKFLOW, 10),
             "sleep": lambda _: None, "log": lambda _: None,
         }
         return deploy(**{**options, **extra})
@@ -260,6 +269,242 @@ class RaceTests(Fixture):
         self.assertEqual(self.branch()["blog/index.html"], "newer")
 
 
+class HostileInputTests(Fixture):
+    def linked(self, folder: Path, name: str) -> Path:
+        """Move ``folder/name`` aside and leave a symbolic link in its place."""
+        real = self.root / f"real-{name}-{self.count}"
+        (folder / name).rename(real)
+        (folder / name).symlink_to(real)
+        return folder
+
+    def test_a_manifest_that_is_a_link(self) -> None:
+        folder = self.bundle({"blog/a": b"x"})
+        self.refused(self.linked(folder, "deploy-manifest.json"), "regular file")
+
+    def test_a_content_directory_that_is_a_link(self) -> None:
+        folder = self.bundle({"blog/a": b"x"})
+        self.refused(self.linked(folder, "content"), "not a deploy input")
+
+    def test_an_input_directory_that_is_a_link(self) -> None:
+        link = self.root / "input-link"
+        link.symlink_to(self.bundle({"blog/a": b"x"}))
+        self.refused(link, "not a deploy input")
+
+    def test_a_nul_in_a_name(self) -> None:
+        folder = self.bundle({"blog/ok": b"x"})
+        entry = json.loads((folder / "deploy-manifest.json").read_text())["files"]
+        name = "blog/a\x00b"
+        self.write_manifest(folder, {name: {**entry["blog/ok"], "outputPath": name}})
+        self.refused(folder, "unsafe output path")
+
+    def test_names_forme_reserves(self) -> None:
+        # The rules of validateOutputPath in forme-deploy-runner-core.
+        for name in (
+            "constructor", "prototype", "__proto__", "con", "CON.txt", "prn",
+            "aux", "Aux.tar.gz", "nul.json", "com1", "lpt9.html", "a.", "a ",
+            "a:b", "C:", "a\\b", "x" * 256,
+        ):
+            for path in (f"blog/{name}", f"blog/{name}/page"):
+                with (
+                    self.subTest(path=path),
+                    self.assertRaisesRegex(DeployError, "unsafe output path"),
+                ):
+                    output_path(path)
+        self.refused(self.bundle({"blog/con.txt": b"x"}), "unsafe output path")
+
+    def test_names_forme_accepts(self) -> None:
+        for name in (
+            "console", "com0", "com10", "auxiliary.txt", "Constructor",
+            "prototype.js", "x" * 255,
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(output_path(f"blog/{name}"), f"blog/{name}")
+
+    def test_an_unusable_ownership_record(self) -> None:
+        for data, message in (
+            (b"not json", "not valid JSON"),
+            (b"[]", "not a JSON object"),
+            (b'{"version":1,"version":1}', "not valid JSON"),
+            (b'{"version":1,"owner":"other","destination":"","files":{}}',
+             "unusable ownership"),
+            (b"\xff\xfe", "not UTF-8"),
+        ):
+            with self.subTest(data=data):
+                self.commit({".forme/deployments/blog.json": data})
+                self.refused(self.bundle({"blog/index.html": b"x"}), message)
+
+    def test_an_unusable_publish_order_record(self) -> None:
+        for data in (
+            b"nonsense",
+            b'{"version":1,"owner":"blog","workflow":"w","runNumber":true}',
+            b'{"version":1,"owner":"blog","workflow":"w","runNumber":"9"}',
+        ):
+            with self.subTest(data=data):
+                self.commit({ORDER: data})
+                self.refused(
+                    self.bundle({"blog/index.html": b"x"}),
+                    "not valid JSON|publish-order",
+                )
+
+    def test_git_output_that_is_not_utf8_is_a_clean_error(self) -> None:
+        self.commit({os.fsdecode(b"arithmetic/\xff"): b"x"})
+        self.refused(self.bundle({"blog/index.html": b"x"}), "not UTF-8")
+
+
+class RunOrderTests(Fixture):
+    def publish_run(self, number: int, text: bytes, workflow=WORKFLOW) -> bool:
+        return self.publish(
+            self.bundle({"blog/index.html": text}), run=Run(workflow, number)
+        )
+
+    def test_an_older_run_does_not_roll_the_site_back(self) -> None:
+        self.assertTrue(self.publish_run(8, b"eight"))
+        before, said = self.tip(), []
+        published = self.publish(
+            self.bundle({"blog/index.html": b"seven"}),
+            run=Run(WORKFLOW, 7), log=said.append,
+        )
+        self.assertFalse(published)
+        self.assertEqual(self.tip(), before)
+        self.assertTrue(said[-1].startswith("::notice::"), said)
+
+    def test_the_same_run_again_and_a_later_run_publish(self) -> None:
+        self.assertTrue(self.publish_run(8, b"eight"))
+        self.assertTrue(self.publish_run(8, b"rebuilt"))
+        self.assertTrue(self.publish_run(9, b"nine"))
+        self.assertEqual(self.branch()["blog/index.html"], "nine")
+
+    def test_unchanged_files_still_advance_the_record(self) -> None:
+        self.assertTrue(self.publish_run(8, b"same"))
+        self.assertTrue(self.publish_run(10, b"same"))
+        self.assertFalse(self.publish_run(9, b"between"))
+        self.assertEqual(self.branch()["blog/index.html"], "same")
+
+    def test_a_renamed_workflow_starts_again(self) -> None:
+        self.assertTrue(self.publish_run(80, b"old name"))
+        self.assertTrue(self.publish_run(1, b"new name", workflow="o/r/new.yml"))
+
+    def test_a_newer_run_that_wins_the_race_is_kept(self) -> None:
+        done = []
+
+        def git(arguments, cwd, environment):
+            if arguments[0] == "push" and not done:
+                done.append(True)
+                self.publish_run(11, b"newer")
+            return run_git(arguments, cwd, environment)
+
+        self.assertFalse(
+            self.publish(self.bundle({"blog/index.html": b"older"}), git=git)
+        )
+        self.assertEqual(self.branch()["blog/index.html"], "newer")
+
+
+class PushFailureTests(Fixture):
+    def flaky(self, *, lands: bool, fetch_fails: bool, meanwhile=None):
+        """A runner whose first push reports failure, delivered or not."""
+        pushed: list[str] = []
+
+        def git(arguments, cwd, environment):
+            if arguments[0] == "push":
+                pushed.append(arguments[-1])
+                if len(pushed) == 1:
+                    if lands:
+                        run_git(arguments, cwd, environment)
+                    if meanwhile:
+                        meanwhile()
+                    return subprocess.CompletedProcess(arguments, 1, "", "boom")
+            if arguments[0] == "fetch" and fetch_fails:
+                return subprocess.CompletedProcess(arguments, 1, "", "boom")
+            return run_git(arguments, cwd, environment)
+
+        return git, pushed
+
+    def later_clock(self, _: float) -> None:
+        """Between attempts, move on so a rebuilt commit would differ."""
+        time.sleep(1.1)
+
+    def test_a_push_that_did_not_land_is_retried(self) -> None:
+        for fetch_fails in (False, True):
+            with self.subTest(fetch_fails=fetch_fails):
+                text = f"new {fetch_fails}".encode()
+                git, pushed = self.flaky(lands=False, fetch_fails=fetch_fails)
+                self.assertTrue(
+                    self.publish(self.bundle({"blog/index.html": text}), git=git)
+                )
+                self.assertEqual(len(pushed), 2)
+                self.assertEqual(pushed[0], pushed[1])
+                self.assertEqual(self.branch()["blog/index.html"], text.decode())
+
+    def test_landed_but_reported_failed_and_the_fetch_fails_too(self) -> None:
+        git, pushed = self.flaky(lands=True, fetch_fails=True)
+        self.assertTrue(
+            self.publish(
+                self.bundle({"blog/index.html": b"new"}),
+                git=git, sleep=self.later_clock,
+            )
+        )
+        self.assertEqual(len(pushed), 2)
+        self.assertEqual(pushed[0], pushed[1])
+        self.assertEqual(self.tip(), pushed[0].split(":")[0])
+
+    def test_landed_then_another_site_moved_the_branch(self) -> None:
+        def meanwhile() -> None:
+            self.git("pull", "--quiet", self.remote, "gh-pages", cwd=self.seed)
+            self.commit({"arithmetic/new.html": b"theirs"})
+
+        git, pushed = self.flaky(lands=True, fetch_fails=False, meanwhile=meanwhile)
+        self.assertTrue(
+            self.publish(self.bundle({"blog/index.html": b"new"}), git=git)
+        )
+        self.assertEqual(len(pushed), 1)
+        self.assertEqual(self.branch()["arithmetic/new.html"], "theirs")
+
+    def test_gives_up_when_every_push_fails(self) -> None:
+        def git(arguments, cwd, environment):
+            if arguments[0] == "push":
+                return subprocess.CompletedProcess(arguments, 1, "", "boom")
+            return run_git(arguments, cwd, environment)
+
+        self.refused(
+            self.bundle({"blog/index.html": b"new"}), "gave up .* boom", git=git
+        )
+
+
+class TokenTests(Fixture):
+    def test_the_token_is_never_in_argv_or_git_config(self) -> None:
+        url = "https://git.invalid/owner/repo.git"
+        secrets = (TOKEN, base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode())
+        calls, configs = [], []
+
+        def git(arguments, cwd, environment):
+            # git itself sends the https URL to the local repository, so the
+            # publisher behaves exactly as it does against a real server.
+            local = dict(environment)
+            add_setting(local, f"url.{self.remote}.insteadOf", url)
+            result = run_git(arguments, cwd, local)
+            calls.append((list(arguments), dict(environment)))
+            config = Path(cwd) / ".git" / "config"
+            if config.is_file():
+                configs.append(config.read_text("utf-8"))
+            return result
+
+        self.assertTrue(
+            self.publish(
+                self.bundle({"blog/index.html": b"new"}),
+                remote=url, token=TOKEN, git=git,
+                environment={**ENVIRONMENT, "GH_TOKEN": TOKEN},
+            )
+        )
+        self.assertIn(url, configs[-1])
+        for text in [*configs, *(" ".join(arguments) for arguments, _ in calls)]:
+            for secret in secrets:
+                self.assertNotIn(secret, text)
+        for arguments, environment in calls:
+            sent = any(secrets[1] in value for value in environment.values())
+            self.assertEqual(sent, arguments[0] in {"clone", "push", "fetch"})
+            self.assertNotIn("GH_TOKEN", environment)
+
+
 class CommandLineTests(Fixture):
     def test_runs_isolated_as_the_workflow_does(self) -> None:
         folder = self.bundle({"blog/index.html": b"cli"})
@@ -268,9 +513,30 @@ class CommandLineTests(Fixture):
              "--input-dir", str(folder), "--owner", "blog", "--allow", "blog/",
              "--remote", self.remote],
             cwd=self.root, check=True, capture_output=True,
-            env={**ENVIRONMENT, "GITHUB_ACTOR": "bot"},
+            env={
+                **ENVIRONMENT, "GITHUB_ACTOR": "bot", "GITHUB_RUN_NUMBER": "7",
+                "GITHUB_WORKFLOW_REF": f"{WORKFLOW}@refs/heads/main",
+            },
         )
         self.assertEqual(self.branch()["blog/index.html"], "cli")
+        record = json.loads(self.branch()[ORDER])
+        self.assertEqual((record["workflow"], record["runNumber"]), (WORKFLOW, 7))
+
+    def test_a_missing_or_bad_run_number_fails(self) -> None:
+        folder = self.bundle({"blog/index.html": b"cli"})
+        arguments = [
+            "--input-dir", str(folder), "--owner", "blog", "--allow", "blog/",
+            "--remote", self.remote,
+        ]
+        base = {
+            **ENVIRONMENT, "GITHUB_ACTOR": "bot",
+            "GITHUB_WORKFLOW_REF": f"{WORKFLOW}@refs/heads/main",
+        }
+        before = self.tip()
+        for extra in ({}, {"GITHUB_RUN_NUMBER": "0"}, {"GITHUB_RUN_NUMBER": "x"}):
+            with self.subTest(extra=extra):
+                self.assertEqual(main(arguments, {**base, **extra}), 1)
+        self.assertEqual(self.tip(), before)
 
     def test_no_token_and_no_remote_fails(self) -> None:
         self.assertEqual(
@@ -306,6 +572,8 @@ class WorkflowTests(unittest.TestCase):
                     ["actions/checkout", "actions/download-artifact"],
                 )
                 self.assertEqual(publisher.count("run:"), 1)
+                # No expression is spliced into the command line.
+                self.assertNotIn("${{", publisher.split("run:", 1)[1])
 
     def test_each_site_may_write_only_its_own_routes(self) -> None:
         routes = (ROOT / "code/sites/products/route-preservation.ts").read_text("utf-8")

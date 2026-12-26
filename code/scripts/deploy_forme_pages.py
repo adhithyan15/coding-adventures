@@ -41,6 +41,25 @@ names, in the reviewed workflow file, the only places this owner may write::
 
 A tampered build can change its own site, and nothing else.
 
+An old run never replaces a newer one
+=====================================
+
+"Re-run failed jobs" on last week's run would republish last week's files. So
+each publish also writes ``.forme/publish-order/<owner>.json``, in the same
+commit, naming the workflow file and its ``GITHUB_RUN_NUMBER``. That number
+rises with every new run and stays the same on a re-run. A run whose number is
+lower than the recorded one publishes nothing and says so (exit 0).
+
+Why this and not "is my commit still the newest on main?": it needs no history
+and no second copy of each workflow's path filters, it also orders manual and
+scheduled runs, and it is checked against the very commit the push builds on.
+
+To roll a site back on purpose, revert on ``main``: that is a new run. A
+renamed workflow file starts a new count, so its first run is accepted.
+
+Because the record changes with every new run, a new run commits even when the
+site's files are unchanged. Only a re-run of the last run publishes nothing.
+
 What it leaves out
 ==================
 
@@ -66,6 +85,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 # ``python3 -I`` leaves the script's own directory off the import path. Add just
@@ -84,6 +104,8 @@ from deploy_gh_pages import (
 )
 
 OWNERSHIP = ".forme/deployments/"
+#: Which run last published each site. Forme reads only ``deployments/``.
+ORDER = ".forme/publish-order/"
 MAX_FILES = 100_000
 MAX_FILE_BYTES = 100 * 1024 * 1024
 MAX_TOTAL_BYTES = 1024 * 1024 * 1024
@@ -91,9 +113,28 @@ MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 #: Paths handed to one git command; keeps the command line short.
 BATCH = 200
 
-#: One path segment, as Forme's ``validateOutputPath`` accepts it.
+# ``output_path`` mirrors ``validateOutputPath`` in
+# code/packages/typescript/forme-deploy-runner-core/src/manifest.ts: change the
+# two together. The segment pattern below already excludes what that function
+# rejects separately (leading "/", backslashes, drive letters, control
+# characters, a trailing space), and is ASCII only, so characters are bytes.
 SEGMENT = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=@-]+")
+WINDOWS_RESERVED = re.compile(
+    r"(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?", re.IGNORECASE
+)
+PROTOTYPE_SEGMENTS = frozenset({"__proto__", "constructor", "prototype"})
+#: Ours on top of Forme's: repository metadata, and the records above.
+RESERVED_SEGMENTS = frozenset({".git", ".forme", ".github"})
 OWNER = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+RUN_NUMBER = re.compile(r"[1-9][0-9]{0,17}")
+
+
+@dataclass(frozen=True)
+class Run:
+    """The workflow run that is publishing."""
+
+    workflow: str  # "owner/repo/.github/workflows/name.yml"
+    number: int
 
 
 def output_path(text: object) -> str:
@@ -105,8 +146,10 @@ def output_path(text: object) -> str:
             not SEGMENT.fullmatch(part)
             or part in {".", ".."}
             or part.endswith(".")
-            or part.lower() in {".git", ".forme", ".github"}
             or len(part) > 255
+            or WINDOWS_RESERVED.fullmatch(part)
+            or part in PROTOTYPE_SEGMENTS
+            or part.lower() in RESERVED_SEGMENTS
         ):
             raise DeployError(f"unsafe output path: {text!r}")
     return text
@@ -246,6 +289,34 @@ def serialise_ownership(owner: str, files: Mapping[str, tuple[str, str]]) -> byt
     return (json.dumps(record, separators=(",", ":")) + "\n").encode("ascii")
 
 
+def serialise_order(owner: str, run: Run) -> bytes:
+    """The bytes of a publish-order record."""
+    record = {
+        "version": 1,
+        "owner": owner,
+        "workflow": run.workflow,
+        "runNumber": run.number,
+    }
+    return (json.dumps(record, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def newer_run(data: bytes, owner: str, run: Run) -> int | None:
+    """The recorded run number if it is above this run's, else ``None``."""
+    record = parse_json(data, f"{ORDER}{owner}.json")
+    number = record.get("runNumber")
+    if (
+        record.get("version") != 1
+        or record.get("owner") != owner
+        or not isinstance(record.get("workflow"), str)
+        or type(number) is not int
+        or number < 1
+    ):
+        raise DeployError(f"unusable publish-order record: {ORDER}{owner}.json")
+    if record["workflow"] == run.workflow and number > run.number:
+        return number
+    return None
+
+
 def plan(
     entries: Mapping[str, tuple[str, str]],
     owners: Mapping[str, dict],
@@ -295,6 +366,7 @@ def deploy(
     allowed: Sequence[str],
     remote: str,
     author: Author,
+    run: Run,
     environment: Mapping[str, str],
     token: str | None,
     work_root: Path,
@@ -315,9 +387,19 @@ def deploy(
     networked = authorised(quiet, remote, token)
     checkout = work_root / BRANCH
     record_path = f"{OWNERSHIP}{owner}.json"
+    order_path = f"{ORDER}{owner}.json"
+
+    def invoke(arguments, cwd, env):
+        """Run git; output that is not UTF-8 is an error, not a traceback."""
+        try:
+            return git(arguments, cwd, env)
+        except UnicodeError as error:
+            raise DeployError(
+                f"git {arguments[0]} printed output that is not UTF-8"
+            ) from error
 
     def call(*arguments: str, cwd: Path = checkout, online: bool = False) -> str:
-        result = git(arguments, cwd, networked if online else quiet)
+        result = invoke(arguments, cwd, networked if online else quiet)
         if result.returncode != 0:
             raise DeployError(f"git {arguments[0]} failed: {result.stderr.strip()}")
         return result.stdout
@@ -350,6 +432,23 @@ def deploy(
             records[name] = record
         return records
 
+    def superseded(entries: Mapping[str, tuple[str, str]]) -> bool:
+        """True, with a notice, if a newer run has already published."""
+        if order_path not in entries:
+            return False
+        mode, sha = entries[order_path]
+        if mode != "100644":
+            raise DeployError(f"unexpected publish-order entry: {order_path}")
+        number = newer_run(call("cat-file", "blob", sha).encode(), owner, run)
+        if number is None:
+            return False
+        log(
+            f"::notice::{owner}: not publishing. Run {number} of this workflow "
+            f"already published, and this is the older run {run.number}. "
+            "Start a new run to deploy again."
+        )
+        return True
+
     def store(files: Mapping[Path, str]) -> None:
         """Write blobs, and check git named them as we expected."""
         items = list(files.items())
@@ -374,36 +473,47 @@ def deploy(
     record_file = work_root / "ownership.json"
     record_file.write_bytes(record)
     record_sha = blob_sha(record)
-    store({record_file: record_sha})
+    order_file = work_root / "publish-order.json"
+    order = serialise_order(owner, run)
+    order_file.write_bytes(order)
+    order_sha = blob_sha(order)
+    store({record_file: record_sha, order_file: order_sha})
 
     base = call("rev-parse", "HEAD").strip()
+    ours = ""  # empty until our commit sits on ``base``
     for attempt in range(1, ATTEMPTS + 1):
-        entries = tree(base)
-        stale = plan(entries, ownership(entries), owner, desired, allowed)
-        call("read-tree", base)
-        for start in range(0, len(stale), BATCH):
-            call("update-index", "--force-remove", "--", *stale[start : start + BATCH])
-        added = [(path, sha) for path, (_, sha, _) in desired.items()]
-        added.append((record_path, record_sha))
-        for start in range(0, len(added), BATCH):
-            call(
-                "update-index", "--add",
-                *(
-                    argument
-                    for path, sha in added[start : start + BATCH]
-                    for argument in ("--cacheinfo", f"100644,{sha},{path}")
-                ),
-            )  # fmt: skip
-        written_tree = call("write-tree").strip()
-        if written_tree == call("rev-parse", f"{base}^{{tree}}").strip():
-            log(f"{owner}: already up to date, nothing to publish")
-            return False
-        ours = call(
-            "-c", f"user.name={author.name}", "-c", f"user.email={author.email}",
-            "-c", "commit.gpgsign=false",
-            "commit-tree", written_tree, "-p", base, "-m", f"forme deploy: {owner}",
-        ).strip()  # fmt: skip
-        push = git(
+        if not ours:
+            entries = tree(base)
+            if superseded(entries):
+                return False
+            stale = plan(entries, ownership(entries), owner, desired, allowed)
+            call("read-tree", base)
+            for start in range(0, len(stale), BATCH):
+                batch = stale[start : start + BATCH]
+                call("update-index", "--force-remove", "--", *batch)
+            added = [(path, sha) for path, (_, sha, _) in desired.items()]
+            added += [(record_path, record_sha), (order_path, order_sha)]
+            for start in range(0, len(added), BATCH):
+                call(
+                    "update-index", "--add",
+                    *(
+                        argument
+                        for path, sha in added[start : start + BATCH]
+                        for argument in ("--cacheinfo", f"100644,{sha},{path}")
+                    ),
+                )  # fmt: skip
+            written_tree = call("write-tree").strip()
+            if written_tree == call("rev-parse", f"{base}^{{tree}}").strip():
+                log(f"{owner}: already up to date, nothing to publish")
+                return False
+            ours = call(
+                "-c", f"user.name={author.name}",
+                "-c", f"user.email={author.email}",
+                "-c", "commit.gpgsign=false",
+                "commit-tree", written_tree, "-p", base,
+                "-m", f"forme deploy: {owner}",
+            ).strip()  # fmt: skip
+        push = invoke(
             ("push", "--quiet", "origin", f"{ours}:refs/heads/{BRANCH}"),
             checkout,
             networked,
@@ -412,8 +522,10 @@ def deploy(
             log(f"{owner}: published to {BRANCH} as {ours}")
             return True
 
-        # Refused or broken off: ask the server where the branch is now.
-        fetch = git(
+        # Refused or broken off. Ask the server where the branch is now; if
+        # even that fails, push the same commit again. A new commit would be
+        # refused if this one had in fact landed.
+        fetch = invoke(
             ("fetch", "--quiet", "--depth=1", "--no-tags", "origin", BRANCH),
             checkout,
             networked,
@@ -425,11 +537,20 @@ def deploy(
             log(f"{owner}: published to {BRANCH} as {ours}")
             return True
         if tip and tip != base:
-            # Another site may move the branch; a newer deploy of *this* site
-            # must not be overwritten by an older one arriving second.
-            if tree(tip).get(record_path) != entries.get(record_path):
+            moved = tree(tip)
+            if (
+                moved.get(record_path) == ("100644", record_sha)
+                and moved.get(order_path) == ("100644", order_sha)
+            ):  # it landed, and another writer has since added to the branch
+                log(f"{owner}: published to {BRANCH}")
+                return True
+            if superseded(moved):
+                return False
+            # Another site may move the branch; a deploy of *this* site that
+            # carries no run number must not be overwritten.
+            if moved.get(record_path) != entries.get(record_path):
                 raise DeployError(f"another deploy of {owner} got there first")
-            base = tip
+            base, ours = tip, ""
         if attempt < ATTEMPTS:
             log(f"push failed; retrying (attempt {attempt} of {ATTEMPTS})")
             sleep(2**attempt)
@@ -461,6 +582,10 @@ def main(
                 environment["GITHUB_SERVER_URL"], environment["GITHUB_REPOSITORY"]
             )
         actor = environment["GITHUB_ACTOR"]
+        number = environment["GITHUB_RUN_NUMBER"]
+        if not RUN_NUMBER.fullmatch(number):
+            raise DeployError(f"GITHUB_RUN_NUMBER is not a run number: {number!r}")
+        workflow = environment["GITHUB_WORKFLOW_REF"].partition("@")[0]
         with tempfile.TemporaryDirectory(prefix="forme-pages-") as work:
             deploy(
                 input_dir=args.input_dir.absolute(),
@@ -468,6 +593,7 @@ def main(
                 allowed=args.allow,
                 remote=remote,
                 author=Author(actor, f"{actor}@users.noreply.github.com"),
+                run=Run(workflow, int(number)),
                 environment=environment,
                 token=token,
                 work_root=Path(work),
