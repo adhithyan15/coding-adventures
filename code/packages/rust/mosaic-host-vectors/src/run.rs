@@ -131,6 +131,7 @@ pub enum Progress {
 /// Why a driver could not do what it was asked. Closed, and carries no text,
 /// so that a driver cannot push untrusted words into a report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DriveError {
     /// There is nothing here to drive (for example, a stub). `NotLive`.
     Unavailable,
@@ -200,6 +201,7 @@ pub struct Drivers<'a> {
 
 /// Why something did not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NotLive {
     /// The vector does not name this profile.
     ProfileNotListed,
@@ -215,6 +217,7 @@ pub enum NotLive {
 
 /// What was wrong. Closed; carries no text from the vector or the driver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FailureKind {
     /// The driver in this slot says it implements the other mode.
     WrongDriver,

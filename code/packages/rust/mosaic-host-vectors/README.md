@@ -150,6 +150,12 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 | transcript differs (events, port calls, props, tree) | `Fail` naming the first differing index |
 | a host that loses events | `Fail` (negative control in `tests/counter.rs`) |
 
+## Compatibility
+
+`Profile`, `Role`, `State`, `Action`, `Lifecycle`, `Step`, `ErrorKind`,
+`FailureKind`, `NotLive` and `DriveError` are `#[non_exhaustive]`: they will
+grow, so match them with a `_` arm. `src/growth.rs` checks this.
+
 ## Known gaps
 
 - The name rule (`src/names.rs`) and `mosaic-semantics`' rule must converge

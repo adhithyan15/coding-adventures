@@ -47,6 +47,7 @@ pub const MAX_ADVANCE_MILLIS: u64 = 100 * 366 * 24 * 60 * 60 * 1000;
 
 /// What was wrong. Closed, and carries no input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ErrorKind {
     /// The file is larger than [`MAX_BYTES`].
     TooLarge,
