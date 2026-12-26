@@ -1,0 +1,74 @@
+/**
+ * # Budgets: every dimension of the tree is bounded
+ *
+ * BR05 §3: "Bounded everything". One frozen {@link DomEnvBudget} belongs to
+ * each environment, and every operation checks the limits it could cross
+ * *before* it changes anything, so a refused operation leaves the tree as it
+ * was.
+ *
+ * | limit | default | what it stops | CWE |
+ * |---|---|---|---|
+ * | `maxDepth` | 512 | a chain of nested nodes | 674 |
+ * | `maxNodes` | 100,000 | one tree with too many nodes | 400, 770 |
+ * | `maxAttributesPerElement` | 256 | attribute flooding | 770 |
+ * | `maxNameBytes` | 256 | huge element and attribute names | 770 |
+ * | `maxValueBytes` | 1 MiB | huge attribute values | 770 |
+ * | `maxTextBytes` | 4 MiB | huge text nodes | 770 |
+ * | `maxTextOutputBytes` | 16 MiB | one `textContent` result, however many nodes share a stored string | 400, 770 |
+ *
+ * The values are BR04's (`dom-port`), whose depth is the one Blink allows.
+ * Later slices add their own fields (listeners, selectors, markup, records).
+ *
+ * `maxNodes` counts the nodes of **one tree**: the document's, or a detached
+ * one. A garbage-collected library cannot know how many unreferenced nodes are
+ * still alive, and a lifetime counter would fail long test files for nothing.
+ * A tree is the only thing that dom-env walks, so it is the thing to bound.
+ */
+/** The defaults in the table above. Frozen. */
+export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
+  maxDepth: 512,
+  maxNodes: 100_000,
+  maxAttributesPerElement: 256,
+  maxNameBytes: 256,
+  maxValueBytes: 1024 * 1024,
+  maxTextBytes: 4 * 1024 * 1024,
+  maxTextOutputBytes: 16 * 1024 * 1024,
+});
+
+/** Every limit of one environment. */
+export interface DomEnvBudget {
+  readonly maxDepth: number;
+  readonly maxNodes: number;
+  readonly maxAttributesPerElement: number;
+  readonly maxNameBytes: number;
+  readonly maxValueBytes: number;
+  readonly maxTextBytes: number;
+  readonly maxTextOutputBytes: number;
+}
+
+/**
+ * A frozen budget: the defaults, with the caller's own values on top.
+ *
+ * The type says `Partial<DomEnvBudget>`, but at run time a caller can pass
+ * anything, and a limit of `NaN` makes `count > limit` false for ever: the
+ * limit is silently off (CWE-1284). So every value must be a positive safe
+ * integer, unknown keys are refused (a misspelt limit must not be ignored),
+ * only own properties count (CWE-1321), and each is read exactly once.
+ */
+export function createDomEnvBudget(overrides: Partial<DomEnvBudget> = {}): DomEnvBudget {
+  if (typeof overrides !== "object" || overrides === null) {
+    throw new TypeError("budget must be an object");
+  }
+  const result: Record<string, number> = Object.assign(Object.create(null), DEFAULT_DOM_ENV_BUDGET);
+  for (const key of Object.keys(overrides)) {
+    if (!Object.hasOwn(DEFAULT_DOM_ENV_BUDGET, key)) throw new TypeError("unknown budget limit");
+    const value = (overrides as Record<string, unknown>)[key];
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+      throw new TypeError(`budget limit ${key} must be a positive safe integer`);
+    }
+    result[key] = value;
+  }
+  return Object.freeze({ ...result }) as unknown as DomEnvBudget;
+}
+Object.freeze(createDomEnvBudget.prototype);
+Object.freeze(createDomEnvBudget);

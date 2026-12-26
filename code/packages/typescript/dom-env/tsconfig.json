@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "strict": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "lib": ["ES2022"],
+    "types": [],
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "noEmitOnError": true
+  },
+  "files": ["src/index.ts", "src/errors.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/document.ts", "src/environment.ts"],
+  "include": []
+}
