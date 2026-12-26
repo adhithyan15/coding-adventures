@@ -7,7 +7,7 @@ Live demo: https://adhithyan15.github.io/coding-adventures/crypto/
 The app uses the same layered architecture as other visualizers in the repository:
 
 1. `@coding-adventures/caesar-cipher` provides the Caesar cipher encrypt/decrypt, brute force, and frequency analysis functions.
-2. `@coding-adventures/lattice-transpiler` compiles the app's `.lattice` styles into CSS in the browser.
+2. `@coding-adventures/vite-plugin-lattice` compiles the app's `.lattice` styles into CSS at build time, so the browser never receives the Lattice compiler.
 3. The React app renders interactive panels that expose each step of the encryption process.
 4. The output panel can copy the current ciphertext to the clipboard for quick reuse.
 

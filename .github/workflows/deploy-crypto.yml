@@ -33,6 +33,7 @@
 #   lattice-transpiler    — depends on lattice-ast-to-css, lattice-parser,
 #                           lattice-lexer, grammar-tools, parser, lexer,
 #                           directed-graph, state-machine
+#   vite-plugin-lattice   — build-time only; depends on lattice-transpiler
 #   atbash-cipher         — no runtime local deps
 #   caesar-cipher         — no runtime local deps
 #   cryptography-visualizer (app)
@@ -46,6 +47,7 @@ on:
       - "code/programs/typescript/cryptography-visualizer/**"
       - "code/packages/typescript/atbash-cipher/**"
       - "code/packages/typescript/caesar-cipher/**"
+      - "code/packages/typescript/vite-plugin-lattice/**"
       - "code/packages/typescript/lattice-transpiler/**"
       - "code/packages/typescript/lattice-ast-to-css/**"
       - "code/packages/typescript/lattice-parser/**"
@@ -93,6 +95,7 @@ jobs:
           cd ../lattice-parser && npm install
           cd ../lattice-ast-to-css && npm install
           cd ../lattice-transpiler && npm install
+          cd ../vite-plugin-lattice && npm install
           cd ../atbash-cipher && npm install
           cd ../caesar-cipher && npm install
 
