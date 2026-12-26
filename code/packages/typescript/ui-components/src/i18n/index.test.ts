@@ -12,7 +12,7 @@
  * The useTranslation hook is tested separately since it requires React.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   initI18n,
   translate,

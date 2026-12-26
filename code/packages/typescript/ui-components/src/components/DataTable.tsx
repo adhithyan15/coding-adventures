@@ -69,6 +69,7 @@
 
 import { useRef, useEffect, useState } from "react";
 import type { TableBaseProps, ColumnDef } from "./Table.js";
+import type { TableHost } from "../ports.js";
 import { resolveCellValue } from "./Table.js";
 import { useColumnResize, MIN_COL_WIDTH } from "../hooks/useColumnResize.js";
 
@@ -141,7 +142,8 @@ export function DataTable<T>({
   className = "table",
   resizable = false,
   onColumnResize,
-}: TableBaseProps<T>) {
+  host,
+}: TableBaseProps<T> & { host: TableHost }) {
   const getKey = rowKey ?? ((_row: T, index: number) => index);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -155,7 +157,7 @@ export function DataTable<T>({
   }, []);
 
   const { getColumnWidth, startResize, handleResizeKeyDown, isResizing } =
-    useColumnResize({ direction, onColumnResize });
+    useColumnResize({ dragTarget: host.dragTarget, direction, onColumnResize });
 
   const containerClass = [
     className,

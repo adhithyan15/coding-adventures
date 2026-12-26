@@ -2,10 +2,15 @@
  * BranchGroup.test.tsx — Tests for the collapsible branch wrapper.
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import "@testing-library/jest-dom";
+import { afterEach, describe, fn, it } from "@coding-adventures/test-bootstrap";
+import { createExpect } from "@coding-adventures/test-bootstrap";
+import * as dom from "@testing-library/jest-dom/matchers";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { BranchGroup } from "./BranchGroup.js";
+
+const expect = createExpect(dom);
+
+afterEach(cleanup);
 
 describe("BranchGroup", () => {
   it("renders label", () => {
@@ -43,7 +48,7 @@ describe("BranchGroup", () => {
   });
 
   it("inactive + collapsed: clicking summary calls onToggleCollapse", () => {
-    const onToggle = vi.fn();
+    const onToggle = fn();
     render(
       <BranchGroup
         label="If no:"

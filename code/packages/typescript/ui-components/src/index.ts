@@ -54,6 +54,17 @@ export type { UseTabsOptions, TabProps } from "./hooks/useTabs.js";
 export type { LocaleMap } from "./i18n/index.js";
 
 // Components
+export type {
+  CanvasHost,
+  CanvasSurface,
+  DragTarget,
+  FrameScheduler,
+  MatchMedia,
+  MediaQueryState,
+  TableHost,
+} from "./ports.js";
+export { MAX_PIXEL_RATIO, safePixelRatio } from "./ports.js";
+
 export { TabList } from "./components/TabList.js";
 export { SliderControl } from "./components/SliderControl.js";
 export { TreeView } from "./components/TreeView.js";

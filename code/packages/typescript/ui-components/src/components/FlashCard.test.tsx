@@ -1,6 +1,8 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { render, screen, cleanup } from "@testing-library/react";
 import { FlashCard } from "./FlashCard.js";
+
+afterEach(cleanup);
 
 describe("FlashCard", () => {
   it("renders the front text", () => {

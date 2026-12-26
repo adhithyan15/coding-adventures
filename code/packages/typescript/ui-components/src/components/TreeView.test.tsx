@@ -5,11 +5,16 @@
  * ARIA attributes, and the toggle callback.
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import "@testing-library/jest-dom";
+import { afterEach, describe, fn, it } from "@coding-adventures/test-bootstrap";
+import { createExpect } from "@coding-adventures/test-bootstrap";
+import * as dom from "@testing-library/jest-dom/matchers";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { TreeView } from "./TreeView.js";
 import type { TreeViewNode } from "./TreeView.js";
+
+const expect = createExpect(dom);
+
+afterEach(cleanup);
 
 interface TestNode extends TreeViewNode {
   label: string;
@@ -136,7 +141,7 @@ describe("TreeView", () => {
   });
 
   it("calls onToggleExpand when toggle button clicked", () => {
-    const onToggle = vi.fn();
+    const onToggle = fn();
     render(
       <TreeView
         nodes={nestedNodes}

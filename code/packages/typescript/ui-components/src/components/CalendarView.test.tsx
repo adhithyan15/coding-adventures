@@ -32,12 +32,17 @@
  * 22. Items with dueTime appear under the timed slot, untimed in "All Day".
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import "@testing-library/jest-dom";
+import { afterEach, beforeEach, describe, it } from "@coding-adventures/test-bootstrap";
+import { createExpect } from "@coding-adventures/test-bootstrap";
+import * as dom from "@testing-library/jest-dom/matchers";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import React from "react";
 import { CalendarView } from "./CalendarView.js";
 import type { CalendarItem } from "./CalendarView.js";
+
+const expect = createExpect(dom);
+
+afterEach(cleanup);
 
 // ── Test fixture type ────────────────────────────────────────────────────────
 
@@ -62,15 +67,7 @@ function makeItem(
 
 const FROZEN_DATE = new Date(2026, 2, 15); // March 15, 2026
 const FROZEN_DATE_STR = "2026-03-15";
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(FROZEN_DATE);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-});
+const now = (): Date => new Date(FROZEN_DATE);
 
 // ── Simple render helpers ────────────────────────────────────────────────────
 
@@ -80,6 +77,7 @@ function renderCalendar(
 ) {
   return render(
     <CalendarView<TestItem>
+     now={now}
       items={items}
       granularity="month"
       renderItem={(item) => <span data-testid={`item-${item.id}`}>{item.title}</span>}
@@ -95,6 +93,7 @@ function renderWeekCalendar(
 ) {
   return render(
     <CalendarView<TestItem>
+      now={now}
       items={items}
       granularity="week"
       renderItem={(item) => <span data-testid={`item-${item.id}`}>{item.title}</span>}
@@ -110,6 +109,7 @@ function renderAgendaCalendar(
 ) {
   return render(
     <CalendarView<TestItem>
+      now={now}
       items={items}
       granularity="agenda"
       renderItem={(item) => <span data-testid={`item-${item.id}`}>{item.title}</span>}
@@ -240,6 +240,7 @@ describe("CalendarView — month granularity", () => {
     const item = makeItem("p", "2026-03-10", "Priority task", "high");
     render(
       <CalendarView<TestItem>
+        now={now}
         items={[item]}
         granularity="month"
         renderItem={(i) => (

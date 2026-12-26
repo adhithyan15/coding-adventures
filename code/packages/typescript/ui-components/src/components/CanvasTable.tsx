@@ -57,6 +57,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { TableBaseProps, ColumnDef } from "./Table.js";
+import { safePixelRatio, type CanvasHost } from "../ports.js";
 import { resolveCellValue } from "./Table.js";
 import { useCanvasTheme, type CanvasTheme } from "../hooks/useCanvasTheme.js";
 import { useGridKeyboard } from "../hooks/useGridKeyboard.js";
@@ -457,7 +458,8 @@ export function CanvasTable<T>({
   className = "table",
   resizable = false,
   onColumnResize,
-}: TableBaseProps<T>) {
+  host,
+}: TableBaseProps<T> & { host: CanvasHost }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const theme = useCanvasTheme(containerRef);
@@ -482,7 +484,7 @@ export function CanvasTable<T>({
     handleResizeKeyDown,
     isResizing,
     columnWidths,
-  } = useColumnResize({ direction, onColumnResize });
+  } = useColumnResize({ dragTarget: host.dragTarget, direction, onColumnResize });
 
   const widthRef = useRef(800);
 
@@ -520,35 +522,41 @@ export function CanvasTable<T>({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    // The picture is decoration over the ARIA grid below, which holds the same
+    // cells. A surface that fails leaves the grid working, and no more drawn
+    // (CWE-703, CWE-755).
+    try {
+      const ctx = host.canvas.context(canvas);
+      if (!ctx) return;
 
-    const dpr =
-      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    const widths = resolveWidths(columns, getColumnWidth, resizable);
-    const layouts = computeColumnLayout(widths, widthRef.current);
-    const logicalW = Math.max(
-      layouts.reduce((s, l) => s + l.width, 0),
-      widthRef.current,
-    );
-    const logicalH = ROW_HEIGHT + data.length * ROW_HEIGHT;
+      const dpr = safePixelRatio(host.canvas.pixelRatio());
+      const widths = resolveWidths(columns, getColumnWidth, resizable);
+      const layouts = computeColumnLayout(widths, widthRef.current);
+      const logicalW = Math.max(
+        layouts.reduce((s, l) => s + l.width, 0),
+        widthRef.current,
+      );
+      const logicalH = ROW_HEIGHT + data.length * ROW_HEIGHT;
 
-    // Set canvas dimensions for DPR
-    canvas.width = logicalW * dpr;
-    canvas.height = logicalH * dpr;
-    canvas.style.width = `${logicalW}px`;
-    canvas.style.height = `${logicalH}px`;
+      // Set canvas dimensions for DPR
+      canvas.width = logicalW * dpr;
+      canvas.height = logicalH * dpr;
+      canvas.style.width = `${logicalW}px`;
+      canvas.style.height = `${logicalH}px`;
 
-    // Scale for DPR, then let paint-vm-canvas handle the rest. The VM will
-    // clear the viewport and paint the scene background itself; the extra
-    // clearRect below is defensive in case the scene omits a background.
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, logicalW, logicalH);
+      // Scale for DPR, then let paint-vm-canvas handle the rest. The VM will
+      // clear the viewport and paint the scene background itself; the extra
+      // clearRect below is defensive in case the scene omits a background.
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, logicalW, logicalH);
 
-    // Build the scene and dispatch it through the paint VM.
-    const scene = buildTableScene(columns, data, layouts, logicalW, theme);
-    canvasPaintVM.execute(scene, ctx);
-  }, [columns, data, theme, getColumnWidth, resizable]);
+      // Build the scene and dispatch it through the paint VM.
+      const scene = buildTableScene(columns, data, layouts, logicalW, theme);
+      canvasPaintVM.execute(scene, ctx);
+    } catch {
+      // Nothing to put right: the next change draws again from the start.
+    }
+  }, [columns, data, theme, getColumnWidth, resizable, host.canvas]);
 
   useEffect(() => {
     draw();

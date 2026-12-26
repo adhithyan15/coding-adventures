@@ -12,16 +12,18 @@
  *   6. The onChange callback fires with the numeric value
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { afterEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { SliderControl } from "./SliderControl.js";
+
+afterEach(cleanup);
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
 
 function renderSlider(
   overrides: Partial<Parameters<typeof SliderControl>[0]> = {},
 ) {
-  const onChange = vi.fn();
+  const onChange = fn();
   const result = render(
     <SliderControl
       label="Gate Voltage"

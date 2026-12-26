@@ -52,6 +52,7 @@
  */
 
 import { useState, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import type { DragTarget } from "../ports.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -71,6 +72,9 @@ const STEP_COARSE = 50;
 // ---------------------------------------------------------------------------
 
 export interface UseColumnResizeOptions {
+  /** Where the drag is followed; `document` in a browser. */
+  dragTarget: DragTarget;
+
   /** Text direction — affects drag delta and arrow key mapping. */
   direction?: "ltr" | "rtl";
 
@@ -119,9 +123,10 @@ export interface UseColumnResizeReturn {
 // ---------------------------------------------------------------------------
 
 export function useColumnResize({
+  dragTarget,
   direction = "ltr",
   onColumnResize,
-}: UseColumnResizeOptions = {}): UseColumnResizeReturn {
+}: UseColumnResizeOptions): UseColumnResizeReturn {
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const dragRef = useRef<DragState | null>(null);
   const [isResizing, setIsResizing] = useState(false);
@@ -172,14 +177,27 @@ export function useColumnResize({
       setIsResizing(false);
     };
 
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
-
-    return () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
+    const release = () => {
+      try {
+        dragTarget.removeEventListener("mousemove", onMouseMove);
+        dragTarget.removeEventListener("mouseup", onMouseUp);
+      } catch {
+        // The target is gone; there is nothing left listening to take off.
+      }
     };
-  }, [isResizing]);
+    try {
+      dragTarget.addEventListener("mousemove", onMouseMove);
+      dragTarget.addEventListener("mouseup", onMouseUp);
+    } catch {
+      // Without the pointer there is no drag. The keyboard still resizes.
+      release();
+      dragRef.current = null;
+      setIsResizing(false);
+      return undefined;
+    }
+
+    return release;
+  }, [isResizing, dragTarget]);
 
   // -------------------------------------------------------------------------
   // Keyboard resize

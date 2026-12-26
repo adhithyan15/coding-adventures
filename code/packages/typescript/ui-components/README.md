@@ -43,6 +43,23 @@ npm install
 
 ## Usage
 
+Whatever a component needs from the browser, the application passes in (see
+`src/ports.ts`). Make these once, outside any component:
+
+```ts
+const frames = {
+  now: () => performance.now(),
+  request: (cb: (t: number) => void) => requestAnimationFrame(cb),
+  cancel: (id: number) => cancelAnimationFrame(id),
+};
+const matchMedia = (query: string) => window.matchMedia(query);
+const host = {
+  dragTarget: document,
+  canvas: { context: (c: HTMLCanvasElement) => c.getContext("2d"), pixelRatio: () => window.devicePixelRatio },
+};
+const now = () => new Date(); // CalendarView's `now`
+```
+
 ### TabList
 
 The `TabList` component implements the full WAI-ARIA Tabs pattern. It handles keyboard navigation (ArrowRight/Left/Up/Down, Home, End) and roving tabindex automatically.
@@ -156,7 +173,7 @@ Low-level hook for running code on every animation frame with delta timing.
 import { useAnimationFrame } from "@coding-adventures/ui-components";
 
 function ParticleSystem({ running }: { running: boolean }) {
-  useAnimationFrame((deltaMs) => {
+  useAnimationFrame(frames, (deltaMs) => {
     // Move particles based on elapsed time
     particles.forEach(p => p.update(deltaMs));
   }, running);
@@ -174,6 +191,7 @@ import { useAutoStep } from "@coding-adventures/ui-components";
 
 function Simulation({ speed }: { speed: number }) {
   useAutoStep(
+    frames,
     () => simulator.step(),  // Called N times per second
     speed,                    // e.g., 100 steps/sec
     true,                     // active
@@ -189,7 +207,7 @@ Detects the user's `prefers-reduced-motion` preference. Use this to disable part
 import { useReducedMotion } from "@coding-adventures/ui-components";
 
 function Visualization() {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotion(matchMedia);
 
   return reducedMotion
     ? <StaticDiagram />
@@ -217,10 +235,10 @@ const people: Person[] = [
 ];
 
 // HTML backend (default) — semantic <table>, accessible out of the box:
-<Table<Person> columns={columns} data={people} ariaLabel="People" />
+<Table<Person> host={host} columns={columns} data={people} ariaLabel="People" />
 
 // Canvas backend — 2D canvas rendering with ARIA grid overlay:
-<Table<Person> columns={columns} data={people} renderer="canvas" ariaLabel="People" />
+<Table<Person> host={host} columns={columns} data={people} renderer="canvas" ariaLabel="People" />
 ```
 
 You can also import the backends directly:
@@ -229,10 +247,10 @@ You can also import the backends directly:
 import { DataTable, CanvasTable } from "@coding-adventures/ui-components";
 
 // HTML backend only (tree-shakes out Canvas code):
-<DataTable columns={columns} data={people} />
+<DataTable host={host} columns={columns} data={people} />
 
 // Canvas backend only (tree-shakes out HTML code):
-<CanvasTable columns={columns} data={people} />
+<CanvasTable host={host} columns={columns} data={people} />
 ```
 
 Column definitions support property-key accessors (`accessor: "name"`) and function accessors (`accessor: (row) => row.first + " " + row.last`) for computed columns. Columns accept `width` (CSS string or pixel number) and `align` ("left", "center", "right").

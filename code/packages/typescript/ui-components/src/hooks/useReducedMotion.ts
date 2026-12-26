@@ -11,19 +11,34 @@
  */
 
 import { useState, useEffect } from "react";
+import type { MatchMedia } from "../ports.js";
 
-export function useReducedMotion(): boolean {
+const QUERY = "(prefers-reduced-motion: reduce)";
+
+/**
+ * @param matchMedia - The host's media queries. Where it throws, motion is not
+ * reduced and no change is heard: a preference that cannot be read must not
+ * take the page down with it.
+ */
+export function useReducedMotion(matchMedia: MatchMedia): boolean {
   const [prefersReduced, setPrefersReduced] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    try {
+      return matchMedia(QUERY).matches === true;
+    } catch {
+      return false;
+    }
   });
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const handler = (e: MediaQueryListEvent) => setPrefersReduced(e.matches);
-    mediaQuery.addEventListener("change", handler);
-    return () => mediaQuery.removeEventListener("change", handler);
-  }, []);
+    const handler = (e: { matches: boolean }) => setPrefersReduced(e.matches === true);
+    try {
+      const mediaQuery = matchMedia(QUERY);
+      mediaQuery.addEventListener("change", handler);
+      return () => mediaQuery.removeEventListener("change", handler);
+    } catch {
+      return undefined;
+    }
+  }, [matchMedia]);
 
   return prefersReduced;
 }

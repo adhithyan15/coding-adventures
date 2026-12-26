@@ -1,7 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { afterEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { RatingButtons } from "./RatingButtons.js";
 import type { Rating } from "./RatingButtons.js";
+
+afterEach(cleanup);
 
 describe("RatingButtons", () => {
   it("renders all four rating buttons", () => {
@@ -13,28 +15,28 @@ describe("RatingButtons", () => {
   });
 
   it("calls onRate with 'again' when Again is clicked", () => {
-    const onRate = vi.fn();
+    const onRate = fn();
     render(<RatingButtons onRate={onRate} />);
     fireEvent.click(screen.getByText("Again"));
     expect(onRate).toHaveBeenCalledWith("again");
   });
 
   it("calls onRate with 'hard' when Hard is clicked", () => {
-    const onRate = vi.fn();
+    const onRate = fn();
     render(<RatingButtons onRate={onRate} />);
     fireEvent.click(screen.getByText("Hard"));
     expect(onRate).toHaveBeenCalledWith("hard");
   });
 
   it("calls onRate with 'good' when Good is clicked", () => {
-    const onRate = vi.fn();
+    const onRate = fn();
     render(<RatingButtons onRate={onRate} />);
     fireEvent.click(screen.getByText("Good"));
     expect(onRate).toHaveBeenCalledWith("good");
   });
 
   it("calls onRate with 'easy' when Easy is clicked", () => {
-    const onRate = vi.fn();
+    const onRate = fn();
     render(<RatingButtons onRate={onRate} />);
     fireEvent.click(screen.getByText("Easy"));
     expect(onRate).toHaveBeenCalledWith("easy");
@@ -49,7 +51,7 @@ describe("RatingButtons", () => {
   });
 
   it("does not call onRate when disabled buttons are clicked", () => {
-    const onRate = vi.fn();
+    const onRate = fn();
     render(<RatingButtons onRate={onRate} disabled={true} />);
     fireEvent.click(screen.getByText("Good"));
     expect(onRate).not.toHaveBeenCalled();

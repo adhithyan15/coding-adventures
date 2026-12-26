@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { afterEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { renderHook, act, cleanup } from "@testing-library/react";
 import { useGridKeyboard } from "./useGridKeyboard.js";
 
 describe("useGridKeyboard", () => {
@@ -157,13 +157,13 @@ function createKeyEvent(
     key,
     ctrlKey: opts.ctrlKey ?? false,
     metaKey: opts.metaKey ?? false,
-    preventDefault: vi.fn(),
+    preventDefault: fn(),
     currentTarget: {
-      querySelector: vi.fn(() => null),
+      querySelector: fn(() => null),
     },
   } as unknown as React.KeyboardEvent;
 }
 
-// vi is imported globally by vitest
-import { vi } from "vitest";
 import type React from "react";
+
+afterEach(cleanup);

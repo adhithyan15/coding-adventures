@@ -7,6 +7,14 @@
  */
 
 import { useRef, useEffect, useCallback } from "react";
+import type { FrameScheduler } from "../ports.js";
+
+/**
+ * The longest step one frame is taken to be. A tab left hidden, or a clock
+ * that jumps, would otherwise ask {@link useAutoStep} for millions of steps in
+ * one turn (CWE-400, CWE-835).
+ */
+export const MAX_FRAME_DELTA_MS = 1000;
 
 /**
  * Hook that calls a callback on each animation frame.
@@ -18,11 +26,14 @@ import { useRef, useEffect, useCallback } from "react";
  * @param active - Whether the animation loop is running.
  */
 export function useAnimationFrame(
+  frames: FrameScheduler,
   callback: (deltaMs: number) => void,
   active: boolean,
 ): void {
   const callbackRef = useRef(callback);
   const lastTimeRef = useRef<number>(0);
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
 
   useEffect(() => {
     callbackRef.current = callback;
@@ -31,20 +42,38 @@ export function useAnimationFrame(
   useEffect(() => {
     if (!active) return;
 
-    let frameId: number;
+    const scheduler = framesRef.current;
+    let frameId = 0;
+    let stopped = false;
+    // A host that cannot give a frame stops the loop, not the component.
+    const request = (callback: (time: number) => void): void => {
+      try {
+        frameId = scheduler.request(callback);
+      } catch {
+        stopped = true;
+      }
+    };
 
     const tick = (timestamp: number) => {
-      const delta = lastTimeRef.current ? timestamp - lastTimeRef.current : 0;
+      // A frame that could not be withdrawn may still arrive.
+      if (stopped) return;
+      const passed = lastTimeRef.current ? timestamp - lastTimeRef.current : 0;
+      const delta = passed > 0 ? Math.min(passed, MAX_FRAME_DELTA_MS) : 0;
       lastTimeRef.current = timestamp;
       callbackRef.current(delta);
-      frameId = requestAnimationFrame(tick);
+      request(tick);
     };
 
     lastTimeRef.current = 0;
-    frameId = requestAnimationFrame(tick);
+    request(tick);
 
     return () => {
-      cancelAnimationFrame(frameId);
+      stopped = true;
+      try {
+        scheduler.cancel(frameId);
+      } catch {
+        // See `stopped`.
+      }
     };
   }, [active]);
 }
@@ -60,6 +89,7 @@ export function useAnimationFrame(
  * @param active - Whether auto-stepping is enabled.
  */
 export function useAutoStep(
+  frames: FrameScheduler,
   stepFn: () => void,
   stepsPerSecond: number,
   active: boolean,
@@ -80,5 +110,5 @@ export function useAutoStep(
     [stepFn, stepsPerSecond],
   );
 
-  useAnimationFrame(onFrame, active);
+  useAnimationFrame(frames, onFrame, active);
 }

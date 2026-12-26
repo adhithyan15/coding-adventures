@@ -2949,48 +2949,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/typescript/ui-components/src/components/CalendarView.test.tsx::JS3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/ui-components/src/components/CanvasTable.test.tsx::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/ui-components/src/components/Table.test.tsx::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/ui-components/src/hooks/useAnimatedNumber.test.tsx::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/ui-components/src/hooks/useColumnResize.test.ts::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/ui-components/src/hooks/useReducedMotion.test.ts::JS2",
-      "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/typescript/warrant-corpus/tests/v2/binding.test.ts::JS2",
       "count": 2,
       "category": "tracked-follow-up",

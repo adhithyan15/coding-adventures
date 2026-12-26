@@ -11,9 +11,11 @@
  *   5. CSS class application for styling hooks
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { afterEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { TabList } from "./TabList.js";
+
+afterEach(cleanup);
 
 /* ── Test data ────────────────────────────────────────────────────── */
 
@@ -30,7 +32,7 @@ const tabs = [
  * The onActiveChange callback is a vitest mock so we can inspect calls.
  */
 function renderTabList(overrides: Partial<Parameters<typeof TabList>[0]> = {}) {
-  const onActiveChange = vi.fn();
+  const onActiveChange = fn();
   const result = render(
     <TabList
       items={tabs}

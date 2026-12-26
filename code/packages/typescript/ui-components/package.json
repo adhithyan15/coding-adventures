@@ -1,15 +1,21 @@
 {
   "name": "@coding-adventures/ui-components",
   "version": "0.1.0",
-  "description": "Shared React UI components for interactive visualizations — accessible tabs, i18n, animation hooks, and dark theme.",
+  "description": "Shared React UI components for interactive visualizations \u2014 accessible tabs, i18n, animation hooks, and dark theme.",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
     "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "tsc -p tsconfig.test.json && node --experimental-strip-types --enable-source-maps --import ./tests/resolve-ts.mjs --import @coding-adventures/test-bootstrap/dom --test \"dist-test/**/*.test.js\"",
+    "test:coverage": "tsc -p tsconfig.test.json && node --experimental-strip-types --enable-source-maps --import ./tests/resolve-ts.mjs --import @coding-adventures/test-bootstrap/dom --experimental-test-coverage --test-coverage-lines=88 --test-coverage-branches=91 --test-coverage-functions=86 \"--test-coverage-include=dist-test/**\" \"--test-coverage-include=src/**\" \"--test-coverage-exclude=**/*.test.*\" \"--test-coverage-exclude=**/testing/**\" --test \"dist-test/**/*.test.js\""
   },
-  "keywords": ["react", "ui-components", "accessibility", "i18n", "visualization"],
+  "keywords": [
+    "react",
+    "ui-components",
+    "accessibility",
+    "i18n",
+    "visualization"
+  ],
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
@@ -26,12 +32,12 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@testing-library/react": "^16.0.0",
     "@testing-library/jest-dom": "^6.0.0",
-    "jsdom": "^31.1.0"
+    "@coding-adventures/dom-env": "file:../dom-env",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^22.20.1"
   }
 }

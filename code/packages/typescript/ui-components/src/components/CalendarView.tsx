@@ -100,6 +100,9 @@ export interface CalendarItem {
 }
 
 export interface CalendarViewProps<T extends CalendarItem> {
+  /** The clock that says which day is today: `() => new Date()` in a browser. */
+  now: () => Date;
+
   /**
    * All items to display. Each item is placed in the cell matching its `dueDate`.
    * Items with `dueDate = null` are silently skipped.
@@ -328,6 +331,16 @@ function splitTimedUntimed<T extends CalendarItem>(
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+/** The clock's day, or the epoch where it throws or answers no date. */
+function readClock(now: () => Date): Date {
+  try {
+    const read = now();
+    return Number.isNaN(read.getTime()) ? new Date(0) : read;
+  } catch {
+    return new Date(0);
+  }
+}
+
 export function CalendarView<T extends CalendarItem>({
   items,
   granularity,
@@ -338,9 +351,11 @@ export function CalendarView<T extends CalendarItem>({
   initialMonth,
   className = "",
   ariaLabel = "Calendar",
+  now,
 }: CalendarViewProps<T>): React.ReactElement {
   // ── Snapshot today once on mount ──────────────────────────────────────────
-  const today = new Date();
+  // A clock that answers no date gets the epoch, not a grid of `NaN`.
+  const today = readClock(now);
   const todayStr = toDateString(today);
 
   // ── Determine initial display date ────────────────────────────────────────

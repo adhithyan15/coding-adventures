@@ -9,9 +9,11 @@
  * hook in isolation without rendering a full component.
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { afterEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { renderHook, act, cleanup } from "@testing-library/react";
 import { useTabs } from "./useTabs.js";
+
+afterEach(cleanup);
 
 /* ── Test data ────────────────────────────────────────────────────── */
 
@@ -28,7 +30,7 @@ describe("useTabs", () => {
 
   it("returns getTabProps that produces correct ARIA attributes", () => {
     const { result } = renderHook(() =>
-      useTabs({ items, activeTab: "one", onActiveChange: vi.fn() }),
+      useTabs({ items, activeTab: "one", onActiveChange: fn() }),
     );
 
     const props = result.current.getTabProps("one");
@@ -45,7 +47,7 @@ describe("useTabs", () => {
 
   it("marks the active tab as selected and others as not", () => {
     const { result } = renderHook(() =>
-      useTabs({ items, activeTab: "two", onActiveChange: vi.fn() }),
+      useTabs({ items, activeTab: "two", onActiveChange: fn() }),
     );
 
     /**
@@ -63,7 +65,7 @@ describe("useTabs", () => {
   });
 
   it("getTabProps onClick calls onActiveChange with the tab id", () => {
-    const onActiveChange = vi.fn();
+    const onActiveChange = fn();
     const { result } = renderHook(() =>
       useTabs({ items, activeTab: "one", onActiveChange }),
     );
@@ -78,7 +80,7 @@ describe("useTabs", () => {
   /* ── handleKeyDown ─────────────────────────────────────────────── */
 
   it("ArrowRight advances to the next tab", () => {
-    const onActiveChange = vi.fn();
+    const onActiveChange = fn();
     const { result } = renderHook(() =>
       useTabs({ items, activeTab: "one", onActiveChange }),
     );
@@ -90,7 +92,7 @@ describe("useTabs", () => {
     act(() => {
       result.current.handleKeyDown({
         key: "ArrowRight",
-        preventDefault: vi.fn(),
+        preventDefault: fn(),
       } as unknown as React.KeyboardEvent);
     });
 
@@ -98,7 +100,7 @@ describe("useTabs", () => {
   });
 
   it("ArrowLeft moves to the previous tab", () => {
-    const onActiveChange = vi.fn();
+    const onActiveChange = fn();
     const { result } = renderHook(() =>
       useTabs({ items, activeTab: "two", onActiveChange }),
     );
@@ -106,7 +108,7 @@ describe("useTabs", () => {
     act(() => {
       result.current.handleKeyDown({
         key: "ArrowLeft",
-        preventDefault: vi.fn(),
+        preventDefault: fn(),
       } as unknown as React.KeyboardEvent);
     });
 
@@ -114,7 +116,7 @@ describe("useTabs", () => {
   });
 
   it("Home moves to the first tab", () => {
-    const onActiveChange = vi.fn();
+    const onActiveChange = fn();
     const { result } = renderHook(() =>
       useTabs({ items, activeTab: "three", onActiveChange }),
     );
@@ -122,7 +124,7 @@ describe("useTabs", () => {
     act(() => {
       result.current.handleKeyDown({
         key: "Home",
-        preventDefault: vi.fn(),
+        preventDefault: fn(),
       } as unknown as React.KeyboardEvent);
     });
 
@@ -130,7 +132,7 @@ describe("useTabs", () => {
   });
 
   it("End moves to the last tab", () => {
-    const onActiveChange = vi.fn();
+    const onActiveChange = fn();
     const { result } = renderHook(() =>
       useTabs({ items, activeTab: "one", onActiveChange }),
     );
@@ -138,7 +140,7 @@ describe("useTabs", () => {
     act(() => {
       result.current.handleKeyDown({
         key: "End",
-        preventDefault: vi.fn(),
+        preventDefault: fn(),
       } as unknown as React.KeyboardEvent);
     });
 
@@ -146,7 +148,7 @@ describe("useTabs", () => {
   });
 
   it("unrelated keys do not trigger onActiveChange", () => {
-    const onActiveChange = vi.fn();
+    const onActiveChange = fn();
     const { result } = renderHook(() =>
       useTabs({ items, activeTab: "one", onActiveChange }),
     );
@@ -154,7 +156,7 @@ describe("useTabs", () => {
     act(() => {
       result.current.handleKeyDown({
         key: "Enter",
-        preventDefault: vi.fn(),
+        preventDefault: fn(),
       } as unknown as React.KeyboardEvent);
     });
 

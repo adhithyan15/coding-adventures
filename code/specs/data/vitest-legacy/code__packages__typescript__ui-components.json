@@ -2,9 +2,6 @@
   "manifest": "code/packages/typescript/ui-components/package.json",
   "legacy_names": [
     "@testing-library/jest-dom",
-    "@testing-library/react",
-    "@vitest/coverage-v8",
-    "jsdom",
-    "vitest"
+    "@testing-library/react"
   ]
 }

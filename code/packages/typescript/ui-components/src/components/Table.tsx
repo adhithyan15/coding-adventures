@@ -50,6 +50,7 @@
 
 import { DataTable } from "./DataTable.js";
 import { CanvasTable } from "./CanvasTable.js";
+import type { CanvasHost, TableHost } from "../ports.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -146,17 +147,16 @@ export interface TableBaseProps<T> {
  * Props for the unified Table component, which adds the renderer selector
  * on top of the shared base props.
  */
-export interface TableProps<T> extends TableBaseProps<T> {
-  /**
-   * Which rendering backend to use.
-   *
-   * - "html" (default): Semantic `<table>` element. Best for accessibility,
-   *   SEO, and small-to-medium datasets.
-   * - "canvas": 2D canvas rendering with ARIA grid overlay. Best for large
-   *   datasets where DOM node count becomes a bottleneck.
-   */
-  renderer?: "html" | "canvas";
-}
+/**
+ * `renderer` chooses the backend, and `host` supplies what that one needs:
+ *
+ * - "html" (default): Semantic `<table>` element. Best for accessibility,
+ *   SEO, and small-to-medium datasets.
+ * - "canvas": 2D canvas rendering with ARIA grid overlay. Best for large
+ *   datasets where DOM node count becomes a bottleneck.
+ */
+export type TableProps<T> = TableBaseProps<T> &
+  ({ renderer?: "html"; host: TableHost } | { renderer: "canvas"; host: CanvasHost });
 
 // ---------------------------------------------------------------------------
 // Shared utilities
@@ -198,12 +198,11 @@ export function resolveCellValue<T>(
  * This is a thin router with no state. Future versions may add shared state
  * here (sort direction, selection set) that both backends consume.
  */
-export function Table<T>({
-  renderer = "html",
-  ...props
-}: TableProps<T>) {
-  if (renderer === "canvas") {
-    return <CanvasTable<T> {...props} />;
+export function Table<T>(props: TableProps<T>) {
+  if (props.renderer === "canvas") {
+    const { renderer: _canvas, ...rest } = props;
+    return <CanvasTable<T> {...rest} />;
   }
-  return <DataTable<T> {...props} />;
+  const { renderer: _html, ...rest } = props;
+  return <DataTable<T> {...rest} />;
 }

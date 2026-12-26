@@ -1,7 +1,12 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import "@testing-library/jest-dom";
+import { afterEach, describe, fn, it } from "@coding-adventures/test-bootstrap";
+import { createExpect } from "@coding-adventures/test-bootstrap";
+import * as dom from "@testing-library/jest-dom/matchers";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { DatePicker } from "./DatePicker.js";
+
+const expect = createExpect(dom);
+
+afterEach(cleanup);
 
 describe("DatePicker", () => {
   it("renders a date input with aria-label", () => {
@@ -20,7 +25,7 @@ describe("DatePicker", () => {
   });
 
   it("calls onChange when date is selected", () => {
-    const onChange = vi.fn();
+    const onChange = fn();
     render(<DatePicker value="" onChange={onChange} label="Due date" />);
     const input = screen.getByLabelText("Due date");
     fireEvent.change(input, { target: { value: "2026-04-01" } });
@@ -40,7 +45,7 @@ describe("DatePicker", () => {
   });
 
   it("clear button calls onChange with empty string", () => {
-    const onChange = vi.fn();
+    const onChange = fn();
     render(
       <DatePicker value="2026-03-25" onChange={onChange} label="Due date" />,
     );

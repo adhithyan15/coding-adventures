@@ -1,17 +1,20 @@
-import { describe, it, expect, vi } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { afterEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { renderHook, act, cleanup } from "@testing-library/react";
 import { useColumnResize, MIN_COL_WIDTH } from "./useColumnResize.js";
+import { fakeDragTarget } from "../testing/fakes.js";
 import type { KeyboardEvent } from "react";
+
+afterEach(cleanup);
 
 describe("useColumnResize", () => {
   describe("getColumnWidth", () => {
     it("returns the default width when no resize has occurred", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
       expect(result.current.getColumnWidth("col1", 200)).toBe(200);
     });
 
     it("returns the overridden width after resize", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
 
       // Simulate a drag: start, move via document events, end
       act(() => {
@@ -40,7 +43,7 @@ describe("useColumnResize", () => {
 
   describe("minimum width enforcement", () => {
     it("clamps width to MIN_COL_WIDTH when dragging too far left", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
 
       act(() => {
         result.current.startResize("col1", 300, 100);
@@ -64,12 +67,12 @@ describe("useColumnResize", () => {
 
   describe("isResizing", () => {
     it("is false initially", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
       expect(result.current.isResizing).toBe(false);
     });
 
     it("is true during a drag", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
 
       act(() => {
         result.current.startResize("col1", 100, 200);
@@ -87,9 +90,9 @@ describe("useColumnResize", () => {
 
   describe("onColumnResize callback", () => {
     it("fires on mouseup with final width", () => {
-      const onResize = vi.fn();
+      const onResize = fn();
       const { result } = renderHook(() =>
-        useColumnResize({ onColumnResize: onResize }),
+        useColumnResize({ dragTarget: document, onColumnResize: onResize }),
       );
 
       act(() => {
@@ -113,7 +116,7 @@ describe("useColumnResize", () => {
   describe("RTL support", () => {
     it("flips drag delta in RTL mode", () => {
       const { result } = renderHook(() =>
-        useColumnResize({ direction: "rtl" }),
+        useColumnResize({ dragTarget: document, direction: "rtl" }),
       );
 
       act(() => {
@@ -138,9 +141,9 @@ describe("useColumnResize", () => {
 
   describe("keyboard resize", () => {
     it("increases width on ArrowRight in LTR", () => {
-      const onResize = vi.fn();
+      const onResize = fn();
       const { result } = renderHook(() =>
-        useColumnResize({ onColumnResize: onResize }),
+        useColumnResize({ dragTarget: document, onColumnResize: onResize }),
       );
 
       act(() => {
@@ -156,7 +159,7 @@ describe("useColumnResize", () => {
     });
 
     it("decreases width on ArrowLeft in LTR", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
 
       act(() => {
         result.current.handleResizeKeyDown(
@@ -170,7 +173,7 @@ describe("useColumnResize", () => {
     });
 
     it("uses coarse step (50px) with Shift+Arrow", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
 
       act(() => {
         result.current.handleResizeKeyDown(
@@ -184,7 +187,7 @@ describe("useColumnResize", () => {
     });
 
     it("clamps to minimum width on keyboard resize", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
 
       act(() => {
         result.current.handleResizeKeyDown(
@@ -201,7 +204,7 @@ describe("useColumnResize", () => {
 
     it("flips arrow keys in RTL mode", () => {
       const { result } = renderHook(() =>
-        useColumnResize({ direction: "rtl" }),
+        useColumnResize({ dragTarget: document, direction: "rtl" }),
       );
 
       // In RTL, ArrowRight should narrow (negative delta)
@@ -229,7 +232,7 @@ describe("useColumnResize", () => {
     });
 
     it("does not prevent default on unhandled keys", () => {
-      const { result } = renderHook(() => useColumnResize());
+      const { result } = renderHook(() => useColumnResize({ dragTarget: document }));
       const event = createKeyEvent("Tab");
 
       act(() => {
@@ -242,25 +245,18 @@ describe("useColumnResize", () => {
 
   describe("cleanup", () => {
     it("removes document listeners on unmount", () => {
-      const removeListenerSpy = vi.spyOn(document, "removeEventListener");
-      const { result, unmount } = renderHook(() => useColumnResize());
+      const target = fakeDragTarget();
+      const onResize = fn();
+      const { result, unmount } = renderHook(() => useColumnResize({ dragTarget: target, onColumnResize: onResize }));
 
       act(() => {
         result.current.startResize("col1", 100, 200);
       });
+      expect(target.count()).toBe(2);
 
       unmount();
 
-      expect(removeListenerSpy).toHaveBeenCalledWith(
-        "mousemove",
-        expect.any(Function),
-      );
-      expect(removeListenerSpy).toHaveBeenCalledWith(
-        "mouseup",
-        expect.any(Function),
-      );
-
-      removeListenerSpy.mockRestore();
+      expect(target.count()).toBe(0);
     });
   });
 });
@@ -276,6 +272,6 @@ function createKeyEvent(
   return {
     key,
     shiftKey: opts.shiftKey ?? false,
-    preventDefault: vi.fn(),
+    preventDefault: fn(),
   } as unknown as KeyboardEvent;
 }

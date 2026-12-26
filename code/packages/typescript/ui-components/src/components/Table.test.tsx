@@ -1,8 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fakeCanvas } from "../testing/fakes.js";
+import { afterEach, beforeEach, describe, expect, fn, it } from "@coding-adventures/test-bootstrap";
+import { render, screen, cleanup } from "@testing-library/react";
 import { Table } from "./Table.js";
 import { resolveCellValue } from "./Table.js";
 import type { ColumnDef } from "./Table.js";
+
+afterEach(cleanup);
+
+let host = fakeCanvas();
+beforeEach(() => {
+  host = fakeCanvas();
+});
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -23,32 +31,6 @@ const data: Fruit[] = [
   { name: "Banana", count: 3 },
 ];
 
-// Mock canvas context for the canvas renderer tests
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-    () =>
-      ({
-        clearRect: vi.fn(),
-        fillRect: vi.fn(),
-        fillText: vi.fn(),
-        beginPath: vi.fn(),
-        moveTo: vi.fn(),
-        lineTo: vi.fn(),
-        stroke: vi.fn(),
-        rect: vi.fn(),
-        clip: vi.fn(),
-        save: vi.fn(),
-        restore: vi.fn(),
-        setTransform: vi.fn(),
-        fillStyle: "",
-        strokeStyle: "",
-        lineWidth: 1,
-        font: "",
-        textAlign: "left",
-      }) as unknown as CanvasRenderingContext2D,
-  );
-});
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -56,17 +38,17 @@ beforeEach(() => {
 describe("Table", () => {
   describe("renderer routing", () => {
     it("defaults to HTML backend (renders a <table>)", () => {
-      render(<Table columns={columns} data={data} />);
+      render(<Table host={host} columns={columns} data={data} />);
       expect(screen.getByRole("table")).toBeTruthy();
     });
 
     it("renders HTML backend when renderer='html'", () => {
-      render(<Table columns={columns} data={data} renderer="html" />);
+      render(<Table host={host} columns={columns} data={data} renderer="html" />);
       expect(screen.getByRole("table")).toBeTruthy();
     });
 
     it("renders Canvas backend when renderer='canvas'", () => {
-      render(<Table columns={columns} data={data} renderer="canvas" />);
+      render(<Table host={host} columns={columns} data={data} renderer="canvas" />);
       expect(screen.getByRole("grid")).toBeTruthy();
     });
   });
@@ -74,7 +56,7 @@ describe("Table", () => {
   describe("props pass-through", () => {
     it("passes ariaLabel to HTML backend", () => {
       render(
-        <Table columns={columns} data={data} ariaLabel="Fruits" />,
+        <Table host={host} columns={columns} data={data} ariaLabel="Fruits" />,
       );
       expect(
         screen.getByRole("region").getAttribute("aria-label"),
@@ -83,7 +65,7 @@ describe("Table", () => {
 
     it("passes ariaLabel to Canvas backend", () => {
       render(
-        <Table
+        <Table host={host}
           columns={columns}
           data={data}
           renderer="canvas"
@@ -96,13 +78,13 @@ describe("Table", () => {
     });
 
     it("passes data to HTML backend", () => {
-      render(<Table columns={columns} data={data} />);
+      render(<Table host={host} columns={columns} data={data} />);
       expect(screen.getByText("Apple")).toBeTruthy();
       expect(screen.getByText("Banana")).toBeTruthy();
     });
 
     it("passes data to Canvas backend overlay", () => {
-      render(<Table columns={columns} data={data} renderer="canvas" />);
+      render(<Table host={host} columns={columns} data={data} renderer="canvas" />);
       const cells = screen.getAllByRole("gridcell");
       expect(cells[0]!.textContent).toBe("Apple");
     });
