@@ -31,10 +31,13 @@ use mosaic_host_vectors::schema::{
     Action, DriveMode, Fixture, Node as VectorNode, Profile, Role as VectorRole, State, Step,
     Target,
 };
-use mosaic_kit::{name_from_host, name_slot, Button, DispatchSink, EventName, Kit, Origin};
+use mosaic_kit::{
+    name_from_host, name_slot, Button, DispatchSink, EventName, Ineligible as Ignored, Kit,
+    NoAgent, Origin,
+};
 use mosaic_semantics::{Checked, Limits, NodeId, Role, SemanticTree};
 
-use crate::kit::{Ignored, Key, Mounted, Press, RecordClock, RecordKind, RecordingKit};
+use crate::kit::{Key, Mounted, Press, RecordClock, RecordKind, RecordingKit};
 
 /// The one component this driver can build.
 const COMPONENT: &str = "HostButton";
@@ -49,7 +52,7 @@ pub struct InputDriver<C, S> {
     mounted: Option<Mounted<C, S>>,
 }
 
-impl<C: RecordClock + Clone, S: DispatchSink + Clone> InputDriver<C, S> {
+impl<C: RecordClock + Clone, S: DispatchSink<NoAgent> + Clone> InputDriver<C, S> {
     /// A driver that has mounted nothing yet.
     pub fn new(clock: C, sink: S) -> InputDriver<C, S> {
         InputDriver {
@@ -153,7 +156,7 @@ fn vector_node(tree: &SemanticTree, id: NodeId, presented: bool) -> Option<Vecto
     })
 }
 
-impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
+impl<C: RecordClock, S: DispatchSink<NoAgent>> Mounted<C, S> {
     /// The one presented node with this role and name, if there is exactly
     /// one.
     fn target(&self, target: &Target) -> Option<NodeId> {
@@ -180,7 +183,7 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
     }
 }
 
-impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, S> {
+impl<C: RecordClock + Clone, S: DispatchSink<NoAgent> + Clone> Driver for InputDriver<C, S> {
     fn mode(&self) -> DriveMode {
         DriveMode::Input
     }
@@ -225,7 +228,9 @@ impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, 
                 // A person's press on a disabled button does nothing. That is
                 // the behaviour under test, not an error.
                 Ok(Press::Dispatched | Press::Ignored(Ignored::Disabled)) => {}
-                Ok(Press::Ignored(Ignored::Hidden)) => return Err(DriveError::Refused),
+                Ok(Press::Ignored(Ignored::Hidden | Ignored::Unnamed | Ignored::Blocked)) => {
+                    return Err(DriveError::Refused)
+                }
                 Err(_) => return Err(DriveError::Failed),
             }
         }
@@ -270,7 +275,7 @@ impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, 
 mod tests {
     use super::*;
     use crate::kit::ClockFault;
-    use mosaic_kit::{authored_name, SinkRefused};
+    use mosaic_kit::{authored_name, Actor, SinkRefused};
 
     #[derive(Clone)]
     struct Still;
@@ -281,8 +286,8 @@ mod tests {
     }
     #[derive(Clone)]
     struct Never;
-    impl DispatchSink for Never {
-        fn dispatch(&mut self, _: &EventName) -> Result<(), SinkRefused> {
+    impl DispatchSink<NoAgent> for Never {
+        fn dispatch(&mut self, _: &EventName, _: &Actor<NoAgent>) -> Result<(), SinkRefused> {
             Err(SinkRefused)
         }
     }

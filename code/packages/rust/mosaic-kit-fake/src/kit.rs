@@ -6,9 +6,9 @@
 //!   room in the log? ──no──► LogFull      (no record, no action)
 //!   read the clock   ──err─► Clock        (no time, no action)
 //!   find the button  ──err─► Tree / NotPressable
-//!   hidden?          ──yes─► record Ignored(Hidden)
-//!   disabled?        ──yes─► record Ignored(Disabled)
-//!   hand the event to the sink ──err──► record DispatchFailed, return Sink
+//!   eligible?        ──no──► record Ignored(why)   (mosaic_kit::eligibility:
+//!                            hidden, disabled, unnamed, behind a modal)
+//!   hand the event to the sink, stamped Actor::Person ──err──► record DispatchFailed, return Sink
 //!   record Dispatched
 //! ```
 //!
@@ -20,7 +20,12 @@
 //!
 //! [`Mounted::press`] and [`Mounted::key`] are what a pointer and a keyboard
 //! do. A disabled button simply does nothing, as on a real screen. The agent
-//! surface (UI96 brick 8) will have its own path, which refuses with a reason.
+//! surface (UI96 brick 8) has its own path, which refuses with a reason and
+//! stamps its own actor. Both ask [`mosaic_kit::eligibility`], so they cannot
+//! disagree about what may be operated.
+//!
+//! The person's path is generic over the agent stamp `A`, so it has no way to
+//! say anything but [`Actor::Person`].
 //!
 //! A pointer press does **not** move keyboard focus; platforms differ, and no
 //! profile says otherwise yet.
@@ -28,7 +33,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use mosaic_kit::{Button, DispatchSink, EventName, Kit, SinkRefused};
+use mosaic_kit::{
+    eligibility, is_presented, Actor, Button, DispatchSink, EventName, Ineligible as Ignored, Kit,
+    SinkRefused,
+};
 use mosaic_semantics::{
     ActionKind, ContainerRole, Limits, Node, NodeId, SemanticTree, States, TreeError,
 };
@@ -65,15 +73,6 @@ impl Kit for RecordingKit {
     fn button(&self, button: Button) -> RecordedNode {
         RecordedNode::Button(button)
     }
-}
-
-/// Why a press did nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ignored {
-    /// The button is disabled.
-    Disabled,
-    /// The button, or something around it, is not presented.
-    Hidden,
 }
 
 /// What a press did.
@@ -169,7 +168,7 @@ pub struct Mounted<C, S> {
     sink: S,
 }
 
-impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
+impl<C: RecordClock, S> Mounted<C, S> {
     /// Mount `nodes` in order inside one unnamed group. Containers are not yet
     /// primitives, so the group belongs to the recorder.
     ///
@@ -251,43 +250,26 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
             .filter(|&id| {
                 self.tree.get(id).is_ok_and(|node| {
                     node.risk(ActionKind::Focus).is_some() && !node.states().disabled
-                }) && !self.is_hidden(id)
+                }) && is_presented(&self.tree, id) == Ok(true)
             })
             .collect()
     }
 
-    /// Whether `id` or anything around it is hidden. The walk is as long as
-    /// the tree is deep, which the tree's limits bound.
-    fn is_hidden(&self, id: NodeId) -> bool {
-        let mut at = Some(id);
-        while let Some(id) = at {
-            if self.tree.get(id).is_ok_and(|node| node.states().hidden) {
-                return true;
-            }
-            at = self.tree.parent(id).ok().flatten();
-        }
-        false
-    }
-
     /// Press `id` with a pointer.
-    pub fn press(&mut self, id: NodeId) -> Result<Press, KitError> {
+    pub fn press<A>(&mut self, id: NodeId) -> Result<Press, KitError>
+    where
+        S: DispatchSink<A>,
+    {
         if self.log.len() >= MAX_RECORDS {
             return Err(KitError::LogFull);
         }
         let at_millis = self.clock.now_millis().map_err(KitError::Clock)?;
-        let states = self.tree.get(id)?.states();
+        let eligible = eligibility(&self.tree, id)?;
         let event = self.on_click.get(&id).ok_or(KitError::NotPressable)?;
-        let ignored = if self.is_hidden(id) {
-            Some(Ignored::Hidden)
-        } else if states.disabled {
-            Some(Ignored::Disabled)
-        } else {
-            None
-        };
         let event = event.clone();
-        let (kind, result) = match ignored {
-            Some(why) => (RecordKind::Ignored(why), Ok(Press::Ignored(why))),
-            None => match self.sink.dispatch(&event) {
+        let (kind, result) = match eligible {
+            Err(why) => (RecordKind::Ignored(why), Ok(Press::Ignored(why))),
+            Ok(()) => match self.sink.dispatch(&event, &Actor::Person) {
                 Ok(()) => (RecordKind::Dispatched(event), Ok(Press::Dispatched)),
                 Err(refused) => (
                     RecordKind::DispatchFailed(event),
@@ -305,7 +287,10 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
 
     /// Press a key. `Enter` and `Space` press the focused button and return
     /// what that did; with nothing focused they do nothing.
-    pub fn key(&mut self, key: Key) -> Result<Option<Press>, KitError> {
+    pub fn key<A>(&mut self, key: Key) -> Result<Option<Press>, KitError>
+    where
+        S: DispatchSink<A>,
+    {
         match key {
             Key::Tab | Key::ShiftTab => {
                 let order = self.focus_order();
