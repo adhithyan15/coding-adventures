@@ -157,3 +157,13 @@ fn printf_arguments_must_match_the_format() {
         UbKind::BadFormat,
     );
 }
+
+/// The word a pair accessor gets is program data. `-1` names a cell at the very
+/// top of the address space, whose second field is past the end of it: C wraps
+/// to address 0, and so does the machine, without overflowing on the way.
+#[test]
+fn a_pair_word_at_the_top_of_the_address_space() {
+    let top = "declare i64 @__dyn_pair_first(i64)\ndeclare i64 @__dyn_pair_rest(i64)";
+    ub(top, "  %x = call i64 @__dyn_pair_rest(i64 -1)\n  ret i64 %x", UbKind::NullAccess);
+    ub(top, "  %x = call i64 @__dyn_pair_first(i64 -1)\n  ret i64 %x", UbKind::OutOfBounds);
+}
