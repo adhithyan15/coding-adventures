@@ -138,6 +138,14 @@ fn holds(program: &[u8]) -> bool {
     let (mut ui, clock, audit) = surface(host);
     let mut admitted: Vec<u64> = Vec::new();
     let mut latest = 0u64;
+    // When a refusal of each kind was last written, and whether this clock
+    // outage was.
+    let (mut act_told, mut snapshot_told): (Option<u64>, Option<u64>) = (None, None);
+    let mut clock_told = false;
+    let told = |at: Option<u64>, now: u64| at.is_some_and(|at| now - at < WINDOW);
+    // Requests made, and requests the log accounts for.
+    let mut asked = 0u64;
+    let mut unwritable = 0u64;
 
     while let Some(step) = bytes.next() {
         let tree = &ui.host().tree;
@@ -175,9 +183,16 @@ fn holds(program: &[u8]) -> bool {
                 clock.broken.set(false);
                 audit.fail_write.set(false);
                 let after = (ui.host().sent.len(), ui.host().focused.len());
+                asked += 1;
+                // Whether this request should write a record.
+                let mut writes = !unwritten;
                 let want = if broken {
+                    writes &= !clock_told;
+                    unwritable += u64::from(!clock_told && unwritten);
+                    clock_told |= !unwritten;
                     Err(ActFault::Clock)
                 } else {
+                    clock_told = false;
                     latest = latest.max(clock.now.get());
                     admitted.retain(|&at| latest - at < WINDOW);
                     let room = admitted.len() < ACTS;
@@ -189,7 +204,15 @@ fn holds(program: &[u8]) -> bool {
                     } else {
                         ActOutcome::BudgetExceeded
                     };
-                    if unwritten {
+                    let folded = !room && told(act_told, latest);
+                    writes &= !folded;
+                    unwritable += u64::from(!folded && unwritten);
+                    if !room && writes {
+                        act_told = Some(latest);
+                    }
+                    if folded {
+                        Ok(outcome)
+                    } else if unwritten {
                         Err(ActFault::Unrecorded)
                     } else {
                         Ok(outcome)
@@ -214,7 +237,7 @@ fn holds(program: &[u8]) -> bool {
                     }
                 }
                 let written = audit.records.borrow().len() - records;
-                if written != usize::from(!unwritten) {
+                if written != usize::from(writes) {
                     return false;
                 }
             }
@@ -273,7 +296,14 @@ fn holds(program: &[u8]) -> bool {
                 let records = audit.records.borrow().len();
                 let view = ui.snapshot(&mut allowed);
                 latest = latest.max(clock.now.get());
-                if audit.records.borrow().len() != records + 1 {
+                asked += 1;
+                clock_told = false;
+                let refused = view == Err(SnapshotRefusal::BudgetExceeded);
+                let folded = refused && told(snapshot_told, latest);
+                if refused && !folded {
+                    snapshot_told = Some(latest);
+                }
+                if audit.records.borrow().len() != records + usize::from(!folded) {
                     return false;
                 }
                 if let Ok(view) = view {
@@ -306,7 +336,15 @@ fn holds(program: &[u8]) -> bool {
             }
         }
     }
-    true
+    // Every request is in the log, counted in it, or still counted in the
+    // grant, except those whose own write failed.
+    let logged: u64 = audit
+        .records
+        .borrow()
+        .iter()
+        .map(|r| 1 + u64::from(r.suppressed))
+        .sum();
+    logged + u64::from(allowed.suppressed()) + unwritable == asked
 }
 
 #[test]

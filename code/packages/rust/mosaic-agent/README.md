@@ -100,6 +100,7 @@ emitted as code); 362 (every change takes `&mut`); 918 (no network).
 
 | Fault | Outcome |
 |---|---|
+| a flood | one refusal of each kind (act budget, snapshot budget, clock) is written per window or outage; the rest are counted in the next record's `suppressed`, saturating |
 | audit write fails | nothing is done; `Unrecorded`, whatever the answer would have been |
 | audit finish fails | `OutcomeUnrecorded`; the record stays `Started` |
 | the host fails to dispatch or focus | `Host`, recorded `HostFailed`, never retried |
@@ -115,8 +116,9 @@ emitted as code); 362 (every change takes `&mut`); 918 (no network).
 - No confirmation tickets, so nothing binds an approval to a description yet.
 - No change stream, and no depth budget (the tree's own limit bounds depth).
 - A grant cannot be narrowed after it is issued; drop it to revoke it.
-- The budget limits acting, not the number of refusals recorded. A sink must
-  bound itself.
+- A flood that stops leaves its last count in the grant and not in the log:
+  read `Grant::suppressed` when dropping one. A sink must still bound what it
+  keeps over time.
 - `AgentSurface::host_mut` is for the code that renders the screen. Anyone who
   holds the surface holds the host; hand a transport `bind(grant)` only.
 - A label that is itself hidden still names a visible element for a screen

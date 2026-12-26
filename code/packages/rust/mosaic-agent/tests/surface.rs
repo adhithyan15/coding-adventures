@@ -32,6 +32,7 @@ fn a_granted_invoke_dispatches_once_as_the_agent() {
             risk: Some(RiskClass::Irreversible),
             outcome: Recorded::Outcome(ActOutcome::Done),
             at_millis: Some(1),
+            suppressed: 0,
         }
     );
 }
@@ -316,7 +317,8 @@ fn a_flood_is_refused_and_the_window_slides() {
     // A clock wound back refills nothing.
     assert_eq!(at(&mut ui, 0), ActOutcome::BudgetExceeded);
     assert_eq!(ui.host().sent.len(), 3);
-    assert_eq!(audit.records.borrow().len(), 1006);
+    // Three admitted and one refusal: the other 1,002 refusals are counted.
+    assert_eq!(audit.records.borrow().len(), 4);
 }
 
 #[test]
