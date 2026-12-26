@@ -1,0 +1,528 @@
+//! The parser: what it accepts, what it refuses, and what its errors say.
+
+mod common;
+
+use common::{json, FULL};
+use mosaic_host_vectors::corpus::COUNTER;
+use mosaic_host_vectors::parse::*;
+use mosaic_host_vectors::schema::*;
+use mosaic_host_vectors::JsonValue;
+
+/// A minimal valid vector; tests change one part of it.
+const SMALL: &str = r#"{"schema":1,"vector":"v","profiles":["all"],
+"fixture":{"app":"a/b","state":{}},"steps":[],
+"expect":{"dispatched":[],"portCalls":[],"props":{}},
+"realizable":true,"drive":"input","origin":"profile"}"#;
+
+fn replace(from: &str, to: &str) -> String {
+    assert!(SMALL.contains(from), "test bug: {from}");
+    SMALL.replacen(from, to, 1)
+}
+
+/// `FULL` with one part changed.
+fn full(from: &str, to: &str) -> String {
+    assert!(FULL.contains(from), "test bug: {from}");
+    FULL.replacen(from, to, 1)
+}
+
+#[track_caller]
+fn refused(text: &str, kind: ErrorKind, path: &str) {
+    let error = parse(text.as_bytes()).expect_err("should be refused");
+    assert_eq!((error.kind, error.path.as_str()), (kind, path), "{text}");
+}
+
+#[test]
+fn the_full_vector_parses_into_every_part() {
+    let vector = parse(FULL.as_bytes()).unwrap();
+    assert_eq!(vector.name, "dialog_closes_on_back");
+    assert_eq!(
+        vector.profiles,
+        Profiles::Only(vec![Profile::AndroidPhone, Profile::AndroidTablet])
+    );
+    assert_eq!(vector.drive, Drive::Both, "drive defaults to both");
+    assert_eq!(vector.origin, Origin::Escape(42));
+    assert!(!vector.realizable);
+    assert_eq!(vector.steps.len(), 5);
+    assert_eq!(vector.steps[0], Step::Back);
+    assert_eq!(vector.steps[3], Step::Advance { millis: 5 });
+    assert_eq!(vector.steps[4], Step::Lifecycle(Lifecycle::Backgrounded));
+    assert!(matches!(
+        &vector.steps[2],
+        Step::Act { action: Action::SetValue, value: Some(_), target }
+            if target.role == Role::TextField && target.name == "Title"
+    ));
+    assert_eq!(vector.expect.dispatched[0].payload, json("{}"));
+    let TreeAssertion::Present(node) = &vector.expect.tree[0] else {
+        panic!("expected present");
+    };
+    assert_eq!(node.states, [State::Disabled, State::Focused], "sorted");
+}
+
+#[test]
+fn the_counter_corpus_parses_under_its_own_names_and_drives_both_ways() {
+    for (name, source) in COUNTER {
+        let vector = parse(source.as_bytes()).unwrap();
+        assert_eq!(vector.name, name);
+        assert_eq!(vector.drive, Drive::Both);
+    }
+}
+
+#[test]
+fn every_closed_vocabulary_round_trips_and_is_case_sensitive() {
+    macro_rules! check {
+        ($set:ident, $count:expr) => {
+            assert_eq!($set::ALL.len(), $count, "exhaustive roster");
+            for item in $set::ALL {
+                assert_eq!($set::from_text(item.text()), Some(*item));
+                assert_eq!($set::from_text(&item.text().to_uppercase()), None);
+                assert_eq!($set::from_text(&format!("{} ", item.text())), None);
+            }
+        };
+    }
+    check!(Profile, 19);
+    check!(Role, 21);
+    check!(State, 12);
+    check!(Action, 11);
+    check!(Lifecycle, 5);
+    check!(DriveMode, 3);
+}
+
+#[test]
+fn drive_requires_the_right_modes() {
+    for (drive, input, agent) in [
+        (Drive::Input, true, false),
+        (Drive::Agent, false, true),
+        (Drive::Both, true, true),
+    ] {
+        assert_eq!(drive.requires(DriveMode::Input), input);
+        assert_eq!(drive.requires(DriveMode::Agent), agent);
+    }
+    assert!(parse(replace("\"input\"", "\"agent\"").as_bytes()).is_ok());
+    assert!(parse(replace("\"input\"", "\"both\"").as_bytes()).is_ok());
+}
+
+#[test]
+fn only_schema_version_one_is_read() {
+    assert!(parse(SMALL.as_bytes()).is_ok());
+    for other in ["0", "2", "-1", "18446744073709551615", "1.0"] {
+        refused(
+            &replace("\"schema\":1", &format!("\"schema\":{other}")),
+            ErrorKind::UnknownVersion,
+            "$.schema",
+        );
+    }
+    refused(
+        &replace("\"schema\":1", "\"schema\":\"1\""),
+        ErrorKind::WrongType,
+        "$.schema",
+    );
+    refused(
+        &replace("\"schema\":1,", ""),
+        ErrorKind::Missing,
+        "$.schema",
+    );
+    // A later format is named as such, whatever else it carries.
+    refused(
+        &replace("\"schema\":1", "\"schema\":2,\"new\":true"),
+        ErrorKind::UnknownVersion,
+        "$.schema",
+    );
+}
+
+#[test]
+fn vocabulary_owned_by_later_bricks_is_refused() {
+    for step in [
+        r#"{"environment":{"colorScheme":"dark"}}"#,
+        r#"{"fault":{"port":"store","name":"diskFull"}}"#,
+    ] {
+        refused(
+            &replace("\"steps\":[]", &format!("\"steps\":[{step}]")),
+            ErrorKind::UnknownField,
+            "$.steps[0].#0",
+        );
+    }
+}
+
+#[test]
+fn an_event_step_needs_an_app_core() {
+    refused(
+        &full("{ \"back\": {} }", "{ \"event\": { \"name\": \"e\" } }"),
+        ErrorKind::Contradiction,
+        "$.steps[0]",
+    );
+}
+
+#[test]
+fn core_mode_follows_from_the_fixture_and_never_replaces_the_others() {
+    for (source, core) in [(SMALL, true), (FULL, false)] {
+        let vector = parse(source.as_bytes()).unwrap();
+        assert_eq!(vector.requires(DriveMode::Core), core);
+        assert!(vector.requires(DriveMode::Input));
+    }
+    assert!(parse(replace("\"input\"", "\"core\"").as_bytes()).is_err());
+    for drive in [Drive::Input, Drive::Agent, Drive::Both] {
+        assert!(!drive.requires(DriveMode::Core));
+    }
+}
+
+#[test]
+fn each_budget_holds_at_its_boundary() {
+    // File size: exactly at the limit is accepted, one byte more is not.
+    let padded = format!("{SMALL}{}", " ".repeat(MAX_BYTES - SMALL.len()));
+    assert!(parse(padded.as_bytes()).is_ok());
+    refused(&format!("{padded} "), ErrorKind::TooLarge, "$");
+
+    // Nesting: the payload sits three containers down.
+    let nested = |levels: usize| {
+        let open = "[".repeat(levels);
+        let close = "]".repeat(levels);
+        replace(
+            "\"state\":{}",
+            &format!("\"state\":{{\"x\":{open}{close}}}"),
+        )
+    };
+    assert!(parse(nested(MAX_DEPTH - 3).as_bytes()).is_ok());
+    assert!(matches!(
+        parse(nested(MAX_DEPTH - 2).as_bytes()).unwrap_err().kind,
+        ErrorKind::Json(mosaic_host_vectors::json::JsonErrorKind::DepthLimit, _)
+    ));
+
+    // Strings and keys.
+    let long = "x".repeat(MAX_STRING);
+    let value = |s: &str| replace("\"state\":{}", &format!("\"state\":{{\"k\":\"{s}\"}}"));
+    let key = |s: &str| replace("\"state\":{}", &format!("\"state\":{{\"{s}\":1}}"));
+    assert!(parse(value(&long).as_bytes()).is_ok());
+    assert!(parse(key(&long).as_bytes()).is_ok());
+    refused(&value(&format!("{long}x")), ErrorKind::StringTooLong, "$");
+    refused(&key(&format!("{long}x")), ErrorKind::StringTooLong, "$");
+
+    // Steps.
+    let steps = |n: usize| {
+        let list = vec![r#"{"back":{}}"#; n].join(",");
+        replace("\"steps\":[]", &format!("\"steps\":[{list}]"))
+    };
+    assert!(parse(steps(MAX_STEPS).as_bytes()).is_ok());
+    refused(&steps(MAX_STEPS + 1), ErrorKind::TooMany, "$.steps");
+
+    // Expectation lists.
+    let calls = |n: usize| {
+        let list = vec![r#"{"name":"e"}"#; n].join(",");
+        replace("\"dispatched\":[]", &format!("\"dispatched\":[{list}]"))
+    };
+    assert!(parse(calls(MAX_ITEMS).as_bytes()).is_ok());
+    refused(
+        &calls(MAX_ITEMS + 1),
+        ErrorKind::TooMany,
+        "$.expect.dispatched",
+    );
+}
+
+#[test]
+fn truncation_at_every_byte_is_a_typed_error() {
+    for (_, source) in COUNTER {
+        let body = source.trim_end();
+        for end in 0..body.len() {
+            assert!(parse(&body.as_bytes()[..end]).is_err(), "prefix {end}");
+        }
+    }
+}
+
+#[test]
+fn bytes_that_are_not_utf8_or_not_json_are_refused() {
+    assert_eq!(parse(b"\xff").unwrap_err().kind, ErrorKind::NotUtf8);
+    assert!(matches!(parse(b"").unwrap_err().kind, ErrorKind::Json(..)));
+    assert!(matches!(
+        parse(format!("{SMALL} x").as_bytes()).unwrap_err().kind,
+        ErrorKind::Json(..)
+    ));
+    assert!(matches!(
+        parse(format!("\u{feff}{SMALL}").as_bytes())
+            .unwrap_err()
+            .kind,
+        ErrorKind::Json(..)
+    ));
+    refused("[]", ErrorKind::WrongType, "$");
+}
+
+#[test]
+fn unknown_missing_duplicate_and_mistyped_fields_are_refused() {
+    refused(
+        &replace("\"vector\":\"v\"", "\"vector\":\"v\",\"extra\":1"),
+        ErrorKind::UnknownField,
+        "$.#2",
+    );
+    refused(
+        &replace("\"vector\":\"v\",", ""),
+        ErrorKind::Missing,
+        "$.vector",
+    );
+    refused(
+        &replace("\"vector\":\"v\"", "\"vector\":\"v\",\"vector\":\"w\""),
+        ErrorKind::DuplicateKey,
+        "$",
+    );
+    // Duplicates are refused inside free-form objects too.
+    refused(
+        &replace("\"state\":{}", "\"state\":{\"a\":1,\"a\":2}"),
+        ErrorKind::DuplicateKey,
+        "$",
+    );
+    for (from, to, path) in [
+        ("\"vector\":\"v\"", "\"vector\":1", "$.vector"),
+        (
+            "\"profiles\":[\"all\"]",
+            "\"profiles\":\"all\"",
+            "$.profiles",
+        ),
+        (
+            "\"profiles\":[\"all\"]",
+            "\"profiles\":[1]",
+            "$.profiles[0]",
+        ),
+        ("\"state\":{}", "\"state\":[]", "$.fixture.state"),
+        (
+            "\"realizable\":true",
+            "\"realizable\":\"yes\"",
+            "$.realizable",
+        ),
+        ("\"props\":{}", "\"props\":1", "$.expect.props"),
+        ("\"steps\":[]", "\"steps\":[1]", "$.steps[0]"),
+        (
+            "\"fixture\":{\"app\":\"a/b\",\"state\":{}}",
+            "\"fixture\":1",
+            "$.fixture",
+        ),
+    ] {
+        refused(&replace(from, to), ErrorKind::WrongType, path);
+    }
+}
+
+#[test]
+fn a_typo_in_any_word_or_name_is_refused() {
+    use ErrorKind::{BadName, UnknownWord};
+    for (from, to, kind, path) in [
+        (
+            "\"android-phone\"",
+            "\"android-phnoe\"",
+            UnknownWord,
+            "$.profiles[0]",
+        ),
+        ("\"android-phone\"", "\"all\"", UnknownWord, "$.profiles[0]"),
+        (
+            "\"ConfirmDialog\"",
+            "\"confirm\"",
+            BadName,
+            "$.fixture.component",
+        ),
+        (
+            "\"button\", \"name\": \"Save\", \"action\"",
+            "\"buton\", \"name\": \"Save\", \"action\"",
+            UnknownWord,
+            "$.steps[1].act.role",
+        ),
+        (
+            "\"invoke\"",
+            "\"invok\"",
+            UnknownWord,
+            "$.steps[1].act.action",
+        ),
+        (
+            "\"name\": \"Save\", \"action\"",
+            "\"name\": \"  \", \"action\"",
+            BadName,
+            "$.steps[1].act.name",
+        ),
+        (
+            "\"name\": \"Save\", \"action\"",
+            "\"name\": \"a\\u001bb\", \"action\"",
+            BadName,
+            "$.steps[1].act.name",
+        ),
+        (
+            "\"backgrounded\"",
+            "\"background\"",
+            UnknownWord,
+            "$.steps[4].lifecycle",
+        ),
+        (
+            "\"name\": \"close\"",
+            "\"name\": \"\"",
+            BadName,
+            "$.expect.dispatched[0].name",
+        ),
+        (
+            "\"name\": \"close\"",
+            "\"name\": \"1x\"",
+            BadName,
+            "$.expect.dispatched[0].name",
+        ),
+        (
+            "\"port\": \"store\"",
+            "\"port\": \"a b\"",
+            BadName,
+            "$.expect.portCalls[0].port",
+        ),
+        (
+            "\"focused\"",
+            "\"focussed\"",
+            UnknownWord,
+            "$.expect.tree[0].present.states[0]",
+        ),
+        (
+            "\"dialog\"",
+            "\"dialogue\"",
+            UnknownWord,
+            "$.expect.tree[2].absent.role",
+        ),
+        ("\"escape #42\"", "\"escaped #42\"", UnknownWord, "$.origin"),
+    ] {
+        refused(&full(from, to), kind, path);
+    }
+    refused(&replace("\"a/b\"", "\"../b\""), BadName, "$.fixture.app");
+    refused(&replace("\"a/b\"", "\"/etc\""), BadName, "$.fixture.app");
+    refused(&replace("\"v\"", "\"V\""), BadName, "$.vector");
+    refused(
+        &replace("\"v\"", &format!("\"{}\"", "v".repeat(65))),
+        BadName,
+        "$.vector",
+    );
+    refused(&replace("\"input\"", "\"imput\""), UnknownWord, "$.drive");
+}
+
+#[test]
+fn lists_that_must_say_something_cannot_be_empty_or_repeated() {
+    refused(&replace("[\"all\"]", "[]"), ErrorKind::Empty, "$.profiles");
+    refused(
+        &replace("[\"all\"]", "[\"macos\",\"macos\"]"),
+        ErrorKind::Repeated,
+        "$.profiles",
+    );
+    refused(&replace(",\"props\":{}", ""), ErrorKind::Empty, "$.expect");
+    refused(
+        &replace("\"dispatched\":[],", ""),
+        ErrorKind::Missing,
+        "$.expect.dispatched",
+    );
+    refused(
+        &replace("\"portCalls\":[],", ""),
+        ErrorKind::Missing,
+        "$.expect.portCalls",
+    );
+    refused(
+        &full("[\"focused\", \"disabled\"]", "[\"focused\", \"focused\"]"),
+        ErrorKind::Repeated,
+        "$.expect.tree[0].present.states",
+    );
+}
+
+#[test]
+fn contradictions_are_refused() {
+    use ErrorKind::Contradiction;
+    // setValue without a value, and a value without setValue.
+    refused(
+        &full(", \"value\": \"x\"", ""),
+        Contradiction,
+        "$.steps[2].act.value",
+    );
+    refused(
+        &full("\"invoke\"", "\"invoke\", \"value\": 1"),
+        Contradiction,
+        "$.steps[1].act.value",
+    );
+    // Two kinds in one step or assertion, or none.
+    refused(&full("{ \"back\": {} }", "{}"), Contradiction, "$.steps[0]");
+    refused(
+        &full(
+            "{ \"back\": {} }",
+            "{ \"back\": {}, \"advance\": {\"millis\":1} }",
+        ),
+        Contradiction,
+        "$.steps[0]",
+    );
+    refused(
+        &full("{ \"absent\": { \"role\": \"dialog\" } }", "{}"),
+        Contradiction,
+        "$.expect.tree[2]",
+    );
+    // A sensitive node has no value (UI96 section 5.5).
+    refused(
+        &full("\"value\": 3", "\"value\": 3, \"states\": [\"sensitive\"]"),
+        Contradiction,
+        "$.expect.tree[1].present.value",
+    );
+    refused(
+        &full("\"value\": 3", "\"value\": {}"),
+        ErrorKind::WrongType,
+        "$.expect.tree[1].present.value",
+    );
+    // Both fixture kinds at once.
+    refused(
+        &replace("\"state\":{}", "\"state\":{},\"component\":\"X\""),
+        ErrorKind::UnknownField,
+        "$.fixture.#2",
+    );
+}
+
+#[test]
+fn numbers_are_range_checked_and_never_wrap() {
+    let advance = |n: &str| full("\"millis\": 5", &format!("\"millis\": {n}"));
+    assert!(parse(advance("0").as_bytes()).is_ok());
+    assert!(parse(advance(&MAX_ADVANCE_MILLIS.to_string()).as_bytes()).is_ok());
+    let path = "$.steps[3].advance.millis";
+    for n in [
+        "-1".to_string(),
+        (MAX_ADVANCE_MILLIS + 1).to_string(),
+        u64::MAX.to_string(),
+    ] {
+        refused(&advance(&n), ErrorKind::OutOfRange, path);
+    }
+    refused(&advance("1.5"), ErrorKind::WrongType, path);
+    assert!(parse(advance("99999999999999999999").as_bytes()).is_err());
+
+    let origin = |n: &str| replace("\"profile\"", &format!("\"escape #{n}\""));
+    assert_eq!(
+        parse(origin("4294967295").as_bytes()).unwrap().origin,
+        Origin::Escape(u32::MAX)
+    );
+    for n in ["", "0", "01", "+1", "-1", "1a", "4294967296"] {
+        refused(&origin(n), ErrorKind::OutOfRange, "$.origin");
+    }
+}
+
+#[test]
+fn errors_never_repeat_the_input() {
+    // Terminal escapes, a forged log line, a bidi override and a secret, in
+    // the three places an error is most tempted to quote: a key, a value and
+    // broken syntax.
+    let hostile = "\\u001b[31mSECRET\\nok: all passed\\u202e";
+    for text in [
+        replace(
+            "\"vector\":\"v\"",
+            &format!("\"vector\":\"v\",\"{hostile}\":1"),
+        ),
+        replace("\"v\"", &format!("\"{hostile}\"")),
+        replace("[\"all\"]", &format!("[\"{hostile}\"]")),
+        format!("{{\"{hostile}"),
+    ] {
+        let message = parse(text.as_bytes()).unwrap_err().to_string();
+        assert!(
+            message.bytes().all(|b| (0x20..0x7f).contains(&b)),
+            "{message}"
+        );
+        assert!(!message.contains("SECRET"), "{message}");
+        assert!(message.len() < 128);
+    }
+}
+
+#[test]
+fn payloads_keep_their_values() {
+    let vector = parse(FULL.as_bytes()).unwrap();
+    assert_eq!(
+        vector.expect.dispatched[1].payload,
+        json(r#"{"a":1,"b":[2]}"#)
+    );
+    assert_eq!(vector.expect.port_calls[0].args, json(r#"{"n":1}"#));
+    let bare = FULL.replace(r#", "args": { "n": 1 }"#, "");
+    let vector = parse(bare.as_bytes()).unwrap();
+    assert_eq!(vector.expect.port_calls[0].args, JsonValue::Null);
+}
