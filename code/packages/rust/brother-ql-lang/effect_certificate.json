@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/brother-ql-lang",
+  "source_digest": "5e467207ba6e7bd555cf41b37f33bdcc7e51afd6ebe5966dfa094512e8dedfb5",
+  "manifest_digest": "e9c73b8929d9826c651731933dc80145f111bc2e721fba9b39004f0d67a52930",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

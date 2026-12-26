@@ -75,11 +75,49 @@ pub enum DecodeError {
 | Above | Built |
 |---|---|
 | its own status parser | `parse_status` delegates the bytes to `brother-ql-lang` (one parser of untrusted replies) and names the fields; `StatusError` is `Length` or `BadHeader` |
-| `QlDecoder` | **not built**: `brother-ql-lang`'s table and validator read jobs; the property tests carry their own literal decoder. A simulated printer should use `brother-ql-lang` |
+| `QlDecoder` in `brother-ql-raster` | built in `brother-ql-lang`, with the differences in "The decoder as built" below |
 | `Ql800 { feed_margin_dots, compression }` | plus private reply state (cooling, query sent); start from `Ql800::default()` |
 | — | `Report::model` is `Expected` only for model code `0x38`; any other is `Other` |
 | — | `QlGate`, the `ValidatorFactory` of PRN26; `idle_status(width)`, the observed reply, for fakes |
 | `frame_status` buffering | the dialect keeps no bytes: `consumed == 0` asks the engine to keep them |
+
+### The decoder as built (2026-12-26)
+
+In `brother-ql-lang`, differing from the sketch above:
+
+| Above | Built |
+|---|---|
+| `QlDecoder::new()` | `new(ModelLimits)`: every per-model number is passed in |
+| — | `finish()` refuses a half command or half page, and otherwise forgets raster mode, the cut flag and the offset count; `reset()`; a failed decoder stays failed |
+| `push -> Result<Vec<DecodedEvent>, DecodeError>` | `Result<Vec<DecodedEvent>, PushError>`: `PushError { events, error }` keeps what was decoded before the fault, so any chunking of a stream gives the same events and error |
+| `enum DecodeError` | `DecodeError { at, kind: DecodeErrorKind }`, with `rule()` giving the PRN26 rule id |
+| nine kinds | plus `OutOfOrder`, `Truncated`, `TooLarge`, `BadModel` |
+| `DecodedPage { raster: Raster, media_width_mm, .. }` | the lines as the head received them, plus `line_bytes`, `tape`; `dot(x, y)` and `to_mono1()` give the un-mirrored page. No `print-raster` dependency: an adapter builds a `Raster` from `to_mono1` |
+
+It takes what a printer takes: many jobs, status requests between pages, and
+`1B 40` dropping a half page. A line past the declared count is refused before
+it is stored. It does not require the invalidate run or check page numbering,
+`0C`/`1A` against a page count, or cut-every against auto cut; those are the
+job validator's rules.
+
+### Divergence: LG-P3 is not in `brother-ql-lang` (2026-12-26)
+
+PRN26's LG-P3 (every encoder output for a valid job passes strict validation)
+is **not built in `brother-ql-lang`** and cannot be: the property quantifies
+over an encoder's output, the encoder is `brother-ql-raster`, which depends on
+this crate and is not yet in the tree, and a `*-lang` crate must not depend on
+encoder code (PRN26, "Validate before send"). A stand-in encoder written here
+would only repeat LG-P1 and LG-P2 and say nothing about the real one.
+
+LG-P3 is owed by `brother-ql-raster`, against `QlValidator`, with a
+`cfg(test)`-only encoder defect (validator and encoder disagree on padding)
+that the test catches. It is not discharged until then.
+
+What fails closed meanwhile: the validator accepts only what its own rules
+accept, so encoder and validator disagreeing makes a job refused, never
+accepted; `Job::parse` and `Job::write` use the same rules; and no encoder in
+the tree can send anything. The property that is at risk is availability (a
+valid job wrongly refused), not safety.
 
 ## Model table (§2.3, Appendix A, and observation)
 

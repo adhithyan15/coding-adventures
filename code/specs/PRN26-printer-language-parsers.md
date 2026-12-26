@@ -5,7 +5,7 @@
 | Crates | `command-stream`; one `*-lang` crate per language family |
 | Layer | L4 side modules: used by drivers, fakes and tools; see [Where it sits](#where-it-sits) |
 | Parent | [PRN00](PRN00-composable-print-stack.md). Uses [PRN01](PRN01-print-raster-and-paint-vm-raster.md) rasters, DIO00 `fault-plan` |
-| Status | Specification only. Per-language status in [the table](#languages) |
+| Status | `command-stream` and `brother-ql-lang` built; the rest specified only. Per-language status in [the table](#languages) |
 | `no_std` | `command-stream`, `brother-ql-lang`, `esc-pos-lang`: `no_std + alloc`. Text languages: see [the toolchain limit](#what-the-toolchain-can-and-cannot-do) |
 
 ## Why
@@ -301,8 +301,19 @@ endian. `00` outside a command is an invalidate run.
 | RasterLine | `67 00` | n; `LenFrom(n)` |
 | Print / PrintFeed | `0C` / `1A` | class `End` |
 
-**AST**: `Job { preamble, pages: [Page { settings, info, lines, end }] }`,
-streamed as nodes; a page is not collected by the parser.
+**AST**: `Job { invalidate, pages: [Page { info, various, cut_every, expanded,
+margin, lines }] }`. It holds only what a job may choose: the line count, page
+number, mode switch and `0C`/`1A` are derived by the writer, so a tree cannot
+contradict itself. The validator streams and never builds it; `Job::parse` does,
+under the same rules (without the page count and loaded tape, which only the
+application knows), and `Job::write` returns only bytes `Job::parse` accepts.
+
+**Model limits**: line bytes, line count range, margin range, invalidate range,
+most pages in a job (QL-800: 4096 zeros, 999 pages; both enforced by reader and
+writer) and the tape table are a `ModelLimits` value the caller passes in
+(`Expectations.model`, `Job::parse`, `Job::write`, `QlDecoder::new`). The numbers
+in the table below are the QL-800's. Limits that contradict themselves are
+refused (`QL-MODEL`).
 
 **Order**: `Invalidate → Initialize → (SwitchMode 01 → PrintInfo → VariousMode →
 CutEvery? → ExpandedMode → Margin → RasterLine+ → (Print | PrintFeed))+`.
@@ -313,7 +324,7 @@ CutEvery? → ExpandedMode → Margin → RasterLine+ → (Print | PrintFeed))+`
 | QL-V2 | information line count equals the raster lines that follow |
 | QL-V3 | every raster line is 90 bytes; pins outside the print area of the declared width are 0 |
 | QL-V4 | 150 to 11,811 lines per continuous page |
-| QL-V5 | declared type and width match the loaded media from status (`0A` and `4A` both mean continuous); length 0 for continuous. As built: only continuous jobs pass, and `Expectations.loaded` carries the status reply's media type and width together, so loaded die-cut labels of the same width are refused |
+| QL-V5 | declared type and width match the loaded media from status (`0A` and `4A` both mean continuous); length 0 for continuous. As built: only continuous jobs pass, and `Expectations.loaded` carries the status reply's media type and width together, so loaded die-cut labels of the same width are refused. With no loaded media, the print-information validity flags must include type and width (`06`), or nothing would check the width |
 | QL-V6 | page number field 0 for the first page, 1 after |
 | QL-V7 | non-final pages end `0C`, the final page `1A`, nothing follows it |
 | QL-V8 | page count equals pages x copies |
@@ -588,6 +599,14 @@ rejected job reaches the link.
 | LG-P3 | every encoder output for a valid job passes strict validation | validator and encoder disagree on padding |
 | LG-P4 | every single-edit corruption of the fixed fixtures that changes a checked quantity is rejected | a rule compares a value with itself |
 | LG-P5 | a failed validator stays failed until reset | next push succeeds |
+
+`brother-ql-lang` adds QL-P8 (a decoded page holds no more lines than it
+declared; mutant: stores extra lines), QL-P9 (the injected model decides;
+mutant: a built-in one) and QL-P10 (status error bytes keep their places;
+mutant: swapped). QL-P1 and QL-P2 (PRN04) are tested there for the decoding
+half. LG-P3 is **not discharged** by `brother-ql-lang`: it needs an encoder and
+belongs to the encoder's crate (see the divergence note in
+[PRN04](PRN04-brother-ql-raster.md)).
 
 ## Tests, fuzz, proofs, coverage
 
