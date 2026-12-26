@@ -286,6 +286,8 @@ def check(root: Path, manifests: Iterable[Path] | None = None) -> list[str]:
         ]
     )
 
+    # A test-only gem needs a pin too, but a record instead of approval (B06).
+    allowlist |= policy.load_test_only_records(root, "ruby")
     for name in sorted(set(central) - allowlist):
         problems.append(f"central Gemfile lists {name}, which is not allowlisted")
     for name, requirements in sorted(declared.items()):

@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
-"""Enforce the repository's monotone third-party dependency inventory."""
+"""Enforce the repository's monotone third-party dependency inventory.
+
+The gate blocks what *ships* to customers (B06, "What the gate blocks: only
+what ships").  A third-party name is exempt only when **every** declaration of
+it is positively recognised as test scope::
+
+    declared in            test scope?   allowlist needed?
+    ---------------------  -----------   -----------------
+    a test table only      yes           no (record file)
+    a shipping table only  no            yes
+    both                   no            yes
+    a syntax we don't know no            yes
+"""
 
 from __future__ import annotations
 
@@ -19,7 +31,16 @@ from typing import Any
 
 import tomllib
 
-DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
+# The underscore spellings are deprecated but Cargo still reads them, so a gate
+# that did not would let a runtime edge through under the old name.
+DEPENDENCY_TABLES = (
+    "dependencies",
+    "dev-dependencies",
+    "dev_dependencies",
+    "build-dependencies",
+    "build_dependencies",
+)
+CARGO_TEST_TABLES = frozenset({"dev-dependencies", "dev_dependencies"})
 NPM_DEPENDENCY_TABLES = (
     "dependencies",
     "devDependencies",
@@ -191,6 +212,30 @@ GO_OPTIONS_WITH_VALUES = {
 
 class PolicyError(ValueError):
     """Raised when an inventory or allowlist violates the policy contract."""
+
+
+class ScopeLedger:
+    """What the inventory builders learned about each declaration's scope.
+
+    The builders fill it in the same loop that fills the inventory, so the two
+    can never disagree about which declarations exist.  A name is exempt only
+    if something positively said "test" and nothing said otherwise; a name the
+    ledger never heard of stays gated.
+    """
+
+    def __init__(self) -> None:
+        self.gated: set[str] = set()
+        self.tested: set[str] = set()
+        # npm only: the strings source code may import a name by, and the
+        # manifests that declare it in test scope.
+        self.spellings: dict[str, set[str]] = {}
+        self.declarers: dict[str, set[Path]] = {}
+
+    def note(self, name: str, *, test_scope: bool) -> None:
+        (self.tested if test_scope else self.gated).add(name)
+
+    def test_only(self) -> set[str]:
+        return self.tested - self.gated
 
 
 def unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -724,9 +769,44 @@ def npm_manifest_dependency_names(
 ) -> set[str]:
     """Parse one package.json and return its third-party package names."""
 
+    return {
+        name
+        for _, _, name in npm_manifest_declarations(
+            path,
+            repository_root,
+            tracked_manifests,
+            local_package_names,
+            document,
+            verified_locked_local_edges,
+        )
+    }
+
+
+def npm_is_bundled(document: Mapping[str, Any], alias: str) -> bool:
+    """Return whether ``npm pack`` would carry this package inside the tarball."""
+
+    for key in ("bundleDependencies", "bundledDependencies"):
+        bundled = document.get(key, False)
+        if bundled is False:
+            continue
+        # `true`, or anything we do not understand, bundles everything.
+        if not isinstance(bundled, list) or alias in bundled:
+            return True
+    return False
+
+
+def npm_manifest_declarations(
+    path: Path,
+    repository_root: Path,
+    tracked_manifests: set[Path],
+    local_package_names: set[str],
+    document: Mapping[str, Any] | None = None,
+    verified_locked_local_edges: set[tuple[str, str]] | None = None,
+) -> Iterable[tuple[str, str, str]]:
+    """Yield ``(table, alias, third-party name)`` for one package.json."""
+
     if document is None:
         document = json_manifest_document(path, repository_root)
-    names: set[str] = set()
     for table_name in NPM_DEPENDENCY_TABLES:
         table = document.get(table_name)
         if table is None:
@@ -750,8 +830,208 @@ def npm_manifest_dependency_names(
                 local_package_names=local_package_names,
             )
             if name is not None:
-                names.add(name)
-    return names
+                yield table_name, alias, name
+
+
+# ---- npm leak checks ---------------------------------------------------
+#
+# `devDependencies` is not "test only": it also holds bundlers and libraries a
+# bundler inlines into the shipped page.  So a dev name keeps its exemption
+# only while nothing outside the tests uses it.  Three routes are checked:
+#
+#     source   import "x"            in any non-test file of the repository
+#     script   "build": "x -c"       (by package name or lockfile binary name)
+#     detour   src/ --> ../tests/    shipping source importing test code
+
+NPM_SOURCE_SUFFIXES = (
+    *("js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts"),
+    *("vue", "svelte", "astro", "html", "css", "scss"),
+)
+NPM_TEST_DIRECTORIES = frozenset({"test", "tests", "__tests__"})
+NPM_TEST_FILE = re.compile(
+    r"\.(?:test|spec)\.[A-Za-z]+\Z|\A(?:vitest|jest|playwright)\.config\."
+)
+NPM_TEST_SCRIPT = re.compile(r"(?:pre|post)?(?:test|coverage)(?:[:_-].*)?\Z")
+NPM_SCRIPT_CALL = re.compile(r"\b(?:npm|pnpm|yarn)\s+(?:run(?:-script)?\s+)?([\w:.-]+)")
+NPM_TEST_IMPORT = re.compile(
+    r"""["'`]\.{1,2}/(?:[^"'`\n]*/)?"""
+    r"""(?:(?:tests?|__tests__)(?:/[^"'`\n]*)?"""
+    r"""|[^"'`\n/]+\.(?:test|spec)(?:\.[cm]?[jt]sx?)?)["'`]"""
+)
+NPM_TEST_PATH_IN_SCRIPT = re.compile(
+    r"(?<![\w-])(?:tests?|__tests__)/|\.(?:test|spec)\.[cm]?[jt]s\b"
+)
+
+
+def npm_is_test_file(relative: PurePosixPath) -> bool:
+    """``relative`` is relative to the package that owns the file."""
+
+    return bool(
+        NPM_TEST_DIRECTORIES.intersection(relative.parts[:-1])
+        or NPM_TEST_FILE.search(relative.name)
+    )
+
+
+def git_files(root: Path, *arguments: str) -> list[str]:
+    """Run a NUL-separated Git listing and return repository-relative paths."""
+
+    result = subprocess.run(
+        ["git", *arguments], cwd=root, check=False, capture_output=True
+    )
+    # `git grep` exits 1 when nothing matches; anything above that is an error.
+    if result.returncode > 1:
+        raise PolicyError(f"git {arguments[0]} failed: {result.stderr!r}")
+    return [
+        raw.decode("utf-8", errors="surrogateescape")
+        for raw in result.stdout.split(b"\0")
+        if raw
+    ]
+
+
+def npm_owned_path(relative: str, package_dirs: set[PurePosixPath]) -> PurePosixPath:
+    """Return ``relative`` as seen from its nearest enclosing package."""
+
+    path = PurePosixPath(relative)
+    for parent in path.parents:
+        if parent in package_dirs:
+            return path.relative_to(parent)
+    return path
+
+
+def read_source(root: Path, relative: str) -> str:
+    try:
+        return (root / relative).read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise PolicyError(f"cannot read {relative}: {error}") from error
+
+
+def npm_imported_names(
+    root: Path,
+    spellings: Mapping[str, set[str]],
+    package_dirs: set[PurePosixPath],
+) -> set[str]:
+    """Names that some non-test source file quotes as an import specifier."""
+
+    words = sorted({word for names in spellings.values() for word in names})
+    if not words:
+        return set()
+    arguments = ["grep", "-I", "-l", "-z", "-F", "--cached"]
+    for word in words:
+        arguments += ["-e", word]
+    arguments += ["--", *(f"*.{suffix}" for suffix in NPM_SOURCE_SUFFIXES)]
+    patterns = {
+        name: re.compile(
+            r"""["'`](?:[^"'`\n]*node_modules/)?(?:"""
+            + "|".join(re.escape(word) for word in sorted(names))
+            + r""")(?:/[^"'`\n]*)?["'`]"""
+        )
+        for name, names in spellings.items()
+    }
+    leaked: set[str] = set()
+    for relative in git_files(root, *arguments):
+        if npm_is_test_file(npm_owned_path(relative, package_dirs)):
+            continue
+        text = read_source(root, relative)
+        leaked.update(
+            name for name, pattern in patterns.items() if pattern.search(text)
+        )
+    return leaked
+
+
+def npm_binary_names(root: Path, manifest: Path, aliases: set[str]) -> set[str] | None:
+    """Binaries the lockfile says these packages provide; None if unknown."""
+
+    lockfile = manifest.with_name("package-lock.json")
+    if not lockfile.is_file():
+        return None
+    packages = json_manifest_document(lockfile, root).get("packages")
+    if not isinstance(packages, Mapping):
+        return None
+    binaries: set[str] = set()
+    for alias in aliases:
+        entry = packages.get(f"node_modules/{alias}")
+        if not isinstance(entry, Mapping):
+            continue
+        provided = entry.get("bin", {})
+        if isinstance(provided, str):
+            binaries.add(alias.rsplit("/", 1)[-1])
+        elif isinstance(provided, Mapping):
+            binaries.update(provided)
+    # A declared package the lockfile does not list tells us nothing.
+    if any(f"node_modules/{alias}" not in packages for alias in aliases):
+        return None
+    return binaries
+
+
+def npm_shipping_scripts(scripts: Mapping[str, Any]) -> list[str]:
+    """The commands of every script that is not only a test or coverage run."""
+
+    commands = {k: v for k, v in scripts.items() if isinstance(v, str)}
+    pending = [name for name in commands if not NPM_TEST_SCRIPT.match(name)]
+    shipping = set(pending)
+    while pending:
+        for called in NPM_SCRIPT_CALL.findall(commands[pending.pop()]):
+            if called in commands and called not in shipping:
+                shipping.add(called)
+                pending.append(called)
+    return [commands[name] for name in sorted(shipping)]
+
+
+def npm_leaked_names(
+    root: Path, manifests: Iterable[Path], ledger: ScopeLedger
+) -> set[str]:
+    """Return the dev names that lose their exemption."""
+
+    candidates = ledger.test_only()
+    if not candidates:
+        return set()
+    package_dirs = {
+        PurePosixPath(manifest.relative_to(root).parent.as_posix())
+        for manifest in manifests
+    }
+    spellings = {name: ledger.spellings[name] for name in candidates}
+    leaked = npm_imported_names(root, spellings, package_dirs)
+
+    by_manifest: dict[Path, set[str]] = {}
+    for name in candidates:
+        for manifest in ledger.declarers[name]:
+            by_manifest.setdefault(manifest, set()).add(name)
+
+    for manifest, names in by_manifest.items():
+        scripts = json_manifest_document(manifest, root).get("scripts", {})
+        if not isinstance(scripts, Mapping):
+            raise PolicyError(f"{manifest} scripts must be a JSON object")
+        commands = npm_shipping_scripts(scripts)
+        if any(NPM_TEST_PATH_IN_SCRIPT.search(command) for command in commands):
+            leaked |= names
+        for name in names:
+            if not commands:
+                break
+            binaries = npm_binary_names(root, manifest, ledger.spellings[name])
+            words = ledger.spellings[name] | (binaries or set())
+            used = re.compile(
+                r"(?<![\w@.-])(?:" + "|".join(map(re.escape, words)) + r")(?![\w.-])"
+            )
+            if binaries is None or any(used.search(command) for command in commands):
+                leaked.add(name)
+
+        directory = manifest.parent.relative_to(root).as_posix()
+        for relative in git_files(
+            root,
+            "ls-files",
+            "-z",
+            "--",
+            *(
+                f":(glob){'' if directory == '.' else directory + '/'}**/*.{suffix}"
+                for suffix in NPM_SOURCE_SUFFIXES
+            ),
+        ):
+            if npm_is_test_file(npm_owned_path(relative, package_dirs)):
+                continue
+            if NPM_TEST_IMPORT.search(read_source(root, relative)):
+                leaked |= names
+                break
+    return leaked
 
 
 def verified_locked_local_npm_edges(
@@ -895,19 +1175,25 @@ def verified_locked_local_npm_edges(
     return edges
 
 
-def dependency_tables(document: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
-    """Yield Cargo dependency tables, including workspace and target scopes."""
+def cargo_dependency_tables(
+    document: Mapping[str, Any],
+) -> Iterable[tuple[str, Mapping[str, Any]]]:
+    """Yield ``(kind, table)`` for every Cargo dependency table.
+
+    ``kind`` is the table's own name, or ``workspace.dependencies``; a
+    target-scoped table has the kind of the table it scopes.
+    """
 
     for table_name in DEPENDENCY_TABLES:
         table = document.get(table_name)
         if isinstance(table, Mapping):
-            yield table
+            yield table_name, table
 
     workspace = document.get("workspace")
     if isinstance(workspace, Mapping):
         table = workspace.get("dependencies")
         if isinstance(table, Mapping):
-            yield table
+            yield "workspace.dependencies", table
 
     targets = document.get("target")
     if isinstance(targets, Mapping):
@@ -917,7 +1203,14 @@ def dependency_tables(document: Mapping[str, Any]) -> Iterable[Mapping[str, Any]
             for table_name in DEPENDENCY_TABLES:
                 table = target.get(table_name)
                 if isinstance(table, Mapping):
-                    yield table
+                    yield table_name, table
+
+
+def dependency_tables(document: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
+    """Yield Cargo dependency tables, including workspace and target scopes."""
+
+    for _, table in cargo_dependency_tables(document):
+        yield table
 
 
 def third_party_name(
@@ -963,28 +1256,25 @@ def third_party_name(
     return package
 
 
-def manifest_dependency_names(
-    path: Path,
-    repository_root: Path | None = None,
-    tracked_manifests: set[Path] | None = None,
-) -> set[str]:
-    """Parse one Cargo manifest and return its third-party package names."""
+def cargo_document(
+    path: Path, repository_root: Path | None = None
+) -> Mapping[str, Any]:
+    """Parse one Cargo manifest from disk, or from the Git index if absent."""
 
     try:
         if path.is_file():
             with path.open("rb") as manifest:
-                document = tomllib.load(manifest)
-        elif repository_root is not None:
-            relative_path = path.relative_to(repository_root).as_posix()
-            result = subprocess.run(
-                ["git", "show", f":{relative_path}"],
-                cwd=repository_root,
-                check=True,
-                capture_output=True,
-            )
-            document = tomllib.loads(result.stdout.decode("utf-8"))
-        else:
+                return tomllib.load(manifest)
+        if repository_root is None:
             raise FileNotFoundError(path)
+        relative_path = path.relative_to(repository_root).as_posix()
+        result = subprocess.run(
+            ["git", "show", f":{relative_path}"],
+            cwd=repository_root,
+            check=True,
+            capture_output=True,
+        )
+        return tomllib.loads(result.stdout.decode("utf-8"))
     except (
         OSError,
         UnicodeDecodeError,
@@ -993,8 +1283,16 @@ def manifest_dependency_names(
     ) as error:
         raise PolicyError(f"cannot parse {path}: {error}") from error
 
-    names: set[str] = set()
-    for table in dependency_tables(document):
+
+def cargo_declarations(
+    document: Mapping[str, Any],
+    path: Path,
+    repository_root: Path | None,
+    tracked_manifests: set[Path] | None,
+) -> Iterable[tuple[str, str]]:
+    """Yield ``(table kind, third-party name)`` for one parsed manifest."""
+
+    for kind, table in cargo_dependency_tables(document):
         for alias, declaration in table.items():
             name = third_party_name(
                 alias,
@@ -1004,27 +1302,201 @@ def manifest_dependency_names(
                 tracked_manifests=tracked_manifests,
             )
             if name is not None:
-                names.add(name)
-    return names
+                yield kind, name
 
 
-def build_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list[str]]:
+def manifest_dependency_names(
+    path: Path,
+    repository_root: Path | None = None,
+    tracked_manifests: set[Path] | None = None,
+) -> set[str]:
+    """Parse one Cargo manifest and return its third-party package names."""
+
+    document = cargo_document(path, repository_root)
+    return {
+        name
+        for _, name in cargo_declarations(
+            document, path, repository_root, tracked_manifests
+        )
+    }
+
+
+# ---- Cargo marker crates -----------------------------------------------
+#
+# A test-support crate (say, an adapter around a reference decoder) needs its
+# ordinary [dependencies] exempted.  It says so with
+#
+#     [package]
+#     publish = false
+#     [package.metadata.coding-adventures]
+#     ships = false
+#
+# A claim like that is exactly how a runtime dependency could be smuggled in,
+# so every part of it is checked:
+#
+#     shipped crate --[dependencies]-------> marker crate     REJECTED
+#     shipped crate --[build-dependencies]-> marker crate     REJECTED
+#     shipped crate --[dev-dependencies]---> marker crate     fine
+#     marker crate  --[dependencies]-------> reference crate  exempt
+
+
+def cargo_is_marker(document: Mapping[str, Any], path: Path) -> bool:
+    """Return whether a manifest validly claims that it never ships."""
+
+    package = document.get("package")
+    if not isinstance(package, Mapping):
+        return False
+    metadata = package.get("metadata")
+    if not isinstance(metadata, Mapping) or "coding-adventures" not in metadata:
+        return False
+    ours = metadata["coding-adventures"]
+    if not isinstance(ours, Mapping):
+        raise PolicyError(f"{path}: package.metadata.coding-adventures must be a table")
+    ships = ours.get("ships", True)
+    if not isinstance(ships, bool):
+        raise PolicyError(f"{path}: marker crate key `ships` must be a boolean")
+    if ships:
+        return False
+    if package.get("publish") is not False:
+        raise PolicyError(f"{path}: a marker crate must declare publish = false")
+    return True
+
+
+def check_marker_shape(
+    document: Mapping[str, Any], path: Path, repository_root: Path
+) -> None:
+    """A marker crate must be consumable by Cargo edges and nothing else."""
+
+    directory = path.parent
+    if directory.relative_to(repository_root).as_posix().startswith("code/programs/"):
+        raise PolicyError(f"{path}: a marker crate may not live under code/programs/")
+    if (
+        "bin" in document
+        or (directory / "src" / "main.rs").exists()
+        or (directory / "src" / "bin").exists()
+    ):
+        raise PolicyError(f"{path}: a marker crate may not build a binary ([[bin]])")
+    targets = [document.get("lib"), *document.get("example", [])]
+    for target in targets:
+        if not isinstance(target, Mapping):
+            continue
+        if target.get("proc-macro") or target.get("proc_macro"):
+            raise PolicyError(f"{path}: a marker crate may not be a proc-macro")
+        for key in ("crate-type", "crate_type"):
+            for kind in target.get(key, []):
+                if kind in {"cdylib", "staticlib", "dylib", "proc-macro"}:
+                    raise PolicyError(f"{path}: a marker crate may not be a {kind}")
+
+
+def check_marker_edges(
+    documents: Mapping[Path, Mapping[str, Any]],
+    markers: set[Path],
+    repository_root: Path,
+) -> None:
+    """Reject every route from shipping code into a marker crate."""
+
+    def reaches_marker(path: Path, declaration: Any) -> bool:
+        if not isinstance(declaration, Mapping):
+            return False
+        target = declaration.get("path")
+        if not isinstance(target, str):
+            return False
+        return (path.parent / target / "Cargo.toml").resolve() in markers
+
+    for path, document in documents.items():
+        is_marker = path.resolve() in markers
+        for kind, table in cargo_dependency_tables(document):
+            # [workspace.dependencies] is checked even in a marker crate: its
+            # members inherit from it, and they may ship.
+            if kind in CARGO_TEST_TABLES:
+                continue
+            if is_marker and kind != "workspace.dependencies":
+                continue
+            for alias, declaration in table.items():
+                if reaches_marker(path, declaration):
+                    raise PolicyError(
+                        f"{path}: [{kind}] {alias} reaches a marker crate "
+                        "(ships = false); only [dev-dependencies] may"
+                    )
+        overrides = [document.get("replace", {}), *document.get("patch", {}).values()]
+        for table in overrides:
+            for alias, declaration in table.items():
+                if reaches_marker(path, declaration):
+                    raise PolicyError(
+                        f"{path}: [patch]/[replace] {alias} points at a marker crate"
+                    )
+
+    if not markers:
+        return
+    configs = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            ":(glob)**/.cargo/config",
+            ":(glob)**/.cargo/config.toml",
+        ],
+        cwd=repository_root,
+        check=True,
+        capture_output=True,
+    )
+    for raw in filter(None, configs.stdout.split(b"\0")):
+        config = repository_root / raw.decode("utf-8", errors="surrogateescape")
+        overriding = sorted(
+            {"paths", "patch", "source", "include"}
+            & set(cargo_document(config, repository_root))
+        )
+        if overriding:
+            raise PolicyError(
+                f"{config}: `{overriding[0]}` can redirect a shipping edge into "
+                "a marker crate, which this repository has"
+            )
+
+
+def build_inventory(
+    root: Path, manifests: Iterable[Path], ledger: ScopeLedger | None = None
+) -> dict[str, list[str]]:
     """Map each third-party package name to the manifests declaring it."""
 
     inventory: dict[str, list[str]] = {}
     manifest_list = list(manifests)
     tracked_manifests = {manifest.resolve() for manifest in manifest_list}
-    for manifest in manifest_list:
+    documents = {manifest: cargo_document(manifest, root) for manifest in manifest_list}
+    markers = {
+        manifest.resolve()
+        for manifest, document in documents.items()
+        if cargo_is_marker(document, manifest)
+    }
+    for manifest, document in documents.items():
+        if manifest.resolve() in markers:
+            check_marker_shape(document, manifest, root)
+    check_marker_edges(documents, markers, root)
+
+    for manifest, document in documents.items():
         try:
             display_path = manifest.relative_to(root).as_posix()
         except ValueError:
             display_path = manifest.as_posix()
-        for name in manifest_dependency_names(manifest, root, tracked_manifests):
+        declared: set[str] = set()
+        for kind, name in cargo_declarations(
+            document, manifest, root, tracked_manifests
+        ):
+            declared.add(name)
+            if ledger is not None:
+                ledger.note(
+                    name,
+                    test_scope=kind != "workspace.dependencies"
+                    and (kind in CARGO_TEST_TABLES or manifest.resolve() in markers),
+                )
+        for name in declared:
             inventory.setdefault(name, []).append(display_path)
     return {name: sorted(paths) for name, paths in sorted(inventory.items())}
 
 
-def build_npm_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list[str]]:
+def build_npm_inventory(
+    root: Path, manifests: Iterable[Path], ledger: ScopeLedger | None = None
+) -> dict[str, list[str]]:
     """Map each third-party npm name to the manifests declaring it."""
 
     inventory: dict[str, list[str]] = {}
@@ -1083,7 +1555,8 @@ def build_npm_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list
             index_entries,
             lock_documents.get(manifest.with_name("package-lock.json")),
         )
-        for name in npm_manifest_dependency_names(
+        names: set[str] = set()
+        for table_name, alias, name in npm_manifest_declarations(
             manifest,
             root,
             tracked_manifests,
@@ -1091,6 +1564,16 @@ def build_npm_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list
             documents[manifest],
             verified_edges,
         ):
+            names.add(name)
+            if ledger is not None:
+                test_scope = table_name == "devDependencies" and not npm_is_bundled(
+                    documents[manifest], alias
+                )
+                ledger.note(name, test_scope=test_scope)
+                if test_scope:
+                    ledger.spellings.setdefault(name, set()).update({alias, name})
+                    ledger.declarers.setdefault(name, set()).add(manifest)
+        for name in names:
             inventory.setdefault(name, []).append(display_path)
     return {name: sorted(paths) for name, paths in sorted(inventory.items())}
 
@@ -1474,8 +1957,91 @@ def python_local_source_names(
     return local_names
 
 
+PYTHON_TEST_GROUPS = frozenset({"dev", "test", "tests", "testing"})
+PYTHON_EXTRAS = re.compile(r"^[^\[;@]*\[(?P<extras>[^\]]*)\]")
+PYTHON_GROUP_PREFIXES = ("project.optional-dependencies.", "dependency-groups.")
+
+
+def python_group_key(label: str) -> tuple[str, str] | None:
+    """Split a group label into ``(table, normalized group name)``."""
+
+    for prefix in PYTHON_GROUP_PREFIXES:
+        if label.startswith(prefix):
+            return prefix, canonical_python_name(label.removeprefix(prefix))
+    return None
+
+
+def python_shipping_groups(
+    documents: Mapping[Path, Mapping[str, Any]],
+) -> set[tuple[Path, str]]:
+    """Return ``(manifest, group label)`` for every group that reaches customers.
+
+    Everything ships except groups named for testing, and a test group stops
+    being exempt as soon as something that ships asks for it: either
+    ``pkg[test]`` on an in-repository project or ``include-group``.  That is a
+    reachability walk from the shipping groups.
+    """
+
+    projects: dict[str, Path] = {}
+    for path, document in documents.items():
+        project = document.get("project", {})
+        name = project.get("name") if isinstance(project, Mapping) else None
+        if isinstance(name, str):
+            projects[canonical_python_name(name)] = path
+    groups = {
+        path: dict(python_requirement_groups(document, path))
+        for path, document in documents.items()
+    }
+    labels = {
+        (path, key): label
+        for path, by_label in groups.items()
+        for label in by_label
+        if (key := python_group_key(label)) is not None
+    }
+    pending = [
+        (path, label)
+        for path, by_label in groups.items()
+        for label in by_label
+        if (key := python_group_key(label)) is None or key[1] not in PYTHON_TEST_GROUPS
+    ]
+    shipping = set(pending)
+
+    def reach(path: Path, key: tuple[str, str]) -> None:
+        label = labels.get((path, key))
+        if label is not None and (path, label) not in shipping:
+            shipping.add((path, label))
+            pending.append((path, label))
+
+    while pending:
+        path, label = pending.pop()
+        for requirement in groups[path][label]:
+            name = python_requirement_name(requirement, f"{path} {label}")
+            extras = PYTHON_EXTRAS.match(requirement.strip())
+            if name in projects and extras is not None:
+                for extra in extras.group("extras").split(","):
+                    reach(
+                        projects[name],
+                        (
+                            PYTHON_GROUP_PREFIXES[0],
+                            canonical_python_name(extra.strip()),
+                        ),
+                    )
+        if label.startswith("dependency-groups."):
+            raw = documents[path]["dependency-groups"]
+            for entry in raw[label.removeprefix("dependency-groups.")]:
+                if isinstance(entry, Mapping):
+                    reach(
+                        path,
+                        (
+                            PYTHON_GROUP_PREFIXES[1],
+                            canonical_python_name(entry["include-group"]),
+                        ),
+                    )
+    return shipping
+
+
 def build_python_inventory(
-    root: Path, manifests: Iterable[Path]
+    root: Path, manifests: Iterable[Path], ledger: ScopeLedger | None = None
 ) -> dict[str, list[str]]:
     """Map third-party Python names to the manifests declaring them."""
 
@@ -1490,6 +2056,7 @@ def build_python_inventory(
         documents[manifest.resolve()] = document
 
     local_names = python_local_source_names(root, documents)
+    shipping = python_shipping_groups(documents)
     inventory: dict[str, list[str]] = {}
     for manifest in manifest_list:
         resolved = manifest.resolve()
@@ -1501,6 +2068,8 @@ def build_python_inventory(
                 name = python_requirement_name(requirement, f"{manifest} {label}")
                 if name not in local_names[resolved]:
                     inventory.setdefault(name, []).append(display_path)
+                    if ledger is not None:
+                        ledger.note(name, test_scope=(resolved, label) not in shipping)
     return {name: sorted(set(paths)) for name, paths in sorted(inventory.items())}
 
 
@@ -1524,10 +2093,21 @@ def ruby_gemspec_names(documents: Mapping[Path, str]) -> dict[Path, str]:
     return names
 
 
+RUBY_DEVELOPMENT_DECLARATION = re.compile(
+    r"^\s*(?:[A-Za-z_]\w*\.)?add_development_dependency\b"
+)
+# The one file that pins every gem for CI. It lists what others declare, so it
+# says nothing about scope.
+RUBY_CENTRAL_GEMFILE = Path("code/specs/data/third-party-dependencies/ruby/Gemfile")
+
+
 def ruby_manifest_declarations(
-    manifest: Path, text: str
+    manifest: Path, text: str, test_scopes: list[bool] | None = None
 ) -> list[tuple[str, str | None]]:
-    """Parse dependency names and literal path options without executing Ruby."""
+    """Parse dependency names and literal path options without executing Ruby.
+
+    ``test_scopes``, if given, receives one flag per returned declaration.
+    """
 
     declarations: list[tuple[str, str | None]] = []
     for line_number, line in enumerate(text.splitlines(), 1):
@@ -1549,9 +2129,20 @@ def ruby_manifest_declarations(
                     path_matches[0].group("path") if path_matches else None,
                 )
             )
+            if test_scopes is not None:
+                test_scopes.append(False)
             continue
         if dependency_match is not None:
             declarations.append((dependency_match.group("name"), None))
+            if test_scopes is not None:
+                tail = dependency_match.group("tail")
+                test_scopes.append(
+                    manifest.suffix == ".gemspec"
+                    and RUBY_DEVELOPMENT_DECLARATION.match(line) is not None
+                    # A second statement on the line is not read at all.
+                    and ";" not in tail
+                    and "dependency" not in tail
+                )
             continue
         if re.match(r"^\s*gem\b", line) or re.match(
             r"^\s*(?:[A-Za-z_]\w*\.)?"
@@ -1564,7 +2155,9 @@ def ruby_manifest_declarations(
     return declarations
 
 
-def build_ruby_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, list[str]]:
+def build_ruby_inventory(
+    root: Path, manifests: Iterable[Path], ledger: ScopeLedger | None = None
+) -> dict[str, list[str]]:
     """Map third-party Ruby gem names to the manifests declaring them."""
 
     manifest_list = list(manifests)
@@ -1578,8 +2171,12 @@ def build_ruby_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, lis
     inventory: dict[str, list[str]] = {}
     for manifest in manifest_list:
         display_path = manifest.relative_to(root).as_posix()
-        for name, dependency_path in ruby_manifest_declarations(
-            manifest, documents[manifest]
+        test_scopes: list[bool] = []
+        declarations = ruby_manifest_declarations(
+            manifest, documents[manifest], test_scopes
+        )
+        for (name, dependency_path), test_scope in zip(
+            declarations, test_scopes, strict=True
         ):
             if manifest.suffix == ".gemspec" and name in local_names:
                 continue
@@ -1593,6 +2190,8 @@ def build_ruby_inventory(root: Path, manifests: Iterable[Path]) -> dict[str, lis
                     if name in gemspecs_by_directory.get(candidate_directory, {}):
                         continue
             inventory.setdefault(name, []).append(display_path)
+            if ledger is not None and manifest != root / RUBY_CENTRAL_GEMFILE:
+                ledger.note(name, test_scope=test_scope)
     return {name: sorted(set(paths)) for name, paths in sorted(inventory.items())}
 
 
@@ -1852,10 +2451,23 @@ def elixir_without_comments(text: str) -> str:
     return "\n".join(output)
 
 
+MIX_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+MIX_ONLY_KEY = re.compile(r"\bonly\s*:")
+# `only:` naming :test and/or :dev and nothing else.
+MIX_TEST_ONLY = re.compile(
+    r"\bonly\s*:\s*(?::(?:test|dev)"
+    r"|\[\s*:(?:test|dev)(?:\s*,\s*:(?:test|dev))*\s*\])"
+    r"\s*(?=,|\]|\Z)"
+)
+
+
 def parse_mix_manifest(
-    text: str, manifest: Path
+    text: str, manifest: Path, test_scopes: list[bool] | None = None
 ) -> tuple[str, list[tuple[str, str | None]]]:
-    """Return the literal app identity and dependency declarations."""
+    """Return the literal app identity and dependency declarations.
+
+    ``test_scopes``, if given, receives one flag per returned dependency.
+    """
 
     source = elixir_without_comments(text)
     app_names = [match.group("name") for match in MIX_APP_DECLARATION.finditer(source)]
@@ -1873,18 +2485,28 @@ def parse_mix_manifest(
                 path_matches[0].group("path") if path_matches else None,
             )
         )
+        if test_scopes is not None:
+            # Text inside a string literal is not an option.
+            options = MIX_STRING.sub('""', body)
+            test_scopes.append(
+                len(MIX_ONLY_KEY.findall(options)) == 1
+                and MIX_TEST_ONLY.search(options) is not None
+            )
     return app_names[0], dependencies
 
 
 def build_elixir_inventory(
-    root: Path, manifests: Iterable[Path]
+    root: Path, manifests: Iterable[Path], ledger: ScopeLedger | None = None
 ) -> dict[str, list[str]]:
     """Map third-party Hex package names to Mix manifests."""
 
     manifest_list = list(manifests)
     documents = tracked_text_documents(manifest_list, root)
+    scopes: dict[Path, list[bool]] = {}
     parsed = {
-        manifest.resolve(): parse_mix_manifest(documents[manifest], manifest)
+        manifest.resolve(): parse_mix_manifest(
+            documents[manifest], manifest, scopes.setdefault(manifest.resolve(), [])
+        )
         for manifest in manifest_list
     }
     tracked_apps = {manifest: document[0] for manifest, document in parsed.items()}
@@ -1892,7 +2514,9 @@ def build_elixir_inventory(
     for manifest in manifest_list:
         _, dependencies = parsed[manifest.resolve()]
         display_path = manifest.relative_to(root).as_posix()
-        for name, dependency_path in dependencies:
+        for (name, dependency_path), test_scope in zip(
+            dependencies, scopes[manifest.resolve()], strict=True
+        ):
             if dependency_path is not None:
                 candidate = (manifest.parent / dependency_path / "mix.exs").resolve()
                 try:
@@ -1903,6 +2527,8 @@ def build_elixir_inventory(
                     if tracked_apps.get(candidate) == name:
                         continue
             inventory.setdefault(name, []).append(display_path)
+            if ledger is not None:
+                ledger.note(name, test_scope=test_scope)
     return {name: sorted(set(paths)) for name, paths in sorted(inventory.items())}
 
 
@@ -2273,6 +2899,20 @@ MAVEN_FORBIDDEN_SHAPE = re.compile(
     r"|(?<![\w$])repositories\b(?!\s*\{)"
     r"|(?<![\w$])apply\b(?!\s+(?:true|false)\b)"
 )
+# Dependency configurations that only the test source set sees.
+MAVEN_TEST_CONFIGURATIONS = frozenset(
+    {
+        "testImplementation",
+        "testCompileOnly",
+        "testRuntimeOnly",
+        "testAnnotationProcessor",
+    }
+)
+# Anything that could copy a test classpath into a shipped one. A script that
+# mentions one of these gets no test exemption at all.
+MAVEN_CLASSPATH_WIDENING = re.compile(
+    r"sourceSets|extendsFrom|(?<![\w$])configurations(?![\w$])|[Cc]lasspath"
+)
 # Control, format and line-separator characters. Tab, LF and CRLF are fine.
 MAVEN_CONTROL = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]|\r(?!\n)"
@@ -2621,6 +3261,8 @@ class MavenScript:
         self.match, self.parents = gradle_bracket_table(self.shape, label)
         self.names: set[str] = set()
         self._seen_bundles: set[str] = set()
+        # Names declared through a test configuration; `names` holds the rest.
+        self.test_names: set[str] = set()
         self._forbidden()
         self._shadowing()
         self._repositories()
@@ -2905,7 +3547,26 @@ class MavenScript:
             if not MAVEN_IDENTIFIER.fullmatch(self._literal(first[0][0])[0]):
                 raise self.fail(open_index, "add() needs a plain configuration name")
             arguments = arguments[1:]
-        self._arguments(arguments, open_index)
+        configuration = (
+            self._literal(self._split(open_index + 1, close)[0][0])[0]
+            if name == "add"
+            else name
+        )
+        test_scope = (
+            configuration in MAVEN_TEST_CONFIGURATIONS
+            and MAVEN_CLASSPATH_WIDENING.search(self.code) is None
+        )
+        if test_scope:
+            # Collect into the test set. Bundles are remembered per set, or a
+            # bundle first seen by a test would be skipped for main code.
+            main_names, self.names = self.names, self.test_names
+            main_bundles, self._seen_bundles = self._seen_bundles, set()
+        try:
+            self._arguments(arguments, open_index)
+        finally:
+            if test_scope:
+                self.names = main_names
+                self._seen_bundles = main_bundles
         rest_begin, rest_end = self._trim(close + 1, stop)
         if rest_begin == rest_end:
             return
@@ -3279,6 +3940,7 @@ def build_maven_inventory(
     root: Path,
     manifests: Iterable[Path],
     documents: Mapping[Path, str] | None = None,
+    ledger: ScopeLedger | None = None,
 ) -> dict[str, list[str]]:
     """Map every external Maven coordinate and plugin id to its sources.
 
@@ -3374,7 +4036,9 @@ def build_maven_inventory(
 
     inventory: dict[str, set[str]] = {}
 
-    def record(names: Iterable[str], display_path: str) -> None:
+    def record(
+        names: Iterable[str], display_path: str, test_scope: bool = False
+    ) -> None:
         for name in names:
             group, _, artifact = name.partition(":")
             if name in MAVEN_REVIEWED_LOCAL_COORDINATES or (
@@ -3382,13 +4046,21 @@ def build_maven_inventory(
             ):
                 continue
             inventory.setdefault(name, set()).add(display_path)
+            if ledger is not None:
+                ledger.note(name, test_scope=test_scope)
 
     for display, distribution in distributions.items():
         record([distribution], display)
+    # A catalog only names libraries; how scripts use them decides their scope.
+    # An unused entry is gated.
+    used_by_tests = set().union(*(script.test_names for script in scripts.values()))
     for display, catalog in catalogs.items():
-        record(catalog.names(), display)
+        declared = set(catalog.names())
+        record(declared - used_by_tests, display)
+        record(declared & used_by_tests, display, test_scope=True)
     for display, script in scripts.items():
         record(script.names, display)
+        record(script.test_names, display, test_scope=True)
     return {name: sorted(paths) for name, paths in sorted(inventory.items())}
 
 
@@ -3464,6 +4136,50 @@ def load_base_allowlist(
     return validate_allowlist(document, f"{ref}:{path}", ecosystem)
 
 
+# ---- test-only records -------------------------------------------------
+#
+# Exempt does not mean invisible.  Every test-only name outside the allowlist
+# has one small file saying what it is.  One file per name, so two branches
+# adding two reference crates never conflict.
+
+TEST_ONLY_DIRECTORY = Path("code/specs/data/third-party-dependencies/test-only")
+TEST_ONLY_FIELDS = ("ecosystem", "name", "version", "source", "license")
+
+
+def test_only_record_path(ecosystem: str, name: str) -> Path:
+    """Where the record for ``name`` lives, relative to the repository."""
+
+    slug = name.replace("/", "__").replace(":", "__")
+    return TEST_ONLY_DIRECTORY / ecosystem / f"{slug}.json"
+
+
+def load_test_only_records(root: Path, ecosystem: str) -> set[str]:
+    """Validate every record of one ecosystem and return the recorded names."""
+
+    names: set[str] = set()
+    for path in sorted((root / TEST_ONLY_DIRECTORY / ecosystem).glob("*.json")):
+        try:
+            document = json.loads(
+                path.read_text(encoding="utf-8"),
+                object_pairs_hook=unique_json_object,
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise PolicyError(f"cannot read {path}: {error}") from error
+        if not isinstance(document, Mapping) or document.get("schema_version") != 1:
+            raise PolicyError(f"{path} must be a schema_version 1 record")
+        for field in TEST_ONLY_FIELDS:
+            value = document.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise PolicyError(f"{path} needs a non-empty {field!r}")
+        if document["ecosystem"] != ecosystem:
+            raise PolicyError(f"{path} records the wrong ecosystem")
+        expected = test_only_record_path(ecosystem, document["name"]).name
+        if path.name != expected:
+            raise PolicyError(f"{path}: the file name must be {expected}")
+        names.add(document["name"])
+    return names
+
+
 def policy_differences(
     inventory: Mapping[str, list[str]], allowed_names: Iterable[str]
 ) -> tuple[list[str], list[str]]:
@@ -3480,8 +4196,19 @@ def render_failure(
     stale: list[str],
     allowlist_growth: list[str],
     ecosystem: str = "cargo",
+    unrecorded: Iterable[str] = (),
+    stale_records: Iterable[str] = (),
 ) -> str:
     lines = [f"{ecosystem} third-party dependency policy failed."]
+    if unrecorded := list(unrecorded):
+        lines.append("Test-only dependencies need a record (version, source, license):")
+        lines.extend(
+            f"  {name}: {test_only_record_path(ecosystem, name).as_posix()}"
+            for name in unrecorded
+        )
+    if stale_records := list(stale_records):
+        lines.append("Delete each stale test-only record:")
+        lines.extend(f"  stale test-only record: {name}" for name in stale_records)
     if unknown:
         lines.append("New dependency names require explicit review:")
         for name in unknown:
@@ -3530,15 +4257,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     root = args.root.resolve()
+    ledger = ScopeLedger()
     try:
         if args.ecosystem == "cargo":
             manifests = git_cargo_manifests(root)
-            inventory = build_inventory(root, manifests)
+            inventory = build_inventory(root, manifests, ledger)
             input_count = len(manifests)
             input_label = "manifests"
         elif args.ecosystem == "npm":
             manifests = git_npm_manifests(root)
-            inventory = build_npm_inventory(root, manifests)
+            inventory = build_npm_inventory(root, manifests, ledger)
             input_count = len(manifests)
             input_label = "manifests"
         elif args.ecosystem == "npm-tools":
@@ -3549,7 +4277,7 @@ def main(argv: list[str] | None = None) -> int:
             input_label = "automation inputs"
         elif args.ecosystem == "python":
             manifests = git_python_manifests(root)
-            inventory = build_python_inventory(root, manifests)
+            inventory = build_python_inventory(root, manifests, ledger)
             input_count = len(manifests)
             input_label = "manifests"
         elif args.ecosystem == "python-tools":
@@ -3560,7 +4288,7 @@ def main(argv: list[str] | None = None) -> int:
             input_label = "automation inputs"
         elif args.ecosystem == "ruby":
             manifests = git_ruby_manifests(root)
-            inventory = build_ruby_inventory(root, manifests)
+            inventory = build_ruby_inventory(root, manifests, ledger)
             input_count = len(manifests)
             input_label = "manifests"
         elif args.ecosystem == "go":
@@ -3576,7 +4304,7 @@ def main(argv: list[str] | None = None) -> int:
             input_label = "automation inputs"
         elif args.ecosystem == "elixir":
             manifests = git_elixir_manifests(root)
-            inventory = build_elixir_inventory(root, manifests)
+            inventory = build_elixir_inventory(root, manifests, ledger)
             input_count = len(manifests)
             input_label = "manifests"
         elif args.ecosystem == "maven":
@@ -3587,7 +4315,7 @@ def main(argv: list[str] | None = None) -> int:
                 if problem is not None:
                     raise PolicyError(f"{relative}: {problem}")
             inventory = build_maven_inventory(
-                root, manifests, git_index_texts(root, manifests)
+                root, manifests, git_index_texts(root, manifests), ledger
             )
             input_count = len(manifests)
             input_label = "manifests"
@@ -3597,17 +4325,28 @@ def main(argv: list[str] | None = None) -> int:
             inventory = build_elixir_tool_inventory(root, sources, manifests)
             input_count = len(sources) + len(manifests)
             input_label = "automation inputs"
+        test_only = ledger.test_only()
+        if args.ecosystem == "npm":
+            test_only -= npm_leaked_names(root, manifests, ledger)
     except (PolicyError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1
     if args.command == "inventory":
-        print(json.dumps({"dependency_names": sorted(inventory)}, indent=2))
+        document = {
+            "dependency_names": sorted(inventory),
+            "test_only_dependency_names": sorted(test_only),
+        }
+        print(json.dumps(document, indent=2))
         return 0
 
     allowlist_path = args.allowlist or root / DEFAULT_ALLOWLISTS[args.ecosystem]
     try:
         allowed_names = load_allowlist(allowlist_path, args.ecosystem)
         unknown, stale = policy_differences(inventory, allowed_names)
+        records = load_test_only_records(root, args.ecosystem)
+        unrecorded = sorted(test_only - set(allowed_names) - records)
+        stale_records = sorted(records - test_only)
+        unknown = [name for name in unknown if name not in test_only]
         baseline = None
         if args.base_ref:
             try:
@@ -3625,9 +4364,17 @@ def main(argv: list[str] | None = None) -> int:
     allowlist_growth = (
         sorted(set(allowed_names) - set(baseline)) if baseline is not None else []
     )
-    if unknown or stale or allowlist_growth:
+    if unknown or stale or allowlist_growth or unrecorded or stale_records:
         print(
-            render_failure(inventory, unknown, stale, allowlist_growth, args.ecosystem),
+            render_failure(
+                inventory,
+                unknown,
+                stale,
+                allowlist_growth,
+                args.ecosystem,
+                unrecorded,
+                stale_records,
+            ),
             file=sys.stderr,
         )
         return 1
@@ -3636,6 +4383,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{len(allowed_names)} approved names "
         f"across {input_count} {input_label}."
     )
+    if test_only:
+        print(f"test-only (exempt from the gate): {', '.join(sorted(test_only))}")
     return 0
 
 

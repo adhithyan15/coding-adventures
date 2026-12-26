@@ -10,6 +10,7 @@ import time
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
+from typing import ClassVar
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -2349,7 +2350,11 @@ class MavenPolicyTests(unittest.TestCase):
         self.assertEqual(result, 0, output)
 
     def test_unlisted_name_fails(self) -> None:
-        result, output = self.run_check([])
+        # The fixture declares a test dependency, which B06 exempts; this is
+        # about a shipping one.
+        build = self.BUILD.replace("testImplementation", "implementation")
+        self.assertNotEqual(build, self.BUILD)
+        result, output = self.run_check([], build=build)
         self.assertEqual(result, 1)
         self.assertIn("New dependency names require explicit review", output)
         self.assertIn("org.example:lib", output)
@@ -2683,6 +2688,553 @@ class DependencyPolicyTests(unittest.TestCase):
 
             with self.assertRaisesRegex(policy.PolicyError, "npm allowlist"):
                 policy.load_allowlist(path, "npm")
+
+
+# ---- B06: only dependencies that ship are gated ------------------------
+#
+# Each exemption has a positive test (a test-scoped declaration is allowed) and
+# a negative control (the same name through a shipping route is blocked).
+# Every test drives the real ``check`` command against a small Git repository.
+
+
+class ScopeCase(unittest.TestCase):
+    """A throwaway repository with an empty allowlist."""
+
+    ecosystem = "cargo"
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.files: dict[str, str] = {}
+
+    def run_check(
+        self,
+        files: Mapping[str, str],
+        *,
+        allowed: tuple[str, ...] = (),
+        records: tuple[str, ...] = (),
+        command: str = "check",
+    ) -> tuple[int, str]:
+        everything = dict(files)
+        everything[policy.DEFAULT_ALLOWLISTS[self.ecosystem].as_posix()] = json.dumps(
+            {
+                "schema_version": 1,
+                "ecosystem": self.ecosystem,
+                "allowed_dependency_names": sorted(allowed),
+            }
+        )
+        for name in records:
+            path = policy.test_only_record_path(self.ecosystem, name)
+            everything[path.as_posix()] = json.dumps(
+                {
+                    "schema_version": 1,
+                    "ecosystem": self.ecosystem,
+                    "name": name,
+                    "version": "1.0.0",
+                    "source": "https://example.invalid/" + name,
+                    "license": "MIT",
+                }
+            )
+        for relative, text in everything.items():
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = policy.main(
+                [command, "--ecosystem", self.ecosystem, "--root", str(self.root)]
+            )
+        return status, output.getvalue()
+
+    def assert_passes(self, files: Mapping[str, str], **options: object) -> None:
+        status, output = self.run_check(files, **options)
+        self.assertEqual(status, 0, output)
+
+    def assert_blocks(
+        self, files: Mapping[str, str], needle: str, **options: object
+    ) -> None:
+        status, output = self.run_check(files, **options)
+        self.assertEqual(status, 1, output)
+        self.assertIn(needle, output)
+
+
+SHIPPED = "code/packages/rust/shipped/Cargo.toml"
+ORACLE = "code/packages/rust/oracle/Cargo.toml"
+PACKAGE = '[package]\nname = "shipped"\n'
+MARKER = (
+    '[package]\nname = "oracle"\npublish = false\n'
+    "[package.metadata.coding-adventures]\nships = false\n"
+    '[dependencies]\nimage = "1"\n'
+)
+
+
+def shipped(body: str) -> dict[str, str]:
+    return {SHIPPED: PACKAGE + body, ORACLE: MARKER}
+
+
+class CargoScopeTests(ScopeCase):
+    def test_a_dev_dependency_is_allowed_and_must_be_recorded(self) -> None:
+        files = {SHIPPED: PACKAGE + '[dev-dependencies]\nimage = "1"\n'}
+        self.assert_passes(files, records=("image",))
+
+    def test_an_unrecorded_test_only_dependency_is_reported(self) -> None:
+        files = {SHIPPED: PACKAGE + '[dev-dependencies]\nimage = "1"\n'}
+        self.assert_blocks(files, "need a record")
+
+    def test_a_normal_dependency_is_blocked_even_with_a_record(self) -> None:
+        files = {SHIPPED: PACKAGE + '[dependencies]\nimage = "1"\n'}
+        self.assert_blocks(files, "explicit review", records=("image",))
+
+    def test_a_build_dependency_is_blocked(self) -> None:
+        for table in ("build-dependencies", "build_dependencies"):
+            with self.subTest(table=table):
+                files = {SHIPPED: f'{PACKAGE}[{table}]\nimage = "1"\n'}
+                self.assert_blocks(files, "explicit review")
+
+    def test_a_target_scoped_and_an_optional_dependency_are_blocked(self) -> None:
+        for body in (
+            "[target.'cfg(unix)'.dependencies]\nimage = \"1\"\n",
+            (
+                '[dependencies]\nimage = { version = "1", optional = true }\n'
+                '[features]\ndiff = ["dep:image"]\n'
+            ),
+        ):
+            with self.subTest(body=body):
+                self.assert_blocks({SHIPPED: PACKAGE + body}, "explicit review")
+
+    def test_one_shipping_declaration_blocks_a_dev_dependency(self) -> None:
+        files = {
+            SHIPPED: PACKAGE + '[dev-dependencies]\nimage = "1"\n',
+            "code/packages/rust/other/Cargo.toml": '[package]\nname = "other"\n'
+            '[dependencies]\nimage = "1"\n',
+        }
+        self.assert_blocks(files, "explicit review")
+
+    def test_a_workspace_dependency_table_is_gated(self) -> None:
+        files = {SHIPPED: PACKAGE + '[workspace.dependencies]\nimage = "1"\n'}
+        self.assert_blocks(files, "explicit review")
+
+    def test_a_marker_crate_may_depend_and_be_dev_depended_on(self) -> None:
+        files = shipped('[dev-dependencies]\noracle = { path = "../oracle" }\n')
+        self.assert_passes(files, records=("image",))
+
+    def test_shipping_edges_to_a_marker_crate_are_rejected(self) -> None:
+        edge = 'oracle = { path = "../oracle" }\n'
+        optional = 'oracle = { path = "../oracle", optional = true }\n'
+        for body in (
+            "[dependencies]\n" + edge,
+            "[build-dependencies]\n" + edge,
+            "[build_dependencies]\n" + edge,
+            "[target.'cfg(unix)'.dependencies]\n" + edge,
+            "[dependencies]\n" + optional + '[features]\ndiff = ["dep:oracle"]\n',
+            "[workspace.dependencies]\n" + edge,
+        ):
+            with self.subTest(body=body):
+                self.assert_blocks(shipped(body), "marker crate", records=("image",))
+
+    def test_patch_and_replace_may_not_point_at_a_marker_crate(self) -> None:
+        for body in (
+            '[patch.crates-io]\nserde = { path = "../oracle" }\n',
+            '[replace]\n"serde:1.0.0" = { path = "../oracle" }\n',
+        ):
+            with self.subTest(body=body):
+                self.assert_blocks(shipped(body), "marker crate", records=("image",))
+
+    def test_cargo_config_overrides_are_rejected_beside_a_marker(self) -> None:
+        for body in (
+            'paths = ["../oracle"]\n',
+            '[patch.crates-io]\nserde = { path = "x" }\n',
+            '[source.crates-io]\nreplace-with = "x"\n',
+        ):
+            with self.subTest(body=body):
+                files = shipped("")
+                files[".cargo/config.toml"] = body
+                self.assert_blocks(files, "marker crate", records=("image",))
+
+    def test_a_marker_must_be_unpublished_and_library_only(self) -> None:
+        cases = {
+            "publish = false": MARKER.replace("publish = false\n", ""),
+            "boolean": MARKER.replace("ships = false", 'ships = "false"'),
+            "[[bin]]": MARKER + '[[bin]]\nname = "o"\npath = "o.rs"\n',
+            "proc-macro": MARKER + "[lib]\nproc-macro = true\n",
+            "cdylib": MARKER + '[lib]\ncrate-type = ["cdylib"]\n',
+            "staticlib": MARKER + '[lib]\ncrate_type = ["staticlib"]\n',
+        }
+        for needle, manifest in cases.items():
+            with self.subTest(needle=needle):
+                self.assert_blocks({ORACLE: manifest}, needle, records=("image",))
+
+    def test_a_marker_may_not_have_a_binary_or_live_under_programs(self) -> None:
+        for source in ("src/main.rs", "src/bin/o.rs"):
+            with self.subTest(source=source):
+                files = {
+                    ORACLE: MARKER,
+                    f"code/packages/rust/oracle/{source}": "fn main() {}\n",
+                }
+                self.assert_blocks(files, "binary", records=("image",))
+                (self.root / "code/packages/rust/oracle" / source).unlink()
+        files = {"code/programs/rust/oracle/Cargo.toml": MARKER}
+        (self.root / ORACLE).unlink()
+        self.assert_blocks(files, "code/programs", records=("image",))
+
+
+class RecordTests(ScopeCase):
+    FILES: ClassVar = {SHIPPED: PACKAGE + '[dev-dependencies]\nimage = "1"\n'}
+
+    def test_a_record_for_a_name_that_is_not_test_only_is_stale(self) -> None:
+        self.assert_blocks(
+            self.FILES, "stale test-only record", records=("image", "gone")
+        )
+
+    def test_a_record_with_a_missing_field_is_rejected(self) -> None:
+        path = policy.test_only_record_path("cargo", "image").as_posix()
+        complete = {
+            "schema_version": 1,
+            "ecosystem": "cargo",
+            "name": "image",
+            "version": "1",
+            "source": "s",
+            "license": "MIT",
+        }
+        for field in policy.TEST_ONLY_FIELDS:
+            with self.subTest(field=field):
+                record = {k: v for k, v in complete.items() if k != field}
+                files = {**self.FILES, path: json.dumps(record)}
+                self.assert_blocks(files, f"'{field}'")
+
+    def test_a_record_under_the_wrong_file_name_is_rejected(self) -> None:
+        files = dict(self.FILES)
+        path = policy.test_only_record_path("cargo", "other").as_posix()
+        files[path] = json.dumps(
+            {
+                "schema_version": 1,
+                "ecosystem": "cargo",
+                "name": "image",
+                "version": "1",
+                "source": "s",
+                "license": "MIT",
+            }
+        )
+        self.assert_blocks(files, "file name")
+
+    def test_an_allowlisted_name_that_is_only_dev_scoped_is_not_stale(self) -> None:
+        self.assert_passes(self.FILES, allowed=("image",))
+
+    def test_inventory_lists_test_only_names(self) -> None:
+        status, output = self.run_check(self.FILES, command="inventory")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(json.loads(output)["test_only_dependency_names"], ["image"])
+
+
+APP = "code/packages/typescript/app/"
+
+
+def npm(manifest: Mapping[str, object], **extra: str) -> dict[str, str]:
+    files = {APP + "package.json": json.dumps({"name": "app", **manifest})}
+    files.update({APP + name.replace("__", "/"): text for name, text in extra.items()})
+    return files
+
+
+def lock(**bins: object) -> str:
+    return json.dumps(
+        {
+            "lockfileVersion": 3,
+            "packages": {f"node_modules/{k}": {"bin": v} for k, v in bins.items()},
+        }
+    )
+
+
+class NpmScopeTests(ScopeCase):
+    ecosystem = "npm"
+    DEV: ClassVar = {"devDependencies": {"oracle": "1.0.0"}}
+
+    def test_a_dev_dependency_used_by_tests_is_allowed(self) -> None:
+        files = npm(self.DEV)
+        files[APP + "tests/a.ts"] = 'import x from "oracle";\n'
+        files[APP + "src/a.test.ts"] = 'import x from "oracle/sub";\n'
+        files[APP + "vitest.config.ts"] = 'import x from "oracle";\n'
+        self.assert_passes(files, records=("oracle",))
+
+    def test_shipping_tables_and_bundles_are_blocked(self) -> None:
+        cases: list[dict[str, object]] = [
+            {table: {"oracle": "1.0.0"}}
+            for table in (
+                "dependencies",
+                "peerDependencies",
+                "optionalDependencies",
+            )
+        ]
+        for key in ("bundleDependencies", "bundledDependencies"):
+            cases.append({**self.DEV, key: ["oracle"]})
+            cases.append({**self.DEV, key: True})
+        for manifest in cases:
+            with self.subTest(manifest=manifest):
+                self.assert_blocks(npm(manifest), "explicit review")
+
+    def test_a_dev_dependency_imported_by_shipping_source_is_blocked(self) -> None:
+        for name, text in {
+            "src/a.ts": 'import x from "oracle";\n',
+            "src/b.js": "const x = require('oracle/deep');\n",
+            "src/c.ts": "await import(`oracle`);\n",
+            "index.html": '<script src="./node_modules/oracle/x.js"></script>\n',
+            "src/d.css": '@import "oracle/x.css";\n',
+        }.items():
+            with self.subTest(name=name):
+                files = npm(self.DEV)
+                files[APP + name] = text
+                self.assert_blocks(files, "explicit review")
+                (self.root / APP / name).unlink()
+
+    def test_an_import_from_any_package_counts(self) -> None:
+        files = npm(self.DEV)
+        files["code/packages/typescript/lib/src/a.ts"] = 'import "oracle";\n'
+        self.assert_blocks(files, "explicit review")
+
+    def test_an_aliased_dev_dependency_is_found_by_its_alias(self) -> None:
+        files = npm({"devDependencies": {"pretty": "npm:oracle@1.0.0"}})
+        files[APP + "src/a.ts"] = 'import "pretty";\n'
+        self.assert_blocks(files, "explicit review")
+
+    def test_a_build_script_that_runs_the_dependency_is_blocked(self) -> None:
+        for command in ("oracle -c", "oc build", "node node_modules/oracle/cli.js"):
+            with self.subTest(command=command):
+                files = npm(
+                    {**self.DEV, "scripts": {"build": command}},
+                    **{"package-lock.json": lock(oracle={"oc": "cli.js"})},
+                )
+                self.assert_blocks(files, "explicit review")
+
+    def test_a_test_script_may_run_the_dependency(self) -> None:
+        files = npm(
+            {
+                **self.DEV,
+                "scripts": {"test": "oracle", "coverage": "oc run", "build": "tsc"},
+            },
+            **{"package-lock.json": lock(oracle={"oc": "cli.js"})},
+        )
+        self.assert_passes(files, records=("oracle",))
+
+    def test_a_build_script_that_runs_a_test_script_is_followed(self) -> None:
+        files = npm(
+            {
+                **self.DEV,
+                "scripts": {"test:gen": "oracle", "build": "npm run test:gen"},
+            },
+            **{"package-lock.json": lock(oracle={})},
+        )
+        self.assert_blocks(files, "explicit review")
+
+    def test_a_build_script_without_lockfile_evidence_is_not_exempt(self) -> None:
+        files = npm({**self.DEV, "scripts": {"build": "tsc"}})
+        self.assert_blocks(files, "explicit review")
+
+    def test_shipping_source_may_not_reach_into_test_code(self) -> None:
+        for text in (
+            'export * from "../tests/helper";\n',
+            'import "./a.test";\n',
+            'import "../__tests__/x.js";\n',
+        ):
+            with self.subTest(text=text):
+                files = npm(self.DEV, **{"src__a.ts": text})
+                self.assert_blocks(files, "explicit review")
+
+    def test_a_build_script_may_not_run_test_code(self) -> None:
+        files = npm(
+            {**self.DEV, "scripts": {"build": "node tests/build.js"}},
+            **{"package-lock.json": lock(oracle={})},
+        )
+        self.assert_blocks(files, "explicit review")
+
+
+class PythonScopeTests(ScopeCase):
+    ecosystem = "python"
+    PROJECT = "code/packages/python/a/pyproject.toml"
+
+    def project(self, body: str) -> dict[str, str]:
+        return {self.PROJECT: '[project]\nname = "a"\n' + body}
+
+    def test_test_extras_and_groups_are_allowed(self) -> None:
+        for body in (
+            '[project.optional-dependencies]\ndev = ["oracle"]\n',
+            '[project.optional-dependencies]\ntest = ["oracle"]\n',
+            (
+                '[dependency-groups]\ntests = ["oracle"]\n'
+                'dev = [{ include-group = "tests" }]\n'
+            ),
+        ):
+            with self.subTest(body=body):
+                self.assert_passes(self.project(body), records=("oracle",))
+
+    def test_shipping_declarations_are_blocked(self) -> None:
+        for body in (
+            'dependencies = ["oracle"]\n',
+            '[build-system]\nrequires = ["oracle"]\n',
+            '[project.optional-dependencies]\nimages = ["oracle"]\n',
+            '[dependency-groups]\nrelease = ["oracle"]\n',
+            (
+                '[dependency-groups]\ntest = ["oracle"]\n'
+                'release = [{ include-group = "test" }]\n'
+            ),
+        ):
+            with self.subTest(body=body):
+                self.assert_blocks(self.project(body), "explicit review")
+
+    def test_a_requested_test_extra_of_a_local_project_ships(self) -> None:
+        for requirement in ("b[test]", "B[Test,other]"):
+            with self.subTest(requirement=requirement):
+                files = self.project(
+                    f'dependencies = ["{requirement}"]\n'
+                    '[tool.uv.sources]\nb = { path = "../b" }\n'
+                )
+                files["code/packages/python/b/pyproject.toml"] = (
+                    '[project]\nname = "b"\n'
+                    '[project.optional-dependencies]\ntest = ["oracle"]\n'
+                )
+                self.assert_blocks(files, "explicit review")
+
+
+class RubyScopeTests(ScopeCase):
+    ecosystem = "ruby"
+    GEMSPEC = "code/packages/ruby/a/a.gemspec"
+    CENTRAL = "code/specs/data/third-party-dependencies/ruby/Gemfile"
+
+    def gemspec(self, line: str) -> dict[str, str]:
+        return {
+            self.GEMSPEC: f'spec.name = "a"\n{line}\n',
+            self.CENTRAL: 'gem "oracle", "~> 1.0"\n',
+        }
+
+    def test_a_development_dependency_is_allowed(self) -> None:
+        files = self.gemspec('spec.add_development_dependency "oracle"')
+        self.assert_passes(files, records=("oracle",))
+
+    def test_runtime_and_gemfile_declarations_are_blocked(self) -> None:
+        for line in (
+            'spec.add_dependency "oracle"',
+            'spec.add_runtime_dependency "oracle"',
+            'spec.add_development_dependency "x"; spec.add_dependency "oracle"',
+        ):
+            with self.subTest(line=line):
+                files = self.gemspec(line)
+                files["code/packages/ruby/a/Gemfile"] = 'gem "oracle"\n'
+                self.assert_blocks(files, "explicit review")
+
+    def test_a_gem_only_the_central_pin_file_lists_is_blocked(self) -> None:
+        self.assert_blocks(self.gemspec(""), "explicit review")
+
+
+class ElixirScopeTests(ScopeCase):
+    ecosystem = "elixir"
+
+    def mix(self, options: str) -> dict[str, str]:
+        return {
+            "code/packages/elixir/a/mix.exs": "def project, do: [app: :a]\n"
+            f'defp deps, do: [{{:oracle, "~> 1.0"{options}}}]\n'
+        }
+
+    def test_test_and_dev_only_dependencies_are_allowed(self) -> None:
+        for options in (
+            ", only: :test",
+            ", only: [:dev, :test], runtime: false",
+            ", [only: :test]",
+        ):
+            with self.subTest(options=options):
+                self.assert_passes(self.mix(options), records=("oracle",))
+
+    def test_anything_else_is_blocked(self) -> None:
+        for options in (
+            "",
+            ", only: :prod",
+            ", only: [:test, :prod]",
+            ", only: @envs",
+            ", only: :test_and_prod",
+            ', hex: "only: :test"',
+            ', git: "x only: :test, y"',
+            ", only: :test, only: :prod",
+        ):
+            with self.subTest(options=options):
+                self.assert_blocks(self.mix(options), "explicit review")
+
+
+class MavenScopeTests(ScopeCase):
+    ecosystem = "maven"
+    BUILD = "code/packages/kotlin/a/build.gradle.kts"
+    ORACLE = "org.example:oracle"
+
+    def build(self, body: str) -> dict[str, str]:
+        return {self.BUILD: body}
+
+    def block(self, configuration: str) -> str:
+        return f'dependencies {{\n    {configuration}("org.example:oracle:1.0")\n}}\n'
+
+    def test_test_configurations_are_allowed(self) -> None:
+        for configuration in (
+            "testImplementation",
+            "testCompileOnly",
+            "testRuntimeOnly",
+            "testAnnotationProcessor",
+        ):
+            with self.subTest(configuration=configuration):
+                self.assert_passes(
+                    self.build(self.block(configuration)), records=(self.ORACLE,)
+                )
+
+    def test_other_configurations_are_blocked(self) -> None:
+        for configuration in (
+            "implementation",
+            "api",
+            "runtimeOnly",
+            "annotationProcessor",
+            "testFixturesImplementation",
+        ):
+            with self.subTest(configuration=configuration):
+                self.assert_blocks(
+                    self.build(self.block(configuration)), "explicit review"
+                )
+
+    def test_a_script_that_could_widen_the_test_classpath_is_not_exempt(self) -> None:
+        for extra in (
+            'sourceSets { main { java.srcDir("src/test/java") } }\n',
+            'configurations["implementation"].extendsFrom(x)\n',
+        ):
+            with self.subTest(extra=extra):
+                body = self.block("testImplementation") + extra
+                self.assert_blocks(self.build(body), "explicit review")
+
+    def test_a_catalog_library_follows_how_it_is_used(self) -> None:
+        catalog = "code/packages/kotlin/a/gradle/libs.versions.toml"
+        files = {
+            catalog: '[libraries]\noracle = "org.example:oracle:1.0"\n',
+            self.BUILD: "dependencies {\n    testImplementation(libs.oracle)\n}\n",
+        }
+        self.assert_passes(files, records=(self.ORACLE,))
+        files[self.BUILD] = "dependencies {\n    implementation(libs.oracle)\n}\n"
+        self.assert_blocks(files, "explicit review")
+        files[self.BUILD] = ""
+        self.assert_blocks(files, "explicit review")
+
+    def test_a_bundle_used_by_tests_then_main_is_blocked(self) -> None:
+        files = {
+            "code/packages/kotlin/a/gradle/libs.versions.toml": "[libraries]\n"
+            'oracle = "org.example:oracle:1.0"\n[bundles]\nb = ["oracle"]\n',
+            self.BUILD: "dependencies {\n    testImplementation(libs.bundles.b)\n"
+            "    implementation(libs.bundles.b)\n}\n",
+        }
+        self.assert_blocks(files, "explicit review")
+
+
+class UnchangedEcosystemTests(ScopeCase):
+    ecosystem = "go"
+
+    def test_go_has_no_test_scope(self) -> None:
+        files = {
+            "code/packages/go/a/go.mod": "module a\n\nrequire example.com/x v1.0.0\n",
+            "code/packages/go/a/a_test.go": 'package a\nimport _ "example.com/x"\n',
+        }
+        self.assert_blocks(files, "explicit review")
 
 
 if __name__ == "__main__":
