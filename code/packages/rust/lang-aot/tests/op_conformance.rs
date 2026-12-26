@@ -1410,9 +1410,6 @@ fn f64_unary(name: &str, x: f64) -> IIRModule {
     ])
 }
 
-/// The corpus. Values avoid every backend-dependent edge (no zero divisors, no
-/// `MIN / -1`, results exactly representable), because those edges are what the
-/// PR1b ops define — the legacy ops are only required to agree away from them.
 // ── LANG83 A3: the host byte ops ──────────────────────────────────────────
 
 fn host_read(d: &str, eof: Option<i64>, ty: &str) -> IIRInstr {
@@ -1554,6 +1551,9 @@ impl Case {
     }
 }
 
+/// The corpus. Values avoid every backend-dependent edge (no zero divisors, no
+/// `MIN / -1`, results exactly representable), because those edges are what the
+/// PR1b ops define — the legacy ops are only required to agree away from them.
 fn cases() -> Vec<Case> {
     let mut all = vec![
         // ── Output ──────────────────────────────────────────────────────────
