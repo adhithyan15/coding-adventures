@@ -26,8 +26,12 @@ None. `no_std + alloc`, no I/O, no host API, empty capability manifest.
 * Platform authenticator (biometric or passkey): present or not.
 * Form factor: phone, tablet, desktop. Network: reachable or not.
 
-A fact a host cannot learn is unknown, never a guess. The default value is a
-device that has proved nothing.
+A fact a host cannot learn is unknown, never a guess. The default value claims
+no hardware and no network.
+
+Gap: platform authenticator and network are two-valued and form factor has no
+unknown, so the defaults (not present, not reachable, phone) cannot be told
+apart from answers. A later change of shape is to close it.
 
 ## Camera grade
 
@@ -39,12 +43,23 @@ device that has proved nothing.
 | sharp | autofocus and distance of at least 5 diopters |
 
 Broken cameras are ignored. The best of the rest is chosen by grade, then
-facing (rear, external, front, unknown), then pixel count, then torch.
+facing (rear, external, front, unknown), then pixel count (an unknown
+resolution counts as none), then torch. Of equals, the first listed is chosen.
+The answer is a place in the list asked about.
 
 ## Limits
 
 A device states its own facts and can lie. The answer is not authorization.
 The printer's state is still `printer-probe`'s answer.
+
+## Properties
+
+DC-P1 nonsense is never counted. DC-P2 a doubt is never sharp. DC-P3
+contradictions read cautiously. DC-P4 the answer is a place in the caller's
+list. DC-P5 nothing in the list beats it. DC-P6 of equals, the first. DC-P7
+list order does not change the choice. DC-P8 a nonsense camera changes nothing.
+DC-P9 the default claims nothing. Each has a test and a stand-in mutant in
+`tests/properties.rs`.
 
 ## Not built
 

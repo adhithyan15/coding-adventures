@@ -87,7 +87,9 @@ pub enum FormFactor {
     Desktop,
 }
 
-/// Everything a host gathers. The default is a device that has proved nothing.
+/// Everything a host gathers. The default claims no hardware and no network.
+/// `form_factor` has no "unknown" and reads [`FormFactor::Phone`] until a
+/// host says otherwise.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct DeviceFacts {
     pub cameras: Vec<Camera>,
