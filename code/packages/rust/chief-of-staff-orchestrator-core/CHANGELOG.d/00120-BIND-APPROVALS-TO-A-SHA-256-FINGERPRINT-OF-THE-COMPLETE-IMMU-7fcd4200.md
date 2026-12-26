@@ -1,0 +1,1 @@
+- Bind approvals to a SHA-256 fingerprint of the complete immutable topology mutation.

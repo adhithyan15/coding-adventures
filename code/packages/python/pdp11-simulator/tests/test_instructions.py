@@ -50,7 +50,7 @@ PDP-11 instruction encoding quick reference:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from pdp11_simulator import PDP11Simulator, PDP11State
 
@@ -900,7 +900,7 @@ class TestJMP:
     def test_jmp_mode0_raises(self):
         sim = PDP11Simulator()
         sim.load(_jmp(0, 0) + HALT)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.step()
 
 
@@ -950,7 +950,7 @@ class TestJSR:
     def test_jsr_mode0_raises(self):
         sim = PDP11Simulator()
         sim.load(_jsr(7, 0, 0) + HALT)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.step()
 
 
@@ -1132,5 +1132,5 @@ class TestHaltNop:
         sim = PDP11Simulator()
         # 0x0800 with mode=0 is JSR with mode 0 which raises ValueError
         sim.load(_jsr(7, 0, 0) + HALT)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.step()

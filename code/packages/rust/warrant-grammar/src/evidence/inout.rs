@@ -676,6 +676,8 @@ pub(super) fn post_monitor<'a>(
         widths,
         v1: true,
         ctors,
+        example_call_tracking: None,
+        claim_call_tracking: None,
     };
     let mut admit = String::from("true");
     for p in &op.params {
@@ -744,6 +746,8 @@ pub(super) fn post_monitor_mixed<'a>(
         widths,
         v1: true,
         ctors,
+        example_call_tracking: None,
+        claim_call_tracking: None,
     };
     let mut refinements = Vec::new();
     for p in &op.params {

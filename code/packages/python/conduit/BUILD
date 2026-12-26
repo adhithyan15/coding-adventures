@@ -12,9 +12,8 @@ cd ext/conduit_native && cargo build --release && cd ../..
 # the glob + copy atomically — no multi-line if/fi, no cross-line variable refs.
 python3 -c "import sysconfig, glob, shutil, sys; ext = sysconfig.get_config_var('EXT_SUFFIX'); libs = glob.glob('ext/conduit_native/target/release/libconduit_native.*'); src = next((l for l in libs if l.endswith(('.so', '.dylib', '.dll'))), None); sys.exit('ERROR: Rust extension build failed -- no libconduit_native found') if src is None else shutil.copy(src, 'src/coding_adventures/conduit/conduit_native' + ext)"
 
-# Step 3: Create a virtual environment and install the package in editable mode.
-uv venv --quiet --clear
-uv pip install -e ".[dev]" --quiet
-
-# Step 4: Run the test suite.
-.venv/bin/python -m pytest tests/ -v
+# Step 3: Run the test suite with the repo's zero-dependency test-bootstrap
+# harness (no virtualenv or third-party test runner needed: the package is
+# imported straight from src/ via PYTHONPATH).  tests/run_tests.py also starts a
+# real NativeServer on an ephemeral port, which is why Step 1/2 must come first.
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py

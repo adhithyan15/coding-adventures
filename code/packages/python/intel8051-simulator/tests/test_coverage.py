@@ -11,7 +11,7 @@ Tests that specifically target:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from intel8051_simulator import I8051Simulator
 from intel8051_simulator.flags import add8_flags, da_flags, sub8_flags
@@ -295,13 +295,13 @@ class TestIndirectAddressing:
     def test_indirect_at_0x80_raises(self):
         sim = I8051Simulator()
         sim._iram[0x00] = 0x80   # R0 = 0x80 (invalid on 8051)
-        with pytest.raises(ValueError, match="0x80"):
+        with raises(ValueError, match="0x80"):
             sim._indirect_read(0)
 
     def test_indirect_write_at_0x80_raises(self):
         sim = I8051Simulator()
         sim._iram[0x00] = 0x80
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim._indirect_write(0, 0x42)
 
 
@@ -380,7 +380,7 @@ class TestUnknownOpcode:
         sim.load(bytes([0x78, 0x80,   # MOV R0, #0x80
                         0xE6]) + HALT)  # MOV A, @R0
         sim.step()   # MOV R0, #0x80
-        with pytest.raises(ValueError, match="0x80"):
+        with raises(ValueError, match="0x80"):
             sim.step()   # MOV A, @R0 → should raise
 
 

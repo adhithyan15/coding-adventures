@@ -1,0 +1,22 @@
+/** Fixed trusted actual-source fixture; no arbitrary module or backend choice. */
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const [stage] = process.argv.slice(2); assert.ok(stage);
+const root = await import(pathToFileURL(join(stage, "dist/index.js")).href);
+const host = await import(pathToFileURL(join(stage, "dist/host.js")).href);
+assert.deepEqual(Object.keys(root), ["verifySnapshotReadContext", "verifySnapshotReadHandle"]);
+assert.deepEqual(Object.keys(host), ["createMemorySnapshotIssuer", "registerSnapshotContext"]);
+const issuer = host.createMemorySnapshotIssuer(new Uint8Array([1, 2, 3]), "input", 2, 8, 4);
+const a = issuer.issue(2, 4, 2), b = issuer.issue(2, 4, 2);
+const context = Object.freeze(Object.create(null)), other = Object.freeze(Object.create(null));
+assert.equal(root.verifySnapshotReadContext(a.handle, context), undefined);
+assert.throws(() => host.registerSnapshotContext(issuer, context, a.handle, b.binding), error => error.name === "SnapshotRegistryError" && error.code === "Denied");
+host.registerSnapshotContext(issuer, context, a.handle, a.binding);
+assert.equal(root.verifySnapshotReadContext(a.handle, context), root.verifySnapshotReadHandle(a.handle, a.binding));
+assert.equal(root.verifySnapshotReadContext(a.handle, other), undefined);
+assert.equal(root.verifySnapshotReadContext(b.handle, context), undefined);
+const read = await a.handle.read(2); assert.equal(read.kind, "data"); assert.deepEqual([...read.bytes], [1, 2]);
+assert.deepEqual(await a.handle.close(), { kind: "closed" });
+assert.equal(root.verifySnapshotReadContext(a.handle, context), undefined);
+process.stdout.write("registry-input-controls: passed\n");

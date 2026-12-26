@@ -11,7 +11,6 @@ if (!executable) throw new Error("expected the Python interpreter path");
 await runRunnerConformance({
   executable: resolve(executable),
   args: [
-    "-m", "coverage", "run", "--parallel-mode", "--source=forme_plugin_runner",
     "tests/fixture.py", CONFORMANCE_STAGE.id, CONFORMANCE_STAGE.configSchemaHash,
   ],
   cwd: process.cwd(),

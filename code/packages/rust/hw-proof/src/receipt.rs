@@ -707,6 +707,7 @@ pub(crate) fn known_label(label: &str) -> bool {
         LABEL_SAT_DRAT,
         LABEL_INDUCTION,
         LABEL_REFINE_OBS,
+        LABEL_REFINE_WRAPPED,
         LABEL_REFINE_NO_OBS,
         LABEL_REFINE_SYSTEM,
         LABEL_INIT_SYSTEM,
@@ -1021,8 +1022,9 @@ impl Row {
     fn refine_story(&self) -> Result<(), Failure> {
         let bad = |m: &str| Err(Failure::finding(Code::Hw10, m.to_string()));
         let label = self.label.as_str();
-        let refine_label =
-            label == crate::labels::LABEL_REFINE_OBS || label == crate::labels::LABEL_REFINE_NO_OBS;
+        let observed_label = label == crate::labels::LABEL_REFINE_OBS
+            || label == crate::labels::LABEL_REFINE_WRAPPED;
+        let refine_label = observed_label || label == crate::labels::LABEL_REFINE_NO_OBS;
         let iface = self.iface.as_deref().unwrap_or("");
         let refine_form = iface_part(iface, "boundary").is_some();
         let has = |name: &str| iface_part(iface, name).is_some();
@@ -1052,8 +1054,7 @@ impl Row {
                             "the refine row of a system with no reset pin carries the system label",
                         );
                     }
-                } else if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1)
-                {
+                } else if !refine_label || observed_label != (mem >= 1) {
                     return bad(
                         "a refine row carries a refine label, and the memory-observed label exactly when it observed a memory port",
                     );

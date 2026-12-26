@@ -1,0 +1,11 @@
+{
+  "author": "OpenAI Codex assistant in this conversation",
+  "author_family": "GPT-6 family as configured; exact backend revision unavailable",
+  "generation_method": "Assistant-authored structured clinical cards from pretrained knowledge, serialized as draft.jsonl",
+  "authoring_intent": "Build executable candidate medical rulebooks worth independent doctor review, without requiring doctors to author them from scratch.",
+  "basis": "Pretrained medical knowledge; exact training documents and weights are not available for source-byte citation.",
+  "clinical_validation": "not_established",
+  "source_status": "model_draft_unverified",
+  "training_eligible": false,
+  "generation_replay": "not claimed; decision replay uses the saved immutable draft and interpretation"
+}

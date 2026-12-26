@@ -1,0 +1,1 @@
+- Consume the canonical Rust-authored fixture manifest without regeneration.

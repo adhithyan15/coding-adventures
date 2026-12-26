@@ -1,0 +1,1 @@
+- Compose durable per-request host data-plane authorization.

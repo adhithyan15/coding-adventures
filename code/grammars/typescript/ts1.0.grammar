@@ -238,10 +238,16 @@ expression = assignment_expression { COMMA assignment_expression } ;
 #   `as` is always a type_expression, not another assignment_expression.
 #   This is a special production, not part of the operator precedence tower.
 
-assignment_expression = ts_as_expression
+# PEG ordering (#22207). The parser is an ordered-choice packrat PEG: it
+# commits to the first alternative that matches and never revisits the
+# choice when a later token fails. A conditional_expression matches the `x`
+# of `x = 5`, and the statement then fails at `=`, so the assignment form
+# must come before the conditional. (`as` and angle-bracket assertions
+# cannot be a prefix of an assignment, so their relative order is free.)
+assignment_expression = left_hand_side_expression assignment_operator assignment_expression
+                      | ts_as_expression
                       | ts_angle_bracket_assertion
-                      | conditional_expression
-                      | left_hand_side_expression assignment_operator assignment_expression ;
+                      | conditional_expression ;
 
 assignment_operator = EQUALS | PLUS_EQUALS | MINUS_EQUALS | STAR_EQUALS
                     | SLASH_EQUALS | PERCENT_EQUALS | AMPERSAND_EQUALS

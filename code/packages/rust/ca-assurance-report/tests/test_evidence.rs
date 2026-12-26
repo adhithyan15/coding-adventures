@@ -1863,6 +1863,92 @@ fn b6_spec_paths_must_be_relative_pinned_and_consistent() {
     }
 }
 
+// ---- The two legal Warrant documents (#22593) ----------------------------------------
+
+const TOP: &str = "code/specs/ct-compare.warrant";
+const CONTRACT: &str = "code/specs/contracts/ct-compare/ct-compare.warrant";
+
+/// Point the sandbox at `to`: the document is written there, and both manifests
+/// and (if `bind`) the bindings name it.
+fn repoint_spec(sb: &Sandbox, to: &str, bind: bool) {
+    let target = sb.root.join(to);
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::copy(sb.spec(), &target).unwrap();
+    for file in [
+        "evidence/test-manifest.json",
+        "evidence/proof-manifest.json",
+    ] {
+        sb.edit(
+            file,
+            &format!("\"spec\": \"{TOP}\""),
+            &format!("\"spec\": \"{to}\""),
+        );
+    }
+    if bind {
+        sb.edit(
+            "evidence.bindings",
+            &format!("spec {TOP}"),
+            &format!("spec {to}"),
+        );
+    }
+}
+
+#[test]
+fn a_package_bound_to_its_contract_document_loads() {
+    let sb = Sandbox::new("contract-bound");
+    repoint_spec(&sb, CONTRACT, true);
+    // Only the contract exists, so the top-level file cannot be what was read.
+    std::fs::remove_file(sb.spec()).unwrap();
+    Evidence::load(&sb.pkg).expect("a bound contract document is accepted");
+}
+
+#[test]
+fn a_manifest_cannot_choose_a_document_the_bindings_do_not_name() {
+    // Bindings say top-level, manifests say contract.
+    let sb = Sandbox::new("contract-unbound-by-bindings");
+    repoint_spec(&sb, CONTRACT, false);
+    let e = Evidence::load(&sb.pkg).unwrap_err();
+    assert!(e.0.contains("names spec"), "{e}");
+    // Bindings say contract, manifests say top-level.
+    let sb = Sandbox::new("contract-only-in-bindings");
+    sb.edit(
+        "evidence.bindings",
+        &format!("spec {TOP}"),
+        &format!("spec {CONTRACT}"),
+    );
+    let e = Evidence::load(&sb.pkg).unwrap_err();
+    assert!(e.0.contains("names spec"), "{e}");
+    // No bindings at all: the contract is not reachable.
+    let sb = Sandbox::new("contract-without-bindings");
+    repoint_spec(&sb, CONTRACT, false);
+    std::fs::remove_file(sb.pkg.join("evidence.bindings")).unwrap();
+    let e = Evidence::load(&sb.pkg).unwrap_err();
+    assert!(e.0.contains("names spec"), "{e}");
+}
+
+#[test]
+fn other_contract_shapes_are_refused_even_when_bound() {
+    for (tag, bad) in [
+        ("other-dir", "code/specs/contracts/other/ct-compare.warrant"),
+        (
+            "other-file",
+            "code/specs/contracts/ct-compare/other.warrant",
+        ),
+        ("flat", "code/specs/contracts/ct-compare.warrant"),
+        (
+            "deep",
+            "code/specs/contracts/ct-compare/v/ct-compare.warrant",
+        ),
+        ("fixtures", "code/specs/fixtures/ct-compare.warrant"),
+    ] {
+        let sb = Sandbox::new(&format!("contract-shape-{tag}"));
+        // The document exists, so only the path rule can refuse it.
+        repoint_spec(&sb, bad, true);
+        let e = Evidence::load(&sb.pkg).unwrap_err();
+        assert!(e.0.contains("names spec"), "{tag}: {e}");
+    }
+}
+
 // ---- B7: duplicate ids, duplicate JSON keys, attestation collisions ------------------
 
 #[test]

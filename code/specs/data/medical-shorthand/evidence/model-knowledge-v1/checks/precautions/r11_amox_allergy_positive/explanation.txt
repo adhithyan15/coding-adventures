@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, amoxicillin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"amoxicillin\"}" @139]
+  premise finding(patient, allergy, amoxicillin, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"allergy\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"amoxicillin\"}" @283]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abx_precautions__review_flag(r11_amox_allergy, amoxicillin)  <= inference [source "abx_precautions:model_draft" trust inferred quote "{\"id\":\"r11_amox_allergy\",\"group\":\"precautions\",\"title\":\"Amoxicillin and reported amoxicillin allergy\",\"drug\":\"amoxicillin\",\"risks\":[{\"predicate\":\"allergy\",\"value\":\"amoxicillin\",\"times\":[\"current\",\"historical\"]}],\"claim\":\"Proposed amoxicillin in an adult with a reported current or historical amoxicillin allergy warrants verification of the allergy phenotype before administration.\",\"review_focus\":\"Review reaction details, severity, chronology, subsequent tolerance and any completed delabeling; historical allergy evidence must not disappear solely because it is historical.\",\"exceptions\":\"A reported allergy is not proof of IgE-mediated allergy. This card does not impose a class-wide beta-lactam ban or replace an allergy evaluation.\",\"source_status\":\"model_draft_unverified\"}" @6917]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, amoxicillin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"amoxicillin\"}" @139]
+    premise finding(patient, allergy, amoxicillin, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"allergy\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"amoxicillin\"}" @283]
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

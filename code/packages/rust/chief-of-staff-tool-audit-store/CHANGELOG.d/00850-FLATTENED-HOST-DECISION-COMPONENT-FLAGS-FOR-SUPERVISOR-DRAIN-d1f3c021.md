@@ -1,0 +1,1 @@
+- Flattened host-decision component flags for supervisor drain run summaries.

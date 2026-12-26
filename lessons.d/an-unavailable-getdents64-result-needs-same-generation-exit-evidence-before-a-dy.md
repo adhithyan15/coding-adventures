@@ -19,3 +19,11 @@ a later spawn. Do not infer that `getdents64` was harmless from the failed
 assertion alone. Print a bounded sequence of later events for the refused PID
 and any spawn evidence so the next failure exposes whether a terminal event
 belongs to that generation.
+
+The same spelling later appeared for `openat` and `newfstatat` (issue
+#22590), so the rule is not special to `getdents64`: strace can print any
+call a dying thread is inside as one whole line. When a test tolerates one
+such shape, cover every call the probe's threads can die in, not only the
+one seen first. Keep the list closed: name the calls the probe makes, and
+require the unresumed-call refusal, a same-generation exit, and no other
+line from that PID in between.
