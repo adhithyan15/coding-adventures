@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (#22723)
+- `fuzzTarget` minimises retained crashes (VER06 §5.3) within a new
+  `maxMinimizeCalls` budget (default 1000; 0 turns it off) and reports the
+  calls in `FuzzReport.minimization`. A campaign that finds a crash now calls
+  the target more often than before.
+- `minimizeCrashingInput` takes an optional `maxCalls`.
+
+### Build
+- `BUILD`, `BUILD_windows` and `npm test` pass `--test-timeout=120000`, so a
+  hung test fails the run instead of hanging CI (#22723).
+
+### Security (#22723)
+- Crash records are bounded: 64 frames, 256 code units per frame and `kind`,
+  1 MiB of input per record and 32 MiB across records (`inputOmitted`).
+  `crashSignature` now hashes the bounded details, so signatures of crashes
+  beyond those caps differ from before (VER06b §9.2).
+- The initial corpus must be an array of typed arrays within 1 MiB per seed and
+  16 MiB in total; it is copied before the first target call.
+- `kind` and frames must be strings in an array (`TypeError`). The array is only
+  read (`length` once, each of the first 64 elements once) into a new plain
+  array, so `Symbol.species` cannot substitute another object and escape the
+  frame cap. Holes and unusable lengths are a `TypeError`.
+- `crashSignature` joins by hand and uses the `TextEncoder` method captured at
+  load.
+- Initial seeds are copied once measured, so a resizable buffer cannot enlarge
+  one later; the target receives the copies.
+- The 32 MiB saved-input cap reads lengths with the typed-array intrinsic.
+- `byteArithmetic` and `boundaryInsert` now throw `RangeError` for a negative,
+  fractional or non-finite offset, as the flips do. **Breaking** for a caller
+  that relied on negative offsets wrapping.
+- A seed that is not a bigint or safe integer is a `RangeError` naming `seed`,
+  instead of BigInt's own error or a silent conversion.
+- `formatTapFailure` works with a character loop and intrinsics captured at
+  load, so a target that patches `replace` or `RegExp` cannot defeat it.
+- The captured built-ins are one frozen record passed to the code that uses
+  them; tests inject a fake record instead of patching globals (CI-S16).
+
 ### Changed
 - `bitFlip` and `byteFlip` throw `RangeError` unless `count` is a non-negative
   safe integer, and apply wrapped windows by parity (#22716).
