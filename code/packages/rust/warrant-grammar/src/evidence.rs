@@ -40,8 +40,8 @@ use crate::checker::{
     CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
 };
 use crate::codegen::{
-    classify_claims, find_all_operations_in_expr, find_applied_operations_in_expr,
-    find_operation_in_expr, hex_decode, ClaimKind, CodegenError, CodegenErrorKind, DiagnosticCode,
+    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
+    CodegenError, CodegenErrorKind, DiagnosticCode,
 };
 use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::fixed::{self, FixedTy};
@@ -1166,23 +1166,6 @@ fn emit_v1_call(
         "from_be" => format!("V::from_endian(true, {}, &{})", t()?, p[0]),
         _ => format!("V::from_endian(false, {}, &{})", t()?, p[0]),
     }))
-}
-
-/// Does any body of this document call a form that *builds* a sequence
-/// (`replicate`, `to_bytes`)?  Their generated code uses `V::List`, which only
-/// the composite prelude declares, so such a document is composite even if no
-/// type in it says so.  Asked before anything is emitted.
-fn builds_sequences(file: &WarrantFile<'_>) -> bool {
-    let forms: HashSet<&str> = ["replicate", "to_bytes"].into_iter().collect();
-    let calls = |e| !find_applied_operations_in_expr(e, &forms).is_empty();
-    file.declarations.iter().any(|d| match d {
-        Declaration::Model(m) => m.body.as_ref().is_some_and(calls),
-        Declaration::Claim(c) => calls(&c.body),
-        Declaration::Example(x) => calls(&x.body),
-        Declaration::Ensures(e) => e.rows.iter().any(calls),
-        Declaration::Vectors(v) => calls(&v.holds),
-        _ => false,
-    })
 }
 
 /// Names of binders that flow *directly* as the count (second) argument of a
@@ -5238,6 +5221,7 @@ pub fn compile_rust_evidence_harness_with_tables(
         tables,
         Some(checked),
         None,
+        false,
     )
 }
 
@@ -5320,6 +5304,7 @@ pub fn compile_rust_evidence_harness_with_source_context(
         tables,
         Some(checked),
         Some(&plan),
+        false,
     )
 }
 
@@ -5341,7 +5326,9 @@ pub fn generate_evidence_harness_with_tables(
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
-    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None, None)
+    generate_evidence_harness_with_tables_checked(
+        file, manifest, options, table_set, None, None, false,
+    )
 }
 
 fn generate_evidence_harness_with_tables_checked(
@@ -5351,6 +5338,8 @@ fn generate_evidence_harness_with_tables_checked(
     table_set: &TableSet<'_>,
     checked: Option<&CheckedWarrantModule>,
     state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
+    // Set only by this function's own second pass (see `seqbuild` below).
+    force_composite: bool,
 ) -> Result<String, CodegenError> {
     refuse_in_lane(file, Lane::RustEvidence)?;
     let _ = state_role_plan;
@@ -5546,7 +5535,7 @@ fn generate_evidence_harness_with_tables_checked(
     let comp = v1
         && (tables_need_comp
             || has_post
-            || builds_sequences(file)
+            || force_composite
             || uses_composites(file, &env)
             || file.declarations.iter().any(|d| {
                 matches!(d, Declaration::Op(o) if matches!(shape_of(o, v1, &env), Ok(Shape::Composite | Shape::Inout)))
@@ -7469,8 +7458,27 @@ fn generate_evidence_harness_with_tables_checked(
     {
         features.insert("seqsplit");
     }
-    // WX-D1 sequence builders, gated the same way.
-    if body.contains("V::seq_replicate(") || body.contains("V::seq_to_bytes(") {
+    // WX-D1 sequence builders, gated the same way.  Admission functions live in
+    // `adapters`, so both are searched.
+    if [&body, &adapters]
+        .iter()
+        .any(|code| code.contains("V::seq_replicate(") || code.contains("V::seq_to_bytes("))
+    {
+        // The builders use `V::List`, which only the composite prelude
+        // declares.  Whether one is needed is read off the emitted code, so no
+        // kind of expression site can be missed; a document no type had made
+        // composite is generated once more as a composite one.
+        if !comp {
+            return generate_evidence_harness_with_tables_checked(
+                file,
+                manifest,
+                options,
+                table_set,
+                checked,
+                state_role_plan,
+                true,
+            );
+        }
         features.insert("seqbuild");
     }
     // WX-F lengths hints: the region ships only when some binder uses it.

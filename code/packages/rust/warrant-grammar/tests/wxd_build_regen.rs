@@ -31,12 +31,17 @@ const SPEC_PATH: &str = "code/packages/rust/warrant-grammar/tests/fixtures/wxd_b
 
 /// Generate the harness of `spec` with one bound operation, `fill`.
 fn generate(spec: &str) -> Result<String, DiagnosticCode> {
+    generate_with_fault(spec, "drop-last-result-byte")
+}
+
+/// The same, attacking `fill` with `fault` (it must suit the result type).
+fn generate_with_fault(spec: &str, fault: &str) -> Result<String, DiagnosticCode> {
     let doc = SourceDocument::admit(spec.as_bytes(), SourceLimits::default()).expect("admit");
     let layout = capture_layout(&doc, LayoutLimits::default()).expect("layout");
     let file = parse_document(&layout, &doc, ParserLimits::default()).expect("parse");
     let checked = check_warrant(&file).expect("the fixture must type-check");
     let bindings = format!(
-        "package wxd_subject\nrevision 0\nspec {SPEC_PATH}\noutput code/packages/rust/warrant-grammar/{GENERATED}\nseed 1\nproperty_cases 16\nfuzz_iterations 16\nnegctl_fuzz_iterations 16\nexhaustive_budget 1000\nop fill export=fill faults=drop-last-result-byte\n"
+        "package wxd_subject\nrevision 0\nspec {SPEC_PATH}\noutput code/packages/rust/warrant-grammar/{GENERATED}\nseed 1\nproperty_cases 16\nfuzz_iterations 16\nnegctl_fuzz_iterations 16\nexhaustive_budget 1000\nop fill export=fill faults={fault}\n"
     );
     let b = parse_evidence_bindings(&bindings).expect("bindings parse");
     let options = EvidenceOptions {
@@ -77,7 +82,18 @@ fn the_tolerance_hides_no_other_difference() {
     // Negative control for `same_harness`: each edit below must be seen.
     let text = generate(SPEC).expect("generation must succeed");
     assert!(same_harness(&text, &text));
+    // The tolerance is live only while the generator emits the line the helper
+    // strips. Delete this assertion (and the two near misses) when #21974
+    // removes the line from the generator.
+    let hook = text
+        .lines()
+        .find(|l| !l.is_empty() && driver::strip_panic_hook_lines(l.as_bytes()).is_empty())
+        .expect("the generator still emits the exact hook line");
+    let other_body = hook.replace("|_| ()", "|_| {}");
+    let commented = format!("{hook} // kept");
     for changed in [
+        text.replacen(hook, &other_body, 1),
+        text.replacen(hook, &commented, 1),
         text.replacen("pub fn run_main", "pub fn run_mian", 1),
         text.replacen("pub fn run_main", "// extra\npub fn run_main", 1),
         text.replacen("return 2;", "return 3;", 1),
@@ -108,9 +124,30 @@ fn the_other_sequence_forms_are_still_refused_at_generation() {
     }
 }
 
+/// A document whose types are all scalar, so nothing makes it composite.
+const SCALAR: &str = "warrant t v1\n  op fill(n: U8) -> U8\n  labels fill:\n    n public\n  claim c:\n    forall n: U8. fill(n) == n\n";
+
+/// Only the composite prelude declares the field lookup.
+const COMPOSITE_MARK: &str = "fn field_pos";
+
 #[test]
 fn only_a_document_that_builds_a_sequence_gets_the_builders() {
-    let plain = "warrant t v1\n  op fill(n: U8) -> Bytes\n  labels fill:\n    n public\n  claim c:\n    forall n: U8. len(fill(n)) == to_nat(n)\n";
-    let text = generate(plain).expect("generation must succeed");
+    let text = generate_with_fault(SCALAR, "narrow-width").expect("generation must succeed");
+    assert!(!text.contains(COMPOSITE_MARK), "the control must be scalar");
     assert!(!text.contains("seq_replicate") && !text.contains("seq_to_bytes"));
+}
+
+#[test]
+fn a_builder_in_a_bound_row_alone_makes_the_harness_composite() {
+    // A `bound` row is the one place this document builds a sequence.
+    let spec = format!("{SCALAR}  bound fill:\n    heap <= 64 * len(replicate(n, 4)) + 64\n");
+    let text = generate_with_fault(&spec, "narrow-width").expect("generation must succeed");
+    for part in [
+        COMPOSITE_MARK,
+        "List(Vec<V>)",
+        "pub fn seq_replicate",
+        "V::seq_replicate(&",
+    ] {
+        assert!(text.contains(part), "missing {part}");
+    }
 }

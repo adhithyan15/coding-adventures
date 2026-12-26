@@ -2,7 +2,9 @@
 //! (`tests/generated/wxd_build_evidence.rs`): the suites against an honest
 //! subject, agreement with the ground evaluator, properties and the refusals.
 
-use coding_adventures_warrant_grammar::codegen::{CodegenLimits, EvalValue, Evaluator};
+use coding_adventures_warrant_grammar::codegen::{
+    CodegenLimits, DiagnosticCode, EvalValue, Evaluator,
+};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, Declaration, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
@@ -31,7 +33,7 @@ mod harness {
 use harness::{F, V};
 
 /// The ground evaluator's answer for `expr`, read against the same fixture.
-fn ground(expr: &str) -> Option<EvalValue> {
+fn ground(expr: &str) -> Result<EvalValue, DiagnosticCode> {
     let src = format!(
         "{}  example probe:\n    {expr}\n",
         include_str!("fixtures/wxd_build.warrant").replace("\r\n", "\n")
@@ -44,7 +46,7 @@ fn ground(expr: &str) -> Option<EvalValue> {
     };
     Evaluator::new(&file, CodegenLimits::default())
         .eval(&probe.body, &Default::default())
-        .ok()
+        .map_err(|e| e.code)
 }
 
 fn refused(f: impl FnOnce() -> V + std::panic::UnwindSafe) -> bool {
@@ -54,7 +56,7 @@ fn refused(f: impl FnOnce() -> V + std::panic::UnwindSafe) -> bool {
 #[test]
 fn generated_and_ground_models_agree() {
     for n in [-3i128, 0, 1, 2, 255, 16384, 65536] {
-        let Some(EvalValue::Bytes(want)) = ground(&format!("letters({n})")) else {
+        let Ok(EvalValue::Bytes(want)) = ground(&format!("letters({n})")) else {
             panic!("letters({n})");
         };
         assert_eq!(harness::letters(n), V::Bytes(want), "n = {n}");
@@ -82,18 +84,36 @@ fn replicate_and_to_bytes_properties() {
 }
 
 #[test]
-fn the_budgets_refuse_where_the_ground_evaluator_refuses() {
-    // The element cap.
-    assert!(ground("letters(65537)").is_none());
+fn each_call_is_bounded_but_nesting_is_weaker_than_ground_until_s2b() {
+    // The element cap: both refuse.
+    assert_eq!(ground("letters(65537)"), Err(DiagnosticCode::W0703));
     assert!(refused(|| harness::letters(65537)));
     assert!(refused(|| harness::letters(i128::MAX)));
-    // The data budget: 65,536 bytes of payload fit 1,023 times, not 1,024.
+    // One call's data budget: 65,536 bytes of payload fit 1,023 times, not
+    // 1,024.
     let big = V::Bytes(vec![0; 65536]);
-    assert!(!refused({
+    assert!(refused({
         let big = big.clone();
-        move || V::seq_replicate(&big, &V::Int(1023))
+        move || V::seq_replicate(&big, &V::Int(1024))
     }));
-    assert!(refused(move || V::seq_replicate(&big, &V::Int(1024))));
+    // THE KNOWN GAP (VER04k 4.13 item 9, slice S2b).  The ground evaluator
+    // meters the whole evaluation, so what the inner value cost counts against
+    // the outer call.  Generated code has no cumulative meter yet and checks
+    // each call alone, so it admits both of these.  When S2b lands, these two
+    // generated assertions must flip to `refused`.
+    assert_eq!(
+        ground("replicate(letters(65536), 1023)"),
+        Err(DiagnosticCode::W0703)
+    );
+    assert!(!refused(move || V::seq_replicate(&big, &V::Int(1023))));
+    assert_eq!(
+        ground("replicate(replicate(7u8, 65536), 31)"),
+        Err(DiagnosticCode::W0703)
+    );
+    assert!(!refused(|| {
+        let inner = V::seq_replicate(&V::Fixed(F::U8, 7), &V::Int(65536));
+        V::seq_replicate(&inner, &V::Int(31))
+    }));
     // Composite elements are charged their payload.
     assert!(!refused(|| harness::pairs(3)));
 }
@@ -102,6 +122,11 @@ fn the_budgets_refuse_where_the_ground_evaluator_refuses() {
 fn to_bytes_refuses_anything_but_a_list_of_u8() {
     assert!(refused(|| V::seq_to_bytes(&V::List(vec![V::Int(65)]))));
     assert!(refused(|| V::seq_to_bytes(&V::Bytes(vec![65]))));
+    // An out-of-range element is refused, never truncated (300 is not 44).
+    for bad in [256i128, 300, -1] {
+        let list = V::List(vec![V::Fixed(F::U8, bad)]);
+        assert!(refused(move || V::seq_to_bytes(&list)), "{bad}");
+    }
 }
 
 #[test]

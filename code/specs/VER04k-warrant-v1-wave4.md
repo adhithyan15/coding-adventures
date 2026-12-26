@@ -2135,7 +2135,9 @@ vacuous or ambiguous, the note says which reading is implemented.
    for the UI95 pilot contracts, whose hostile-input models state limit values with them.
    Generated code checks the element cap (65,536) and the data budget (64 MiB) on each
    `replicate`/`to_bytes` call before allocating, and a refusal fails the case. It does not yet
-   keep the cumulative work and data meters of the ground evaluator (slice S2b, 8.1). An error
+   keep the cumulative work and data meters of the ground evaluator (slice S2b, 8.1).
+   Until S2b, the generated check is per call, so under nesting it is strictly weaker than the
+   ground evaluator: it admits `replicate(replicate(7u8, 65536), 31)`, which ground refuses. An error
    value in generated code keeps only its case name, so its type name is charged at the
    128-byte identifier cap: never less than the ground evaluator charges.
 10. **Corpus (4.9).** The corpus compiler of VER04i (`warrant-corpus-v1`, WD-003) is the v0
