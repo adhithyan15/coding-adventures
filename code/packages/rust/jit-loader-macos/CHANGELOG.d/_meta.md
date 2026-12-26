@@ -1,0 +1,2 @@
+# Changelog — `jit-loader-macos`
+

@@ -418,6 +418,22 @@ fn a_restored_pairing_vault_snapshot_is_refused_after_a_restart() {
 
 #[cfg(unix)]
 #[test]
+fn an_unsafe_credential_directory_is_explained_to_the_operator() {
+    use chief_of_staff_daemon_credential::{CredentialFileError, UnsafeDirectoryReason};
+    let cause = CredentialFileError::UnsafeParentDirectory(UnsafeDirectoryReason::ParentWritable);
+    assert_eq!(
+        ChiefDaemonError::Credential(cause).to_string(),
+        format!("chief daemon: operator credential failed: {cause}")
+    );
+    // Every other credential failure keeps its short line.
+    assert_eq!(
+        ChiefDaemonError::Credential(CredentialFileError::AccessFailed).to_string(),
+        "chief daemon: operator credential failed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_vault_kek_in_a_directory_others_can_use_is_refused() {
     // The anchor is kept next to the KEK. Whoever can write that directory
     // can rename the anchor away and put their own there (VLT01 F11).

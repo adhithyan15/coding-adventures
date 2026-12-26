@@ -2,7 +2,7 @@
 import { describe, it } from "node:test";
 import { expect } from "../dist/matchers.js";
 // @ts-ignore: a plain module with no types
-import { judge, hasCode } from "./coverage_gate_core.mjs";
+import { judge, hasCode, normalisePath } from "./coverage_gate_core.mjs";
 
 const source = { name: "src/a.ts", text: "export const a = 1;", built: "dist/a.js", javascript: "export const a = 1;" };
 const report = (lf: number, lh: number, brf: number, brh: number, path = "dist/a.js"): string =>
@@ -45,6 +45,36 @@ describe("the per-file coverage gate", () => {
   it("negative control: a file reported twice fails", () => {
     const twice = report(100, 1, 1, 1) + report(1, 1, 1, 1);
     expect(judge(twice, [source])).toEqual(["dist/a.js: reported twice"]);
+  });
+
+  it("negative control: more hits than found fails", () => {
+    expect(judge(report(100, 101, 1, 1), [source])).toEqual(["dist/a.js: more lines hit than found"]);
+    expect(judge(report(1, 1, 100, 101), [source])).toEqual(["dist/a.js: more branches hit than found"]);
+    const functions = report(1, 1, 1, 1).replace("end_of_record", "FNF:1\nFNH:2\nend_of_record");
+    expect(judge(functions, [source])).toEqual(["dist/a.js: more functions hit than found"]);
+  });
+
+  it("negative control: a count repeated within one record fails", () => {
+    for (const key of ["LF", "LH", "BRF", "BRH", "FNF", "FNH"]) {
+      const twice = report(1, 1, 1, 1).replace("end_of_record", `${key}:1\n${key}:1\nend_of_record`);
+      expect(judge(twice, [source])).toContain(`dist/a.js: ${key} given twice`);
+    }
+  });
+
+  it("negative control: a record ends at end_of_record", () => {
+    // A late LH would otherwise repair a file that reported no line hits.
+    const late = report(100, 100, 1, 1).replace("LH:100\n", "") + "LH:100\n";
+    expect(judge(late, [source])).toEqual(["LH outside a record", "src/a.ts: no line counts"]);
+    expect(judge(report(1, 1, 1, 1) + "end_of_record\n", [source])).toEqual(["end_of_record outside a record"]);
+  });
+
+  it("negative control: another spelling of a path is the same file", () => {
+    for (const path of ["./dist/a.js", ".\\dist\\a.js", "dist//a.js", "dist/./a.js", "dist/sub/../a.js"]) {
+      expect(judge(report(1, 1, 1, 1) + report(100, 1, 1, 1, path), [source])).toContain("dist/a.js: reported twice");
+      expect(judge(report(1, 1, 1, 1, path), [source])).toEqual([]);
+    }
+    expect(normalisePath("/a/b.js")).toBe("/a/b.js");
+    expect(normalisePath("../../a.js")).toBe("../../a.js");
   });
 
   it("negative control: an ignore comment fails", () => {
