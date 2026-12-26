@@ -114,6 +114,8 @@ pub const MAX_CHANNEL_NAME_BYTES: usize = 50;
 pub const MAX_TEXT_BYTES: usize = 300;
 /// Most invitations one channel holds at a time (CWE-770).
 pub const MAX_CHANNEL_INVITES: usize = 50;
+/// Most mode changes that take a param made by one `MODE` (RFC 2812 §3.2.3).
+pub const MAX_MODE_PARAM_CHANGES: usize = 3;
 
 /// Why a server configuration was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,6 +437,18 @@ impl Channel {
             invite_list: HashSet::new(),
         }
     }
+}
+
+/// One change asked for by a `MODE` command.
+#[derive(Debug, PartialEq, Eq)]
+struct ModeChange {
+    /// `+` (true) or `-`.
+    adding: bool,
+    letter: char,
+    /// The word that goes with the letter in the announcement, if it takes one.
+    param: Option<String>,
+    /// For `o` and `v`, the member whose status changes.
+    member: Option<ConnId>,
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1617,6 +1631,16 @@ impl IRCServer {
         }
 
         // ── Set mode ──────────────────────────────────────────────────────────
+        // On a `+t` channel only an operator may (RFC 2812 §3.2.4; CWE-862).
+        let channel = &self.channels[&chan_name];
+        if channel.modes.contains(&'t') && !channel.members[&conn_id].is_operator {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, ERR_CHANOPRIVSNEEDED,
+                    &[&chan_name, "You're not channel operator"]),
+            }];
+        }
+
         let new_topic = msg.params[1].clone();
         if new_topic.len() > MAX_TEXT_BYTES {
             return self.too_long(conn_id);
@@ -1860,6 +1884,145 @@ impl IRCServer {
         ]
     }
 
+    /// `MODE <channel> <modestring> [<param>...]`, as `irc-server.md` "MODE and
+    /// TOPIC (detail)" describes (RFC 2812 §3.2.3, RFC 2811 §4).
+    ///
+    /// It works in two passes so that a refused command changes nothing: first
+    /// read the whole request into a list of changes, then apply them and tell
+    /// the members exactly what was done.
+    ///
+    /// ```text
+    ///   MODE #c +to-v bob carol   ->   +t, +o bob, -v carol
+    ///              ^^^ ^^^^^ params are used in order by `o`, `v`, ...
+    /// ```
+    fn change_channel_modes(
+        &mut self,
+        conn_id: ConnId,
+        chan_name: &str,
+        request: &[String],
+    ) -> Vec<Response> {
+        // Only an operator of this channel may change it (CWE-862).
+        let refusal = match self.channels[chan_name].members.get(&conn_id) {
+            None => Some((ERR_NOTONCHANNEL, "You're not on that channel")),
+            Some(member) if !member.is_operator => {
+                Some((ERR_CHANOPRIVSNEEDED, "You're not channel operator"))
+            }
+            Some(_) => None,
+        };
+        if let Some((numeric, reason)) = refusal {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, numeric, &[chan_name, reason]),
+            }];
+        }
+
+        let client_mask = self.clients[&conn_id].mask();
+        let announce = |params: Vec<String>| Message {
+            prefix: Some(client_mask.clone()),
+            command: "MODE".to_string(),
+            params,
+        };
+        let mode_str = &request[0];
+        if !fits(&announce(vec![chan_name.to_string(), mode_str.clone()])) {
+            return self.too_long(conn_id);
+        }
+
+        // ── Pass 1: read the request ─────────────────────────────────────
+        let mut changes: Vec<ModeChange> = Vec::new();
+        let mut args = request[1..].iter();
+        let mut adding = None;
+        let mut with_param = 0;
+        for letter in mode_str.chars() {
+            if letter == '+' || letter == '-' {
+                adding = Some(letter == '+');
+                continue;
+            }
+            let Some(adding) = adding else { continue };
+            if !letter.is_ascii_alphabetic() {
+                continue;
+            }
+            let takes_param = matches!(letter, 'o' | 'v' | 'k' | 'b') || (letter == 'l' && adding);
+            if !takes_param {
+                let change = ModeChange { adding, letter, param: None, member: None };
+                // `+tttt` is one change, and one letter in the announcement.
+                if !changes.contains(&change) {
+                    changes.push(change);
+                }
+                continue;
+            }
+            let Some(arg) = args.next() else { continue };
+            // Bounded however long the mode string is (CWE-770).
+            if with_param == MAX_MODE_PARAM_CHANGES || !is_middle(arg) {
+                continue;
+            }
+            with_param += 1;
+            let mut change =
+                ModeChange { adding, letter, param: Some(arg.clone()), member: None };
+            if letter == 'o' || letter == 'v' {
+                let members = &self.channels[chan_name].members;
+                let target = self
+                    .nicks
+                    .get(&arg.to_lowercase())
+                    .copied()
+                    .filter(|id| members.contains_key(id));
+                let Some(target) = target else {
+                    return vec![Response {
+                        conn_id,
+                        msg: self.client_msg(conn_id, ERR_USERNOTINCHANNEL,
+                            &[echo(arg), chan_name, "They aren't on that channel"]),
+                    }];
+                };
+                // Name the member as registered, not as typed.
+                change.param = self.clients.get(&target).and_then(|c| c.nick.clone());
+                change.member = Some(target);
+            }
+            changes.push(change);
+        }
+        if changes.is_empty() {
+            return vec![];
+        }
+
+        // ── Pass 2: announce and apply ───────────────────────────────────
+        let mut letters = String::new();
+        let mut direction = None;
+        for change in &changes {
+            if direction != Some(change.adding) {
+                letters.push(if change.adding { '+' } else { '-' });
+                direction = Some(change.adding);
+            }
+            letters.push(change.letter);
+        }
+        let mut params = vec![chan_name.to_string(), letters];
+        params.extend(changes.iter().filter_map(|change| change.param.clone()));
+        let broadcast = announce(params);
+        // Refuse before applying: a change nobody hears of is a lie.
+        if !fits(&broadcast) {
+            return self.too_long(conn_id);
+        }
+
+        let Some(channel) = self.channels.get_mut(chan_name) else {
+            return vec![];
+        };
+        for change in changes {
+            if let Some(member) = change.member.and_then(|id| channel.members.get_mut(&id)) {
+                if change.letter == 'o' {
+                    member.is_operator = change.adding;
+                } else {
+                    member.has_voice = change.adding;
+                }
+            } else if change.adding {
+                channel.modes.insert(change.letter);
+            } else {
+                channel.modes.remove(&change.letter);
+            }
+        }
+        channel
+            .members
+            .keys()
+            .map(|&id| Response { conn_id: id, msg: broadcast.clone() })
+            .collect()
+    }
+
     fn handle_mode(&mut self, conn_id: ConnId, msg: &Message) -> Vec<Response> {
         // Handle the MODE command — query or set channel/user modes.
         //
@@ -1906,33 +2069,7 @@ impl IRCServer {
                     msg: self.make_msg(RPL_CHANNELMODEIS, &[&nick, &chan_name, &mode_str]),
                 }]
             } else {
-                // Set: acknowledge by broadcasting MODE to channel members.
-                let mode_str = msg.params[1].clone();
-                let client_mask = self.clients[&conn_id].mask();
-                let mode_broadcast = Message {
-                    prefix: Some(client_mask),
-                    command: "MODE".to_string(),
-                    params: vec![chan_name.clone(), mode_str.clone()],
-                };
-                // Refuse before applying: a change nobody hears of is a lie.
-                if !fits(&mode_broadcast) {
-                    return self.too_long(conn_id);
-                }
-                // Apply simple single-char modes (no parameters in v1).  Modes
-                // are ASCII letters, which also bounds the 324 reply.
-                let modes = &mut self.channels.get_mut(&chan_name).unwrap().modes;
-                if let Some(mode_chars) = mode_str.strip_prefix('+') {
-                    modes.extend(mode_chars.chars().filter(char::is_ascii_alphabetic));
-                } else if let Some(mode_chars) = mode_str.strip_prefix('-') {
-                    for ch in mode_chars.chars() {
-                        modes.remove(&ch);
-                    }
-                }
-
-                self.channels[&chan_name].members.keys()
-                    .cloned()
-                    .map(|mid| Response { conn_id: mid, msg: mode_broadcast.clone() })
-                    .collect()
+                self.change_channel_modes(conn_id, &chan_name, &msg.params[1..])
             }
         } else {
             // ── User MODE ─────────────────────────────────────────────────────

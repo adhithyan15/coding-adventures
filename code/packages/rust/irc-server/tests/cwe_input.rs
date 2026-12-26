@@ -415,6 +415,151 @@ fn cwe770_the_invite_list_is_bounded_and_evicts_nothing() {
     refused(&mut s, 1, &["dave", "#c"], " 478 ");
 }
 
+// ── MODE and TOPIC authorisation (CWE-862; irc-server.md) ──────────────────
+
+/// Assert that the command got one reply, to the sender, containing `needle`.
+fn only_to(s: &mut IRCServer, id: u64, command: &str, params: &[&str], needle: &str) {
+    let out = say(s, id, command, params);
+    assert_eq!(out.len(), 1, "{command} {params:?}: {out:?}");
+    assert_eq!(out[0].0, id, "{out:?}");
+    assert!(out[0].1.contains(needle), "{command} {params:?}: {out:?}");
+}
+
+/// The mode letters of `#c`, as `324` reports them.
+fn modes(s: &mut IRCServer) -> String {
+    let out = say(s, 1, "MODE", &["#c"]);
+    out[0].1.trim_end().rsplit(' ').next().unwrap().to_string()
+}
+
+/// Whether `353` shows `entry` (a nick with its `@` or `+`) in `#c`.
+fn listed(s: &mut IRCServer, entry: &str) -> bool {
+    let out = say(s, 1, "NAMES", &["#c"]);
+    let names = out[0].1.trim_end().rsplit(':').next().unwrap();
+    names.split(' ').any(|name| name == entry)
+}
+
+#[test]
+fn cwe862_only_a_channel_operator_can_change_modes() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+i"]);
+    for change in ["-i", "+o", "+nt"] {
+        only_to(&mut s, 3, "MODE", &["#c", change, "carol"], " 442 carol #c ");
+        only_to(&mut s, 2, "MODE", &["#c", change, "bob"], " 482 bob #c ");
+    }
+    assert_eq!(modes(&mut s), "+i");
+    assert!(listed(&mut s, "bob"));
+    only_to(&mut s, 3, "JOIN", &["#c"], " 473 ");
+    // Server OPER is not channel operator status.
+    say(&mut s, 2, "OPER", &["bob", "secret"]);
+    only_to(&mut s, 2, "MODE", &["#c", "-i"], " 482 ");
+}
+
+#[test]
+fn cwe20_anyone_may_query_modes_and_an_unknown_channel_is_403() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    only_to(&mut s, 3, "MODE", &["#c"], " 324 carol #c ");
+    only_to(&mut s, 2, "MODE", &["#c"], " 324 bob #c ");
+    only_to(&mut s, 1, "MODE", &["#none"], " 403 alice #none ");
+    only_to(&mut s, 1, "MODE", &["#none", "+i"], " 403 alice #none ");
+}
+
+#[test]
+fn cwe862_plus_o_grants_and_minus_o_revokes_operator_status() {
+    let mut s = two_in_a_channel();
+    let out = say(&mut s, 1, "MODE", &["#c", "+o", "BOB"]);
+    assert_eq!(out.len(), 2);
+    for (_, line) in &out {
+        assert_eq!(line, ":alice!alice@10.0.0.1 MODE #c +o bob\r\n");
+    }
+    assert!(listed(&mut s, "@bob"));
+    assert_eq!(modes(&mut s), "+", "`o` is not a channel flag");
+    assert_eq!(say(&mut s, 2, "MODE", &["#c", "-o", "alice"]).len(), 2);
+    assert!(listed(&mut s, "alice"));
+    only_to(&mut s, 1, "KICK", &["#c", "bob"], " 482 ");
+    only_to(&mut s, 1, "MODE", &["#c", "+o", "alice"], " 482 ");
+}
+
+#[test]
+fn cwe862_plus_v_grants_and_minus_v_revokes_voice() {
+    let mut s = two_in_a_channel();
+    assert_eq!(say(&mut s, 1, "MODE", &["#c", "+v", "bob"]).len(), 2);
+    assert!(listed(&mut s, "+bob"));
+    only_to(&mut s, 2, "MODE", &["#c", "+i"], " 482 ");
+    assert_eq!(say(&mut s, 1, "MODE", &["#c", "-v", "bob"]).len(), 2);
+    assert!(listed(&mut s, "bob"));
+}
+
+#[test]
+fn cwe20_a_target_outside_the_channel_refuses_the_whole_command() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    for target in ["carol", "nobody"] {
+        let needle = format!(" 441 alice {target} #c ");
+        only_to(&mut s, 1, "MODE", &["#c", "+ioo", "bob", target], &needle);
+        only_to(&mut s, 1, "MODE", &["#c", "+v", target], &needle);
+    }
+    assert_eq!(modes(&mut s), "+");
+    assert!(listed(&mut s, "bob"));
+}
+
+#[test]
+fn cwe770_at_most_three_param_changes_are_made() {
+    let mut s = two_in_a_channel();
+    for (id, nick) in [(3, "carol"), (4, "dave"), (5, "erin")] {
+        join(&mut s, id, nick);
+        say(&mut s, id, "JOIN", &["#c"]);
+    }
+    // The fourth target does not get `+o`, and is not even looked up.
+    for fourth in ["erin", "nobody"] {
+        let out = say(&mut s, 1, "MODE", &["#c", "+ooooo", "bob", "carol", "dave", fourth, "x"]);
+        assert_eq!(out.len(), 5);
+        assert!(out[0].1.ends_with(" MODE #c +ooo bob carol dave\r\n"), "{out:?}");
+    }
+    assert!(listed(&mut s, "@dave"));
+    assert!(listed(&mut s, "erin"));
+    // Flags need no param and are not limited; repeats are one change.
+    let flags = "+".to_string() + &"nt".repeat(100);
+    let out = say(&mut s, 1, "MODE", &["#c", &flags]);
+    assert!(out[0].1.ends_with(" MODE #c +nt\r\n"), "{out:?}");
+}
+
+#[test]
+fn cwe20_mode_params_are_read_in_order_and_only_changes_are_announced() {
+    let mut s = two_in_a_channel();
+    let out = say(&mut s, 1, "MODE", &["#c", "+kl-l+o", "sesame", "10", "bob"]);
+    assert!(out[0].1.ends_with(" MODE #c +kl-l+o sesame 10 bob\r\n"), "{out:?}");
+    assert_eq!(modes(&mut s), "+k");
+    assert!(listed(&mut s, "@bob"));
+    // Missing or unusable params, unsigned letters and stray characters.
+    for params in [vec!["#c", "+o"], vec!["#c", "+k", "two words"], vec!["#c", "t"],
+                   vec!["#c", "+1?"], vec!["#c", ""]] {
+        assert!(say(&mut s, 1, "MODE", &params).is_empty(), "{params:?}");
+    }
+    assert_eq!(modes(&mut s), "+k");
+    // Too long to announce: nothing changes.
+    let key = "k".repeat(480);
+    only_to(&mut s, 1, "MODE", &["#c", "+tk", &key], " 417 ");
+    assert_eq!(modes(&mut s), "+k");
+}
+
+#[test]
+fn cwe862_on_a_topic_protected_channel_only_an_operator_sets_it() {
+    let mut s = two_in_a_channel();
+    // Without `+t` any member may.
+    assert_eq!(say(&mut s, 2, "TOPIC", &["#c", "from bob"]).len(), 2);
+    say(&mut s, 1, "MODE", &["#c", "+t"]);
+    only_to(&mut s, 2, "TOPIC", &["#c", "again"], " 482 bob #c ");
+    only_to(&mut s, 2, "TOPIC", &["#c", ""], " 482 bob #c ");
+    only_to(&mut s, 2, "TOPIC", &["#c"], "from bob");
+    assert_eq!(say(&mut s, 1, "TOPIC", &["#c", "from alice"]).len(), 2);
+    say(&mut s, 1, "MODE", &["#c", "+o", "bob"]);
+    assert_eq!(say(&mut s, 2, "TOPIC", &["#c", "again"]).len(), 2);
+    join(&mut s, 3, "carol");
+    only_to(&mut s, 3, "TOPIC", &["#c", "x"], " 442 ");
+}
+
 /// A leading colon is part of the value, not something to strip.
 #[test]
 fn cwe20_leading_colons_in_trailing_text_are_preserved() {
@@ -533,7 +678,7 @@ fn cwe93_property_every_response_to_random_input_is_writable() {
     let long = "L".repeat(480);
     let atoms = [
         "alice", "bob", "#c", "#d,#e", "a b", ":x", "", "a\rb", "x\0", "+nt", "-n", "\u{2028}",
-        long.as_str(), "secret",
+        long.as_str(), "secret", "+i", "+o", "-o+v", "+oookl",
     ];
     let commands = [
         "NICK", "USER", "CAP", "PASS", "JOIN", "PART", "PRIVMSG", "NOTICE", "NAMES", "LIST",
