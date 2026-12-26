@@ -215,26 +215,37 @@ flag that fits it, or is refused.
 
 An `fs` target may not be `/` or a bare `~`, may not have an empty, `.` or `..`
 component, may not contain a wildcard, and may not be at or below `/proc`,
-`/sys` or `/dev`. The parser cannot detect that an absolute path such as
+`/sys`, `/dev` or macOS's `/.vol`, compared without regard to ASCII case. An
+absolute `proc:exec` target is refused there too. The parser cannot detect that an absolute path such as
 `/home/alice` is a home directory. A `proc:exec` target is printable ASCII,
 may not contain a wildcard, `..` or whitespace, and is not a relative path. No
-target may hold a comma, a backslash, a control character or an invisible format
-character (bidi controls, zero-width characters and the like).
+target may hold a comma, a backslash, a control character, a line separator or a
+default-ignorable (invisible) character.
+
+The title, the description and each justification may not hold a control
+character, a bidi embedding, override or isolate, U+200B, U+2060, U+FEFF or a
+tag character; emoji joiners and variation selectors stay legal there. A
+justification needs at least 10 characters that are visible and not whitespace.
 
 A `~/` path is accepted and stays in the manifest but reaches no flag, because
 Deno does not expand `~`. A launcher that wants to grant it must:
 
-- expand `~` from the operator's home, never from a value the agent or skill can
-  set;
+- require a non-empty, absolute operator home, and expand `~` from it, never
+  from a value the agent or skill can set;
 - then re-validate the result: refuse a comma in the expanded path, which would
-  split Deno's list, and refuse a home of `/`, which would grant the whole disk.
+  split Deno's list, and refuse a home of `/`, which would grant the whole disk;
+- re-run the `/proc`, `/sys`, `/dev` and `/.vol` refusal and the
+  write-over-program check (below) on the expanded paths, because
+  `fs:write:~/bin` with `proc:exec:/home/alice/bin/tool` passes the parser.
 
-Two combinations are refused, though each half is acceptable alone:
+These combinations are refused, though each half is acceptable alone:
 
 | Refused together | Because |
 |---|---|
 | any `env:read` and any `proc:exec` | the variable can be set, and the program inherits it |
-| `fs:write:<dir>` and `proc:exec:<path at or below dir>` | the skill could replace the program it runs |
+| `env:read:<*_PROXY>` (any case) and any `net:connect` | setting it could route traffic outside the granted hosts |
+| `fs:write:<dir>` and `proc:exec:<path at or below dir>`, ignoring ASCII case | the skill could replace the program it runs |
+| a non-ASCII `fs:write` and any absolute `proc:exec` | Unicode folding could make the two paths alias |
 
 These are refused, each because its only flag grants more:
 
@@ -254,6 +265,10 @@ the flags as the whole boundary:
 - `fs:write` also allows removing and renaming.
 - A directory grant covers everything below it, and the parser cannot tell that
   a path is a home directory or a symbolic link.
+- `--allow-run` lets the skill choose the child's arguments, working directory
+  and environment (the `env` option of `Deno.Command`), so the refusal of
+  `env:read` beside `proc:exec` does not stop a skill steering its child.
+  Granting `proc:exec` means trusting that program with skill-chosen input.
 - `proc:exec` runs the program with its own authority, not the agent's. The
   parser does not resolve a bare program name, a `~/` directory or a symbolic
   link, so it cannot always tell that the skill can write to that program.

@@ -28,16 +28,31 @@ pub struct ParsedSkill {
     /// because Deno does not expand `~`. A launcher that wants to grant it
     /// must:
     ///
-    /// 1. expand `~` from the operator's home, never from a value the agent or
-    ///    the skill can set;
+    /// 1. require a non-empty, absolute operator home, and expand `~` from it,
+    ///    never from a value the agent or the skill can set;
     /// 2. then re-validate the result: refuse a comma in the expanded path,
     ///    which would split Deno's list, and refuse a home of `/`, which would
-    ///    grant the whole disk.
+    ///    grant the whole disk;
+    /// 3. re-run the `/proc`, `/sys`, `/dev` and `/.vol` refusal on each
+    ///    expanded path;
+    /// 4. re-run the write-over-program check, including its ASCII
+    ///    case-insensitive comparison and its refusal of non-ASCII write paths.
+    ///    The parser cannot see that `fs:write:~/bin` holds
+    ///    `proc:exec:/home/alice/bin/tool`, so it accepts that pair.
+    ///
+    /// `--allow-run` trusts the program with more than its name suggests: the
+    /// skill chooses the child's arguments, working directory and environment
+    /// (the `env` option of `Deno.Command`). Refusing `env:read` beside
+    /// `proc:exec` therefore does not stop a skill from steering its child.
+    /// Granting `proc:exec` means trusting that program with skill-chosen input.
     pub deno_permissions: Vec<String>,
 }
 
 /// Stable classes of invalid `SKILL.md` input.
+///
+/// More classes may be added, so a `match` needs a wildcard arm.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SkillParseError {
     /// Frontmatter opened but did not close.
     UnterminatedFrontmatter,
@@ -51,9 +66,14 @@ pub enum SkillParseError {
     MissingTitle,
     /// More than one non-empty H1 title was present.
     MultipleTitles,
+    /// The H1 title holds a control character, or a character that hides or
+    /// reorders text: a bidi embedding, override or isolate, U+200B, U+2060,
+    /// U+FEFF or a tag character.
+    InvalidTitle,
     /// The inferred or explicit agent identifier is invalid.
     InvalidAgent,
-    /// The inferred or explicit description violates schema bounds.
+    /// The inferred or explicit description violates schema bounds, or holds a
+    /// character refused in prose.
     InvalidDescription,
     /// The privilege tier is not zero through three.
     InvalidPrivilegeTier,
@@ -126,9 +146,13 @@ impl Display for SkillParseError {
             }
             Self::MissingTitle => formatter.write_str("SKILL.md requires one H1 title"),
             Self::MultipleTitles => formatter.write_str("SKILL.md allows only one H1 title"),
+            Self::InvalidTitle => formatter
+                .write_str("SKILL.md title must not hold control or text-hiding characters"),
             Self::InvalidAgent => formatter.write_str("SKILL.md agent identifier is invalid"),
             Self::InvalidDescription => {
-                formatter.write_str("SKILL.md description must contain 10 to 200 characters")
+                formatter.write_str(
+                    "SKILL.md description must contain 10 to 200 characters, none of them control or text-hiding",
+                )
             }
             Self::InvalidPrivilegeTier => {
                 formatter.write_str("SKILL.md privilege_tier must be 0 through 3")
@@ -230,6 +254,10 @@ pub fn parse_skill(source: &str) -> Result<ParsedSkill, SkillParseError> {
         [title] => title.clone(),
         _ => return Err(SkillParseError::MultipleTitles),
     };
+    // The title and description are what a reviewer reads before signing.
+    if title.trim().chars().any(is_deceptive_in_prose) {
+        return Err(SkillParseError::InvalidTitle);
+    }
     let inferred_description = first_description(&document.children);
     let agent = metadata
         .get("agent")
@@ -243,7 +271,9 @@ pub fn parse_skill(source: &str) -> Result<ParsedSkill, SkillParseError> {
         .cloned()
         .or(inferred_description)
         .ok_or(SkillParseError::InvalidDescription)?;
-    if !(10..=200).contains(&description.chars().count()) {
+    if !(10..=200).contains(&description.chars().count())
+        || description.chars().any(is_deceptive_in_prose)
+    {
         return Err(SkillParseError::InvalidDescription);
     }
     let privilege_tier = metadata
@@ -694,7 +724,7 @@ fn parse_capabilities(
             return Err(SkillParseError::DuplicateCapability(key));
         }
         let justification = match justification {
-            Some(text) if text.chars().count() < 10 => {
+            Some(text) if text.chars().any(is_deceptive_in_prose) || visible_length(text) < 10 => {
                 return Err(SkillParseError::InvalidCapability(value));
             }
             Some(text) => text.to_string(),
@@ -717,11 +747,20 @@ fn parse_capabilities(
 /// ```text
 ///   env:read:X  + any proc:exec        Deno lets X be set, and the program
 ///                                      inherits it, so X steers the program
+///   env:read:X_PROXY + any net:connect setting it could route traffic outside
+///                                      the granted hosts
 ///   fs:write:D  + proc:exec:D/...      the skill can replace the program
+///   fs:write:é  + proc:exec:/...       non-ASCII case or Unicode folding could
+///                                      make the two names one file
 /// ```
 ///
-/// The second rule sees only absolute paths as written. It cannot resolve a
-/// bare program name, a `~/` directory or a symbolic link.
+/// Paths are compared without regard to ASCII case, because the default
+/// filesystems of macOS and Windows ignore it. Folding beyond ASCII (and
+/// normalisation, so `e` plus an accent against the one-character `é`) is not
+/// attempted: beside an absolute `proc:exec`, a non-ASCII write path is refused.
+///
+/// These rules see only absolute paths as written. They cannot resolve a bare
+/// program name, a `~/` directory or a symbolic link.
 fn refuse_conflicts(capabilities: &[Capability]) -> Result<(), SkillParseError> {
     let holding = |category: &'static str, action: &'static str| {
         capabilities.iter().filter(move |capability| {
@@ -747,6 +786,27 @@ fn refuse_conflicts(capabilities: &[Capability]) -> Result<(), SkillParseError> 
             "the environment grant would also steer the programs it runs",
         );
     }
+    // Variable names are compared without regard to case: programs commonly
+    // read `http_proxy` as well as `HTTP_PROXY`.
+    let proxy = holding("env", "read")
+        .find(|variable| variable.target.to_ascii_uppercase().ends_with("_PROXY"));
+    if let (Some(variable), Some(host)) = (proxy, holding("net", "connect").next()) {
+        return conflict(
+            variable,
+            host,
+            "the grant also lets the proxy be set, routing traffic outside the granted hosts",
+        );
+    }
+    if let (Some(program), Some(directory)) = (
+        holding("proc", "exec").find(|program| program.target.starts_with('/')),
+        holding("fs", "write").find(|write| !write.target.is_ascii()),
+    ) {
+        return conflict(
+            directory,
+            program,
+            "a non-ASCII path could be another spelling of the program's directory",
+        );
+    }
     for program in holding("proc", "exec") {
         if let Some(directory) =
             holding("fs", "write").find(|write| path_contains(&write.target, &program.target))
@@ -762,7 +822,8 @@ fn refuse_conflicts(capabilities: &[Capability]) -> Result<(), SkillParseError> 
 }
 
 /// Whether the absolute `path` is `directory` or lies below it, comparing whole
-/// components, so that `/srv/tools` does not contain `/srv/toolsmith`.
+/// components, so that `/srv/tools` does not contain `/srv/toolsmith`. ASCII
+/// case is ignored, so that `/srv/Tools` does contain `/srv/tools/run`.
 fn path_contains(directory: &str, path: &str) -> bool {
     let (Some(directory), Some(path)) = (directory.strip_prefix('/'), path.strip_prefix('/'))
     else {
@@ -773,7 +834,11 @@ fn path_contains(directory: &str, path: &str) -> bool {
         .strip_suffix('/')
         .unwrap_or(directory)
         .split('/')
-        .all(|component| below.next() == Some(component))
+        .all(|component| {
+            below
+                .next()
+                .is_some_and(|other| other.eq_ignore_ascii_case(component))
+        })
 }
 
 fn valid_capability(category: &str, action: &str) -> bool {
@@ -847,7 +912,8 @@ fn valid_skill_target(category: &str, target: &str) -> bool {
 /// - `* ? [ ] { }` (patterns), `,` (a list) and `\` (Windows reads it as a
 ///   separator, which would hide a `..` component from the check below);
 /// - control characters (Unicode category Cc);
-/// - the invisible format and separator characters in [`is_invisible`].
+/// - the default-ignorable (invisible) characters and the separators in
+///   [`is_invisible`].
 ///
 /// Other non-ASCII text passes, including look-alike letters, so this is not a
 /// defence against every name that reads like another.
@@ -862,20 +928,66 @@ fn has_pattern_or_control(target: &str) -> bool {
 /// Characters that draw nothing or reorder what is around them, so that the
 /// name a reviewer sees is not the name that is granted. `char::is_control`
 /// covers none of them.
+///
+/// The first group is the whole Unicode property
+/// `Default_Ignorable_Code_Point`, as listed in `DerivedCoreProperties.txt` of
+/// Unicode 15.0 (unchanged in 16.0). It includes code points that are still
+/// unassigned but are reserved to be ignorable. The second group is not in that
+/// property: line and paragraph separators and interlinear annotation.
 fn is_invisible(character: char) -> bool {
     matches!(
         character,
+        // Default_Ignorable_Code_Point
         '\u{ad}'                     // soft hyphen
+        | '\u{34f}'                  // combining grapheme joiner
         | '\u{61c}'                  // Arabic letter mark
-        | '\u{180e}'                 // Mongolian vowel separator
+        | '\u{115f}'..='\u{1160}'     // Hangul fillers
+        | '\u{17b4}'..='\u{17b5}'     // Khmer inherent vowels
+        | '\u{180b}'..='\u{180f}'     // Mongolian variation selectors, separator
         | '\u{200b}'..='\u{200f}'     // zero width, left and right marks
-        | '\u{2028}'..='\u{202e}'     // line separators, bidi embed and override
-        | '\u{2060}'..='\u{2064}'     // word joiner, invisible operators
-        | '\u{2066}'..='\u{206f}'     // bidi isolates, deprecated formats
+        | '\u{202a}'..='\u{202e}'     // bidi embed and override
+        | '\u{2060}'..='\u{206f}'     // word joiner, invisible operators, isolates
+        | '\u{3164}'                 // Hangul filler
+        | '\u{fe00}'..='\u{fe0f}'     // variation selectors
         | '\u{feff}'                 // zero width no-break space
+        | '\u{ffa0}'                 // halfwidth Hangul filler
+        | '\u{fff0}'..='\u{fff8}'     // reserved
+        | '\u{1bca0}'..='\u{1bca3}'   // shorthand format controls
+        | '\u{1d173}'..='\u{1d17a}'   // musical beams, ties, slurs
+        | '\u{e0000}'..='\u{e0fff}'   // tags, variation selectors supplement
+        // Also refused
+        | '\u{2028}'..='\u{2029}'     // line and paragraph separators
         | '\u{fff9}'..='\u{fffb}'     // interlinear annotation
-        | '\u{e0000}'..='\u{e007f}'   // tags
     )
+}
+
+/// Characters refused in text a reviewer reads: the title, the description and
+/// each capability's justification.
+///
+/// This set is narrower than [`is_invisible`] on purpose. Prose may join emoji
+/// with U+200D and select their style with a variation selector, so those stay
+/// legal. What is refused can reorder a sentence (bidi embeddings, overrides
+/// and isolates), hide inside a word (U+200B, U+2060, U+FEFF), carry text that
+/// is never drawn (tags), or is a control character.
+fn is_deceptive_in_prose(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{200b}'
+                | '\u{2060}'
+                | '\u{feff}'
+                | '\u{e0000}'..='\u{e007f}'
+        )
+}
+
+/// How many characters of `text` a reader can see: not whitespace, control or
+/// invisible.
+fn visible_length(text: &str) -> usize {
+    text.chars()
+        .filter(|&c| !c.is_whitespace() && !c.is_control() && !is_invisible(c))
+        .count()
 }
 
 /// Whether every `/`-separated component names something: none is empty, `.`
@@ -883,6 +995,21 @@ fn is_invisible(character: char) -> bool {
 fn plain_components(path: &str) -> bool {
     path.split('/')
         .all(|component| !matches!(component, "" | "." | ".."))
+}
+
+/// Whether an absolute path (given without its leading `/`) is at or below a
+/// kernel or device interface: `/proc`, `/sys`, `/dev`, or macOS's `/.vol`,
+/// which names any file by volume and inode number. These are not ordinary
+/// files: through them a process reaches the whole disk (`/proc/self/root`),
+/// other processes and raw devices.
+///
+/// ASCII case is ignored, because a case-insensitive filesystem opens `/DEV`
+/// as `/dev`.
+fn is_system_path(path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or_default();
+    ["proc", "sys", "dev", ".vol"]
+        .iter()
+        .any(|name| first.eq_ignore_ascii_case(name))
 }
 
 /// An executable for `proc:exec`: a bare program name or an absolute path.
@@ -894,6 +1021,7 @@ fn plain_components(path: &str) -> bool {
 ///   git status                       NO    a command line, not a program
 ///   g\u{456}t (Cyrillic)               NO    not printable ASCII
 ///   /usr/bin/, /usr/../bin/sh        NO    not one plain file path
+///   /proc/self/exe, /DEV/x           NO    an alias, see `is_system_path`
 /// ```
 fn valid_program(target: &str) -> bool {
     // `is_ascii_graphic` is printable ASCII without the space.
@@ -904,7 +1032,9 @@ fn valid_program(target: &str) -> bool {
         return false;
     }
     match target.strip_prefix('/') {
-        Some(path) => plain_components(path),
+        // `/proc/self/root/srv/tools/run` is another name for
+        // `/srv/tools/run`, which would slip past the write-over-program check.
+        Some(path) => !is_system_path(path) && plain_components(path),
         None => !target.contains('/') && !matches!(target, "" | "." | "~"),
     }
 }
@@ -931,15 +1061,13 @@ fn valid_variable_name(target: &str) -> bool {
 ///   cache, ./cache, ~alice/x              NO    relative to something unstated
 ///   /a/../b, /a/./b, /a//b                NO    spells some other path
 ///   /var/*.log                            NO    a pattern
-///   /proc, /sys/x, /dev/sda               NO    kernel and device interfaces
+///   /proc, /sys/x, /Dev/sda, /.vol/1      NO    kernel and device interfaces
 /// ```
 ///
 /// A grant on a directory covers everything below it. The parser has no
 /// filesystem, so it cannot tell that an absolute path such as `/home/alice`
-/// is a home directory, or where a symbolic link leads.
-///
-/// `/proc`, `/sys` and `/dev` are not files: through them a process reaches
-/// the whole disk (`/proc/self/root`), other processes and raw devices.
+/// is a home directory, or where a symbolic link leads. [`is_system_path`] says
+/// which absolute paths are never files.
 fn valid_fs_path(target: &str) -> bool {
     let Some(path) = target
         .strip_prefix('/')
@@ -947,8 +1075,7 @@ fn valid_fs_path(target: &str) -> bool {
     else {
         return false;
     };
-    let system =
-        target.starts_with('/') && matches!(path.split('/').next(), Some("proc" | "sys" | "dev"));
+    let system = target.starts_with('/') && is_system_path(path);
     !system
         && !has_pattern_or_control(target)
         && plain_components(path.strip_suffix('/').unwrap_or(path))
@@ -1636,6 +1763,194 @@ mod tests {
     }
 
     #[test]
+    fn a_kernel_or_device_path_is_refused_in_any_case_and_through_vol() {
+        for path in ["/DEV", "/Dev/x", "/PROC/1", "/Sys", "/.vol/1/2", "/.VOL"] {
+            assert_invalid_target("fs:read", path);
+            assert_invalid_target("fs:write", path);
+            assert_invalid_target("proc:exec", path);
+        }
+        for path in ["/.volume", "/srv/.vol"] {
+            parse_skill(&skill_with_capabilities(&format!("- fs:read:{path}\n")))
+                .unwrap_or_else(|error| panic!("{path}: {error}"));
+        }
+    }
+
+    #[test]
+    fn a_proc_alias_is_not_an_exec_target() {
+        for target in [
+            "/proc/self/exe",
+            "/proc/self/root/srv/tools/run",
+            "/sys/x",
+            "/dev/fd/3",
+        ] {
+            assert_invalid_target("proc:exec", target);
+        }
+        assert_eq!(
+            flags_for("proc:exec:/srv/dev/run"),
+            ["--allow-run=/srv/dev/run"]
+        );
+    }
+
+    #[test]
+    fn the_write_over_program_check_ignores_ascii_case() {
+        let message = refusal("- fs:write:/srv/Tools\n- proc:exec:/srv/tools/run\n");
+        assert_eq!(
+            message,
+            "conflicting SKILL.md capabilities: proc:exec:/srv/tools/run with fs:write:/srv/Tools (the skill could replace the program it runs)"
+        );
+    }
+
+    #[test]
+    fn a_non_ascii_write_path_is_refused_beside_an_absolute_program() {
+        // U+212A KELVIN SIGN folds to `k`; a decomposed accent normalises.
+        for directory in ["/srv/\u{212a}it", "/srv/cafe\u{301}", "~/caf\u{e9}"] {
+            let message = refusal(&format!(
+                "- fs:write:{directory}\n- proc:exec:/srv/kit/run\n"
+            ));
+            assert_eq!(
+                message,
+                format!(
+                    "conflicting SKILL.md capabilities: fs:write:{directory} with proc:exec:/srv/kit/run (a non-ASCII path could be another spelling of the program's directory)"
+                )
+            );
+        }
+        for bullets in [
+            "- fs:write:/srv/caf\u{e9}\n- proc:exec:git\n",
+            "- fs:read:/srv/caf\u{e9}\n- proc:exec:/usr/bin/git\n",
+            "- fs:write:/srv/caf\u{e9}\n",
+        ] {
+            parse_skill(&skill_with_capabilities(bullets))
+                .unwrap_or_else(|error| panic!("{bullets:?}: {error}"));
+        }
+    }
+
+    #[test]
+    fn every_default_ignorable_character_is_invisible() {
+        for character in [
+            '\u{34f}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{17b4}',
+            '\u{180b}',
+            '\u{180f}',
+            '\u{2065}',
+            '\u{3164}',
+            '\u{fe00}',
+            '\u{fe0f}',
+            '\u{ffa0}',
+            '\u{fff0}',
+            '\u{1bca0}',
+            '\u{1d173}',
+            '\u{e0100}',
+            '\u{e0fff}',
+        ] {
+            assert_invalid_target("fs:read", &format!("/srv/a{character}b"));
+            assert_invalid_target("fs:write", &format!("/srv/a{character}b"));
+        }
+    }
+
+    #[test]
+    fn a_justification_cannot_hide_or_reorder_text() {
+        let with = |justification: &str| {
+            parse_skill(&skill_with_capabilities(&format!(
+                "- `fs:read:/srv | {justification}`\n"
+            )))
+        };
+        for character in [
+            '\u{1b}',
+            '\t',
+            '\u{85}',
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{200b}',
+            '\u{2060}',
+            '\u{feff}',
+            '\u{e0041}',
+        ] {
+            assert!(
+                matches!(
+                    with(&format!("Reads the{character}shared notes.")),
+                    Err(SkillParseError::InvalidCapability(_))
+                ),
+                "{character:?}"
+            );
+        }
+        // Only what can be seen counts towards the minimum of ten.
+        for short in [
+            "a b c d e f g h i",
+            "abcde\u{200d}\u{200d}\u{fe0f}\u{3164}\u{34f}fghi",
+        ] {
+            assert!(
+                matches!(with(short), Err(SkillParseError::InvalidCapability(_))),
+                "{short:?}"
+            );
+        }
+        with("abcdefghij").unwrap();
+        // Emoji joiners and variation selectors stay legal in prose.
+        with("Reads notes for \u{1f469}\u{200d}\u{1f4bb} \u{2764}\u{fe0f} work.").unwrap();
+    }
+
+    #[test]
+    fn a_title_or_description_cannot_hide_or_reorder_text() {
+        let skill = |title: &str, description: &str| {
+            parse_skill(&format!(
+                "# {title}\n\n{description}\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n"
+            ))
+        };
+        let good = "Reads the shared notes.";
+        for character in ['\u{1b}', '\u{202e}', '\u{200b}', '\u{e0041}'] {
+            assert!(
+                skill(&format!("Note{character}Reader"), good).is_err(),
+                "title {character:?}"
+            );
+            assert_eq!(
+                skill("Note Reader", &format!("Reads the{character}shared notes.")),
+                Err(SkillParseError::InvalidDescription),
+                "description {character:?}"
+            );
+            let frontmatter = format!(
+                "---\ndescription: Reads the{character}shared notes.\n---\n# Note Reader\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n"
+            );
+            assert_eq!(
+                parse_skill(&frontmatter),
+                Err(SkillParseError::InvalidDescription),
+                "frontmatter {character:?}"
+            );
+        }
+        // Wrapped lines and emoji sequences are ordinary prose.
+        skill(
+            "Note Reader \u{1f469}\u{200d}\u{1f4bb}",
+            "Reads the shared\nnotes `across\ntwo` lines\nfor \u{2764}\u{fe0f}.",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_proxy_variable_is_refused_beside_a_connect_grant() {
+        for name in ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY"] {
+            let message = refusal(&format!(
+                "- env:read:{name}\n- net:connect:example.com:443\n"
+            ));
+            assert_eq!(
+                message,
+                format!(
+                    "conflicting SKILL.md capabilities: env:read:{name} with net:connect:example.com:443 (the grant also lets the proxy be set, routing traffic outside the granted hosts)"
+                )
+            );
+            assert_eq!(
+                flags_for(&format!("env:read:{name}")),
+                [format!("--allow-env={name}")]
+            );
+        }
+        parse_skill(&skill_with_capabilities(
+            "- env:read:PROXY_USER\n- net:connect:example.com:443\n",
+        ))
+        .unwrap();
+    }
+
+    #[test]
     fn a_skill_with_only_home_paths_gets_no_flags() {
         let source = skill_with_capabilities("- fs:read:~/notes\n- fs:write:~/notes/out\n");
         let skill = parse_skill(&source).unwrap();
@@ -2060,6 +2375,7 @@ mod tests {
             SkillParseError::UnknownFrontmatterKey("other".to_string()),
             SkillParseError::MissingTitle,
             SkillParseError::MultipleTitles,
+            SkillParseError::InvalidTitle,
             SkillParseError::InvalidAgent,
             SkillParseError::InvalidDescription,
             SkillParseError::InvalidPrivilegeTier,

@@ -29,25 +29,43 @@ Each target names one thing:
 
 | Capability | Target | Flag |
 |---|---|---|
-| `fs:read`, `fs:write` | an absolute path or a `~/` path; no `.`, `..` or empty component, no wildcard, nothing at or below `/proc`, `/sys` or `/dev` | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
-| `proc:exec` | a program name or an absolute path, printable ASCII; no wildcard, `..` or whitespace | `--allow-run` |
+| `fs:read`, `fs:write` | an absolute path or a `~/` path; no `.`, `..` or empty component, no wildcard, nothing at or below `/proc`, `/sys`, `/dev` or `/.vol` (in any ASCII case) | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
+| `proc:exec` | a program name or an absolute path, printable ASCII; no wildcard, `..` or whitespace; no absolute path at or below `/proc`, `/sys`, `/dev` or `/.vol` | `--allow-run` |
 | `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*`, not starting `LD_` or `DYLD_` | `--allow-env` |
 
-No target may hold a comma, a backslash, a control character or an invisible
-format character (bidi controls, zero-width characters and the like).
+No target may hold a comma, a backslash, a control character, a line separator
+or a default-ignorable (invisible) character.
+
+The title, the description and each justification may not hold a control
+character, a bidi embedding, override or isolate, U+200B, U+2060, U+FEFF or a
+tag character. Emoji joiners and variation selectors stay legal there. A
+justification needs at least 10 characters that are visible and not whitespace.
 
 A bare `~` is refused and `/` is refused, but the parser cannot detect that an
 absolute path such as `/home/alice` is a home directory.
 
-Two combinations are refused (`ConflictingCapabilities`): any `env:read` in a
-skill that declares `proc:exec`, and a `proc:exec` absolute path that is equal
-to or below one of the skill's `fs:write` directories.
+These combinations are refused (`ConflictingCapabilities`):
+
+- any `env:read` in a skill that declares `proc:exec`;
+- `env:read` of a `*_PROXY` variable (any case) in a skill that declares
+  `net:connect`, because setting it could route traffic elsewhere;
+- a `proc:exec` absolute path that is equal to or below one of the skill's
+  `fs:write` directories, ignoring ASCII case;
+- a non-ASCII `fs:write` path in a skill that declares any absolute
+  `proc:exec`, because Unicode folding could make the two alias.
 
 A `~/` path is accepted but gets no Deno flag. A launcher that wants to grant
-it must expand `~` from the operator's home, never from a value the agent or
-skill can set, and then re-validate the result: refuse a comma in the expanded
-path, which would split Deno's list, and refuse a home of `/`, which would
-grant the whole disk.
+it must require a non-empty absolute operator home and expand `~` from it, never
+from a value the agent or skill can set. It must then re-validate the result:
+refuse a comma in the expanded path, which would split Deno's list; refuse a
+home of `/`, which would grant the whole disk; and re-run the `/proc`, `/sys`,
+`/dev`, `/.vol` and write-over-program checks, because `fs:write:~/bin` with
+`proc:exec:/home/alice/bin/tool` passes the parser.
+
+`--allow-run` lets the skill choose the child's arguments, working directory and
+environment (the `env` option of `Deno.Command`), so refusing `env:read` beside
+`proc:exec` does not stop a skill steering its child. Granting `proc:exec` means
+trusting that program with skill-chosen input.
 
 `proc:fork`, `proc:signal`, `env:write`, `fs:list`, `fs:create`, `fs:delete` and
 every `ffi` action are refused (`UnsupportedCapability`), because the only Deno

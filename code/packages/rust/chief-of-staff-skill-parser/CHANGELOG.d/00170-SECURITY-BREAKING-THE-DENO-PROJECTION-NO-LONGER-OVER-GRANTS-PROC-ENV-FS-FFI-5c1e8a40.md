@@ -9,5 +9,13 @@
   (`UnsupportedCapability`); any `env:read` beside a `proc:exec`, and a
   `proc:exec` path at or below an `fs:write` directory (new
   `ConflictingCapabilities` variant); `fs` targets at or below `/proc`, `/sys`
-  or `/dev`; invisible format characters in `fs` and `proc` targets; and
-  non-ASCII `proc:exec` targets.
+  `/dev` or `/.vol` (in any ASCII case, for `fs` and absolute `proc:exec`
+  targets); default-ignorable (invisible) characters and line separators in
+  `fs` and `proc` targets; and non-ASCII `proc:exec` targets.
+- **Security, breaking:** the write-over-program check ignores ASCII case, and
+  beside an absolute `proc:exec` a non-ASCII `fs:write` path is refused. A
+  `*_PROXY` `env:read` beside a `net:connect` is refused.
+- **Security, breaking:** the title (new `InvalidTitle` variant), description
+  and justifications may not hold control, bidi, zero-width-space or tag
+  characters, and a justification needs 10 visible characters.
+  `SkillParseError` is now `#[non_exhaustive]`.
