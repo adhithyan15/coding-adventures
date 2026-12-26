@@ -93,14 +93,20 @@ question.
 For a taken name, `build` is run again in an empty reference builder that stands where yours does
 (limits, module name, ancestors, depth), and every module it makes is compared body for body.
 Modules it does not make are kept and not compared.  It may **instantiate** one of them (looked up,
-not copied), which is sound because an instance names its module and a module is never redefined;
-`has_module` and `module` do not see them there.  If that run fails, its error is recorded.
-`has_module` remains for assertions and diagnostics.
+not copied); `has_module` and `module` do not see them there.  If that run fails, its error is
+recorded.  `has_module` remains for assertions and diagnostics.
+
+Reuse builds nest (a `build` may call `define_once` on a name its own reference already defined),
+and each reference compares with the modules of **every** builder around it, not only its caller's.
+So a reuse at any depth succeeds only if a first build at that point, in a netlist without the
+modules `build` creates, would succeed and make identical modules.
 
 Cost: one reference build per reuse, and it is charged.  What the reference builds store adds up,
 over the whole netlist, to at most `Limits::max_reuse_bytes()` (4 x `max_stored_bytes`), and the
 references alive at once hold at most `max_stored_bytes`; past either the error is
-`BuildError::TooMuchReuseWork`.  A builder that `build` creates for itself takes the same meter.
+`BuildError::TooMuchReuseWork`.  A builder that `build` creates for itself takes the same meter,
+and charges **all** it stores, even for an unrelated side netlist, on a first build and with no
+reuse at all: build large side netlists outside `define_once`.
 The bound is on charged builder work: other computation in a closure, and builders on threads it
 starts itself, are outside it.  Asking once per instance is fine at the sizes the netlist limits
 accept (an Ingot-4 ALU farm still stops at its flat-byte limit).

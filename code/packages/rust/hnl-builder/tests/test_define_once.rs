@@ -631,3 +631,180 @@ fn a_side_builder_may_not_ask_for_a_name_being_defined_around_it() {
     }));
     assert_eq!(seen, Some(recursive("inv")));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Nested reuse.  Every reference, however deep, compares against every module visible to it, so
+// a reuse never accepts what a first build at that point would refuse.
+// ---------------------------------------------------------------------------------------------
+
+/// The modules the nested builds define, outermost first.
+const LEVELS: [&str; 4] = ["a", "n1", "n2", "n3"];
+
+#[derive(Clone, Copy, Debug)]
+struct Nest {
+    /// How many `define_once` calls are nested inside the build of `a`.
+    depth: usize,
+    /// The body of `x` the netlist already has (`true`: inverter).
+    top_x: Option<bool>,
+    /// `(level, inverter)`: the build at that level defines `x` itself before nesting.
+    mid_x: Option<(usize, bool)>,
+    /// The body of `x` the innermost build defines.
+    inner_x: bool,
+    /// Ask from inside a `define_module` closure.
+    in_child: bool,
+}
+
+/// The build of `LEVELS[level]`.  It defines the next level's module and then asks for it with
+/// `define_once`, so the inner build runs in a reference builder.
+fn nest(b: &mut NetlistBuilder, n: Nest, level: usize) {
+    if let Some((at, invert)) = n.mid_x {
+        if at == level {
+            gate(b, "x", invert);
+        }
+    }
+    if level == n.depth {
+        gate(b, "x", n.inner_x);
+    } else {
+        let next = LEVELS[level + 1];
+        gate(b, next, true);
+        b.define_once(next, |b| nest(b, n, level + 1));
+    }
+    gate(b, LEVELS[level], true);
+}
+
+/// The error of asking for `a`, which is free (a first build) or already taken (a reuse).
+fn ask_for_a(n: Nest, taken: bool) -> Option<BuildError> {
+    let mut b = NetlistBuilder::new("top");
+    if let Some(invert) = n.top_x {
+        gate(&mut b, "x", invert);
+    }
+    if taken {
+        gate(&mut b, "a", true);
+    }
+    assert!(b.is_ok());
+    if n.in_child {
+        b.define_module("wrapper", |m| {
+            m.define_once("a", |m| nest(m, n, 0));
+        });
+    } else {
+        b.define_once("a", |b| nest(b, n, 0));
+    }
+    b.error().cloned()
+}
+
+fn agree(n: Nest, expected: Option<BuildError>) {
+    for in_child in [false, true] {
+        let n = Nest { in_child, ..n };
+        assert_eq!(ask_for_a(n, false), expected, "first build {n:?}");
+        assert_eq!(ask_for_a(n, true), expected, "reuse {n:?}");
+    }
+}
+
+#[test]
+fn a_nested_reference_is_compared_with_the_netlists_modules() {
+    // The case that used to be accepted on reuse: `a` defines `b` and then asks for it again
+    // with a build that also makes a different `x` than the netlist's.  The second build also
+    // makes `b`; the third makes only `x`.
+    for (taken, makes_b) in [(false, true), (true, true), (false, false), (true, false)] {
+        let mut b = NetlistBuilder::new("top");
+        gate(&mut b, "x", false);
+        if taken {
+            gate(&mut b, "a", true);
+        }
+        b.define_once("a", |a| {
+            gate(a, "b", true);
+            a.define_once("b", |inner| {
+                gate(inner, "x", true);
+                if makes_b {
+                    gate(inner, "b", true);
+                }
+            });
+            gate(a, "a", true);
+        });
+        assert_eq!(
+            b.error(),
+            Some(&exists("x")),
+            "taken: {taken}, b: {makes_b}"
+        );
+    }
+    for depth in 1..=3 {
+        let n = Nest {
+            depth,
+            top_x: Some(false),
+            mid_x: None,
+            inner_x: true,
+            in_child: false,
+        };
+        agree(n, Some(exists("x")));
+        // the same body is accepted
+        agree(
+            Nest {
+                inner_x: false,
+                ..n
+            },
+            None,
+        );
+    }
+}
+
+#[test]
+fn a_nested_reference_is_compared_with_every_enclosing_build() {
+    for depth in 1..=3 {
+        for level in 0..depth {
+            let n = Nest {
+                depth,
+                top_x: None,
+                mid_x: Some((level, false)),
+                inner_x: true,
+                in_child: false,
+            };
+            agree(n, Some(exists("x")));
+            agree(
+                Nest {
+                    inner_x: false,
+                    ..n
+                },
+                None,
+            );
+        }
+        // The innermost build agrees with an enclosing reference that itself differs from the
+        // netlist: that reference's own comparison refuses it.
+        for level in 1..depth {
+            let n = Nest {
+                depth,
+                top_x: Some(false),
+                mid_x: Some((level, true)),
+                inner_x: true,
+                in_child: false,
+            };
+            agree(n, Some(exists("x")));
+        }
+    }
+}
+
+#[test]
+fn a_panicking_reuse_build_leaves_the_builder_its_modules() {
+    fn boom(b: &mut NetlistBuilder, depth: usize) {
+        if depth == 0 {
+            panic!("boom");
+        }
+        let name = LEVELS[depth];
+        gate(b, name, true);
+        b.define_once(name, |b| boom(b, depth - 1));
+    }
+    for depth in 0..3 {
+        let mut b = NetlistBuilder::new("top");
+        gate(&mut b, "inv", true);
+        gate(&mut b, "other", false);
+        let used = b.usage();
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            b.define_once("inv", |r| boom(r, depth));
+        }));
+        assert!(caught.is_err());
+        assert!(b.has_module("inv") && b.has_module("other"));
+        assert!(b.module("inv").is_some());
+        assert_eq!(b.usage(), used);
+        assert_eq!(b.error(), Some(&BuildError::Poisoned));
+        assert_eq!(b.finish().unwrap_err(), BuildError::Poisoned);
+    }
+}

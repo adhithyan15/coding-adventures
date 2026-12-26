@@ -1580,7 +1580,8 @@ struct Defs {
     modules: BTreeMap<String, Module>,
     info: BTreeMap<String, Arc<ModInfo>>,
     /// For a reference build: the modules of the builders it stands in for,
-    /// which [`NetlistBuilder::instance`] may look up (see [`Outer`]).
+    /// which [`NetlistBuilder::instance`] may look up and which every nested
+    /// reuse is compared with (see [`Outer`]).
     outer: Option<Arc<Outer>>,
     /// Declared net bits over every module (capped at
     /// [`HARD_MAX_TOTAL_BITS`]).
@@ -1639,40 +1640,131 @@ impl Meter {
     }
 }
 
-/// What a reference build may look up, and nothing else: the port tables of
-/// the modules its caller already has, so that it can **instantiate** a module
-/// that was defined before the one being checked.
+/// The modules of the builders a reference build stands in for.  A reference
+/// reads them for two things only: to **instantiate** a module that was
+/// defined before the one being checked, and to **compare** what it (or a
+/// reference inside it) creates.
 ///
 /// ```text
-///   reference R2 ── outer ──▶ modules of R1, but not "b"   (R2 checks "b")
+///   reference R2 ── outer ──▶ modules of R1      (R2 checks "b")
 ///                               │ outer
 ///                               ▼
-///                             modules of top, but not "a"  (R1 checks "a")
+///                             modules of top     (R1 checks "a")
 /// ```
 ///
-/// Nothing is copied: the caller's table is moved behind an `Arc` for as long
-/// as its reference runs (it cannot change meanwhile) and moved back after.
-/// A builder that never reuses a module pays nothing for this.
+/// Nothing is copied: the caller's two tables are moved behind an `Arc` for as
+/// long as its reference runs (they cannot change meanwhile) and moved back
+/// after (see [`Lent`]).  A builder that never reuses a module pays nothing for
+/// this.
 ///
-/// Why this is sound.  The module bodies being compared name an instantiated
-/// module only by its name, and a module is never redefined.  So the instance
-/// refers to exactly the module the netlist will emit under that name, which
-/// is also what a first build at this point would instantiate.  Modules the
-/// reference *creates* are still compared body for body; one it merely looks
-/// up is neither rebuilt nor compared, because the build does not claim to
-/// define it.  Each layer hides the name its reference is checking: a first
-/// build could not have instantiated that module before defining it.
+/// ## The invariant
+///
+/// **A reuse at any nesting depth succeeds only if a first build at that point,
+/// in a netlist without the modules the build itself creates, would succeed and
+/// make modules identical to the ones the netlist holds under those names.**
+///
+/// ("Without the modules the build creates": `define_module` refuses any name
+/// that is taken, and a reuse exists precisely to run such a build again.  A
+/// module the build creates that no enclosing builder holds is dropped with the
+/// reference, as it is for a reuse in a first build.)
+///
+/// Why it holds.  When a reference returns, every module it created is compared
+/// with the module of that name in the **nearest** enclosing builder that has
+/// one: its caller, else that caller's caller, and so on to the netlist.
+///
+/// * Looking only at the caller is not enough.  A caller that is itself a
+///   reference holds only what its own build has made so far, so a module that
+///   exists further out would be compared with nothing and silently dropped.
+/// * The nearest holder is enough.  If it is itself a reference, its own copy
+///   is compared the same way when it returns, and a mismatch there fails the
+///   whole chain (errors are sticky and passed outwards).  Equality is
+///   transitive, so a success means every copy equals the netlist's module.
+/// * One comparison per module, so it costs no more than building the module
+///   did, which the reuse meter has charged.
+///
+/// Modules that are compared name what they instantiate only by name.  In a
+/// reuse that succeeds, that name has one body everywhere (by the above), so
+/// the instance refers to exactly the module the netlist will emit under it.
+/// A module a reference merely looks up is neither rebuilt nor compared,
+/// because the build does not claim to define it.  For **instantiation** each
+/// layer hides the name its reference is checking (a first build could not
+/// have instantiated that module before defining it); for **comparison**
+/// nothing is hidden.
 ///
 /// `has_module` and `module` do **not** look here.  A build that defines a
 /// dependency only when the name is free therefore still defines it in the
 /// reference, and it is still compared.
 struct Outer {
+    modules: Arc<BTreeMap<String, Module>>,
     info: Arc<BTreeMap<String, Arc<ModInfo>>>,
     checking: String,
     next: Option<Arc<Outer>>,
 }
 
+/// A builder's two module tables while they are lent to its reference build.
+/// Dropping this moves them back, on return and also while unwinding from a
+/// panic in the build, so the builder never loses its modules.
+///
+/// Declare it **before** the reference builder: locals are dropped in reverse
+/// order, so the reference has then let go of its `Arc`s and nothing is copied.
+/// Only a build that moved the reference builder out of reach (which is
+/// refused) still holds one, and then the table is cloned.
+struct Lent<'a> {
+    defs: &'a mut Defs,
+    modules: Arc<BTreeMap<String, Module>>,
+    info: Arc<BTreeMap<String, Arc<ModInfo>>>,
+}
+
+impl<'a> Lent<'a> {
+    fn new(defs: &'a mut Defs) -> Self {
+        let modules = Arc::new(std::mem::take(&mut defs.modules));
+        let info = Arc::new(std::mem::take(&mut defs.info));
+        Lent {
+            defs,
+            modules,
+            info,
+        }
+    }
+
+    /// The layer a reference checking `name` sees.
+    fn outer(&self, name: &str) -> Arc<Outer> {
+        Arc::new(Outer {
+            modules: Arc::clone(&self.modules),
+            info: Arc::clone(&self.info),
+            checking: name.to_string(),
+            next: self.defs.outer.clone(),
+        })
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        fn back<T: Clone + Default>(lent: &mut Arc<T>) -> T {
+            Arc::try_unwrap(std::mem::take(lent)).unwrap_or_else(|shared| (*shared).clone())
+        }
+        self.defs.modules = back(&mut self.modules);
+        self.defs.info = back(&mut self.info);
+    }
+}
+
 impl Defs {
+    /// The body of `name` that a reference's module of that name must equal:
+    /// this builder's own, or else the nearest one in the [`Outer`] layers.
+    /// (A loop, not recursion, as in `lookup`.)
+    fn visible_module(&self, name: &str) -> Option<&Module> {
+        if let Some(m) = self.modules.get(name) {
+            return Some(m);
+        }
+        let mut layer = self.outer.as_deref();
+        while let Some(o) = layer {
+            if let Some(m) = o.modules.get(name) {
+                return Some(m);
+            }
+            layer = o.next.as_deref();
+        }
+        None
+    }
+
     /// The module `name` as an instance sees it: one of this builder's own,
     /// or else one visible through the [`Outer`] layers.  (A loop, not
     /// recursion; there are at most `max_module_depth` layers.)
@@ -2972,7 +3064,7 @@ impl NetlistBuilder {
     /// | free       | `build(self)`                                                      |
     /// | taken      | `build` runs in an empty **reference** builder standing where this |
     /// |            | one stands (limits, module name, ancestors, depth); every module  |
-    /// |            | it makes is compared with the one of that name here               |
+    /// |            | it makes is compared with the one of that name visible from here  |
     ///
     /// The comparison is over the whole [`Module`] body (ports, nets and cells).  A difference
     /// records [`BuildError::ModuleExists`] naming the module; a failure of the reference build
@@ -2980,6 +3072,13 @@ impl NetlistBuilder {
     ///
     /// **Only the modules `build` creates are compared.**  Other modules already in this
     /// builder are kept as they are and are not looked at, so this says nothing about them.
+    ///
+    /// "Visible from here" reaches all the way out.  Inside a reuse build, `self` is itself a
+    /// reference, so a nested `define_once` compares with what that reference has made and,
+    /// for any other name, with the modules of every builder around it, out to the netlist.
+    /// So a reuse at any depth succeeds only if a first build at that point, in a netlist
+    /// without the modules `build` creates, would succeed and make identical modules.
+    /// (`has_module` inside `build` sees only the reference's own modules.)
     ///
     /// `build` may instantiate a module that was defined before, without defining it itself:
     /// the reference can look it up.  Such a module is not rebuilt and not compared.
@@ -2990,6 +3089,12 @@ impl NetlistBuilder {
     /// [`BuildError::TooMuchReuseWork`].  A helper that asks once per instance is fine at the
     /// sizes the netlist's own limits accept; a loop of hundreds of thousands of requests is
     /// not: ask once and instantiate many times.
+    ///
+    /// **A side netlist built inside `build` pays in full.**  A builder that `build` creates for
+    /// itself (`NetlistBuilder::new` in the closure), even for an unrelated netlist, charges
+    /// everything it stores to this netlist's reuse meter, on a first build too and even if
+    /// nothing is ever reused.  A large one is therefore refused with
+    /// [`BuildError::TooMuchReuseWork`].  Build large side netlists outside `define_once`.
     ///
     /// `build` must not ask, directly or through other modules, for `name` again
     /// ([`BuildError::RecursiveDefinition`]), and `define_once` calls may nest no deeper than
@@ -3068,6 +3173,16 @@ impl NetlistBuilder {
     /// The reuse path of [`define_once`](Self::define_once): build `name`
     /// again in a reference builder and compare.
     fn check_reuse<F: FnOnce(&mut NetlistBuilder)>(&mut self, name: &str, build: F) {
+        let limit = self.limits.max_reuse_bytes();
+        let meter = Arc::clone(self.defs.reused.get_or_insert_with(|| Meter::new(limit)));
+        // What the references around the new one hold: none, unless `self` is one.
+        let held = if self.defs.metered {
+            self.defs.held.saturating_add(self.defs.stored.peak())
+        } else {
+            0
+        };
+        // Before `reference`, so that it is dropped after it (see [`Lent`]).
+        let lent = Lent::new(&mut self.defs);
         // The reference is never finished, so it needs no netlist-level checks.  It stands
         // exactly where `self` stands, so that the name, nesting and re-entry checks of a
         // first build apply to it too.
@@ -3075,32 +3190,19 @@ impl NetlistBuilder {
         reference.name = self.name.clone();
         reference.ancestors = self.ancestors.clone();
         reference.depth = self.depth;
-        reference.defs.defining = self.defs.defining.clone();
-        let limit = self.limits.max_reuse_bytes();
-        reference.defs.reused = Some(Arc::clone(
-            self.defs.reused.get_or_insert_with(|| Meter::new(limit)),
-        ));
+        reference.defs.defining = lent.defs.defining.clone();
+        reference.defs.reused = Some(meter);
         reference.defs.metered = true;
-        let own = Arc::new(std::mem::take(&mut self.defs.info));
-        reference.defs.outer = Some(Arc::new(Outer {
-            info: Arc::clone(&own),
-            checking: name.to_string(),
-            next: self.defs.outer.clone(),
-        }));
-        if self.defs.metered {
-            reference.defs.held = self.defs.held.saturating_add(self.defs.stored.peak());
-        }
+        reference.defs.outer = Some(lent.outer(name));
+        reference.defs.held = held;
         // Its own module record was stored before the meter was attached.
         let id = reference.id;
         if reference.charge_reuse(reference.defs.stored.peak()) {
             build(&mut reference);
         }
-        // Take the table back.  (If `build` panicked we do not get here; the
-        // builder is then poisoned and never looks a module up again.  The
-        // copy is for a `build` that smuggled the reference builder out,
-        // which is refused below.)
+        // Take the tables back.  (If `build` panicked, unwinding does the same.)
         reference.defs.outer = None;
-        self.defs.info = Arc::try_unwrap(own).unwrap_or_else(|shared| (*shared).clone());
+        drop(lent);
         if reference.id != id {
             self.fail(replaced_in_once());
             return;
@@ -3113,7 +3215,7 @@ impl NetlistBuilder {
             .defs
             .modules
             .iter()
-            .find(|(n, body)| self.defs.modules.get(*n).is_some_and(|m| m != *body))
+            .find(|(n, body)| self.defs.visible_module(n).is_some_and(|m| m != *body))
             .map(|(n, _)| n.clone());
         if let Some(n) = foreign {
             self.fail(BuildError::ModuleExists(clip(&n)));
@@ -3797,5 +3899,36 @@ mod tests {
         let a = NetlistBuilder::new("a");
         let b = NetlistBuilder::new("b");
         assert!(a.id != 0 && b.id != 0 && a.id != b.id);
+    }
+
+    /// A panic in a reuse build, at any depth, leaves the builder with both of
+    /// its module tables (the public API shows only the bodies, and a poisoned
+    /// builder no longer instantiates).
+    #[test]
+    fn a_panicking_reuse_build_returns_both_module_tables() {
+        fn boom(b: &mut NetlistBuilder, names: &[&str]) {
+            match names.split_first() {
+                None => panic!("boom"),
+                Some((name, rest)) => {
+                    b.define_module(name, |m| {
+                        let _ = m.input_bit("a");
+                    });
+                    b.define_once(name, |b| boom(b, rest));
+                }
+            }
+        }
+        for names in [&[][..], &["n1"][..], &["n1", "n2"][..]] {
+            let mut b = NetlistBuilder::new("top");
+            b.define_module("m", |m| {
+                let _ = m.input_bit("a");
+            });
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                b.define_once("m", |r| boom(r, names));
+            }));
+            assert!(caught.is_err());
+            assert!(b.defs.modules.contains_key("m") && b.defs.modules.len() == 1);
+            assert!(b.defs.info.contains_key("m") && b.defs.info.len() == 1);
+            assert_eq!(b.error(), Some(&BuildError::Poisoned));
+        }
     }
 }
