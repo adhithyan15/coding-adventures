@@ -146,6 +146,16 @@ jobs:
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/interpreter-ir/CHANGELOG.d/*.md'
+              'code/packages/rust/aot-core/CHANGELOG.d/*.md'
+              'code/packages/rust/x86_64-backend/CHANGELOG.d/*.md'
+              'code/packages/rust/aarch64-backend/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-wasm/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-jvm-class-file/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-cil-bytecode/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-beam/CHANGELOG.d/*.md'
+              'code/packages/rust/riscv-backend/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/vm-core/CHANGELOG.d/*.md'
               'code/packages/rust/jit-core/CHANGELOG.d/*.md'
@@ -158,7 +168,6 @@ jobs:
               'code/packages/rust/spice-netlist-parser/CHANGELOG.d/*.md'
               'code/packages/rust/venture-browser-core/CHANGELOG.d/*.md'
               'code/packages/rust/oauth-broker/CHANGELOG.d/*.md'
-              'code/packages/rust/iir-to-cil-bytecode/CHANGELOG.d/*.md'
               'code/packages/rust/clr-simulator/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.d/*.md'
               'code/packages/rust/mosaic-emit-compose/CHANGELOG.d/*.md'
@@ -360,6 +369,16 @@ jobs:
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
+            code/packages/rust/interpreter-ir/CHANGELOG.md \
+            code/packages/rust/aot-core/CHANGELOG.md \
+            code/packages/rust/x86_64-backend/CHANGELOG.md \
+            code/packages/rust/aarch64-backend/CHANGELOG.md \
+            code/packages/rust/iir-to-llvm/CHANGELOG.md \
+            code/packages/rust/iir-to-wasm/CHANGELOG.md \
+            code/packages/rust/iir-to-jvm-class-file/CHANGELOG.md \
+            code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md \
+            code/packages/rust/iir-to-beam/CHANGELOG.md \
+            code/packages/rust/riscv-backend/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
             code/packages/rust/vm-core/CHANGELOG.md \
             code/packages/rust/jit-core/CHANGELOG.md \
@@ -372,7 +391,6 @@ jobs:
             code/packages/rust/spice-netlist-parser/CHANGELOG.md \
             code/packages/rust/venture-browser-core/CHANGELOG.md \
             code/packages/rust/oauth-broker/CHANGELOG.md \
-            code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md \
             code/packages/rust/clr-simulator/CHANGELOG.md \
             code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md \
             code/packages/rust/mosaic-emit-compose/CHANGELOG.md \
