@@ -18,12 +18,15 @@ has `st_nlink == 1` *and* `b` still resolves to it. No ordering of `fstat` and
 `stat` calls excludes that state, and a pause between them does not either
 (measured: a delay still leaked, about 25 in a million).
 
-**The fix.** The kernel holds the directory's lock across the whole rename, and
-reading the directory (`getdents`) takes it too. One discarded read of the
-directory between the handle's `fstat` and the name's `stat` waits the rename
-out. A second `fstat` of the handle, comparing the change time, catches a file
-linked in again between the looks. Measured: none in 1.2 million; removing the
-directory read makes the test fail 16 runs of 20.
+**The fix.** On Linux 6.18 with ext4 the kernel holds the directory's lock
+across the whole rename, and reading the directory (`getdents`) takes it too.
+That is observed behaviour, not an interface. The loader now takes five looks:
+`fstat` of the handle, a discarded read of the directory, `stat` of the name,
+a second discarded read, and `fstat` of the handle again, comparing the change
+time to catch a file linked in again between the looks. Measured: none in 2.4 million loads (40 runs of 30,000 for each of two writers); without the first directory read both race tests fail 20 runs of
+20. Without the second read, or with the first look judged twice, the race
+tests still pass every run: those steps are argued, and only a deterministic
+test of the order of the looks holds them.
 
 **What to do differently.**
 
@@ -35,6 +38,9 @@ directory read makes the test fail 16 runs of 20.
 - Give every race test a control that shows the race is reached (here: the
   same writer against the loader that trusts hard links must return the
   outside file).
+- Do not trust a race test to guard every step of a fix. Break each step on
+  purpose and count; where the race test does not notice, put the calls behind
+  a narrow injected interface and test their order and their arguments.
 - Say what the evidence is. The fix is argued from Linux's locking and measured
   on one file system; the documentation says so and keeps the rule that no
   untrusted party may write below the root.

@@ -7,25 +7,47 @@
   replaced file's link count down before it switches the name, and both of the
   loader's looks (handle, then name) fitted into that gap, where the outside
   file has "one name" and the module's name still means it.
-- The loader now reads the module's directory between the looks. On Linux a
-  read needs the lock the kernel holds for the whole rename, so it returns only
-  when the name has been switched. After a second such read it asks the handle
-  again and refuses a file with a second name or a moved change time, which
-  catches a file linked in again between the looks. Measured after the change:
-  no outside read in over a million loads, for a writer that renames over the
-  name and for one that unlinks and links it again; with the directory read
-  removed, the test failed 16 runs in 20.
-- **Changed requirement:** a directory that holds modules must be readable,
-  not only searchable. `required_capabilities.json` declares the two bounded,
-  discarded directory reads (`fs`/`list`).
-- **What is not claimed.** This is measured on Linux (ext4) and argued from how
-  Linux locks a rename. The change-time look needs finely stamped times (Linux
-  6.13 or later on the common file systems), and the link count and the time
-  are not updated as one. The README, the crate
+- The loader now reads the module's directory between the looks. On Linux
+  6.18 with ext4 a read was observed to need the lock the kernel holds for the
+  whole rename, so it returns only when the name has been switched. After a
+  second such read it asks the handle again and refuses a file with a second
+  name, no name, or a moved change time, which catches a file linked in again
+  between the looks. On Linux the read is one `getdents64` on the handle
+  already held, into a buffer on the stack.
+- **Measured** (isolated release runs, 30,000 loads each, two writers: one
+  renames over the name, one unlinks and links it again):
+
+  | Loader | rename over | link again | deterministic tests |
+  |--------|-------------|------------|---------------------|
+  | as shipped | 0 of 40 runs fail, 0 outside reads | 0 of 40, 0 | pass |
+  | first directory read removed | 20 of 20 fail, 734 | 20 of 20, 400 | 3 fail |
+  | second directory read removed | 0 of 20 fail | 0 of 20 | 3 fail |
+  | first look judged twice (stale last look) | 0 of 20 fail | 0 of 20 | 1 fails |
+  | both directory reads removed | 20 of 20 fail, 586 | 20 of 20, 363 | 3 fail |
+
+  So the race tests are the canary for the first read only. The second read
+  and the freshness of the last look are **argued, not measured**: no race run
+  ever hit those windows. They are held by `a_load_takes_its_looks_in_order`,
+  `a_load_judges_the_answer_of_each_look` and `a_look_that_fails_ends_the_load`,
+  which stand in for the system's answers through a narrow injected interface
+  (`Looks`) and fail every time.
+- **No wider authority.** Reading the directory uses a permission the loader
+  already needed, since every directory on the way was already opened for
+  reading. Only the declared capability is new: `required_capabilities.json`
+  adds `fs`/`list` for the two bounded, discarded directory reads.
+- **What is not claimed.** The lock relation is observed behaviour of Linux
+  6.18 with ext4, a kernel detail and not an interface; upstream has worked on
+  relaxing it. Rerun `swapping_in_a_hard_link_cannot_leak` alone, in release
+  mode, many times, after a change of kernel or file system. xfs, btrfs, tmpfs
+  and overlayfs are untested, as are other kernels. The change-time look needs
+  finely stamped times (Linux 6.13 or later on the common file systems), and
+  the link count and the time are not updated as one. The README, the crate
   documentation and SAFEX23 §7.3 now say that the hard-link refusals are
   friction against a concurrent writer and not a proof, and keep the rule that
   no untrusted party may write below the root.
-- Tests: the three looks are judged by one function, `one_name`, tested with a
-  passing control and each refusal on its own; `settle` has its own test; the
-  race test has a control showing that the same race does return the outside
-  file from a loader that trusts hard links.
+- Tests: the looks are judged by one function, `one_name`, tested with a
+  passing control and each refusal on its own; `settle` has its own test; each
+  race test runs at least 30,000 loads (4000 before, at which a loader without
+  the first read passed about one run in five) and has a control showing that
+  the same race does return the outside file from a loader that trusts hard
+  links.

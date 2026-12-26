@@ -38,14 +38,16 @@
 //! switches the name afterwards. Between the two, the outside file has "one
 //! name" and the module's name still means it. Both looks used to fit into that
 //! gap (some 1 to 14 loads in 4000 returned the outside file on Linux). So,
-//! between the looks, the loader **reads the directory**: on Linux, for a
-//! local file system, the kernel holds the directory's lock for the whole
-//! rename and a read needs the same lock, so the read returns only when the
-//! name has been switched. It then asks the handle a second time, after
+//! between the looks, the loader **reads the directory**: on Linux 6.18 with
+//! ext4, where this was found, the kernel holds the directory's lock for the
+//! whole rename and a read needs the same lock, so the read returns only when
+//! the name has been switched. It then asks the handle a second time, after
 //! another such read, and takes the file only if its change time has not
 //! moved, since a file linked in again in the meantime has been stamped. What
-//! is read (one buffer of entries) is discarded; the loader lists nothing. The
-//! directory holding a module must therefore be readable, not only searchable.
+//! is read (one buffer of entries) is discarded; the loader lists nothing.
+//! This uses a permission the loader already needed: every directory on the
+//! way was already opened for reading. No authority of the operating system
+//! is widened; only the declared `fs`/`list` capability is new.
 //!
 //! All of this is a statement about the moment of the load, not about the
 //! file's history, and it is friction against a writer rather than a proof
@@ -65,9 +67,12 @@
 //!
 //! - a **writer racing the load** with hard links is stopped only as far as
 //!   the system lets an onlooker see. The wait relies on the kernel holding
-//!   the directory's lock across a rename and taking it to read the directory;
-//!   that is how Linux works, and it has been measured there (ext4) and
-//!   nowhere else. The second look at the handle relies on every link, unlink
+//!   the directory's lock across a rename and taking it to read the directory.
+//!   That was observed on Linux 6.18 with ext4 and is a detail of that kernel,
+//!   not an interface: work to relax this locking has been done upstream. The
+//!   canary is the test `swapping_in_a_hard_link_cannot_leak`; run it alone,
+//!   in release mode, many times, after a change of kernel or file system.
+//!   xfs, btrfs, tmpfs and overlayfs are untested. The second look at the handle relies on every link, unlink
 //!   and rename giving the file a *new* change time; where times are stamped
 //!   coarsely (Linux before 6.13, and some file systems after), a file linked
 //!   in again within one tick is not told apart by it; and the count and the
