@@ -482,7 +482,11 @@ ceilings, any other text (a refusal message) must match exactly, and `-` means
 there is none. A failure with another verdict, a larger number or another
 message is not covered and fails the run. A run that tries every prefix also
 fails on a number below its ceiling ("stale: tighten"), so ceilings cannot stay
-loose. The prefix check tries every prefix
+loose. For `pixels` that rule applies only when the reference is the stored
+one the ceiling was measured against: a live tool of another version may
+disagree slightly less, which says nothing about our codec. A live tool that
+disagrees *more* still fails. Prefix and restart numbers compare our codec with
+itself, so they are always tightened. The prefix check tries every prefix
 and reports the worst verdict (`crash`, then `mismatch`, then `false-accept`),
 so a known accepted prefix cannot hide a wrong one. The cases still run. A row whose mismatch no longer reproduces fails the run, so the
 change that fixes a decoder must delete its rows in the same pull request
@@ -560,6 +564,11 @@ After UI88 and a `files.open` that returns bytes.
 - **Not met:** cases are not isolated in child processes. A decoder that aborts
   or overflows its stack ends the run (it fails, and the last `file` line names
   the input), and the files after it are not checked until it is fixed.
+- **Ceilings and live references.** `sweep`, the only live-tool run of the
+  nightly, takes no known list, so it has no ceilings: every failure is a
+  failure. It also never tightens one if a list is given by hand (it tries a
+  capped number of prefixes). `check` with live tools follows section 7: larger
+  numbers fail, smaller `pixels` numbers are accepted.
 - There is no nightly known list. The nightly is expected to be red until
   pull requests #23315 (JPEG) and #23304 (GIF) land. By owner direction that is
   acceptable (nothing is deployed from main), so this lane does not wait for

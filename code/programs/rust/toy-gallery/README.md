@@ -44,7 +44,8 @@ decoders, how bad it is, and the pull request that fixes it. Numbers in the
 detail are ceilings and any other text must match, so a worse or different
 failure in the same place still fails the run. When every prefix is tried (the
 default), a number that has dropped below its ceiling also fails the run until
-the row is tightened. Whoever merges that fix deletes the rows in the same change (the
+the row is tightened; for `pixels` rows only against the committed reference
+pixels, since a live `djpeg` or GIF tool of another version may differ a little. Whoever merges that fix deletes the rows in the same change (the
 stale-row rule makes CI insist) and switches `src/codecs.rs` to the decoder's
 damage-reporting entry point.
 

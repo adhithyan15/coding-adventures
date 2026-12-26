@@ -471,6 +471,26 @@ fn known_rows_expect_failures_and_go_stale() {
         .render()
         .contains("one\tpixels\tstale known row: tighten its detail to max=2 sum=12 samples=8\n"));
     assert!(report.render().contains("stale=1 result=FAIL"));
+    // A live tool is not the decoder the ceiling was measured against: the
+    // same smaller number passes, a larger one still fails, and prefix
+    // ceilings, which do not involve the reference, are still tightened.
+    let live = Fixed::new(Ok(Reference::Image(grey(2, 1, 7))));
+    let run_live = |codec: &Scripted, row: &str| {
+        let list = KnownList::parse(row.as_bytes()).unwrap();
+        let limits = RunLimits::default();
+        check_corpus(&manifest, &store, &[codec], &live, &list, limits)
+    };
+    let report = run_live(&wrong, &high);
+    assert!(report.passed(), "{}", report.render());
+    assert!(report.loose.is_empty());
+    let low = format!("one\tpixels\tmismatch\tmax=1 sum=12 samples=8\t{LINK}\n");
+    assert!(!run_live(&wrong, &low).passed());
+    let accepting = Scripted::new(|_, b| clean(grey(2, 1, if b == b"IN" { 7 } else { 8 })));
+    let row = format!("one\tprefix\tfalse-accept\tbad=3 max=1 sum=12\t{LINK}\n");
+    let report = run_live(&accepting, &row);
+    assert!(!report.passed());
+    assert_eq!(report.loose.len(), 1);
+
     // With a longer step fewer prefixes are tried, so nothing is asked.
     let coarse = RunLimits {
         prefix_step: 2,

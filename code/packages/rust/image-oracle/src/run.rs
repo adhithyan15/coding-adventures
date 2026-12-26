@@ -300,7 +300,10 @@ pub fn check_corpus(
         // With a longer step or a cap, fewer prefixes are tried, so smaller
         // numbers mean nothing.
         if limits.prefix_step == 1 && limits.max_prefixes == usize::MAX {
-            for o in &outcomes {
+            // `pixels` numbers move with the reference decoder; prefix and
+            // restart numbers compare the codec with itself.
+            let comparable = |o: &&Outcome| o.check != CheckKind::Pixels || reference.is_stored();
+            for o in outcomes.iter().filter(comparable) {
                 let row = known
                     .expected(&o.case, o.check)
                     .filter(|row| row.covers(o.verdict, &o.detail));
