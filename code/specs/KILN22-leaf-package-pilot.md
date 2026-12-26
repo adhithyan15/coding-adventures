@@ -1106,7 +1106,8 @@ request:
 2. The packages Kiln must run are the **union** of markers on both, and their
    actions the union of `required_actions`. A pull request cannot add a marker
    its own gate does not run, or drop one silently.
-3. States move one step per pull request. Removing a marker is its own change.
+3. States move one step per pull request. Removing a marker is its own change,
+   and is refused for a package with a `property` or `fuzz` action (rule 12).
 4. `retired` with a `BUILD*` file fails. Any other state without one fails.
 5. A marker naming a directory with no `package.json`, or a package with no
    replayable declarations, fails as stale.
@@ -1130,7 +1131,10 @@ And it reads **base's declarations** as well as head's:
 10. No evidence floor of base's marker is lower or gone in head's, and a marker
     that has one is not removed.
 11. An action that carries floors (`property`, `fuzz`) is not removed or given
-    another rule, and `fuzz` has no fewer targets than at base (slice 4b).
+    another rule, `property` has no fewer tests and `fuzz` no fewer targets than
+    at base, whatever `removed_tests` says (slice 4b).
+12. The marker of a package that has a `property` or `fuzz` action at base is
+    not removed (slice 4b).
 
 `code/BUILD-EXEMPTIONS` is **not** used. An `EXCLUDED` or `PENDING` line
 silences the check; a marker moves it to another gate.
@@ -1654,6 +1658,10 @@ are declared, so `validate` also refuses, in the one change that tries it:
   listed (`evidence-removed`);
 - fewer `fuzz target ` tests in `fuzz` than base has (`evidence-removed`). A
   renamed or replaced target keeps the count;
+- fewer tests in `property` than base has (`evidence-removed`). One moved to
+  `unit` counts as gone; a renamed one keeps the count;
+- removing the marker of a package that has a `property` or `fuzz` action at
+  base, whether or not it raises a floor (`evidence-marker-removed`);
 - removing a marker that has `evidence_floors` (`evidence-floor-lowered`), so
   that removing and re-adding it over two changes cannot reset them;
 - where base declares the contract, a head `unit` or `property` that does not
@@ -1692,9 +1700,6 @@ a test that prints a false number, or a target that does no real work per call
 trust boundary, until base-built `pbt` and `fuzz` engines emit the records.**
 That is the tracked follow-up "engine-emitted evidence records": a tool-first
 change, due before the gate is relied on and before slice 6.
-
-Removing a marker that raises no floor is still allowed (§8.2), and a marker
-added again later has no base to keep to.
 
 ### Slice 5: the flip, in two pull requests
 

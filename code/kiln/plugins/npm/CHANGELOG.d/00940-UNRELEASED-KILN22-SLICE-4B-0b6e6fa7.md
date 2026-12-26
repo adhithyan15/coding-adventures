@@ -8,3 +8,4 @@
 - `EvidenceRemoved` names a dropped `property` or `fuzz` action or fuzz target.
   A code reached with no Warrant file is unknown, and a code is at most 64
   characters (CWE-400).
+- `EvidenceRemoved` also names a drop in the number of `property` tests.

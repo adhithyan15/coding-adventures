@@ -167,3 +167,33 @@ func TestCWE693_AnUndeclaredContractIsRefused(t *testing.T) {
 		refused(t, validate(t, head, base), "contract-undeclared", action+" must declare")
 	}
 }
+
+// CWE-693: a property moved out of the property action has no case floor,
+// whatever removed_tests says.
+func TestCWE693_FewerPropertiesAreRefused(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		head := repository(t)
+		var test any
+		redeclare(t, head, "property", func(value map[string]any) {
+			tests := value["tests"].([]any)
+			at := slices.IndexFunc(tests, func(x any) bool { return strings.HasPrefix(x.(string), "weakness emulation > ") })
+			test = tests[at]
+			value["removed_tests"] = append(value["removed_tests"].([]any), test)
+			value["tests"] = slices.Delete(tests, at, at+1)
+		})
+		if moved {
+			redeclare(t, head, "unit", func(value map[string]any) {
+				value["tests"] = append(value["tests"].([]any), test)
+			})
+		}
+		refused(t, validate(t, head, repository(t)), "evidence-removed", "property tests went from")
+	}
+}
+
+// CWE-693: a marker removed now and added back later would have no base to
+// keep to, so it stays, with or without raised floors.
+func TestCWE693_AMarkerOfAPackageWithEvidenceIsNotRemoved(t *testing.T) {
+	head := repository(t)
+	delete(head, markerAt)
+	refused(t, validate(t, head, repository(t)), "evidence-marker-removed", "is not removed")
+}

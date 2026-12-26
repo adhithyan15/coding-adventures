@@ -9,3 +9,6 @@
   `fuzz` action or a fuzz target, `contract-undeclared` dropping the contract
   from `unit` or `property`, and a marker with floors cannot be removed. An
   action in `removed_actions` now still lists its tests in `removed_tests`.
+- Pilot gate (CWE-693): fewer `property` tests than base is `evidence-removed`,
+  and removing the marker of a package with a `property` or `fuzz` action is
+  `evidence-marker-removed`.

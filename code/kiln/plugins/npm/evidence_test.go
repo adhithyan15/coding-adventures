@@ -246,18 +246,24 @@ func TestCWE693_RemovedEvidenceIsNamed(t *testing.T) {
 	if n := removed(map[string]kp.Declared{"property": test("p"), "fuzz": test(target, "fuzz > fuzz target new")}); n != 0 {
 		t.Error(n)
 	}
-	if n := removed(map[string]kp.Declared{"fuzz": base["fuzz"]}); n != 1 {
+	if n := removed(map[string]kp.Declared{"fuzz": base["fuzz"]}); n != 2 {
 		t.Error(n)
 	}
 	// Removing the action removes its targets too.
 	if n := removed(map[string]kp.Declared{"property": base["property"]}); n != 2 {
 		t.Error(n)
 	}
-	if n := removed(map[string]kp.Declared{"property": {Rule: ruleBuild}, "fuzz": base["fuzz"]}); n != 1 {
+	if n := removed(map[string]kp.Declared{"property": {Rule: ruleBuild}, "fuzz": base["fuzz"]}); n != 2 {
 		t.Error(n)
 	}
 	if n := removed(map[string]kp.Declared{"property": base["property"], "fuzz": test(target, plain)}); n != 1 {
 		t.Error(n)
+	}
+	// A property dropped or moved to another action, however many remain.
+	two := map[string]kp.Declared{"property": test("p", "q")}
+	moved := map[string]kp.Declared{"property": test("p"), "unit": test("q")}
+	if got := (Pack{}).EvidenceRemoved(two, moved); len(got) != 1 || got[0] != "property tests went from 2 to 1" {
+		t.Error(got)
 	}
 	// A package that never had them loses nothing.
 	if got := (Pack{}).EvidenceRemoved(nil, base); got != nil {

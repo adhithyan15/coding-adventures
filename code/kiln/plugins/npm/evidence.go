@@ -282,9 +282,10 @@ func targets(tests []string) int {
 // EvidenceRemoved says what evidence base's declarations hold that head's no
 // longer do.  The floors and the codes are judged only where they are declared,
 // so removing the action, or a fuzz target, would drop them; the gate refuses
-// both.  A removal is refused outright, however it is listed.
+// both.  A removal is refused outright, however it is listed.  The same holds
+// for a property: one dropped, or moved to another action, has no case floor.
 //
-// A replaced or renamed target keeps the count and passes.
+// A replaced or renamed property or target keeps the count and passes.
 func (Pack) EvidenceRemoved(base, head map[string]kp.Declared) []string {
 	var out []string
 	for _, name := range evidenceActions {
@@ -293,6 +294,9 @@ func (Pack) EvidenceRemoved(base, head map[string]kp.Declared) []string {
 		if had && (!has || now.Rule != before.Rule) {
 			out = append(out, "the "+name+" action is removed, or is no longer the kind it was")
 		}
+	}
+	if was, is := len(base["property"].Tests), len(head["property"].Tests); is < was {
+		out = append(out, "property tests went from "+strconv.Itoa(was)+" to "+strconv.Itoa(is))
 	}
 	if was, is := targets(base["fuzz"].Tests), targets(head["fuzz"].Tests); is < was {
 		out = append(out, "fuzz targets went from "+strconv.Itoa(was)+" to "+strconv.Itoa(is))

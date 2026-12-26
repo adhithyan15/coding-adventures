@@ -138,12 +138,13 @@ func TestMarkerRules(t *testing.T) {
 	}
 }
 
-// Removing a marker alone, from shadow, is allowed, and its actions still run.
+// A marker removed alone still has its actions run.  For a package with
+// evidence floors, as this one is, the removal itself is refused (rule 12).
 func TestAMarkerRemovedAloneStillRuns(t *testing.T) {
 	head := repository(t)
 	delete(head, markerAt)
 	v := validate(t, head, repository(t), markerAt)
-	if len(v.Failures) != 0 || len(v.Packages) != 1 || v.Packages[0].State != Legacy || len(v.Packages[0].Required) == 0 {
+	if len(v.Failures) != 1 || v.Failures[0].Code != "evidence-marker-removed" || len(v.Packages) != 1 || v.Packages[0].State != Legacy || len(v.Packages[0].Required) == 0 {
 		t.Fatalf("%+v", v)
 	}
 }

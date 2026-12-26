@@ -19,7 +19,9 @@ package pilotgate
 //	      declared test stands for, or an error code base states and head's
 //	      copy does not
 //	 10   an evidence floor lowered or dropped, or a marker with one removed
-//	 11   the property or fuzz action removed, or fewer fuzz targets
+//	 11   the property or fuzz action removed, or fewer property tests or fuzz
+//	      targets
+//	 12   the marker of a package with such an action removed
 
 import (
 	"errors"
@@ -259,6 +261,9 @@ func inspectPackage(v *Validation, p *PackagePlan, in Input, overlay Tree, inBas
 	}
 	keptRules(v, p, base.Declared, head.Declared, h.RemovedActions)
 	evidenceRules(v, p.Name, head, base)
+	if inBase && p.State == Legacy {
+		markerKept(v, p.Name, base)
+	}
 	p.StaleRetired = staleRetired(h.RetiredTests, head.Declared)
 	contractRules(v, p.Name, in, head, base)
 }
@@ -338,6 +343,17 @@ func evidenceRules(v *Validation, name string, head, base pilot.Inspection) {
 		for _, lost := range keeper.EvidenceRemoved(base.Declared, head.Declared) {
 			v.fail("evidence-removed", name+": "+lost)
 		}
+	}
+}
+
+// markerKept is rule 12: a marker is not removed from a package that carries
+// evidence floors, with raised ones or not.  A marker added again later would
+// have no base to keep to, so everything rules 10 and 11 hold could be left
+// out on the way back.
+func markerKept(v *Validation, name string, base pilot.Inspection) {
+	// Against no declarations at all, everything base carries is "removed".
+	if keeper, ok := base.Pack.(evidenceKeeper); ok && len(keeper.EvidenceRemoved(base.Declared, nil)) > 0 {
+		v.fail("evidence-marker-removed", name+": the marker of a package with a property or fuzz action is not removed")
 	}
 }
 
