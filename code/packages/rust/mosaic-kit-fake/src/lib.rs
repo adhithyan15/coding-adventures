@@ -47,13 +47,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod agent;
 mod driver;
 mod kit;
 
+pub use agent::AgentDriver;
 pub use driver::InputDriver;
 pub use kit::{
-    ClockFault, Key, KitError, Mounted, Press, Record, RecordClock, RecordKind, RecordedNode,
-    RecordingKit, MAX_RECORDS,
+    ClockFault, Key, KitError, Mounted, Press, Record, RecordClock, RecordKind, RecordedBy,
+    RecordedNode, RecordingKit, MAX_RECORDS,
 };
 /// Why a press did nothing: the kit contract's own reasons.
 pub use mosaic_kit::Ineligible as Ignored;

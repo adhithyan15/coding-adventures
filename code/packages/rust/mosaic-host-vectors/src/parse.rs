@@ -408,6 +408,7 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
             "expect",
             "realizable",
             "drive",
+            "grant",
             "origin",
         ],
     )?;
@@ -432,6 +433,7 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
             return fail(&format!("$.steps[{index}]"), ErrorKind::Contradiction);
         }
     }
+    let grant_value = top.get("grant");
     let vector = Vector {
         name: top.name("vector", vector_name)?,
         profiles: profiles(top.list("profiles", MAX_ITEMS)?)?,
@@ -440,6 +442,10 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
         expect: expect(top.need("expect")?)?,
         realizable,
         drive,
+        grant: match grant_value {
+            Some(value) => grant(value)?,
+            None => VectorGrant::default(),
+        },
         origin: origin(top.string("origin")?)?,
     };
     if let Some(second) = vector.mixed_at() {
@@ -449,6 +455,16 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
     // could only be read as coverage the vector does not give.
     if vector.class() == Class::Core && vector.drive != Drive::Both {
         return fail("$.drive", ErrorKind::Contradiction);
+    }
+    // A grant or a snapshot says something about the agent run, so without one
+    // it would be read as evidence that does not exist.
+    if !vector.requires(DriveMode::Agent) {
+        if grant_value.is_some() {
+            return fail("$.grant", ErrorKind::Contradiction);
+        }
+        if vector.expect.snapshot.is_some() {
+            return fail("$.expect.snapshot", ErrorKind::Contradiction);
+        }
     }
     if vector.class() == Class::Ui && only_a_transcript(&vector.expect) {
         return fail("$.expect.transcript", ErrorKind::TranscriptOnly);
@@ -512,7 +528,7 @@ fn step(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
     let object = Object::new(
         value,
         path,
-        &["event", "act", "advance", "back", "lifecycle"],
+        &["event", "act", "remove", "advance", "back", "lifecycle"],
     )?;
     let [(kind, body)] = object.members else {
         return fail(path, ErrorKind::Contradiction);
@@ -527,6 +543,12 @@ fn step(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
             })
         }
         "act" => act(body, &inner),
+        "remove" => {
+            let remove = Object::new(body, &inner, &["role", "name"])?;
+            Ok(Step::Remove {
+                target: target(&remove)?,
+            })
+        }
         "advance" => {
             let advance = Object::new(body, &inner, &["millis"])?;
             let path = advance.path_of("millis");
@@ -543,13 +565,13 @@ fn step(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
             Object::new(body, &inner, &[])?;
             Ok(Step::Back)
         }
-        // `Object::new` allowed only the five kinds, so this is `lifecycle`.
+        // `Object::new` allowed only the six kinds, so this is `lifecycle`.
         _ => Ok(Step::Lifecycle(word(body, &inner, Lifecycle::from_text)?)),
     }
 }
 
 fn act(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
-    let object = Object::new(value, path, &["role", "name", "action", "value"])?;
+    let object = Object::new(value, path, &["role", "name", "action", "value", "outcome"])?;
     let action = object.word("action", Action::from_text)?;
     let new_value = match object.get("value") {
         Some(value) => Some(scalar(value, &object.path_of("value"))?),
@@ -559,13 +581,71 @@ fn act(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
         return fail(&object.path_of("value"), ErrorKind::Contradiction);
     }
     Ok(Step::Act {
-        target: Target {
-            role: object.word("role", Role::from_text)?,
-            name: object.name("name", accessible_name)?,
-        },
+        target: target(&object)?,
         action,
         value: new_value,
+        outcome: match object.get("outcome") {
+            Some(_) => object.word("outcome", StepOutcome::from_text)?,
+            None => StepOutcome::Done,
+        },
     })
+}
+
+fn target(object: &Object<'_>) -> Result<Target, ParseError> {
+    Ok(Target {
+        role: object.word("role", Role::from_text)?,
+        name: object.name("name", accessible_name)?,
+    })
+}
+
+/// A list of words from a closed vocabulary, none twice.
+fn words<T: Ord + Copy>(
+    object: &Object<'_>,
+    key: &str,
+    lookup: fn(&str) -> Option<T>,
+) -> Result<Vec<T>, ParseError> {
+    let path = object.path_of(key);
+    let items = object.list(key, MAX_ITEMS)?;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("{path}[{index}]");
+        let found = word(item, &at, lookup)?;
+        if !seen.insert(found) {
+            return fail(&at, ErrorKind::Repeated);
+        }
+        out.push(found);
+    }
+    Ok(out)
+}
+
+/// What is left out keeps its value from [`VectorGrant::default`].
+fn grant(value: &JsonValue) -> Result<VectorGrant, ParseError> {
+    let object = Object::new(value, "$.grant", &["text", "actions", "maxRisk", "acts"])?;
+    let mut grant = VectorGrant::default();
+    if object.get("text").is_some() {
+        grant.text = words(&object, "text", TextClass::from_text)?;
+    }
+    if object.get("actions").is_some() {
+        grant.actions = words(&object, "actions", Action::from_text)?;
+    }
+    if object.get("maxRisk").is_some() {
+        grant.max_risk = object.word("maxRisk", Risk::from_text)?;
+    }
+    if let Some(acts) = object.get("acts") {
+        let path = object.path_of("acts");
+        grant.acts = match acts {
+            JsonValue::Number(JsonNumber::Integer(acts)) => match u32::try_from(*acts) {
+                Ok(acts) if acts as usize <= MAX_STEPS => acts,
+                _ => return fail(&path, ErrorKind::OutOfRange),
+            },
+            JsonValue::Number(JsonNumber::UInteger(_)) => {
+                return fail(&path, ErrorKind::OutOfRange)
+            }
+            _ => return fail(&path, ErrorKind::WrongType),
+        };
+    }
+    Ok(grant)
 }
 
 /// A typed node value: text, number or toggle.
@@ -622,18 +702,7 @@ fn optional_name(object: &Object<'_>) -> Result<Option<String>, ParseError> {
 
 fn node(value: &JsonValue, path: &str) -> Result<Node, ParseError> {
     let object = Object::new(value, path, &["role", "name", "value", "states"])?;
-    let mut states = match object.get("states") {
-        None => Vec::new(),
-        Some(_) => each(
-            object.list("states", MAX_ITEMS)?,
-            &object.path_of("states"),
-            |item, path| word(item, path, State::from_text),
-        )?,
-    };
-    states.sort();
-    if states.windows(2).any(|pair| pair[0] == pair[1]) {
-        return fail(&object.path_of("states"), ErrorKind::Repeated);
-    }
+    let states = node_states(&object)?;
     let value = match object.get("value") {
         Some(value) => Some(scalar(value, &object.path_of("value"))?),
         None => None,
@@ -651,11 +720,54 @@ fn node(value: &JsonValue, path: &str) -> Result<Node, ParseError> {
     })
 }
 
+/// The `states` of a node: sorted, none twice.
+fn node_states(object: &Object<'_>) -> Result<Vec<State>, ParseError> {
+    let mut states = match object.get("states") {
+        None => Vec::new(),
+        Some(_) => each(
+            object.list("states", MAX_ITEMS)?,
+            &object.path_of("states"),
+            |item, path| word(item, path, State::from_text),
+        )?,
+    };
+    states.sort();
+    if states.windows(2).any(|pair| pair[0] == pair[1]) {
+        return fail(&object.path_of("states"), ErrorKind::Repeated);
+    }
+    Ok(states)
+}
+
+/// One node of an agent's snapshot. A name is either shown or withheld.
+fn snapshot_node(value: &JsonValue, path: &str) -> Result<SnapshotNode, ParseError> {
+    let object = Object::new(value, path, &["role", "name", "withheld", "states"])?;
+    let withheld = match object.get("withheld") {
+        None => false,
+        Some(JsonValue::Bool(true)) if object.get("name").is_none() => true,
+        Some(JsonValue::Bool(_)) => {
+            return fail(&object.path_of("withheld"), ErrorKind::Contradiction)
+        }
+        Some(_) => return fail(&object.path_of("withheld"), ErrorKind::WrongType),
+    };
+    Ok(SnapshotNode {
+        role: object.word("role", Role::from_text)?,
+        name: optional_name(&object)?,
+        withheld,
+        states: node_states(&object)?,
+    })
+}
+
 fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
     let object = Object::new(
         value,
         "$.expect",
-        &["dispatched", "portCalls", "props", "tree", "transcript"],
+        &[
+            "dispatched",
+            "portCalls",
+            "props",
+            "tree",
+            "transcript",
+            "snapshot",
+        ],
     )?;
     // `dispatched` and `portCalls` are required, so that forgetting to say
     // what should happen cannot turn into "anything may happen".
@@ -689,6 +801,16 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
             spoken_line,
         )?),
     };
+    let snapshot = match object.get("snapshot") {
+        None => None,
+        Some(_) => Some(each(
+            object.list("snapshot", MAX_ITEMS)?,
+            "$.expect.snapshot",
+            snapshot_node,
+        )?),
+    };
+    // A snapshot is not counted as something positive: an input run never
+    // compares it.
     // A vector that expects nothing would pass a driver that does nothing, and
     // so would one that only says what is not there.
     let present = tree.iter().any(|a| matches!(a, TreeAssertion::Present(_)));
@@ -702,6 +824,7 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
         props,
         tree,
         transcript,
+        snapshot,
     })
 }
 

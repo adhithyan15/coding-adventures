@@ -11019,6 +11019,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
  "mosaic-a11y-check",
+ "mosaic-agent",
  "mosaic-host-vectors",
  "mosaic-kit",
  "mosaic-semantics",

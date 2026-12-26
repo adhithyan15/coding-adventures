@@ -20,8 +20,11 @@
 //! | mode    | how a step is applied                   | runs these steps             |
 //! |---------|-----------------------------------------|------------------------------|
 //! | `core`  | handed straight to the app core         | event, advance, lifecycle    |
-//! | `input` | simulated pointer and keys              | act, back, advance, lifecycle|
-//! | `agent` | the agent surface                       | act, back, advance, lifecycle|
+//! | `input` | simulated pointer and keys              | act, remove, back, advance, lifecycle |
+//! | `agent` | the agent surface                       | act, remove, back, advance, lifecycle |
+//!
+//! Each `act` step also says how it ends ([`StepOutcome`]); ending otherwise
+//! is a failure in that mode.
 //!
 //! `core` is not input and not an agent. It says the app's logic is right and
 //! nothing about whether a person or an agent can reach it.
@@ -120,13 +123,16 @@ pub struct Observation {
     pub tree: Vec<Node>,
     /// The reader transcript of that tree. Empty when there is none.
     pub transcript: Vec<String>,
+    /// What the agent surface served as its snapshot. `None` from a driver
+    /// that is not an agent's. The two modes are not compared on it.
+    pub snapshot: Option<Vec<SnapshotNode>>,
 }
 
 /// Whether a driver has finished what it was asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
-    /// Finished.
-    Done,
+    /// Finished, and how. A start answers [`StepOutcome::Done`].
+    Done(StepOutcome),
     /// Still working; ask again with [`Driver::poll`].
     Pending,
 }
@@ -151,8 +157,14 @@ pub enum DriveError {
 pub trait Driver {
     /// Which mode this driver implements.
     fn mode(&self) -> DriveMode;
-    /// Discard any earlier state and set up `fixture` as `profile` would.
-    fn start(&mut self, fixture: &Fixture, profile: Profile) -> Result<Progress, DriveError>;
+    /// Discard any earlier state and set up `fixture` as `profile` would. An
+    /// agent driver asks under `grant`; others ignore it.
+    fn start(
+        &mut self,
+        fixture: &Fixture,
+        profile: Profile,
+        grant: &VectorGrant,
+    ) -> Result<Progress, DriveError>;
     /// Begin one step.
     fn perform(&mut self, step: &Step) -> Result<Progress, DriveError>;
     /// Ask whether the pending start or step has finished.
@@ -250,6 +262,10 @@ pub enum FailureKind {
     NodeUnexpected,
     /// The reader transcript differs.
     Transcript,
+    /// A step ended otherwise than the vector says.
+    Outcome,
+    /// The agent's snapshot differs.
+    Snapshot,
     /// Input and agent runs gave different results.
     ModesDisagree,
 }
@@ -503,22 +519,28 @@ impl Session<'_, '_> {
     }
 
     /// Start or perform, then poll until done, out of time or out of polls.
+    /// It must end as `want` says.
     fn settle(
         &mut self,
         at: Option<usize>,
+        want: StepOutcome,
         begin: impl FnOnce(&mut dyn Driver) -> Result<Progress, DriveError>,
     ) -> Result<(), Status> {
         let since = self.clock.now_millis();
         let mut progress = self.call(since, at, begin)?;
         let mut polls = 0;
-        while progress == Progress::Pending {
+        loop {
+            match progress {
+                Progress::Done(outcome) if outcome == want => return Ok(()),
+                Progress::Done(_) => return Err(Status::Fail(failure(FailureKind::Outcome, at))),
+                Progress::Pending => {}
+            }
             if polls >= self.limits.max_polls {
                 return Err(Status::Fail(failure(FailureKind::TimedOut, at)));
             }
             polls += 1;
             progress = self.call(since, at, |driver| driver.poll())?;
         }
-        Ok(())
     }
 
     fn run(
@@ -532,9 +554,15 @@ impl Session<'_, '_> {
         if claimed != mode {
             return Err(Status::Fail(failure(FailureKind::WrongDriver, None)));
         }
-        self.settle(None, |driver| driver.start(&vector.fixture, profile))?;
+        self.settle(None, StepOutcome::Done, |driver| {
+            driver.start(&vector.fixture, profile, &vector.grant)
+        })?;
         for (index, step) in vector.steps.iter().enumerate() {
-            self.settle(Some(index), |driver| driver.perform(step))?;
+            let want = match step {
+                Step::Act { outcome, .. } => *outcome,
+                _ => StepOutcome::Done,
+            };
+            self.settle(Some(index), want, |driver| driver.perform(step))?;
         }
         let since = self.clock.now_millis();
         // Screened inside the call, so that no later path (a timeout, say)
@@ -603,6 +631,15 @@ fn compare(expect: &Expect, seen: &Observation, mode: DriveMode) -> Result<(), F
         sequence(want, &seen.transcript, |a, b| a == b)
             .map_err(|index| failure(FailureKind::Transcript, Some(index)))?;
     }
+    // Only an agent has a snapshot; the other modes have nothing to compare.
+    if let (Some(want), DriveMode::Agent) = (&expect.snapshot, mode) {
+        let got = seen
+            .snapshot
+            .as_ref()
+            .ok_or(failure(FailureKind::Snapshot, None))?;
+        sequence(want, got, |a, b| a == b)
+            .map_err(|index| failure(FailureKind::Snapshot, Some(index)))?;
+    }
     for (index, assertion) in expect.tree.iter().enumerate() {
         match assertion {
             TreeAssertion::Present(want) => {
@@ -654,8 +691,9 @@ fn same_node(a: &Node, b: &Node) -> bool {
         }
 }
 
-/// Input and agent runs of one vector must produce the same everything, apart
-/// from the actor.
+/// Input and agent runs of one vector must produce the same tree, events, port
+/// calls, props and transcript. They differ in the actor, and only an agent
+/// has a snapshot.
 fn agree(a: &Observation, b: &Observation) -> bool {
     sequence(&a.dispatched, &b.dispatched, |x, y| {
         x.name == y.name && same(&x.payload, &y.payload)
@@ -695,6 +733,7 @@ fn within_budget(seen: &Observation) -> bool {
         || seen.port_calls.len() > MAX_RECORDS
         || seen.tree.len() > MAX_NODES
         || seen.transcript.len() > MAX_NODES
+        || seen.snapshot.as_ref().is_some_and(|s| s.len() > MAX_NODES)
     {
         return false;
     }
@@ -710,6 +749,11 @@ fn within_budget(seen: &Observation) -> bool {
             .all(|c| text(&c.port) && text(&c.operation) && small(&c.args))
         && seen.props.iter().all(&mut small)
         && seen.transcript.iter().all(text)
+        && seen
+            .snapshot
+            .iter()
+            .flatten()
+            .all(|n| n.name.iter().all(text) && n.states.len() <= State::ALL.len())
         && seen.tree.iter().all(|n| {
             n.name.iter().all(text)
                 && n.states.len() <= State::ALL.len()

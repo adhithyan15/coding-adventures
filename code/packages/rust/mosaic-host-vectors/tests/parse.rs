@@ -48,7 +48,7 @@ fn the_full_vector_parses_into_every_part() {
     assert_eq!(vector.steps[4], Step::Lifecycle(Lifecycle::Backgrounded));
     assert!(matches!(
         &vector.steps[2],
-        Step::Act { action: Action::SetValue, value: Some(_), target }
+        Step::Act { action: Action::SetValue, value: Some(_), target, outcome: StepOutcome::Done }
             if target.role == Role::TextField && target.name == "Title"
     ));
     assert_eq!(vector.expect.dispatched[0].payload, json("{}"));

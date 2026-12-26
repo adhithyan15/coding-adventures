@@ -103,12 +103,18 @@ fn generate(rng: &mut SplitMix64) -> Result<Case, String> {
                     ("action", text(action.text())),
                 ];
                 members.extend(value.clone().map(|v| ("value", v)));
+                // Left out, it is `done`.
+                let outcome = pick(rng, StepOutcome::ALL);
+                if outcome != StepOutcome::Done || rng.bounded(2) == 0 {
+                    members.push(("outcome", text(outcome.text())));
+                }
                 let json = object(vec![("act", object(members))]);
                 (
                     Step::Act {
                         target,
                         action,
                         value,
+                        outcome,
                     },
                     json,
                 )
