@@ -61,7 +61,8 @@
 //! deterministic order (module rules, then function order, then instruction
 //! index, then rule), and uses `O(n log n)` time apart from the flow analysis
 //! of V22, whose memory and work are capped ([`MAX_FLOW_WORDS`],
-//! [`MAX_FLOW_WORK`], [`MAX_EXCEPTION_EDGES`]).
+//! [`MAX_FLOW_WORK`], [`MAX_EXCEPTION_EDGES`], and for the module as a whole
+//! [`MAX_MODULE_FLOW_WORK`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -98,8 +99,11 @@ pub const MAX_TYPE_DEPTH: usize = 16;
 pub const MAX_VERIFY_ERRORS: usize = 100;
 /// V22 memory bound: basic blocks × 64-bit words per variable set.
 pub const MAX_FLOW_WORDS: u64 = 1 << 22;
-/// V22 time bound, in 64-bit word operations.
+/// V22 time bound for one function, in 64-bit word operations.
 pub const MAX_FLOW_WORK: u64 = 1 << 28;
+/// V22 time bound for the whole module, in the same unit. Without it the work
+/// would be [`MAX_FUNCTIONS`] times [`MAX_FLOW_WORK`].
+pub const MAX_MODULE_FLOW_WORK: u64 = 1 << 29;
 /// V22 bound on `catch`-to-handler edges.
 pub const MAX_EXCEPTION_EDGES: u64 = 1 << 18;
 
@@ -283,8 +287,11 @@ pub enum LimitId {
     TypeHintBytes,
     /// Parameters of a function.
     ParamsPerFunction,
-    /// The V22 flow analysis budget.
+    /// The V22 flow analysis budget of one function.
     FlowAnalysis,
+    /// The V22 flow analysis budget of the whole module. Reported once, on the
+    /// function that passed it; the flow rules are not run after that.
+    ModuleFlowAnalysis,
 }
 
 // ---------------------------------------------------------------------------
@@ -452,8 +459,13 @@ impl fmt::Display for VerifyError {
                 if let Some(at) = at {
                     write!(f, "In {at}, ")?;
                 }
-                // A negative register index arrives as a huge u64.
-                write!(f, "{limit:?} is {} which exceeds {max}. The module is far larger than any front end should emit.", *got as i64)
+                // A negative register index arrives as its two's complement.
+                // Every other value is a count and prints unsigned.
+                let got = match limit {
+                    LimitId::RegisterIndex => i128::from(*got as i64),
+                    _ => i128::from(*got),
+                };
+                write!(f, "{limit:?} is {got} which exceeds {max}. The module is far larger than any front end should emit.")
             }
         }
     }
@@ -616,8 +628,17 @@ pub fn verify_with(module: &IIRModule, options: &VerifyOptions<'_>) -> Result<()
     let mut sink = Sink::default();
     let context = check_module(module, options, &mut sink);
     if let Some(context) = context {
+        let mut budget = FlowBudget::default();
         for (index, function) in module.functions.iter().enumerate() {
-            FunctionCheck { context: &context, function, order: index + 1, sink: &mut sink }.run();
+            budget.function = 0;
+            FunctionCheck {
+                context: &context,
+                function,
+                order: index + 1,
+                sink: &mut sink,
+                budget: &mut budget,
+            }
+            .run();
         }
     }
     sink.finish()
@@ -754,8 +775,12 @@ enum Kinds {
     Registry(&'static OpSpec),
     /// A `STRUCTURAL_OPS` row.
     Structural(&'static [OperandKind], OperandKind),
-    /// Extension ops and unregistered builtins: any value.
+    /// Unregistered builtins: every argument is a value.
     Any,
+    /// Extension ops. Their operands are not kind-checked: only the
+    /// consumer's own `vm-core` handler reads them, so no second engine can
+    /// read them differently.
+    Extension,
 }
 
 impl Shape {
@@ -778,7 +803,7 @@ impl Shape {
                 _ => OperandKind::Value,
             },
             Kinds::Structural(kinds, rest) => kinds.get(index).copied().unwrap_or(*rest),
-            Kinds::Any => OperandKind::Value,
+            Kinds::Any | Kinds::Extension => OperandKind::Value,
         }
     }
 }
@@ -807,30 +832,47 @@ fn kind_of(operand: &Operand) -> OperandKind {
 
 /// Does `operand` satisfy a slot that requires `want`?
 ///
-/// | want        | Var | Int | Float | Bool | Str | Bytes |
-/// |-------------|-----|-----|-------|------|-----|-------|
-/// | Value       |  y  |  y  |   y   |  y   |  y  |       |
-/// | IntValue    |  y  |  y  |       |      |     |       |
-/// | FloatValue  |  y  |     |   y   |      |     |       |
-/// | Number      |  y  |  y  |   y   |      |     |       |
-/// | StrValue    |  y  |     |       |      |  y  |       |
-/// | DynValue    |  y  |     |       |      |     |       |
-/// | Name        |  y  |     |       |      |  y  |       |
-/// | TrapKind    |     |     |       |      | known kind | |
+/// | want         | Var | Int | Float | Bool | Str | Bytes |
+/// |--------------|-----|-----|-------|------|-----|-------|
+/// | Value        |  y  |  y  |   y   |  y   |     |       |
+/// | IntValue     |  y  |  y  |       |      |     |       |
+/// | FloatValue   |  y  |     |   y   |      |     |       |
+/// | Number       |  y  |  y  |   y   |      |     |       |
+/// | StrValue     |  y  |     |       |      |     |       |
+/// | DynValue     |  y  |     |       |      |     |       |
+/// | Literal      |     |     |       |      |  y  |       |
+/// | Name         |     |     |       |      |  y  |       |
+/// | FunctionOrStr|  y  |     |       |      |  y  |       |
+/// | TypeName     |  y  |     |       |      |     |       |
+/// | TrapKind     |     |     |       |      | known kind | |
+///
+/// # Why a value is never a `Str`
+///
+/// `vm-core` resolves `Str("x")` in a value slot to the *string* `"x"`. The
+/// lift to CIR that `jit-core` and `aot-core` use turns the same operand into
+/// `Var("x")`, a *register read*:
+///
+/// ```text
+///   ret Str("x")      interpreter: returns the string "x"
+///                     compiled:    returns whatever register x holds
+/// ```
+///
+/// So a `Str` is accepted only where every engine reads the operand itself: a
+/// literal or a name. A string *value* is made with `str_const` and then
+/// passed around in a register (LANG107 2.4).
 fn fits(operand: &Operand, want: OperandKind) -> bool {
     use OperandKind as K;
     let got = kind_of(operand);
     match want {
-        K::Value => got != K::Bytes,
+        K::Value => !matches!(got, K::Str | K::Bytes),
         K::IntValue => matches!(got, K::Var | K::Int),
         K::FloatValue => matches!(got, K::Var | K::Float),
         K::Number => matches!(got, K::Var | K::Int | K::Float),
         K::NumberOrBool => matches!(got, K::Var | K::Int | K::Float | K::Bool),
-        K::StrValue | K::Name | K::FunctionOrStr => matches!(got, K::Var | K::Str),
-        K::DynValue | K::Label | K::Function | K::BuiltinName => got == K::Var,
-        K::Literal => got == K::Str,
+        K::FunctionOrStr => matches!(got, K::Var | K::Str),
+        K::StrValue | K::DynValue | K::Label | K::Function | K::BuiltinName | K::TypeName => got == K::Var,
+        K::Literal | K::Name => got == K::Str,
         K::TrapKind => operand.as_str_lit().is_some_and(is_trap_kind),
-        K::TypeName => got == K::Str,
         exact => got == exact,
     }
 }
@@ -854,6 +896,46 @@ struct FunctionCheck<'a, 'm> {
     /// This function's place in the report order (1-based).
     order: usize,
     sink: &'a mut Sink,
+    budget: &'a mut FlowBudget,
+}
+
+/// The work the flow rules have done, in 64-bit word operations.
+///
+/// ```text
+///   charged                          cost
+///   exception edge built             1
+///   variable name looked up          1 + its length / 8
+///   block state allocated            words + 1
+///   block taken off the worklist     words            (a copy of its IN set)
+///   edge followed                    2 words + instructions scanned + 1
+///                                    (a copy, then the intersection)
+/// ```
+///
+/// `words` is the number of tracked variables divided by 64, rounded up.
+#[derive(Default)]
+struct FlowBudget {
+    function: u64,
+    module: u64,
+    /// The module budget is spent; no later function is analysed.
+    exhausted: bool,
+}
+
+/// A spent budget: which one, how much was asked for, and the ceiling.
+type OverBudget = (LimitId, u64, u64);
+
+impl FlowBudget {
+    fn charge(&mut self, cost: u64) -> Result<(), OverBudget> {
+        self.function = self.function.saturating_add(cost);
+        self.module = self.module.saturating_add(cost);
+        if self.module > MAX_MODULE_FLOW_WORK {
+            self.exhausted = true;
+            return Err((LimitId::ModuleFlowAnalysis, self.module, MAX_MODULE_FLOW_WORK));
+        }
+        if self.function > MAX_FLOW_WORK {
+            return Err((LimitId::FlowAnalysis, self.function, MAX_FLOW_WORK));
+        }
+        Ok(())
+    }
 }
 
 impl<'m> FunctionCheck<'_, 'm> {
@@ -1148,7 +1230,7 @@ impl<'m> FunctionCheck<'_, 'm> {
                 max: extension.max_srcs,
                 dest: extension.dest,
                 skip: 0,
-                kinds: Kinds::Any,
+                kinds: Kinds::Extension,
             });
         }
         let at = self.at(index);
@@ -1186,8 +1268,8 @@ impl<'m> FunctionCheck<'_, 'm> {
         }
         for (operand, src) in instr.srcs.iter().enumerate().skip(shape.skip) {
             let mut want = shape.want(operand);
-            let ok = if matches!(src, Operand::Bytes(_)) {
-                true // str_const's literal, or already reported by V07.
+            let ok = if matches!(src, Operand::Bytes(_)) || matches!(shape.kinds, Kinds::Extension) {
+                true // str_const's literal, already reported by V07, or an extension op's own.
             } else if instr.op == "const" && matches!(src, Operand::Var(_)) {
                 // `const` takes a literal; a `Var` there is a symbol's name.
                 want = OperandKind::Literal;
@@ -1337,16 +1419,26 @@ impl<'m> FunctionCheck<'_, 'm> {
     // -----------------------------------------------------------------------
 
     fn check_flow(&mut self, labels: &BTreeMap<&str, usize>, reads: &[Vec<&'m str>]) {
+        if self.budget.exhausted {
+            return;
+        }
         let instructions = &self.function.instructions;
         let graph = match Graph::build(instructions, labels) {
             Ok(graph) => graph,
             Err(edges) => {
-                let at = self.signature();
-                let max = MAX_EXCEPTION_EDGES as usize;
-                self.report_signature(limit(at, LimitId::FlowAnalysis, edges as usize, max));
+                // The refused work counts against the module too.
+                if let Err(over) = self.budget.charge(edges) {
+                    self.over_budget(over);
+                }
+                let limit_id = LimitId::FlowAnalysis;
+                self.over_budget((limit_id, edges, MAX_EXCEPTION_EDGES));
                 return;
             }
         };
+        if let Err(over) = self.budget.charge(graph.exception_edges) {
+            self.over_budget(over);
+            return;
+        }
         let reachable = graph.reachable();
 
         // V23: the last instruction, if it can run, must not fall through.
@@ -1359,10 +1451,14 @@ impl<'m> FunctionCheck<'_, 'm> {
         // V22. Only variables read somewhere before their block assigns them
         // need to be tracked across blocks; temporaries never do.
         let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut lookups = 0u64;
+        let cost = |name: &str| 1 + name.len() as u64 / 8;
         for block in graph.blocks.iter() {
             let mut local = BTreeSet::new();
             for i in block.clone() {
+                lookups += instructions[i].dest.as_deref().map_or(0, cost);
                 for &name in &reads[i] {
+                    lookups += cost(name);
                     if !local.contains(name) {
                         let next = ids.len();
                         ids.entry(name).or_insert(next);
@@ -1372,11 +1468,10 @@ impl<'m> FunctionCheck<'_, 'm> {
             }
         }
 
-        let states = match self.solve(&graph, &ids) {
+        let states = match self.budget.charge(lookups).and_then(|()| self.solve(&graph, &ids)) {
             Ok(states) => states,
-            Err((got, max)) => {
-                let at = self.signature();
-                self.report_signature(limit(at, LimitId::FlowAnalysis, got as usize, max as usize));
+            Err(over) => {
+                self.over_budget(over);
                 return;
             }
         };
@@ -1399,6 +1494,12 @@ impl<'m> FunctionCheck<'_, 'm> {
         }
     }
 
+    /// Report that a flow-analysis budget ran out.
+    fn over_budget(&mut self, (limit_id, got, max): OverBudget) {
+        let at = self.signature();
+        self.report_signature(VerifyError::LimitExceeded { at, limit: limit_id, got, max });
+    }
+
     /// Definite assignment as a worklist fixed point:
     ///
     /// ```text
@@ -1410,22 +1511,29 @@ impl<'m> FunctionCheck<'_, 'm> {
     /// so the loop ends. An exception edge leaves its block early, so it
     /// carries only the assignments made before that point.
     ///
-    /// Bound: at most `blocks × words` memory and [`MAX_FLOW_WORK`] word
-    /// operations; past either the function is refused, not half-checked.
+    /// Bound: at most `blocks × words` memory, [`MAX_FLOW_WORK`] word
+    /// operations for this function and [`MAX_MODULE_FLOW_WORK`] for the
+    /// module (see [`FlowBudget`]); past any of them the function is refused,
+    /// not half-checked.
     fn solve(
-        &self,
+        &mut self,
         graph: &Graph,
         ids: &BTreeMap<&str, usize>,
-    ) -> Result<Vec<Option<Bits>>, (u64, u64)> {
+    ) -> Result<Vec<Option<Bits>>, OverBudget> {
         let words = ids.len().div_ceil(64);
         let memory = graph.blocks.len() as u64 * words as u64;
         if memory > MAX_FLOW_WORDS {
-            return Err((memory, MAX_FLOW_WORDS));
+            return Err((LimitId::FlowAnalysis, memory, MAX_FLOW_WORDS));
         }
-        let instructions = &self.function.instructions;
-        let assigned = |from: usize, to: usize| {
-            instructions[from..to].iter().filter_map(|i| ids.get(i.dest.as_deref()?).copied())
-        };
+        self.budget.charge(memory + graph.blocks.len() as u64)?;
+        // The id each instruction assigns, looked up once. The loop below may
+        // scan an instruction many times and must not repeat a string search.
+        let assigns: Vec<Option<usize>> = self
+            .function
+            .instructions
+            .iter()
+            .map(|i| ids.get(i.dest.as_deref()?).copied())
+            .collect();
 
         let mut entry = Bits(vec![0; words]);
         for (name, _) in &self.function.params {
@@ -1436,22 +1544,21 @@ impl<'m> FunctionCheck<'_, 'm> {
         let mut states: Vec<Option<Bits>> = vec![None; graph.blocks.len()];
         states[0] = Some(entry);
         let mut work = BTreeSet::from([0usize]);
-        let mut spent = 0u64;
 
         while let Some(b) = work.pop_first() {
+            self.budget.charge(words as u64)?;
             let Some(input) = states[b].clone() else { continue };
             for edge in &graph.edges[b] {
-                let upto = edge.leaves_before.unwrap_or(graph.blocks[b].end);
-                spent += words as u64 + (upto - graph.blocks[b].start) as u64 + 1;
-                if spent > MAX_FLOW_WORK {
-                    return Err((spent, MAX_FLOW_WORK));
-                }
                 // The entry block's IN is fixed: a back edge can only add.
                 if edge.to == 0 {
+                    self.budget.charge(1)?;
                     continue;
                 }
+                let start = graph.blocks[b].start;
+                let upto = edge.leaves_before.unwrap_or(graph.blocks[b].end);
+                self.budget.charge(2 * words as u64 + (upto - start) as u64 + 1)?;
                 let mut out = input.clone();
-                for id in assigned(graph.blocks[b].start, upto) {
+                for &id in assigns[start..upto].iter().flatten() {
                     out.insert(id);
                 }
                 let changed = match &mut states[edge.to] {
@@ -1510,11 +1617,12 @@ struct Edge {
 struct Graph {
     blocks: Vec<std::ops::Range<usize>>,
     edges: Vec<Vec<Edge>>,
+    exception_edges: u64,
 }
 
 impl Graph {
     /// Build the graph, or return the number of exception edges it would need
-    /// if that is over the bound.
+    /// if that is over the per-function bound.
     fn build(instructions: &[IIRInstr], labels: &BTreeMap<&str, usize>) -> Result<Graph, u64> {
         let mut starts = BTreeSet::from([0]);
         for (i, instr) in instructions.iter().enumerate() {
@@ -1574,7 +1682,7 @@ impl Graph {
                 edges[b].push(Edge { to: block_of(handler), leaves_before });
             }
         }
-        Ok(Graph { blocks, edges })
+        Ok(Graph { blocks, edges, exception_edges })
     }
 
     /// For each instruction, whether control can reach it from the entry.

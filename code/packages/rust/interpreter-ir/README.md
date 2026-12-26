@@ -207,6 +207,15 @@ wrong call arity, a variable that some path never assigns, a function that can
 run off its end, unknown ops, and (for portable modules) back-end-only ops,
 unregistered builtins and the `any` hint.
 
+A string literal (`Operand::Str`) is never a value. `vm-core` would read it as a
+string and compiled code as a register of that name, so it is accepted only as a
+literal or a name: `str_const`, the `dyn_symbol` name, `trap`/`catch` kinds,
+global names and closure or spawn function names. Make a string value with
+`str_const` and pass the register.
+
+The flow analysis has a budget per function and one for the whole module, so a
+hostile module is refused (`LimitExceeded`) instead of running for long.
+
 No consumer calls it yet (#22813 wires them in). To see which front ends emit
 modules it would refuse, run `python3 code/scripts/iir_verify_corpus.py`.
 
