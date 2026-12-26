@@ -20,8 +20,9 @@
  * The plugin handles:
  *   - Transform: .lattice → CSS at build time
  *   - HMR: Instant style updates during development
- *   - Style injection: CSS is injected via <style> tags in dev mode
- *     and extracted to separate .css files in production builds
+ *   - Style injection: in development and in production builds alike, each
+ *     .lattice file becomes a JavaScript module that appends a <style> element
+ *     holding the compiled CSS.  No separate .css file is emitted.
  */
 
 export { latticePlugin } from "./plugin.js";

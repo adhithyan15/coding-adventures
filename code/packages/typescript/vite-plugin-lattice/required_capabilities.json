@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/vite-plugin-lattice",
-  "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "../../../programs/typescript/*/dist/**",
+      "justification": "check-dist-cli.mjs reads the built files of the one app whose dist directory it is given, to prove the Lattice compiler is not in them."
+    }
+  ],
+  "justification": "Reads built app output for the dist check. No write, network, or process access needed."
 }

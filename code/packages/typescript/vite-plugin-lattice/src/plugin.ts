@@ -63,7 +63,9 @@ export function latticePlugin(options: LatticePluginOptions = {}): Plugin {
     options.createServer ??
     (() =>
       createServer({
-        server: { middlewareMode: true },
+        // This server only loads the compiler, so it gets no HMR and no
+        // WebSocket: a build must not listen on a port.
+        server: { middlewareMode: true, hmr: false, ws: false },
         appType: "custom",
         optimizeDeps: { noDiscovery: true },
       }) as Promise<SsrServer>);
