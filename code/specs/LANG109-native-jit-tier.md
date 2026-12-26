@@ -654,7 +654,7 @@ replaces the slice list in #22951.
 | later | NJ-15 | `f64` in the native tier, simulator FP first (NJ19) | to be filed | NJ-8 |
 
 **Pause (LANG107 §9).** S1 to S6 are platform-interface, validation and simulator work, NJ-1a is
-migration, and NJ-2's A1 work is an owner-decided amendment; none is paused. The rest, NJ-1b and
+migration, and NJ-2's A1 and A2 work (overflow traps and the narrow-range checks) are owner-decided amendments; none is paused. The rest, NJ-1b and
 NJ-3 onwards, is a new feature and starts after the pause lifts.
 
 ## 15. Risks
