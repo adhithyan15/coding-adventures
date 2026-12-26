@@ -199,7 +199,11 @@ from a caller. A run that passed before draws the same cases and still passes.)
 - **`max_shrink_steps`.** The shrinker is caller code, so the engine bounds it
   through the predicate it is given: after `max_shrink_steps` candidates have
   been accepted (predicate answered "still fails"), every further candidate is
-  answered "passes". Asking again about the original candidate is not a step.
+  answered "passes". Asking again about the current witness (the last accepted
+  candidate, at first the original) is not a step, so that a shrinker which
+  restarts on each part of a value keeps its progress once the budget is
+  spent. The witness is recognised by its `Debug` form, which need not be
+  injective, so at most `max_shrink_steps + 1` such answers are given free.
   `0` means the shrinker is not called. The reported step
   count never exceeds the budget.
 - **`property-timeout`.** `check_property_with` gives the property a

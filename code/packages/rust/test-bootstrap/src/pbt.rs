@@ -732,10 +732,19 @@ where
         return (candidate.clone(), 0);
     }
     let accepted = std::cell::Cell::new(0usize);
-    // Shrinkers check their starting point first (`shrink_int` asserts it), and
-    // asking again about the original is not a step. `T` need not be
-    // comparable, so it is recognised by its `Debug` form.
-    let original = (max_steps != usize::MAX).then(|| format!("{candidate:?}"));
+    // The witness is the last candidate accepted, starting with the original.
+    // Shrinkers ask about it again: `shrink_int` asserts that its starting
+    // point fails, and a shrinker for a pair restarts it on each half. Such a
+    // re-ask is answered truthfully and is not a step, even with the budget
+    // spent; answering "holds" would trip the assertion and throw away every
+    // step already taken. `T` need not be comparable, so the witness is
+    // recognised by its `Debug` form. That form need not be injective, so the
+    // free answers are themselves capped:
+    //
+    //   "still fails" answers <= max_steps (accepted) + max_steps + 1 (free)
+    let witness = std::cell::RefCell::new(format!("{candidate:?}"));
+    let reasks = std::cell::Cell::new(0usize);
+    let max_reasks = max_steps.saturating_add(1);
     let still_fails = |value: &T| evaluate(value) == failure;
     // A property that panics on a smaller input ends shrinking and the
     // original is reported (VER05 §7.1). `resume_unwind` does not run the
@@ -747,16 +756,19 @@ where
     };
     // The shrinker's predicate answers "does the property hold?".
     let holds = |value: &T| {
-        if original
-            .as_ref()
-            .is_some_and(|o| *o == format!("{value:?}"))
-        {
-            return !checked(value);
+        let text = format!("{value:?}");
+        if reasks.get() < max_reasks && text == *witness.borrow() {
+            let fails = checked(value);
+            if fails {
+                reasks.set(reasks.get() + 1);
+            }
+            return !fails;
         }
         if accepted.get() >= max_steps || !checked(value) {
             return true;
         }
         accepted.set(accepted.get() + 1);
+        witness.replace(text);
         false
     };
     match catch_unwind(AssertUnwindSafe(|| shrink(candidate.clone(), &holds))) {

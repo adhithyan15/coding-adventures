@@ -287,7 +287,7 @@ fn fault_hostile_panic_payloads_give_typed_verdicts() {
 fn fault_a_shrinker_returning_an_unvetted_panicking_value_is_contained() {
     let (id, message) = failure(check_property(
         9,
-        &options(0, 0),
+        &options(0, 10), // zero would not call the shrinker at all
         |_| Ok(9),
         |&v: &i32| {
             assert!(v != 1, "panics only on the unvetted value");
@@ -300,4 +300,64 @@ fn fault_a_shrinker_returning_an_unvetted_panicking_value_is_contained() {
         message.contains("minimal=9 after 0 shrink steps"),
         "{message}"
     );
+}
+
+/// A shrinker for a pair restarts `shrink_int` on each half, and each restart
+/// first asks about the current witness. That is not a new step, so spending
+/// the budget on the first half must not throw its progress away.
+#[test]
+fn a_spent_budget_keeps_progress_when_a_shrinker_restarts_on_the_witness() {
+    let (_, message) = failure(check_property_with(
+        1,
+        &options(0, 1),
+        Limits::default(),
+        |_| Ok((40i128, 40i128)),
+        |_, _| false,
+        |(a, b), holds| {
+            let (a, n) = shrink_int(a, 1, 0, 100, |a| holds(&(a, b)), 100);
+            let (b, m) = shrink_int(b, 1, 0, 100, |b| holds(&(a, b)), 100);
+            ((a, b), n + m)
+        },
+    ));
+    assert!(
+        message.contains("minimal=(1, 40) after 1 shrink steps"),
+        "{message}"
+    );
+}
+
+/// Every value prints alike, so none can be told from the witness.
+#[derive(Clone)]
+struct Opaque(u32);
+
+impl std::fmt::Debug for Opaque {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Opaque")
+    }
+}
+
+/// Review finding L3: with a `Debug` that is not injective, the engine must
+/// still bound how many candidates a shrinker can have accepted.
+#[test]
+fn a_non_injective_debug_cannot_bypass_max_shrink_steps() {
+    const BUDGET: usize = 5;
+    let accepted = Cell::new(0usize);
+    let verdict = check_property_with(
+        1,
+        &options(0, BUDGET),
+        Limits::default(),
+        |_| Ok(Opaque(1000)),
+        |_, _| false,
+        |start, holds| {
+            for n in 0..start.0 {
+                if !holds(&Opaque(n)) {
+                    accepted.set(accepted.get() + 1);
+                }
+            }
+            (Opaque(0), 1000)
+        },
+    );
+    assert_eq!(failure(verdict).0, FID_COUNTEREXAMPLE);
+    // The budget, plus at most `BUDGET + 1` answers taken for re-asks.
+    assert!(accepted.get() <= 2 * BUDGET + 1, "{}", accepted.get());
+    assert!(accepted.get() >= BUDGET, "{}", accepted.get());
 }
