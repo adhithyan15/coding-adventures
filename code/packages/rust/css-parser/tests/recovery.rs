@@ -382,38 +382,43 @@ fn cwe_400_the_size_limits_still_refuse_the_whole_source() {
     assert!(parse_css_recovering_with_options("$$$", &options).is_ok());
 }
 
-/// Far past the depth limit, on a 1 MiB stack, in either profile: the deep
-/// rule goes and the one after it stays.
+/// Far past the depth limit, on a 1 MiB stack, in either profile: the walk
+/// returns, and where the deep construct is closed the rule after it is kept.
 #[test]
 fn cwe_674_hostile_nesting_is_dropped_on_a_one_mebibyte_stack() {
     let worker = std::thread::Builder::new()
         .stack_size(1024 * 1024)
         .spawn(|| {
-            for (open, middle, close) in [
-                (".a{", "c:d", "}"),
-                ("@media{", "a{c:d}", "}"),
-                ("a{w:", "1", "}"),
-                ("a{w:f(", "1", ")}"),
-                ("a{w:calc((", "1", "))"),
-                ("::a(", "a", ")"),
-                ("a{w:", "1", ""),
-                (":not(", "a", ")"),
-                ("@supports (", "a:1", ")"),
-                ("(", "1", ""),
-                ("[", "1", "]"),
-                ("{", "1", "}"),
-                ("@x{", "@y;", "}"),
-                ("a{--x:{", "1", "}}"),
+            // (before, opener, middle, closer, after)
+            for (before, open, middle, close, after) in [
+                ("", ".a{", "c:d", "}", ""),
+                ("", "@media{", "a{c:d}", "}", ""),
+                ("a{w:", "f(", "1", ")", "}"),
+                ("a{w:calc(", "(", "1", ")", ")}"),
+                ("a{w:", "f(", "1", "", ""),
+                ("", ":not(", "a", ")", "{}"),
+                ("", "::a(", "a", ")", "{}"),
+                ("@supports ", "(", "a:1", ")", "{}"),
+                ("", "(", "1", "", ""),
+                ("", "[", "1", "]", "{}"),
+                ("", "{", "1", "}", ""),
+                ("", "@x{", "@y;", "}", ""),
+                ("a{--x:", "{", "1", "}", "}"),
             ] {
-                for levels in [30, 130, 20_000] {
+                for levels in [130, 20_000] {
                     // `$` forces the recovering walk.
                     let source = format!(
-                        "${{}}{}{middle}{}",
+                        "${{}}{before}{}{middle}{}{after} z{{}}",
                         open.repeat(levels),
                         close.repeat(levels)
                     );
                     let sheet = parse(&source);
-                    assert!(!sheet.dropped.is_empty(), "{open:?} {levels}");
+                    // The `$` rule, and something of the deep construct.
+                    assert!(sheet.dropped.len() >= 2 || close.is_empty(), "{open:?} {levels}");
+                    if !close.is_empty() {
+                        let last = rules_of(&sheet).pop();
+                        assert_eq!(last.as_deref(), Some("z{}"), "{open:?} {levels}");
+                    }
                 }
             }
         })
@@ -421,10 +426,10 @@ fn cwe_674_hostile_nesting_is_dropped_on_a_one_mebibyte_stack() {
     worker.join().unwrap();
 }
 
-/// Junk of the kinds that leave a construct unfinished is linear: each token
-/// is in one piece, so dropped constructs are bounded by the source.
+/// Junk of the kinds that leave a construct unfinished: each token is in one
+/// piece, so there is at most one dropped construct per byte.
 #[test]
-fn cwe_776_nothing_is_parsed_more_than_once() {
+fn dropped_constructs_are_bounded_by_the_source() {
     for source in [
         "a{".repeat(50_000),
         "@m ".repeat(50_000),

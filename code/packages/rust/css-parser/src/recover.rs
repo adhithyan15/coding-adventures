@@ -725,7 +725,9 @@ mod tests {
     /// first refuses, not the sheet.
     #[test]
     fn the_walk_and_the_strict_parser_stop_at_the_same_depth() {
-        let shapes: [(&str, &str, &str); 3] = [
+        let shapes: [(&str, &str, &str); 4] = [
+            // An empty prelude fits where its block's contents no longer do.
+            ("@media{", "", "}"),
             ("@media screen{", "a{c:d}", "}"),
             (".a{", "c:d", "}"),
             ("@media screen{", "@x y;", "}"),

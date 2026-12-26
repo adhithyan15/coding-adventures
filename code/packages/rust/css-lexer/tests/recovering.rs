@@ -135,8 +135,10 @@ fn cwe_400_the_limits_apply_to_the_recovering_tokenizer() {
     assert_eq!(lex("$$$$$").unwrap_err().message, SOURCE_TOO_LARGE_MESSAGE);
 }
 
-/// Each shape made a failing pattern scan far at every position before the
-/// added pattern took what it read. A quadratic lexer needs minutes here.
+/// Each shape makes some pattern scan far and fail. In a tokenizer that goes
+/// on after a failure, each such scan must be followed by a token that takes
+/// what was read; an unclosed comment read as `/` `*` would be rescanned at
+/// every `/*`, and a quadratic lexer needs minutes here.
 #[test]
 fn cwe_407_failed_scans_are_not_repeated() {
     let shapes = [
@@ -146,6 +148,7 @@ fn cwe_407_failed_scans_are_not_repeated() {
         "url(' ".repeat(30_000),
         "'\r".repeat(100_000),
         "$".repeat(200_000),
+        "/*a".repeat(100_000),
     ];
     for source in shapes {
         let start = Instant::now();
