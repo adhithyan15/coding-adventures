@@ -897,8 +897,23 @@ here changes DIO12.
 
 | Question | Default until decided |
 |---|---|
-| should a static-code device with no credentials arm at power-on | yes; a build may require the button |
 | enterprise (802.1X) networks and static addressing | not in v1; refused with `SecurityModeUnsupported` |
 | more than one stored network | one |
 | GATT service and characteristic identifiers | fixed in #23391 |
 | may a provisioned device accept new credentials without a button | no |
+
+## 19. Open decisions for the owner
+
+Each row is what the spec does today, the conservative default until the owner
+decides otherwise.
+
+| # | Decision | Default taken | Trade-off |
+|---|---|---|---|
+| 1 | denial-of-service posture | the session is taken only at a charged `ShareP`; bad records never end a session | a flood cannot take or end a session cheaply, but it uses time and requests until the idle, total and request limits |
+| 2 | lockout | delay of at most 3600 s before the window; only a verified code or a physical factory reset clears `failed` | an attacker in range can make the owner wait up to an hour, but never locks them out; a shorter cap gives more guesses |
+| 3 | a static code never rotates | rotate at factory reset where the device can show a new code; otherwise static | a photograph of the label works for the device's life; rotation needs a display or a new label |
+| 4 | arming at power-on with no credentials | yes, and only while unprovisioned; a build may require the button | easier first set-up; whoever can cut power can open a window, and still needs the code |
+| 5 | PBKDF2 or a memory-hard function; iteration floor | PBKDF2-HMAC-SHA-256, floor 1,000 iterations; revisit | the secret is random, so stretching matters little; a memory-hard function costs RAM small devices lack |
+| 6 | our own P-256 arithmetic at a security boundary | no hardware use until constant-time evidence exists: for each secret-dependent operation on each target, a timing test over at least 1,000,000 measurements with Welch \|t\| below 4.5, and review of the generated code for secret-dependent branches and indexes | delays hardware use; an established library would bring unreviewed code and its own authority |
+| 7 | temporary access point | open network, plain HTTP; all security in the record layer | anyone can join and see record sizes and timing; a passphrase adds a second thing to print and type |
+| 8 | how a blank store becomes usable | both a factory format step and a first-use physical reset are supported; neither bricks | a factory step needs tooling; first-use reset needs the person to press it before the device can be provisioned |
