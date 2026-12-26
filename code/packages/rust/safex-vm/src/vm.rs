@@ -687,8 +687,12 @@ impl<'a> Vm<'a> {
             None => skip_scan::scan(handed, at, max_bytes, &skip.lead),
             Some((scanner, trusted)) => {
                 let lead = &skip.lead;
-                let answer =
-                    skip_scan::scan_injected(scanner, trusted, handed, at, max_bytes, lead);
+                // It is given the bytes from `at` on, as offset 0, so that
+                // there is nothing before `at` for it to read. A landing that
+                // does not fit when `at` is added back is as bad as any other.
+                let tail = handed.get(at..).unwrap_or(&[]);
+                let answer = skip_scan::scan_injected(scanner, trusted, tail, 0, max_bytes, lead)
+                    .and_then(|(landing, passed)| Some((at.checked_add(landing)?, passed)));
                 match answer {
                     Some((landing, passed)) => {
                         self.window = if landing == handed.len() {

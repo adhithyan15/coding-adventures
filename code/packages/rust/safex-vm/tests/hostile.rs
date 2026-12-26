@@ -3062,7 +3062,7 @@ fn a_refused_search_hands_its_scanner_no_more_than_it_pays_for() {
         assert!(!calls.is_empty(), "the scanner is asked");
         for (length, from, max_bytes) in calls {
             assert!(
-                max_bytes <= 10 && length <= from + 10,
+                from == 0 && max_bytes <= 10 && length <= 10,
                 "{length} bytes from {from}, at most {max_bytes}"
             );
         }

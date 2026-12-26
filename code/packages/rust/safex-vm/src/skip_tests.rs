@@ -1153,13 +1153,13 @@ fn the_trusted_route_rejects_every_lie_but_a_late_landing() {
     assert!(got.usage.steps <= 5, "{:?}", got.usage);
 }
 
-/// A landing before the offset, past the text, or with an absurd count: both
-/// routes reject it, and the search is the walking one.
+/// A landing past the text, or with an absurd count: both routes reject it,
+/// and the search is the walking one.
 #[test]
 fn both_routes_reject_landings_outside_the_text() {
     let bc = search(|ir| ir.literal("bc"));
-    // The first scan starts after the `b` that goes nowhere, so that there is
-    // something before the offset.
+    // The first scan starts after the `b` that goes nowhere, so that the
+    // offset the VM adds back is not zero.
     let text = format!("b{}bc", "a".repeat(40));
     let walking = bc.with_skip(SkipMode::Off).probe(Call::Find, &text);
     let honest = bc
@@ -1167,7 +1167,7 @@ fn both_routes_reject_landings_outside_the_text() {
         .with_start_scan(&SafeScan)
         .probe(Call::Find, &text);
     assert!(honest.skipped > 0, "the scanner is asked");
-    for liar in [&BEFORE_FROM, &PAST_THE_TEXT, &ABSURD_COUNT] {
+    for liar in [&PAST_THE_TEXT, &ABSURD_COUNT] {
         for injected in [
             bc.with_limits(bc.limits()).with_start_scan(liar),
             bc.with_limits(bc.limits()).with_trusted_start_scan(liar),
@@ -1180,6 +1180,65 @@ fn both_routes_reject_landings_outside_the_text() {
             );
         }
     }
+}
+
+/// A landing before the offset. The VM's own offset is 0, where there is no
+/// such landing, so the check is asked directly.
+#[test]
+fn the_offset_is_checked_on_both_routes() {
+    let text = "a".repeat(40);
+    let set = LeadSet::from_bytes(b"b");
+    let lie = BEFORE_FROM.scan(text.as_bytes(), 5, 40, &set);
+    assert_eq!((lie.landing, lie.scalars), (4, 0));
+    for trusted in [false, true] {
+        let answer = |scanner| scan_injected(scanner, trusted, text.as_bytes(), 5, 40, &set);
+        assert_eq!(answer(&BEFORE_FROM), None);
+        assert_eq!(
+            scan_injected(&SafeScan, trusted, text.as_bytes(), 5, 40, &set),
+            Some((40, 35))
+        );
+    }
+}
+
+/// A scanner is handed nothing before the offset, so nothing it could be asked
+/// may depend on what is there. What looks back keeps the skip off.
+#[test]
+fn a_start_that_looks_back_asks_no_scanner() {
+    static ASKED: Recorder = Recorder(Mutex::new(Vec::new()));
+    let asked = |pattern: CheckedPattern| {
+        ASKED.0.lock().unwrap().clear();
+        let _ = pattern.with_start_scan(&ASKED).probe(Call::Find, "xx xa a");
+        ASKED.0.lock().unwrap().len()
+    };
+    let report = |build: &dyn Fn(&mut Ir) -> NodeId| {
+        let mut ir = Ir::new();
+        let root = build(&mut ir);
+        let mut pattern = ir.finish(root, Extent::Search);
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        CheckedPattern::compile(&pattern, Limits::default()).unwrap()
+    };
+    // The control: the same letter with nothing before it is asked about.
+    assert!(asked(report(&|ir| ir.literal("a"))) > 0);
+    for kind in [
+        PositionKind::WordBoundary,
+        PositionKind::NotWordBoundary,
+        PositionKind::StartOfText,
+        PositionKind::StartOfLine(LineFamily::Safex),
+    ] {
+        let pattern = report(&|ir| {
+            let (at, a) = (ir.position(kind), ir.literal("a"));
+            ir.seq(&[at, a])
+        });
+        assert_eq!(pattern.start_skip(), None, "{kind:?}");
+        assert_eq!(asked(pattern), 0, "{kind:?}");
+    }
+    let behind = report(&|ir| {
+        let child = ir.literal("x");
+        let window = ir.context(true, false, child);
+        let a = ir.literal("a");
+        ir.seq(&[window, a])
+    });
+    assert_eq!(asked(behind), 0);
 }
 
 // --- What a scanner is handed ------------------------------------------------
@@ -1216,13 +1275,13 @@ fn handed(mode: SkipMode, trusted: bool, steps: u64, text: &str) -> Vec<(usize, 
     std::mem::take(&mut *RECORDER.0.lock().unwrap())
 }
 
-/// Every call was offered, and given, no more than `steps` pays for: one
-/// position of `b` costs one step.
+/// Every call was offered, and given from its offset 0, no more than `steps`
+/// pays for: one position of `b` costs one step.
 fn within_budget(calls: &[(usize, usize, usize)], steps: usize) -> bool {
     !calls.is_empty()
         && calls
             .iter()
-            .all(|&(length, from, max)| max <= steps && length <= from + steps)
+            .all(|&(length, from, max)| from == 0 && max <= steps && length <= steps)
 }
 
 /// One test, since the record is shared: the bound, then the two skips that
@@ -1291,9 +1350,9 @@ fn the_cap_is_checked_on_both_routes() {
 
 static LINEAR: Recorder = Recorder(Mutex::new(Vec::new()));
 
-/// Find in `text` with a recording scanner: the calls made, and the bytes
-/// handed past the offset in all. The search must be the walking one.
-fn handed_in_all(mode: SkipMode, trusted: bool, text: &str) -> (usize, usize) {
+/// Find in `text` with a recording scanner: the bytes each call was handed,
+/// all of them from the offset on. The search must be the walking one.
+fn handed_in_all(mode: SkipMode, trusted: bool, text: &str) -> Vec<usize> {
     let either = search(|ir| {
         let (a, b) = (ir.literal("Az"), ir.literal("Bz"));
         ir.choice(&[a, b])
@@ -1310,8 +1369,8 @@ fn handed_in_all(mode: SkipMode, trusted: bool, text: &str) -> (usize, usize) {
     assert_eq!((&got.answer, got.usage), (&walking.answer, walking.usage));
     assert!(got.skipped > 0);
     let calls = std::mem::take(&mut *LINEAR.0.lock().unwrap());
-    let bytes = calls.iter().map(|&(length, from, _)| length - from).sum();
-    (calls.len(), bytes)
+    assert!(calls.iter().all(|&(_, from, _)| from == 0));
+    calls.iter().map(|&(length, _, _)| length).collect()
 }
 
 /// One test, since the record is shared. A scanner that reads all it is given
@@ -1325,16 +1384,26 @@ fn what_scanners_are_handed_in_all_is_linear_in_the_text() {
     let dense = "Axx".repeat(3_334);
     // Nothing is a member: the window doubles, and calls are few.
     let sparse = "x".repeat(100_000);
-    let linear = |text: &str, bytes: usize| bytes <= 72 * text.len();
+    // The model: 64 bytes a call at least, and twice what is passed.
+    let linear = |text: &str, calls: &[usize]| {
+        calls.iter().sum::<usize>() <= 64 * calls.len() + 2 * text.len() + 64
+    };
     for trusted in [false, true] {
-        let (calls, bytes) = handed_in_all(SkipMode::Exact, trusted, &dense);
-        assert!(calls >= 3_000, "{calls}");
-        assert!(linear(&dense, bytes), "{bytes}");
-        let (calls, bytes) = handed_in_all(SkipMode::Exact, trusted, &sparse);
-        assert!(calls <= 12, "{calls}");
-        assert!(linear(&sparse, bytes), "{bytes}");
+        let calls = handed_in_all(SkipMode::Exact, trusted, &dense);
+        assert!(calls.len() >= 3_000, "{}", calls.len());
+        // One byte passed a call: the window stays at its first size.
+        assert!(calls.iter().all(|&length| length <= 64));
+        assert!(linear(&dense, &calls));
+        let calls = handed_in_all(SkipMode::Exact, trusted, &sparse);
+        assert!(calls.len() <= 12, "{}", calls.len());
+        // All passed: the k-th window is at most twice the one before.
+        assert!(calls
+            .iter()
+            .enumerate()
+            .all(|(k, &length)| length <= 64 << k));
+        assert!(linear(&sparse, &calls));
         // The negative control: the budget's cut alone, every time.
-        let (_, bytes) = handed_in_all(SkipMode::NoGrowth, trusted, &dense);
-        assert!(!linear(&dense, bytes), "{bytes}");
+        let calls = handed_in_all(SkipMode::NoGrowth, trusted, &dense);
+        assert!(!linear(&dense, &calls));
     }
 }
