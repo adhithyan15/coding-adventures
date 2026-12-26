@@ -296,6 +296,7 @@ build_output.txt
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
 /code/packages/rust/wasm-types/CHANGELOG.md
+/code/packages/rust/wasm-opcodes/CHANGELOG.md
 /code/packages/rust/wasm-execution/CHANGELOG.md
 /code/packages/rust/wasm-runtime/CHANGELOG.md
 /code/packages/rust/html-lexer/CHANGELOG.md
