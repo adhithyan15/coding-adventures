@@ -324,9 +324,9 @@ fn the_workflow_uses_the_current_template_versions() {
     let wf = text(".github/workflows/test.yaml");
     for v in [
         "runs-on: ubuntu-26.04",
-        "actions/checkout@v7",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
         "test-summary/action@37b508cfee6d4d080eedd00b5bb240a6a784a6a5 # v2.6",
-        "actions/upload-artifact@v7",
+        "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
     ] {
         assert!(wf.contains(v), "{v}");
     }
@@ -382,6 +382,85 @@ fn gen_refuses_a_symlinked_subdirectory() {
     let out = scratch("symsub_out");
     symlink(&real, out.join("test")).unwrap();
     let e = gen(&default_golden(), &out).unwrap_err().0;
-    assert!(e.contains("symlinked directory"), "{e}");
+    assert!(e.contains("refusing a symlink"), "{e}");
     assert!(!real.join("tb.v").exists());
+}
+
+/// A tag can be moved; a commit id cannot.  Every action of every generated
+/// workflow is named by its full commit id, with the version as a comment.
+#[test]
+fn every_action_is_pinned_to_a_full_commit_id() {
+    let mut seen = 0;
+    for (name, bytes) in package(&default_golden()).unwrap() {
+        if !name.starts_with(".github/") {
+            continue;
+        }
+        for line in String::from_utf8(bytes).unwrap().lines() {
+            let Some((_, action)) = line.split_once("uses: ") else {
+                continue;
+            };
+            let (_, at) = action.split_once('@').unwrap();
+            let (commit, version) = at.split_once(" # v").expect(line);
+            assert_eq!(commit.len(), 40, "{name}: {line}");
+            assert!(commit.bytes().all(|b| b.is_ascii_hexdigit()), "{line}");
+            assert!(!version.is_empty(), "{line}");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 3, "{seen}");
+}
+
+#[test]
+fn check_refuses_an_oversize_file_and_a_directory_under_a_generated_name() {
+    use ingot4_tt_package::safe_fs::MAX_FILE_BYTES;
+    let out = scratch("oversize");
+    gen(&default_golden(), &out).unwrap();
+    fs::File::create(out.join("info.yaml"))
+        .unwrap()
+        .set_len(MAX_FILE_BYTES + 1)
+        .unwrap();
+    fs::remove_file(out.join("LICENSE")).unwrap();
+    fs::create_dir(out.join("LICENSE")).unwrap();
+    let e = check(&default_golden(), &out).unwrap_err().0;
+    assert!(e.contains("info.yaml: cannot read: larger than"), "{e}");
+    assert!(
+        e.contains("LICENSE: cannot read: not a regular file"),
+        "{e}"
+    );
+}
+
+#[test]
+fn an_oversize_golden_file_is_refused_before_it_is_read() {
+    let golden = scratch("biggolden");
+    fs::File::create(golden.join("G1.expect.json"))
+        .unwrap()
+        .set_len(ingot4_tt_package::safe_fs::MAX_FILE_BYTES + 1)
+        .unwrap();
+    let e = gen(&golden, &scratch("biggolden_out")).unwrap_err().0;
+    assert!(e.contains("larger than"), "{e}");
+}
+
+#[cfg(unix)]
+#[test]
+fn gen_refuses_a_symlinked_file_and_leaves_its_target_alone() {
+    use std::os::unix::fs::symlink;
+    let out = scratch("symfile_out");
+    let victim = scratch("symfile_victim").join("v");
+    fs::write(&victim, "keep").unwrap();
+    symlink(&victim, out.join("info.yaml")).unwrap();
+    let e = gen(&default_golden(), &out).unwrap_err().0;
+    assert!(e.contains("refusing a symlink"), "{e}");
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+}
+
+#[test]
+fn gen_reports_what_it_cannot_create_or_write() {
+    let out = scratch("cannot_create");
+    fs::write(out.join("test"), "a file where a directory belongs").unwrap();
+    let e = gen(&default_golden(), &out).unwrap_err().0;
+    assert!(e.contains("cannot create"), "{e}");
+    let out = scratch("cannot_write");
+    fs::create_dir_all(out.join("info.yaml")).unwrap();
+    let e = gen(&default_golden(), &out).unwrap_err().0;
+    assert!(e.contains("cannot write info.yaml"), "{e}");
 }

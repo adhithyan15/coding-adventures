@@ -35,6 +35,7 @@
 //! | [`wrapper`] | the core's Verilog and the `tt_um_adhithyan15_ingot4` wrapper |
 //! | [`tb`] | the testbench |
 //! | [`files`] | the fixed files: `info.yaml`, `docs/info.md`, `LICENSE`, Makefile, workflow |
+//! | [`safe_fs`] | size-capped reads, writes by temporary file and rename |
 //!
 //! The local tool runs (Icarus, Verilator, Yosys) are described in the README;
 //! CI has none of them, so `check` is what CI runs.
@@ -43,11 +44,13 @@
 
 pub mod corpus;
 pub mod files;
+pub mod safe_fs;
 pub mod tb;
 pub mod testpin;
 pub mod wrapper;
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// Why a command failed: text, printed as is.
@@ -142,26 +145,23 @@ fn is_build_output(path: &str) -> bool {
     path == "test/results.xml" || path.starts_with("test/sim_build/")
 }
 
-/// Refuse a symlink at any directory level between `out` and the file `name`
-/// (levels that do not exist yet are fine: `gen` creates them as real directories).
-fn refuse_symlinked_parents(out: &Path, name: &str) -> Result<(), Failed> {
-    let mut dir = out.to_path_buf();
-    let mut parts: Vec<&str> = name.split('/').collect();
-    parts.pop();
-    for part in parts {
-        dir.push(part);
-        if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(Failed(format!(
-                "{}: refusing a symlinked directory",
-                dir.display()
-            )));
+/// Refuse a symlink at any level below `out` on the way to the file `name`, the
+/// file included (levels that do not exist yet are fine: `gen` creates real ones).
+fn refuse_symlinks(out: &Path, name: &str) -> Result<(), Failed> {
+    let mut path = out.to_path_buf();
+    for part in name.split('/') {
+        path.push(part);
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(Failed(format!("{}: refusing a symlink", path.display())));
         }
     }
     Ok(())
 }
 
 /// `gen`: write the package under `out` (created if needed).  Returns the
-/// paths written.  `out` must not be a symlink.
+/// paths written.  Nothing is written through a symlink: one that is there
+/// already is refused, and one planted afterwards is replaced, not followed
+/// ([`safe_fs::write_atomic`]).
 pub fn gen(golden: &Path, out: &Path) -> Result<Vec<String>, Failed> {
     if fs::symlink_metadata(out).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(Failed(format!("{}: refusing a symlink", out.display())));
@@ -170,12 +170,13 @@ pub fn gen(golden: &Path, out: &Path) -> Result<Vec<String>, Failed> {
     let mut names = Vec::new();
     for (name, bytes) in files {
         let path = out.join(&name);
-        refuse_symlinked_parents(out, &name)?;
+        refuse_symlinks(out, &name)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| Failed(format!("cannot create {}: {e}", parent.display())))?;
         }
-        fs::write(&path, bytes).map_err(|e| Failed(format!("cannot write {name}: {e}")))?;
+        safe_fs::write_atomic(&path, &bytes)
+            .map_err(|e| Failed(format!("cannot write {name}: {e}")))?;
         names.push(name);
     }
     Ok(names)
@@ -184,18 +185,20 @@ pub fn gen(golden: &Path, out: &Path) -> Result<Vec<String>, Failed> {
 /// `check`: regenerate in memory and compare with `out`.  Fails on a missing,
 /// stray or different file; returns one line per file checked.
 pub fn check(golden: &Path, out: &Path) -> Result<Vec<String>, Failed> {
+    // The walk comes first: it refuses a symlink anywhere before a file is read.
+    let mut have = Vec::new();
+    walk(out, "", &mut have).map_err(|e| Failed(format!("package directory: {}", e.0)))?;
     let want = package(golden)?;
     let mut problems = Vec::new();
     let mut lines = Vec::new();
     for (name, bytes) in &want {
-        match fs::read(out.join(name)) {
-            Ok(have) if &have == bytes => lines.push(format!("ok {name}")),
+        match safe_fs::read_capped(&out.join(name)) {
+            Ok(got) if &got == bytes => lines.push(format!("ok {name}")),
             Ok(_) => problems.push(format!("{name}: differs from what gen writes")),
-            Err(_) => problems.push(format!("{name}: missing")),
+            Err(e) if e.kind() == ErrorKind::NotFound => problems.push(format!("{name}: missing")),
+            Err(e) => problems.push(format!("{name}: cannot read: {e}")),
         }
     }
-    let mut have = Vec::new();
-    walk(out, "", &mut have).map_err(|e| Failed(format!("package directory: {}", e.0)))?;
     for h in have {
         if is_build_output(&h) {
             continue;

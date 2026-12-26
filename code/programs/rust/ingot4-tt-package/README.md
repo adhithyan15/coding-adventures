@@ -150,6 +150,17 @@ Verilog text, the synchronizer or the board. Nothing here is "proved".
 | `src/wrapper.rs` | the core's Verilog and the wrapper template |
 | `src/tb.rs` | the testbench generator |
 | `src/files.rs` | `info.yaml`, `docs/info.md`, `LICENSE`, Makefile, workflow |
+| `src/safe_fs.rs` | size-capped reads; writes by temporary file and rename |
 | `src/lib.rs`, `src/main.rs` | `package`, `gen`, `check`, the command line |
+
+## Handling of files
+
+* `check` reads only regular files of at most 4 MiB (package and golden corpus alike), and refuses a symlink
+  anywhere in the package.
+* `gen` refuses a symlink it finds, and writes each file to a new temporary file that it renames into place, so a
+  link planted between the check and the write is replaced, not followed. A parent *directory* swapped for a link
+  during the run is not covered: point `gen` only at a directory no one else is changing.
+* Every action in the generated workflow is pinned to a full commit id (a test enforces it). To move to a newer
+  release, change the id and the version comment in `src/files.rs`.
 
 Licence: MIT.

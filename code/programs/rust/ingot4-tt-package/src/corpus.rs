@@ -14,8 +14,9 @@
 //! The file is small and has a fixed shape (it is generated), so a few
 //! string searches read it; no JSON crate is needed.
 
-use std::fs;
 use std::path::Path;
+
+use crate::safe_fs;
 
 /// The programs the package runs, in order.  U1 is the hand-assembled one
 /// (it exercises opcodes the Nib compiler does not emit); G5e is the variant of
@@ -158,10 +159,10 @@ pub fn load(dir: &Path) -> Result<Vec<Program>, String> {
         .iter()
         .map(|n| {
             let p = dir.join(format!("{n}.expect.json"));
-            let text =
-                fs::read_to_string(&p).map_err(|e| format!("cannot read {n}.expect.json: {e}"))?;
+            let text = safe_fs::read_capped_text(&p)
+                .map_err(|e| format!("cannot read {n}.expect.json: {e}"))?;
             let prog = parse(n, &text)?;
-            let hx = fs::read_to_string(dir.join(format!("{n}.hex")))
+            let hx = safe_fs::read_capped_text(&dir.join(format!("{n}.hex")))
                 .map_err(|e| format!("cannot read {n}.hex: {e}"))?;
             if intel_hex_bytes(&hx)? != prog.image {
                 return Err(format!(

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Security: hardening after review
+
+- The generated `test.yaml` pins `actions/checkout` (v7.0.1) and `actions/upload-artifact` (v7.0.2) to full commit
+  ids, the ones their `v7` tags named on 2026-12-26. `package/` is regenerated.
+- `check` reads only regular files of at most 4 MiB, in the package and in the golden corpus, and walks the package
+  for symlinks before it reads anything.
+- `gen` writes through a `create_new` temporary file and a rename. It now also refuses a symlinked destination
+  *file* (before, only symlinked directories were refused, and the write followed a linked file).
+
 ### Changed: the top module is `tt_um_adhithyan15_ingot4`
 
 - Renamed from `tt_um_ingot4` in the generator, `info.yaml` (`top_module`, `source_files`), the wrapper file
