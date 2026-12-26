@@ -13,12 +13,13 @@ use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
 
 use print_media::{
-    standard, Colorants, Hmm, Media, MediaForm, MediaName, MediaRequest, MediaShape, Orientation,
-    RectHmm, Sides,
+    standard, Colorants, Hmm, Media, MediaForm, MediaLength, MediaName, MediaRequest, MediaShape,
+    Orientation, RectHmm, ResolvedMedia, Sides,
 };
+use print_raster::{PixelLayout, Resolution};
 
-use crate::compact::{self, printer, word_with, Entry, Frame, Observed};
-use crate::status::diff_with;
+use crate::compact::{self, printer, printer_word, Entry, Frame, Observed};
+use crate::flaws::{with_flaw, Flaw};
 use crate::*;
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -44,17 +45,16 @@ where
     check_property(SEED, &options, |rng| Ok(gen(rng)), prop, |v, _| (v, 0))
 }
 
-fn holds_and_kills<T>(
-    gen: fn(&mut SplitMix64) -> T,
-    prop: fn(&T, Switches) -> bool,
-    mutant: Switches,
-) where
+/// The property holds for the code as built, and is falsified once the one
+/// named defect is switched on.
+fn holds_and_kills<T>(gen: fn(&mut SplitMix64) -> T, prop: fn(&T) -> bool, defect: Flaw)
+where
     T: std::fmt::Debug + Clone + 'static + std::panic::RefUnwindSafe,
 {
-    let sound = check(gen, move |c| prop(c, Switches::SOUND));
+    let sound = check(gen, prop);
     assert!(matches!(sound, Verdict::Pass), "{sound:?}");
-    let killed = check(gen, move |c| prop(c, mutant));
-    assert!(!matches!(killed, Verdict::Pass), "the mutant survived");
+    let killed = with_flaw(defect, || check(gen, prop));
+    assert!(!matches!(killed, Verdict::Pass), "{defect:?} survived");
 }
 
 fn pick<T: Copy>(rng: &mut SplitMix64, from: &[T]) -> T {
@@ -155,15 +155,12 @@ fn ticket(rng: &mut SplitMix64) -> JobTicket {
 fn pm_p1_a_ticket_survives_encoding() {
     holds_and_kills(
         ticket,
-        |t, s| {
+        |t| {
             let mut bytes = Vec::new();
-            t.encode_with(&mut bytes, s);
+            t.encode(&mut bytes);
             JobTicket::decode(&bytes).as_ref() == Ok(t)
         },
-        Switches {
-            swap_sides_orientation: true,
-            ..Switches::SOUND
-        },
+        Flaw::SwapSidesOrientation,
     );
 }
 
@@ -183,16 +180,13 @@ fn pm_p2_decoding_allocates_little_whatever_the_input() {
     }
     holds_and_kills(
         gen,
-        |bytes, s| {
+        |bytes| {
             let (_, stats) = measure(|| {
-                let _ = JobTicket::decode_with(bytes, s);
+                let _ = JobTicket::decode(bytes);
             });
             stats.is_some_and(|a| a.bytes_allocated <= 4 * 1024)
         },
-        Switches {
-            trust_length: true,
-            ..Switches::SOUND
-        },
+        Flaw::TrustLength,
     );
 }
 
@@ -211,10 +205,10 @@ fn reasons(rng: &mut SplitMix64) -> Vec<Reason> {
 fn pm_p3_the_worst_severity_wins_and_overflow_is_reported() {
     holds_and_kills(
         reasons,
-        |input, s| {
+        |input| {
             let mut list = ReasonList::new();
             for &r in input {
-                list.insert_with(r, s);
+                list.insert(r);
             }
             let worst = |kind| {
                 input
@@ -237,10 +231,7 @@ fn pm_p3_the_worst_severity_wins_and_overflow_is_reported() {
                         .iter()
                         .all(|r| Some(r.severity) == worst(r.kind)))
         },
-        Switches {
-            last_severity_wins: true,
-            ..Switches::SOUND
-        },
+        Flaw::LastSeverityWins,
     );
 }
 
@@ -273,10 +264,10 @@ fn pm_p4_replaying_differences_rebuilds_the_status() {
     }
     holds_and_kills(
         gen,
-        |sequence, s| {
+        |sequence| {
             let mut seen = sequence[0].clone();
             sequence.windows(2).all(|pair| {
-                let changes = diff_with(&pair[0], &pair[1], s);
+                let changes = diff_status(&pair[0], &pair[1]);
                 let quiet = pair[0] != pair[1] || changes.is_empty();
                 for change in changes {
                     match change {
@@ -293,10 +284,7 @@ fn pm_p4_replaying_differences_rebuilds_the_status() {
                 quiet && seen == pair[1]
             })
         },
-        Switches {
-            no_cleared: true,
-            ..Switches::SOUND
-        },
+        Flaw::NoCleared,
     );
 }
 
@@ -313,19 +301,16 @@ fn pm_p7_label_text_is_one_to_one() {
     }
     holds_and_kills(
         gen,
-        |&(id, at, with), s| {
+        |&(id, at, with)| {
             let text = LabelId(id).to_text();
             let mut changed = text.as_str().as_bytes().to_vec();
             let same = changed[at] == with;
             changed[at] = with;
             let changed = String::from_utf8(changed).unwrap();
-            LabelId::parse_with(text.as_str(), s) == Ok(LabelId(id))
-                && (same || LabelId::parse_with(&changed, s) != Ok(LabelId(id)))
+            LabelId::parse(text.as_str()) == Ok(LabelId(id))
+                && (same || LabelId::parse(&changed) != Ok(LabelId(id)))
         },
-        Switches {
-            lowercase_alias: true,
-            ..Switches::SOUND
-        },
+        Flaw::LowercaseAlias,
     );
 }
 
@@ -357,13 +342,13 @@ fn frames(rng: &mut SplitMix64) -> Vec<Frame> {
 fn pm_p9_full_plus_changes_reproduces_the_senders_words() {
     holds_and_kills(
         frames,
-        |sequence, s| {
+        |sequence| {
             let mut receiver = sequence[0].clone();
             sequence.windows(2).all(|pair| {
                 if let Some(frame) = pair[1].changes_since(&pair[0]) {
                     let mut bytes = Vec::new();
                     frame.encode(&mut bytes);
-                    receiver.apply_with(&Frame::decode(&bytes).unwrap(), s);
+                    receiver.apply(&Frame::decode(&bytes).unwrap());
                 }
                 let words = |f: &Frame| {
                     let mut w: Vec<_> = f.printers().iter().map(|e| (e.slot, e.word)).collect();
@@ -373,10 +358,7 @@ fn pm_p9_full_plus_changes_reproduces_the_senders_words() {
                 words(&receiver) == words(&pair[1])
             })
         },
-        Switches {
-            apply_drops_system: true,
-            ..Switches::SOUND
-        },
+        Flaw::ApplyDropsSystem,
     );
 }
 
@@ -389,7 +371,7 @@ fn pm_p10_a_delta_lists_exactly_the_changed_words() {
             let b = Frame::full(0, &entries(rng, n)).unwrap();
             (a, b)
         },
-        |(a, b), s| {
+        |(a, b)| {
             let changed: Vec<u8> = b
                 .printers()
                 .iter()
@@ -397,15 +379,12 @@ fn pm_p10_a_delta_lists_exactly_the_changed_words() {
                 .filter(|(n, o)| n.word != o.word)
                 .map(|(n, _)| n.slot)
                 .collect();
-            let listed = b.changes_with(a, s).map_or(Vec::new(), |d| {
+            let listed = b.changes_since(a).map_or(Vec::new(), |d| {
                 d.printers().iter().map(|e| e.slot).collect()
             });
             listed == changed
         },
-        Switches {
-            delta_by_age: true,
-            ..Switches::SOUND
-        },
+        Flaw::DeltaByAge,
     );
 }
 
@@ -436,18 +415,15 @@ fn observed(f: &Facts) -> Observed<'_> {
 fn pm_p11_ready_is_never_beside_a_fault_stale_or_printing() {
     holds_and_kills(
         facts,
-        |f, s| {
-            let word = word_with(&observed(f), s);
+        |f| {
+            let word = printer_word(&observed(f));
             let blocked = printer::FAULTS | printer::STALE | printer::PRINTING;
             word & printer::READY == 0
                 || (word & printer::CONNECTED != 0
                     && word & blocked == 0
                     && f.1.as_ref().is_some_and(PrinterStatus::is_ready))
         },
-        Switches {
-            ready_when_stale: true,
-            ..Switches::SOUND
-        },
+        Flaw::ReadyWhenStale,
     );
 }
 
@@ -455,14 +431,11 @@ fn pm_p11_ready_is_never_beside_a_fault_stale_or_printing() {
 fn pm_p12_an_error_is_never_dropped_from_the_word() {
     holds_and_kills(
         facts,
-        |f, s| {
-            let word = word_with(&observed(f), s);
+        |f| {
+            let word = printer_word(&observed(f));
             !f.1.as_ref().is_some_and(PrinterStatus::has_error) || word & printer::FAULTS != 0
         },
-        Switches {
-            drop_unmapped: true,
-            ..Switches::SOUND
-        },
+        Flaw::DropUnmapped,
     );
 }
 
@@ -470,19 +443,295 @@ fn pm_p12_an_error_is_never_dropped_from_the_word() {
 fn pm_p13_reserved_bits_are_ignored_on_input() {
     holds_and_kills(
         |rng| (rng.next_u64() as u32, rng.next_u64() as u32),
-        |&(system, word), s| {
+        |&(system, word)| {
             let mut bytes = std::vec![1u8];
             bytes.extend_from_slice(&system.to_le_bytes());
             bytes.extend_from_slice(&[1, 9]);
             bytes.extend_from_slice(&word.to_le_bytes());
             bytes.push(0);
-            let f = Frame::decode_with(&bytes, s).unwrap();
+            let f = Frame::decode(&bytes).unwrap();
             f.system() == system & compact::system::KNOWN
                 && f.printers()[0].word == word & printer::KNOWN
         },
-        Switches {
-            decode_keeps_reserved: true,
-            ..Switches::SOUND
-        },
+        Flaw::DecodeKeepsReserved,
     );
+}
+
+// ---------------------------------------------------------------------------
+// Capabilities: layering, resolving, and "does it take this medium".
+
+fn some<T: Copy>(rng: &mut SplitMix64, from: &[T]) -> Vec<T> {
+    from.iter()
+        .copied()
+        .filter(|_| rng.bounded(2) == 0)
+        .collect()
+}
+
+fn input_form(rng: &mut SplitMix64) -> InputForm {
+    match rng.bounded(3) {
+        0 => InputForm::Raster(RasterAccept {
+            layouts: some(rng, &[PixelLayout::Mono1, PixelLayout::Gray8]),
+            resolutions: some(
+                rng,
+                &[
+                    Resolution {
+                        x_dpi: 300,
+                        y_dpi: 300,
+                    },
+                    Resolution {
+                        x_dpi: 300,
+                        y_dpi: 600,
+                    },
+                ],
+            ),
+            max_width_px: pick(rng, &[0, 696, 720]),
+            max_length_px: pick(rng, &[None, Some(100), Some(1_000)]),
+        }),
+        1 => InputForm::Document(pick_format(rng)),
+        _ => InputForm::Native(NativeFeatures),
+    }
+}
+
+fn pick_format(rng: &mut SplitMix64) -> DocumentFormat {
+    match rng.bounded(3) {
+        0 => DocumentFormat::Pdf,
+        1 => DocumentFormat::Zpl,
+        _ => DocumentFormat::EscPos,
+    }
+}
+
+fn features(rng: &mut SplitMix64) -> FeatureSet {
+    FeatureSet {
+        cut: pick(
+            rng,
+            &[
+                CutSupport::None,
+                CutSupport::EveryPage,
+                CutSupport::EndOfJob,
+                CutSupport::Both,
+            ],
+        ),
+        duplex: rng.bounded(2) == 0,
+        native_copies: rng.bounded(4) as u16,
+        colors: some(rng, &[ColorMode::Monochrome, ColorMode::BlackRed]),
+        qualities: some(rng, &[Quality::Draft, Quality::High]),
+        cancel_while_printing: rng.bounded(2) == 0,
+    }
+}
+
+/// A medium, sometimes one that breaks a rule.
+fn any_media(rng: &mut SplitMix64) -> Media {
+    let mut m = media_kind(rng.bounded(6));
+    if rng.bounded(5) == 0 {
+        m.width = Hmm(0);
+    }
+    m
+}
+
+fn medias(rng: &mut SplitMix64) -> Vec<Media> {
+    (0..rng.bounded(4))
+        .map(|_| media_kind(rng.bounded(6)))
+        .collect()
+}
+
+fn report(rng: &mut SplitMix64) -> Option<CapabilityReport> {
+    (rng.bounded(4) > 0).then(|| CapabilityReport {
+        inputs: (rng.bounded(2) == 0)
+            .then(|| (0..rng.bounded(4)).map(|_| input_form(rng)).collect()),
+        supported: (rng.bounded(2) == 0).then(|| medias(rng)),
+        loaded: (rng.bounded(2) == 0).then(|| any_media(rng)),
+        features: (rng.bounded(2) == 0).then(|| features(rng)),
+    })
+}
+
+fn capabilities(rng: &mut SplitMix64) -> PrinterCapabilities {
+    PrinterCapabilities {
+        inputs: (0..rng.bounded(4)).map(|_| input_form(rng)).collect(),
+        media: MediaSupport {
+            supported: medias(rng),
+            loaded: (rng.bounded(2) == 0).then(|| media_kind(rng.bounded(6))),
+            custom: None,
+            resolved: Vec::new(),
+        },
+        features: features(rng),
+        status_model: StatusModel {
+            unsolicited: false,
+            poll_idle: true,
+            poll_busy: false,
+            completion: Completion::Reported,
+            page_flow: PageFlow::Stream,
+        },
+    }
+}
+
+/// Is `narrow` something `held` already allowed?
+fn within(narrow: &InputForm, held: &InputForm) -> bool {
+    match (narrow, held) {
+        (InputForm::Raster(n), InputForm::Raster(h)) => {
+            n.layouts.iter().all(|l| h.layouts.contains(l))
+                && n.resolutions.iter().all(|r| h.resolutions.contains(r))
+                && n.max_width_px <= h.max_width_px
+                && h.max_length_px
+                    .is_none_or(|max| n.max_length_px.is_some_and(|m| m <= max))
+        }
+        _ => narrow == held,
+    }
+}
+
+type Layers = (
+    PrinterCapabilities,
+    Option<CapabilityReport>,
+    Option<CapabilityReport>,
+);
+
+fn layers(rng: &mut SplitMix64) -> Layers {
+    (capabilities(rng), report(rng), report(rng))
+}
+
+fn never_adds((fixed, discovered, live): &Layers) -> bool {
+    let out = merge(fixed, discovered.as_ref(), live.as_ref());
+    let forms = out
+        .inputs
+        .iter()
+        .all(|n| fixed.inputs.iter().any(|h| within(n, h)));
+    let media = out
+        .media
+        .supported
+        .iter()
+        .all(|m| fixed.media.supported.contains(m));
+    let f = &out.features;
+    let features = f.duplex <= fixed.features.duplex
+        && f.cancel_while_printing <= fixed.features.cancel_while_printing
+        && f.colors.iter().all(|c| fixed.features.colors.contains(c))
+        && f.qualities
+            .iter()
+            .all(|q| fixed.features.qualities.contains(q))
+        && f.native_copies <= fixed.features.native_copies.max(1)
+        && (f.cut == CutSupport::None
+            || f.cut == fixed.features.cut
+            || fixed.features.cut == CutSupport::Both);
+    forms && media && features
+}
+
+fn latest_loaded_wins((fixed, discovered, live): &Layers) -> bool {
+    let said = [discovered, live]
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.loaded.as_ref())
+        .last();
+    let want = match said {
+        Some(m) => m.validate().is_ok().then(|| m.clone()),
+        None => fixed.media.loaded.clone(),
+    };
+    merge(fixed, discovered.as_ref(), live.as_ref())
+        .media
+        .loaded
+        == want
+}
+
+#[test]
+fn pm_p5_merge_never_adds_and_loaded_follows_the_latest_source() {
+    holds_and_kills(layers, never_adds, Flaw::ReportAddsInputs);
+    holds_and_kills(layers, latest_loaded_wins, Flaw::FixedLoadedWins);
+}
+
+fn resolved_of(media: Media, fits: bool) -> ResolvedMedia {
+    let fixed = match media.length {
+        MediaLength::Fixed(length) => Some(length),
+        MediaLength::Continuous { .. } => None,
+    };
+    let (min, max) = match media.length {
+        MediaLength::Fixed(length) => (length, length),
+        MediaLength::Continuous { min, max } => (min, max),
+    };
+    let px = |h: Hmm| h.to_px(300).unwrap_or(0);
+    ResolvedMedia {
+        dpi_x: 300,
+        dpi_y: 300,
+        // Too wide by far when it must not fit.
+        printable_width_px: if fits { 1 } else { u32::MAX },
+        printable_height_px: fixed.map(|_| 1),
+        min_length_px: px(min).max(1),
+        max_length_px: px(max),
+        offset_x_px: 0,
+        offset_y_px: 0,
+        media,
+    }
+}
+
+/// What is loaded, and a table with good and impossible entries.
+type Table = (Option<Media>, Vec<(u64, bool)>);
+
+fn table(rng: &mut SplitMix64) -> Table {
+    // Kinds 0 and 2 have the same size and different forms; 1 is a roll of
+    // the width of none of them, so make one below.
+    let loaded = (rng.bounded(4) > 0).then(|| roll_or_piece(rng.bounded(2)));
+    let entries = (0..rng.bounded(5))
+        .map(|_| (rng.bounded(2), rng.bounded(3) > 0))
+        .collect();
+    (loaded, entries)
+}
+
+/// A die-cut piece and a continuous roll of the same width.
+fn roll_or_piece(kind: u64) -> Media {
+    let piece = media_kind(2);
+    match kind {
+        0 => piece,
+        _ => standard::continuous_roll(piece.width, Hmm(1_000), Hmm(50_000)),
+    }
+}
+
+#[test]
+fn pm_p14_resolve_returns_only_valid_entries_for_the_loaded_medium() {
+    fn prop((loaded, entries): &Table) -> bool {
+        let support = MediaSupport {
+            loaded: loaded.clone(),
+            resolved: entries
+                .iter()
+                .map(|&(kind, fits)| resolved_of(roll_or_piece(kind), fits))
+                .collect(),
+            ..MediaSupport::default()
+        };
+        support.resolve(&MediaRequest::Loaded).iter().all(|r| {
+            r.validate().is_ok()
+                && loaded.as_ref().is_some_and(|m| {
+                    matches!(m.length, MediaLength::Fixed(_))
+                        == matches!(r.media.length, MediaLength::Fixed(_))
+                })
+        })
+    }
+    holds_and_kills(table, prop, Flaw::LoadedByWidthOnly);
+    holds_and_kills(table, prop, Flaw::SkipValidation);
+}
+
+#[test]
+fn pm_p15_only_a_valid_supported_or_in_range_medium_is_printable() {
+    fn gen(rng: &mut SplitMix64) -> (Vec<Media>, bool, Media) {
+        (medias(rng), rng.bounded(2) == 0, any_media(rng))
+    }
+    fn prop((supported, custom, media): &(Vec<Media>, bool, Media)) -> bool {
+        let mut caps = capabilities(&mut SplitMix64::new(1));
+        caps.media.supported = supported.clone();
+        caps.media.custom = custom.then_some(CustomRange {
+            min_width: Hmm(0),
+            max_width: Hmm(u32::MAX),
+            min_length: Hmm(0),
+            max_length: Hmm(u32::MAX),
+        });
+        let yes = caps.can_print_media(media);
+        let listed = supported.iter().any(|m| {
+            (m.width, m.length, m.form, m.shape, m.colorants)
+                == (
+                    media.width,
+                    media.length,
+                    media.form,
+                    media.shape,
+                    media.colorants,
+                )
+        });
+        (!yes || media.validate().is_ok())
+            && (!listed || media.validate().is_err() || yes)
+            && (!yes || listed || *custom)
+    }
+    holds_and_kills(gen, prop, Flaw::SkipValidation);
 }

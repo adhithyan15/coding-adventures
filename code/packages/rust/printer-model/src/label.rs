@@ -16,8 +16,6 @@
 //! Thirteen digits hold 65 bits, one more than needed, so the first digit is at
 //! most `F`.
 
-use crate::Switches;
-
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// 64 bits naming a job on its label. Derived by the queue (PRN09).
@@ -68,10 +66,6 @@ impl LabelId {
 
     /// Strict parse of a scanned or typed label.
     pub fn parse(text: &str) -> Result<LabelId, LabelIdError> {
-        Self::parse_with(text, Switches::SOUND)
-    }
-
-    pub(crate) fn parse_with(text: &str, s: Switches) -> Result<LabelId, LabelIdError> {
         let bytes = text.as_bytes();
         if bytes.len() != 14 {
             return Err(LabelIdError::Length);
@@ -81,7 +75,7 @@ impl LabelId {
         }
         let mut value: u64 = 0;
         for (i, &byte) in bytes[1..].iter().enumerate() {
-            let byte = if s.lowercase_alias {
+            let byte = if flawed!(LowercaseAlias) {
                 byte.to_ascii_uppercase()
             } else {
                 byte

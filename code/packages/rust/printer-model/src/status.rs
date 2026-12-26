@@ -5,8 +5,6 @@ use alloc::vec::Vec;
 
 use print_media::Media;
 
-use crate::Switches;
-
 /// The most reasons one status lists.
 pub const MAX_REASONS: usize = 16;
 
@@ -130,14 +128,10 @@ impl ReasonList {
 
     /// Adds a reason, merging with an entry of the same kind.
     pub fn insert(&mut self, reason: Reason) {
-        self.insert_with(reason, Switches::SOUND);
-    }
-
-    pub(crate) fn insert_with(&mut self, reason: Reason, s: Switches) {
         match self.items.binary_search_by_key(&reason.kind, |r| r.kind) {
             Ok(i) => {
                 let held = &mut self.items[i].severity;
-                *held = if s.last_severity_wins {
+                *held = if flawed!(LastSeverityWins) {
                     reason.severity
                 } else {
                     (*held).max(reason.severity)
@@ -290,10 +284,6 @@ pub enum DeviceKind {
 
 /// The changes that turn `old` into `new`. Equal statuses give none.
 pub fn diff_status(old: &PrinterStatus, new: &PrinterStatus) -> Vec<DeviceKind> {
-    diff_with(old, new, Switches::SOUND)
-}
-
-pub(crate) fn diff_with(old: &PrinterStatus, new: &PrinterStatus, s: Switches) -> Vec<DeviceKind> {
     let mut out = Vec::new();
     if old.state != new.state {
         out.push(DeviceKind::StatusChanged {
@@ -303,7 +293,7 @@ pub(crate) fn diff_with(old: &PrinterStatus, new: &PrinterStatus, s: Switches) -
     }
     // Cleared first: with a full list, applying in order never overflows.
     for r in old.reasons.as_slice() {
-        if new.reasons.severity(r.kind).is_none() && !s.no_cleared {
+        if new.reasons.severity(r.kind).is_none() && !flawed!(NoCleared) {
             out.push(DeviceKind::ReasonCleared(r.kind));
         }
     }

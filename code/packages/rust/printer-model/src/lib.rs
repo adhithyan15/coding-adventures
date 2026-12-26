@@ -13,7 +13,8 @@
 //! | ticket | how should a job be printed ([`JobTicket`]) |
 //! | [`compact`] | the same status in a dozen bytes |
 //!
-//! | [`PrinterCapabilities`] | what can this printer do |
+//! | [`PrinterCapabilities`] | what can this printer do ([`merge`]) |
+//! | [`PrintEvent`] | what is published about devices and jobs |
 //! | [`DeviceJob`] | the device-ready pages of one job |
 //! | [`PrintDevice`] | the seam every driver implements |
 //!
@@ -41,11 +42,32 @@ extern crate alloc;
 #[rustfmt::skip]
 pub mod capabilities;
 
+/// Is the named deliberate defect switched on?
+///
+/// Each numbered property must be able to fail, so the crate's own unit tests
+/// can bring back one bug at a time (see `flaws.rs`). Outside `cfg(test)` this
+/// expands to the constant `false`: the list of defects and the switch do not
+/// exist in the library anyone else builds, and no feature can turn them on.
+macro_rules! flawed {
+    ($name:ident) => {{
+        #[cfg(test)]
+        let on = crate::flaws::is_on(crate::flaws::Flaw::$name);
+        #[cfg(not(test))]
+        let on = false;
+        on
+    }};
+}
+
+#[cfg(test)]
+extern crate std;
+
 mod caps;
 pub mod compact;
 mod device;
+mod events;
 mod job;
 mod label;
+mod merge;
 mod status;
 mod ticket;
 
@@ -64,7 +86,11 @@ pub use device::{
 pub use device_identity::{
     BoundedText, DeviceAddress, DeviceIdentity, DeviceMode, Redacted, UsbIds,
 };
+pub use events::{
+    ConfirmSource, DeviceKey, DeviceKeyError, JobKey, JobKind, PrintEvent, MAX_DEVICE_KEY,
+};
 pub use job::{ByteSource, DeviceJob, JobSourceError, PageData};
+pub use merge::{merge, CapabilityReport};
 
 pub use label::{JobTag, JobTagError, LabelId, LabelIdError, LabelText};
 pub use print_media as media;
@@ -77,37 +103,8 @@ pub use ticket::{
     MAX_VENDOR_KEY, MAX_VENDOR_OPTIONS, MAX_VENDOR_VALUE,
 };
 
-/// Test-only switches, each bringing back one bug. Production always uses
-/// [`Switches::SOUND`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Switches {
-    pub swap_sides_orientation: bool,
-    pub trust_length: bool,
-    pub last_severity_wins: bool,
-    pub no_cleared: bool,
-    pub lowercase_alias: bool,
-    pub delta_by_age: bool,
-    pub apply_drops_system: bool,
-    pub ready_when_stale: bool,
-    pub drop_unmapped: bool,
-    pub decode_keeps_reserved: bool,
-}
-
-impl Switches {
-    pub(crate) const SOUND: Switches = Switches {
-        swap_sides_orientation: false,
-        trust_length: false,
-        last_severity_wins: false,
-        no_cleared: false,
-        lowercase_alias: false,
-        delta_by_age: false,
-        apply_drops_system: false,
-        ready_when_stale: false,
-        drop_unmapped: false,
-        decode_keeps_reserved: false,
-    };
-}
-
+#[cfg(test)]
+mod flaws;
 #[cfg(test)]
 mod property_tests;
 

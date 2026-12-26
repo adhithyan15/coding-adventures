@@ -27,8 +27,6 @@ use print_media::{
     MediaShape, Orientation, RectHmm, Sides,
 };
 
-use crate::Switches;
-
 const VERSION: u8 = 1;
 /// The most copies one ticket may ask for.
 pub const MAX_COPIES: u16 = 999;
@@ -195,10 +193,6 @@ impl JobTicket {
     /// Appends the canonical bytes to `out`. A ticket that does not pass
     /// [`JobTicket::validate`] produces bytes that `decode` refuses.
     pub fn encode(&self, out: &mut Vec<u8>) {
-        self.encode_with(out, Switches::SOUND);
-    }
-
-    pub(crate) fn encode_with(&self, out: &mut Vec<u8>, s: Switches) {
         out.push(VERSION);
         put_request(out, &self.media);
         let orientation = match self.orientation {
@@ -212,7 +206,7 @@ impl JobTicket {
             Sides::TwoLongEdge => 1,
             Sides::TwoShortEdge => 2,
         };
-        if s.swap_sides_orientation {
+        if flawed!(SwapSidesOrientation) {
             out.extend_from_slice(&[sides, orientation]);
         } else {
             out.extend_from_slice(&[orientation, sides]);
@@ -247,10 +241,6 @@ impl JobTicket {
 
     /// Reads exactly one ticket.
     pub fn decode(bytes: &[u8]) -> Result<Self, TicketError> {
-        Self::decode_with(bytes, Switches::SOUND)
-    }
-
-    pub(crate) fn decode_with(bytes: &[u8], s: Switches) -> Result<Self, TicketError> {
         let mut r = Reader(bytes);
         if r.u8()? != VERSION {
             return Err(TicketError::Version);
@@ -296,7 +286,7 @@ impl JobTicket {
         };
         let count = usize::from(r.u8()?);
         let mut vendor = VendorOptions::default();
-        if s.trust_length {
+        if flawed!(TrustLength) {
             vendor.0.reserve(count * 1024);
         }
         if count > MAX_VENDOR_OPTIONS {

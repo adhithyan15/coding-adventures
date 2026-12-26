@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use device_identity::BoundedText;
-use print_media::{Hmm, Media, MediaRequest, ResolvedMedia};
+use print_media::{Hmm, Media, MediaLength, MediaRequest, ResolvedMedia};
 use print_raster::{PixelLayout, Resolution};
 
 use crate::{ColorMode, Quality};
@@ -99,17 +99,38 @@ pub struct MediaSupport {
 
 impl MediaSupport {
     /// The resolved media that satisfy a request, in the driver's order.
-    /// `Loaded` means the loaded medium, and nothing when that is unknown.
+    ///
+    /// `Loaded` means the loaded medium, and nothing when that is unknown: the
+    /// same width (to 1 mm) and the same kind of length, so a die-cut roll
+    /// never resolves to a continuous one. Entries that fail
+    /// [`ResolvedMedia::validate`] are left out: their numbers size buffers.
     pub fn resolve(&self, request: &MediaRequest) -> Vec<ResolvedMedia> {
+        let loaded = self.loaded.as_ref().map(|m| MediaRequest::Size {
+            width: m.width,
+            length: match m.length {
+                MediaLength::Fixed(length) => Some(length),
+                MediaLength::Continuous { .. } => None,
+            },
+        });
+        let wanted = |r: &ResolvedMedia| match request {
+            MediaRequest::Loaded if flawed!(LoadedByWidthOnly) => self
+                .loaded
+                .as_ref()
+                .is_some_and(|m| m.width == r.media.width),
+            // `Size` alone would let a fixed piece match a roll long enough to
+            // cut it from, so the kind of length is compared too.
+            MediaRequest::Loaded => {
+                loaded.as_ref().is_some_and(|l| l.matches(&r.media))
+                    && self.loaded.as_ref().is_some_and(|m| {
+                        matches!(m.length, MediaLength::Fixed(_))
+                            == matches!(r.media.length, MediaLength::Fixed(_))
+                    })
+            }
+            other => other.matches(&r.media),
+        };
         self.resolved
             .iter()
-            .filter(|r| match request {
-                MediaRequest::Loaded => self
-                    .loaded
-                    .as_ref()
-                    .is_some_and(|loaded| loaded.width == r.media.width),
-                other => other.matches(&r.media),
-            })
+            .filter(|r| wanted(r) && (r.validate().is_ok() || flawed!(SkipValidation)))
             .cloned()
             .collect()
     }

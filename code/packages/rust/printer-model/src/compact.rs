@@ -22,7 +22,6 @@
 use alloc::vec::Vec;
 
 use crate::status::{DeviceState, PrinterStatus, ReasonKind, Severity};
-use crate::Switches;
 
 const VERSION: u8 = 1;
 const DELTA: u8 = 0x80;
@@ -188,7 +187,7 @@ pub struct Observed<'a> {
 /// A condition with its own bit counts from `Warning` up; one without sets
 /// `OTHER_FAULT` only when it is an `Error`, so that "toner low" does not make
 /// a working printer look broken. `Report` never counts.
-fn fault_bit(kind: ReasonKind, severity: Severity, s: Switches) -> u32 {
+fn fault_bit(kind: ReasonKind, severity: Severity) -> u32 {
     use printer::*;
     let own = match kind {
         ReasonKind::MediaEmpty => NO_MEDIA,
@@ -211,17 +210,13 @@ fn fault_bit(kind: ReasonKind, severity: Severity, s: Switches) -> u32 {
     };
     match (own, severity) {
         (_, Severity::Report) => 0,
-        (0, Severity::Error) if !s.drop_unmapped => OTHER_FAULT,
+        (0, Severity::Error) if !flawed!(DropUnmapped) => OTHER_FAULT,
         _ => own,
     }
 }
 
 /// The printer word for what was observed.
-pub fn printer_word(observed: &Observed<'_>) -> u32 {
-    word_with(observed, Switches::SOUND)
-}
-
-pub(crate) fn word_with(o: &Observed<'_>, s: Switches) -> u32 {
+pub fn printer_word(o: &Observed<'_>) -> u32 {
     use printer::*;
     let mut word = 0;
     let mut set = |on: bool, bit: u32| word |= if on { bit } else { 0 };
@@ -235,7 +230,7 @@ pub(crate) fn word_with(o: &Observed<'_>, s: Switches) -> u32 {
     if let Some(status) = o.status {
         set(status.state == DeviceState::Processing, PRINTING);
         for r in status.reasons.as_slice() {
-            word |= fault_bit(r.kind, r.severity, s);
+            word |= fault_bit(r.kind, r.severity);
         }
         if status.reasons.overflowed() {
             word |= OTHER_FAULT;
@@ -243,7 +238,7 @@ pub(crate) fn word_with(o: &Observed<'_>, s: Switches) -> u32 {
         idle = status.is_ready();
     }
     let mut blockers = FAULTS | PRINTING | STALE;
-    if s.ready_when_stale {
+    if flawed!(ReadyWhenStale) {
         blockers &= !STALE;
     }
     if idle && word & CONNECTED != 0 && word & blockers == 0 {
@@ -337,10 +332,6 @@ impl Frame {
 
     /// Reads one frame. Reserved bits are ignored.
     pub fn decode(bytes: &[u8]) -> Result<Frame, FrameError> {
-        Self::decode_with(bytes, Switches::SOUND)
-    }
-
-    pub(crate) fn decode_with(bytes: &[u8], s: Switches) -> Result<Frame, FrameError> {
         let Some(&format) = bytes.first() else {
             return Err(FrameError::Length);
         };
@@ -358,7 +349,7 @@ impl Frame {
             return Err(FrameError::Length);
         }
         let mask = |word: u32, known: u32| {
-            if s.decode_keeps_reserved {
+            if flawed!(DecodeKeepsReserved) {
                 word
             } else {
                 word & known
@@ -387,10 +378,6 @@ impl Frame {
     /// changed, a full frame if the set of slots changed, otherwise a delta
     /// listing only the printers whose word differs. An age alone is no change.
     pub fn changes_since(&self, previous: &Frame) -> Option<Frame> {
-        self.changes_with(previous, Switches::SOUND)
-    }
-
-    pub(crate) fn changes_with(&self, previous: &Frame, s: Switches) -> Option<Frame> {
         let find = |slot: u8| previous.printers.iter().find(|e| e.slot == slot);
         if self.printers.len() != previous.printers.len()
             || self.printers.iter().any(|e| find(e.slot).is_none())
@@ -401,7 +388,8 @@ impl Frame {
             .printers
             .iter()
             .filter(|e| {
-                find(e.slot).is_some_and(|p| p.word != e.word || (s.delta_by_age && p.age != e.age))
+                find(e.slot)
+                    .is_some_and(|p| p.word != e.word || (flawed!(DeltaByAge) && p.age != e.age))
             })
             .copied()
             .collect();
@@ -421,15 +409,11 @@ impl Frame {
     ///
     /// Ordering and replay are the sealed channel's job (DIO08).
     pub fn apply(&mut self, later: &Frame) {
-        self.apply_with(later, Switches::SOUND);
-    }
-
-    pub(crate) fn apply_with(&mut self, later: &Frame, s: Switches) {
         if !later.delta {
             self.clone_from(later);
             return;
         }
-        if !s.apply_drops_system {
+        if !flawed!(ApplyDropsSystem) {
             self.system = later.system;
         }
         for update in &later.printers {
