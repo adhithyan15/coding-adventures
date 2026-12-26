@@ -105,7 +105,8 @@ pub trait Connector {
 /// A monotonic clock, for the overall deadline.
 pub trait Clock {
     /// Time since any fixed origin. It should not go backwards; if it does,
-    /// the client keeps the latest time it has seen.
+    /// a backward step costs nothing; every forward step counts, including one
+    /// that recovers from a backward step.
     fn now(&self) -> Duration;
 }
 
@@ -367,7 +368,7 @@ impl HttpClient {
         let target = request_target(url);
         validate_request_target(&target)?;
         let host_header = host_header(url, host, port);
-        validate_authority(&host_header)?;
+        validate_authority(host, &host_header)?;
         let payload_headers = content_type.map_or_else(String::new, |content_type| {
             format!(
                 "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
@@ -632,12 +633,19 @@ fn validate_header_value(name: &'static str, value: &str) -> Result<(), HttpClie
 /// The host, and port if written, as they go to the connector and into
 /// `Host`. Visible ASCII only: a space would name one thing to the resolver
 /// and another to the server. `%` is refused too, because this client does not
-/// decode a percent-encoded host.
-fn validate_authority(authority: &str) -> Result<(), HttpClientError> {
-    if authority
+/// decode a percent-encoded host. A colon belongs only inside an IPv6
+/// literal's brackets: `url-parser` leaves a port that is not all digits
+/// (`a.test:0x50`) in the host.
+fn validate_authority(host: &str, authority: &str) -> Result<(), HttpClientError> {
+    let graphic = authority
         .bytes()
-        .any(|byte| !byte.is_ascii_graphic() || byte == b'%')
-    {
+        .all(|byte| byte.is_ascii_graphic() && byte != b'%');
+    let colons = if host.starts_with('[') {
+        host.ends_with(']')
+    } else {
+        !host.contains(':')
+    };
+    if !(graphic && colons) {
         return Err(HttpClientError::InvalidHeaderValue { name: "Host" });
     }
     Ok(())
@@ -762,7 +770,7 @@ impl Incoming<'_> {
                     if started || end > STATUS_SLOP {
                         return Ok(self.buffered.drain(..end).collect());
                     }
-                } else {
+                } else if line.iter().any(|&b| !matches!(b, b'\r' | b'\n')) {
                     started = true;
                 }
                 line_start = end;
@@ -961,7 +969,7 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
     if head.is_empty() {
         return Err(HttpClientError::InvalidStatusLine);
     }
-    let parsed = parse_response_head(&head)
+    let mut parsed = parse_response_head(&head)
         .map_err(|error| HttpClientError::Http(redact(error)))?;
 
     // `HTTP/1.x SP 3DIGIT`, then a space or the end of the line.
@@ -1010,6 +1018,11 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
         if parsed.body_kind == BodyKind::UntilEof {
             return Err(HttpClientError::UnsupportedTransferCoding);
         }
+    }
+    // `205 Reset Content` has no body, whatever it declares, as in Chromium's
+    // `HttpStreamParser::CalculateResponseBodySize`.
+    if parsed.head.status == 205 {
+        parsed.body_kind = BodyKind::None;
     }
     Ok(parsed)
 }
