@@ -49,6 +49,7 @@ Returns a list of IR solution nodes, or ``None`` if no pattern matches.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
@@ -470,7 +471,15 @@ def _subst_walk(
     return IRApply(head, tuple(new_args))
 
 
-def _try_compound(lhs: IRNode, rhs: IRNode, var: IRSymbol) -> list[IRNode] | None:
+def _try_compound(
+    lhs: IRNode,
+    rhs: IRNode,
+    var: IRSymbol,
+    *,
+    poly_coeffs: Callable[[IRNode, IRSymbol], tuple[Fraction, ...] | None]
+    | None = None,
+    solve: Callable[[IRNode, IRSymbol], list[IRNode] | None] | None = None,
+) -> list[IRNode] | None:
     """Try to solve by substituting  u = f(var)  and reducing to a
     polynomial in u.
 
@@ -488,7 +497,14 @@ def _try_compound(lhs: IRNode, rhs: IRNode, var: IRSymbol) -> list[IRNode] | Non
        e. For each root u_sol: recursively call ``try_solve_transcendental``
           on  ``f(var) = u_sol``  to invert the outer function.
        f. Collect all resulting x-solutions.
+
+    ``poly_coeffs`` (step 2c) and ``solve`` (step 2e) default to
+    ``_poly_coeffs`` and ``try_solve_transcendental``; a test passes its own.
     """
+    if poly_coeffs is None:
+        poly_coeffs = _poly_coeffs
+    if solve is None:
+        solve = try_solve_transcendental
     # Build the normalised equation expr = 0.
     if isinstance(rhs, IRInteger) and rhs.value == 0:
         diff = lhs
@@ -506,7 +522,7 @@ def _try_compound(lhs: IRNode, rhs: IRNode, var: IRSymbol) -> list[IRNode] | Non
             continue
 
         # Check polynomial structure in sub_sym.
-        coeffs = _poly_coeffs(substituted, sub_sym)
+        coeffs = poly_coeffs(substituted, sub_sym)
         if coeffs is None:
             continue
         deg = len(coeffs) - 1
@@ -524,7 +540,7 @@ def _try_compound(lhs: IRNode, rhs: IRNode, var: IRSymbol) -> list[IRNode] | Non
         for u_sol in sub_solutions:
             fn_of_var = IRApply(IRSymbol(func_name), (var,))
             func_eq = IRApply(_EQ, (fn_of_var, u_sol))
-            inner = try_solve_transcendental(func_eq, var)
+            inner = solve(func_eq, var)
             if inner is not None:
                 all_x.extend(inner)
         if all_x:

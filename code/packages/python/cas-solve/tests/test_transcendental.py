@@ -20,9 +20,9 @@ For the tests that exercise these paths we use one of two strategies:
    ``symbolic_vm.polynomial_bridge`` into ``sys.modules`` so that
    ``_extract_linear`` can handle bare ``x`` and ``n*x`` patterns.
 
-2. **unittest.mock.patch.object** — patches the private helper directly
-   with a pre-cooked return value for tests that need complex polynomial
-   coefficients (compound substitution).
+2. **injected collaborators** — ``_try_compound`` takes its coefficient
+   extractor and its inner solver as arguments, so tests that need complex
+   polynomial coefficients pass their own.
 
 All other helpers (``_frac_ir``, ``_is_const_wrt``, ``_split_equal``,
 ``_solve_linear_for_val``, ``_subst_walk``, ``_substitute_func``,
@@ -35,7 +35,6 @@ import sys
 import types
 from contextlib import contextmanager
 from fractions import Fraction
-from unittest.mock import patch
 
 from _harness import register_class_tests
 from coding_adventures_test_bootstrap import Suite, run_main
@@ -58,11 +57,11 @@ from symbolic_ir import (
     IRApply,
     IRFloat,
     IRInteger,
+    IRNode,
     IRRational,
     IRSymbol,
 )
 
-import cas_solve.transcendental as _mod
 from cas_solve.transcendental import (
     _extract_linear,
     _frac_ir,
@@ -646,43 +645,56 @@ class TestTryLambert:
 # ===========================================================================
 
 
+class _RecordingSolver:
+    """Stands in for the inner solve: remembers each equation, answers [X]."""
+
+    def __init__(self) -> None:
+        self.equations: list[IRApply] = []
+
+    def __call__(self, equation: IRNode, _var: IRSymbol) -> list[IRNode]:
+        assert isinstance(equation, IRApply)
+        self.equations.append(equation)
+        return [X]
+
+
 class TestTryCompound:
     """_try_compound: substitute u = f(x) to reduce to a polynomial."""
 
     def test_degree1_sin_poly(self) -> None:
-        """u = sin(x), degree-1 poly u = 0 → x = arcsin(0) family."""
-        # Patch poly_coeffs to return (0, 1) → linear in u: u + 0 = 0 → u=0
-        # Patch _extract_linear so the inner sin(x)=0 solve succeeds
-        with patch.object(
-            _mod, "_poly_coeffs", return_value=(Fraction(0), Fraction(1))
-        ), patch.object(
-            _mod,
-            "_extract_linear",
-            return_value=(Fraction(1), Fraction(0)),
-        ):
-            result = _try_compound(_sin(X), IRInteger(0), X)
+        """u = sin(x), degree-1 poly u = 0 → one inner solve of sin(x) = u."""
+        solve = _RecordingSolver()
+        # (0, 1) means 0 + 1·u = 0 → u = 0
+        result = _try_compound(
+            _sin(X),
+            IRInteger(0),
+            X,
+            poly_coeffs=lambda _e, _s: (Fraction(0), Fraction(1)),
+            solve=solve,
+        )
 
-        assert result is not None
-        assert len(result) >= 1
+        assert result == [X]
+        assert len(solve.equations) == 1
+        assert solve.equations[0].args[0] == _sin(X)
 
     def test_degree2_quadratic_sin(self) -> None:
         """u² + u = 0 (u = sin(x)) → two sub-solutions {0, −1} → solutions."""
         sin_x = _sin(X)
         # ADD(MUL(sin_x, sin_x), sin_x) models sin²(x) + sin(x)
         lhs = IRApply(ADD, (IRApply(MUL, (sin_x, sin_x)), sin_x))
+        solve = _RecordingSolver()
 
         # (0, 1, 1) means 0 + 1·u + 1·u² → u² + u = 0 → {0, −1}
-        with patch.object(
-            _mod, "_poly_coeffs", return_value=(Fraction(0), Fraction(1), Fraction(1))
-        ), patch.object(
-            _mod,
-            "_extract_linear",
-            return_value=(Fraction(1), Fraction(0)),
-        ):
-            result = _try_compound(lhs, IRInteger(0), X)
+        result = _try_compound(
+            lhs,
+            IRInteger(0),
+            X,
+            poly_coeffs=lambda _e, _s: (Fraction(0), Fraction(1), Fraction(1)),
+            solve=solve,
+        )
 
         assert result is not None
-        assert len(result) >= 2
+        assert len(result) == 2
+        assert len(solve.equations) == 2
 
     def test_bare_var_returns_none(self) -> None:
         """Bare x can't be substituted → None."""
@@ -691,9 +703,12 @@ class TestTryCompound:
 
     def test_poly_coeffs_none_falls_through_to_none(self) -> None:
         """When _poly_coeffs returns None for all heads, return None."""
-        with patch.object(_mod, "_poly_coeffs", return_value=None):
-            result = _try_compound(_sin(X), IRInteger(0), X)
+        solve = _RecordingSolver()
+        result = _try_compound(
+            _sin(X), IRInteger(0), X, poly_coeffs=lambda _e, _s: None, solve=solve
+        )
         assert result is None
+        assert solve.equations == []
 
 
 # ===========================================================================
