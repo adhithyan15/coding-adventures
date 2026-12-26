@@ -11,6 +11,16 @@ document replaces it, because S18 was also taken by the Mosaic capability gate
 
 The procedure is followed by hand. No tool or CI check enforces it.
 
+## Quick reference
+
+| To | Do | Details |
+|---|---|---|
+| Push a warehouse branch | `wpush` (scans first) | [scan](#the-secret-scan), [push](#the-warehouse-push) |
+| Check the gate | queued runs at or below the gate's number | [gate](#the-gate) |
+| Review | `/security-review` plus the per-commit log; skip its push step | [review](#using-security-review-on-warehouse-work) |
+| Release | `release <branch> <title> <body file>` | [release order](#release-order), [`release`](#worked-example) |
+| Restack after a parent's squash | `restack <parent PR number>` | [restack](#after-the-parents-squash-merge) |
+
 ## Why
 
 The repository is on GitHub Actions' free plan and the owner cannot pay for
@@ -196,8 +206,10 @@ scan() (   # 0 = clean, 1 = hit, 2 = could not look
   trap 'rm -rf "$t"' EXIT
   git fetch -q origin --prune || exit 2
   range="HEAD --not --remotes=origin"
-  git log --diff-merges=cc --name-only --format= $range > "$t/names" || exit 2
+  git -c core.quotePath=false log --diff-merges=cc --name-only --format= $range > "$t/names" || exit 2
   git log -p --cc --text --no-color --no-ext-diff --no-textconv $range > "$t/log" || exit 2
+  # --cc hides a binary merge resolution behind "Binary files differ"
+  git log --remerge-diff --text -p --no-color --no-ext-diff --no-textconv $range >> "$t/log" || exit 2
   hit=0
   look() {   # grep: 0 is a hit, 1 is clean, anything else is an error
     LC_ALL=C grep -a "$@"
@@ -206,11 +218,11 @@ scan() (   # 0 = clean, 1 = hit, 2 = could not look
   look -Ei '(^|/)(\.env(\..*)?|[^/]*\.env|\.netrc|id_(rsa|ed25519)|credentials(\.json)?|[^/]*\.(pem|key|p12|pfx))$' "$t/names"
   # added lines and commit messages only
   LC_ALL=C grep -aE '^([ +]?\+|    )' "$t/log" > "$t/added"; [ $? -le 1 ] || exit 2
-  # token formats, case as issued
-  look -E 'A[KS]IA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}' "$t/added"
-  look -E '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20}|sk_live_[A-Za-z0-9]|AIza[0-9A-Za-z_-]{35}' "$t/added"
-  look -E 'xox[abprs]-[A-Za-z0-9-]{10}|xapp-[A-Za-z0-9-]{10}|hooks\.slack\.com/services/' "$t/added"
-  look -E 'PRIVATE[ ]KEY|://[^/ :@]+:[^/ @]+@|Bearer [A-Za-z0-9._-]{20,}' "$t/added"
+  # token formats, case as issued, in content and in file names
+  look -E 'A[KS]IA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}' "$t/added" "$t/names"
+  look -E '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20}|sk_live_[A-Za-z0-9]|AIza[0-9A-Za-z_-]{35}' "$t/added" "$t/names"
+  look -E 'xox[abprs]-[A-Za-z0-9-]{10}|xapp-[A-Za-z0-9-]{10}|hooks\.slack\.com/services/' "$t/added" "$t/names"
+  look -E 'PRIVATE[ ]KEY|://[^/ :@]*:[^/ @]+@|Bearer [A-Za-z0-9._-]{20,}' "$t/added" "$t/names"
   # suspicious names being assigned, any case
   q="[\"']"
   look -Ei "aws_secret_access_ke[y]|(password|passwd|secret|token|api_?key)$q?[[:space:]]*[:=][[:space:]]*$q?[A-Za-z0-9/+_.=-]{6,}" "$t/added"
@@ -247,17 +259,19 @@ git commit                             # with this branch's trailers
 ### The warehouse push
 
 A branch with an open PR is no longer a warehouse branch: a push to it is a
-release. `wpush` refuses it.
+release. `wpush` scans, then refuses such a branch, immediately before pushing.
 
 ```bash
 wpush() {   # warehouse push of the current branch
   r=repos/adhithyan15/coding-adventures
   b=$(git branch --show-current)
   if [ -z "$b" ] || [ "$b" = main ]; then echo "STOP: not on a work branch"; return 1; fi
+  case $b in *[!A-Za-z0-9/._-]*) echo "STOP: branch name is not plain"; return 1 ;; esac
+  scan || return 1
   open=$(gh api "$r/pulls?head=adhithyan15:$b&state=open" --jq '.[].number') ||
     { echo "STOP: could not ask whether $b has a PR"; return 1; }
   if [ -n "$open" ]; then echo "STOP: $b has open PR $open; this push is a release"; return 1; fi
-  scan && git push -u origin "HEAD:refs/heads/$b" || return 1
+  git push -u origin "HEAD:refs/heads/$b" || return 1
   if [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$(git rev-parse HEAD)" ]
   then echo pushed
   else echo "NOT CONFIRMED"; return 1
@@ -296,7 +310,9 @@ b=warehouse/claude-parser-$(uuid | tr 'A-F' 'a-f')
 ```
 
 Two sessions working on the same topic then cannot pick the same name in any
-practical sense. The prefix says what the branch is for, and it must still
+practical sense. Use only letters,
+digits, `/`, `.`, `_` and `-`: the recipes put names into URLs unescaped.
+The prefix says what the branch is for, and it must still
 match the patterns the session is allowed to push (`venture/`,
 `claude/venture-`, and so on). A session restricted to one granted branch name
 cannot choose names at all. Branches that already exist keep their names,
@@ -447,6 +463,8 @@ restack() {   # usage: restack <parent PR number>, on the child, tree clean
   # the child's own change, before anything is merged
   old=$(git merge-base HEAD "$P") || return 1
   git diff --text "$old" HEAD > "$(git rev-parse --git-dir)/child-before.diff"
+  git -c core.quotePath=false diff --no-renames --name-only "$old" HEAD \
+    > "$(git rev-parse --git-dir)/child-files"
 
   git merge --no-edit "$P" || { echo "STOP: resolve, commit, then run the rest by hand"; return 1; }
 
@@ -475,17 +493,29 @@ discards the other side, so it is correct **only** under the three tests shown.
 `P`): with `P` already merged, run `git merge origin/main`, and resolve each
 conflict keeping `main`'s version of the parent's work plus the child's change.
 Git keeps files the parent added even if the squash does not have them, so then
-remove what the squash removed:
+remove what the squash removed. A path the child edited, or that `main` has
+again since the squash, is **kept** and reported: decide about each by hand.
 
 ```bash
-git diff --no-renames --diff-filter=D --name-only "$P" "$S"          # read the list
-git diff --no-renames --diff-filter=D --name-only -z "$P" "$S" |
-  xargs -0 -r git rm -q --ignore-unmatch --
-git diff --cached --quiet || git commit -m "Remove files the parent's squash removed"
+n=<parent PR number>
+r=repos/adhithyan15/coding-adventures
+d=$(git rev-parse --git-dir)
+read -r merged S P <<<"$(gh api "$r/pulls/$n" --jq '"\(.merged) \(.merge_commit_sha) \(.head.sha)"')"
+if [ "$merged" != true ] || [ ! -f "$d/child-files" ]; then
+  echo "STOP: the PR is not merged, or restack has not run here"
+else
+  git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only "$P" "$S" |
+  while IFS= read -r f; do
+    if grep -qxF -- "$f" "$d/child-files"; then echo "KEPT, the child edited it: $f"
+    elif git cat-file -e "origin/main:$f" 2>/dev/null; then echo "KEPT, main has it: $f"
+    else git rm -q --ignore-unmatch -- "$f" && echo "removed: $f"
+    fi
+  done
+  git diff --cached --quiet || git commit -m "Remove files the parent's squash removed"
+fi
 ```
 
-(`P` is the parent PR's `head.sha`, `S` its `merge_commit_sha`.) The comparison
-below is mandatory on this path too.
+The comparison below is mandatory on this path too.
 
 **Always finish by reading what the child now changes, against what it changed
 before:**
@@ -541,7 +571,7 @@ a new one. Not every workflow cancels, so old runs can also pile up.
 - **Batch.** A push carries everything known at that moment. Low and nit
   findings ride the next push that is happening anyway; they never cause one.
 - Fixes you are not ready to spend CI on go to a side branch,
-  `<branch>-next` (a warehouse push, free), and are merged in with the next
+  `<branch>-next-<uuid>` (a warehouse push, free), and are merged in with the next
   release push, after review.
 - **Never push only to change text.** Edit the PR body through the API, which
   starts no run:
@@ -660,6 +690,7 @@ release() {   # usage: release <branch> <PR title> <PR body file>
   if [ "$queued" -gt 75 ]; then echo "gate closed: $queued"; return 1; fi
 
   git fetch -q origin --prune || return 1
+  case $b in *[!A-Za-z0-9/._-]*) echo "STOP: branch name is not plain"; return 1 ;; esac
   head=$(git rev-parse -q --verify "origin/$b^{commit}") || { echo "STOP: no origin/$b"; return 1; }
 
   # one release per head: no open PR, and no past PR of exactly this commit
@@ -679,6 +710,7 @@ release() {   # usage: release <branch> <PR title> <PR body file>
     sed -n 's/^Warehouse-Parent: //p' | head -1)
   if [ -z "$parent" ]; then echo "STOP: $b records no Warehouse-Parent"; return 1; fi
   pb=${parent%@*}
+  case $pb in *[!A-Za-z0-9/._-]*) echo "STOP: parent name is not plain"; return 1 ;; esac
   if [ "$pb" != main ]; then
     merged=$(gh api "$r/pulls?head=adhithyan15:$pb&state=all" \
       --jq '.[] | select(.merged_at) | "\(.number) \(.merge_commit_sha)"' | head -1)
