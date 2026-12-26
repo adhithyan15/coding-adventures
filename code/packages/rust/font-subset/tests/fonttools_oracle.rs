@@ -176,11 +176,11 @@ fn a_composite_glyph_survives_with_its_components() {
 fn subsets_of_tamil_and_japanese_are_readable_too() {
     for (path, glyphs) in [
         (
-            "../../../learning/human-languages/_fonts/NotoSansTamil-Static.ttf",
+            "../../../fixtures/fonts/NotoSansTamil-Static.ttf",
             vec![0u16, 5, 20, 60],
         ),
         (
-            "../../../learning/human-languages/_fonts/NotoSansJP-Subset.ttf",
+            "../../../fixtures/fonts/NotoSansJP-Subset.ttf",
             vec![0u16, 3, 9],
         ),
     ] {

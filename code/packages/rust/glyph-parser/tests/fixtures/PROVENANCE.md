@@ -61,6 +61,9 @@ is exactly the thing this file exists to notice.
 | `NotoSansJP-Subset.ttf` | SIL OFL 1.1 | Short `loca`; CJK, the case that forces subsetting |
 
 All three already lived in the repository; none was added for this crate.
+All three are read from `code/fixtures/fonts/`. The two Noto fonts were moved
+there from the human-languages curriculum's `_fonts/` (REPO01 1c), byte for
+byte, so the oracle's digests did not change; only the `FONT` path lines did.
 
 ## `synthetic.ttf`
 

@@ -201,12 +201,12 @@ fn an_embedded_latin_subset_renders_and_extracts() {
 fn embedded_tamil_and_japanese_render_and_extract() {
     for (font, text, name) in [
         (
-            "../../../learning/human-languages/_fonts/NotoSansTamil-Static.ttf",
+            "../../../fixtures/fonts/NotoSansTamil-Static.ttf",
             "\u{0B85}\u{0B86}",
             "tamil",
         ),
         (
-            "../../../learning/human-languages/_fonts/NotoSansJP-Subset.ttf",
+            "../../../fixtures/fonts/NotoSansJP-Subset.ttf",
             "\u{3042}",
             "japanese",
         ),
@@ -235,11 +235,11 @@ fn embedded_tamil_and_japanese_render_and_extract() {
 fn the_embedded_font_is_much_smaller_than_the_original() {
     let original = std::fs::read(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../learning/human-languages/_fonts/NotoSansJP-Subset.ttf"),
+            .join("../../../fixtures/fonts/NotoSansJP-Subset.ttf"),
     )
     .expect("font fixture");
     let (pdf, _) = pdf_with_embedded_text(
-        "../../../learning/human-languages/_fonts/NotoSansJP-Subset.ttf",
+        "../../../fixtures/fonts/NotoSansJP-Subset.ttf",
         "\u{3042}",
     );
     assert!(

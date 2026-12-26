@@ -104,7 +104,9 @@ permissions:
 # code/learning/human-languages is ~740 MB in ~313,000 files, about 60% of the
 # repository, and almost no job reads it. Non-cone mode is required: cone mode
 # cannot express "everything except this directory". The 2.4 MB _fonts folder
-# stays because rust/font-subset, glyph-parser and pdf read it. Jobs that do read
+# stays because the curriculum's own TypeScript packages (script-ductus,
+# language-ladder) read it; the Rust font crates read code/fixtures/fonts since
+# REPO01 1c. Jobs that do read
 # the corpus keep a full checkout: the contracts job always, and the build job
 # when the human-language-corpus gate fires. See code/specs/ci-gate-registry.md.
 #
