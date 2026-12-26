@@ -3,14 +3,18 @@
 
 mod common;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use common::*;
 use mosaic_agent::*;
 use mosaic_host_vectors::run::{DriveError, Driver, Progress};
 use mosaic_host_vectors::schema::{
     Action, Fixture, Profile, Risk, Role, Step, StepOutcome, Target, TextClass, VectorGrant,
 };
+use mosaic_kit::{authored_name, Actor, DispatchSink, EventName, SinkRefused};
 use mosaic_kit_fake::{
-    AgentDriver, ClockFault, InputDriver, Mounted, Press, RecordKind, RecordedBy, MAX_RECORDS,
+    AgentDriver, ClockFault, InputDriver, Key, Mounted, Press, RecordKind, RecordedBy, MAX_RECORDS,
 };
 use mosaic_semantics::{ActionKind, Limits, NodeId, RiskClass};
 
@@ -110,7 +114,11 @@ fn a_held_reference_lasts_one_vector() {
     let vector =
         mosaic_host_vectors::parse::parse(mosaic_host_vectors::corpus::HOST_BUTTON[0].1.as_bytes())
             .unwrap();
-    let grant = VectorGrant::default();
+    // Focusing "Save" needs the authority to press it.
+    let grant = VectorGrant {
+        max_risk: Risk::Irreversible,
+        ..VectorGrant::default()
+    };
     let other = Fixture::Component {
         component: "HostButton".into(),
         props: mosaic_host_vectors::json::parse(r#"{"label":"Send","onClick":"onSend"}"#).unwrap(),
@@ -207,8 +215,8 @@ fn the_agent_driver_says_what_it_cannot_do() {
     for &action in Action::ALL {
         let want = match action {
             // A button's invoke is irreversible: above this ceiling.
-            Action::Invoke => StepOutcome::NeedsConfirmation,
-            Action::Focus => StepOutcome::Done,
+            // Focus aims a press, so it is judged like one.
+            Action::Invoke | Action::Focus => StepOutcome::NeedsConfirmation,
             _ => StepOutcome::OutOfGrant,
         };
         assert_eq!(
@@ -219,4 +227,69 @@ fn the_agent_driver_says_what_it_cannot_do() {
     }
     let seen = agent.observe().unwrap().snapshot.unwrap();
     assert_eq!(seen[1].name.as_deref(), Some("Save"));
+}
+
+/// Who a sink was told caused each event.
+#[derive(Clone, Default)]
+struct Actors(Rc<RefCell<Vec<(String, String)>>>);
+
+impl DispatchSink<AgentStamp> for Actors {
+    fn dispatch(&mut self, e: &EventName, a: &Actor<AgentStamp>) -> Result<(), SinkRefused> {
+        let who = format!("{a:?}");
+        let who = who.split(['(', ' ']).next().unwrap_or_default().to_owned();
+        self.0.borrow_mut().push((e.as_str().to_owned(), who));
+        Ok(())
+    }
+}
+
+type TwoButtons = AgentSurface<Mounted<Clock, Actors>, Still, Audit>;
+
+/// "Cancel" and "Delete everything", with the person's focus on "Cancel".
+fn two_buttons() -> (TwoButtons, Actors, NodeId, NodeId) {
+    let sink = Actors::default();
+    let nodes = [
+        button(authored_name!("Cancel"), false, "onCancel"),
+        button(authored_name!("Delete everything"), false, "onDeleteAll"),
+    ];
+    let mut screen =
+        Mounted::new(1, Limits::default(), nodes, Clock::default(), sink.clone()).unwrap();
+    let (cancel, delete) = (screen.buttons()[0], screen.buttons()[1]);
+    screen.key::<AgentStamp>(Key::Tab).unwrap();
+    assert_eq!(screen.focused(), Some(cancel));
+    let surface = AgentSurface::new(screen, Still, Audit::default());
+    (surface, sink, cancel, delete)
+}
+
+fn narrow(actions: Vec<ActionKind>, max_risk: RiskClass) -> Grant {
+    let budget = Budget {
+        acts: 16,
+        snapshots: 1,
+        window_millis: 1,
+        max_snapshot_nodes: 8,
+        max_snapshot_text_bytes: 64,
+    };
+    let mut spec = GrantSpec::read_only(GrantId(9), 1, u64::MAX, budget);
+    spec.actions = actions;
+    spec.max_risk = max_risk;
+    Grant::issue(spec).unwrap()
+}
+
+/// The reviewer's finding M1: a grant that may only move focus, at `Safe`,
+/// aimed the person's next Enter at an irreversible button.
+#[test]
+fn a_focus_only_safe_grant_cannot_redirect_a_persons_enter() {
+    let (mut ui, sink, cancel, delete) = two_buttons();
+    let mut grant = narrow(vec![ActionKind::Focus], RiskClass::Safe);
+    for action in [ActionKind::Invoke, ActionKind::Focus] {
+        assert_eq!(
+            ui.act(&mut grant, delete, action),
+            Ok(ActOutcome::OutOfGrant)
+        );
+    }
+    assert_eq!(ui.host().focused(), Some(cancel));
+    ui.host_mut().key::<AgentStamp>(Key::Enter).unwrap();
+    assert_eq!(
+        *sink.0.borrow(),
+        [("onCancel".to_owned(), "Person".to_owned())]
+    );
 }

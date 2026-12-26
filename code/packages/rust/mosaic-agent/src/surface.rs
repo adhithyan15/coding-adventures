@@ -32,7 +32,7 @@ use std::fmt;
 
 use mosaic_kit::{is_presented, Actor, Eligibility, EventName, Ineligible};
 use mosaic_semantics::{
-    ActionKind, AgentNode, NodeId, RiskClass, Role, SemanticTree, ViewText, ViewValue,
+    ActionKind, AgentNode, Node, NodeId, RiskClass, Role, SemanticTree, ViewText, ViewValue,
 };
 
 use crate::audit::{AuditRecord, AuditSink, Recorded, Request, RequestedBy};
@@ -205,6 +205,29 @@ fn performs(action: ActionKind) -> bool {
     matches!(action, ActionKind::Invoke | ActionKind::Focus)
 }
 
+/// Why `spec` does not cover activating `node` with a key, if it does not.
+///
+/// Anything an element offers besides focus and scrolling may be what a key
+/// does to it, so the grant must cover the riskiest of those: name it, and
+/// reach its class.
+fn press_refusal(node: &Node, spec: &GrantSpec) -> Option<ActOutcome> {
+    let activations = || {
+        ActionKind::ALL
+            .iter()
+            .filter(|&&a| !matches!(a, ActionKind::Focus | ActionKind::ScrollIntoView))
+            .filter_map(|&a| node.risk(a).map(|risk| (a, risk)))
+    };
+    let riskiest = activations().map(|(_, risk)| risk).max()?;
+    let named = activations().all(|(a, risk)| risk < riskiest || spec.actions.contains(&a));
+    if !named {
+        Some(ActOutcome::OutOfGrant)
+    } else if riskiest > spec.max_risk {
+        Some(ActOutcome::NeedsConfirmation)
+    } else {
+        None
+    }
+}
+
 /// Bytes of readable text in one view.
 fn shown_bytes(node: &AgentNode) -> usize {
     let len = |text: &ViewText| match text {
@@ -306,6 +329,13 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             } else {
                 ActOutcome::OutOfGrant
             }));
+        }
+        // Focus decides what a person's next Enter does. Without authority to
+        // do that itself, an agent may not aim it.
+        if action == ActionKind::Focus {
+            if let Some(refusal) = press_refusal(node, spec) {
+                return judged(Err(refusal));
+            }
         }
         // Read now: states change without giving an element a new generation.
         judged(match Eligibility::of(tree).check(target) {
@@ -426,8 +456,12 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             if eligible == Ok(Err(Ineligible::Disabled)) {
                 node.states.disabled = true;
             }
+            // A focus that would be refused as out of the grant is not offered.
+            let unaimable = tree.get(id).ok().and_then(|n| press_refusal(n, spec))
+                == Some(ActOutcome::OutOfGrant);
             node.actions.retain(|&(action, risk)| {
                 eligible == Ok(Ok(()))
+                    && !(action == ActionKind::Focus && unaimable)
                     && performs(action)
                     && spec.actions.contains(&action)
                     && (risk <= spec.max_risk || risk == RiskClass::Irreversible)

@@ -149,7 +149,20 @@ fn every_agent_vector_passes_in_the_modes_it_asks_for() {
 /// that causes the refusal taken away must fail, at the step that expected it.
 #[test]
 fn each_refusal_vector_fails_without_its_cause() {
-    let edits: [(&str, &str, &str, usize); 6] = [
+    let edits: [(&str, &str, &str, usize); 8] = [
+        // With `invoke` granted at its risk, focus may aim the press.
+        (
+            "agent_focus_cannot_aim_a_press",
+            r#""actions": ["focus"]"#,
+            r#""actions": ["focus", "invoke"], "maxRisk": "irreversible""#,
+            0,
+        ),
+        (
+            "agent_focus",
+            r#""grant": { "maxRisk": "irreversible" },"#,
+            "",
+            0,
+        ),
         // An enabled button is not refused.
         (
             "agent_disabled_is_refused_by_either_path",

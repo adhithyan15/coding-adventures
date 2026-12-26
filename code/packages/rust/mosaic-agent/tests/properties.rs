@@ -52,6 +52,24 @@ fn model(host: &Host, spec: &GrantSpec, target: NodeId, action: ActionKind) -> A
             ActOutcome::OutOfGrant
         };
     }
+    if action == ActionKind::Focus {
+        let presses: Vec<_> = ActionKind::ALL
+            .iter()
+            .filter(|&&a| !matches!(a, ActionKind::Focus | ActionKind::ScrollIntoView))
+            .filter_map(|&a| node.risk(a).map(|r| (a, r)))
+            .collect();
+        if let Some(top) = presses.iter().map(|p| p.1).max() {
+            if presses
+                .iter()
+                .any(|&(a, r)| r == top && !spec.actions.contains(&a))
+            {
+                return ActOutcome::OutOfGrant;
+            }
+            if top > spec.max_risk {
+                return ActOutcome::NeedsConfirmation;
+            }
+        }
+    }
     if any(&|s| s.disabled) {
         return ActOutcome::RefusedDisabled;
     }
