@@ -44,7 +44,7 @@ fn edits_preserve_the_invariants() {
         max_secret_bytes: 16,
     };
     check(0x5e4a_0001, 600, move |program| {
-        let mut tree = SemanticTree::new(limits);
+        let mut tree = SemanticTree::new(1, limits);
         let mut issued = Vec::new();
         let mut dead = HashSet::new();
         for step in program.as_chunks::<3>().0 {
@@ -188,7 +188,7 @@ fn a_sensitive_value_never_shows() {
                 invalid: flag == Some(true),
                 ..States::default()
             });
-            let mut tree = SemanticTree::default();
+            let mut tree = SemanticTree::new(1, Limits::default());
             let id = tree.insert(None, node).unwrap();
             let grants = [
                 TextClasses::default(),
@@ -255,7 +255,7 @@ fn every_provenance_under_every_grant() {
                     Number::untrusted(5.0, 0.0, 9.0, 1.0, Origin::Remote).unwrap()
                 }
             };
-            let mut tree = SemanticTree::default();
+            let mut tree = SemanticTree::new(1, Limits::default());
             let node = Node::named(Role::TextField, name)
                 .with_description(text.clone())
                 .with_value(Value::Text(text));
@@ -357,7 +357,7 @@ fn a_host_button_carries_its_semantics_table() {
 /// A name that no longer resolves is reported, not shown as something else.
 #[test]
 fn a_lost_label_is_reported() {
-    let mut tree = SemanticTree::default();
+    let mut tree = SemanticTree::new(1, Limits::default());
     let root = tree
         .insert(None, Node::named(Role::Dialog, authored_name!("Edit")))
         .unwrap();

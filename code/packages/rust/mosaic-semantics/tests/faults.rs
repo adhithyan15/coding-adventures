@@ -16,7 +16,7 @@ fn group() -> Node {
 }
 
 fn root_and_two() -> (SemanticTree, [mosaic_semantics::NodeId; 3]) {
-    let mut tree = SemanticTree::default();
+    let mut tree = SemanticTree::new(1, Limits::default());
     let root = tree.insert(None, group()).unwrap();
     let a = tree.insert(Some(root), button()).unwrap();
     let b = tree.insert(Some(root), button()).unwrap();
@@ -30,7 +30,7 @@ fn a_removed_or_replaced_node_is_refused_everywhere() {
     tree.remove(b).unwrap();
     // `b`'s slot is reused; the old id must not reach the newcomer.
     let newcomer = tree.insert(Some(root), button()).unwrap();
-    assert_eq!(newcomer.parts().0, b.parts().0);
+    assert_eq!(newcomer.parts().1, b.parts().1);
     for old in [a, b] {
         let stale = Err(TreeError::Stale);
         assert_eq!(tree.get(old).map(|_| ()), stale);
@@ -57,7 +57,7 @@ fn a_removed_or_replaced_node_is_refused_everywhere() {
 fn a_forged_id_is_unknown_and_never_indexes_out_of_bounds() {
     let (tree, _) = root_and_two();
     for (slot, generation) in [(3, 0), (u32::MAX, 0), (0, 1), (0, u32::MAX)] {
-        let forged = mosaic_semantics::NodeId::from_parts(slot, generation);
+        let forged = mosaic_semantics::NodeId::from_parts(1, slot, generation);
         assert_eq!(tree.get(forged).err(), Some(TreeError::UnknownNode));
     }
 }
@@ -66,19 +66,22 @@ fn a_forged_id_is_unknown_and_never_indexes_out_of_bounds() {
 fn a_vacant_slot_has_no_node_yet() {
     let (mut tree, [_, a, _]) = root_and_two();
     tree.remove(a).unwrap();
-    let not_issued = mosaic_semantics::NodeId::from_parts(a.parts().0, a.parts().1 + 1);
+    let not_issued = mosaic_semantics::NodeId::from_parts(1, a.parts().1, a.parts().2 + 1);
     assert_eq!(tree.get(not_issued).err(), Some(TreeError::UnknownNode));
 }
 
 #[test]
 fn every_limit_refuses_and_leaves_the_tree_as_it_was() {
-    let mut tree = SemanticTree::new(Limits {
-        max_nodes: 3,
-        max_depth: 2,
-        max_text_bytes: 8,
-        max_relations: 1,
-        max_secret_bytes: 16,
-    });
+    let mut tree = SemanticTree::new(
+        1,
+        Limits {
+            max_nodes: 3,
+            max_depth: 2,
+            max_text_bytes: 8,
+            max_relations: 1,
+            max_secret_bytes: 16,
+        },
+    );
     let root = tree.insert(None, group()).unwrap();
     assert_eq!(tree.insert(None, group()), Err(TreeError::RootExists));
     let child = tree.insert(Some(root), button()).unwrap();
@@ -182,11 +185,14 @@ fn loops_of_relations_terminate_everywhere() {
 #[test]
 fn a_very_deep_tree_costs_no_stack() {
     const LEVELS: u32 = 100_000;
-    let mut tree = SemanticTree::new(Limits {
-        max_nodes: LEVELS,
-        max_depth: LEVELS,
-        ..Limits::default()
-    });
+    let mut tree = SemanticTree::new(
+        1,
+        Limits {
+            max_nodes: LEVELS,
+            max_depth: LEVELS,
+            ..Limits::default()
+        },
+    );
     let root = tree.insert(None, group()).unwrap();
     let mut leaf = root;
     for _ in 1..LEVELS {
@@ -201,7 +207,7 @@ fn a_very_deep_tree_costs_no_stack() {
 
 #[test]
 fn a_replacement_of_a_secret_stays_secret_and_keeps_its_children() {
-    let mut tree = SemanticTree::default();
+    let mut tree = SemanticTree::new(1, Limits::default());
     let secret = tree
         .insert(
             None,
@@ -276,7 +282,7 @@ fn debug_output_never_holds_text() {
         .with_description(text.clone())
         .with_value(Value::Text(text.clone()));
     let number = Number::untrusted(7777.0, 0.0, 9999.0, 1.0, Origin::User).unwrap();
-    let mut tree = SemanticTree::default();
+    let mut tree = SemanticTree::new(1, Limits::default());
     let id = tree.insert(None, node.clone()).unwrap();
     let all = TextClasses::default().with_user().with_remote();
     let printed = format!(
@@ -333,7 +339,7 @@ fn the_rest_of_a_node_survives_the_tree() {
         .live(Politeness::Polite)
         .modal()
         .with_bounds(bounds);
-    let mut tree = SemanticTree::default();
+    let mut tree = SemanticTree::new(1, Limits::default());
     let id = tree.insert(None, node).unwrap();
     assert_eq!(tree.get(id).unwrap().bounds(), Some(bounds));
     let view = tree.agent_view(id, TextClasses::default()).unwrap();
@@ -399,10 +405,13 @@ fn a_nameless_element_cannot_be_made_actionable() {
 #[test]
 fn a_secrets_length_does_not_move_the_shared_budget() {
     let observe = |secret_len: usize| {
-        let mut tree = SemanticTree::new(Limits {
-            max_text_bytes: 200,
-            ..Limits::default()
-        });
+        let mut tree = SemanticTree::new(
+            1,
+            Limits {
+                max_text_bytes: 200,
+                ..Limits::default()
+            },
+        );
         let root = tree.insert(None, group()).unwrap();
         let value = |len| Value::Text(Text::untrusted(&"x".repeat(len), Origin::User).unwrap());
         let field = Node::named(Role::TextField, authored_name!("PIN"))
@@ -421,10 +430,13 @@ fn a_secrets_length_does_not_move_the_shared_budget() {
 
 #[test]
 fn a_secret_has_its_own_cap() {
-    let mut tree = SemanticTree::new(Limits {
-        max_secret_bytes: 4,
-        ..Limits::default()
-    });
+    let mut tree = SemanticTree::new(
+        1,
+        Limits {
+            max_secret_bytes: 4,
+            ..Limits::default()
+        },
+    );
     let text = |s| Value::Text(Text::untrusted(s, Origin::User).unwrap());
     let field = || Node::named(Role::TextField, authored_name!("PIN")).sensitive();
     let too_long = TreeError::SecretTooLong { limit: 4 };
@@ -462,4 +474,25 @@ fn unspeakable_names_are_refused() {
     }
     // A mark on a letter is ordinary writing.
     assert!(slot.name("e\u{0301}", Origin::User).is_ok());
+}
+
+/// L1: an id from one tree means nothing in another.
+#[test]
+fn an_id_from_another_tree_is_refused() {
+    let (first, [_, a, _]) = root_and_two();
+    // Same shape, so the slot and generation both exist in the second tree.
+    let mut second = SemanticTree::new(2, Limits::default());
+    let root = second.insert(None, group()).unwrap();
+    let mine = second.insert(Some(root), button()).unwrap();
+    assert_eq!((mine.parts().1, mine.parts().2), (a.parts().1, a.parts().2));
+    assert!(first.get(a).is_ok());
+    let foreign = Err(TreeError::ForeignTree);
+    assert_eq!(second.get(a).map(|_| ()), foreign);
+    assert_eq!(second.remove(a), foreign);
+    assert_eq!(second.replace(a, button()).map(|_| ()), foreign);
+    assert_eq!(second.set_value(a, None), foreign);
+    assert_eq!(second.insert(Some(a), button()).map(|_| ()), foreign);
+    assert_eq!(second.relate(mine, Relation::Controls, a), foreign);
+    let labelled = Node::button(Name::labelled_by(a));
+    assert_eq!(second.insert(Some(root), labelled).map(|_| ()), foreign);
 }

@@ -3,6 +3,8 @@
 //! ## Generations
 //!
 //! A node lives in a numbered *slot*. A [`NodeId`] is `(slot, generation)`.
+//! The tree's own tag rides along, `(tree, slot, generation)`, so an id from
+//! another tree is refused with [`TreeError::ForeignTree`].
 //! Removing or replacing a node raises the slot's generation, so every id
 //! handed out before is refused with [`TreeError::Stale`].
 //!
@@ -15,8 +17,9 @@
 //! A generation never wraps. A slot that reaches `u32::MAX` is retired and not
 //! used again, because wrapping to 0 would revive the oldest ids.
 //!
-//! An id means something only in the tree that issued it. UI96 binds an agent
-//! grant to one window; keeping one tree per window is the caller's job.
+//! The caller chooses each tree's tag and keeps tags distinct; there is no
+//! global counter here. UI96 binds an agent grant to one window, so a tree is
+//! one window.
 //!
 //! ## Bounds
 //!
@@ -39,6 +42,7 @@ use crate::text::Text;
 /// A generation-tagged reference to a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId {
+    tree: u32,
     slot: u32,
     generation: u32,
 }
@@ -46,13 +50,17 @@ pub struct NodeId {
 impl NodeId {
     /// Rebuild an id received from outside. It is only a claim: every use is
     /// checked against the tree.
-    pub const fn from_parts(slot: u32, generation: u32) -> NodeId {
-        NodeId { slot, generation }
+    pub const fn from_parts(tree: u32, slot: u32, generation: u32) -> NodeId {
+        NodeId {
+            tree,
+            slot,
+            generation,
+        }
     }
 
-    /// `(slot, generation)`.
-    pub const fn parts(self) -> (u32, u32) {
-        (self.slot, self.generation)
+    /// `(tree, slot, generation)`.
+    pub const fn parts(self) -> (u32, u32, u32) {
+        (self.tree, self.slot, self.generation)
     }
 }
 
@@ -113,6 +121,8 @@ pub enum TreeError {
     Stale,
     /// The tree never issued this id.
     UnknownNode,
+    /// The id belongs to a tree with another tag.
+    ForeignTree,
     /// There is already a root.
     RootExists,
     /// The node limit is reached.
@@ -156,6 +166,7 @@ impl fmt::Display for TreeError {
         match self {
             TreeError::Stale => f.write_str("the node was removed or replaced"),
             TreeError::UnknownNode => f.write_str("no such node"),
+            TreeError::ForeignTree => f.write_str("the id belongs to another tree"),
             TreeError::RootExists => f.write_str("the tree already has a root"),
             TreeError::TooManyNodes { limit } => write!(f, "more than {limit} nodes"),
             TreeError::TooDeep { limit } => write!(f, "deeper than {limit} levels"),
@@ -194,6 +205,7 @@ struct Slot {
 
 /// The semantic tree of one window.
 pub struct SemanticTree {
+    tag: u32,
     limits: Limits,
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -212,16 +224,12 @@ impl fmt::Debug for SemanticTree {
     }
 }
 
-impl Default for SemanticTree {
-    fn default() -> Self {
-        SemanticTree::new(Limits::default())
-    }
-}
-
 impl SemanticTree {
-    /// An empty tree with these caps.
-    pub fn new(limits: Limits) -> SemanticTree {
+    /// An empty tree with this tag and these caps. Give every tree that is
+    /// alive at once its own tag: ids are told apart by it.
+    pub fn new(tag: u32, limits: Limits) -> SemanticTree {
         SemanticTree {
+            tag,
             limits,
             slots: Vec::new(),
             free: Vec::new(),
@@ -248,6 +256,7 @@ impl SemanticTree {
 
     fn id_of(&self, slot: u32) -> NodeId {
         NodeId {
+            tree: self.tag,
             slot,
             generation: self.slots[slot as usize].generation,
         }
@@ -255,6 +264,9 @@ impl SemanticTree {
 
     /// The one place an id is trusted. Everything else goes through it.
     fn entry(&self, id: NodeId) -> Result<&Entry, TreeError> {
+        if id.tree != self.tag {
+            return Err(TreeError::ForeignTree);
+        }
         let slot = self
             .slots
             .get(id.slot as usize)
@@ -497,10 +509,7 @@ impl SemanticTree {
         entry.owner = None;
         slot.generation = generation;
         self.text_bytes = total;
-        Ok(NodeId {
-            slot: id.slot,
-            generation,
-        })
+        Ok(NodeId { generation, ..id })
     }
 
     /// Remove `id` and everything under it.
@@ -597,10 +606,10 @@ mod tests {
 
     /// Put slot 0 at a chosen generation, as if it had been reused that often.
     fn tree_at(generation: u32) -> (SemanticTree, NodeId) {
-        let mut tree = SemanticTree::default();
+        let mut tree = SemanticTree::new(1, Limits::default());
         let first = tree.insert(None, button()).unwrap();
         tree.slots[0].generation = generation;
-        (tree, NodeId::from_parts(first.slot, generation))
+        (tree, NodeId::from_parts(1, first.slot, generation))
     }
 
     /// CWE-190: removing at the last generation retires the slot. Were the
@@ -611,9 +620,9 @@ mod tests {
             let (mut tree, id) = tree_at(start);
             tree.remove(id).unwrap();
             let next = tree.insert(None, button()).unwrap();
-            assert_eq!(next.parts(), (1, 0), "the retired slot is not reused");
+            assert_eq!(next.parts(), (1, 1, 0), "the retired slot is not reused");
             assert_eq!(
-                tree.get(NodeId::from_parts(0, 0)).err(),
+                tree.get(NodeId::from_parts(1, 0, 0)).err(),
                 Some(TreeError::Stale)
             );
             assert_eq!(tree.get(id).err(), Some(TreeError::Stale));
@@ -637,7 +646,7 @@ mod tests {
     fn the_last_issued_generation_is_still_usable() {
         let (mut tree, id) = tree_at(u32::MAX - 1);
         let last = tree.replace(id, button()).unwrap();
-        assert_eq!(last.parts(), (0, u32::MAX));
+        assert_eq!(last.parts(), (1, 0, u32::MAX));
         assert!(tree.get(last).is_ok());
         assert_eq!(tree.get(id).err(), Some(TreeError::Stale));
     }
@@ -647,6 +656,7 @@ mod tests {
         for error in [
             TreeError::Stale,
             TreeError::UnknownNode,
+            TreeError::ForeignTree,
             TreeError::RootExists,
             TreeError::TooManyNodes { limit: 1 },
             TreeError::TooDeep { limit: 1 },
