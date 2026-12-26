@@ -5,10 +5,10 @@ A repo-owned DOM for testing React apps, specified in
 `jsdom` under React DOM and Testing Library. It executes nothing, fetches
 nothing and persists nothing.
 
-**Status: slice 2 of BR05 §9, the node tree and `Document`.** React cannot
-render into it yet: events (slice 3), forms (4), selectors (5), style and
-markup (6), mutation observation (7) and the `test-bootstrap --dom` runner
-option (8) are not built.
+**Status: slices 2 and 3 of BR05 §9: the node tree, `Document` and events.**
+Forms (slice 4), selectors (5), style and markup (6), mutation observation (7)
+and the `test-bootstrap --dom` runner option (8) are not built. React has not
+been run against it: that is slice 8.
 
 ## Where it fits
 
@@ -49,6 +49,28 @@ let steps = 0;
 createDomEnvironment({ window: {}, meter: { step: (n) => (steps += n) } });
 ```
 
+## Events
+
+The `window` is never written to, so its three listener methods come back
+from the factory:
+
+```ts
+const { document, MouseEvent } = createDomEnvironment({
+  window: {},
+  reportError: (error) => collected.push(error),
+});
+const box = document.body!.appendChild(document.createElement("input"));
+box.setAttribute("type", "checkbox");
+box.addEventListener("change", () => {});
+box.dispatchEvent(new MouseEvent("click", { bubbles: true })); // toggles
+resetDocument(document); // between tests in one file
+```
+
+`reportError` is told what a listener threw. Leave it out and the error is
+rethrown as an unhandled rejection, which fails a `node:test` file. A string
+is never a listener or a handler, an `on…` attribute is never compiled, and no
+default action navigates or fetches.
+
 ## What is here
 
 | Family (BR05 §4) | Members |
@@ -57,9 +79,13 @@ createDomEnvironment({ window: {}, meter: { step: (n) => (steps += n) } });
 | Document and identity | `ownerDocument`, `defaultView`, `nodeType`, `nodeName`, `localName`, `tagName`, `documentElement`, `head`, `body`, `getElementById`, `firstElementChild` |
 | Attributes and class | `getAttribute`, `setAttribute`, `removeAttribute`, `hasAttribute`, `getAttributeNode`, `attributes`, `id`, `className`, `classList` |
 | Namespaces | `createElementNS`, `namespaceURI` |
+| Event targets | `addEventListener` (`capture`, `once`, `passive`, `signal`), `removeEventListener`, `dispatchEvent`, `on…` handlers, the same three on `window` |
+| Events | `Event`, `UIEvent`, `MouseEvent`, `KeyboardEvent`, `FocusEvent`, `InputEvent`, `SubmitEvent`, `CustomEvent`; `composedPath`, `preventDefault`, both `stop…` |
+| Default actions | checkbox and radio (`checked`, `defaultChecked`), `label`, submit and reset buttons, `form.reset()` |
+| Focus | `focus`, `blur`, `activeElement`, `tabIndex`, `resetDocument` |
 
-A member that BR05 §4 gives to a later slice (`value`, `checked`, `onclick`,
-`focus`, `querySelector`, `style`, `innerHTML`, and so on) throws
+A member that BR05 §4 gives to a later slice (`value`, `click`,
+`querySelector`, `style`, `innerHTML`, and so on) throws
 `DomNotImplementedError`, naming that slice, for reading and for writing:
 assigning to an absent property would silently do nothing. Any other name is
 absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
@@ -70,7 +96,8 @@ absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
 change leaves the tree as it was. `DomRefusedError` is for `script`.
 `DomError` carries a browser's `DOMException` name (`HierarchyRequestError`,
 and so on) without being one. The defaults are in
-[`src/budget.ts`](src/budget.ts).
+[`src/budget.ts`](src/budget.ts). `maxDispatchDepth` bounds how deeply
+listeners can nest dispatches, not how many they make in total.
 
 ## Where it differs from a browser
 
@@ -85,6 +112,10 @@ differences known by design.
 | Nodes cannot be adopted from another environment (`WrongDocumentError`) | each tree has one budget |
 | Refusals are `DomError`, not `DOMException` | the library reads no host global |
 | Members of later slices throw | until those slices |
+| Event init dictionaries and listener options are read as own properties only | CWE-1321 |
+| `timeStamp` numbers the dispatch; it is not a time | no clock |
+| No constraint validation; the `form` attribute throws | slice 4 |
+| `new EventTarget()` is refused | a target belongs to an environment |
 | `maxNodes` and `maxTreeBytes` are per tree, not per document lifetime | live nodes cannot be counted |
 
 The reservations guard against mistakes, not intent: `Object.defineProperty`
