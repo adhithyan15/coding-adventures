@@ -435,7 +435,7 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-F7 | radio reset, missed completion interrupt, queue overflow | `RadioFault`; epoch ends; nothing resent above | new radio handle, rejoin |
 | M-F8 | a forged secured frame with the next sequence number, then the genuine one; frames queued to several destinations, and a broadcast, with one unacknowledged | forgery does not open and leaves the duplicate table alone; one sealed frame outstanding in all, sealed when sent; the broadcast waits unsealed | genuine frame delivered; queue drains in order |
 | M-F9 | unsecured data, routing and command frames, also as a flood, as fragments and through a joiner router | parsed only by the NWK parser or 6LoWPAN's unsecured class; delivered only after that layer's own security check or as a listed kind, rate limited; relay only to the commissioner | secured traffic unaffected; an honest joiner joins once the flood stops |
-| M-F10 | forged polls for a secured child; `set_pending` table full; unauthenticated association left idle | frames stay queued until authenticated poll, confirmation or expiry; pending set for all; association expires | the real child receives its frame |
+| M-F10 | forged polls for a secured child; `set_pending` table full; unauthenticated association left idle | frames stay queued until acknowledged after an authenticated poll, or expiry; pending set for all; association expires | the real child receives its frame |
 
 ### 11.2 Security and persistence
 
