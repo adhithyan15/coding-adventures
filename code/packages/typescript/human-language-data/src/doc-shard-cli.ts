@@ -622,6 +622,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded before its first entry since the Markov chain stopped building
+    // a directed graph it never read (VER31d section 3.1).
+    path: "code/packages/typescript/markov-chain/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: false,

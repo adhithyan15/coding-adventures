@@ -153,6 +153,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // Two sections (0.1.0 and Unreleased), so more than 1; sharded before its
+  // next entry, as CLAUDE.md rule 12 requires of every package (VER31d 3.1).
+  "code/packages/typescript/markov-chain/CHANGELOG.md": 1,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
