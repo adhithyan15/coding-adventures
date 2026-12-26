@@ -1393,9 +1393,11 @@ The report lists all 29 classes of
 
 ### 10.6 Property and fuzz runs that prove nothing
 
-A campaign that generates nothing valid passes. So each states minimums, and
-`Judge` fails below them. Seeds are fixed, so counts are reproducible and a
-record means the same run.
+A campaign that generates nothing valid passes. So each states minimums. In
+slice 4 they are **asserted by the package's own tests, which are head content;
+`Judge` does not check them.** A change that lowers a number, or shortens the
+list of error codes, in those tests still passes the gate. Seeds are fixed in
+the tests, so counts are reproducible.
 
 | Check | Minimum |
 |---|---|
@@ -1405,8 +1407,13 @@ record means the same run.
 | errors | **every** code in the Warrant file's error set is reached at least once across targets |
 | clean report | no crash, timeout or out-of-memory entry |
 
-The initial numbers may be raised by a declaration, not lowered. Fuzz counts
-are kept by the target itself, since the engine does not report them.
+Fuzz counts are kept by the target itself, since the engine does not report
+them.
+
+**Owed to slice 4b: enforcement by the judge.** The tests emit their counts,
+`Judge` checks them against floors read from base, and the error codes come
+from the Warrant file rather than from a list in the test. The floors may then
+be raised by a change, not lowered. None of this is built.
 
 ### 10.7 The test runner's own dependencies (P24, P25, P27)
 
@@ -1541,6 +1548,13 @@ a traced run fail.
 **Done:** the `property`, `fuzz` and `bounds` actions, `dep:pbt` and
 `dep:fuzz`, the §10.4 name check, `lz77/WEAKNESSES.md`.
 
+**The §10.6 minimums are not enforced by the judge.** lz77's `property` and
+`fuzz` tests assert them, and the run meets them, but the numbers and the
+error-code list are in head's test files. The judge checks that the named tests
+ran and passed, not what they counted. So this slice's "a campaign below any
+§10.6 minimum fails" holds only while the tests keep their assertions.
+Enforcement is slice 4b.
+
 **Not done:** `integration`, `bench`, `audit` and their `dep:` actions.
 `integration` cannot be a `ts-node-test`: that rule compiles and measures
 `src/`, not `dist/`. `audit` needs a rule that hands the analyzer the source
@@ -1558,6 +1572,10 @@ Differences from the text above:
   `warrant-names`: `unit` has exactly one `warrant example <name>` per example
   block, `property` one `warrant claim <name>` per claim.
 - Each test action is judged on its own coverage of `src/`.
+- §10.6's minimums are checked by head's tests, not by `Judge`: cases per
+  property, fuzz iterations, accepted decodes and the error-code list. A change
+  can lower them and pass. Slice 4b moves the floors to base and takes the codes
+  from the Warrant file.
 - A Warrant test's name is fixed by the file, so it carries no CWE number.
 - `dep:pbt` and `dep:fuzz` need an explicit `files` list in those packages.
   Both, the plugin change and a speed-up of `fuzzTarget`'s edge collection are
