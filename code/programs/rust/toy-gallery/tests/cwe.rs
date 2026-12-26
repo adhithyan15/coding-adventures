@@ -441,12 +441,20 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     a_bare_name_is_not_looked_up(&dir);
 }
 
-/// On a search path the test controls, the child finds "djpeg" bait on `PATH`
-/// and in its working directory, and runs neither. Unix only: the bait is a
-/// shell script, which Windows would not start whatever the runner did, so
-/// there the absent marker would prove nothing.
+/// Unix only, in two parts.
+///
+/// With the environment cleared, a bare name is still looked up in the C
+/// library's default path (`/bin:/usr/bin`), so `true`, which every unix has
+/// there, is the attack that only the absolute-path check stops.
+///
+/// Then, on a search path the test controls, the child finds "djpeg" bait on
+/// `PATH` and in its working directory, and runs neither. That one needs both
+/// the check and the cleared environment to go before it fires. The bait is a
+/// shell script, which Windows would not start whatever the runner did.
 #[cfg(unix)]
 fn a_bare_name_is_not_looked_up(dir: &std::path::Path) {
+    assert!(std::path::Path::new("/bin/true").is_file());
+    assert_eq!(runner_for("true").run(&request()), Err(RunError::Spawn));
     let marker = dir.join("marker");
     let bait = script(dir, "bait-djpeg", &format!(": > {}", marker.display()));
     assert!(std::path::Path::new(&bait).is_file());
