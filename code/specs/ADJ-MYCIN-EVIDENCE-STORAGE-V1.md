@@ -7,7 +7,9 @@ historical evidence, not validated active packages.
 
 Preserve the complete runtime trees from source-million-v1,
 full-million-curriculum-v1, layout-repair-v2 and showcase-v2 as deterministic ZIP
-assets. Preserve every original member's bytes and logical path, all existing
+assets. The initial change stores source-million-v1 only; the other three sets
+arrive in follow-up changes. Preserve every original member's bytes and logical
+path, all existing
 inventories, weights, native binaries and standalone download archives. A new
 storage index binds archive digests, member digests/lengths and original inventory
 (or ARTIFACTS catalog) digests. No schema relaxation, scan exclusion or invalid
@@ -31,13 +33,6 @@ Tests cover exact reconstruction, all logical inventory payloads, malformed and
 corrupt inputs, path and archive limits, and refusal to overwrite destinations.
 The unchanged repository-wide taxonomy suite must pass. CI adds only stdlib tests
 and archive verification; numerical qualification stays local.
-
-Separately, Venture web acceptance must resolve a patched parse5 while preserving
-its existing jsdom API. First validate a pinned parse5 8.1.1 override with the
-existing interaction tests on supported Node versions and npm audit. If the
-existing CommonJS jsdom requires Node's require(ESM) support, raise the template's
-Node floor accordingly. Do not skip audit, ignore the advisory or reproduce its
-exploit. No numerical dependencies or new dependency names enter medical CI.
 
 Before pushing, obtain an exact-head security review. Monitor all required checks
 and merge only through normal repository protections after the repaired head is
