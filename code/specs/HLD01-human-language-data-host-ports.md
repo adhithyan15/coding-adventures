@@ -384,14 +384,19 @@ of these happens:
   `fs/promises`), `node:child_process` or timers, or uses `process`;
 * (b) a `src/` file that is not an entry (`*-cli.ts`, `cli.ts`) and is not in
   `src/host/` imports `src/host/`, or a file outside this package imports any
-  `src/host/` module other than the facade;
-* (c) a file outside this package imports the facade, unless it is a program or
-  build plugin on a shrink-only list.
+  `src/host/` module by path;
+* (c) a file outside this package imports the facade or
+  `human-language-data/host-adapters` (section 5.2), unless it is a program or
+  build plugin, including its tests, on the shrink-only consumer list
+  `tests/support/host-consumers.json`. The list is checked against the base ref
+  in CI exactly as the facade name list is (section 5.1): adding a consumer
+  fails, and deleting the list does not reset it. It has its own negative
+  control.
 
 It covers static, dynamic, re-export and relative-path imports. This package's
 own tests may import `src/host/`.
 
-The check lands in A0, when most of `src/` still breaks rule (a). A0 therefore
+The check lands in A0a, when most of `src/` still breaks rule (a). A0a therefore
 records each current violator on a shrink-only gap list, which must be empty by
 the end of A6. `lesson-cache.ts` and `narration-cache.ts` are listed as gaps
 until A4.
@@ -437,19 +442,46 @@ forbids. It is allowed only as a migration step, under these conditions.
 * **Removing it is the exit criterion of Phase A.** Phase A is not done while
   `src/host/facade.ts` or the list exists.
 
+### 5.2 The `host-adapters` export
+
+After the facade goes, the programs and build plugins on the consumer list
+still need node adapters, and rule (b) keeps them out of `src/host/`. They get
+**one** subpath export, `human-language-data/host-adapters` (the package is
+`@coding-adventures/human-language-data`), which re-exports the per-capability
+factories and nothing else. There is no combined factory. Only the listed
+consumers may import it (rule (c)).
+
+`package.json` has no `exports` map today, and consumers import
+`.../src/<module>.ts` directly. Adding the map must keep those paths working
+(a `./src/*` entry), with a test. The import check still refuses a `src/host/`
+path from outside, so that entry does not open one.
+
 Compiled entry paths (`dist/*-cli.js`) do not change; `package.json` scripts,
 CI workflows and `script-ductus` depend on them.
 
 ## 6. `required_capabilities.json`
 
 The current manifest is wrong: it says no process access is needed, and the
-package runs Python. It also omits several writers. **A0 declares what the code
-already does. Because it adds capabilities, it follows Spec 13's approval rule:
+package runs Python. It also omits several writers. **A0b, a change to the
+manifest alone, declares what the code already does. Because it adds capabilities, it follows Spec 13's approval rule:
 it does not merge without the owner's signed approval. The coordinator will
-request it when A0 is ready.**
+request it when A0b is ready.**
+
+Later slices do not wait for A0b. A1 onwards may move existing host calls behind
+node adapters before A0b merges. That moves authority the code already uses; it
+doesn't add any. A1 must not add any host operation that the code doesn't
+already perform. **Known gap until A0b merges:** the manifest and the code
+disagree; the manifest says there is no process access and omits writers.
+
+**Open before A1:** the interpreter lookup of section 4.1 reads `PATH` (and, on
+Windows, the allow-listed environment variables) and probes candidate files.
+`src/` reads no environment variable today (section 2); the operating system
+does that lookup inside `spawn`. So A1 needs either a ruling that this is the
+same operation, with `env` `read` rows for those names added to A0b, or a form
+of the lookup that reads nothing new.
 
 Paths are relative to the package root. The current entries write
-`../../learning/...`, which is one level short from there; A0 rewrites them as
+`../../learning/...`, which is one level short from there; A0b rewrites them as
 `../../../learning/...`. The additions, with `S` standing for
 `../../../learning/human-languages/data/scripts` (the manifest spells each path
 out):
@@ -472,7 +504,7 @@ out):
 
 Writes come from `shard-cli`, `doc-shard-cli`, `assessment-artifact-cli`,
 `spanish-a1-mock-audit-cli`, `root-slug-splits-cli`, the script-owner evidence
-generator and the existing generators. A0 enumerates each from the code's own
+generator and the existing generators. A0b enumerates each from the code's own
 path constants, including the `create` and `delete` actions that staging and
 renaming need. **Every write target names a file or a `<dir>.d/*` pattern; no
 `**` over the curriculum root**, which also replaces today's
@@ -537,7 +569,8 @@ must fail.
 
 | Slice | Source | Tests changed |
 |---|---|---|
-| A0 ports, node adapters, fakes, manifest | new `src/ports.ts`, `src/host/`, the import check of section 5.0 with its gap list, `required_capabilities.json` (merges only with the owner's signed approval) | new `tests/support/fakes/*`, adapter contract tests |
+| A0a ports, fakes, import check | new `src/ports.ts` (types only), the check of section 5.0 with its shrink-only violator list; adds no capability and no host adapter, so it is not blocked | new `tests/support/fakes/*`, the check's negative controls |
+| A0b manifest | `required_capabilities.json` only; merges only with the owner's signed approval under Spec 13 | none |
 | A1 readers, scheduler | `modality-owner-read`, `mock-evidence-read`, `curriculum-membership-shards`, `generated-hash-shards`, `book-generation-shards`, `mock-assessment`, `mock-book-prerequisites` | `modality-owner-read`, `mock-assessment`, `curriculum-membership-shards`, `generated-hash-shards`, `grouped-shards`, `modality-manifest` |
 | A2 reporter, generators | `book-cli`, `figure-cli`, `narration-cli`, `modality-cli`, `assessment-artifact-cli` | `book-cli`, `figure-cli`, `narration-cli`, `modality-manifest`, `assessment-artifacts`, `assessment-prerequisites` |
 | A3 reporter, other CLIs | `cli`, `shard-cli`, `doc-shard-cli`, `track-progress-cli`, `plan-cli`, `report-cli`, `gentle-ramp-cli`, `gentle-ramp-snapshot-cli`, `reading-reach-cli`, `mock-stem-coverage-cli`, `root-slug-splits-cli`, `script-owner-evidence-cli`, `spanish-a1-mock-audit-cli` | `cli`, `chapters-shards`, `track-progress`, `plan-cli`, `gentle-ramp`, `gentle-ramp-retirement`, `shard-cli` |
@@ -546,13 +579,13 @@ must fail.
 | A6 write fs | writers in the CLIs, `generated-hash-shards` | `shard-cli`, `doc-shard`, `modality-manifest`, `book-cli`; staged-install fault suites |
 | A7 runner-neutral tests | none | replace `import.meta.glob` with a listing helper in the 15 files; replace `vi.setConfig`; move `local-deps.mjs` logic behind ports (`local-deps.test.mjs`, `build-guards.test.ts`) |
 
-| A8 facade removal, programs | the CLI entries compose their own ports; `language-ladder` and `script-ductus` compose theirs | their ledger-plugin and filmstrip tests |
+| A8 facade removal, programs | the CLI entries compose their own ports; the `host-adapters` export of section 5.2; `language-ladder` and `script-ductus` compose their ports from it | their ledger-plugin and filmstrip tests |
 | A9 facade removal, tests | delete `src/host/facade.ts` and the list | test and case files import a test composition module, `tests/support/corpus.ts`, that builds the cores from ports; one PR per file group, using the B1 to B12 lists below |
 
-**Open before A8:** rule (b) of section 5.0 stops `language-ladder` and
-`script-ductus` from importing the node adapters in `src/host/`. After the
-facade goes they must supply their own adapters, or rule (b) must name an
-export for them. Their tests also need a place on rule (c)'s list until then.
+Each slice from A1 on creates the node adapters, with their contract tests, for
+the calls it moves (A1 the readers and scheduler in `src/host/node.ts`, A2
+`src/host/process.ts`, A5 and A6 the filesystem). The consumer list of rule (c)
+is seeded with the existing consumers when A5 creates the facade.
 
 `tests/support/corpus.ts` is the test suite's own application boundary: it
 imports the cores and passes them node adapters. It is test code, never shipped
@@ -685,7 +718,7 @@ for coverage below the threshold, and for a dropped test file.
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| Node type handling needs `import type` and explicit `type` modifiers | tests fail at load under `node --test` | type-check with `verbatimModuleSyntax` in A0 and fix findings |
+| Node type handling needs `import type` and explicit `type` modifiers | tests fail at load under `node --test` | type-check with `verbatimModuleSyntax` in A0a and fix findings |
 | `resolve-ts.mjs` is a loader hook | B06b bans hooks that swap modules; this one only maps `.js` to `.ts` and is the repo's existing pattern | keep it byte-identical to the other packages' copy |
 | Coverage counts differ between Vitest's V8 provider and Node's | gate moves without a code change | measure both on the same commit before Phase C |
 | Corpus suite runs longer or uses more memory | macOS lane overruns | run the macOS full workflow on the Phase C branch |
@@ -701,9 +734,11 @@ for coverage below the threshold, and for a dropped test file.
 | Q1 | D21a cannot grant an interpreter. Keep the Python readers? | Keep them, as a recorded exception to D21a §5.7, behind a closed port with exactly five readers, each with a fixed script path. No free-form argv, no interpreter path from input. Replacement: #23053. Section 4.1. |
 | Q2 | Allow a temporary facade binding the node adapters to today's names? | Yes, with conditions: one module at the application boundary, never library code; every bound name on a shrink-only list that a test checks; recorded as a rule-17 migration gap; removing it is the exit criterion of Phase A. The list is also checked against the base ref in CI, with the in-test pin kept as an early warning. Section 5.1. |
 | Q3 | Synchronous ports now, or async? | Synchronous now. Async is a later change tied to D21a. Section 4. |
-| Q4 | Who approves the manifest additions? | A0 declares what the code already does. Because it adds capabilities, it follows Spec 13's approval rule: it does not merge without the owner's signed approval. The coordinator will request it when A0 is ready. This replaces an earlier decision that A0 would not wait. Section 6. |
+| Q4 | Who approves the manifest additions? | A0b declares what the code already does. Because it adds capabilities, it follows Spec 13's approval rule: it does not merge without the owner's signed approval. The coordinator will request it when A0b is ready. This replaces an earlier decision that the correction would not wait. Section 6. |
 | Q5 | Deadlines for the three readers without one? | Yes, in a separate behaviour-change PR after A1, from measured runtimes on all three OSes with a 5 times margin. Section 8. |
 | Q6 | Harness shim, or one import swap? | Harness. It may only re-export; it must not patch or wrap globals. Section 8, Phase B. |
+| Q7 | A0 waits on a signature and everything depends on it. Split it? | Yes. A0a (port types, fakes, import check, violator list) adds no capability and is not blocked. A0b (the manifest correction only) waits for the signed approval. A1 onwards may move existing host calls behind node adapters before A0b merges: that moves authority the code already uses; it doesn't add any. The mismatch is a known gap until A0b merges. A1 must not add any host operation that the code doesn't already perform. Sections 6 and 8. |
+| Q8 | Where do external consumers get node adapters after the facade goes? | Resolved: one subpath export, `human-language-data/host-adapters`, for the programs and build plugins on the shrink-only list. Rule (c) lets only those consumers import it, with the same base-ref ratchet. Sections 5.0 and 5.2. |
 
 ## Appendix: host call sites in `src/`
 
