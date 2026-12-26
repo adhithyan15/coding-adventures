@@ -38,7 +38,7 @@
  * @module flag-validator
  */
 
-import { Graph } from "@coding-adventures/directed-graph";
+import { buildFlagGraph, type FlagGraph } from "./flag-graph.js";
 import type { ExclusiveGroup, FlagDef } from "./types.js";
 import type { ParseError } from "./errors.js";
 
@@ -61,8 +61,8 @@ import type { ParseError } from "./errors.js";
 export class FlagValidator {
   private readonly _activeFlags: FlagDef[];
   private readonly _exclusiveGroups: ExclusiveGroup[];
-  /** Pre-built flag dependency graph for this scope. */
-  private readonly _flagGraph: Graph;
+  /** Pre-built flag dependency graph for this scope (see flag-graph.ts). */
+  private readonly _flagGraph: FlagGraph;
   /** Map from flag ID to FlagDef for O(1) lookups. */
   private readonly _flagById: Map<string, FlagDef>;
 
@@ -72,17 +72,7 @@ export class FlagValidator {
     this._flagById = new Map(activeFlags.map((f) => [f.id, f]));
 
     // Build G_flag: edge A → B means "A requires B"
-    this._flagGraph = new Graph();
-    for (const flag of activeFlags) {
-      this._flagGraph.addNode(flag.id);
-    }
-    for (const flag of activeFlags) {
-      for (const reqId of flag.requires) {
-        if (this._flagGraph.hasNode(reqId)) {
-          this._flagGraph.addEdge(flag.id, reqId);
-        }
-      }
-    }
+    this._flagGraph = buildFlagGraph(activeFlags);
   }
 
   /**
@@ -141,7 +131,15 @@ export class FlagValidator {
     // For each present flag A, compute transitiveClosure(A) in G_flag.
     // Every flag in the closure must also be present.
     for (const flagId of presentFlagIds) {
-      const required = this._flagGraph.transitiveClosure(flagId);
+      const node = this._flagGraph.nodeOf(flagId);
+      // Every present flag is an active one; an id outside the scope has no
+      // requirements to check.
+      if (node === undefined) continue;
+      // Back from nodes to ids, in the order the flags were declared.
+      const required = [...this._flagGraph.graph.transitiveClosure(node)]
+        .map((n) => Number(n.slice(1)))
+        .sort((a, b) => a - b)
+        .map((i) => this._flagGraph.idOf(`f${i}`));
       for (const reqId of required) {
         if (!presentFlagIds.has(reqId)) {
           const flag = this._flagById.get(flagId);

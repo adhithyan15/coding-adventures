@@ -44,8 +44,8 @@
  * @module spec-loader
  */
 
-import { Graph } from "@coding-adventures/directed-graph";
 import { SpecError, SpecLimitError } from "./errors.js";
+import { buildFlagGraph } from "./flag-graph.js";
 import { resolveLimits, utf8Length } from "./limits.js";
 import type { Limits } from "./limits.js";
 import { checkSpecShape } from "./spec-guard.js";
@@ -800,8 +800,8 @@ export class SpecLoader {
    * impossible — there is no valid invocation that satisfies it.
    */
   private _checkFlagGraphCycle(flags: FlagDef[], scopeName: string): void {
-    // The graph library refuses a self-loop with a plain Error, so the
-    // shortest cycle is reported here, as the SpecError it is.
+    // The shortest cycle, a flag that requires itself, is reported here by
+    // name, as the SpecError it is.
     for (const flag of flags) {
       if (flag.requires.includes(flag.id)) {
         throw new SpecError(
@@ -811,20 +811,15 @@ export class SpecLoader {
       }
     }
 
-    const graph = new Graph();
+    // The graph is built by index, never by id (see flag-graph.ts).
+    const { graph, nodeOf } = buildFlagGraph(flags);
 
-    for (const flag of flags) {
-      graph.addNode(flag.id);
-    }
-
+    // Reported as before: one per `requires` entry that names a flag in
+    // this scope, repeats included.
     let edges = 0;
     for (const flag of flags) {
       for (const reqId of flag.requires) {
-        // Only add edges between nodes that exist in this scope
-        if (graph.hasNode(reqId)) {
-          graph.addEdge(flag.id, reqId);
-          edges += 1;
-        }
+        if (nodeOf(reqId) !== undefined) edges += 1;
       }
     }
     this._onGraphEdges?.(edges);

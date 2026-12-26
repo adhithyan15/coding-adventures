@@ -12,6 +12,7 @@
     "src/core.ts",
     "src/node.host.ts",
     "src/errors.ts",
+    "src/flag-graph.ts",
     "src/flag-validator.ts",
     "src/help-generator.ts",
     "src/parser.ts",
