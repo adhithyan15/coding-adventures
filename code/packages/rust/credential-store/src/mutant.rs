@@ -77,4 +77,8 @@ pub(crate) enum Mutant {
     RemoveWithoutRecord,
     ReinstallIsFresh,
     FormatOnUnformatted,
+    WipeTrustsSealed,
+    WipeAcceptsUnsealed,
+    UnsealedIsFloor,
+    KeepOldFallback,
 }

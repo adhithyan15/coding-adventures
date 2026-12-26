@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The production sources, each with its conditional lines and what each guards.
-const SOURCES: [(&str, &[(&str, &str)]); 12] = [
+const SOURCES: [(&str, &[(&str, &str)]); 13] = [
     ("attempts.rs", &[]),
     ("capabilities.rs", &[]),
     ("conformance.rs", &[]),
@@ -79,6 +79,7 @@ const SOURCES: [(&str, &[(&str, &str)]); 12] = [
             ),
         ],
     ),
+    ("wipe.rs", &[]),
 ];
 
 /// The feature sets and the sources each build must read, and no others.
@@ -95,6 +96,7 @@ const BUILDS: [(&[&str], &[&str]); 3] = [
             "mutant.rs",
             "replay.rs",
             "store.rs",
+            "wipe.rs",
         ],
     ),
     (
@@ -110,6 +112,7 @@ const BUILDS: [(&[&str], &[&str]); 3] = [
             "provision.rs",
             "replay.rs",
             "store.rs",
+            "wipe.rs",
         ],
     ),
     (
@@ -126,6 +129,7 @@ const BUILDS: [(&[&str], &[&str]); 3] = [
             "mutant.rs",
             "replay.rs",
             "store.rs",
+            "wipe.rs",
         ],
     ),
 ];

@@ -1,4 +1,4 @@
-//! One test per fault of RAD02 6.4.14 (RS-F1 to RS-F32): inject it, check the
+//! One test per fault of RAD02 6.4.14 (RS-F1 to RS-F34): inject it, check the
 //! handling while it lasts, then check recovery. A scripted fault that never
 //! fires fails its test (`find_fault` panics; counters are asserted).
 
@@ -6,13 +6,15 @@ use std::vec::Vec;
 
 use super::explorer::*;
 use super::rig::*;
-use super::rules::{put, Left};
+use super::rules::{alone_at_rest, pairless_cuts, put, Left, ATTEMPTS};
 use crate::counter::{CounterConfig, CounterError, CounterRegion};
 use crate::fake::{Block, FakeFlash, Fault, View};
 use crate::flash::FlashError;
+use crate::mutant::Mutant;
 use crate::provision::{counter_with, provision_replay, ReplayAttestation};
 use crate::replay::{empty_record, KeyRef, ReplayConfig, ReplayError, ReplayStore};
 use crate::store::{Opened, WriteError};
+use crate::wipe::wipe;
 
 /// Both policies.
 fn shapes() -> [Shape; 2] {
@@ -500,6 +502,106 @@ fn rs_f22_f23_spent_pairs_then_a_forced_reset() {
         assert_eq!(after.records(), 1);
     }
     assert_ne!(image, rig.flash.blocks);
+}
+
+// ----- the pairless reset and the kept fallback -----------------------------
+
+/// RS-F33. Every pair of the source is torn and the power goes during the
+/// forced reset's erase.
+fn f33(m: &[Mutant]) -> Result<(), &'static str> {
+    let mut hit = 0;
+    for mut rig in pairless_cuts(m) {
+        // The fault: a clean, sealed answer over a slot not reliably blank.
+        let seen = rig.with(|s| seen(s.open(W)));
+        let part_erased = (0..2).any(|i| rig.flash.blocks[i].unstable());
+        if seen != current(&[1]) || !part_erased || rig.flash.erases + rig.flash.programs != 0 {
+            continue;
+        }
+        hit += 1;
+        // Recovery: the owner does not take that answer for the wipe.
+        if rig.with(|s| wipe(s, ATTEMPTS, W)) != Ok(()) {
+            return Err("not wiped");
+        }
+        alone_at_rest(&rig).map_err(|_| "a record is still at rest")?;
+        if rig.open() != current(&[]) {
+            return Err("the empty record is not what opens");
+        }
+    }
+    if hit == 0 {
+        return Err("the fault never fired");
+    }
+    Ok(())
+}
+
+#[test]
+fn rs_f33_a_cut_pairless_reset_answers_sealed() {
+    assert_eq!(f33(&[]), Ok(()));
+    assert_eq!(
+        f33(&[Mutant::WipeTrustsSealed]),
+        Err("a record is still at rest")
+    );
+}
+
+/// RS-F34. The fallback a scrub keeps is the slot it started from, damage and
+/// all; later it reads invalid, with or without the loss of the top.
+fn f34(m: &[Mutant]) -> Result<(), &'static str> {
+    for part_erased in [false, true] {
+        // Slot 2 holds [2]; slot 3 holds [3], torn: the next open scrubs it.
+        let mut rig = Rig::blank(Shape::store(4, true).with(m));
+        put(&mut rig, 2, 2, &[2], Left::Set, Left::Set);
+        let commit = if part_erased { Left::Set } else { Left::Torn };
+        put(&mut rig, 3, 3, &[3], commit, Left::Clear);
+        if part_erased {
+            rig.flash.blocks[3].torn.fill(true);
+        }
+        if rig.open() != recovered(&[3]) {
+            return Err("the scrub did not recover");
+        }
+        let scrubbed = rig.flash.blocks.clone();
+        let top = rig.top_slot();
+        let unit = rig.shape.layout().commit() / 4;
+        // The source's COMMIT now reads clear: the kept slot is invalid.
+        let degrade = |rig: &mut Rig| {
+            rig.flash.blocks = scrubbed.clone();
+            rig.cycle();
+            rig.flash.plan.units.insert((3, unit), [View::Erased; 2]);
+        };
+
+        // Alone: the open is not clean, and scrubs from the top.
+        degrade(&mut rig);
+        let before = rig.flash.programs;
+        if rig.with(|s| seen(s.open(W))) != recovered(&[3]) || rig.flash.programs == before {
+            return Err("an invalid fallback passed as clean");
+        }
+        // Recovery: that scrub left a complete fallback, so the top may go.
+        rig.damage(rig.top_slot(), 17);
+        if rig.open() != recovered(&[3]) {
+            return Err("no complete fallback after the scrub");
+        }
+
+        // Together with the top: nothing older comes back.
+        degrade(&mut rig);
+        rig.damage(top, 17);
+        match rig.with(|s| seen(s.open(W))) {
+            Seen::Corrupt => {
+                if rig.with(|s| s.format(W)) != Ok(SEALED) || rig.open() != current(&[]) {
+                    return Err("no format after Corrupt");
+                }
+            }
+            Seen::Unknown => {}
+            _ => return Err("an older record returned"),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rs_f34_a_kept_fallback_that_stops_reading() {
+    assert_eq!(f34(&[]), Ok(()));
+    assert_eq!(
+        f34(&[Mutant::KeepOldFallback]),
+        Err("an invalid fallback passed as clean")
+    );
 }
 
 // ----- the replay table -----------------------------------------------------

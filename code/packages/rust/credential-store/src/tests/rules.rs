@@ -1,4 +1,4 @@
-//! One test per property of RAD02 6.4.13 (RS-P1 to RS-P40).
+//! One test per property of RAD02 6.4.13 (RS-P1 to RS-P42).
 //!
 //! Each property is a function of a mutant set that returns `Ok` when the
 //! property holds. The test runs it on the real code, where it must hold, and
@@ -19,6 +19,7 @@ use crate::layout::{crc32, FORMAT, MAGIC};
 use crate::mutant::Mutant;
 use crate::replay::{empty_record, KeyRef, ReplayError, ReplayStore};
 use crate::store::{FormatError, WriteError};
+use crate::wipe::{wipe, NotWiped};
 
 type Check = Result<(), String>;
 
@@ -338,7 +339,12 @@ fn p14(m: &[Mutant]) -> Check {
     ensure!(after == recovered(&[2]), "{after:?}");
     Ok(())
 }
-property!(rs_p14_the_fallback_is_one_write_old, p14: FallbackSecondHighest, NoRecovered);
+property!(
+    rs_p14_the_fallback_is_one_write_old,
+    p14: FallbackSecondHighest,
+    NoRecovered,
+    KeepOldFallback
+);
 
 fn p15(m: &[Mutant]) -> Check {
     let mut rig = Rig::blank(shape(3, false, m));
@@ -881,17 +887,14 @@ fn p40(m: &[Mutant]) -> Check {
 }
 property!(rs_p40_nothing_before_provisioning, p40: EmptyAsZero, FormatOnUnformatted);
 
-// ----- findings ---------------------------------------------------------------
+// ----- the forced reset and the floor -----------------------------------------
 
-/// A limit of the rule as specified (RAD02 6.4.6, forced reset "if none does,
-/// go on without"): with every BUSY pair of the source spent, the forced reset
-/// erases a slot without marking the source. A cut there can leave the source
-/// reading sealed and not busy, so that a later open reports `sealed: true`
-/// although the other slot is only part erased. Pinned here so that a change
-/// of the rule shows up; reported against the specification.
-#[test]
-fn forced_reset_without_a_pair_can_leave_an_unsealed_slot() {
-    let mut rig = Rig::blank(shape(3, false, &[]));
+/// A forced reset on a store whose only record has every BUSY pair torn: the
+/// reset can put no mark on it (RAD02 6.4.6). Returns the store as each cut
+/// leaves it, with the readings F4 and F5 then allow: the torn pairs read
+/// clear and the slots the cut damaged read blank.
+pub fn pairless_cuts(m: &[Mutant]) -> Vec<Rig> {
+    let mut rig = Rig::blank(shape(3, false, m));
     put(&mut rig, 2, 2, &[1], Left::Set, Left::Set);
     let layout = rig.shape.layout();
     for pair in 0..layout.pairs {
@@ -901,32 +904,118 @@ fn forced_reset_without_a_pair_can_leave_an_unsealed_slot() {
         }
         rig.flash.blocks[2].torn[at / 4] = true;
     }
-    let (_, _, cuts) = {
-        rig.cycle();
-        let image = rig.flash.blocks.clone();
-        rig.flash.cuts = Some(Vec::new());
-        rig.with(|s| s.forced_reset(W)).unwrap();
-        let cuts = rig.flash.cuts.take().unwrap();
-        rig.flash.blocks = image;
-        ((), (), cuts)
-    };
-    rig.flash.blocks = cuts[0].clone();
     rig.cycle();
-    for pair in 0..layout.pairs {
-        let unit = layout.strike(pair) / 4;
-        rig.flash.plan.units.insert((2, unit), [View::Erased; 2]);
-    }
-    for block in 0..2 {
-        rig.flash.plan.blank.insert(block, [true; 2]);
-    }
-    let after = rig.with(|s| seen(s.open(W)));
-    assert_eq!(
-        after,
-        current(&[1]),
-        "the rule changed: update RAD02 and this test"
-    );
-    assert!(rig.flash.blocks.iter().take(2).any(Block::unstable));
+    let image = rig.flash.blocks.clone();
+    rig.flash.cuts = Some(Vec::new());
+    rig.with(|s| s.forced_reset(W))
+        .expect("the uncut forced reset");
+    let cuts = rig.flash.cuts.take().unwrap_or_default();
+    assert!(cuts.len() > 1 && image != rig.flash.blocks);
+    cuts.into_iter()
+        .map(|cut| {
+            let mut after = Rig::blank(rig.shape);
+            after.flash.blocks = cut;
+            after.flash.cuts = None;
+            after.cycle();
+            for pair in 0..layout.pairs {
+                let unit = layout.strike(pair) / 4;
+                after.flash.plan.units.insert((2, unit), [View::Erased; 2]);
+            }
+            for block in 0..2 {
+                after.flash.plan.blank.insert(block, [true; 2]);
+            }
+            after
+        })
+        .collect()
 }
+
+/// The empty record is alone: every other slot reads blank and reliably so.
+pub fn alone_at_rest(rig: &Rig) -> Check {
+    let top = rig.top_slot();
+    for (i, block) in (0..).zip(&rig.flash.blocks) {
+        let blank = !block.unstable() && block.data.iter().all(|&b| b == 0xFF);
+        ensure!(i == top || blank, "slot {i} still holds something");
+    }
+    Ok(())
+}
+
+/// How many attempts the tests' owner allows one request.
+pub const ATTEMPTS: u8 = 4;
+
+fn p41(m: &[Mutant]) -> Check {
+    let mut unproven = 0;
+    for mut rig in pairless_cuts(m) {
+        let seen = rig.with(|s| seen(s.open(W)));
+        let damaged = (0..2).any(|i| rig.flash.blocks[i].unstable());
+        if seen == current(&[1]) && damaged {
+            unproven += 1;
+        }
+        // Whatever is in the other slots is not a record older than the top.
+        for (i, block) in (0..2).zip(&rig.flash.blocks) {
+            let held = rig.shape.holds_record(block, i);
+            ensure!(held.is_none_or(|g| g > 2), "slot {i} holds {held:?}");
+        }
+        let done = rig.with(|s| wipe(s, ATTEMPTS, W));
+        ensure!(done == Ok(()), "not wiped: {done:?}");
+        alone_at_rest(&rig)?;
+        let after = rig.open();
+        ensure!(after == current(&[]), "after the wipe: {after:?}");
+    }
+    ensure!(unproven > 0, "no cut gave a sealed answer over damage");
+
+    // The other answers: `Unknown` takes a forced reset, a blank region a
+    // format.
+    for mut rig in [blocked(m), Rig::blank(shape(3, false, m))] {
+        rig.cycle();
+        ensure!(rig.with(|s| wipe(s, ATTEMPTS, W)) == Ok(()), "not wiped");
+        alone_at_rest(&rig)?;
+    }
+
+    // Attempts are bounded, and an unsealed write is never "done": here the
+    // old record's block never erases.
+    let mut rig = Rig::new(shape(3, false, m));
+    let old = rig.top_slot();
+    rig.flash.stuck.insert(u16::from(old));
+    rig.cycle();
+    let done = rig.with(|s| wipe(s, ATTEMPTS, W));
+    ensure!(done == Err(NotWiped), "reported {done:?}");
+    let mut rig = Rig::new(shape(3, false, m));
+    let calls = rig.flash.calls;
+    ensure!(rig.with(|s| wipe(s, 0, W)) == Err(NotWiped), "no attempts");
+    ensure!(rig.flash.calls == calls, "touched flash");
+    Ok(())
+}
+property!(
+    rs_p41_only_the_reset_s_own_seal_ends_a_wipe,
+    p41: WipeTrustsSealed,
+    WipeAcceptsUnsealed
+);
+
+fn p42(m: &[Mutant]) -> Check {
+    let mut rig = Rig::new(shape(3, false, m));
+    ensure!(rig.write(&[2]) == Ok(SEALED), "write 2");
+    // The next write cannot erase the record it replaces.
+    let old = rig.top_slot();
+    rig.flash.stuck.insert(u16::from(old));
+    let written = rig.write(&[3]);
+    let floor = match written {
+        Ok(w) if w == SEALED => 3,
+        Ok(w) if w == UNSEALED => 2,
+        other => return Err(format!("{other:?}")),
+    };
+    rig.damage(rig.top_slot(), 17);
+    // The block erases again from here: the lost record is what is under test.
+    rig.flash.stuck.clear();
+    let after = rig.open();
+    let older = matches!(&after, Seen::Current { record, .. } if record[..] < [floor][..]);
+    ensure!(!older, "{after:?} is below the floor {floor}");
+    ensure!(
+        matches!(&after, Seen::Current { record, .. } if record[..] == [2]),
+        "the record before an unsealed answer may return: {after:?}"
+    );
+    Ok(())
+}
+property!(rs_p42_only_a_sealed_answer_sets_a_floor, p42: UnsealedIsFloor);
 
 #[test]
 fn attempts_refusals() {

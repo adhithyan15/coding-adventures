@@ -977,7 +977,8 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             let _ = self.program_mark(base + self.layout.seal(), wait);
         }
         // A5: erase everything else (E2).
-        let kept = |i: u8| plan.keep && i == plan.source;
+        let fallback = self.fallback_slot(target, plan.source);
+        let kept = |i: u8| plan.keep && i == fallback;
         let mut sealed = true;
         for pass in 0..2 {
             for i in 0..self.layout.slots {
@@ -1024,6 +1025,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         if mutant!(self.mutants, StaleScan) {
             (self.scan, self.current) = before;
         }
+        let sealed = sealed || mutant!(self.mutants, UnsealedIsFloor);
         Attempt::Committed { sealed }
     }
 
@@ -1045,6 +1047,21 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
             }
         }
         out
+    }
+
+    /// The slot a keeping write leaves beside the new record: always the
+    /// source (RAD02 6.4.7).
+    #[allow(unused_variables)]
+    fn fallback_slot(&self, target: u8, source: u8) -> u8 {
+        if mutant!(self.mutants, KeepOldFallback) {
+            // Defect: the older slot that was beside the source stays.
+            let older = (0..self.layout.slots)
+                .filter(|&k| k != target && k != source)
+                .filter_map(|k| self.rec(k).map(|r| (r.generation, k)))
+                .max();
+            return older.map_or(source, |(_, k)| k);
+        }
+        source
     }
 
     /// Only for mutants: keep a slot that E2 should erase.

@@ -58,6 +58,7 @@ mod mutant;
 pub mod provision;
 pub mod replay;
 mod store;
+pub mod wipe;
 
 #[cfg(test)]
 extern crate self as credential_store;
