@@ -1067,9 +1067,8 @@ impl Compiler {
     /// * `widen` and `digit` change only the *type*, never the integer: a
     ///   `u4` slot is already a masked non-negative value, and a conforming
     ///   `bcd` slot holds 0..9, so zero-extension to `u8` and reading a
-    ///   `bcd` digit as a `u4` are both the same bits.  (A `bcd` value
-    ///   produced by `+` or `+?` is not decimal-adjusted, #21473; `digit`
-    ///   inherits that and adds no mask.)  A `mov` keeps the result in its own slot, exactly
+    ///   `bcd` digit as a `u4` are both the same bits.  (`+` and `+?` on
+    ///   `bcd` keep that invariant, so `digit` needs no mask.)  A `mov` keeps the result in its own slot, exactly
     ///   as `let` does.
     fn lower_nib_builtin(
         &mut self,
@@ -1282,6 +1281,8 @@ impl Compiler {
                 let max: i64 = match lookup_node_type(node, types) {
                     Some(NibType::U4) => 0xF,
                     Some(NibType::U8) => 0xFF,
+                    // NIB00 N3: a `bcd` digit saturates at 9, not at a bit width.
+                    Some(NibType::Bcd) => 9,
                     // Saturating needs a width; default to the u8 max when the
                     // context is unconstrained.
                     _ => 0xFF,
@@ -1338,6 +1339,17 @@ impl Compiler {
                 continue;
             }
 
+            // NIB00 N3 (#21473) — `bcd +` is a decimal wrap, so it is not a
+            // plain `add` either: see `emit_decimal_add`.  The other operator
+            // of this level on `bcd`, `+?`, was handled above; `-` and `+%`
+            // are refused on `bcd` by the checker.
+            if (op_tok.effective_type_name() == "PLUS" || op_tok.value == "+")
+                && lookup_node_type(node, types) == Some(&NibType::Bcd)
+            {
+                acc = self.emit_decimal_add(acc, rhs, out);
+                continue;
+            }
+
             // Map operator token to a typed CIR mnemonic the IIR-to-*
             // backends (wasm/jvm/clr/beam) recognise.  Mirrors the
             // pattern oct-iir-compiler uses — emit `add` / `cmp_eq` etc.
@@ -1380,6 +1392,95 @@ impl Compiler {
         }
 
         Ok(acc)
+    }
+
+    /// NIB00 N3 — decimal add of two `bcd` digits: `(a + b) mod 10`.
+    ///
+    /// The Intel 4004 does this as `ADD` followed by `DAA` (decimal adjust
+    /// accumulator), dropping the carry.  A Nib program stops at IIR, so the
+    /// adjust is spelled out in ordinary core ops that every engine already
+    /// runs; no engine needs to know what `bcd` is.
+    ///
+    /// Both inputs are digits, so the binary sum is 0..=18 and a single
+    /// conditional subtraction of ten is enough:
+    ///
+    /// ```text
+    ///   dest     = a + b              ; i64, 0..=18
+    ///   bcd.ten  = 10
+    ///   bcd.over = dest >= bcd.ten
+    ///   jmp_if_false bcd.over, done   ; 0..=9 is already a digit
+    ///   dest     = dest - bcd.ten     ; 10..=18 -> 0..=8 (carry dropped)
+    /// done:
+    /// ```
+    ///
+    /// | a + b | dest |
+    /// |-------|------|
+    /// | 4 + 3 |  7   |
+    /// | 9 + 1 |  0   |
+    /// | 7 + 5 |  2   |
+    /// | 9 + 9 |  8   |
+    ///
+    /// The result is again a digit, so a chain `a + b + c` adjusts after every
+    /// step and the invariant holds by induction.
+    ///
+    /// Why not `mod 10`?  The compiled JIT tier refuses `mod`, so a program
+    /// using it would silently fall back to the interpreter there.  And why
+    /// do the two scratch values have fixed names?  BEAM has only 255
+    /// registers per function.  Neither value outlives its own adjust, so
+    /// every adjust in a function shares [`BCD_TEN`] and [`BCD_OVER`]: `bcd`
+    /// adds cost two names per function on top of what binary adds cost.
+    /// (The two are deliberately not merged: a comparison that writes over
+    /// its own operand is miscompiled by the BEAM backend.)
+    fn emit_decimal_add(&mut self, a: String, b: String, out: &mut Vec<IIRInstr>) -> String {
+        let dest = self.fresh_var();
+        self.emit_to(
+            out,
+            IIRInstr::new(
+                "add",
+                Some(dest.clone()),
+                vec![Operand::Var(a), Operand::Var(b)],
+                "i64",
+            ),
+        );
+        let ten = BCD_TEN.to_string();
+        self.emit_to(
+            out,
+            IIRInstr::new("const", Some(ten.clone()), vec![Operand::Int(10)], "i64"),
+        );
+        let over = BCD_OVER.to_string();
+        self.emit_to(
+            out,
+            IIRInstr::new(
+                "cmp_ge",
+                Some(over.clone()),
+                vec![Operand::Var(dest.clone()), Operand::Var(ten.clone())],
+                "i64",
+            ),
+        );
+        let done = self.fresh_label();
+        self.emit_to(
+            out,
+            IIRInstr::new(
+                "jmp_if_false",
+                None,
+                vec![Operand::Var(over), Operand::Var(done.clone())],
+                "void",
+            ),
+        );
+        self.emit_to(
+            out,
+            IIRInstr::new(
+                "sub",
+                Some(dest.clone()),
+                vec![Operand::Var(dest.clone()), Operand::Var(ten)],
+                "i64",
+            ),
+        );
+        self.emit_to(
+            out,
+            IIRInstr::new("label", None, vec![Operand::Var(done)], "void"),
+        );
+        dest
     }
 
     fn compile_unary(
@@ -1498,6 +1599,12 @@ impl Compiler {
         format!("_L{i}")
     }
 }
+
+/// Scratch slots of the decimal adjust (`Compiler::emit_decimal_add`): the
+/// constant 10 and the "did the sum pass 9?" flag.  A Nib identifier cannot
+/// contain `.`, so no user variable can share them.
+const BCD_TEN: &str = "bcd.ten";
+const BCD_OVER: &str = "bcd.over";
 
 // ---------------------------------------------------------------------------
 // AST traversal helpers
@@ -1907,6 +2014,9 @@ fn fold_width(value: i64, declared: Option<&NibType>) -> i64 {
     match declared {
         Some(NibType::U4) => value & 0xF,
         Some(NibType::U8) => value & 0xFF,
+        // NIB00 N3: a `const`/`static` initialiser such as `9 + 1` must fold to
+        // the same digit the run-time decimal add produces.
+        Some(NibType::Bcd) => value.rem_euclid(10),
         Some(NibType::Bool) => bool_int(truthy(value)),
         _ => value,
     }
@@ -3566,6 +3676,39 @@ mod tests {
     ///
     /// We construct a multi-line Nib program and assert that at least
     /// one instruction is tagged with each non-fn-decl source line.
+    /// NIB00 N3 (#21473): a `bcd` `+` is adjusted with core IIR ops, and no
+    /// other width pays for it.
+    #[test]
+    fn bcd_add_is_decimal_adjusted_in_iir() {
+        let ops = |ty: &str| -> Vec<String> {
+            let src = format!("fn f(a: {ty}, b: {ty}) -> {ty} {{ return a + b; }} fn main() {{ }}");
+            let m = compile_source(&src, "test").expect("ok");
+            let f = m.functions.iter().find(|f| f.name == "f").expect("f");
+            f.instructions.iter().map(|i| i.op.clone()).collect()
+        };
+        assert_eq!(
+            ops("bcd"),
+            ["add", "const", "cmp_ge", "jmp_if_false", "sub", "label", "ret"]
+        );
+        assert_eq!(ops("u8"), ["add", "ret"]);
+    }
+
+    /// A constant-folded `bcd` initialiser is a digit too.
+    #[test]
+    fn bcd_constant_folding_is_decimal() {
+        for (expr, want) in [("9 + 1", 0), ("9 + 9", 8), ("7 +? 5", 9), ("9 + 9 + 9", 7)] {
+            let src = format!("const K: bcd = {expr}; fn main() -> bcd {{ return K; }}");
+            let m = compile_source(&src, "test").expect("ok");
+            let main = m.functions.iter().find(|f| f.name == "main").expect("main");
+            assert!(
+                main.instructions
+                    .iter()
+                    .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(want)]),
+                "{expr} should fold to {want}"
+            );
+        }
+    }
+
     #[test]
     fn source_map_carries_real_line_numbers() {
         let src = "fn main() -> u8 {\n\

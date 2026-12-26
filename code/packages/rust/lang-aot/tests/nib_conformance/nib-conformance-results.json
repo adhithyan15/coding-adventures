@@ -10449,60 +10449,32 @@
     "edge-bcd-add-fn": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10516,60 +10488,32 @@
     "edge-bcd-add-lit": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10583,60 +10527,36 @@
     "edge-bcd-add-var": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "compile-error",
+          "detail": "stage beam-emit: BeamBackendError(\"UnsupportedOp { function: <path> op: <path> needs 1 scratch register but...",
           "issues": [
-            "#21473"
+            "#21505"
           ]
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10822,60 +10742,32 @@
     "edge-bcd-sat-fn": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10896,53 +10788,29 @@
           ]
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10963,53 +10831,29 @@
           ]
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14393,60 +14237,29 @@
     "issue21473-bcd-add-wrap": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14460,60 +14273,29 @@
     "issue21473-bcd-loop-sat": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14527,60 +14309,29 @@
     "issue21473-bcd-sat-let": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14594,60 +14345,29 @@
     "issue21473-bcd-sat-litlit": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14661,60 +14381,32 @@
     "issue21473-bcd-static-sat": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15969,60 +15661,32 @@
     "n17-digit-of-bcd-sum": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -16034,7 +15698,7 @@
       },
       "family": "conversions",
       "kind": "run",
-      "origin": "NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9); the backends do not adjust bcd +/+? (#21473), so digit inherits that defect"
+      "origin": "NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9), and digit reads the adjusted digit (#21473)"
     },
     "n17-digit-var": {
       "cells": {
@@ -18144,60 +17808,32 @@
     "spec-example-1-bcd-digit-addition-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
+          "class": "partial-jit",
+          "detail": "2/3 reached functions ran compiled (2 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -18356,11 +17992,7 @@
     "spec-example-5-saturating-accumulator-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
@@ -18370,18 +18002,14 @@
           ]
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -18391,18 +18019,10 @@
           ]
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
@@ -18425,60 +18045,32 @@
     "spec-example-ex1-bcd-digit-addition": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
+          "class": "partial-jit",
+          "detail": "2/3 reached functions ran compiled (2 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -18598,11 +18190,7 @@
     "spec-example-ex5-saturating-accumulator": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
@@ -18612,18 +18200,14 @@
           ]
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -18633,18 +18217,10 @@
           ]
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
@@ -19483,60 +19059,29 @@
     "spec-n1-worked-results-12": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20318,60 +19863,29 @@
     "spec-n3-bcd-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20385,60 +19899,29 @@
     "spec-n3-bcd-03": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20452,60 +19935,29 @@
     "spec-n3-bcd-04": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20519,60 +19971,29 @@
     "spec-n3-bcd-05": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22340,60 +21761,32 @@
     "spec-n9-statics-and-consts-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
