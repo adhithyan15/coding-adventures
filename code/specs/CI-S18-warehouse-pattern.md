@@ -96,8 +96,9 @@ being pushed, so **re-check the branch you are about to push**, not only
 `main`:
 
 ```bash
-# Usage: pass the ref to be pushed. Exit status 0 means a branch push is free.
-python3 - <branch> <<'EOF'
+# Set branch to the ref to be pushed. Exit status 0 means a branch push is free.
+branch=claude/your-branch
+python3 -I - "$branch" <<'EOF'
 import subprocess, sys, yaml
 ref = sys.argv[1]
 def git(*a):
@@ -170,8 +171,9 @@ origin/main ── A (extension split)
   drag them along. Move only `B`'s own commits:
 
   ```bash
+  # Set old_base to the recorded base SHA and branch to the child branch.
   git fetch origin main
-  git rebase --onto origin/main <old base head> <branch>
+  git rebase --onto origin/main "$old_base" "$branch"
   ```
 
 - Before deleting a merged branch locally, confirm GitHub kept its head at
@@ -183,7 +185,11 @@ origin/main ── A (extension split)
 
 - If the remote branch holds an older head (for example, a restack of an
   already-pushed branch), push with
-  `--force-with-lease=<branch>:<expected old sha>`. Never plain `--force`.
+  `--force-with-lease="$branch:$old_sha"`, where `old_sha` is the head you
+  expect on origin. Never plain `--force`.
+- **Only rewrite branches in the warehouse queue that you or your coordinating
+  agent created.** Never rewrite another contributor's or another session's
+  branch, by force-push or `--force-with-lease`.
 
 ## 6. Draining: first in, first out
 
@@ -196,13 +202,18 @@ open-PR count drops under 50:
 3. A stacked child **waits** until its parent has merged. Then restack it onto
    `main` (section 5), refresh it (section 7), push it, and open its PR.
 4. Open each PR as ready for review, enable squash auto-merge, and go back to
-   other work.
+   other work. After opening or pushing to a PR you must still monitor it, as
+   `CLAUDE.md` requires: run `/babysit-pr`, or use a PR-activity subscription
+   that does the same job (watching CI status and merge conflicts until the PR
+   is green).
 5. **Re-count after each PR.** The threshold applies to the total number of
    open PRs, including the one just opened and those opened by others.
 
 A refresh or restack rewrites or extends a branch that origin already holds.
 Where history was rewritten, push with
-`--force-with-lease=<branch>:<old sha>`.
+`--force-with-lease="$branch:$old_sha"`. Only rewrite branches in the warehouse
+queue that you or your coordinating agent created, never another contributor's
+or session's branch.
 
 Every push still needs the security review that `CLAUDE.md` requires.
 
@@ -272,18 +283,22 @@ relieves it.
 
 - Each worktree plus its build output takes 1 to 20 GB. On 2026-12-26, about
   10 worktrees left only about 5 GB free.
-- Delete `node_modules`, `dist` and `target` once the checks have passed.
+- Once the checks have passed, delete the build-output directories
+  (`node_modules`, `dist`, `target`) inside your own worktree. Delete only the
+  ones git reports as untracked or ignored, never a tracked directory that
+  happens to have one of those names, and never anything in another worktree.
 - **Once a branch is pushed and its worktree is clean, remove the worktree and
   keep the branch.** From the main checkout:
 
   ```bash
-  git -C <worktree> status --porcelain          # must print nothing
-  git rev-parse <branch>                        # must match the next line
-  git ls-remote origin refs/heads/<branch>
-  git worktree remove <worktree>
+  # Set worktree to its path and branch to its branch name.
+  git -C "$worktree" status --porcelain         # must print nothing
+  git rev-parse "$branch"                       # must match the next line
+  git ls-remote origin "refs/heads/$branch"
+  git worktree remove "$worktree"
   ```
 
-  Do not `git branch -d` it yet: the PR is not open. A new worktree can be
+  Do not `git branch -d` the branch yet: the PR is not open. A new worktree can be
   added for the branch whenever it needs more work. Never remove a worktree
   that is locked or that another session is using.
 - This is earlier than the cleanup rule in `CLAUDE.md`, which waits for the PR
