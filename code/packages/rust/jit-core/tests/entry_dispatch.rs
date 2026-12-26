@@ -1349,6 +1349,8 @@ fn a_dead_instruction_that_fails_is_not_dropped() {
     }
 }
 
+/// A negative value or amount: the fold and vm-core disagree, so it is left to
+/// the backend, which has no shift.
 #[test]
 fn a_literal_shift_is_not_folded_to_another_value() {
     for (op, amount, expected) in [("shl", -1, "Ok(Some(Int(-8)))"), ("shr", 1, "Ok(Some(Int(-4)))")] {
@@ -1367,4 +1369,37 @@ fn a_literal_shift_is_not_folded_to_another_value() {
 fn a_void_hinted_ret_with_a_value_is_not_compiled() {
     let f = typed_main(vec![int("a", 7), ins("ret", None, vec![v("a")], "void")]);
     assert_refused(f, &[], "Ok(Some(Int(7)))", RefusalReason::ReturnKindMismatch);
+}
+
+/// Where the fold and vm-core agree, a literal shift still folds and compiles.
+#[test]
+fn a_literal_shift_the_two_agree_on_still_compiles() {
+    for (op, expected) in [("shl", "Ok(Some(Int(16)))"), ("shr", "Ok(Some(Int(4)))")] {
+        let f = typed_main(vec![
+            int("a", 8),
+            int("n", 1),
+            ins(op, Some("t"), vec![v("a"), v("n")], "i64"),
+            ret_of(v("t")),
+        ]);
+        let (interpreted, compiled, report) = both(VMCore::new, f, &[]);
+        assert_eq!(interpreted, expected);
+        assert_eq!(compiled, interpreted);
+        assert_eq!(report.tier(), ExecutionTier::Compiled);
+    }
+}
+
+/// Many variables are not a reason to refuse: here they are all written in the
+/// straight-line prefix, and in a loop the walk follows each.
+#[test]
+fn a_function_with_many_variables_still_compiles() {
+    let mut body = vec![int("v0", 0)];
+    for n in 1..1500 {
+        let (dest, last) = (format!("v{n}"), format!("v{}", n - 1));
+        body.push(ins("add", Some(&dest), vec![v(&last), Operand::Int(1)], "i64"));
+    }
+    body.push(ret_of(v("v1499")));
+    let (interpreted, compiled, report) = both(VMCore::new, typed_main(body), &[]);
+    assert_eq!(interpreted, "Ok(Some(Int(1499)))");
+    assert_eq!(compiled, interpreted);
+    assert_eq!(report.tier(), ExecutionTier::Compiled, "{report:?}");
 }
