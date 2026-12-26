@@ -69,10 +69,11 @@ fn text_errors() {
 #[test]
 fn duplicate_keys_the_first_wins_and_no_fallback_past_a_withheld_one() {
     let id = parse_device_id(b"MDL:A;MDL:B;mdl:C;SN:TEST0001;SN:TEST0002;").unwrap();
-    assert_eq!(id.model.as_deref(), Some("A"));
+    // Disagreeing models name none (see `model_conflict.rs`).
+    assert!(id.model_conflict() && id.model.is_none());
     assert_eq!(id.serial.unwrap().expose(), "TEST0001");
-    let id = parse_device_id(b"MDL:Box TEST0002;MODEL:B;SN:TEST0001;SN:TEST0002;").unwrap();
-    assert_eq!(id.model, None);
+    let id = parse_device_id(b"MFG:Box TEST0002;MANUFACTURER:B;SN:TEST0001;SN:TEST0002;").unwrap();
+    assert_eq!(id.manufacturer, None);
 }
 
 #[test]

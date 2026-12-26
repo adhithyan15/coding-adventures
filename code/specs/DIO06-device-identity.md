@@ -61,7 +61,8 @@ pub struct DeviceIdentity {
     pub mode: DeviceMode,
 }
 
-/// Compare-only: `matches(candidate) -> bool`; no accessor, `Debug` redacted.
+/// Compare-only: `matches(candidate)`, `is_conflicting()`; no accessor,
+/// `Debug` redacted.
 pub struct ModelKey(/* BoundedText */);
 
 pub struct DeviceId1284 { pub manufacturer: Option<String>, pub model: Option<String>,
@@ -82,6 +83,7 @@ pub trait KeyedHash { fn keyed_hash(&self, message: &[u8]) -> Option<[u8; 32]>; 
 pub struct DeviceFingerprint(/* [u8; 32] */);   // bytes(); Debug writes "<redacted>"
 impl DeviceIdentity {
     pub fn model_matches(&self, candidate: &str) -> bool;
+    pub fn model_conflict(&self) -> bool;       // also on DeviceId1284
     pub fn shown_model(&self) -> Option<&str>;
     pub fn fingerprint(&self, key: &dyn KeyedHash) -> Option<DeviceFingerprint>;
 }
@@ -92,7 +94,8 @@ impl DeviceIdentity {
 Input is at most 65,535 bytes (`TooLong`). The rest is `usb-wire`'s: only the
 first 1,024 bytes and 32 pairs are kept (`truncated` set beyond that); keys
 compare case-insensitively (`MFG`/`MANUFACTURER`, `MDL`/`MODEL`,
-`CMD`/`COMMAND SET`, the first such key wins); non-UTF-8 bytes and control
+`CMD`/`COMMAND SET`, the first such key wins,
+except that disagreeing model values name no model, below); non-UTF-8 bytes and control
 characters become U+FFFD; empty segments are skipped; a segment without `:` or
 with an empty key is `Malformed` (ignored if the text is truncated). Padding
 (spaces, NULs, other controls, a BOM) is removed from both ends of keys and
@@ -164,6 +167,14 @@ Real examples: `ZD420-203dpi`, `MF743Cdw II 2.0`, `LaserJet M404-M405`.
 which compares (ignoring ASCII case and outer spaces) with the `ModelKey` made
 from the ID's model pair, shown or not; a cut pair makes none. A `ModelKey` has
 no accessor and prints `<redacted>`. `model` / `shown_model()` is for a person.
+
+**Disagreeing models.** Every `MDL` and `MODEL` pair is read. If two non-empty
+values differ (ignoring ASCII case and outer spaces), the ID names no model:
+`model` is absent, the key is conflicting (`is_conflicting()`, matching nothing)
+and `model_conflict()` is true on the ID and, after `apply_device_id`, on the
+identity, until a later ID names one model. The pair a cut ran through
+disagrees only if a whole value does not begin with it. Pairs past the parser's
+limits are not read (`truncated` is set).
 
 **What remains** (without an ID this includes serials in other numerals, such
 as CJK, and all-letter serials): a serial under no serial
