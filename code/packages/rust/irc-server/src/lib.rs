@@ -112,6 +112,8 @@ pub const MAX_JOIN_TARGETS: usize = 10;
 pub const MAX_CHANNEL_NAME_BYTES: usize = 50;
 /// Longest topic, away text, part, kick or quit reason.
 pub const MAX_TEXT_BYTES: usize = 300;
+/// Most invitations one channel holds at a time (CWE-770).
+pub const MAX_CHANNEL_INVITES: usize = 50;
 
 /// Why a server configuration was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,6 +417,11 @@ pub struct Channel {
 
     /// Ban mask list (stored but not enforced in v1).
     pub ban_list: Vec<String>,
+
+    /// Lowercase nicks an operator has invited and who have not joined yet.
+    /// They may `JOIN` while the channel is `+i`.  Holds at most
+    /// [`MAX_CHANNEL_INVITES`].
+    pub invite_list: HashSet<String>,
 }
 
 impl Channel {
@@ -425,6 +432,7 @@ impl Channel {
             members: HashMap::new(),
             modes: HashSet::new(),
             ban_list: Vec::new(),
+            invite_list: HashSet::new(),
         }
     }
 }
@@ -472,6 +480,9 @@ const ERR_ERRONEUSNICKNAME: &str = "432";   // <nick> :Erroneous nickname
 const ERR_NICKNAMEINUSE: &str = "433";      // <nick> :Nickname is already in use
 const ERR_USERNOTINCHANNEL: &str = "441";   // <nick> <channel> :They aren't on that channel
 const ERR_NOTONCHANNEL: &str = "442";       // <channel> :You're not on that channel
+const ERR_USERONCHANNEL: &str = "443";      // <user> <channel> :is already on channel
+const ERR_INVITEONLYCHAN: &str = "473";     // <channel> :Cannot join channel (+i)
+const ERR_BANLISTFULL: &str = "478";        // <channel> :Channel list is full
 const ERR_NEEDMOREPARAMS: &str = "461";     // <command> :Not enough parameters
 const ERR_PASSWDMISMATCH: &str = "464";     // :Password incorrect
 const ERR_CHANOPRIVSNEEDED: &str = "482";   // <channel> :You're not channel operator
@@ -736,6 +747,7 @@ impl IRCServer {
         // Remove from nick index.
         if let Some(nick) = self.clients[&conn_id].nick.clone() {
             self.nicks.remove(&nick.to_lowercase());
+            self.forget_invitations(&nick);
         }
 
         // Remove the client record.
@@ -1015,6 +1027,14 @@ impl IRCServer {
             self.nicks.remove(&on.to_lowercase());
         }
 
+        // An invitation belongs to this client, not to whoever takes the nick
+        // next.  A change of case only is the same nick.
+        if let Some(on) = old_nick.as_deref() {
+            if on.to_lowercase() != new_nick.to_lowercase() {
+                self.forget_invitations(on);
+            }
+        }
+
         // Register the new nick.
         self.clients.get_mut(&conn_id).unwrap().nick = Some(new_nick.clone());
         self.nicks.insert(new_nick.to_lowercase(), conn_id);
@@ -1171,6 +1191,7 @@ impl IRCServer {
 
         if let Some(nick) = self.clients[&conn_id].nick.clone() {
             self.nicks.remove(&nick.to_lowercase());
+            self.forget_invitations(&nick);
         }
         self.clients.remove(&conn_id);
 
@@ -1227,6 +1248,19 @@ impl IRCServer {
                 continue;
             }
 
+            // An invite-only channel admits only nicks on its invite list.
+            let nick_key = self.clients[&conn_id].nick.clone().unwrap_or_default().to_lowercase();
+            if let Some(channel) = self.channels.get(&chan_name) {
+                if channel.modes.contains(&'i') && !channel.invite_list.contains(&nick_key) {
+                    responses.push(Response {
+                        conn_id,
+                        msg: self.client_msg(conn_id, ERR_INVITEONLYCHAN,
+                            &[&chan_name, "Cannot join channel (+i)"]),
+                    });
+                    continue;
+                }
+            }
+
             // Create the channel if it does not exist yet.
             if !self.channels.contains_key(&chan_name) {
                 self.channels.insert(chan_name.clone(), Channel::new(&chan_name));
@@ -1239,6 +1273,8 @@ impl IRCServer {
                 ChannelMember { is_operator: is_first_member, has_voice: false },
             );
             self.clients.get_mut(&conn_id).unwrap().channels.insert(chan_name.clone());
+            // Joining uses the invitation up.
+            self.channels.get_mut(&chan_name).unwrap().invite_list.remove(&nick_key);
 
             // Broadcast JOIN to all current members (including the joiner).
             let client_mask = self.clients[&conn_id].mask();
@@ -1693,10 +1729,29 @@ impl IRCServer {
         responses
     }
 
+    /// Drop `nick` from every channel's invite list.
+    fn forget_invitations(&mut self, nick: &str) {
+        let key = nick.to_lowercase();
+        for channel in self.channels.values_mut() {
+            channel.invite_list.remove(&key);
+        }
+    }
+
     fn handle_invite(&mut self, conn_id: ConnId, msg: &Message) -> Vec<Response> {
         // Handle the INVITE command — invite a nick to a channel.
         //
         // Syntax: `INVITE <nick> <#channel>`
+        //
+        // Who may invite whom is RFC 2812 §3.2.7, spelled out in
+        // `code/specs/irc-server.md`, "INVITE (detail)" (CWE-862):
+        //
+        //   inviter registered?            else 451 (checked in `on_message`)
+        //   channel exists -> member?      else 442
+        //   channel is +i  -> operator?    else 482
+        //   target registered?             else 401
+        //   target outside the channel?    else 443
+        //
+        // The channel does not have to exist.
 
         if msg.params.len() < 2 {
             return vec![Response {
@@ -1706,9 +1761,8 @@ impl IRCServer {
             }];
         }
 
-        let target_nick = msg.params[0].clone();
+        let typed_nick = &msg.params[0];
         let chan_name = msg.params[1].to_lowercase();
-        let nick = self.clients[&conn_id].nick.clone().unwrap_or_else(|| "*".to_string());
 
         if !is_middle(&chan_name) || chan_name.len() > MAX_CHANNEL_NAME_BYTES {
             return vec![Response {
@@ -1718,38 +1772,92 @@ impl IRCServer {
             }];
         }
 
-        // Find the target.
-        let target_conn = self.nicks.get(&target_nick.to_lowercase()).cloned();
-        let target_conn = match target_conn {
-            None => {
+        // May this client invite to this channel?
+        let mut inviter_is_op = false;
+        if let Some(channel) = self.channels.get(&chan_name) {
+            let (numeric, reason) = match channel.members.get(&conn_id) {
+                None => (ERR_NOTONCHANNEL, "You're not on that channel"),
+                Some(member) if channel.modes.contains(&'i') && !member.is_operator => {
+                    (ERR_CHANOPRIVSNEEDED, "You're not channel operator")
+                }
+                Some(member) => {
+                    inviter_is_op = member.is_operator;
+                    ("", "")
+                }
+            };
+            if !numeric.is_empty() {
                 return vec![Response {
                     conn_id,
-                    msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                        &[echo(&target_nick), "No such nick/channel"]),
+                    msg: self.client_msg(conn_id, numeric, &[&chan_name, reason]),
                 }];
             }
-            Some(tc) => tc,
+        }
+
+        // Find the target.  A connection that has sent `NICK` but not finished
+        // registering is in the nick index, but is nobody yet.
+        let target = self
+            .nicks
+            .get(&typed_nick.to_lowercase())
+            // `get`, not indexing: a transport that reused a live `ConnId`
+            // would leave a stale nick behind, and that must not panic.
+            .filter(|id| self.clients.get(*id).is_some_and(|c| c.registered))
+            .copied();
+        let Some(target_conn) = target else {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
+                    &[echo(typed_nick), "No such nick/channel"]),
+            }];
         };
 
+        // Name the target as registered, not as typed (as `KICK` does).
+        let target_nick = self.clients[&target_conn].nick.clone().unwrap_or_default();
+
+        if let Some(channel) = self.channels.get_mut(&chan_name) {
+            if channel.members.contains_key(&target_conn) {
+                return vec![Response {
+                    conn_id,
+                    msg: self.client_msg(conn_id, ERR_USERONCHANNEL,
+                        &[&target_nick, &chan_name, "is already on channel"]),
+                }];
+            }
+            // Only an operator's invitation is recorded: one from an ordinary
+            // member must not open the channel if it is made `+i` later.
+            if inviter_is_op {
+                let key = target_nick.to_lowercase();
+                if channel.invite_list.len() >= MAX_CHANNEL_INVITES
+                    && !channel.invite_list.contains(&key)
+                {
+                    // Refuse rather than silently forget an earlier guest.
+                    return vec![Response {
+                        conn_id,
+                        msg: self.client_msg(conn_id, ERR_BANLISTFULL,
+                            &[&chan_name, "Invite list is full"]),
+                    }];
+                }
+                channel.invite_list.insert(key);
+            }
+        }
+
         let client_mask = self.clients[&conn_id].mask();
+        let nick = self.clients[&conn_id].nick.clone().unwrap_or_else(|| "*".to_string());
 
-        // Confirmation to the inviter.
-        let mut responses = vec![Response {
-            conn_id,
-            msg: self.make_msg(RPL_INVITING, &[&nick, &chan_name, &target_nick]),
-        }];
-
-        // Send INVITE to the target.
-        responses.push(Response {
-            conn_id: target_conn,
-            msg: Message {
-                prefix: Some(client_mask),
-                command: "INVITE".to_string(),
-                params: vec![target_nick, chan_name],
+        vec![
+            // Confirmation to the inviter.
+            Response {
+                conn_id,
+                msg: self.make_msg(RPL_INVITING, &[&nick, &chan_name, &target_nick]),
             },
-        });
-
-        responses
+            // The invitation itself, to the target.
+            Response {
+                conn_id: target_conn,
+                msg: Message {
+                    prefix: Some(client_mask),
+                    command: "INVITE".to_string(),
+                    params: vec![target_nick, chan_name],
+                },
+            },
+        ]
     }
 
     fn handle_mode(&mut self, conn_id: ConnId, msg: &Message) -> Vec<Response> {

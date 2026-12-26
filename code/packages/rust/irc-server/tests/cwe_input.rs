@@ -252,11 +252,7 @@ fn cwe400_join_replies_are_bounded() {
 /// `INVITE` of a registered nick produces two lines: `341 RPL_INVITING` to
 /// the inviter and the `INVITE` itself to the target, and nothing to anyone
 /// else.  Both names are matched case-insensitively; the channel is relayed
-/// lower-cased and the nick as the inviter typed it.
-///
-/// This pins what the engine does today.  It does **not** check that the
-/// inviter is in the channel or is its operator, although `irc-server.md`
-/// says `INVITE` requires operator status.
+/// lower-cased and the nick as registered.
 #[test]
 fn cwe20_invite_of_a_registered_nick_reaches_only_the_two_parties() {
     let mut s = two_in_a_channel();
@@ -265,13 +261,158 @@ fn cwe20_invite_of_a_registered_nick_reaches_only_the_two_parties() {
     assert_eq!(
         out,
         vec![
-            (1, ":irc.test 341 alice #c CAROL\r\n".to_string()),
-            (3, ":alice!alice@10.0.0.1 INVITE CAROL #c\r\n".to_string()),
+            (1, ":irc.test 341 alice #c carol\r\n".to_string()),
+            (3, ":alice!alice@10.0.0.1 INVITE carol #c\r\n".to_string()),
         ]
     );
     // An invitation is only a notification: carol has not joined.
     let names = say(&mut s, 1, "NAMES", &["#c"]);
     assert!(names.iter().all(|(_, l)| !l.contains("carol")), "{names:?}");
+}
+
+// ── INVITE authorisation (CWE-862; irc-server.md "INVITE (detail)") ─────────
+
+/// Assert that `INVITE` was refused: one reply, to the sender, and nothing to
+/// anyone else.
+fn refused(s: &mut IRCServer, id: u64, params: &[&str], needle: &str) {
+    let out = say(s, id, "INVITE", params);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0].0, id, "{out:?}");
+    assert!(out[0].1.contains(needle), "{out:?}");
+}
+
+/// Whether `JOIN` let the client in (`366` ends the names list).
+fn joins(s: &mut IRCServer, id: u64, channel: &str) -> bool {
+    let out = say(s, id, "JOIN", &[channel]);
+    let refused = has(&out, id, " 473 ");
+    assert_eq!(refused, !has(&out, id, " 366 "), "{out:?}");
+    !refused
+}
+
+/// `#c` made `+i` by alice; carol and dave are registered and outside.
+fn invite_only() -> IRCServer {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    join(&mut s, 4, "dave");
+    say(&mut s, 1, "MODE", &["#c", "+i"]);
+    s
+}
+
+#[test]
+fn cwe862_an_unregistered_client_cannot_invite() {
+    let mut s = two_in_a_channel();
+    s.on_connect(ConnId(9), "10.0.0.9");
+    say(&mut s, 9, "NICK", &["ghost"]);
+    refused(&mut s, 9, &["bob", "#new"], " 451 ");
+}
+
+#[test]
+fn cwe20_invite_needs_two_params_and_a_valid_channel_name() {
+    let mut s = two_in_a_channel();
+    refused(&mut s, 1, &["bob"], " 461 alice INVITE ");
+    refused(&mut s, 1, &["bob", "two words"], " 403 alice * ");
+}
+
+#[test]
+fn cwe862_only_a_member_can_invite_to_an_existing_channel() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    join(&mut s, 4, "dave");
+    refused(&mut s, 3, &["dave", "#c"], " 442 carol #c ");
+    // Refused before the target is looked up: no probing for nicks from here.
+    refused(&mut s, 3, &["nobody", "#c"], " 442 carol #c ");
+}
+
+#[test]
+fn cwe862_an_invite_only_channel_needs_an_operator() {
+    let mut s = invite_only();
+    refused(&mut s, 2, &["carol", "#c"], " 482 bob #c ");
+    assert!(!joins(&mut s, 3, "#c"), "a refused invite records nothing");
+}
+
+#[test]
+fn cwe862_any_member_can_invite_while_the_channel_is_open_but_nothing_is_kept() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    assert_eq!(say(&mut s, 2, "INVITE", &["carol", "#c"]).len(), 2);
+    say(&mut s, 1, "MODE", &["#c", "+i"]);
+    assert!(!joins(&mut s, 3, "#c"));
+}
+
+#[test]
+fn cwe862_the_target_must_be_registered() {
+    let mut s = two_in_a_channel();
+    refused(&mut s, 1, &["nobody", "#c"], " 401 alice nobody ");
+    s.on_connect(ConnId(9), "10.0.0.9");
+    say(&mut s, 9, "NICK", &["ghost"]);
+    refused(&mut s, 1, &["ghost", "#c"], " 401 alice ghost ");
+    refused(&mut s, 1, &["ghost", "#elsewhere"], " 401 alice ghost ");
+}
+
+#[test]
+fn cwe20_a_member_cannot_be_invited_again() {
+    let mut s = two_in_a_channel();
+    refused(&mut s, 1, &["BOB", "#c"], " 443 alice bob #c ");
+}
+
+#[test]
+fn cwe20_inviting_to_a_missing_channel_creates_nothing() {
+    let mut s = two_in_a_channel();
+    assert_eq!(say(&mut s, 1, "INVITE", &["bob", "#new"]).len(), 2);
+    let list = say(&mut s, 1, "LIST", &[]);
+    assert!(list.iter().all(|(_, l)| !l.contains("#new")), "{list:?}");
+}
+
+#[test]
+fn cwe862_invite_only_admits_the_invited_once_and_no_one_else() {
+    let mut s = invite_only();
+    assert!(!joins(&mut s, 3, "#c"));
+    let names = say(&mut s, 1, "NAMES", &["#c"]);
+    assert!(names.iter().all(|(_, l)| !l.contains("carol")), "{names:?}");
+
+    assert_eq!(say(&mut s, 1, "INVITE", &["Carol", "#c"]).len(), 2);
+    assert!(!joins(&mut s, 4, "#c"));
+    assert!(joins(&mut s, 3, "#C"));
+    say(&mut s, 3, "PART", &["#c"]);
+    assert!(!joins(&mut s, 3, "#c"), "the invitation is used up");
+}
+
+#[test]
+fn cwe862_an_invitation_does_not_pass_to_the_next_owner_of_the_nick() {
+    for leave in [("NICK", "carla"), ("QUIT", "bye"), ("", "")] {
+        let mut s = invite_only();
+        say(&mut s, 1, "INVITE", &["carol", "#c"]);
+        if leave.0.is_empty() {
+            s.on_disconnect(ConnId(3));
+        } else {
+            say(&mut s, 3, leave.0, &[leave.1]);
+        }
+        join(&mut s, 5, "carol");
+        assert!(!joins(&mut s, 5, "#c"), "after {leave:?}");
+    }
+    // Changing only the case keeps the same nick, so the invitation stays.
+    let mut s = invite_only();
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    say(&mut s, 3, "NICK", &["CAROL"]);
+    assert!(joins(&mut s, 3, "#c"));
+}
+
+#[test]
+fn cwe770_the_invite_list_is_bounded_and_evicts_nothing() {
+    let mut s = invite_only();
+    let guests = MAX_CHANNEL_INVITES as u64;
+    for i in 0..guests {
+        join(&mut s, 100 + i, &format!("g{i}"));
+        assert_eq!(say(&mut s, 1, "INVITE", &[&format!("g{i}"), "#c"]).len(), 2);
+    }
+    refused(&mut s, 1, &["carol", "#c"], " 478 alice #c ");
+    assert!(!joins(&mut s, 3, "#c"));
+    // Someone already listed can be invited again, and is still admitted.
+    assert_eq!(say(&mut s, 1, "INVITE", &["g0", "#c"]).len(), 2);
+    assert!(joins(&mut s, 100, "#c"));
+    // That freed one place.
+    assert_eq!(say(&mut s, 1, "INVITE", &["carol", "#c"]).len(), 2);
+    refused(&mut s, 1, &["dave", "#c"], " 478 ");
 }
 
 /// A leading colon is part of the value, not something to strip.
