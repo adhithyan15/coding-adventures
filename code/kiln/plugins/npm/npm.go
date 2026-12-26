@@ -125,12 +125,85 @@ type manifest struct {
 	Name            string
 	Dependencies    map[string]string
 	DevDependencies map[string]string
-	Redirects       bool // it has "exports" or "imports"
+	Others          []otherSpec // every spec a further field gives a name
+	Redirects       bool        // it has "exports" or "imports"
 }
 
-var manifestKeys = []string{"name", "dependencies", "devDependencies", "optionalDependencies",
-	"peerDependencies", "bundleDependencies", "overrides", "workspaces", "scripts", "type",
-	"exports", "imports"}
+// otherSpec is a spec that a field other than "dependencies" and
+// "devDependencies" gives a name.  The field is one of three fixed words.
+type otherSpec struct{ field, name, spec string }
+
+// manifestKeys is every field a manifest may have.  It is an allow-list: the
+// package manager makes dependency edges, or changes how it makes them, from
+// more fields than the four that are named for it ("acceptDependencies",
+// "peerDependenciesMeta", "workspaces", "bundleDependencies" and its other
+// spelling), and a field nobody here has read about must fail rather than be
+// passed over.  The match is exact, so another letter case is unknown too.
+var manifestKeys = []string{"name", "version", "description", "keywords", "homepage", "bugs",
+	"license", "author", "contributors", "repository", "private", "publishConfig", "engines",
+	"type", "main", "module", "types", "bin", "files", "scripts", "exports", "imports",
+	"dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "overrides"}
+
+// dependencyName is what a dependency may be called: a registry name in lower
+// case ASCII.  The package manager files its edges under the name's NFKD form
+// in lower case, so "A", "a" and a full-width "a" are one dependency to it and
+// three to a map here (CWE-178).  Admitting only names that are already in
+// that form makes exact comparison the same comparison.
+var dependencyName = regexp.MustCompile(`^(@[a-z0-9~_-][a-z0-9._~-]*/)?[a-z0-9~_-][a-z0-9._~-]*$`)
+
+// A spec that is not "file:" must be a version or a range of versions.  The
+// package manager does not hold such a spec to the lockfile: a URL, a git
+// address, an alias or a local archive is fetched and installed wherever the
+// version it carries matches the locked one (CWE-494, CWE-829).  So this is the
+// grammar of a range, and everything outside it is refused, the empty spec and
+// every tag such as "latest" included:
+//
+//	range       = set { "||" set }
+//	set         = partial " - " partial | comparator { " " comparator }
+//	comparator  = [ "^" | "~" | "~>" | "<" | "<=" | ">" | ">=" | "=" ] partial
+//	partial     = ["v"] number [ "." number [ "." number ["-" pre] ["+" build] ] ]
+//	number      = "x" | "X" | "*" | digits
+//
+// The grammar is a little wider than a version parser's: it admits strings
+// such as "99999999999999999999" or "1.2.3-..", which npm reads as the name of
+// a registry dist-tag.  That is acceptable, because a dist-tag can only resolve
+// from the registry, never from an address or a path the spec chooses.
+const (
+	rangeNumber     = `(?:[xX*]|[0-9]+)`
+	rangePartial    = `v?` + rangeNumber + `(?:\.` + rangeNumber + `(?:\.` + rangeNumber + `(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?)?`
+	rangeComparator = `(?:\^|~>?|[<>]=?|=)? *` + rangePartial
+	rangeSet        = `(?:` + rangePartial + ` +- +` + rangePartial + `|` + rangeComparator + `(?: +` + rangeComparator + `)*)`
+)
+
+var semverRange = regexp.MustCompile(`^ *` + rangeSet + `(?: *\|\| *` + rangeSet + `)* *$`)
+
+// versionRange reports whether a spec can only mean versions from the
+// registry.  The package manager takes a name with an archive's suffix for a
+// local file, and a pre-release could end in one.
+func versionRange(spec string) bool {
+	lower := strings.ToLower(strings.TrimRight(spec, " "))
+	for _, archive := range []string{".tgz", ".tar.gz", ".tar"} {
+		if strings.HasSuffix(lower, archive) {
+			return false
+		}
+	}
+	return semverRange.MatchString(spec)
+}
+
+// dependencyMap reads one dependency field and holds its names to dependencyName.
+// Neither diagnostic repeats what the manifest wrote (CWE-117).
+func dependencyMap(o object, field string) (map[string]string, error) {
+	specs, err := stringMap(o, field)
+	if err != nil {
+		return nil, err
+	}
+	for name := range specs {
+		if !dependencyName.MatchString(name) {
+			return nil, errors.New(field + " holds a name that is not a lower-case package name")
+		}
+	}
+	return specs, nil
+}
 
 func readManifest(read kp.Reader, name string) (manifest, error) {
 	var m manifest
@@ -138,20 +211,127 @@ func readManifest(read kp.Reader, name string) (manifest, error) {
 	if err != nil {
 		return m, err
 	}
-	if err = exactKeys(o, manifestKeys...); err != nil {
-		return m, errors.New(name + ": " + err.Error())
+	bad := func(detail string) (manifest, error) { return manifest{}, errors.New(name + ": " + detail) }
+	for _, key := range sortedKeys(o) {
+		if strings.EqualFold(key, "acceptDependencies") {
+			return bad("acceptDependencies lets another spec satisfy a dependency")
+		}
+		if !contains(manifestKeys, key) {
+			return bad("there is a field the pack does not know, or one spelled in another case")
+		}
 	}
 	m.Name, _ = o["name"].(string)
 	_, exports := o["exports"]
 	_, imports := o["imports"]
 	m.Redirects = exports || imports
-	if m.Dependencies, err = stringMap(o, "dependencies"); err != nil {
-		return m, errors.New(name + ": " + err.Error())
+	if m.Dependencies, err = dependencyMap(o, "dependencies"); err != nil {
+		return bad(err.Error())
 	}
-	if m.DevDependencies, err = stringMap(o, "devDependencies"); err != nil {
-		return m, errors.New(name + ": " + err.Error())
+	if m.DevDependencies, err = dependencyMap(o, "devDependencies"); err != nil {
+		return bad(err.Error())
+	}
+	for _, field := range []string{"optionalDependencies", "peerDependencies"} {
+		specs, err := dependencyMap(o, field)
+		if err != nil {
+			return bad(err.Error())
+		}
+		for _, dep := range sortedKeys(specs) {
+			m.Others = append(m.Others, otherSpec{field, dep, specs[dep]})
+		}
+	}
+	if v, present := o["overrides"]; present {
+		tree, ok := v.(object)
+		if !ok || !overrideSpecs(tree, "", &m.Others) {
+			return bad("overrides must map lower-case package names, with any range, to strings and objects")
+		}
 	}
 	return m, nil
+}
+
+// overrideSpecs walks an "overrides" tree and notes each spec with the name it
+// replaces.  The tree's shapes, with the name each one gives a spec to:
+//
+//	{"a": "1"}              a
+//	{"a@^2": "1"}           a      (the range after the name only selects)
+//	{"a": {".": "1"}}       a      (the key "." is the object's own name)
+//	{"b": {"a": "1"}}       a      (inside b's tree)
+//
+// The depth is bounded by the strict reader.  It reports false for a key that
+// is not "." or a dependencyName with an optional "@" and versionRange, and for
+// a value that is neither a string nor an object.
+func overrideSpecs(tree object, parent string, out *[]otherSpec) bool {
+	for _, key := range sortedKeys(tree) {
+		dep := parent
+		if key != "." {
+			dep = key
+			// A scope's "@" is the first byte; a range's comes later.
+			if i := strings.Index(key[min(1, len(key)):], "@"); i >= 0 {
+				dep = key[:i+1]
+				// The selector is a spec too.
+				if !versionRange(key[i+2:]) {
+					return false
+				}
+			}
+			if !dependencyName.MatchString(dep) {
+				return false
+			}
+		}
+		switch v := tree[key].(type) {
+		case string:
+			*out = append(*out, otherSpec{"overrides", dep, v})
+		case object:
+			if !overrideSpecs(v, dep, out) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// unshadowed refuses a manifest in which what a "file:" line says might not be
+// what is installed (CWE-427): a name that "dependencies" and
+// "devDependencies" take from two places, or a "file:" dependency that another
+// field gives a different spec.  The messages name the field and nothing the
+// manifest wrote (CWE-117).
+//
+// It also holds every other spec to versionRange.  A "file:" spec is allowed
+// in "dependencies" and "devDependencies", where localDependencies holds it to
+// a sibling directory, and elsewhere only as a copy of the one there.
+func unshadowed(m manifest) error {
+	for name, spec := range m.DevDependencies {
+		if other, both := m.Dependencies[name]; both && other != spec {
+			return errors.New("devDependencies takes a name of dependencies from another place")
+		}
+	}
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for _, other := range m.Others {
+			spec, listed := group[other.name]
+			if listed && strings.HasPrefix(spec, "file:") && other.spec != spec {
+				return errors.New("a file: dependency is given another spec in " + other.field)
+			}
+		}
+	}
+	const notRange = " holds a spec that is not a version or a range"
+	for _, group := range []struct {
+		field string
+		specs map[string]string
+	}{{"dependencies", m.Dependencies}, {"devDependencies", m.DevDependencies}} {
+		for _, spec := range group.specs {
+			if !strings.HasPrefix(spec, "file:") && !versionRange(spec) {
+				return errors.New(group.field + notRange)
+			}
+		}
+	}
+	for _, other := range m.Others {
+		copied := strings.HasPrefix(other.spec, "file:") &&
+			(m.Dependencies[other.name] == other.spec || m.DevDependencies[other.name] == other.spec)
+		if !copied && !versionRange(other.spec) {
+			return errors.New(other.field + notRange)
+		}
+	}
+	return nil
 }
 
 // Claim takes any directory that has a manifest.
@@ -170,33 +350,53 @@ func (Pack) Claim(files kp.FileList, read kp.Reader) (kp.Claim, bool) {
 // for every "file:" dependency.  Anything else under "file:" is refused: the
 // pilot stages only siblings.
 func localDependencies(m manifest) (map[string]string, error) {
-	var specs []string
-	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
-		for _, spec := range group {
-			specs = append(specs, spec)
-		}
+	if err := unshadowed(m); err != nil {
+		return nil, err
 	}
-	sort.Strings(specs)
 	out := map[string]string{}
-	for _, spec := range specs {
-		rel, ok := strings.CutPrefix(spec, "file:")
-		if !ok {
-			continue
+	for _, group := range []struct {
+		field string
+		specs map[string]string
+	}{{"dependencies", m.Dependencies}, {"devDependencies", m.DevDependencies}} {
+		for _, spec := range group.specs {
+			rel, ok := strings.CutPrefix(spec, "file:")
+			if !ok {
+				continue
+			}
+			clean := path.Clean(rel)
+			base := path.Base(clean)
+			if clean != "../"+base || base == ".." {
+				return nil, errors.New("a file: dependency in " + group.field + " must name a sibling directory")
+			}
+			out[base] = clean
 		}
-		clean := path.Clean(rel)
-		base := path.Base(clean)
-		if clean != "../"+base || base == ".." {
-			return nil, errors.New("a file: dependency must name a sibling directory, not " + spec)
-		}
-		out[base] = clean
 	}
 	return out, nil
 }
 
-// LocalDependencies names each "file:" dependency and its directory, for the
-// gate's check that the test tooling is the judge's own (KILN22 section 5.1).
-// A name that one group takes from a directory and the other from somewhere
-// else is refused: which of the two is installed is not for a reader to guess.
+// fileNames maps each "file:" dependency's name to its directory.  It is for a
+// manifest that localDependencies has accepted.
+func fileNames(m manifest) map[string]string {
+	out := map[string]string{}
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for name, spec := range group {
+			if rel, ok := strings.CutPrefix(spec, "file:"); ok {
+				out[name] = path.Clean(rel)
+			}
+		}
+	}
+	return out
+}
+
+// LocalDependencies names each "file:" dependency of "dependencies" and
+// "devDependencies" and its directory, for the gate's check that the test
+// tooling is the judge's own (KILN22 section 5.1).  It refuses what Expand
+// refuses of a manifest's dependency fields: an unknown field, a name that is
+// not a lower-case package name, a name those two take from two places, and a
+// "file:" dependency that "optionalDependencies", "peerDependencies" or
+// "overrides" gives another spec, and any other spec that is not a version or a
+// range.  It reads no lockfile: that the install puts
+// the directory under the name is the lockfile check's to hold (lock.go).
 func (Pack) LocalDependencies(read kp.Reader) (map[string]string, error) {
 	m, err := readManifest(read, "package.json")
 	if err != nil {
@@ -205,19 +405,7 @@ func (Pack) LocalDependencies(read kp.Reader) (map[string]string, error) {
 	if _, err := localDependencies(m); err != nil {
 		return nil, err
 	}
-	specs, out := map[string]string{}, map[string]string{}
-	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
-		for name, spec := range group {
-			if other, seen := specs[name]; seen && other != spec {
-				return nil, errors.New(name + " is taken from two places")
-			}
-			specs[name] = spec
-			if rel, ok := strings.CutPrefix(spec, "file:"); ok {
-				out[name] = path.Clean(rel)
-			}
-		}
-	}
-	return out, nil
+	return fileNames(m), nil
 }
 
 // directoryOf says where an action runs: "." for a plain name, or the sibling
@@ -229,7 +417,7 @@ func directoryOf(name string, deps map[string]string) (string, error) {
 	}
 	dir, ok := deps[dep]
 	if !ok {
-		return "", errors.New("action " + name + ": the manifest has no file: dependency named " + dep)
+		return "", errors.New("an action names a file: dependency that the manifest does not have")
 	}
 	return dir, nil
 }
@@ -296,7 +484,7 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		}
 		switch d.Rule {
 		case ruleInstall:
-			err = install(&a, d, dir, deps, read)
+			err = install(&a, d, dir, deps, fileNames(m), read)
 		case ruleBuild:
 			err = build(&a, d, dir, read, compile)
 		case ruleTest:
@@ -355,7 +543,7 @@ func need(d kp.Declared, files ...string) error {
 }
 
 // install is the only rule with network access.  Lifecycle scripts never run.
-func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string, read kp.Reader) error {
+func install(a *kp.Action, d kp.Declared, dir string, deps, names map[string]string, read kp.Reader) error {
 	a.Kind, a.Network = kp.Fetch, true
 	a.PassEnv = []string{"NODE_EXTRA_CA_CERTS"}
 	a.Argv = [][]string{{"node", "{npm-cli}", "ci", "--ignore-scripts", "--no-audit", "--no-fund",
@@ -382,7 +570,21 @@ func install(a *kp.Action, d kp.Declared, dir string, deps map[string]string, re
 	if strings.Join(got, "\n") != strings.Join(listed, "\n") {
 		return errors.New("an install reads exactly " + strings.Join(listed, ", "))
 	}
-	return checkLock(read, path.Join(dir, "package-lock.json"), deps)
+	// The lockfile must link what this directory's manifest takes from a
+	// directory, and may install nothing else under those names or the
+	// package's own.
+	own := names
+	if dir != "." {
+		m, err := readManifest(read, path.Join(dir, "package.json"))
+		if err != nil {
+			return err
+		}
+		if _, err := localDependencies(m); err != nil {
+			return err
+		}
+		own = fileNames(m)
+	}
+	return checkLock(read, path.Join(dir, "package-lock.json"), own, names)
 }
 
 func build(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation) error {

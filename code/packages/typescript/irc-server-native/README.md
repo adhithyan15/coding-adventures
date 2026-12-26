@@ -52,17 +52,22 @@ channel members happens entirely in Rust.
 | `running`       | whether the loop is currently running                      |
 | `localHost` / `localPort` / `localAddr` | the bound address                  |
 
+Every option is checked before it reaches native code, and a bad one throws:
+`port` is an integer from 0 to 65535, `maxConnections` an integer from 1 to
+2^31-1, strings are at most 512 characters with no CR, LF or NUL, and `motd` is
+at most 1000 lines.
+
 `serve()` does **not** block Node's event loop — the blocking I/O loop runs on a
 spawned background OS thread, so your program stays responsive.
 
 ## How it's built
 
 `BUILD` compiles the Rust cdylib in `ext/irc_native_node`, copies it to the
-package root as `irc_native_node.node`, then `npm ci`, `tsc`, and `vitest`. The
+package root as `irc_native_node.node`, then `npm ci`, `tsc`, and `npm test`
+(Node's test runner with `@coding-adventures/test-bootstrap`). The
 addon is loaded with `createRequire(import.meta.url)`.
 
-Windows CI is skipped (`BUILD_windows`) because Node native addons need
-`node.lib` to link; Linux and macOS runners cover the package.
+Windows runs the same steps through `BUILD_windows`.
 
 ## Resilience
 
