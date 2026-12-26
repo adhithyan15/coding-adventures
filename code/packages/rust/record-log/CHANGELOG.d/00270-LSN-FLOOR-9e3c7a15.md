@@ -14,5 +14,5 @@
   `lsn_floor`. The crate is unreleased, so version 1 is not read. The largest
   `max_record` is 8 bytes smaller again (rounded to the write unit).
 - Numbers passed to `SnapshotSource::placed` by a compaction that did not
-  complete may be issued again if the process dies once more before anything
+  complete may be issued again if the log is opened again before anything
   is written. Those positions were never valid.

@@ -36,7 +36,7 @@
 use alloc::vec::Vec;
 
 use crate::format::{self, Header, HeaderRead, HEADER_LEN};
-use crate::format::{KIND_DATA, KIND_MARK, KIND_SNAP_END};
+use crate::format::{KIND_DATA, KIND_MARK, KIND_SNAP_END, KIND_SNAP_PART};
 use crate::log::LogError;
 use crate::medium::LogMedium;
 use crate::segment::{Found, Reader};
@@ -305,6 +305,46 @@ pub(crate) fn newest_lsn<M: LogMedium>(
         }
     }
     Ok(newest)
+}
+
+/// A segment of an unfinished snapshot that may be erased before the mark is
+/// written: the newest segment, among those to be erased, holding nothing but
+/// snapshot parts, without which `open` still refuses the medium and every
+/// number it remembers is still remembered elsewhere. Every other condition
+/// answers `None`.
+pub(crate) fn unfinished_snapshot<M: LogMedium>(
+    reader: &mut Reader<'_, M>,
+    erase: &[u16],
+) -> Result<Option<u16>, LogError<M::Error>> {
+    let Some(newest) = survey(reader)?.segments.pop() else {
+        return Ok(None);
+    };
+    let (index, header) = (newest.index, newest.header);
+    if !header.is_snapshot() || !erase.contains(&index) {
+        return Ok(None);
+    }
+    let mut at = reader.layout.first;
+    while let Found::Record { head, size } = reader.record(index, header.generation, at)? {
+        if head.kind != KIND_SNAP_PART {
+            return Ok(None);
+        }
+        at += size;
+    }
+    // Anything past the parts must be no more than a torn last write.
+    let used = reader.used_end(index, at)?;
+    if let Some(used) = used {
+        if reader.newer_record_after(index, header.generation, at, None, used, 0)? {
+            return Ok(None);
+        }
+    }
+    reader.hidden = Some(index);
+    let refused = matches!(
+        analyze(reader, false),
+        Err(LogError::Corrupt { .. } | LogError::Unformatted)
+    );
+    let remembered = newest_lsn(reader);
+    reader.hidden = None;
+    Ok((refused && remembered? >= header.lsn_floor).then_some(index))
 }
 
 /// Segments sorted into those with a good header and the rest.

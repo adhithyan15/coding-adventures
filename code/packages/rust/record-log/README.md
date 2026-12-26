@@ -57,15 +57,18 @@ cannot make the header pass for an interrupted segment creation
 (`tests/rot_and_numbers.rs`). Every segment header also carries the highest
 sequence number issued, so acknowledged numbers are not issued twice. The one
 exception: numbers given to `placed` by a compaction that did not complete may
-recur if the process dies again before writing anything.
+recur if the log is opened again before any segment start or append (a clean
+drop and reopen is enough).
 
 Only `append`, `compact` and salvage's mark ever start a segment, so crashes do
 not use up room (`tests/recovery_room.rs` crashes a full log three deep). A
 salvage that erases something costs no segment net, otherwise one; a second such
 salvage before any compaction may take the reserve.
 
-The mark needs one erased segment. Without one the answer is `Full` and nothing
-changes. Copy the segments to a medium with more of them (the count is not
+The mark needs one erased segment, or one that salvage drops anyway and may
+safely erase first (the remnant of a segment creation, or an unfinished
+snapshot). Without one the answer is `Full` and nothing changes; DQ00 lists the
+cases. Copy the segments to a medium with more of them (the count is not
 stored) and salvage there.
 
 ## The store seam
@@ -134,8 +137,8 @@ Nothing here is proved; recovery is `not-yet-provable` and rests on testing.
 - `tests/salvage_hold.rs`, `tests/torn_warning.rs`: the salvage mark and the
   torn-tail warning, under a fault at every medium call.
 - Coverage of `src/` (`cargo llvm-cov --branch`, all tests): lines 97.8%,
-  branches 91.9% (329/358) as `llvm-cov` counts them, short of the 95% bar
-  (96.1%, 344/358, counting each source branch once across instantiations). No CRC miter
+  branches 91.9% (351/382) as `llvm-cov` counts them, short of the 95% bar
+  (96.3%, 368/382, counting each source branch once across instantiations). No CRC miter
   or Warrant proof (DQ00 E5) exists: a labelled exemption.
 - Owner-only file modes (DQ00) belong to a file adapter, `record-log-fs`, which
   does not exist yet. This crate has no file I/O and enforces no modes.

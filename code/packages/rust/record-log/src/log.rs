@@ -7,7 +7,7 @@ use crate::crc::Crc32;
 use crate::format::{self, Head, Header, FLAG_FIRST, FLAG_SALVAGED, FLAG_SNAPSHOT, HEAD_LEN};
 use crate::format::{HeaderRead, HEADER_LEN, KIND_DATA, KIND_MARK, KIND_SNAP_END, KIND_SNAP_PART};
 use crate::medium::LogMedium;
-use crate::recovery::{analyze, newest_lsn, reusable_mark, Analysis, Segment};
+use crate::recovery::{analyze, newest_lsn, reusable_mark, unfinished_snapshot, Analysis, Segment};
 use crate::segment::{Found, Layout, Policy, Reader};
 
 /// What the user of a log chooses.
@@ -115,7 +115,7 @@ pub trait SnapshotSource<E> {
 
     /// Where the record just produced was written. The position is valid only
     /// if the compaction returns `Ok`; its number may otherwise be issued again
-    /// if the process dies once more before anything is written.
+    /// if the log is opened again before any segment start or append.
     fn placed(&mut self, at: Position);
 }
 
@@ -187,6 +187,7 @@ impl<M: LogMedium> Log<M> {
             medium: &mut *medium,
             layout,
             policy: Policy::SOUND,
+            hidden: None,
         };
         let mut analysis = analyze(&mut reader, true)?;
         if !analysis.damaged && !analysis.surplus_headers {
@@ -212,7 +213,7 @@ impl<M: LogMedium> Log<M> {
         if mark == Mark::Sealed && target > analysis.kept_lsn {
             mark = match analysis.kept.last() {
                 Some(&last)
-                    if layout.extent(last.end, 0).is_some()
+                    if Self::has_room(layout, last.end, 1 + u32::from(analysis.close_snapshot))
                         && reader.used_end(last.index, last.end)?.is_none() =>
                 {
                     Mark::HeaderOnly
@@ -234,6 +235,15 @@ impl<M: LogMedium> Log<M> {
             medium.erase(index).map_err(LogError::Medium)?;
         }
         Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+    }
+
+    /// Do this many empty records fit from `at`?
+    fn has_room(layout: Layout, mut at: u32, records: u32) -> bool {
+        (0..records).all(|_| {
+            let size = layout.extent(at, 0);
+            at += size.unwrap_or(0);
+            size.is_some()
+        })
     }
 
     /// How much of the mark an earlier, interrupted salvage left at the end of
@@ -317,12 +327,17 @@ impl<M: LogMedium> Log<M> {
                 // The remnant of an interrupted segment creation (perhaps of
                 // this very header) holds nothing of the log. It may be reused
                 // if erasing it cannot by itself make the log acceptable.
-                let spare = analysis
+                // So may a snapshot that was never finished, which is being
+                // dropped anyway, under the same condition.
+                let spare = match analysis
                     .unfinished
                     .first()
                     .copied()
                     .filter(|_| analysis.unfinished.len() == 1 || analysis.damaged)
-                    .ok_or(LogError::Full)?;
+                {
+                    Some(remnant) => remnant,
+                    None => unfinished_snapshot(reader, &analysis.erase)?.ok_or(LogError::Full)?,
+                };
                 reader.medium.erase(spare).map_err(LogError::Medium)?;
                 spare
             }
@@ -421,6 +436,7 @@ impl<M: LogMedium> Log<M> {
             medium: &mut medium,
             layout,
             policy,
+            hidden: None,
         };
         let mut analysis = analyze(&mut reader, false)?;
         // What is erased below is chosen by what was just read, and some of
@@ -451,6 +467,7 @@ impl<M: LogMedium> Log<M> {
             medium: &mut medium,
             layout,
             policy,
+            hidden: None,
         };
         for &index in &analysis.erase {
             reader.medium.erase(index).map_err(LogError::Medium)?;
@@ -530,6 +547,7 @@ impl<M: LogMedium> Log<M> {
             medium: &mut self.medium,
             layout: self.layout,
             policy: self.policy,
+            hidden: None,
         };
         match reader.record(at.segment, header.generation, at.offset)? {
             Found::Record { head, .. }

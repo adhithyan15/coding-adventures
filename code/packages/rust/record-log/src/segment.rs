@@ -106,6 +106,9 @@ pub(crate) struct Reader<'a, M: LogMedium> {
     pub medium: &'a mut M,
     pub layout: Layout,
     pub policy: Policy,
+    /// A segment to read as if it were erased, to ask what the medium would
+    /// say without it.
+    pub hidden: Option<u16>,
 }
 
 impl<M: LogMedium> Reader<'_, M> {
@@ -115,6 +118,10 @@ impl<M: LogMedium> Reader<'_, M> {
         offset: u32,
         buf: &mut [u8],
     ) -> Result<(), LogError<M::Error>> {
+        if self.hidden == Some(seg) {
+            buf.fill(self.layout.geometry.erased);
+            return Ok(());
+        }
         self.medium.read(seg, offset, buf).map_err(LogError::Medium)
     }
 

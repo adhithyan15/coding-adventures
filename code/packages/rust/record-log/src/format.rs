@@ -118,6 +118,14 @@ pub(crate) enum HeaderRead {
 }
 
 pub(crate) fn decode_header(b: &[u8; HEADER_LEN]) -> HeaderRead {
+    // Version 1 had a shorter header, so its checksum is elsewhere. Name it
+    // rather than call it foreign.
+    if b[0..4] == MAGIC
+        && u16_at(b, 4) == 1
+        && Crc32::new().update(&b[..28]).finish() == u32_at(b, 28)
+    {
+        return HeaderRead::Version(1);
+    }
     if b[0..4] != MAGIC || Crc32::new().update(&b[..36]).finish() != u32_at(b, 36) {
         return HeaderRead::Invalid;
     }
