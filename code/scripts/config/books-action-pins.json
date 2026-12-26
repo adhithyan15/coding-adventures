@@ -7,7 +7,7 @@
       "sha": "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "ref": "v7",
       "runtime": "node24",
-      "occurrences": 5,
+      "occurrences": 6,
       "ref_url": "https://api.github.com/repos/actions/checkout/git/ref/tags/v7",
       "action_url": "https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/action.yml"
     },
@@ -64,16 +64,6 @@
       "occurrences": 2,
       "ref_url": "https://api.github.com/repos/actions/download-artifact/git/ref/tags/v8",
       "action_url": "https://github.com/actions/download-artifact/blob/9000827ccba6bdab643e8b6fd33ac0654aef8333/action.yml"
-    },
-    {
-      "action": "peaceiris/actions-gh-pages",
-      "sha": "84c30a85c19949d7eee79c4ff27748b70285e453",
-      "ref": "v4.1.0",
-      "runtime": "node24",
-      "occurrences": 1,
-      "ref_url": "https://api.github.com/repos/peaceiris/actions-gh-pages/git/ref/tags/v4.1.0",
-      "action_url": "https://github.com/peaceiris/actions-gh-pages/blob/84c30a85c19949d7eee79c4ff27748b70285e453/action.yml",
-      "annotated_tag_sha": "1ef5a1b1df4c63fe21a2242edbee6cac921ece01"
     }
   ]
 }

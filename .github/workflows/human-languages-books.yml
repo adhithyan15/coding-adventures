@@ -1230,14 +1230,17 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: python3 code/scripts/check_human_language_book_publication.py
 
-  # The only job that holds a write-scoped token runs no repository code at
-  # all: it downloads the verified build bundle and hands it to publishing
-  # actions. Gated at the JOB level on a push to `main`, so pull requests never
-  # reach a `contents: write` token through this workflow.
+  # The only job that holds a write-scoped token runs no build code: it
+  # downloads the verified bundle and publishes it. Gated at the JOB level on a
+  # push to `main`, so pull requests never reach a `contents: write` token
+  # through this workflow.
   #
-  # Note there is no `actions/checkout` here. `release-notes.md` is written from
-  # the artifact's own contents and `github.sha`, so the working copy of the
-  # repository — the thing a build turns into code — never enters this job.
+  # The one repository file it runs is the Pages publisher, deploy_gh_pages.py,
+  # which replaced a third-party action. Its checkout is sparse (code/scripts),
+  # keeps no credentials and happens after the release exists. The books'
+  # sources -- the things a build turns into code -- are never used here, and
+  # `release-notes.md` is written from the artifact's own contents and
+  # `github.sha`.
   publish:
     name: Publish books to Pages and Releases
     needs: [detect, build, bash_compat, windows_shard_boundary, publication_preflight]
@@ -1295,7 +1298,7 @@ jobs:
           } > release-notes.md
           cat release-notes.md
 
-      # Plain `gh`, not the shared release script: this job checks out nothing.
+      # Plain `gh`, not the shared release script.
       # Create only. The preflight allows this step only when no release has the
       # tag, so an existing one is an error, never something to overwrite. `gh`
       # uploads to a draft and publishes once every PDF is attached.
@@ -1317,14 +1320,25 @@ jobs:
             --latest \
             dist/human-languages/books/*.pdf
 
+      # Checked out only now, so the release above was made with no repository
+      # file on disk. `path:` leaves the downloaded bundle where it is.
+      - name: Checkout the Pages publisher
+        if: needs.publication_preflight.outputs.pages == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
+          path: publisher
+
       - name: Publish books to GitHub Pages
         if: needs.publication_preflight.outputs.pages == 'true'
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: dist/human-languages/books
-          destination_dir: human-languages/books
-          keep_files: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_DIR: dist/human-languages/books
+          DESTINATION_DIR: human-languages/books
+        run: >-
+          python3 -I publisher/code/scripts/deploy_gh_pages.py
+          --publish-dir "$PUBLISH_DIR" --destination-dir "$DESTINATION_DIR"
 
   books-gate:
     # Keep the required pull-request context distinct from the push context.

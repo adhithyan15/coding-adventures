@@ -366,8 +366,8 @@ subdirectory.
   the default stays debug for local development and tests);
 - the bundle checked by `verify_relocatable_bundle.py` from a subdirectory;
 - the wasm checked to be in the bundle and fetched by a **relative** URL;
-- pushed with `peaceiris/actions-gh-pages` into `gh-pages` under `journal/`,
-  with `keep_files: true` so sibling sites stay.
+- pushed by `code/scripts/deploy_gh_pages.py` into `gh-pages` under `journal/`,
+  keeping the files already there so sibling sites stay.
 
 Two changes make the bundle relocatable, as #13832 did for Trestle: Vite's
 `base` is `"./"`, and the page fetches `journal_mosaic_app.wasm` relative to the
