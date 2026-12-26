@@ -79,7 +79,7 @@ jobs:
       # pinned to an exact release, and uv verifies the sha256 hashes that
       # python-constraints.txt lists for pytest and its dependencies.
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
 

@@ -3,8 +3,11 @@
 - `.github/workflows/release-task-app.yml` installed `pytest==9.0.3` with a
   bare `pip install`, which took its dependencies from whatever index
   versions were current that day and checked no hashes.
-- The step now installs `uv` through the same pinned `setup-uv` action and
-  version (`0.13.7`) that `ci.yml` uses, then runs
+- The job now installs `uv` with the repository's first-party
+  `./.github/actions/setup-uv` action, at the version (`0.13.7`) that `ci.yml`
+  uses, so no third-party action is added to this release workflow. This
+  depends on the change that adds that action
+  (`claude/setup-uv-chrome-first-party`). The step then runs
   `uv pip install --system pytest==9.2.0` with `UV_CONSTRAINT` pointing at
   `code/specs/data/third-party-dependencies/python-constraints.txt`. That file
   is the repository's generated pin set; it lists sha256 hashes for pytest
