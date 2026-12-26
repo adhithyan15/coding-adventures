@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use coding_adventures_test_bootstrap::counting_alloc::measure;
 use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
-use event_hub::{Delivery, Hub, HubLimits, Overflow, SubId, SubscriptionOptions};
+use event_hub::{Delivery, Hub, HubLimits, HubTag, Overflow, SubId, SubscriptionOptions};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -58,10 +58,13 @@ impl Model {
 }
 
 fn operations(input: &[u8], edge: &mut dyn FnMut(usize)) {
-    let mut hub: Hub<u64> = Hub::new(HubLimits {
-        max_subscribers: 4,
-        max_capacity: 8,
-    });
+    let mut hub: Hub<u64> = Hub::new(
+        HubTag(1),
+        HubLimits {
+            max_subscribers: 4,
+            max_capacity: 8,
+        },
+    );
     let mut models: Vec<Model> = Vec::new();
     for &byte in input {
         let (action, arg) = (byte >> 5, usize::from(byte & 31));
@@ -93,7 +96,7 @@ fn operations(input: &[u8], edge: &mut dyn FnMut(usize)) {
             }
             1 => {
                 if let Some(m) = models.get_mut(arg) {
-                    hub.unsubscribe(m.id);
+                    hub.unsubscribe(m.id).unwrap();
                     m.live = false;
                     edge(2);
                 }
@@ -110,7 +113,7 @@ fn operations(input: &[u8], edge: &mut dyn FnMut(usize)) {
             }
             _ => {
                 if let Some(m) = models.get_mut(arg % 8) {
-                    let got = hub.poll(m.id);
+                    let got = hub.poll(m.id).unwrap();
                     assert_eq!(got, m.poll());
                     edge(match got {
                         Some(Delivery::Event { .. }) => 3,

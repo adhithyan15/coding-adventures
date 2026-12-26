@@ -18,8 +18,8 @@ use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
 
 use event_hub::{
-    Delivery, FaultySeqSource, Hub, HubError, HubLimits, Overflow, Retained, SeqFault, SeqSource,
-    SubId, SubscriptionOptions,
+    Delivery, FaultySeqSource, Hub, HubError, HubLimits, HubTag, Overflow, Retained, SeqFault,
+    SeqSource, SubId, SubscriptionOptions,
 };
 
 const SEED: u64 = 0xE0E0_0001;
@@ -91,13 +91,13 @@ impl Bus for Hub<u64> {
         Hub::subscribe(self, o)
     }
     fn unsubscribe(&mut self, id: SubId) {
-        Hub::unsubscribe(self, id)
+        Hub::unsubscribe(self, id).expect("own id")
     }
     fn publish(&mut self, event: u64) -> u64 {
         Hub::publish(self, event)
     }
     fn poll(&mut self, id: SubId) -> Option<Delivery<u64>> {
-        Hub::poll(self, id)
+        Hub::poll(self, id).expect("own id")
     }
     fn last_seq(&self) -> u64 {
         Hub::last_seq(self)
@@ -137,10 +137,13 @@ impl Mutant {
     fn new(limits: HubLimits, bug: Bug) -> Self {
         let max_capacity = limits.max_capacity + 8;
         Mutant {
-            hub: Hub::new(HubLimits {
-                max_capacity,
-                ..limits
-            }),
+            hub: Hub::new(
+                HubTag(1),
+                HubLimits {
+                    max_capacity,
+                    ..limits
+                },
+            ),
             bug,
             early: Vec::new(),
             places: Vec::new(),
@@ -175,7 +178,7 @@ impl Bus for Mutant {
     }
 
     fn unsubscribe(&mut self, id: SubId) {
-        self.hub.unsubscribe(id);
+        self.hub.unsubscribe(id).unwrap();
         for place in &mut self.places {
             if *place == Some(id) {
                 *place = None;
@@ -197,19 +200,19 @@ impl Bus for Mutant {
         if let Some(delivery) = self.queue(id).pop_front() {
             return Some(delivery);
         }
-        let got = self.hub.poll(id)?;
+        let got = self.hub.poll(id).unwrap()?;
         match (self.bug, got) {
-            (Bug::SkipOne, Delivery::Event { seq: 2, .. }) => self.hub.poll(id),
+            (Bug::SkipOne, Delivery::Event { seq: 2, .. }) => self.hub.poll(id).unwrap(),
             (Bug::MiscountDrop, Delivery::Lagged { .. }) => Some(Delivery::Lagged { missed: 1 }),
             (Bug::NewestFirst, Delivery::Lagged { missed }) => {
                 let mut waiting = Vec::new();
-                while let Some(d) = self.hub.poll(id) {
+                while let Some(d) = self.hub.poll(id).unwrap() {
                     waiting.push(d);
                 }
                 self.queue(id).extend(waiting.into_iter().rev());
                 Some(Delivery::Lagged { missed })
             }
-            (Bug::LateMarker, Delivery::Lagged { missed }) => match self.hub.poll(id) {
+            (Bug::LateMarker, Delivery::Lagged { missed }) => match self.hub.poll(id).unwrap() {
                 Some(next) => {
                     self.queue(id).push_back(Delivery::Lagged { missed });
                     Some(next)
@@ -249,7 +252,7 @@ fn take(hub: &mut dyn Bus, w: &mut Watch, faults: &mut Faults) -> bool {
 /// The hub as shipped, or a mutant of it.
 fn bus(limits: HubLimits, bug: Option<Bug>) -> Box<dyn Bus> {
     match bug {
-        None => Box::new(Hub::<u64>::new(limits)),
+        None => Box::new(Hub::<u64>::new(HubTag(1), limits)),
         Some(bug) => Box::new(Mutant::new(limits, bug)),
     }
 }
@@ -408,10 +411,13 @@ fn eh_p5_retained_state_plus_later_events_is_everything() {
         )
     };
     let converges = |early: bool, &(before, after, capacity, newest): &(u64, u64, u16, bool)| {
-        let mut hub: Hub<u64> = Hub::new(HubLimits {
-            max_subscribers: 1,
-            max_capacity: 3,
-        });
+        let mut hub: Hub<u64> = Hub::new(
+            HubTag(1),
+            HubLimits {
+                max_subscribers: 1,
+                max_capacity: 3,
+            },
+        );
         let mut retained: Retained<u64> = Retained::new();
         // The state is the sum of all events, so a repeat or a loss shows.
         let mut total = 0;
@@ -445,7 +451,7 @@ fn eh_p5_retained_state_plus_later_events_is_everything() {
         for _ in 0..after / 2 {
             truth = publish(&mut hub, &mut retained);
         }
-        while let Some(d) = hub.poll(id) {
+        while let Some(d) = hub.poll(id).unwrap() {
             match d {
                 Delivery::Event { seq, event } if seq > snapshot => seen += event,
                 Delivery::Event { .. } => {}
@@ -522,8 +528,8 @@ fn increases(numbering: Numbering, script: &[u64]) -> bool {
     // The real hub takes the source. A mutant keeps it to itself and relabels
     // what a plain hub delivers.
     let (mut real, mut mutant) = match numbering {
-        Numbering::Hub => (Some(Hub::with_source(limits, source)), None),
-        _ => (None, Some((Hub::<u64>::new(limits), source))),
+        Numbering::Hub => (Some(Hub::with_source(HubTag(1), limits, source)), None),
+        _ => (None, Some((Hub::<u64>::new(HubTag(1), limits), source))),
     };
     let id = match (&mut real, &mut mutant) {
         (Some(hub), _) => hub.subscribe(options),
@@ -534,7 +540,7 @@ fn increases(numbering: Numbering, script: &[u64]) -> bool {
     let mut last = 0;
     script.iter().all(|&n| {
         let (seq, got) = match (&mut real, &mut mutant) {
-            (Some(hub), _) => (hub.publish(n), hub.poll(id)),
+            (Some(hub), _) => (hub.publish(n), hub.poll(id).unwrap()),
             (_, Some((hub, source))) => {
                 let proposed = source.next_seq(last);
                 let seq = match numbering {
@@ -542,7 +548,7 @@ fn increases(numbering: Numbering, script: &[u64]) -> bool {
                     _ => proposed,
                 };
                 hub.publish(n);
-                let got = hub.poll(id).map(|d| match d {
+                let got = hub.poll(id).unwrap().map(|d| match d {
                     Delivery::Event { event, .. } => Delivery::Event { seq, event },
                     lagged => lagged,
                 });

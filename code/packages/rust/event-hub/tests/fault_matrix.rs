@@ -4,17 +4,20 @@
 //! hub is shown working normally again.
 
 use event_hub::{
-    Delivery, FaultySeqSource, Hub, HubError, HubLimits, Overflow, SeqFault, SubId,
-    SubscriptionOptions,
+    Delivery, FaultySeqSource, ForeignId, Hub, HubError, HubLimits, HubTag, Overflow, SeqFault,
+    SubId, SubscriptionOptions,
 };
 
 const BOTH: [Overflow; 2] = [Overflow::DropOldest, Overflow::DropNewest];
 
 fn hub() -> Hub<u64> {
-    Hub::new(HubLimits {
-        max_subscribers: 2,
-        max_capacity: 4,
-    })
+    Hub::new(
+        HubTag(1),
+        HubLimits {
+            max_subscribers: 2,
+            max_capacity: 4,
+        },
+    )
 }
 
 fn sub(hub: &mut Hub<u64>, overflow: Overflow) -> SubId {
@@ -36,10 +39,10 @@ fn event(n: u64) -> Option<Delivery<u64>> {
 
 /// Recovery: the subscriber is up to date again and gets the next event.
 fn recovered(hub: &mut Hub<u64>, id: SubId) {
-    while hub.poll(id).is_some() {}
+    while hub.poll(id).unwrap().is_some() {}
     let n = publish(hub);
-    assert_eq!(hub.poll(id), event(n));
-    assert_eq!(hub.poll(id), None);
+    assert_eq!(hub.poll(id).unwrap(), event(n));
+    assert_eq!(hub.poll(id).unwrap(), None);
 }
 
 #[test]
@@ -49,21 +52,21 @@ fn a_subscriber_that_never_polls_does_not_slow_the_others() {
         let (stuck, keen) = (sub(&mut hub, overflow), sub(&mut hub, overflow));
         for n in 1..=1_000 {
             assert_eq!(publish(&mut hub), n);
-            assert_eq!(hub.poll(keen), event(n));
+            assert_eq!(hub.poll(keen).unwrap(), event(n));
         }
         let lagged = Some(Delivery::Lagged { missed: 996 });
         match overflow {
             Overflow::DropOldest => {
-                assert_eq!(hub.poll(stuck), lagged);
+                assert_eq!(hub.poll(stuck).unwrap(), lagged);
                 for n in 997..=1_000 {
-                    assert_eq!(hub.poll(stuck), event(n));
+                    assert_eq!(hub.poll(stuck).unwrap(), event(n));
                 }
             }
             Overflow::DropNewest => {
                 for n in 1..=4 {
-                    assert_eq!(hub.poll(stuck), event(n));
+                    assert_eq!(hub.poll(stuck).unwrap(), event(n));
                 }
-                assert_eq!(hub.poll(stuck), lagged);
+                assert_eq!(hub.poll(stuck).unwrap(), lagged);
             }
         }
         recovered(&mut hub, stuck);
@@ -79,12 +82,12 @@ fn a_burst_then_a_partial_drain() {
     for _ in 0..6 {
         publish(&mut hub);
     }
-    assert_eq!(hub.poll(id), event(1));
+    assert_eq!(hub.poll(id).unwrap(), event(1));
     publish(&mut hub);
     for n in 2..=4 {
-        assert_eq!(hub.poll(id), event(n));
+        assert_eq!(hub.poll(id).unwrap(), event(n));
     }
-    assert_eq!(hub.poll(id), Some(Delivery::Lagged { missed: 3 }));
+    assert_eq!(hub.poll(id).unwrap(), Some(Delivery::Lagged { missed: 3 }));
     recovered(&mut hub, id);
 }
 
@@ -95,15 +98,15 @@ fn unsubscribing_mid_stream() {
         let (leaver, stayer) = (sub(&mut hub, overflow), sub(&mut hub, overflow));
         publish(&mut hub);
         publish(&mut hub);
-        hub.unsubscribe(leaver);
-        assert_eq!(hub.poll(leaver), None);
-        assert_eq!(hub.poll(stayer), event(1));
+        hub.unsubscribe(leaver).unwrap();
+        assert_eq!(hub.poll(leaver).unwrap(), None);
+        assert_eq!(hub.poll(stayer).unwrap(), event(1));
         // The slot is reused; the old id stays dead and removes nobody.
         let again = sub(&mut hub, overflow);
-        hub.unsubscribe(leaver);
+        hub.unsubscribe(leaver).unwrap();
         let n = publish(&mut hub);
-        assert_eq!(hub.poll(leaver), None);
-        assert_eq!(hub.poll(again), event(n));
+        assert_eq!(hub.poll(leaver).unwrap(), None);
+        assert_eq!(hub.poll(again).unwrap(), event(n));
         recovered(&mut hub, stayer);
     }
 }
@@ -115,7 +118,7 @@ fn subscribing_late() {
         publish(&mut hub);
     }
     let id = sub(&mut hub, Overflow::DropOldest);
-    assert_eq!(hub.poll(id), None, "no history is replayed");
+    assert_eq!(hub.poll(id).unwrap(), None, "no history is replayed");
     recovered(&mut hub, id);
 }
 
@@ -129,7 +132,7 @@ fn too_many_subscribers() {
         overflow: Overflow::DropOldest,
     };
     assert_eq!(hub.subscribe(o), Err(HubError::TooManySubscribers));
-    hub.unsubscribe(first);
+    hub.unsubscribe(first).unwrap();
     let id = hub.subscribe(o).expect("a place came free");
     recovered(&mut hub, id);
 }
@@ -153,7 +156,7 @@ fn a_misbehaving_sequence_source() {
             max_capacity: 4,
         };
         let source = FaultySeqSource::new([None, Some(fault)]);
-        let mut hub = Hub::with_source(limits, source);
+        let mut hub = Hub::with_source(HubTag(1), limits, source);
         let options = SubscriptionOptions {
             capacity: 4,
             overflow: Overflow::DropOldest,
@@ -167,9 +170,13 @@ fn a_misbehaving_sequence_source() {
         let refused = u64::from(want != 12);
         assert_eq!(hub.source_faults(), refused, "{fault:?}");
         for (seq, event) in [(1, 0), (want, 1), (after, 2)] {
-            assert_eq!(hub.poll(id), Some(Delivery::Event { seq, event }));
+            assert_eq!(hub.poll(id).unwrap(), Some(Delivery::Event { seq, event }));
         }
-        assert_eq!(hub.poll(id), None, "a hole in the numbers is not a loss");
+        assert_eq!(
+            hub.poll(id).unwrap(),
+            None,
+            "a hole in the numbers is not a loss"
+        );
     }
 }
 
@@ -184,15 +191,39 @@ fn the_ceiling_is_the_last_number_a_source_can_reach() {
     };
     // `Jump(n)` proposes `last + 1 + n`; the first call has `last == 0`.
     let source = FaultySeqSource::new([Some(SeqFault::Jump(top - 1)), Some(SeqFault::Jump(5))]);
-    let mut hub = Hub::with_source(limits, source);
+    let mut hub = Hub::with_source(HubTag(1), limits, source);
     assert_eq!(hub.publish(0u64), top);
     assert_eq!(hub.publish(0), top + 1);
     assert_eq!(hub.publish(0), top + 2);
     assert_eq!(hub.source_faults(), 1);
 
     let source = FaultySeqSource::new([Some(SeqFault::Jump(top))]);
-    let mut hub = Hub::with_source(limits, source);
+    let mut hub = Hub::with_source(HubTag(1), limits, source);
     assert_eq!(hub.publish(0u64), 1);
     assert_eq!(hub.publish(0), 2);
     assert_eq!(hub.source_faults(), 1);
+}
+
+/// Two hubs that hand out the same place and generation: each id still names
+/// only its own hub's subscriber.
+#[test]
+fn another_hubs_id_is_refused_and_touches_nobody() {
+    let limits = HubLimits {
+        max_subscribers: 1,
+        max_capacity: 1,
+    };
+    let options = SubscriptionOptions {
+        capacity: 1,
+        overflow: Overflow::DropOldest,
+    };
+    let mut a: Hub<u64> = Hub::new(HubTag(1), limits);
+    let mut b: Hub<u64> = Hub::new(HubTag(2), limits);
+    let of_a = a.subscribe(options).expect("room");
+    let of_b = b.subscribe(options).expect("room");
+    assert_ne!(of_a, of_b);
+    b.publish(1);
+    assert_eq!(b.poll(of_a), Err(ForeignId), "no reading a stranger's ring");
+    assert_eq!(b.unsubscribe(of_a), Err(ForeignId), "no ending it either");
+    recovered(&mut b, of_b);
+    recovered(&mut a, of_a);
 }

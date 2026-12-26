@@ -17,9 +17,9 @@ no capabilities.
 ## Usage
 
 ```rust
-use event_hub::{Delivery, Hub, HubLimits, Overflow, SubscriptionOptions};
+use event_hub::{HubTag, Delivery, Hub, HubLimits, Overflow, SubscriptionOptions};
 
-let mut hub: Hub<&str> = Hub::new(HubLimits { max_subscribers: 4, max_capacity: 16 });
+let mut hub: Hub<&str> = Hub::new(HubTag(1), HubLimits { max_subscribers: 4, max_capacity: 16 });
 let options = SubscriptionOptions { capacity: 2, overflow: Overflow::DropOldest };
 let sub = hub.subscribe(options).unwrap();
 
@@ -27,10 +27,10 @@ for word in ["a", "b", "c"] {
     hub.publish(word);
 }
 // "a" did not fit, and the hub says so before handing out what survived.
-assert_eq!(hub.poll(sub), Some(Delivery::Lagged { missed: 1 }));
-assert_eq!(hub.poll(sub), Some(Delivery::Event { seq: 2, event: "b" }));
-assert_eq!(hub.poll(sub), Some(Delivery::Event { seq: 3, event: "c" }));
-assert_eq!(hub.poll(sub), None);
+assert_eq!(hub.poll(sub).unwrap(), Some(Delivery::Lagged { missed: 1 }));
+assert_eq!(hub.poll(sub).unwrap(), Some(Delivery::Event { seq: 2, event: "b" }));
+assert_eq!(hub.poll(sub).unwrap(), Some(Delivery::Event { seq: 3, event: "c" }));
+assert_eq!(hub.poll(sub).unwrap(), None);
 ```
 
 ## Using it correctly
@@ -38,6 +38,15 @@ assert_eq!(hub.poll(sub), None);
 - To catch up: subscribe first, then read `Retained`, then skip events the
   snapshot covers. Do the same again after `Lagged`.
 - The publisher publishes first, then calls `Retained::set` with that number.
+- A publisher that catches a panic from `publish` must compare `last_seq()`
+  with its value before. If it moved, the event was published: call
+  `retained.set(hub.last_seq(), state)`, with the event in `state`, before
+  anyone polls or publishes again. Without it a subscriber reads the old state
+  after `Lagged` and silently differs from then on.
+- Unsubscribe every subscription. An abandoned one keeps its place and its
+  ring until the hub is dropped (bounded by `HubLimits`).
+- Publishing: the hub itself allocates nothing. `E::clone` may, and the size of
+  an event is yours to bound (use `Rc` or `Arc` for large ones).
 - `E::clone` and `E`'s destructor should not panic. If one does, the panic
   reaches the publisher and subscribers not yet served are told (`Lagged`);
   `DropOldest` ones also lose what was waiting.
@@ -45,9 +54,9 @@ assert_eq!(hub.poll(sub), None);
 - `source_faults()` above zero means the injected source gave an answer the hub
   refused; watch it if you inject a source.
 - Nothing is durable.
-- Use an id only with the hub that issued it: ids carry no mark of their
-  issuer, so another hub may take it for one of its own.
-- Sharing between threads is the consumer's lock.
+- Give each hub its own `HubTag`. An id carries it, and another hub answers
+  `ForeignId` without touching anyone. Two hubs given the same tag cannot tell
+  their ids apart.
 
 ## Properties
 
@@ -72,7 +81,7 @@ cannot see a flag tested by an ordinary `if`; review covers that.
 | EH-P5 | retained state plus later events equals folding all events | stamp one early, so a covered event is applied again | sampled |
 | EH-P6 | a stale `SubId` reads nothing | generation not checked | sampled |
 | EH-P8 | whatever the sequence source proposes, numbers strictly increase | trusts the source; believes any forward answer | sampled |
-| EH-P7 | no ring outgrows its capacity; publishing allocates nothing | ring grows | sampled; measured over 1,000,000 publications |
+| EH-P7 | no ring outgrows its capacity; the hub itself allocates nothing when publishing | ring grows | sampled; measured over 1,000,000 publications of `u64` |
 
 ## Fault matrix
 
@@ -88,6 +97,7 @@ do, plus running out of places or memory. `tests/fault_matrix.rs` and
 | drains only partly after a burst | keeps discarding until `Lagged` is read | same |
 | unsubscribes mid-stream | stale id reads and removes nothing | slot reused, both others served |
 | subscribes late | no history | gets the next event |
+| another hub's id | `ForeignId`; nobody read or removed | both hubs serve their own |
 | one subscriber too many | `TooManySubscribers` | succeeds after an unsubscribe |
 | ring cannot be allocated | `Allocation`, no slot used | repeated calls answer the same |
 | event `clone` or destructor panics | panic reaches the publisher; unserved subscribers get `Lagged` (`tests/panic_faults.rs`) | next event reaches all |
@@ -126,7 +136,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 94 | Code Injection / Eval | excluded | Rust has no eval; no dynamic loading (analyzer) |
 | 116 | Improper Output Encoding | excluded | nothing is serialized |
 | 117 | Log Injection | excluded | `required_capabilities.json` is empty; effect certificate has no declared effects |
-| 400 | Uncontrolled Resource Consumption | tested | subscriber count and every ring capacity are bounded at construction; publishing allocates nothing. `tests/hostile.rs`, `tests/fuzz_targets.rs` (allocation budget). No bounded-step proof: below the registry floor |
+| 400 | Uncontrolled Resource Consumption | tested | subscriber count and every ring capacity are bounded at construction; the hub itself allocates nothing when publishing, but `E::clone` may and event size is for the caller to bound. `tests/hostile.rs`, `tests/fuzz_targets.rs` (allocation budget). No bounded-step proof: below the registry floor |
 | 409 | Decompression Bomb | excluded | nothing is decompressed |
 | 674 | Uncontrolled Recursion | tested | no recursion (source review; no call-graph proof) |
 | 1333 | Inefficient Regular Expression (ReDoS) | excluded | no regular expressions |

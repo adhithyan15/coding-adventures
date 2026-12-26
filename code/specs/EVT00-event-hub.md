@@ -22,19 +22,21 @@ pub struct Hub<E: Clone> { .. }
 pub const MAX_SEQ_PROPOSAL: u64 = 1 << 63;
 pub struct SubscriptionOptions { pub capacity: u16, pub overflow: Overflow }
 pub enum Overflow { DropOldest, DropNewest }
-pub struct SubId(..);                          // index plus generation
+pub struct HubTag(pub u64);                    // caller's name for a hub
+pub struct SubId(..);                          // tag, index, generation
+pub struct ForeignId;                          // another hub's id
 pub enum Delivery<E> { Event { seq: u64, event: E }, Lagged { missed: u64 } }
 pub enum HubError { TooManySubscribers, InvalidCapacity, Allocation }
 
 impl<E: Clone> Hub<E> {
-    pub fn new(limits: HubLimits) -> Self;
+    pub fn new(tag: HubTag, limits: HubLimits) -> Self;
     pub fn subscribe(&mut self, o: SubscriptionOptions) -> Result<SubId, HubError>;
-    pub fn unsubscribe(&mut self, id: SubId);              // unknown id: no effect
+    pub fn unsubscribe(&mut self, id: SubId) -> Result<(), ForeignId>; // stale: no effect
     pub fn publish(&mut self, event: E) -> u64;            // returns seq, starting at 1
-    pub fn poll(&mut self, id: SubId) -> Option<Delivery<E>>;
+    pub fn poll(&mut self, id: SubId) -> Result<Option<Delivery<E>>, ForeignId>;
     pub fn last_seq(&self) -> u64;
     pub fn source_faults(&self) -> u64;                    // answers refused
-    pub fn with_source(limits: HubLimits, source: Q) -> Hub<E, Q>;
+    pub fn with_source(tag: HubTag, limits: HubLimits, source: Q) -> Hub<E, Q>;
 }
 pub trait SeqSource { fn next_seq(&mut self, last: u64) -> u64; }  // Hub<E, Q = Counter>
 
@@ -62,15 +64,20 @@ impl<S: Clone> Retained<S> {
   subscriber subscribes first, then reads `Retained`, then ignores events whose
   `seq` is not greater than the snapshot's. The publisher publishes and then
   sets the retained state with that `seq`.
-- **Ids and numbers.** An id is for the hub that issued it only: it carries no
-  mark of its issuer, so another hub may take it for one of its own. `seq` is a
-  `u64` and is not expected to wrap (it saturates).
+- **Ids and numbers.** An id carries the `HubTag` the caller gave its hub; any
+  other tag gets `ForeignId` and nothing changes. The hub draws no randomness,
+  so hubs whose ids could meet must be given different tags. `seq` is a `u64`
+  and is not expected to wrap (it saturates).
+- **Abandoned subscriptions.** Each must be unsubscribed; until then it holds
+  its place and ring (bounded by `HubLimits`).
 - **Panics.** `E::clone` and `E`'s destructor should not panic. If one does,
   the panic reaches the publisher, and every subscriber not yet served is told
   it missed the event: nothing is lost silently. `DropNewest` counts it behind
   the waiting events; `DropOldest` can only note a gap in front, so its waiting
   events are given up and counted too. A panicking `SeqSource` publishes
-  nothing.
+  nothing. A publisher that catches the panic and finds `last_seq()` moved
+  must `set` the retained state (event included) at `last_seq()` before anyone
+  polls or publishes again, or a lagged subscriber silently diverges.
 - **Injected numbering.** The hub uses `source.next_seq(last)` only if it is at
   least `last + 1` and at most `MAX_SEQ_PROPOSAL` (`2^63`). Otherwise it uses
   `last + 1` and adds one to `source_faults()`. So a source that repeats or goes
@@ -82,7 +89,9 @@ impl<S: Clone> Retained<S> {
 - **Not durable.** Events are lost on restart. Anything that must survive is
   queried from its durable owner.
 - **Memory.** At most `max_subscribers * max_capacity` events plus the retained
-  values. Rings are allocated at subscribe time.
+  values. Rings are allocated at subscribe time; `publish` itself allocates
+  nothing, but `E::clone` may, and event size is the caller's to bound (`Rc` or
+  `Arc` for large ones).
 - **Threads.** The core is single-owner (`&mut self`). A `std` wrapper
   (`Mutex` + `Condvar`, plus an `event_loop::EventSource` adapter that drains at
   most `capacity` items) lives in the consuming program, or later in an

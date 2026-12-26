@@ -34,6 +34,27 @@ pub struct SubscriptionOptions {
     pub overflow: Overflow,
 }
 
+/// The caller's name for one hub, given when it is made.
+///
+/// Every [`SubId`] carries it, so an id shown to the wrong hub is recognised
+/// instead of naming whoever sits in the same place there. The hub cannot
+/// invent a unique name (it reads no clock and no randomness), so the caller
+/// does: **hubs whose ids could meet must be given different tags.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct HubTag(pub u64);
+
+/// The id was issued by a hub with another [`HubTag`]. Nothing changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForeignId;
+
+impl core::fmt::Display for ForeignId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the subscription id belongs to another hub")
+    }
+}
+
+impl core::error::Error for ForeignId {}
+
 /// The name of one subscription.
 ///
 /// A slot is reused after `unsubscribe`, so the index alone is not a name: an
@@ -46,10 +67,10 @@ pub struct SubscriptionOptions {
 ///   A's id (0, gen 1) no longer matches; B's is (0, gen 2)
 /// ```
 ///
-/// An id belongs to the hub that issued it. Do not show it to another hub: ids
-/// carry no mark of their issuer, so there it may name a stranger.
+/// An id belongs to the hub that issued it and carries that hub's [`HubTag`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SubId {
+    hub: HubTag,
     index: u16,
     generation: u64,
 }
@@ -144,6 +165,18 @@ impl<E: Clone> Sub<E> {
 }
 
 impl<E> Sub<E> {
+    /// The next thing to tell the subscriber.
+    fn take(&mut self) -> Option<Delivery<E>> {
+        // Is the gap in front of everything still waiting?
+        let gap_is_next = self.overflow == Overflow::DropOldest || self.ring.is_empty();
+        if self.missed > 0 && gap_is_next {
+            let missed = core::mem::take(&mut self.missed);
+            return Some(Delivery::Lagged { missed });
+        }
+        let (seq, event) = self.ring.pop_front()?;
+        Some(Delivery::Event { seq, event })
+    }
+
     /// Records that the publication now under way will never reach this ring,
     /// keeping the note exactly at the gap.
     ///
@@ -199,6 +232,7 @@ struct Slot<E> {
 /// give up what was waiting). A second panic from an event's destructor while
 /// those are being given up aborts, as any panic during unwinding does.
 pub struct Hub<E: Clone, Q: SeqSource = Counter> {
+    tag: HubTag,
     limits: HubLimits,
     source: Q,
     slots: Vec<Slot<E>>,
@@ -209,15 +243,16 @@ pub struct Hub<E: Clone, Q: SeqSource = Counter> {
 
 impl<E: Clone> Hub<E> {
     /// An empty hub that counts from 1. Allocates nothing.
-    pub fn new(limits: HubLimits) -> Self {
-        Self::with_source(limits, Counter)
+    pub fn new(tag: HubTag, limits: HubLimits) -> Self {
+        Self::with_source(tag, limits, Counter)
     }
 }
 
 impl<E: Clone, Q: SeqSource> Hub<E, Q> {
     /// An empty hub numbered by `source`.
-    pub fn with_source(limits: HubLimits, source: Q) -> Self {
+    pub fn with_source(tag: HubTag, limits: HubLimits, source: Q) -> Self {
         Hub {
+            tag,
             limits,
             source,
             slots: Vec::new(),
@@ -228,7 +263,8 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
 
     /// Starts a subscription. It sees events published from now on.
     ///
-    /// The whole ring is allocated here, so publishing never has to.
+    /// The whole ring is allocated here, so the hub itself never allocates
+    /// when publishing.
     pub fn subscribe(&mut self, o: SubscriptionOptions) -> Result<SubId, HubError> {
         if o.capacity == 0 || o.capacity > self.limits.max_capacity {
             return Err(HubError::InvalidCapacity);
@@ -261,22 +297,28 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
             missed: 0,
         });
         Ok(SubId {
+            hub: self.tag,
             index: index as u16,
             generation: slot.generation,
         })
     }
 
-    /// Ends a subscription and frees its ring. An unknown or stale id does
-    /// nothing.
-    pub fn unsubscribe(&mut self, id: SubId) {
-        if let Some(slot) = self.slot(id) {
+    /// Ends a subscription and frees its ring. An unknown or stale id of this
+    /// hub does nothing; another hub's id is [`ForeignId`].
+    pub fn unsubscribe(&mut self, id: SubId) -> Result<(), ForeignId> {
+        if let Some(slot) = self.slot(id)? {
             slot.sub = None;
         }
+        Ok(())
     }
 
     /// Gives every subscriber a copy of `event` and returns its sequence
     /// number. Never blocks, never fails and never calls subscriber code (see
     /// the type's notes on an event whose `clone` or `drop` panics).
+    ///
+    /// The hub itself allocates nothing here. `E::clone` may, once per
+    /// subscriber served; how large an event is, is the caller's to bound (wrap
+    /// a large one in `Rc` or `Arc`).
     ///
     /// Sequence numbers are `u64`: at a thousand million events a second they
     /// last more than five centuries, so wrapping is not handled.
@@ -309,19 +351,11 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
     }
 
     /// The next thing this subscriber has to be told, or `None` when it is up
-    /// to date (or the id is unknown or stale).
-    pub fn poll(&mut self, id: SubId) -> Option<Delivery<E>> {
-        let sub = self.slot(id)?.sub.as_mut()?;
-        // Is the gap in front of everything still waiting?
-        let gap_is_next = sub.overflow == Overflow::DropOldest || sub.ring.is_empty();
-        if sub.missed > 0 && gap_is_next {
-            let missed = core::mem::take(&mut sub.missed);
-            return Some(Delivery::Lagged { missed });
-        }
-        let (seq, event) = sub.ring.pop_front()?;
-        Some(Delivery::Event { seq, event })
+    /// to date (or the id is unknown or stale). Another hub's id is
+    /// [`ForeignId`].
+    pub fn poll(&mut self, id: SubId) -> Result<Option<Delivery<E>>, ForeignId> {
+        Ok(self.slot(id)?.and_then(|slot| slot.sub.as_mut()?.take()))
     }
-
     /// The sequence number of the latest event, or 0 before the first.
     pub fn last_seq(&self) -> u64 {
         self.last_seq
@@ -335,10 +369,14 @@ impl<E: Clone, Q: SeqSource> Hub<E, Q> {
     }
 
     /// The slot an id names, if the id is still current.
-    fn slot(&mut self, id: SubId) -> Option<&mut Slot<E>> {
-        self.slots
+    fn slot(&mut self, id: SubId) -> Result<Option<&mut Slot<E>>, ForeignId> {
+        if id.hub != self.tag {
+            return Err(ForeignId);
+        }
+        Ok(self
+            .slots
             .get_mut(usize::from(id.index))
-            .filter(|s| s.sub.is_some() && s.generation == id.generation)
+            .filter(|s| s.sub.is_some() && s.generation == id.generation))
     }
 }
 
@@ -351,10 +389,13 @@ mod tests {
     #[test]
     fn missed_saturates() {
         for overflow in [Overflow::DropOldest, Overflow::DropNewest] {
-            let mut hub: Hub<u8> = Hub::new(HubLimits {
-                max_subscribers: 1,
-                max_capacity: 1,
-            });
+            let mut hub: Hub<u8> = Hub::new(
+                HubTag(1),
+                HubLimits {
+                    max_subscribers: 1,
+                    max_capacity: 1,
+                },
+            );
             let id = hub
                 .subscribe(SubscriptionOptions {
                     capacity: 1,
@@ -366,7 +407,7 @@ mod tests {
             hub.publish(1);
             hub.publish(2);
             let mut lagged = None;
-            while let Some(d) = hub.poll(id) {
+            while let Some(d) = hub.poll(id).unwrap() {
                 if let Delivery::Lagged { missed } = d {
                     lagged = Some(missed);
                 }
@@ -385,5 +426,6 @@ mod tests {
         ] {
             assert!(!e.to_string().is_empty());
         }
+        assert!(!ForeignId.to_string().is_empty());
     }
 }

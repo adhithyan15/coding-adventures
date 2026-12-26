@@ -35,9 +35,9 @@
 //! [`Retained`], stamped with the sequence number it reflects:
 //!
 //! ```
-//! use event_hub::{Delivery, Hub, HubLimits, Overflow, Retained, SubscriptionOptions};
+//! use event_hub::{HubTag, Delivery, Hub, HubLimits, Overflow, Retained, SubscriptionOptions};
 //!
-//! let mut hub: Hub<u32> = Hub::new(HubLimits { max_subscribers: 4, max_capacity: 8 });
+//! let mut hub: Hub<u32> = Hub::new(HubTag(1), HubLimits { max_subscribers: 4, max_capacity: 8 });
 //! let mut total: Retained<u32> = Retained::new();
 //!
 //! // The publisher: publish the change, then remember the state after it.
@@ -51,7 +51,7 @@
 //!
 //! let seq = hub.publish(5);
 //! total.set(seq, 15);
-//! while let Some(delivery) = hub.poll(sub) {
+//! while let Some(delivery) = hub.poll(sub).unwrap() {
 //!     match delivery {
 //!         // Already part of what we read: do not count it twice.
 //!         Delivery::Event { seq, .. } if seq <= upto => {}
@@ -90,7 +90,8 @@ mod retained;
 mod seq;
 
 pub use hub::{
-    Delivery, Hub, HubError, HubLimits, Overflow, SubId, SubscriptionOptions, MAX_SEQ_PROPOSAL,
+    Delivery, ForeignId, Hub, HubError, HubLimits, HubTag, Overflow, SubId, SubscriptionOptions,
+    MAX_SEQ_PROPOSAL,
 };
 pub use retained::Retained;
 pub use seq::{Counter, SeqSource};

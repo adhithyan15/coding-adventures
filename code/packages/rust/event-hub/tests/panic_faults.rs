@@ -10,7 +10,9 @@ use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
-use event_hub::{Delivery, Hub, HubLimits, Overflow, SeqSource, SubId, SubscriptionOptions};
+use event_hub::{
+    Delivery, Hub, HubLimits, HubTag, Overflow, Retained, SeqSource, SubId, SubscriptionOptions,
+};
 
 /// Set to `n` to make the `n`th call from now panic (0: never).
 #[derive(Clone, Default)]
@@ -60,10 +62,13 @@ const OVERFLOWS: [Overflow; 2] = [Overflow::DropOldest, Overflow::DropNewest];
 
 /// Three subscribers of one policy, with `before` events already published.
 fn setup(overflow: Overflow, before: u64) -> (Hub<Fragile>, Vec<SubId>, Fuse, Fuse) {
-    let mut hub = Hub::new(HubLimits {
-        max_subscribers: 3,
-        max_capacity: 2,
-    });
+    let mut hub = Hub::new(
+        HubTag(1),
+        HubLimits {
+            max_subscribers: 3,
+            max_capacity: 2,
+        },
+    );
     let options = SubscriptionOptions {
         capacity: 2,
         overflow,
@@ -83,7 +88,7 @@ fn setup(overflow: Overflow, before: u64) -> (Hub<Fragile>, Vec<SubId>, Fuse, Fu
 /// missing exactly where it belongs.
 fn accounted(hub: &mut Hub<Fragile>, id: SubId, context: &str) {
     let mut next = 1;
-    while let Some(delivery) = hub.poll(id) {
+    while let Some(delivery) = hub.poll(id).unwrap() {
         match delivery {
             Delivery::Event { seq, .. } => {
                 assert_eq!(seq, next, "{context}: a silent gap");
@@ -110,8 +115,8 @@ fn recovers(hub: &mut Hub<Fragile>, ids: &[SubId], clones: &Fuse, drops: &Fuse) 
         drops: drops.clone(),
     });
     for &id in ids {
-        assert!(matches!(hub.poll(id), Some(Delivery::Event { seq: s, .. }) if s == seq));
-        assert!(hub.poll(id).is_none());
+        assert!(matches!(hub.poll(id).unwrap(), Some(Delivery::Event { seq: s, .. }) if s == seq));
+        assert!(hub.poll(id).unwrap().is_none());
     }
 }
 
@@ -172,7 +177,7 @@ fn a_panicking_source_publishes_nothing() {
         max_subscribers: 1,
         max_capacity: 2,
     };
-    let mut hub = Hub::with_source(limits, Flaky(0));
+    let mut hub = Hub::with_source(HubTag(1), limits, Flaky(0));
     let id = hub
         .subscribe(SubscriptionOptions {
             capacity: 2,
@@ -183,9 +188,15 @@ fn a_panicking_source_publishes_nothing() {
     assert!(catch_unwind(AssertUnwindSafe(|| hub.publish(2))).is_err());
     assert_eq!(hub.last_seq(), 1, "no number was used");
     assert_eq!(hub.publish(3), 2);
-    assert_eq!(hub.poll(id), Some(Delivery::Event { seq: 1, event: 1 }));
-    assert_eq!(hub.poll(id), Some(Delivery::Event { seq: 2, event: 3 }));
-    assert_eq!(hub.poll(id), None);
+    assert_eq!(
+        hub.poll(id).unwrap(),
+        Some(Delivery::Event { seq: 1, event: 1 })
+    );
+    assert_eq!(
+        hub.poll(id).unwrap(),
+        Some(Delivery::Event { seq: 2, event: 3 })
+    );
+    assert_eq!(hub.poll(id).unwrap(), None);
 }
 
 /// The abandoned walk also crosses places nobody holds.
@@ -193,13 +204,71 @@ fn a_panicking_source_publishes_nothing() {
 fn a_panic_with_a_vacant_place_still_tells_the_rest() {
     for overflow in OVERFLOWS {
         let (mut hub, ids, clones, drops) = setup(overflow, 1);
-        hub.unsubscribe(ids[1]);
+        hub.unsubscribe(ids[1]).unwrap();
         clones.arm(1);
         publish_expecting_panic(&mut hub, &clones, &drops);
         for id in [ids[0], ids[2]] {
             accounted(&mut hub, id, &format!("{overflow:?}"));
         }
-        assert!(hub.poll(ids[1]).is_none());
+        assert!(hub.poll(ids[1]).unwrap().is_none());
         recovers(&mut hub, &[ids[0], ids[2]], &clones, &drops);
+    }
+}
+
+/// An addition to a running total, whose copy can be made to panic.
+struct Add(u32, Fuse);
+
+impl Clone for Add {
+    fn clone(&self) -> Self {
+        self.1.burn("clone");
+        Add(self.0, self.1.clone())
+    }
+}
+
+/// A publisher that catches a panicking publish has not reached its
+/// `Retained::set`. Its subscriber is told `Lagged`, reads the old state and
+/// never learns of the event, unless the publisher sets the state at
+/// `last_seq` before anyone polls or publishes again.
+#[test]
+fn after_a_caught_panic_the_publisher_must_set_the_state() {
+    for repair in [false, true] {
+        let mut hub: Hub<Add> = Hub::new(
+            HubTag(1),
+            HubLimits {
+                max_subscribers: 1,
+                max_capacity: 4,
+            },
+        );
+        let id = hub
+            .subscribe(SubscriptionOptions {
+                capacity: 4,
+                overflow: Overflow::DropOldest,
+            })
+            .unwrap();
+        let fuse = Fuse::default();
+        let mut state: Retained<u32> = Retained::new();
+        let seq = hub.publish(Add(1, fuse.clone()));
+        state.set(seq, 1);
+
+        let before = hub.last_seq();
+        fuse.arm(1);
+        let event = Add(10, fuse.clone());
+        assert!(catch_unwind(AssertUnwindSafe(|| hub.publish(event))).is_err());
+        assert!(hub.last_seq() > before, "the event was published");
+        if repair {
+            state.set(hub.last_seq(), 11);
+        }
+
+        let (mut upto, mut seen) = (0, 0);
+        while let Some(delivery) = hub.poll(id).unwrap() {
+            match delivery {
+                Delivery::Event { seq, .. } if seq <= upto => {}
+                Delivery::Event { event, .. } => seen += event.0,
+                Delivery::Lagged { .. } => {
+                    (upto, seen) = state.get().map(|(seq, s)| (seq, *s)).unwrap();
+                }
+            }
+        }
+        assert_eq!(seen, if repair { 11 } else { 1 });
     }
 }
