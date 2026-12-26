@@ -487,23 +487,57 @@ def split_problems(text: str) -> list[str]:
     return problems
 
 
-def publishes_to_pages(text: str) -> bool:
-    return any(
-        path[-1:] == ("uses",) and PAGES_ACTION.match(value)
-        for path, value in strings(yaml.safe_load(text))
-    )
+# A call to a reusable workflow that sits beside this one. Its file is scanned
+# like any other, so whatever it publishes is seen there.
+SIBLING_WORKFLOW = re.compile(r"\./\.github/workflows/[A-Za-z0-9_-]+\.ya?ml")
+
+
+def is_covered(text: str) -> bool:
+    """Whether a workflow is held to the split shape (or must be listed).
+
+    It is if it uses a Pages action, or anything local (``./``), which could
+    publish where this test does not look. The one exception is a job that
+    calls a workflow in ``.github/workflows``. Loads with
+    ``UniqueKeyLoader``: a parser that drops one of two equal keys (``yes:``
+    and ``on:`` as job ids, say) could drop the job that publishes.
+    """
+    for path, value in strings(yaml.load(text, Loader=UniqueKeyLoader)):
+        if path[-1:] != ("uses",):
+            continue
+        if PAGES_ACTION.match(value):
+            return True
+        calls_sibling = (
+            len(path) == 3
+            and path[0] == "jobs"
+            and SIBLING_WORKFLOW.fullmatch(value) is not None
+        )
+        if value.startswith(".") and not calls_sibling:
+            return True
+    return False
+
+
+def covered(workflows: dict[str, str]) -> dict[str, str]:
+    """The covered ones of ``workflows`` (path -> text); all of them must load."""
+    found = {}
+    for path, text in workflows.items():
+        try:
+            if is_covered(text):
+                found[path] = text
+        except yaml.YAMLError as error:
+            raise AssertionError(f"{path} does not load: {error}") from error
+    return found
 
 
 @functools.cache
 def publishing_workflows() -> dict[str, str]:
-    """Every workflow that publishes to Pages: repository path -> text."""
-    found = {}
-    for path in workflow_files():
-        # Bytes, so that `\r` reaches the ASCII check untranslated.
-        text = path.read_bytes().decode("utf-8")
-        if publishes_to_pages(text):
-            found[path.relative_to(ROOT).as_posix()] = text
-    return found
+    """Every covered workflow in the repository: path -> text."""
+    return covered(
+        {
+            # Bytes, so that `\r` reaches the ASCII check untranslated.
+            path.relative_to(ROOT).as_posix(): path.read_bytes().decode("utf-8")
+            for path in workflow_files()
+        }
+    )
 
 
 def parse_exempt(text: str) -> list[str]:
@@ -1026,8 +1060,39 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         for action in ("Peaceiris/actions-gh-pages@v4", "actions/deploy-pages@v4"):
             with self.subTest(action=action):
                 text = f"jobs:\n  x:\n    steps:\n      - uses: '{action}'\n"
-                self.assertTrue(publishes_to_pages(text))
-        self.assertFalse(publishes_to_pages("jobs:\n  x:\n    steps: []\n"))
+                self.assertTrue(is_covered(text))
+        self.assertFalse(is_covered("jobs:\n  x:\n    steps: []\n"))
+
+    def test_a_local_action_or_workflow_is_covered(self) -> None:
+        for text in (
+            "jobs:\n  x:\n    steps:\n      - uses: ./.github/actions/publish\n",
+            "jobs:\n  x:\n    steps:\n      - uses: ./.github/workflows/a.yml\n",
+            "jobs:\n  x:\n    uses: ./elsewhere/publish.yml\n",
+            "jobs:\n  x:\n    uses: ./.github/workflows/../actions/a.yml\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(covered({"a.yml": text}), {"a.yml": text})
+                self.assertIn("local action", " ".join(split_problems(text)))
+
+    def test_a_call_to_a_sibling_workflow_is_not_covered(self) -> None:
+        # The called file is scanned itself; ci.yml makes such calls.
+        self.assertFalse(
+            is_covered("jobs:\n  x:\n    uses: ./.github/workflows/kiln-pilot.yml\n")
+        )
+
+    def test_a_workflow_that_does_not_load_is_an_error_naming_it(self) -> None:
+        publisher = f"    steps:\n      - uses: {PUBLISH_ACTIONS[1]}\n"
+        for label, text in (
+            # Two job ids to GitHub, one key to PyYAML: the publisher vanishes.
+            ("yes/on job ids", f"jobs:\n  yes:\n{publisher}  on:\n    steps: []\n"),
+            ("merge key", "a: &a {b: 1}\nc:\n  <<: *a\n"),
+            ("two documents", "a: 1\n---\nb: 2\n"),
+        ):
+            with (
+                self.subTest(case=label),
+                self.assertRaisesRegex(AssertionError, r"^w\.yml does not load"),
+            ):
+                covered({"w.yml": text})
 
     def test_step_reader_sees_both_step_shapes(self) -> None:
         text = (
