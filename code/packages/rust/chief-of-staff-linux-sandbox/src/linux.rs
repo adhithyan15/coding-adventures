@@ -948,7 +948,8 @@ pub(crate) mod seccomp {
         #[cfg(target_arch = "x86_64")]
         program.extend([jump(JGE, X32_SYSCALL_BIT, 0, 1), op(RET, KILL)]);
 
-        // clone: threads (CLONE_THREAD) only.
+        // clone: threads (CLONE_THREAD) only. Every agent gets them, so the
+        // plan calls `thread:*` ambient (D18S S-P1a).
         program.extend([
             jump(JEQ, nr(libc::SYS_clone), 0, 4),
             op(LD, argument(0)),
@@ -1103,32 +1104,55 @@ pub(crate) mod seccomp {
             plan.rules[0].coverage.as_str()
         }
 
-        /// Every syscall that reads the clock, waits on it, or draws
-        /// entropy, with the class it exercises.
-        fn clock_and_entropy_syscalls() -> Vec<(libc::c_long, Category, Action)> {
-            use Action::{Read, Sleep};
-            use Category::{Rand, Time};
+        /// Every syscall that reads the clock, waits on it, draws entropy,
+        /// creates a thread or talks to one, with the arguments that make it
+        /// do so and the class it exercises.
+        ///
+        /// ```text
+        ///   call    args[0]                   class
+        ///   -----   -----------------------   --------------
+        ///   clone   CLONE_THREAD | CLONE_VM   thread:spawn
+        ///   futex   (any)                     thread:message
+        /// ```
+        ///
+        /// `clone3` is not in the table: it takes its flags in memory, which
+        /// a filter cannot read, so it grants nothing (checked below).
+        fn ambient_syscalls() -> Vec<(libc::c_long, [u32; 6], Category, Action)> {
+            use Action::{Message, Read, Sleep, Spawn};
+            use Category::{Rand, Thread, Time};
+            let none = [0; 6];
+            let thread = [
+                libc::CLONE_THREAD as u32 | libc::CLONE_VM as u32,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ];
             let mut calls = vec![
-                (libc::SYS_getrandom, Rand, Read),
-                (libc::SYS_clock_gettime, Time, Read),
-                (libc::SYS_clock_getres, Time, Read),
-                (libc::SYS_gettimeofday, Time, Read),
-                (libc::SYS_clock_nanosleep, Time, Sleep),
-                (libc::SYS_nanosleep, Time, Sleep),
+                (libc::SYS_getrandom, none, Rand, Read),
+                (libc::SYS_clock_gettime, none, Time, Read),
+                (libc::SYS_clock_getres, none, Time, Read),
+                (libc::SYS_gettimeofday, none, Time, Read),
+                (libc::SYS_clock_nanosleep, none, Time, Sleep),
+                (libc::SYS_nanosleep, none, Time, Sleep),
+                (libc::SYS_clone, thread, Thread, Spawn),
+                (libc::SYS_futex, none, Thread, Message),
             ];
             #[cfg(target_arch = "x86_64")]
-            calls.push((libc::SYS_time, Time, Read));
+            calls.push((libc::SYS_time, none, Time, Read));
             calls
         }
 
         #[test]
         fn the_base_grants_clock_and_entropy_only_to_classes_labelled_ambient() {
-            // Run the real program, so that an argument-matched rule is seen
-            // as well as the flat allowlist. No kernel is involved.
+            // Threads too (#22549). Run the real program, so that an
+            // argument-matched rule is seen as well as the flat allowlist.
+            // No kernel is involved.
             let program = program(BINARY, SOCKET).unwrap();
             let mut granted = Vec::new();
-            for (nr, category, action) in clock_and_entropy_syscalls() {
-                if run(&program, arch(), nr as u32, [0; 6]) == ALLOW {
+            for (nr, args, category, action) in ambient_syscalls() {
+                if run(&program, arch(), nr as u32, args) == ALLOW {
                     assert_eq!(
                         claim(category, action),
                         "ambient",
@@ -1142,9 +1166,18 @@ pub(crate) mod seccomp {
                 (Category::Rand, Action::Read),
                 (Category::Time, Action::Read),
                 (Category::Time, Action::Sleep),
+                (Category::Thread, Action::Spawn),
+                (Category::Thread, Action::Message),
             ] {
+                assert_eq!(claim(class.0, class.1), "ambient", "{class:?}");
                 assert!(granted.contains(&class), "{class:?}");
             }
+            // clone3 is answered, not granted: ENOSYS sends libc back to
+            // clone, whose flags the filter can check.
+            assert_eq!(
+                run(&program, arch(), libc::SYS_clone3 as u32, [0; 6]),
+                ENOSYS
+            );
         }
 
         #[test]
@@ -1181,6 +1214,8 @@ pub(crate) mod seccomp {
                 (libc::SYS_kill, Proc, Signal),
                 (libc::SYS_tgkill, Proc, Signal),
                 (libc::SYS_tkill, Proc, Signal),
+                // All-zero flags: no CLONE_THREAD, so this is a fork.
+                (libc::SYS_clone, Proc, Action::Fork),
             ];
             #[cfg(target_arch = "x86_64")]
             calls.extend([

@@ -1,7 +1,19 @@
 # BR04 — A DOM the repository owns, reached only through an injected port
 
-**Status:** Draft, 2026-12-22. Nothing in §5 to §9 is implemented yet. The
-audit bricks of §4 come first, and the later layers wait for them.
+**Status:** Draft, 2026-12-22; status revised 2026-12-25. Of §5 to §9, only
+brick B1 of §12 is implemented: the `DomPort` contract with its recording and
+hostile fakes, in
+[`typescript/dom-port`](../packages/typescript/dom-port/README.md) (PR #22540,
+which also carries `dom-core` hardening). There is no `setMarkup` (§5.3), no
+browser adapter, no wasm binding and no migrated consumer yet.
+
+**Canonical (owner decision, 2026-12-25: "BR04 DomPort").** `DomPort` is the
+one contract that replaces `jsdom`, `happy-dom` and Testing Library DOM tests.
+Where [D21a](D21a-typescript-capability-lane.md), [TF00](TF00-portable-test-framework.md),
+[B06](B06-zero-dependency-migration.md), [B06b](B06b-vitest-exit-and-host-ports.md)
+or [VER00](VER00-verified-shipping-program.md) describe the DOM contract or its
+fakes, this spec governs. `ui` stays the capability category that
+`required_capabilities.json` declares ([D21](D21-capability-cage.md)).
 **Tracked by:** [#22450](https://github.com/adhithyan15/coding-adventures/issues/22450)
 and the issues listed in §12.
 **Builds on:** [BR02](BR02-venture-completion-roadmap.md) (P4: a real DOM),
