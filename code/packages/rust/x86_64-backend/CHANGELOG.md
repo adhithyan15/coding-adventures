@@ -1,5 +1,17 @@
 # Changelog — `x86_64-backend`
 
+## Unreleased — refusal reasons are a public, typed error (#23031)
+
+**Breaking API change.** `compile_function`, `compile_function_with_relocs`,
+`compile_function_with_globals` and `compile_function_with_globals_and_stackmap`
+now return `Result<_, BackendError>` instead of `Result<_, String>`.
+
+- `BackendError` is public (`UnsupportedOp`, `TooManyParams`, `MalformedInstr`,
+  `Encoder`) and implements `Display` and `std::error::Error`. `EncodeError` is
+  re-exported for the `Encoder` payload.
+- `Display` prints exactly the string the functions returned before.
+- No code generation change.
+
 ## Unreleased — LANG83 PR5a — `str_concat` takes the string ceiling
 
 - The `str_concat` builtin row is now 3 arguments: `__twig_str_concat(a, b, max)`, where `max` is the module's string ceiling and the runtime raises `Trap.Overflow` past it. `twig-aot` passes the ceiling. No codegen change: the generic `call_builtin` marshaller handles three arguments like `str_slice`.

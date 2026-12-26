@@ -60,8 +60,10 @@ use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
 use vm_core::value::Value;
 use x86_64_encoder::{
-    Assembler, Cond, EncodeError, ExternalReloc, ExternalRelocKind, LabelId, Reg,
+    Assembler, Cond, ExternalReloc, ExternalRelocKind, LabelId, Reg,
 };
+/// The encoder's error, carried by [`BackendError::Encoder`].
+pub use x86_64_encoder::EncodeError;
 
 pub use x86_64_encoder::ExternalReloc as Reloc;
 
@@ -248,8 +250,8 @@ impl Backend for X86_64Backend {
 // ===========================================================================
 
 /// Compile a single function with the given ABI.  Returns the
-/// function's machine-code bytes on success, or a diagnostic string on
-/// failure (for surfaceable errors from tests).
+/// function's machine-code bytes on success, or the [`BackendError`] that
+/// says why the function was refused.
 ///
 /// External relocations (cross-function calls, runtime helpers) are
 /// silently discarded.  Use [`compile_function_with_relocs`] when the
@@ -258,10 +260,9 @@ pub fn compile_function(
     ctx: &FunctionContext<'_>,
     ir: &[CIRInstr],
     abi: X86_64Abi,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, BackendError> {
     compile_inner(ctx, ir, abi, &HashMap::new())
         .map(|(bytes, _relocs, _stack_map)| bytes)
-        .map_err(|e| format!("x86_64-backend: {e:?}"))
 }
 
 /// Like [`compile_function`] but also returns the list of external
@@ -275,10 +276,9 @@ pub fn compile_function_with_relocs(
     ctx: &FunctionContext<'_>,
     ir: &[CIRInstr],
     abi: X86_64Abi,
-) -> Result<(Vec<u8>, Vec<Reloc>), String> {
+) -> Result<(Vec<u8>, Vec<Reloc>), BackendError> {
     compile_inner(ctx, ir, abi, &HashMap::new())
         .map(|(bytes, relocs, _stack_map)| (bytes, relocs))
-        .map_err(|e| format!("x86_64-backend: {e:?}"))
 }
 
 /// Like [`compile_function_with_relocs`] but also handles
@@ -300,10 +300,9 @@ pub fn compile_function_with_globals(
     ir: &[CIRInstr],
     abi: X86_64Abi,
     global_slots: &HashMap<String, usize>,
-) -> Result<(Vec<u8>, Vec<Reloc>), String> {
+) -> Result<(Vec<u8>, Vec<Reloc>), BackendError> {
     compile_inner(ctx, ir, abi, global_slots)
         .map(|(bytes, relocs, _stack_map)| (bytes, relocs))
-        .map_err(|e| format!("x86_64-backend: {e:?}"))
 }
 
 /// Like [`compile_function_with_globals`] but also returns the function's **GC
@@ -318,8 +317,8 @@ pub fn compile_function_with_globals_and_stackmap(
     ir: &[CIRInstr],
     abi: X86_64Abi,
     global_slots: &HashMap<String, usize>,
-) -> Result<(Vec<u8>, Vec<Reloc>, Vec<StackMapRecord>), String> {
-    compile_inner(ctx, ir, abi, global_slots).map_err(|e| format!("x86_64-backend: {e:?}"))
+) -> Result<(Vec<u8>, Vec<Reloc>, Vec<StackMapRecord>), BackendError> {
+    compile_inner(ctx, ir, abi, global_slots)
 }
 
 // ===========================================================================
@@ -502,21 +501,49 @@ fn v1_builtin_names() -> Vec<&'static str> {
 }
 
 // ===========================================================================
-// Errors (internal)
+// Errors
 // ===========================================================================
 
-#[derive(Debug)]
-#[allow(dead_code)]
-enum BackendError {
+/// Why this backend refused to compile a function.
+///
+/// Every public compile function returns this, so a caller can tell the
+/// causes apart by matching instead of reading a message. The strings inside
+/// [`UnsupportedOp`](Self::UnsupportedOp) and
+/// [`MalformedInstr`](Self::MalformedInstr) are diagnostic text for people;
+/// their wording is not part of the API.
+///
+/// There is no frame-size variant: this backend has no frame limit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackendError {
     /// CIR contains an opcode this backend doesn't yet support.
     UnsupportedOp(String),
-    /// CIR uses more parameters than the ABI has GPR slots.
-    TooManyParams { abi: &'static str, got: usize, max: usize },
-    /// An instruction is missing a required `dest` or `srcs` field.
+    /// More parameters (or call arguments) than the backend can pass.
+    TooManyParams {
+        /// `"SysV"` or `"MsX64"`.
+        abi: &'static str,
+        /// Number asked for.
+        got: usize,
+        /// Most the backend can pass under that ABI.
+        max: usize,
+    },
+    /// An instruction is missing a required `dest` or `srcs` field, or
+    /// carries one the op cannot take.
     MalformedInstr(String),
     /// Encoder rejected an immediate or branch.
     Encoder(EncodeError),
 }
+
+/// `x86_64-backend: ` followed by the `Debug` form. These are the exact
+/// strings the compile functions returned while their error type was
+/// `String`, so anything that printed them still prints the same text.
+/// `Debug` also escapes control characters in the embedded names.
+impl std::fmt::Display for BackendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "x86_64-backend: {self:?}")
+    }
+}
+
+impl std::error::Error for BackendError {}
 
 impl From<EncodeError> for BackendError {
     fn from(e: EncodeError) -> Self { BackendError::Encoder(e) }
@@ -4551,5 +4578,41 @@ mod tests {
 
     fn contains_seq(hay: &[u8], needle: &[u8]) -> bool {
         hay.windows(needle.len()).any(|w| w == needle)
+    }
+
+    // ── Refusal causes are typed (#23031) ────────────────────────────────
+    //
+    // A caller must be able to ask *why* a function was refused without
+    // reading a message string.
+
+    #[test]
+    fn an_unsupported_op_is_refused_by_variant() {
+        let ir = vec![instr("frobnicate", None, vec![])];
+        for abi in [X86_64Abi::SysV, X86_64Abi::MsX64] {
+            let err = compile_function(&fn_ctx("f", &[], "u64"), &ir, abi).unwrap_err();
+            assert_eq!(err, BackendError::UnsupportedOp("frobnicate".into()));
+        }
+    }
+
+    #[test]
+    fn too_many_parameters_are_refused_by_variant() {
+        let params: Vec<(String, String)> =
+            (0..300).map(|i| (format!("p{i}"), "u64".to_string())).collect();
+        for (abi, name, registers) in [(X86_64Abi::SysV, "SysV", 6), (X86_64Abi::MsX64, "MsX64", 4)] {
+            let err = compile_function(&fn_ctx("f", &params, "u64"), &[], abi).unwrap_err();
+            assert_eq!(
+                err,
+                BackendError::TooManyParams { abi: name, got: 300, max: registers + MAX_STACK_ARGS }
+            );
+        }
+    }
+
+    /// The text form is the one the functions returned when their error type
+    /// was `String`, so anything that printed it prints the same thing.
+    #[test]
+    fn refusal_display_keeps_the_former_message() {
+        let e = BackendError::UnsupportedOp("frobnicate".into());
+        assert_eq!(e.to_string(), "x86_64-backend: UnsupportedOp(\"frobnicate\")");
+        let _: &dyn std::error::Error = &e;
     }
 }
