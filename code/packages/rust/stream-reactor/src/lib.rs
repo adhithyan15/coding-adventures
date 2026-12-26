@@ -2030,6 +2030,36 @@ mod policy_tests {
         out
     }
 
+    /// One client that connects and resets before the loop accepts it used to
+    /// end `serve`, and with it the server.
+    #[test]
+    fn a_client_that_resets_before_it_is_accepted_does_not_end_the_server() {
+        let mut reactor = StreamReactor::bind(
+            platform(),
+            BindAddress::Ip(SocketAddr::from(([127, 0, 0, 1], 0))),
+            StreamReactorOptions::default(),
+            |_, bytes| StreamHandlerResult::write_and_close(bytes.to_vec()),
+        )
+        .expect("bind");
+        let address = reactor.local_addr();
+        let stop = reactor.stop_handle();
+
+        let doomed = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None)
+            .expect("socket");
+        doomed.connect(&address.into()).expect("connect");
+        // A zero linger time turns the close into a reset.
+        doomed.set_linger(Some(Duration::ZERO)).expect("linger");
+        drop(doomed);
+        std::thread::sleep(Duration::from_millis(50));
+
+        let thread = std::thread::spawn(move || reactor.serve());
+        let mut healthy = connect(address);
+        healthy.write_all(b"ping").expect("write");
+        assert_eq!(all(healthy), b"ping");
+        stop.stop();
+        assert_eq!(thread.join().expect("thread"), Ok(()));
+    }
+
     #[test]
     fn a_trickling_client_is_answered_and_closed_at_the_request_deadline() {
         let policy = ConnectionPolicy {

@@ -32,6 +32,10 @@ All three providers expose one repository-owned contract for:
 That keeps Redis, IRC, and future protocol runtimes from depending directly on
 OS-specific event structures.
 
+An error from `accept` is always about the listener. A connection the client has
+already aborted or reset, which cannot be configured, is closed and the next one
+is taken; the caller never sees it.
+
 ## Why it matters
 
 This is the boundary that should let higher transport runtimes survive a future
