@@ -17,6 +17,7 @@ cd ../../../packages/typescript/paint-vm-svg && npm ci
 cd ../../../packages/typescript/barcode-layout-1d && npm ci
 cd ../../../packages/typescript/code39 && npm ci
 cd ../../../packages/typescript/lattice-transpiler && npm ci
+cd ../../../packages/typescript/vite-plugin-lattice && npm ci
 cd ../../../programs/typescript/code39-visualizer && npm ci
 npm run build
 npx vitest run
