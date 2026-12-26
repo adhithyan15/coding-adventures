@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-machine",
-  "source_digest": "6403b1cba5fe06c59260f8c703f72bd1ef78dd115de7bcd193ffc9efeefb9470",
+  "source_digest": "757470677b83d07bb766baccca8610b0783f4cd9561ac892551775854b70a6ba",
   "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
   "declared_effects": [],
   "entry_points": [
@@ -43,6 +43,16 @@
     {
       "name": "queued_effects",
       "signature": "pub fn queued_effects(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "pending_events",
+      "signature": "pub fn pending_events(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "dropped_effects",
+      "signature": "pub fn dropped_effects(&self) -> u64",
       "effects": []
     },
     {

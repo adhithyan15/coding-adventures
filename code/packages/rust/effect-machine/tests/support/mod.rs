@@ -76,6 +76,8 @@ pub struct Jobs {
     pub handled: usize,
     /// Dies once while handling a lapsed or finished effect.
     pub dies_on_report: bool,
+    /// Dies once on a timer input, before noting anything.
+    pub dies_on_timer: bool,
 }
 
 impl Machine for Jobs {
@@ -92,6 +94,9 @@ impl Machine for Jobs {
         if matches!(input, In::Done(..) | In::Lapsed(_)) && std::mem::take(&mut self.dies_on_report)
         {
             panic!("injected: the machine died on a report");
+        }
+        if input == In::Timer && std::mem::take(&mut self.dies_on_timer) {
+            panic!("injected: the machine died on the timer");
         }
         match input {
             In::Start(n) => {
@@ -169,6 +174,11 @@ pub struct Host {
     pub dies_on_event: bool,
     /// Dies once inside `wait_until`.
     pub dies_in_wait: bool,
+    /// Dies once in the first `now` after a wait.
+    pub dies_after_wait: bool,
+    pub now_is_fatal: bool,
+    /// Refuses every event, by dying, for as long as it is set.
+    pub rejects_events: bool,
 }
 
 impl Host {
@@ -179,6 +189,9 @@ impl Host {
 
 impl Driver<Jobs> for Host {
     fn now(&mut self) -> Ticks {
+        if std::mem::take(&mut self.now_is_fatal) {
+            panic!("injected: the clock died after the wait");
+        }
         if !self.performed.is_empty() && std::mem::take(&mut self.dies_on_now) {
             panic!("injected: the clock died");
         }
@@ -203,6 +216,7 @@ impl Driver<Jobs> for Host {
         if std::mem::take(&mut self.dies_in_wait) {
             panic!("injected: the wait died");
         }
+        self.now_is_fatal = std::mem::take(&mut self.dies_after_wait);
         if self.gives_up > 0 {
             self.gives_up -= 1;
         } else if !self.stalled {
@@ -211,6 +225,7 @@ impl Driver<Jobs> for Host {
         In::Timer
     }
     fn event(&mut self, note: &Note) {
+        assert!(!self.rejects_events, "injected: the sink rejects events");
         if std::mem::take(&mut self.dies_on_event) {
             panic!("injected: the event sink died");
         }

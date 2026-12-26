@@ -461,6 +461,9 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   takes a reference; delivery is at least once). A process crash, abort or
   power cut loses them: that needs the durable `Began`/`Ended` ledger of I-1,
   a restored "sending" state mapped to in doubt, and `Outbox::starting_after`.
+  Effects queued by a `handle` that did not return are discarded unperformed,
+  so a redelivered report cannot do work twice; waiting events are delivered
+  before anything new is handled.
 * **Deadlines.** Every effect is a `PortRequest { call, deadline }`. The
   secret, journal, randomness and fact traits of §5 take no `Wait`, so the
   blocking driver ignores the deadline for them; a shell should honour it.

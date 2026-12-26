@@ -170,6 +170,12 @@ pub trait Machine {
     /// Reacts to one input. Must not block, sleep, read a clock or call a
     /// port: everything it wants goes into `out`. A timer input may arrive
     /// early or when nothing is due, so a machine compares `now` itself.
+    ///
+    /// **If this panics** and the host catches it, `handle` may be asked about
+    /// the same effect again, with the machine's own state partly updated.
+    /// Whatever the failed call had queued with `out` is discarded unperformed
+    /// (counted by [`Outbox::dropped_effects`]), so ask again if it is still
+    /// wanted, and do not assume that something noted as asked for was done.
     fn handle(
         &mut self,
         input: Self::Input,
@@ -200,6 +206,10 @@ pub struct Outbox<Effect, Event> {
     /// host **catches and survives with this same outbox** is reported on the
     /// next call. It is memory only: see [`Lapsed`] for a process that dies.
     in_flight: Option<(EffectId, bool)>,
+    /// The last id issued before the [`Machine::handle`] now running. Still
+    /// set on entry only if that step unwound: what it queued is discarded.
+    step_mark: Option<u64>,
+    dropped: u64,
 }
 
 impl<Effect, Event> Default for Outbox<Effect, Event> {
@@ -224,6 +234,8 @@ impl<Effect, Event> Outbox<Effect, Event> {
             waking: None,
             timer_jumped: false,
             in_flight: None,
+            step_mark: None,
+            dropped: 0,
         }
     }
 
@@ -277,6 +289,30 @@ impl<Effect, Event> Outbox<Effect, Event> {
     /// How many effects are queued and not yet taken.
     pub fn queued_effects(&self) -> usize {
         self.effects.len()
+    }
+
+    /// How many events are still waiting to be delivered. More than zero
+    /// after [`run_blocking`] unwound means the sink is stuck.
+    pub fn pending_events(&self) -> usize {
+        self.events.len()
+    }
+
+    /// How many queued effects were discarded, never performed, because the
+    /// step that asked for them did not return (see [`Machine::handle`]).
+    pub fn dropped_effects(&self) -> u64 {
+        self.dropped
+    }
+
+    /// Discards what a step that unwound had queued. None of it was performed:
+    /// [`run_blocking`] performs only after `handle` returns. The same input or
+    /// report will come again and ask again, so keeping these would do the work
+    /// twice.
+    fn drop_unfinished_step(&mut self) {
+        if let Some(mark) = self.step_mark.take() {
+            let queued = self.effects.len();
+            self.effects.retain(|(id, _)| id.0 <= mark);
+            self.dropped += (queued - self.effects.len()) as u64;
+        }
     }
 
     /// All effects not yet taken, oldest first.
@@ -360,7 +396,11 @@ pub enum End {
 /// **Unwinding.** If anything here panics and the host catches it and calls
 /// again with the same outbox, nothing owed is dropped: an effect's result or
 /// lapse the machine had not finished handling is reported again, undelivered
-/// events are delivered again, and a wake-up stays owed.
+/// events are delivered again, and a wake-up stays owed. Effects queued by a
+/// `handle` that did not return are discarded unperformed. Events left over are
+/// delivered before `first` is handled; if the sink fails again, the call
+/// unwinds with `first` unhandled (send it again) and
+/// [`Outbox::pending_events`] shows the stuck sink.
 pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
     machine: &mut M,
     driver: &mut D,
@@ -368,24 +408,27 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
     first: M::Input,
     max_steps: usize,
 ) -> End {
+    out.drop_unfinished_step();
     // Owed from a call that unwound before the machine heard the timer.
     if let Some(at) = out.waking.take() {
         out.wake_at(at);
     }
+    // A sink that failed last time is tried before anything new is handled, so
+    // one that always fails cannot make the queue grow call after call.
+    deliver(driver, out);
     let mut input = first;
     // Whether `input` answers for the effect in `in_flight`.
     let mut reports = false;
     for step in 1..=max_steps {
         let now = driver.now();
+        out.step_mark = Some(out.last_id);
         machine.handle(input, now, out);
+        out.step_mark = None;
         if core::mem::take(&mut reports) {
             out.in_flight = None;
         }
         out.waking = None;
-        while let Some(event) = out.events.front() {
-            driver.event(event);
-            out.events.pop_front();
-        }
+        deliver(driver, out);
         // Do not perform an effect whose result nobody will be handed.
         if step == max_steps {
             let idle = out.effects.is_empty() && out.wake.is_none() && out.in_flight.is_none();
@@ -438,6 +481,17 @@ pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>(
         };
     }
     End::OutOfSteps
+}
+
+/// Delivers the waiting events in order, keeping each until the sink returns.
+fn deliver<M: Machine, D: Driver<M> + ?Sized>(
+    driver: &mut D,
+    out: &mut Outbox<M::Effect, M::Event>,
+) {
+    while let Some(event) = out.events.front() {
+        driver.event(event);
+        out.events.pop_front();
+    }
 }
 
 // --- TableMachine -----------------------------------------------------------

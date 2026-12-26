@@ -56,6 +56,12 @@ power cut loses it all. Where that matters, write a durable `Began` before the
 effect and `Ended` after it (PRN32 I-1), map a restored "sending" state to in
 doubt, never back to queued, and restore ids with `Outbox::starting_after`.
 
+A `handle` that panicked may be asked again with partly updated state; what it
+had queued is discarded unperformed (`Outbox::dropped_effects`), so a redelivered
+report cannot do the work twice. Waiting events are delivered before the next
+input is handled, so a sink that always fails leaves them visible in
+`Outbox::pending_events` without growing.
+
 After a caught panic nothing owed is dropped: a result or lapse the machine had
 not finished handling is reported again, undelivered events are delivered again
 (at least once), and a wake-up stays pending.
