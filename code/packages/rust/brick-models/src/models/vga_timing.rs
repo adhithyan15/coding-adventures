@@ -268,7 +268,7 @@ pub struct Pins {
 /// The pins in the state `(h, v)`, by `if` chains on the two counters (the state-machine form).
 /// Total: any `(h, v)` has pins.
 pub fn machine_pins(p: &Params, h: u64, v: u64) -> Pins {
-    debug_assert!(p.check().is_ok(), "machine_pins: parameters out of range");
+    assert!(p.check().is_ok(), "machine_pins: parameters out of range");
     let mut hsync_in = false;
     if h >= p.h.sync_start() && h < p.h.sync_end() {
         hsync_in = true;
@@ -292,7 +292,7 @@ pub fn machine_pins(p: &Params, h: u64, v: u64) -> Pins {
 /// The successor of `(h, v)`.  **Total**: the answer is defined for every pair, see the module
 /// documentation.
 pub fn machine_next(p: &Params, h: u64, v: u64) -> (u64, u64) {
-    debug_assert!(p.check().is_ok(), "machine_next: parameters out of range");
+    assert!(p.check().is_ok(), "machine_next: parameters out of range");
     if h + 1 >= p.h_total() {
         if v + 1 >= p.v_total() {
             (0, 0)
@@ -307,7 +307,7 @@ pub fn machine_next(p: &Params, h: u64, v: u64) -> (u64, u64) {
 /// The plain-integer form of the whole machine as a closure over the native ports
 /// (`inputs = [clk, rst]`, `state = h | v << h_bits`).  It never touches `BvDomain`.
 pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
-    debug_assert!(p.check().is_ok(), "native: parameters out of range");
+    assert!(p.check().is_ok(), "native: parameters out of range");
     let hb = p.h_bits();
     let state_mask = (1u64 << p.state_bits()) - 1;
     let h_mask = (1u64 << hb) - 1;
@@ -342,7 +342,7 @@ pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
 /// loop.  A pulse is "the distance since its first clock is less than its length", with the
 /// subtraction allowed to wrap (so before the first clock the distance is huge and the answer is no).
 pub fn frame_pins(p: &Params, t: u64) -> Pins {
-    debug_assert!(p.check().is_ok(), "frame_pins: parameters out of range");
+    assert!(p.check().is_ok(), "frame_pins: parameters out of range");
     // The raw fields only: none of the `Axis` helpers (`total`, `sync_start`, `sync_end`) is used,
     // so a wrong helper cannot make the machine and the closed form agree on a wrong picture.
     let line = p.h.visible + p.h.front + p.h.sync + p.h.back;
@@ -383,7 +383,7 @@ pub struct Shape {
 
 /// The closed-form [`Shape`] of a frame.
 pub fn shape(p: &Params) -> Shape {
-    debug_assert!(p.check().is_ok(), "shape: parameters out of range");
+    assert!(p.check().is_ok(), "shape: parameters out of range");
     Shape {
         clocks: p.h_total() * p.v_total(),
         hsync_run: p.h.sync,
@@ -597,7 +597,7 @@ pub struct VgaModel {
 impl VgaModel {
     /// The right model.
     pub fn new(p: Params) -> VgaModel {
-        debug_assert!(p.check().is_ok(), "VgaModel: parameters out of range");
+        assert!(p.check().is_ok(), "VgaModel: parameters out of range");
         VgaModel {
             p,
             fault: Fault::None,
@@ -606,7 +606,7 @@ impl VgaModel {
 
     /// A deliberately wrong model.
     pub fn wrong(p: Params, fault: Fault) -> VgaModel {
-        debug_assert!(p.check().is_ok(), "VgaModel: parameters out of range");
+        assert!(p.check().is_ok(), "VgaModel: parameters out of range");
         VgaModel { p, fault }
     }
 
@@ -627,7 +627,7 @@ impl VgaModel {
 impl Spec for VgaModel {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
         let p = &self.p;
-        debug_assert!(p.check().is_ok(), "VgaModel::eval: parameters out of range");
+        assert!(p.check().is_ok(), "VgaModel::eval: parameters out of range");
         let (hb, vb) = (p.h_bits(), p.v_bits());
         let n = hb + vb;
         let rst = &io.inputs[1];
@@ -738,7 +738,7 @@ pub struct VgaInRange {
 impl Pred for VgaInRange {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
         let p = &self.p;
-        debug_assert!(p.check().is_ok(), "VgaInRange: parameters out of range");
+        assert!(p.check().is_ok(), "VgaInRange: parameters out of range");
         let (hb, vb) = (p.h_bits(), p.v_bits());
         let h = d.slice(&io.state, hb - 1, 0);
         let v = d.slice(&io.state, hb + vb - 1, hb);
