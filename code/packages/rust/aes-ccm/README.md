@@ -61,16 +61,16 @@ lengths before it starts.
 
 Off by default. It adds `decrypt_unauthenticated(level, nonce, payload)` for
 level 4 frames, whose content anyone can change unnoticed. A level with a MIC is
-refused with `CcmError::LevelHasMic`. Gating it means a build that reads
-unauthenticated data says so in its manifest:
+refused with `CcmError::LevelHasMic`. Gating it marks a build that uses this
+method in its manifest:
 
 ```toml
 coding_adventures_aes_ccm = { path = "../aes-ccm", features = ["unauthenticated-decrypt"] }
 ```
 
 It guards against accidental use and is not a barrier: counter mode is its own
-inverse, so `seal_level` at level 4 also turns a ciphertext back into the
-plaintext. Cargo also unifies features, so one dependent turning it on turns it
+inverse, so `seal_level` at level 4 turns a ciphertext back into the plaintext
+without the feature. Cargo also unifies features, so one dependent turning it on turns it
 on for the others in the same build.
 
 ## Constant-time statement

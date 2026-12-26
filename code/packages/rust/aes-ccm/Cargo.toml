@@ -7,10 +7,10 @@ license = "MIT"
 
 [features]
 # `AesCcm::decrypt_unauthenticated`: CCM* level 4 decryption, which verifies
-# nothing. Off by default, so that a build that can read unauthenticated data
-# says so in its manifest and a reviewer can find it. It guards against
-# accidental use; it is not a barrier, because counter mode is its own inverse
-# and `seal_level` at level 4 also turns a ciphertext back into the plaintext.
+# nothing. Off by default, so that a build that uses this method says so in its
+# manifest and a reviewer can find it. It guards against accidental use; it is
+# not a barrier, because counter mode is its own inverse and `seal_level` at
+# level 4 turns a ciphertext back into the plaintext without the feature.
 unauthenticated-decrypt = []
 
 [dependencies]

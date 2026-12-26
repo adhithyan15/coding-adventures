@@ -566,6 +566,9 @@ impl AesCcm {
     /// `unauthenticated-decrypt`. `level` must be [`SecurityLevel::Enc`]; any
     /// other is [`CcmError::LevelHasMic`] and nothing is written, so a frame
     /// that carries a MIC cannot be read here with the MIC ignored.
+    ///
+    /// [`AesCcm::seal_level`] at level 4 performs the same keystream operation
+    /// without the feature, so the feature guards against accidental use only.
     #[cfg(feature = "unauthenticated-decrypt")]
     pub fn decrypt_unauthenticated(
         &self,

@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/aes-ccm",
-  "source_digest": "5af743582eb3b69a85141ddfdf5f639795dce8088f567a54fe2d64316304fa4e",
+  "source_digest": "31d33678bef5aade54e668d015031de919528755c0d621dcf55ab08c99ae3a95",
   "manifest_digest": "22be89354b72e238be507405aff748b187a6bf8ecf217e5f65c186e7e5bd0f95",
   "declared_effects": [],
   "entry_points": [
