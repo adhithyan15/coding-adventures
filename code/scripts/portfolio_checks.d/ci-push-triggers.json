@@ -1,0 +1,7 @@
+{
+  "description": "CI-S21: no workflow runs on a non-main branch push, so warehoused branches can be pushed for free. Needs PyYAML from the runner system python3.",
+  "commands": [
+    ["code/scripts/ci_push_triggers.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ci_push_triggers.py"]
+  ]
+}
