@@ -1,0 +1,22 @@
+{
+  "name": "@coding-adventures/directed-graph-test-kit",
+  "version": "0.1.0",
+  "description": "Shattering test kit for the directed-graph contract: runs a consumer's tests against the real graph under seeded schedules that vary everything the contract leaves unspecified (VER37 section 5.8)",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "typecheck": "node node_modules/typescript/bin/tsc -p tsconfig.test.json",
+    "test": "node --experimental-transform-types --import ./hooks/resolve-ts.mjs --import ./hooks/refuse-coverage-directives.mjs --import ./hooks/load-package.mjs --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-lines=95 --test-coverage-branches=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./hooks/coverage-guard.mjs --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info --test \"tests/**/*.test.ts\""
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {
+    "@coding-adventures/directed-graph": "file:../directed-graph",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.0.0"
+  }
+}

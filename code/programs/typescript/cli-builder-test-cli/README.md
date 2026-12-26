@@ -33,6 +33,7 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 |---|---|
 | `tests/fixtures/` | committed spec files for the file-based tests, so nothing is written |
 | `tests/` | the tests; they import `@coding-adventures/cli-builder/src/...` |
+| `tests/flag-graph.test.ts` | runs under the directed-graph test kit's `shimTest`: each test runs under 11 schedules, with `kit.graph` injected as the graph factory |
 | `hooks/resolve-ts.mjs` | lets Node follow a `.js` import to the `.ts` source |
 | `hooks/load-package.mjs` | loads the package entry point, so an untested module is still counted |
 | `hooks/coverage-guard.mjs` | fails the run if any listed source file is missing from the coverage report, or is under 95 % lines or branches |

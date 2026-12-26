@@ -1113,3 +1113,11 @@ None of these texts is edited here.
   recipe; the interim drift sweep and an exact drift set; a closed specifier whitelist; further
   lints; seed artifact; conservative keys for unverified actions; naming for other lanes; slices
   re-ordered.
+- **2026-12-26, note (no revision).** `code/packages/typescript/directed-graph-test-kit` is the
+  hand-written template for §5.8's composer shim, for the directed-graph contract: what a Warrant
+  generator will later reproduce. It runs each test body under the eight mandatory seeds derived
+  from the test name and three from the suite's seed (§5.4), shatters error text, extra fields,
+  display and the step meter, and has a self-check with shatter coverage and negative controls
+  (§5.7). It wraps the real package by composition, since that package has no contracts package
+  yet; the dependency rules of §2.2 apply once one exists. The dimensions it promises and
+  shatters are listed in `code/specs/contracts/directed-graph/README.md`.

@@ -45,7 +45,7 @@
  */
 
 import { SpecError, SpecLimitError } from "./errors.js";
-import { buildFlagGraph } from "./flag-graph.js";
+import { buildFlagGraph, newRequiresGraph, type RequiresGraphFactory } from "./flag-graph.js";
 import { resolveLimits, utf8Length } from "./limits.js";
 import type { Limits } from "./limits.js";
 import { checkSpecShape } from "./spec-guard.js";
@@ -110,18 +110,27 @@ export class SpecLoader {
   private _commandCount = 0;
   private _flagCount = 0;
   private readonly _onGraphEdges: ((edges: number) => void) | undefined;
+  private readonly _makeGraph: RequiresGraphFactory;
 
   /**
    * @param options.onGraphEdges - Told the number of `requires` edges in each
    *   graph searched for a cycle. For measuring the loader's work.
+   * @param options.graphFactory - Makes each scope's requires graph (see
+   *   flag-graph.ts). The default is the real directed graph; tests pass the
+   *   test kit's.
    */
   constructor(
     specText: string,
-    options: { limits?: Partial<Limits>; onGraphEdges?: (edges: number) => void } = {},
+    options: {
+      limits?: Partial<Limits>;
+      onGraphEdges?: (edges: number) => void;
+      graphFactory?: RequiresGraphFactory;
+    } = {},
   ) {
     this._specText = specText;
     this.limits = resolveLimits(options.limits);
     this._onGraphEdges = options.onGraphEdges;
+    this._makeGraph = options.graphFactory ?? newRequiresGraph;
   }
 
   /**
@@ -812,7 +821,7 @@ export class SpecLoader {
     }
 
     // The graph is built by index, never by id (see flag-graph.ts).
-    const { graph, nodeOf } = buildFlagGraph(flags);
+    const { graph, nodeOf } = buildFlagGraph(flags, undefined, this._makeGraph);
 
     // Reported as before: one per `requires` entry that names a flag in
     // this scope, repeats included.
