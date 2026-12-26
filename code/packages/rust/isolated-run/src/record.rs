@@ -89,8 +89,18 @@ pub(crate) fn unhex(text: &[u8], max: usize) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) || text.len() / 2 > max {
         return None;
     }
-    text.chunks_exact(2)
-        .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
+    // `as_chunks::<2>` splits the text into whole `[u8; 2]` pairs plus a
+    // remainder. The length was just checked to be even, so the remainder
+    // is always empty and every digit is in a pair:
+    //
+    //   b"0aff"  ->  pairs [b'0', b'a'], [b'f', b'f'];  remainder b""
+    //
+    // Fixed-size pairs also let the compiler drop the index bounds checks.
+    let (pairs, rest) = text.as_chunks::<2>();
+    debug_assert!(rest.is_empty());
+    pairs
+        .iter()
+        .map(|&[high, low]| Some(digit(high)? << 4 | digit(low)?))
         .collect()
 }
 
