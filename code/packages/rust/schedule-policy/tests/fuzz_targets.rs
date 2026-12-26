@@ -70,6 +70,8 @@ fn sequence(mut input: &[u8], edges: &mut dyn FnMut(usize)) {
         max_scan: u16::from(byte(&mut input) % 8),
     };
     let capacity = config.capacity as usize;
+    let bounds = config.cost_bounds.clone();
+    let allowance = config.max_scan.max(1);
     let mut ready = ReadyIndex::new(policy(which, scale), config).unwrap();
     let mut model: BTreeMap<u64, ItemOrder> = BTreeMap::new();
     let (mut clock, mut high, mut next) = (0u64, 0u64, 0u64);
@@ -121,11 +123,34 @@ fn sequence(mut input: &[u8], edges: &mut dyn FnMut(usize)) {
                 };
                 let got = ready.first(WallSecs(clock), &filter);
                 let oracle = policy(which, scale);
-                let best = model
+                // Everything in order; after `allowance` items over the
+                // budget, the rest of the partly affordable bucket is left out.
+                let mut order: Vec<_> = model
                     .values()
-                    .filter(|i| budget.is_none_or(|b| i.cost <= b) && accept(i.id))
-                    .min_by_key(|i| (oracle.rank(i, WallSecs(high)).rank, i.id))
-                    .map(|i| i.id);
+                    .map(|i| (oracle.rank(i, WallSecs(high)).rank, i.id, i.cost))
+                    .collect();
+                order.sort_by_key(|&(rank, id, _)| (rank, id));
+                let whole = bounds
+                    .iter()
+                    .rfind(|&&limit| budget.is_none_or(|b| limit <= b));
+                let upper = bounds
+                    .iter()
+                    .find(|&&limit| budget.is_some_and(|b| limit > b));
+                let mut over = 0;
+                let mut best = None;
+                for (_, id, cost) in order {
+                    let cut = whole.is_none_or(|&limit| cost > limit)
+                        && upper.is_none_or(|&limit| cost <= limit);
+                    if over >= allowance && cut {
+                        continue;
+                    }
+                    if budget.is_some_and(|b| cost > b) {
+                        over += u16::from(cut);
+                    } else if accept(id) {
+                        best = Some(id);
+                        break;
+                    }
+                }
                 match got {
                     Pick::Item(id) => assert_eq!(best, Some(id)),
                     Pick::Empty => assert!(model.is_empty()),

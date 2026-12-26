@@ -240,15 +240,40 @@ fn eligible(seen: &Seen, item: &ItemOrder) -> bool {
     seen.budget.is_none_or(|b| item.cost.0 <= u32::from(b)) && accepts(seen.modulus, item.id.0)
 }
 
-/// The answer the obvious way: rank everything now and sort.
-fn best(which: usize, seen: &Seen, model: &BTreeMap<u64, ItemOrder>) -> Option<u64> {
+/// The answer the obvious way: rank everything now, sort, and walk. After
+/// `max_scan` items over the budget, the rest of the partly affordable bucket
+/// (from the last bucket limit within the budget to the next) is left out.
+fn best(which: usize, max_scan: u16, seen: &Seen, model: &BTreeMap<u64, ItemOrder>) -> Option<u64> {
     let policy = policy(which, EscalateSwitches::SOUND);
-    model
+    let mut order: Vec<_> = model
         .values()
-        .filter(|i| eligible(seen, i))
-        .map(|i| (policy.rank(i, WallSecs(seen.now)).rank, i.id.0))
-        .min()
-        .map(|(_, id)| id)
+        .map(|i| (policy.rank(i, WallSecs(seen.now)).rank, i.id.0, i))
+        .collect();
+    order.sort_by_key(|&(rank, id, _)| (rank, id));
+    let budget = seen.budget.map_or(u32::MAX, u32::from);
+    let whole = config(max_scan)
+        .cost_bounds
+        .iter()
+        .rfind(|b| b.0 <= budget)
+        .map(|b| b.0);
+    let upper = config(max_scan)
+        .cost_bounds
+        .iter()
+        .find(|b| b.0 > budget)
+        .map_or(u32::MAX, |b| b.0);
+    let cut = |i: &ItemOrder| whole.is_none_or(|limit| i.cost.0 > limit) && i.cost.0 <= upper;
+    let mut over = 0;
+    for (_, id, item) in order {
+        if over >= max_scan.max(1) && cut(item) {
+            continue;
+        }
+        if item.cost.0 > budget {
+            over += u16::from(cut(item));
+        } else if eligible(seen, item) {
+            return Some(id);
+        }
+    }
+    None
 }
 
 /// SP-P1: an answer is a present item that passes the filter.
@@ -261,13 +286,14 @@ fn safe(seen: &Seen, model: &BTreeMap<u64, ItemOrder>) -> bool {
 }
 
 /// SP-P2: unless the scan limit was hit, the answer is the model's.
-fn first_of_the_order(which: usize, seen: &Seen, model: &BTreeMap<u64, ItemOrder>) -> bool {
+fn first_of_the_order(c: (usize, u16), seen: &Seen, model: &BTreeMap<u64, ItemOrder>) -> bool {
+    let (which, max_scan) = c;
     match seen.pick {
-        Pick::Item(id) => best(which, seen, model) == Some(id.0),
+        Pick::Item(id) => best(which, max_scan, seen, model) == Some(id.0),
         Pick::Empty => model.is_empty(),
         Pick::NoneEligible {
             scan_limited: false,
-        } => best(which, seen, model).is_none() && !model.is_empty(),
+        } => best(which, max_scan, seen, model).is_none() && !model.is_empty(),
         Pick::NoneEligible { scan_limited: true } => true,
     }
 }
@@ -292,7 +318,7 @@ fn sp_p1_first_returns_only_present_eligible_items() {
 
 fn p2(switches: Switches) -> Verdict {
     check(4_000, case, move |c| {
-        let which = c.policy;
+        let which = (c.policy, c.max_scan);
         drive(switches, EscalateSwitches::SOUND, c, &mut |seen, model| {
             first_of_the_order(which, seen, model)
         })
@@ -430,7 +456,7 @@ fn sp_p6_escalation_never_lowers_urgency() {
 fn sp_p7_a_clock_that_goes_backwards_changes_nothing() {
     let p7 = |switches: Switches| {
         check(4_000, case, move |c| {
-            let which = c.policy;
+            let which = (c.policy, c.max_scan);
             // The model always ranks at the highest time seen.
             drive(switches, EscalateSwitches::SOUND, c, &mut |seen, model| {
                 first_of_the_order(which, seen, model)
@@ -531,7 +557,7 @@ fn sp_p9_work_per_call_is_bounded() {
                 };
                 index.work = 0;
                 index.first(WallSecs(0), &filter);
-                index.work <= u64::from(max_scan) + 1
+                index.work <= 2 * u64::from(max_scan) + 1
             },
         )
     };

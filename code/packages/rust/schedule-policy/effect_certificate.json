@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/schedule-policy",
-  "source_digest": "b1054a6d57ecdf32990df5cc218e3c182b03b7dd561e196c39ef62c773089db5",
+  "source_digest": "049d74a08ea768c0a8123de5cd8ccfa4dfabc0daef3f442efd25dd7b140f6fc4",
   "manifest_digest": "b4b76b4080273cdc5cb0470644735f3e745872b1344acdfb53b5357a53b054af",
   "declared_effects": [],
   "entry_points": [],

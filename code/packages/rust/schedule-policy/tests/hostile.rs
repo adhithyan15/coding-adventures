@@ -262,3 +262,38 @@ fn a_stack_of_escalations_past_the_limit_is_reported() {
         Err(LawViolation::TooManyChanges)
     );
 }
+
+/// Over-budget items that head the order must not use up the scan allowance
+/// of a bucket the budget covers entirely.
+#[test]
+fn expensive_items_ahead_do_not_starve_an_affordable_one() {
+    let mut ready = index(Fifo, config(16, &[5], 4));
+    for id in 1..=4 {
+        ready.insert(item(id, 0, None, 100), WallSecs(0)).unwrap();
+    }
+    ready.insert(item(5, 0, None, 1), WallSecs(0)).unwrap();
+    let filter = Filter {
+        budget: Some(Cost(50)),
+        accept: None,
+    };
+    assert_eq!(ready.first(WallSecs(0), &filter), Pick::Item(ItemId(5)));
+}
+
+/// The limit that remains: inside the one partly affordable bucket, an item
+/// behind `max_scan` over-budget ones is not reached, and the answer says so.
+/// A budget equal to a bucket limit has no such bucket.
+#[test]
+fn the_partly_affordable_bucket_is_scanned_only_so_far() {
+    let mut ready = index(Fifo, config(16, &[5], 2));
+    ready.insert(item(1, 0, None, 100), WallSecs(0)).unwrap();
+    ready.insert(item(2, 0, None, 100), WallSecs(0)).unwrap();
+    ready.insert(item(3, 0, None, 10), WallSecs(0)).unwrap();
+    let filter = Filter {
+        budget: Some(Cost(50)),
+        accept: None,
+    };
+    assert_eq!(
+        ready.first(WallSecs(0), &filter),
+        Pick::NoneEligible { scan_limited: true }
+    );
+}

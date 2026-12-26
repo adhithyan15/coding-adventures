@@ -128,3 +128,63 @@ fn a_panic_in_the_filter_changes_nothing() {
     assert_eq!(index.len(), 2);
     assert_eq!(drain(&mut index, 0), [2, 1]);
 }
+
+/// Item 1 is ranked once; from time 10 on, ranking it panics every time.
+struct Poisoned;
+
+impl OrderingPolicy for Poisoned {
+    fn rank(&self, item: &ItemOrder, now: WallSecs) -> Ranked {
+        assert!(item.id.0 != 1 || now.0 < 10, "injected persistent fault");
+        Ranked {
+            rank: Rank(-i64::from(item.priority.0)),
+            changes_at: (item.id.0 == 1).then_some(WallSecs(10)),
+        }
+    }
+}
+
+#[test]
+fn a_re_ranking_that_always_panics_does_not_block_the_others() {
+    let config = IndexConfig {
+        capacity: 8,
+        cost_bounds: vec![],
+        max_scan: 8,
+    };
+    let mut index = ReadyIndex::new(Box::new(Poisoned), config).unwrap();
+    // Item 1 has the highest priority, so it heads the order.
+    for (id, priority) in [(1, 9), (2, 1), (3, 1)] {
+        index.insert(item(id, priority, None), WallSecs(0)).unwrap();
+    }
+    // Tried, and tried once more in case the fault was passing.
+    for now in [10, 11] {
+        assert!(panics(|| {
+            index.first(WallSecs(now), &Filter::ALL);
+        }));
+    }
+    // Then set aside, behind everything healthy, and reported; not lost.
+    assert_eq!(index.stuck(), None);
+    assert_eq!(
+        index.first(WallSecs(12), &Filter::ALL),
+        Pick::Item(ItemId(2))
+    );
+    assert_eq!((index.len(), index.stuck()), (3, Some(ItemId(1))));
+    assert_eq!(drain(&mut index, 12), [2, 3, 1]);
+    assert_eq!(index.stuck(), None);
+}
+
+/// A successful `update` or a `remove` takes the item off the stuck list.
+#[test]
+fn a_stuck_item_recovers_by_update_or_remove() {
+    let (mut index, broken) = setup();
+    broken.set(true);
+    for _ in 0..2 {
+        assert!(panics(|| {
+            index.first(WallSecs(10), &Filter::ALL);
+        }));
+    }
+    assert!(index.advance(WallSecs(10), u32::MAX));
+    assert_eq!(index.stuck(), Some(ItemId(1)));
+    broken.set(false);
+    index.update(item(1, 1, Some(10)), WallSecs(10)).unwrap();
+    assert_eq!(index.stuck(), None);
+    assert_eq!(drain(&mut index, 10), [1, 2]);
+}

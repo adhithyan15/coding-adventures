@@ -46,6 +46,14 @@ assert_eq!(ready.first(WallSecs(50), &Filter::ALL), Pick::Item(ItemId(2)));
 
 A budget in `Filter` gives a greedy fill, which is not an optimal packing.
 
+A filter can also make an item wait. Sizing `max_scan` and the cost buckets:
+
+| Item waits behind | Can it wait for ever? | What to do |
+|---|---|---|
+| over-budget items, its whole bucket within the budget | no | nothing |
+| `max_scan` over-budget items, in the bucket the budget cuts through | yes | make the budgets you use bucket limits (then no bucket is cut), or set `max_scan` above the number of dearer items that bucket can hold |
+| `max_scan` items that `accept` refuses | yes | set `max_scan` to at least the number of items `accept` can refuse at once (at most `capacity`), or remove them |
+
 Stacked `Escalate` wrappers add their chains: all layers and the inner policy
 must change at most 16 times per item (`MAX_TRANSITIONS`), or the index stops
 re-ranking it. `check_laws` reports such a stack.
@@ -53,15 +61,18 @@ re-ranking it. `check_laws` reports such a stack.
 ## Cost
 
 `insert`, `update`, `remove` are `O(log n)`; `first` is `O(B log n)` without a
-filter and examines at most `max_scan` ineligible items with one (`B <= 17`
-cost buckets).
+filter (`B <= 17` cost buckets), **not counting pending re-rankings**: each is
+`O(log n)` and, after a clock jump, up to `capacity` of them fall due in one
+call (`advance` spreads them). With a filter it passes over at most `max_scan`
+items that `accept` refuses, and at most `max_scan` over-budget ones. Even
+`max_scan = 0` examines one item.
 
 ## Properties
 
 | ID | Property | Mutant it rejects |
 |---|---|---|
 | SP-P1 | `first` returns a present item that passes the filter | `remove` leaves it in the order |
-| SP-P2 | the least `(rank, id)` among eligible items (against a full sort) | due items not re-ranked |
+| SP-P2 | unless scan limited, the least `(rank, id)` among eligible items, less what the cut bucket leaves out (against a full sort) | due items not re-ranked |
 | SP-P3 | after `update` the item is in exactly one place | old entry left behind |
 | SP-P4 | equal rank is first come, first served | tie by insertion into the set |
 | SP-P5 | `Aging` overtaking stays within the bound | rank uses arrival in the index |
@@ -82,7 +93,8 @@ There is no medium; the faults are time faults.
 | clock stuck at zero | no escalation unless a deadline is within a lead of zero | `tests/hostile.rs` |
 | policy changes for ever | re-armed at most 16 times per item | `a_law_breaking_policy_costs_bounded_work` |
 | policy promises a change in the past | not armed | same |
-| policy panics in `insert`, `update` or a re-ranking | the caller gets the panic; nothing is added or lost, and the re-ranking stays due | `tests/fault_matrix.rs` |
+| policy panics in `insert` or `update` | the caller gets the panic; nothing is added or lost | `tests/fault_matrix.rs` |
+| policy panics in a re-ranking | tried once more; if it panics again the item goes behind all others and is named by `stuck()` until `update` or `remove` | same |
 | `accept` filter panics | the caller gets the panic; nothing changes | same |
 
 ## Evidence
@@ -125,7 +137,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 94 | Code Injection / Eval | excluded | Rust has no eval; no dynamic loading (analyzer) |
 | 116 | Improper Output Encoding | excluded | no output in any language is produced |
 | 117 | Log Injection | excluded | `required_capabilities.json` is empty; effect certificate has no declared effects |
-| 400 | Uncontrolled Resource Consumption | tested | at most `capacity` items and 17 cost buckets; `first` examines at most `max_scan` ineligible items; configuration refused otherwise |
+| 400 | Uncontrolled Resource Consumption | tested | at most `capacity` items and 17 cost buckets; `first` passes over at most `max_scan` refused and `max_scan` over-budget items; configuration refused otherwise |
 | 409 | Decompression Bomb | excluded | nothing is decompressed |
 | 674 | Uncontrolled Recursion | tested | `Escalate<Escalate<_>>` recurses once per type layer written by the caller, not per input |
 | 1333 | Inefficient Regular Expression (ReDoS) | excluded | no regular expressions |

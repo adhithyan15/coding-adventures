@@ -37,7 +37,10 @@ pub struct IndexConfig {
     /// Strictly ascending upper limits of the cost buckets (0 to
     /// [`MAX_BUCKET_BOUNDS`]); one more bucket holds anything larger.
     pub cost_bounds: Vec<Cost>,
-    /// Most items a single `first` may reject before giving up.
+    /// Most items a single `first` may reject through `accept` before giving
+    /// up (at least one item is always examined). Apart from those, the one
+    /// bucket a budget cuts through may show as many over-budget items again
+    /// before the rest of it is left out of that call.
     pub max_scan: u16,
 }
 
@@ -120,9 +123,15 @@ struct Held {
     bucket: usize,
     wake: Option<WallSecs>,
     rearms: u8,
+    /// Re-rankings of this item begun and not finished. Only a panic in the
+    /// policy leaves this above zero between calls.
+    unfinished: u8,
     /// Only the `rank_by_id` mutant reads this.
     arrival: u64,
 }
+
+/// How often one due re-ranking is begun before the item is set aside.
+const MAX_ATTEMPTS: u8 = 2;
 
 type Set = BTreeSet<(Rank, u64, ItemId)>;
 
@@ -148,19 +157,23 @@ fn rank_of(
 
 /// The waiting items, ordered. See the module documentation.
 ///
-/// If the policy or a filter panics, the panic reaches the caller and the
-/// index can be used again: no item is lost and no due re-ranking is
-/// forgotten.
+/// If the policy or a filter panics, the panic reaches the caller and no item
+/// is lost. A re-ranking that panicked is tried once more by the next call;
+/// if it panics again, the call after that does not ask the policy: it puts
+/// the item behind everything else and names it in [`ReadyIndex::stuck`].
 pub struct ReadyIndex {
     policy: Box<dyn OrderingPolicy>,
     config: IndexConfig,
     entries: BTreeMap<ItemId, Held>,
     buckets: Vec<Set>,
     wake: BTreeSet<(WallSecs, ItemId)>,
+    /// Items set aside because their re-ranking never finished.
+    stuck: BTreeSet<ItemId>,
     high_water: WallSecs,
     arrivals: u64,
     pub(crate) switches: Switches,
     /// Items examined and transitions processed, for the work bound.
+    #[cfg(test)]
     pub(crate) work: u64,
 }
 
@@ -177,9 +190,11 @@ impl ReadyIndex {
             config,
             entries: BTreeMap::new(),
             wake: BTreeSet::new(),
+            stuck: BTreeSet::new(),
             high_water: WallSecs(0),
             arrivals: 0,
             switches: Switches::SOUND,
+            #[cfg(test)]
             work: 0,
         })
     }
@@ -197,6 +212,13 @@ impl ReadyIndex {
     /// Whether `id` is held.
     pub fn contains(&self, id: ItemId) -> bool {
         self.entries.contains_key(&id)
+    }
+
+    /// The lowest id whose re-ranking the policy could not finish, if any.
+    /// Such an item is still held and offered, after everything else; `update`
+    /// (which asks the policy again) or `remove` clears it.
+    pub fn stuck(&self) -> Option<ItemId> {
+        self.stuck.first().copied()
     }
 
     /// Adds an item.
@@ -250,6 +272,7 @@ impl ReadyIndex {
         if let Some(at) = held.wake {
             self.wake.remove(&(at, id));
         }
+        self.stuck.remove(&id);
         true
     }
 
@@ -280,6 +303,7 @@ impl ReadyIndex {
             bucket,
             wake,
             rearms: 0,
+            unfinished: 0,
             arrival,
         };
         self.entries.insert(item.id, held);
@@ -298,12 +322,25 @@ impl ReadyIndex {
                 return false;
             }
             done += 1;
-            self.work += 1;
+            #[cfg(test)]
+            {
+                self.work += 1;
+            }
             // Every wake entry has its item; `and_modify` states that without
             // a branch that could never be taken.
             self.entries.entry(id).and_modify(|held| {
-                let (rank, wake) =
-                    rank_of(&*self.policy, self.switches, &held.item, now, held.arrival);
+                // Count the attempt before making it: if the policy panics,
+                // the count is what tells the next call.
+                let (rank, wake) = if held.unfinished < MAX_ATTEMPTS {
+                    held.unfinished += 1;
+                    let ranked =
+                        rank_of(&*self.policy, self.switches, &held.item, now, held.arrival);
+                    held.unfinished = 0;
+                    ranked
+                } else {
+                    self.stuck.insert(id);
+                    (Rank(i64::MAX), None)
+                };
                 self.buckets[held.bucket].remove(&(held.rank, held.tie, id));
                 self.buckets[held.bucket].insert((rank, held.tie, id));
                 held.rank = rank;
@@ -344,6 +381,12 @@ impl ReadyIndex {
             .map(|set| set.iter().peekable())
             .collect();
         let mut rejected = 0u16;
+        // Over-budget items come only from the partly affordable bucket. They
+        // have their own allowance, so they cannot use up the one that the
+        // wholly affordable buckets depend on.
+        let mut over_budget = 0u16;
+        let mut left_out = false;
+        #[cfg(test)]
         let mut work = 0;
         let pick = loop {
             // The smallest head across the buckets: a merge.
@@ -354,15 +397,26 @@ impl ReadyIndex {
                 .min();
             let Some(((_, _, id), i)) = next else {
                 break Pick::NoneEligible {
-                    scan_limited: false,
+                    scan_limited: left_out,
                 };
             };
             heads[i].next();
-            work += 1;
+            #[cfg(test)]
+            {
+                work += 1;
+            }
             let fits = filter
                 .budget
                 .is_none_or(|b| self.entries.get(&id).is_some_and(|h| h.item.cost <= b));
-            if fits && filter.accept.is_none_or(|accept| accept(id)) {
+            if !fits {
+                over_budget = over_budget.saturating_add(1);
+                if over_budget >= self.config.max_scan && heads[i].peek().is_some() {
+                    heads[i] = btree_set::Iter::default().peekable();
+                    left_out = true;
+                }
+                continue;
+            }
+            if filter.accept.is_none_or(|accept| accept(id)) {
                 break Pick::Item(id);
             }
             rejected = rejected.saturating_add(1);
@@ -370,7 +424,10 @@ impl ReadyIndex {
                 break Pick::NoneEligible { scan_limited: true };
             }
         };
-        self.work += work;
+        #[cfg(test)]
+        {
+            self.work += work;
+        }
         pick
     }
 }
