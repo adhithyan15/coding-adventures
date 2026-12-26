@@ -11,11 +11,9 @@
 //! function bodies, each of which is a flat byte sequence of *instructions*.
 //! The first byte of every instruction is its **opcode** — a single-byte
 //! value in WASM 1.0's core range (0x00–0xBF) plus the widely-implemented,
-//! still-single-byte "sign-extension operators" proposal (0xC0–0xC4). True
-//! multi-byte opcodes via the 0xFC prefix (the "non-trapping float-to-int
-//! conversions" proposal, SIMD, etc.) are out of scope for this table —
-//! callers that need those (`wasm-wast-parser`'s instruction encoder,
-//! `wasm-execution`'s decoder) special-case the 0xFC prefix byte directly.
+//! still-single-byte "sign-extension operators" proposal (0xC0–0xC4). The
+//! multi-byte families have their own tables: [`GcOp`] (`0xFB`), [`MiscOp`]
+//! (`0xFC`), [`SIMD_OPS`] (`0xFD`) and [`ATOMIC_OPS`] (`0xFE`).
 //!
 //! ```text
 //! Function body byte stream example:
@@ -165,6 +163,9 @@
 //! │ ... (full table continues) ...                                                       │
 //! └─────────┴──────────────────────┴──────────────┴────────────────────────┴─────┴──────┘
 //! ```
+
+mod prefixed;
+pub use prefixed::{GcOp, MiscOp, GC_OPS, GC_PREFIX, MISC_OPS, MISC_PREFIX};
 
 // ──────────────────────────────────────────────────────────────────────────────
 // OpcodeInfo — the core data structure
@@ -637,13 +638,11 @@ pub static OPCODES: &[OpcodeInfo] = &[
 // Atomic memory operations (0xFE prefix, threads proposal — WASM18)
 // ──────────────────────────────────────────────────────────────────────────────
 //
-// Like `0xFB`/`0xFC`, `0xFE` is a two-byte prefix encoding
+// Like `0xFB`/`0xFC` (see `prefixed.rs`), `0xFE` is a two-byte prefix encoding
 // (`0xFE <sub-opcode> ...`) that doesn't fit this crate's single-byte
 // `OPCODES` table, so these entries live in a SEPARATE table, keyed by
 // the sub-opcode byte (the byte AFTER `0xFE`), not folded into `OPCODES`
-// itself. Unlike `0xFB`/`0xFC` (whose sub-opcode dispatch is duplicated
-// ad hoc in each consumer, since this repo's slice of those prefixes is
-// small and irregular), the atomic family is regular enough — 64
+// itself. The atomic family is regular enough — 64
 // opcodes across a handful of repeating shapes — that centralizing the
 // name/value-type/width table here, as the one shared source of truth
 // `wasm-wast-parser`/`wasm-execution`/`wasm-validator` all key off,

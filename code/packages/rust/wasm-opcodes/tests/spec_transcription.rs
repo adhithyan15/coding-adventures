@@ -9,7 +9,7 @@
 //! ```text
 //!   specification ──(typed by hand)──> the literals in this file ─┐
 //!                                                                 ├─ equal?
-//!   wasm-opcodes  ──────────────────> OPCODES, ATOMIC_OPS, SIMD_OPS ┘
+//!   wasm-opcodes  ──> OPCODES, GC_OPS, MISC_OPS, SIMD_OPS, ATOMIC_OPS ┘
 //! ```
 //!
 //! Do not "fix" a failing row by pasting in what the crate says. Open the
@@ -23,6 +23,9 @@
 //!   <https://webassembly.github.io/spec/core/>
 //! * **Exceptions**, **tail calls**, **function references**, **GC** — merged
 //!   into the 3.0 draft of the same section.
+//! * **GC** (`0xFB`) — `proposals/gc/MVP.md` of `WebAssembly/gc`; also
+//!   `document/core/appendix/index-instructions.py` of `WebAssembly/spec`,
+//!   which covers `0xFC` too.
 //! * **Threads** — `proposals/threads/Overview.md` of `WebAssembly/threads`.
 //! * **Relaxed SIMD** — `proposals/relaxed-simd/Overview.md` of
 //!   `WebAssembly/relaxed-simd`.
@@ -45,7 +48,8 @@
 use std::collections::HashSet;
 use wasm_opcodes::{
     get_atomic_op, get_atomic_op_by_name, get_opcode, get_opcode_by_name, get_simd_op,
-    get_simd_op_by_name, AtomicOpKind, ATOMIC_OPS, OPCODES, SIMD_OPS,
+    get_simd_op_by_name, AtomicOpKind, GcOp, MiscOp, ATOMIC_OPS, GC_OPS, GC_PREFIX, MISC_OPS,
+    MISC_PREFIX, OPCODES, SIMD_OPS,
 };
 use wasm_types::ValueType;
 
@@ -321,64 +325,6 @@ const LACKS_SINGLE_BYTE: &[(u8, &str)] = &[
     (0xD6, "br_on_non_null"),
 ];
 
-/// §5.4: the `0xFC` prefix, then a `u32`. The crate models none of these.
-const LACKS_FC: &[(u32, &str)] = &[
-    (0, "i32.trunc_sat_f32_s"),
-    (1, "i32.trunc_sat_f32_u"),
-    (2, "i32.trunc_sat_f64_s"),
-    (3, "i32.trunc_sat_f64_u"),
-    (4, "i64.trunc_sat_f32_s"),
-    (5, "i64.trunc_sat_f32_u"),
-    (6, "i64.trunc_sat_f64_s"),
-    (7, "i64.trunc_sat_f64_u"),
-    (8, "memory.init"),
-    (9, "data.drop"),
-    (10, "memory.copy"),
-    (11, "memory.fill"),
-    (12, "table.init"),
-    (13, "elem.drop"),
-    (14, "table.copy"),
-    (15, "table.grow"),
-    (16, "table.size"),
-    (17, "table.fill"),
-];
-
-/// §5.4 (GC): the `0xFB` prefix, then a `u32`. The crate models none of these.
-/// `ref.test` and `ref.cast` have a second opcode each for a nullable target.
-const LACKS_FB: &[(u32, &str)] = &[
-    (0, "struct.new"),
-    (1, "struct.new_default"),
-    (2, "struct.get"),
-    (3, "struct.get_s"),
-    (4, "struct.get_u"),
-    (5, "struct.set"),
-    (6, "array.new"),
-    (7, "array.new_default"),
-    (8, "array.new_fixed"),
-    (9, "array.new_data"),
-    (10, "array.new_elem"),
-    (11, "array.get"),
-    (12, "array.get_s"),
-    (13, "array.get_u"),
-    (14, "array.set"),
-    (15, "array.len"),
-    (16, "array.fill"),
-    (17, "array.copy"),
-    (18, "array.init_data"),
-    (19, "array.init_elem"),
-    (20, "ref.test"),
-    (21, "ref.test"),
-    (22, "ref.cast"),
-    (23, "ref.cast"),
-    (24, "br_on_cast"),
-    (25, "br_on_cast_fail"),
-    (26, "any.convert_extern"),
-    (27, "extern.convert_any"),
-    (28, "ref.i31"),
-    (29, "i31.get_s"),
-    (30, "i31.get_u"),
-];
-
 #[test]
 fn every_single_byte_opcode_matches_the_specification() {
     let mut transcribed = 0;
@@ -422,9 +368,122 @@ fn what_the_crate_lacks_is_really_absent() {
     for prefix in [0xFB, 0xFC, 0xFD, 0xFE] {
         assert!(get_opcode(prefix).is_none(), "0x{prefix:02X} is a prefix");
     }
-    for &(sub, name) in LACKS_FB.iter().chain(LACKS_FC) {
-        assert!(get_opcode_by_name(name).is_none(), "{name} ({sub}) is now in the crate");
+}
+
+// ── The 0xFB (GC) and 0xFC (miscellaneous) prefixes ─────────────────────────
+//
+// Each instruction is the prefix byte, a `u32` sub-opcode, then immediates.
+// The immediates are listed in the order they appear in the binary.
+
+/// (sub-opcode, text-format name, immediates)
+type Prefixed = (u32, &'static str, &'static [&'static str]);
+
+/// GC proposal, `MVP.md`, "Binary Format / Instructions". `ref.test` and
+/// `ref.cast` have a second opcode each for a nullable target.
+const GC: &[Prefixed] = &[
+    (0x00, "struct.new", &["typeidx"]),
+    (0x01, "struct.new_default", &["typeidx"]),
+    (0x02, "struct.get", &["typeidx", "fieldidx"]),
+    (0x03, "struct.get_s", &["typeidx", "fieldidx"]),
+    (0x04, "struct.get_u", &["typeidx", "fieldidx"]),
+    (0x05, "struct.set", &["typeidx", "fieldidx"]),
+    (0x06, "array.new", &["typeidx"]),
+    (0x07, "array.new_default", &["typeidx"]),
+    (0x08, "array.new_fixed", &["typeidx", "u32"]),
+    (0x09, "array.new_data", &["typeidx", "dataidx"]),
+    (0x0A, "array.new_elem", &["typeidx", "elemidx"]),
+    (0x0B, "array.get", &["typeidx"]),
+    (0x0C, "array.get_s", &["typeidx"]),
+    (0x0D, "array.get_u", &["typeidx"]),
+    (0x0E, "array.set", &["typeidx"]),
+    (0x0F, "array.len", &[]),
+    (0x10, "array.fill", &["typeidx"]),
+    (0x11, "array.copy", &["typeidx", "typeidx"]),
+    (0x12, "array.init_data", &["typeidx", "dataidx"]),
+    (0x13, "array.init_elem", &["typeidx", "elemidx"]),
+    (0x14, "ref.test", &["heaptype"]),
+    (0x15, "ref.test", &["heaptype"]),
+    (0x16, "ref.cast", &["heaptype"]),
+    (0x17, "ref.cast", &["heaptype"]),
+    (0x18, "br_on_cast", &["castflags", "labelidx", "heaptype", "heaptype"]),
+    (0x19, "br_on_cast_fail", &["castflags", "labelidx", "heaptype", "heaptype"]),
+    (0x1A, "any.convert_extern", &[]),
+    (0x1B, "extern.convert_any", &[]),
+    (0x1C, "ref.i31", &[]),
+    (0x1D, "i31.get_s", &[]),
+    (0x1E, "i31.get_u", &[]),
+];
+
+/// Core §5.4: the saturating truncations, bulk memory and table instructions.
+const MISC: &[Prefixed] = &[
+    (0x00, "i32.trunc_sat_f32_s", &[]),
+    (0x01, "i32.trunc_sat_f32_u", &[]),
+    (0x02, "i32.trunc_sat_f64_s", &[]),
+    (0x03, "i32.trunc_sat_f64_u", &[]),
+    (0x04, "i64.trunc_sat_f32_s", &[]),
+    (0x05, "i64.trunc_sat_f32_u", &[]),
+    (0x06, "i64.trunc_sat_f64_s", &[]),
+    (0x07, "i64.trunc_sat_f64_u", &[]),
+    (0x08, "memory.init", &["dataidx", "memidx"]),
+    (0x09, "data.drop", &["dataidx"]),
+    (0x0A, "memory.copy", &["memidx", "memidx"]),
+    (0x0B, "memory.fill", &["memidx"]),
+    (0x0C, "table.init", &["elemidx", "tableidx"]),
+    (0x0D, "elem.drop", &["elemidx"]),
+    (0x0E, "table.copy", &["tableidx", "tableidx"]),
+    (0x0F, "table.grow", &["tableidx"]),
+    (0x10, "table.size", &["tableidx"]),
+    (0x11, "table.fill", &["tableidx"]),
+];
+
+/// Compare one prefixed family with its transcription, in both directions:
+/// every number the transcription lists must name that instruction, every
+/// number it does not list must name nothing, and the crate's table must hold
+/// exactly as many entries as there are rows.
+fn assert_family<Op: Copy + PartialEq + std::fmt::Debug>(
+    rows: &[Prefixed],
+    table: &[Op],
+    from_sub: fn(u32) -> Option<Op>,
+    describe: fn(Op) -> Prefixed,
+) {
+    // Past the one-byte LEB128 range, so nothing hides above it.
+    for sub in 0..0x200 {
+        let row = rows.iter().find(|r| r.0 == sub);
+        match (row, from_sub(sub)) {
+            (None, None) => {}
+            (None, Some(op)) => panic!("0x{sub:02X} is in the crate ({op:?}) but not transcribed"),
+            (Some(row), None) => panic!("0x{sub:02X} {} is missing from the crate", row.1),
+            (Some(row), Some(op)) => {
+                assert_eq!(describe(op), *row, "sub-opcode 0x{sub:02X}");
+                assert!(table.contains(&op), "{op:?} is not listed in the family's table");
+            }
+        }
     }
+    assert_eq!(table.len(), rows.len(), "the table and the transcription differ in length");
+}
+
+#[test]
+fn every_gc_opcode_matches_the_gc_proposal() {
+    assert_eq!(GC_PREFIX, 0xFB);
+    assert_family(GC, GC_OPS, GcOp::from_sub_opcode, |op| {
+        assert_eq!(op.bytes(), [0xFB, op.sub_opcode()]);
+        (u32::from(op.sub_opcode()), op.name(), op.immediates())
+    });
+    // The two mnemonics that have a nullable twin.
+    for (name, plain, null) in [("ref.test", 0x14, 0x15), ("ref.cast", 0x16, 0x17)] {
+        let op = GcOp::from_name(name).expect(name);
+        assert_eq!((op.sub_opcode(), op.nullable().sub_opcode()), (plain, null), "{name}");
+    }
+}
+
+#[test]
+fn every_miscellaneous_opcode_matches_the_specification() {
+    assert_eq!(MISC_PREFIX, 0xFC);
+    assert_family(MISC, MISC_OPS, MiscOp::from_sub_opcode, |op| {
+        assert_eq!(op.bytes(), [0xFC, op.sub_opcode()]);
+        assert_eq!(MiscOp::from_name(op.name()), Some(op));
+        (u32::from(op.sub_opcode()), op.name(), op.immediates())
+    });
 }
 
 // ── Atomics: the 0xFE prefix (threads proposal) ──────────────────────────────
