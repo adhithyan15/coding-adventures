@@ -249,3 +249,196 @@ fn blocked_and_unlisted_pairs_are_reported_not_dropped() {
     assert_eq!(machine.state(), Name::Only);
     assert!(out.take_effects().is_empty());
 }
+
+/// The example table for a machine that waits on effects: from every such
+/// state, an abandoned effect (if it is the current one) goes to a person, and
+/// asks for nothing to be done. A stale id is rejected, with a note.
+mod waiting {
+    use super::*;
+    use effect_machine::EffectId;
+
+    macro_rules! symbols {
+        ($kind:ident { $($variant:ident = $name:literal),+ }) => {
+            #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+            pub enum $kind { $($variant),+ }
+            impl Symbol for $kind {
+                const ALL: &'static [Self] = &[$($kind::$variant),+];
+                fn name(self) -> &'static str {
+                    match self { $($kind::$variant => $name),+ }
+                }
+            }
+        };
+    }
+    symbols!(Stage { Idle = "idle", Printing = "printing", Cutting = "cutting",
+                     Done = "done", NeedsPerson = "needs-person" });
+    symbols!(On { Start = "start", Finished = "finished", Abandoned = "abandoned" });
+    symbols!(Check { Current = "current" });
+    symbols!(Act { Print = "print", Cut = "cut", TellPerson = "tell_person" });
+
+    const fn row(
+        from: Stage,
+        on: On,
+        to: Stage,
+        effects: &'static [Act],
+    ) -> Row<Stage, On, Check, Act> {
+        let guard = match on {
+            On::Abandoned => Some(Check::Current),
+            _ => None,
+        };
+        Row {
+            from,
+            on,
+            guard,
+            to,
+            effects,
+        }
+    }
+
+    const TABLE: Table<Stage, On, Check, Act> = Table {
+        name: "waiting",
+        initial: Stage::Idle,
+        final_states: &[Stage::Done],
+        rows: &[
+            row(Stage::Idle, On::Start, Stage::Printing, &[Act::Print]),
+            row(Stage::Printing, On::Finished, Stage::Cutting, &[Act::Cut]),
+            row(Stage::Cutting, On::Finished, Stage::Done, &[]),
+            row(
+                Stage::Printing,
+                On::Abandoned,
+                Stage::NeedsPerson,
+                &[Act::TellPerson],
+            ),
+            row(
+                Stage::Cutting,
+                On::Abandoned,
+                Stage::NeedsPerson,
+                &[Act::TellPerson],
+            ),
+        ],
+        refusals: &[
+            (Stage::Idle, On::Finished),
+            (Stage::Idle, On::Abandoned),
+            (Stage::Printing, On::Start),
+            (Stage::Cutting, On::Start),
+            (Stage::Done, On::Start),
+            (Stage::Done, On::Finished),
+            (Stage::Done, On::Abandoned),
+            (Stage::NeedsPerson, On::Start),
+            (Stage::NeedsPerson, On::Finished),
+            (Stage::NeedsPerson, On::Abandoned),
+        ],
+    };
+
+    pub struct Waiting;
+    impl TableSpec for Waiting {
+        type State = Stage;
+        type Event = On;
+        type Guard = Check;
+        type Effect = Act;
+        const TABLE: &'static Table<Stage, On, Check, Act> = &TABLE;
+    }
+
+    pub enum Heard {
+        Start,
+        Finished,
+        Abandoned(EffectId),
+    }
+
+    #[derive(Default)]
+    pub struct Job {
+        pub current: Option<EffectId>,
+        pub notes: Vec<&'static str>,
+    }
+
+    impl TableData<Waiting> for Job {
+        type Input = Heard;
+        type Effect = Named;
+        type Event = &'static str;
+
+        fn lapsed(lapsed: Lapsed<Heard>) -> Heard {
+            match lapsed {
+                Lapsed::NotStarted { id }
+                | Lapsed::InDoubt { id, .. }
+                | Lapsed::Abandoned { id } => Heard::Abandoned(id),
+            }
+        }
+        fn event(input: &Heard) -> On {
+            match input {
+                Heard::Start => On::Start,
+                Heard::Finished => On::Finished,
+                Heard::Abandoned(_) => On::Abandoned,
+            }
+        }
+        fn guard(name: Check) -> fn(&Self, &Heard) -> bool {
+            match name {
+                Check::Current => {
+                    |job, input| matches!(input, Heard::Abandoned(id) if job.current == Some(*id))
+                }
+            }
+        }
+        fn effect(name: Act) -> fn(&mut Self, &Heard, &mut Outbox<Named, &'static str>) {
+            match name {
+                Act::Print => |job, _, out| job.current = Some(out.effect(Named("print"))),
+                Act::Cut => |job, _, out| job.current = Some(out.effect(Named("cut"))),
+                Act::TellPerson => |_, _, out| out.event("needs a person"),
+            }
+        }
+        fn rejected(
+            &mut self,
+            _: ErrorOf<Waiting>,
+            input: &Heard,
+            _: &mut Outbox<Named, &'static str>,
+        ) {
+            let stale = matches!(input, Heard::Abandoned(_));
+            self.notes.push(if stale {
+                "stale or unexpected lapse"
+            } else {
+                "out of turn"
+            });
+        }
+    }
+}
+
+#[test]
+fn every_state_decides_an_abandoned_effect_and_queues_nothing() {
+    use effect_machine::EffectId;
+    use waiting::{Job, Stage, Waiting};
+    for &state in Stage::ALL {
+        for current in [true, false] {
+            let job = Job {
+                current: Some(EffectId(7)),
+                ..Job::default()
+            };
+            let mut machine = TableMachine::<Waiting, _>::resume(state, job);
+            let mut out = Outbox::new();
+            let id = EffectId(if current { 7 } else { 6 });
+            let input = TableMachine::<Waiting, Job>::lapsed(Lapsed::Abandoned { id });
+            machine.handle(input, Ticks(0), &mut out);
+            let waits = matches!(state, Stage::Printing | Stage::Cutting);
+            if waits && current {
+                assert_eq!(machine.state(), Stage::NeedsPerson, "{state:?}");
+                assert_eq!(out.take_events(), ["needs a person"]);
+                assert!(machine.data().notes.is_empty());
+            } else {
+                assert_eq!(machine.state(), state, "{state:?}");
+                assert_eq!(machine.data().notes, ["stale or unexpected lapse"]);
+                assert!(out.take_events().is_empty());
+            }
+            assert_eq!(out.queued_effects(), 0, "{state:?} current={current}");
+        }
+    }
+}
+
+#[test]
+fn the_waiting_table_runs_its_job_in_order() {
+    use waiting::{Heard, Job, Stage, Waiting};
+    let mut machine = TableMachine::<Waiting, _>::new(Job::default());
+    let mut out = Outbox::new();
+    for input in [Heard::Start, Heard::Finished, Heard::Finished] {
+        machine.handle(input, Ticks(0), &mut out);
+    }
+    assert_eq!(machine.state(), Stage::Done);
+    assert_eq!(out.take_effects().len(), 2);
+    machine.handle(Heard::Start, Ticks(0), &mut out);
+    assert_eq!(machine.data().notes, ["out of turn"]);
+}
