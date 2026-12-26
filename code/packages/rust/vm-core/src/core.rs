@@ -407,6 +407,14 @@ impl VMCore {
         self.extra_opcodes.insert(op.into(), handler);
     }
 
+    /// Is a language-specific handler registered for `op`?
+    ///
+    /// An engine that runs instructions itself (a JIT) must leave such an op to
+    /// this VM: the registered handler replaces the standard meaning.
+    pub fn has_opcode_handler(&self, op: &str) -> bool {
+        self.extra_opcodes.contains_key(op)
+    }
+
     /// Return a mutable reference to the built-in registry.
     pub fn builtins_mut(&mut self) -> &mut BuiltinRegistry {
         &mut self.builtins

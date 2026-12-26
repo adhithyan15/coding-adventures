@@ -78,6 +78,25 @@ pub enum RefusalReason {
     /// spells a string and a variable the same way, so the compiled code could
     /// read the other one; the function stays on the interpreter.
     OperandKindMismatch { op: String, index: usize },
+    /// An `op` with fewer operands than the interpreter needs (it fails when
+    /// it reaches the instruction) or more than it reads. `expected` is the
+    /// bound missed: the fewest or the most `op` takes. Compiled code could
+    /// make up a missing operand, drop the instruction as dead, or read an
+    /// extra one.
+    OperandCountMismatch { op: String, expected: usize, got: usize },
+    /// `name` is read where it may not have been written: no instruction
+    /// assigns it, or some path from the entry reaches the read first. The
+    /// interpreter fails there; compiled code would read a fresh register.
+    MayReadUndefined { name: String },
+    /// A `call_builtin` of `name` that the specialiser rewrites into a typed
+    /// instruction. That skips the VM's builtin registry, and the typed op
+    /// does not mean what the builtin means (width masking, operand types,
+    /// which names exist).
+    BuiltinLoweringMismatch { name: String },
+    /// The VM has a handler of its own registered for `op`
+    /// (`VMCore::register_opcode`), which the interpreter prefers to the
+    /// standard one. Compiled code knows only the standard meaning.
+    LanguageOpcode { op: String },
     /// Two `label`s share a name. The interpreter jumps to the first; a
     /// backend that keeps one position per name need not agree, so the
     /// function stays on the interpreter.

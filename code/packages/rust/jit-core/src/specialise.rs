@@ -164,6 +164,19 @@ pub fn specialise(fn_: &IIRFunction, min_observations: u32) -> Vec<CIRInstr> {
     result
 }
 
+/// The builtin name, when [`specialise`] rewrites this `call_builtin` into a
+/// typed instruction rather than leaving it a call.
+///
+/// The typed instruction is not the builtin: `+` hinted `u8` masks where the
+/// builtin does not, `/` is no builtin at all, and a `bool` argument the
+/// builtin rejects is added. `JITCore` refuses these, so that swapping the
+/// engine stays unobservable.
+pub(crate) fn rewritten_builtin(instr: &IIRInstr, min_observations: u32) -> Option<&str> {
+    (instr.op == "call_builtin" && try_specialize_builtin(instr, min_observations).is_some())
+        .then(|| instr.srcs.first().and_then(Operand::as_var))
+        .flatten()
+}
+
 // ---------------------------------------------------------------------------
 // Per-instruction translation
 // ---------------------------------------------------------------------------
