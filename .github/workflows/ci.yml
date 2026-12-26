@@ -45,7 +45,8 @@
 # - Feature branches: one authoritative pull-request suite. A second push event
 #   for the same commit used to duplicate Linux work and pollute the PR rollup.
 # - Main pushes: Linux-only incremental build of everything merged since the
-#   newest successful main run with proven coverage, so merges whose queued runs GitHub
+#   newest successful main run with proven coverage (failing that, the newest
+#   successful main push run), so merges whose queued runs GitHub
 #   dropped, or whose runs went red, are still built. Capped at 50 commits and
 #   never a forced full build; the 6-hourly scheduled full build covers the
 #   rest.
@@ -250,18 +251,23 @@ jobs:
       #
       # Green is still not enough (#22504). A run that fell back to
       # github.event.before built only its own push, so as a base it would
-      # hide every merge between the previous base and that push. A run proves
-      # coverage up to its head only if it (a) used a catch-up base, or (b) ran
-      # the forced full build (schedule, or dispatch with full_build). The
-      # step "Record proven catch-up coverage" below says so: it succeeds in
-      # those two cases and is skipped otherwise. The selector reads that from
-      # the run's jobs. A run that lacks the step (older workflow), or whose
-      # jobs cannot be read, is unknown and never counts.
+      # hide every merge between the previous base and that push. So there are
+      # two tiers:
       #
-      # (b) is what keeps this from latching. After one fallback for being over
-      # the cap, the last proven run only falls further behind, and no push run
-      # can ever prove anything again; a green full build starts a new chain.
-      # Until one is green, main push runs keep building event.before..HEAD.
+      #   1. The newest successful main run with *proven coverage*: it used a
+      #      tier-1 base, or ran the forced full build (schedule, or dispatch
+      #      with full_build). The step "Record proven catch-up coverage"
+      #      below says so; it succeeds in those two cases and is skipped
+      #      otherwise. A run that lacks the step, or whose jobs cannot be
+      #      read, is unknown and never counts. Only this tier sets
+      #      covered=true.
+      #   2. If there is none, or it fails a check below: the newest successful
+      #      main *push* run, proven or not. It builds at least as much as
+      #      trusting nothing would, but it sets covered=false, so this run can
+      #      never anchor a later tier 1.
+      #
+      # Then github.event.before, then HEAD~1. A green full build is what
+      # starts, or restarts, the tier-1 chain.
       #
       # Everything the Actions API returns is untrusted. The candidate is used
       # only if it is a 40-character lowercase hex SHA, present locally
@@ -270,8 +276,10 @@ jobs:
       # github.event.before (so the range is never narrower than the push's
       # own), 1 to 50 first-parent commits behind HEAD, and diffable against
       # HEAD with lazy fetching disabled, as the build tool will diff it.
-      # Otherwise the step warns and keeps the old behaviour: event.before,
-      # then HEAD~1. It never selects -force or a full build; that is the
+      # Both tiers pass the same checks. A run lists each event separately, so
+      # other runs on a branch named main (a fork's pull request) cannot push
+      # anchors off the page: at most 3 list and 30 jobs requests. When a
+      # tier is not used the step warns. It never selects -force or a full build; that is the
       # owner's constraint (code/specs/build-plan-sharding.md, "Main push
       # catch-up base"), and the 6-hourly scheduled full build covers a range
       # over the cap. Schedule and dispatch runs on main keep HEAD~1.
@@ -287,19 +295,19 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          # Print "<head SHA> <run id>" for each successful main run of this
-          # workflow in the Actions API response in $1, excluding run $2,
-          # newest first. A head SHA that is not 40 lowercase hex digits is
-          # printed as "malformed". Runs are ranked by run_number, never by
-          # their order in the page.
+          # Print "<head SHA> <run id> <run number>" for each successful main
+          # run of event $3 of this workflow in the Actions API response in
+          # $1, excluding run $2, newest first. A head SHA that is not 40
+          # lowercase hex digits is printed as "malformed". Runs are ranked by
+          # run_number, never by their order in the page.
           successful_main_runs() {
-            python3 -I - "$1" "$2" <<'PY'
+            python3 -I - "$1" "$2" "$3" <<'PY'
           import json
           import re
           import sys
 
           LIMIT = 32 * 1024 * 1024
-          path, current = sys.argv[1], int(sys.argv[2])
+          path, current, event = sys.argv[1], int(sys.argv[2]), sys.argv[3]
           with open(path, "rb") as handle:
               raw = handle.read(LIMIT + 1)
           if len(raw) > LIMIT:
@@ -319,7 +327,7 @@ jobs:
               if type(number) is not int or type(run_id) is not int or run_id == current:
                   continue
               if (
-                  run.get("event") not in ("push", "schedule", "workflow_dispatch")
+                  run.get("event") != event
                   or run.get("head_branch") != "main"
                   or run.get("path") != ".github/workflows/ci.yml"
                   or run.get("status") != "completed"
@@ -327,9 +335,9 @@ jobs:
               ):
                   continue
               eligible.append((number, run_id, run.get("head_sha")))
-          for _, run_id, sha in sorted(eligible, key=lambda item: item[0], reverse=True):
+          for number, run_id, sha in sorted(eligible, key=lambda item: item[0], reverse=True):
               ok = isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha)
-              print(sha if ok else "malformed", run_id)
+              print(sha if ok else "malformed", run_id, number)
           PY
           }
 
@@ -366,7 +374,39 @@ jobs:
           PY
           }
 
-          # True only when the catch-up base is used (see the marker step).
+          # Set REJECT to why commit $1 cannot be the diff base, or to "" if it
+          # can. $2 names where it came from. Reads before_ok and MAX_CATCH_UP.
+          check_candidate() {
+            REJECT=""
+            if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$1^{commit}" 2>/dev/null; then
+              timeout 120 git fetch --no-tags --no-recurse-submodules --quiet origin "$1" 2>/dev/null || true
+              if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$1^{commit}" 2>/dev/null; then
+                REJECT="catch-up base $1 is not available locally, even after a bounded fetch"
+                return 0
+              fi
+            fi
+            if ! git merge-base --is-ancestor "$1" HEAD 2>/dev/null; then
+              REJECT="catch-up base $1 is not an ancestor of HEAD"
+              return 0
+            fi
+            if [ "$before_ok" = true ] && ! git merge-base --is-ancestor "$1" "$BEFORE_SHA" 2>/dev/null; then
+              REJECT="catch-up base $1 is not an ancestor of github.event.before, so it would build less than this push"
+              return 0
+            fi
+            local length
+            length="$(git rev-list --first-parent --count "$1..HEAD" 2>/dev/null || true)"
+            if ! [[ "$length" =~ ^[0-9]+$ ]]; then
+              REJECT="the range from catch-up base $1 to HEAD could not be counted"
+            elif [ "$length" -lt 1 ]; then
+              REJECT="catch-up base $1 is HEAD itself"
+            elif [ "$length" -gt "$MAX_CATCH_UP" ]; then
+              REJECT="$2, $1, is $length first-parent commits behind HEAD, over the cap of $MAX_CATCH_UP; the 6-hourly scheduled Linux full build covers the remainder"
+            elif ! GIT_NO_LAZY_FETCH=1 git diff --no-ext-diff --no-textconv --no-renames --name-only "$1...HEAD" >/dev/null 2>&1; then
+              REJECT="catch-up base $1 cannot be diffed against HEAD without fetching"
+            fi
+          }
+
+          # True only when the tier-1 base is used (see the marker step).
           COVERED=false
 
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -385,31 +425,51 @@ jobs:
               MAX_CATCH_UP=50
               MAX_LOOKUPS=30
               COVERAGE_STEP="Record proven catch-up coverage"
-              CANDIDATE=""
-              REJECT=""
               before_ok=false
               if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && GIT_NO_LAZY_FETCH=1 git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
                 before_ok=true
               fi
+              proven_sha=""
+              proven_reject=""
+              push_sha=""
+              push_run=""
+              push_reject=""
               runs_file="$(mktemp 2>/dev/null || true)"
               if ! [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
-                REJECT="the repository or run id is not well formed"
+                proven_reject="the repository or run id is not well formed"
+                push_reject="$proven_reject"
               elif [ -z "$runs_file" ]; then
-                REJECT="no temporary file for the Actions API response"
-              elif ! timeout 60 gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&exclude_pull_requests=true&per_page=100" > "$runs_file" 2>/dev/null; then
-                REJECT="the Actions API request for successful main runs failed"
-              elif ! successful="$(successful_main_runs "$runs_file" "$RUN_ID")"; then
-                REJECT="the Actions API response could not be read"
+                proven_reject="no temporary file for the Actions API response"
+                push_reject="$proven_reject"
               else
-                # Walk newest first until a run proves its coverage. Each
-                # check is one jobs request, so the walk is bounded, and it
-                # gives up after three requests in a row fail.
+                successful=""
+                requested=0
+                readable=0
+                push_reject="no successful main push run is on the newest page of runs"
+                for event in push schedule workflow_dispatch; do
+                  if ! timeout 60 gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=$event&status=success&exclude_pull_requests=true&per_page=100" > "$runs_file" 2>/dev/null; then
+                    if [ "$event" = push ]; then push_reject="the Actions API request for successful main push runs failed"; fi
+                    continue
+                  fi
+                  requested=$((requested + 1))
+                  if ! listed="$(successful_main_runs "$runs_file" "$RUN_ID" "$event")"; then
+                    if [ "$event" = push ]; then push_reject="the Actions API response for main push runs could not be read"; fi
+                    continue
+                  fi
+                  readable=$((readable + 1))
+                  if [ "$event" = push ]; then read -r push_sha push_run _ <<< "$listed" || true; fi
+                  successful+="$listed"$'\n'
+                done
+                # Tier 1: walk newest first until a run proves its coverage.
+                # Each check is one jobs request, so the walk is bounded, and
+                # it gives up after three requests in a row fail.
+                successful="$(sort -k3,3nr <<< "$successful")"
                 lookups=0
                 failures=0
-                while read -r sha run <&3; do
+                while read -r sha run _ <&3; do
                   if [ -z "$sha" ]; then continue; fi
                   if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$run" =~ ^[0-9]{1,20}$ ]]; then
-                    REJECT="a successful main run that would be the base has a malformed head SHA"
+                    proven_reject="a successful main run that would be the base has a malformed head SHA"
                     break
                   fi
                   if [ "$lookups" -ge "$MAX_LOOKUPS" ] || [ "$failures" -ge 3 ]; then break; fi
@@ -421,46 +481,49 @@ jobs:
                   fi
                   failures=0
                   if [ "$proven" = "yes" ]; then
-                    CANDIDATE="$sha"
+                    proven_sha="$sha"
                     break
                   fi
                 done 3<<< "$successful"
-                if [ -z "$REJECT" ] && [ -z "$CANDIDATE" ]; then
-                  REJECT="no successful main run with proven coverage was found (checked $lookups)"
+                if [ -z "$proven_reject" ] && [ -z "$proven_sha" ]; then
+                  if [ "$requested" -eq 0 ]; then
+                    proven_reject="the Actions API request for successful main runs failed"
+                  elif [ "$readable" -eq 0 ]; then
+                    proven_reject="the Actions API response could not be read"
+                  else
+                    proven_reject="no successful main run with proven coverage was found (checked $lookups)"
+                  fi
                 fi
               fi
               if [ -n "$runs_file" ]; then rm -f "$runs_file"; fi
-              if [ -z "$REJECT" ] && ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
-                timeout 120 git fetch --no-tags --no-recurse-submodules --quiet origin "$CANDIDATE" 2>/dev/null || true
-                if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
-                  REJECT="catch-up base $CANDIDATE is not available locally, even after a bounded fetch"
-                fi
+
+              if [ -n "$proven_sha" ]; then
+                check_candidate "$proven_sha" "the last proven main run"
+                proven_reject="$REJECT"
               fi
-              if [ -z "$REJECT" ] && ! git merge-base --is-ancestor "$CANDIDATE" HEAD 2>/dev/null; then
-                REJECT="catch-up base $CANDIDATE is not an ancestor of HEAD"
-              fi
-              if [ -z "$REJECT" ] && [ "$before_ok" = true ] && ! git merge-base --is-ancestor "$CANDIDATE" "$BEFORE_SHA" 2>/dev/null; then
-                REJECT="catch-up base $CANDIDATE is not an ancestor of github.event.before, so it would build less than this push"
-              fi
-              if [ -z "$REJECT" ]; then
-                CATCH_UP_LENGTH="$(git rev-list --first-parent --count "$CANDIDATE..HEAD" 2>/dev/null || true)"
-                if ! [[ "$CATCH_UP_LENGTH" =~ ^[0-9]+$ ]]; then
-                  REJECT="the range from catch-up base $CANDIDATE to HEAD could not be counted"
-                elif [ "$CATCH_UP_LENGTH" -lt 1 ]; then
-                  REJECT="catch-up base $CANDIDATE is HEAD itself"
-                elif [ "$CATCH_UP_LENGTH" -gt "$MAX_CATCH_UP" ]; then
-                  REJECT="the last proven main run, $CANDIDATE, is $CATCH_UP_LENGTH first-parent commits behind HEAD, over the cap of $MAX_CATCH_UP; the 6-hourly scheduled Linux full build covers the remainder"
-                fi
-              fi
-              if [ -z "$REJECT" ] && ! GIT_NO_LAZY_FETCH=1 git diff --no-ext-diff --no-textconv --no-renames --name-only "$CANDIDATE...HEAD" >/dev/null 2>&1; then
-                REJECT="catch-up base $CANDIDATE cannot be diffed against HEAD without fetching"
-              fi
-              if [ -z "$REJECT" ]; then
-                BASE="$CANDIDATE"
+              if [ -z "$proven_reject" ]; then
+                BASE="$proven_sha"
                 COVERED=true
                 echo "Catch-up base: head of the newest successful main run with proven coverage"
               else
-                echo "::warning::main catch-up diff base not used: $REJECT. Falling back to github.event.before, then HEAD~1."
+                # Tier 2: the newest successful push run, proven or not.
+                if [ -n "$push_sha" ]; then
+                  if ! [[ "$push_sha" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$push_run" =~ ^[0-9]{1,20}$ ]]; then
+                    push_reject="the newest successful main push run has a malformed head SHA"
+                  else
+                    check_candidate "$push_sha" "the last successful main push run"
+                    push_reject="$REJECT"
+                    if [ -z "$push_reject" ]; then BASE="$push_sha"; fi
+                  fi
+                fi
+                if [ -n "$BASE" ]; then
+                  echo "Catch-up base: head of the newest successful main push run (coverage not proven)"
+                  echo "::warning::main proven catch-up base not used: $proven_reject. Using the newest successful main push run instead; this run proves no coverage."
+                else
+                  reasons="$proven_reject"
+                  if [ "$push_reject" != "$proven_reject" ]; then reasons="$proven_reject; $push_reject"; fi
+                  echo "::warning::main catch-up diff base not used: $reasons. Falling back to github.event.before, then HEAD~1."
+                fi
               fi
             fi
             if [ -z "$BASE" ]; then
@@ -507,7 +570,7 @@ jobs:
       # with `cross_os_full`; the `ci-full-build` label stays Linux-only.
       # Ordinary pushes to main run incremental change detection against the
       # catch-up base chosen above (the head of the newest successful main
-      # run with proven coverage), giving fast feedback and preserving runner headroom.
+      # run with proven coverage, or else the newest successful push run), giving fast feedback and preserving runner headroom.
       - name: Check if main branch
         id: detect-main
         shell: bash
@@ -549,8 +612,8 @@ jobs:
 
       # The durable record that a later run's "Determine diff base" reads
       # (#22504). Its success means: if this whole run succeeds, main is built
-      # up to this head. Skipped means the run fell back to event.before (or
-      # HEAD~1) and must never be a catch-up base. The step's name is the
+      # up to this head. Skipped means the run used a second-tier base,
+      # event.before or HEAD~1, and proves nothing. The step's name is the
       # record, so renaming it makes every earlier run unknown.
       - name: Record proven catch-up coverage
         if: github.ref == 'refs/heads/main' && (steps.diff-base.outputs.covered == 'true' || steps.detect-main.outputs.full_build == 'true')

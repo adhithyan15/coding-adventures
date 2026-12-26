@@ -491,18 +491,26 @@ builds were consuming all the runners and were starving CI". A review
 correction the same day narrowed the base from the last *completed* run to the
 last *successful* one (below).
 
-**The rule.** On a `push` to `main`, the diff base is the *catch-up base*: the
-head SHA of the newest run of this workflow with `head_branch=main`,
-`path=.github/workflows/ci.yml`, `event` one of `push`, `schedule` or
-`workflow_dispatch`, `status=completed`, `conclusion=success` and *proven
-coverage* (below), other than the current run. The step reads the first page
-(100 runs, newest first) of
-`GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=success`
-with the job's `GITHUB_TOKEN`. The server-side `status=success` filter keeps a
-long run of cancelled or failed runs from pushing the last green run off that
-page; the step still checks every field itself, because the response is
-untrusted. It ranks the eligible runs by `run_number`, not by their position in
-the page.
+**The rule.** On a `push` to `main`, the diff base is the *catch-up base*, the
+head of an earlier successful run of this workflow on `main`
+(`head_branch=main`, `path=.github/workflows/ci.yml`, `status=completed`,
+`conclusion=success`, not the current run), chosen in two tiers:
+
+1. **Proven.** The newest such run, of event `push`, `schedule` or
+   `workflow_dispatch`, with *proven coverage* (below).
+2. **Newest green push.** If there is no proven run, or its head fails a check
+   below, the newest such `push` run, proven or not. The run that uses it
+   records no proof.
+
+Then `github.event.before`, then `HEAD~1`. The step lists each event with its
+own request, `GET .../actions/workflows/ci.yml/runs?branch=main&event={event}&status=success`,
+reading the first page (100 runs, newest first) with the job's `GITHUB_TOKEN`.
+Separate requests stop other green runs on a branch named `main` (a fork's
+pull request, for example) from pushing anchors off a page. The server-side
+`status=success` filter does the same for cancelled and failed runs; the step
+still checks every field itself, because the response is untrusted. Runs are
+ranked by `run_number`, not by their position in a page. A run of the step
+makes at most 33 API requests: 3 lists and 30 jobs lookups.
 
 - A cancelled, timed-out, skipped or otherwise unfinished run built nothing
   trustworthy and never becomes the base.
@@ -516,27 +524,30 @@ the page.
 **Proven coverage (#22504).** Until this rule, any green run could be the base,
 including one that had fallen back to `github.event.before`. Such a run built
 only its own push, so using its head as the base hid every merge between the
-previous base and that push. A run now counts only if it used a catch-up base
-or ran the forced full build. It records that with the detect-job step
+previous base and that push. A run is now proven only if it used a proven
+base or ran the forced full build. It records that with the detect-job step
 `Record proven catch-up coverage`, which succeeds in those two cases and is
 skipped otherwise. The selector walks the eligible runs newest first and reads
 each one's `GET .../actions/runs/{id}/jobs?filter=latest` until it finds that
 step with `conclusion=success`. A skipped step, a missing step (a run of an
 older workflow) and an unreadable response all mean *unknown*, and unknown
-never counts. The walk stops after 30 lookups, or after three failed requests
-in a row. The step's name is the record: renaming it makes every earlier run
-unknown.
+never counts as proof. The walk stops after 30 lookups, or after three failed
+requests in a row. So the window is the 30 newest successful runs: a proven run
+behind 30 newer unproven ones is not found, and the step uses the second tier.
+The step's name is the record: renaming it makes every earlier run unknown.
 
 This is a stopgap. The per-package watermark ledger in KILN21 is parked.
 
-**Why full builds count.** Without them the rule latches. Once a run falls back
-for being over the cap, the last proven run only falls further behind, so no
-later push run could ever prove anything, and at rollout no run has the record
-at all. A green forced full build (schedule, or dispatch with `full_build`)
-covers every package at its head, so it starts a new chain. The trade-off:
-until such a run is green, `main` push runs build `event.before..HEAD`, and
-merges whose queued runs were dropped are left to the next full build. To
-restart the chain by hand, dispatch this workflow on `main` with `full_build`.
+**What the tiers trade off.** A run that fell back to `event.before` can still
+be the second-tier base, because refusing it would build less than the rule
+before #22504 did. It can no longer be *proven*, so a later run prefers any
+proven head within the cap, which covers more. Once the last proven run is over
+the cap, or at rollout when no run has the record, the range is the same as the
+old newest-green-push rule, gap included, until a green forced full build
+(schedule, or dispatch with `full_build`) starts a new proven chain. To start
+one by hand, dispatch this workflow on `main` with `full_build`. A proven full
+build newer than the last green push narrows the range, correctly: it built
+every package at its head.
 
 **Validation, failing safe.** Every API value is untrusted: it reaches the
 script only through `env:` (never `${{ }}` inside `run:`), is quoted
@@ -556,9 +567,10 @@ is accepted only if all of these hold:
    build tool cannot compute would send it to the hash-cache fallback, which
    selects every package on a fresh runner.
 
-If any check fails, the step prints a `::warning::` that says why and keeps
-the old behaviour: `github.event.before`, then `HEAD~1`. A range over the cap
-uses the same fallback, and its warning says the 6-hourly scheduled Linux full
+Both tiers pass the same checks. If the proven tier fails, the step prints a
+`::warning::` that says why, and tries the second tier; if that fails too, the
+warning gives both reasons and the base is `github.event.before`, then
+`HEAD~1`. A range over the cap is such a failure, and its warning says the 6-hourly scheduled Linux full
 build covers the remainder. No path selects `-force`, a sharded plan or any
 other full build. The step prints the chosen base and the range length.
 

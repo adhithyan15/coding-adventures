@@ -26,14 +26,16 @@ something else touched it: main would go green with P still broken. So a red
 streak keeps everything since the last green run in range, until a run is
 green again or the 50-commit cap sends the step to its fallback.
 
-Green alone is not enough (#22504). A run that fell back to
+Green alone is not enough to *prove* coverage (#22504). A run that fell back to
 ``github.event.before`` built only its own push; used as a base it would hide
 every merge between the previous base and that push. So a run counts only if
 its detect job ran the step ``Record proven catch-up coverage`` successfully,
 which happens when it used a catch-up base or ran the forced full build. A run
 where that step was skipped, is missing (an older workflow) or cannot be read
-never counts. A green full build (schedule or dispatch) is how a chain starts,
-and how it restarts once the last proven run is over the cap.
+never counts as proof. The step therefore has two tiers: the newest proven
+run; failing that, the newest successful push run, which widens the range but
+leaves ``covered=false`` so this run cannot anchor a later one. A green full
+build (schedule or dispatch) is how the proven chain starts and restarts.
 
 Every value that comes back from the Actions API is untrusted. The step must
 accept a candidate only when it is a 40-character lowercase hex SHA, present
@@ -120,6 +122,7 @@ GH_STUB = """#!/bin/sh
 printf '%s|token=%s\\n' "$*" "${GH_TOKEN:+set}" >> "$GH_STUB_LOG"
 if [ "$GH_STUB_MODE" != "ok" ]; then echo "gh: HTTP 502" >&2; exit 1; fi
 case "$2" in
+  *"event=${GH_STUB_FAIL_EVENT:-none}&"*) echo "gh: HTTP 502" >&2; exit 1 ;;
   */jobs\\?*)
     id="${2%%/jobs\\?*}"
     id="${id##*/}"
@@ -266,6 +269,7 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
         run_id: str = str(CURRENT_RUN_ID),
         python_output: str | None = None,
         repo: Path | None = None,
+        fail_event: str = "",
     ) -> dict[str, object]:
         """Run the step once; return its base, output, exit code and gh calls."""
         type(self).case_number += 1
@@ -303,6 +307,7 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
             "GH_STUB_MODE": gh_mode,
             "GH_STUB_RESPONSE": str(case / "response.json"),
             "GH_STUB_JOBS": str(jobs),
+            "GH_STUB_FAIL_EVENT": fail_event,
             "PYTHON_STUB_OUTPUT": python_output or "",
         }
         completed = subprocess.run(
@@ -373,6 +378,23 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
         self.assertIn("Falling back to github.event.before, then HEAD~1.", warnings[0], context)
         self.assertNotIn("Catch-up base:", str(result["stdout"]), context)
         self.assertEqual(result["covered"], "false", context)
+
+    def assert_tier_two(self, result: dict[str, object], base: str, reason: str) -> None:
+        self.assert_chose(result, base)
+        context = self.describe(result)
+        warnings = [line for line in str(result["stdout"]).splitlines() if line.startswith("::warning::")]
+        self.assertEqual(len(warnings), 1, context)
+        self.assertIn("main proven catch-up base not used: ", warnings[0], context)
+        self.assertIn(reason, warnings[0], context)
+        self.assertIn("this run proves no coverage.", warnings[0], context)
+        self.assertIn(
+            "Catch-up base: head of the newest successful main push run (coverage not proven)",
+            str(result["stdout"]), context,
+        )
+        self.assertEqual(result["covered"], "false", context)
+
+    def list_calls(self, result: dict[str, object]) -> list[str]:
+        return [call for call in result["gh_calls"] if "/runs?" in call]
 
     def jobs_calls(self, result: dict[str, object]) -> list[str]:
         return [call for call in result["gh_calls"] if "/jobs?" in call]
@@ -451,14 +473,13 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
         result = self.execute(head=self.c(60), before=self.c(59), runs=[run(self.c(58), 20)])
         self.assert_catch_up(result, self.c(58), 2)
         context = self.describe(result)
-        self.assertEqual(len(result["gh_calls"]), 2, context)
-        call, jobs = result["gh_calls"]
-        self.assertTrue(call.startswith(f"api repos/{REPOSITORY}/actions/workflows/ci.yml/runs?"), context)
-        query = call.split("?", 1)[1].split("|", 1)[0].split("&")
-        for field in ("branch=main", "status=success", "per_page=100"):
-            self.assertIn(field, query, context)
-        # Full builds are not push events, so the list must not be filtered to push.
-        self.assertFalse([field for field in query if field.startswith("event=")], context)
+        self.assertEqual(len(result["gh_calls"]), 4, context)
+        *lists, jobs = result["gh_calls"]
+        for call, event in zip(lists, ("push", "schedule", "workflow_dispatch")):
+            self.assertTrue(call.startswith(f"api repos/{REPOSITORY}/actions/workflows/ci.yml/runs?"), context)
+            query = call.split("?", 1)[1].split("|", 1)[0].split("&")
+            for field in ("branch=main", f"event={event}", "status=success", "per_page=100"):
+                self.assertIn(field, query, context)
         run_id = 8_000_000_020
         self.assertEqual(
             jobs, f"api repos/{REPOSITORY}/actions/runs/{run_id}/jobs?filter=latest&per_page=100|token=set", context
@@ -518,12 +539,70 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
                 result = self.execute(head=self.c(60), before=self.c(59), runs=runs)
                 self.assert_catch_up(result, self.c(50), 10)
 
-    def test_all_fallbacks_keep_event_before_and_prove_nothing(self) -> None:
-        runs = [run(self.c(i), i, marker="skipped") for i in range(50, 60)]
+    def test_no_proven_run_uses_the_newest_successful_push_run(self) -> None:
+        runs = [run(self.c(i), i, marker="skipped") for i in range(50, 57)]
         result = self.execute(head=self.c(60), before=self.c(58), runs=runs)
-        self.assert_fell_back(
-            result, self.c(58), "no successful main run with proven coverage was found (checked 10)"
+        self.assert_tier_two(
+            result, self.c(56), "no successful main run with proven coverage was found (checked 7)"
         )
+
+    def test_proven_run_over_the_cap_uses_the_newest_successful_push_run(self) -> None:
+        runs = [run(self.c(5), 5), run(self.c(55), 55, marker="skipped")]
+        result = self.execute(head=self.c(60), before=self.c(59), runs=runs)
+        self.assert_tier_two(result, self.c(55), f"the last proven main run, {self.c(5)}, is 55 first-parent")
+
+    def test_proven_run_newer_than_this_push_falls_to_the_push_tier(self) -> None:
+        runs = [run(self.c(58), 58, event="schedule"), run(self.c(50), 50, marker="skipped")]
+        result = self.execute(head=self.c(60), before=self.c(55), runs=runs)
+        self.assert_tier_two(result, self.c(50), "is not an ancestor of github.event.before")
+
+    def test_only_push_runs_can_be_the_second_tier(self) -> None:
+        for event in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                runs = [run(self.c(55), 55, event=event, marker="skipped")]
+                result = self.execute(head=self.c(60), before=self.c(59), runs=runs)
+                self.assert_fell_back(result, self.c(59), "no successful main push run is on the newest page")
+
+    def test_a_second_tier_run_cannot_anchor_a_later_one(self) -> None:
+        first = self.execute(head=self.c(58), before=self.c(57), runs=[run(self.c(50), 10, marker="skipped")])
+        self.assert_tier_two(first, self.c(50), "no successful main run with proven coverage")
+        marker = "success" if first["covered"] == "true" else "skipped"
+        runs = [run(self.c(40), 9), run(self.c(58), 11, marker=marker)]
+        second = self.execute(head=self.c(60), before=self.c(59), runs=runs)
+        self.assert_catch_up(second, self.c(40), 20)
+
+    def test_range_is_never_narrower_than_the_newest_green_push_rule(self) -> None:
+        # The rule on main before #22504: the newest green push head if it
+        # passes the checks, else event.before. On push-only pages the base
+        # chosen here must be that commit or an ancestor of it.
+        def is_ancestor(old: str, new: str) -> bool:
+            return subprocess.run(
+                ["git", "merge-base", "--is-ancestor", old, new],
+                cwd=self.work, env=self.git_env, capture_output=True, check=False,
+            ).returncode == 0
+
+        cases = {
+            "nothing proven": [(30, "skipped"), (55, "skipped")],
+            "older run proven": [(40, "success"), (55, "skipped")],
+            "proven over the cap": [(5, "success"), (55, "skipped")],
+            "newest proven": [(40, "success"), (55, "success")],
+            "unreadable": [(30, "unreadable"), (55, "unreadable")],
+        }
+        for name, page in cases.items():
+            with self.subTest(name=name):
+                runs = [run(self.c(i), i, marker=marker) for i, marker in page]
+                result = self.execute(head=self.c(60), before=self.c(59), runs=runs)
+                self.assertTrue(is_ancestor(str(result["base"]), self.c(55)), self.describe(result))
+        # Negative control: skipping straight to event.before would be narrower.
+        self.assertFalse(is_ancestor(self.c(59), self.c(55)))
+
+    def test_one_failing_list_request_does_not_lose_the_others(self) -> None:
+        runs = [run(self.c(40), 40, event="schedule"), run(self.c(55), 55, marker="skipped")]
+        result = self.execute(head=self.c(60), before=self.c(59), runs=runs, fail_event="push")
+        self.assert_catch_up(result, self.c(40), 20)
+        result = self.execute(head=self.c(60), before=self.c(59), runs=runs, fail_event="schedule")
+        self.assert_tier_two(result, self.c(55), "no successful main run with proven coverage")
+        self.assertEqual(len(self.list_calls(result)), 3, self.describe(result))
 
     def test_full_build_run_restarts_the_chain(self) -> None:
         for event in ("schedule", "workflow_dispatch"):
@@ -536,13 +615,13 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
         runs = [run(self.c(i), i, marker="skipped") for i in range(11, 60)]
         runs.append(run(self.c(10), 1))
         result = self.execute(head=self.c(60), before=self.c(59), runs=runs)
-        self.assert_fell_back(result, self.c(59), f"(checked {MAX_LOOKUPS})")
+        self.assert_tier_two(result, self.c(59), f"(checked {MAX_LOOKUPS})")
         self.assertEqual(len(self.jobs_calls(result)), MAX_LOOKUPS, self.describe(result))
 
     def test_three_failed_lookups_in_a_row_stop_the_walk(self) -> None:
         runs = [run(self.c(i), i, marker="unreadable") for i in range(50, 60)]
         result = self.execute(head=self.c(60), before=self.c(59), runs=runs)
-        self.assert_fell_back(result, self.c(59), "(checked 3)")
+        self.assert_tier_two(result, self.c(59), "(checked 3)")
         self.assertEqual(len(self.jobs_calls(result)), 3, self.describe(result))
 
     def test_marker_step_matches_the_reader_and_runs_only_when_coverage_is_proven(self) -> None:
@@ -720,7 +799,7 @@ class MainCatchUpDiffBaseTests(unittest.TestCase):
         )
         self.assertNotRegex(self.script, r"(?i)-force\b|full_build|shard")
         # The fetch is bounded and is the workflow's, not the build tool's.
-        self.assertIn('timeout 120 git fetch --no-tags --no-recurse-submodules --quiet origin "$CANDIDATE"', self.script)
+        self.assertIn('timeout 120 git fetch --no-tags --no-recurse-submodules --quiet origin "$1"', self.script)
         self.assertIn("timeout 60 gh api ", self.script)
 
     def test_only_the_detect_job_gains_read_only_actions_access(self) -> None:
