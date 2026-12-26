@@ -201,6 +201,7 @@ build_output.txt
 /code/packages/rust/mosaic-app-conformance/CHANGELOG.md
 /code/packages/rust/mosaic-app-runtime/CHANGELOG.md
 /code/packages/rust/mosaic-app-wasm/CHANGELOG.md
+/code/packages/rust/mosaic-driver/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
