@@ -111,6 +111,26 @@ impl LeadSet {
     /// At most this many bytes are listed by [`Self::few`].
     pub(crate) const FEW: usize = 3;
 
+    /// The set of `bytes`, ready to be scanned for, so that an implementation
+    /// of [`StartScan`] can be tested with sets of its own. A continuation byte
+    /// is not a lead byte and is left out.
+    ///
+    /// ```
+    /// use safex_vm::LeadSet;
+    ///
+    /// let set = LeadSet::from_bytes(b"xy");
+    /// assert!(set.contains(b'x') && !set.contains(b'z'));
+    /// ```
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let mut set = Self::default();
+        for &byte in bytes {
+            set.insert(byte);
+        }
+        set.classify();
+        set
+    }
+
     /// Add a lead byte. A continuation byte is not one and is left out: a
     /// search must never stop inside a character.
     pub(crate) fn insert(&mut self, byte: u8) {
@@ -231,8 +251,10 @@ pub struct Scanned {
 
 /// Pass over the characters that cannot begin a match.
 ///
-/// `hay` is UTF-8 and ends where the search does; `from` is a character
-/// boundary of it. A call passes from `from` towards the first character whose
+/// `hay` is UTF-8; `from` is a character boundary of it. It ends at the last
+/// boundary that is within the search and at most `from + max_bytes`. A
+/// scanner's work is **not metered**: what bounds it is the bytes handed over,
+/// so no implementation can read further than the budget pays. A call passes from `from` towards the first character whose
 /// lead byte is in `set`, and no more than `max_bytes` bytes. It must answer
 /// with:
 ///

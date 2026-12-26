@@ -88,6 +88,10 @@ pub(crate) enum SkipMode {
     /// that names it. The result is the same; the work is not.
     #[cfg(test)]
     ReinsertsClasses,
+    /// Broken on purpose: hands the scanner the whole window, past what the
+    /// budget pays for.
+    #[cfg(test)]
+    Uncut,
 }
 
 /// What a program needs to skip.

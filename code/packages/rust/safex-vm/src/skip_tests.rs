@@ -26,6 +26,7 @@ use crate::{
     CheckedPattern, Extent, Ir, Limits, MatchError, MatchResource, NodeId, Operation, Pattern,
 };
 use coding_adventures_test_bootstrap::prng::SplitMix64;
+use std::sync::Mutex;
 
 const SEED: u64 = 0x5AFE_2100_0051;
 /// Generated cases; some are refused by the compiler.
@@ -978,10 +979,16 @@ enum Lie {
     Late,
     /// Counts one character too many.
     Count,
-    /// Lands at the end of the text, whatever the cap.
+    /// Lands one byte past the cap, whatever is there.
     PastTheCap,
     /// Lands inside a character.
     Inside,
+    /// Lands one byte before the offset it was given.
+    BeforeFrom,
+    /// Lands one byte past the text it was given.
+    PastTheText,
+    /// Claims to have passed more characters than any text has.
+    AbsurdCount,
 }
 
 #[derive(Debug)]
@@ -991,6 +998,9 @@ static LATE: Liar = Liar(Lie::Late);
 static MISCOUNTS: Liar = Liar(Lie::Count);
 static PAST_THE_CAP: Liar = Liar(Lie::PastTheCap);
 static INSIDE: Liar = Liar(Lie::Inside);
+static BEFORE_FROM: Liar = Liar(Lie::BeforeFrom);
+static PAST_THE_TEXT: Liar = Liar(Lie::PastTheText);
+static ABSURD_COUNT: Liar = Liar(Lie::AbsurdCount);
 
 impl StartScan for Liar {
     fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned {
@@ -1002,7 +1012,24 @@ impl StartScan for Liar {
                 scalars: honest.scalars + 1,
                 ..honest
             },
-            Lie::PastTheCap => SafeScan.scan(hay, from, usize::MAX, &nothing),
+            // The text it is given ends at the cap, so it cannot walk past:
+            // it can only say that it did.
+            Lie::PastTheCap => Scanned {
+                landing: from.saturating_add(max_bytes).saturating_add(1),
+                ..honest
+            },
+            Lie::BeforeFrom => Scanned {
+                landing: from.saturating_sub(1),
+                scalars: 0,
+            },
+            Lie::PastTheText => Scanned {
+                landing: hay.len() + 1,
+                ..honest
+            },
+            Lie::AbsurdCount => Scanned {
+                scalars: u64::MAX,
+                ..honest
+            },
             Lie::Inside => hay[from..]
                 .iter()
                 .position(|&b| b & 0xC0 == 0x80)
@@ -1031,7 +1058,15 @@ fn an_honest_injected_scanner_passes_the_suite_and_skips() {
 
 #[test]
 fn the_suite_catches_every_lie() {
-    for liar in [&LATE, &MISCOUNTS, &PAST_THE_CAP, &INSIDE] {
+    for liar in [
+        &LATE,
+        &MISCOUNTS,
+        &PAST_THE_CAP,
+        &INSIDE,
+        &BEFORE_FROM,
+        &PAST_THE_TEXT,
+        &ABSURD_COUNT,
+    ] {
         assert!(check_start_scan(liar).is_err(), "{liar:?}");
     }
 }
@@ -1099,4 +1134,108 @@ fn the_trusted_route_rejects_every_lie_but_a_late_landing() {
         .with_trusted_start_scan(&LATE)
         .probe(Call::Find, &text);
     assert_ne!(late.answer, walking.answer);
+    // Late or not, it is never charged past a limit.
+    let limited = b.with_limits(Limits {
+        max_match_steps: 5,
+        ..Limits::default()
+    });
+    let got = limited
+        .with_trusted_start_scan(&LATE)
+        .probe(Call::Find, &text);
+    assert!(got.usage.steps <= 5, "{:?}", got.usage);
+}
+
+/// A landing before the offset, past the text, or with an absurd count: both
+/// routes reject it, and the search is the walking one.
+#[test]
+fn both_routes_reject_landings_outside_the_text() {
+    let bc = search(|ir| ir.literal("bc"));
+    // The first scan starts after the `b` that goes nowhere, so that there is
+    // something before the offset.
+    let text = format!("b{}bc", "a".repeat(40));
+    let walking = bc.with_skip(SkipMode::Off).probe(Call::Find, &text);
+    let honest = bc
+        .with_limits(bc.limits())
+        .with_start_scan(&SafeScan)
+        .probe(Call::Find, &text);
+    assert!(honest.skipped > 0, "the scanner is asked");
+    for liar in [&BEFORE_FROM, &PAST_THE_TEXT, &ABSURD_COUNT] {
+        for injected in [
+            bc.with_limits(bc.limits()).with_start_scan(liar),
+            bc.with_limits(bc.limits()).with_trusted_start_scan(liar),
+        ] {
+            let got = injected.probe(Call::Find, &text);
+            assert_eq!(
+                (&got.answer, got.usage, got.skipped),
+                (&walking.answer, walking.usage, 0),
+                "{liar:?}"
+            );
+        }
+    }
+}
+
+// --- What a scanner is handed ------------------------------------------------
+
+/// Scans honestly and records, for each call, the length of the text it was
+/// given, the offset and the cap.
+#[derive(Debug)]
+struct Recorder(Mutex<Vec<(usize, usize, usize)>>);
+
+impl StartScan for Recorder {
+    fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned {
+        self.0.lock().unwrap().push((hay.len(), from, max_bytes));
+        SafeScan.scan(hay, from, max_bytes, set)
+    }
+}
+
+static RECORDER: Recorder = Recorder(Mutex::new(Vec::new()));
+
+/// The calls a search for `b` in `text` makes to an injected scanner, under
+/// `steps` match steps.
+fn handed(mode: SkipMode, trusted: bool, steps: u64, text: &str) -> Vec<(usize, usize, usize)> {
+    let b = search(|ir| ir.literal("b")).with_limits(Limits {
+        max_match_steps: steps,
+        ..Limits::default()
+    });
+    let skipping = b.with_skip(mode);
+    let injected = if trusted {
+        skipping.with_trusted_start_scan(&RECORDER)
+    } else {
+        skipping.with_start_scan(&RECORDER)
+    };
+    RECORDER.0.lock().unwrap().clear();
+    let _ = injected.probe(Call::Find, text);
+    std::mem::take(&mut *RECORDER.0.lock().unwrap())
+}
+
+/// Every call was offered, and given, no more than `steps` pays for: one
+/// position of `b` costs one step.
+fn within_budget(calls: &[(usize, usize, usize)], steps: usize) -> bool {
+    !calls.is_empty()
+        && calls
+            .iter()
+            .all(|&(length, from, max)| max <= steps && length <= from + steps)
+}
+
+/// One test, since the record is shared: the bound, then the two skips that
+/// break it.
+#[test]
+fn a_scanner_is_handed_no_more_than_the_budget_pays_for() {
+    // Two-byte characters, so that the cut falls back to a boundary.
+    for text in ["a".repeat(1_000), "é".repeat(1_000)] {
+        for trusted in [false, true] {
+            for steps in [1, 2, 11, 100] {
+                let calls = handed(SkipMode::Exact, trusted, steps, &text);
+                assert!(within_budget(&calls, steps as usize), "{steps}: {calls:?}");
+            }
+            // The negative controls: ignoring the budget, and keeping the cap
+            // but handing over the whole window.
+            let unbounded = handed(SkipMode::Unbounded, trusted, 11, &text);
+            assert!(!within_budget(&unbounded, 11));
+            assert_eq!(unbounded[0], (text.len(), 0, usize::MAX));
+            let uncut = handed(SkipMode::Uncut, trusted, 11, &text);
+            assert!(!within_budget(&uncut, 11));
+            assert_eq!(uncut[0], (text.len(), 0, 11));
+        }
+    }
 }

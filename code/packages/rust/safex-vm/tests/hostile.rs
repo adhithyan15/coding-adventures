@@ -45,11 +45,12 @@ use safex_vm::ir::{
 };
 use safex_vm::{
     modelled_iteration_step_bound, modelled_step_bound, AmbiguityAnalysis, CheckedPattern,
-    CompileError, Extent, Ir, Limits, Match, MatchError, MatchResource, NodeId, NodeKind,
-    Operation, Pattern, TemplatePart, Usage,
+    CompileError, Extent, Ir, LeadSet, Limits, Match, MatchError, MatchResource, NodeId, NodeKind,
+    Operation, Pattern, SafeScan, Scanned, StartScan, TemplatePart, Usage,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 // --- The counting allocator --------------------------------------------------
@@ -3023,4 +3024,47 @@ fn a_refused_search_does_not_read_the_rest_of_the_text() {
         long <= short * 20 + Duration::from_millis(500),
         "{long:?} on 1 MiB, {short:?} on 100 bytes"
     );
+}
+
+/// Scans honestly and records how much each call was offered and given.
+#[derive(Debug)]
+struct Offered(Mutex<Vec<(usize, usize, usize)>>);
+
+impl StartScan for Offered {
+    fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned {
+        self.0.lock().unwrap().push((hay.len(), from, max_bytes));
+        SafeScan.scan(hay, from, max_bytes, set)
+    }
+}
+
+static OFFERED: Offered = Offered(Mutex::new(Vec::new()));
+
+/// The same property without a clock, which is what can fail: a full scan of
+/// 1 MiB is quick enough to hide inside the time above. Under ten steps no
+/// scanner is offered, or handed, more than the ten bytes they pay for. The
+/// skips that break this are the negative controls in `src/skip_tests.rs`.
+#[test]
+fn a_refused_search_hands_its_scanner_no_more_than_it_pays_for() {
+    let p = pattern(Extent::Search, |ir| ir.literal("b"));
+    let limits = Limits {
+        max_match_steps: 10,
+        ..Limits::default()
+    };
+    let text = "a".repeat(1 << 20);
+    let compile = || accepted("scan within the budget", &p, limits);
+    for checked in [
+        compile().with_start_scan(&OFFERED),
+        compile().with_trusted_start_scan(&OFFERED),
+    ] {
+        OFFERED.0.lock().unwrap().clear();
+        assert_eq!(resource(checked.find(&text)), "MatchSteps");
+        let calls = std::mem::take(&mut *OFFERED.0.lock().unwrap());
+        assert!(!calls.is_empty(), "the scanner is asked");
+        for (length, from, max_bytes) in calls {
+            assert!(
+                max_bytes <= 10 && length <= from + 10,
+                "{length} bytes from {from}, at most {max_bytes}"
+            );
+        }
+    }
 }

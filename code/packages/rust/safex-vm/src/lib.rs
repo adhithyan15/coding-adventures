@@ -35,7 +35,6 @@ pub(crate) mod support;
 mod ambiguity;
 mod checked;
 mod class;
-#[doc(hidden)]
 pub mod conformance;
 mod cost;
 mod error;

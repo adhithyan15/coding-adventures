@@ -223,6 +223,27 @@ impl Meters {
         Ok(())
     }
 
+    /// Charge for `positions` passed by the start skip, each `per_position`
+    /// match steps and one decode step, as one charge: all of it, or, if
+    /// either budget cannot take it, nothing at all and `false`.
+    pub(crate) fn pass(&mut self, positions: u64, per_position: u64) -> bool {
+        let steps = positions
+            .checked_mul(per_position)
+            .and_then(|cost| self.usage.steps.checked_add(cost))
+            .filter(|&next| next <= self.step_limit);
+        let decodes = self
+            .usage
+            .decode_steps
+            .checked_add(positions)
+            .filter(|&next| next <= self.decode_limit);
+        let (Some(steps), Some(decodes)) = (steps, decodes) else {
+            return false;
+        };
+        self.usage.steps = steps;
+        self.usage.decode_steps = decodes;
+        true
+    }
+
     /// Charge one step of a `text up to` automaton.
     fn scan(&mut self, steps: u64) -> Result<(), MatchError> {
         self.charge(steps)?;
@@ -360,6 +381,19 @@ pub(crate) mod frozen {
     /// The automaton state of one `text up to` table.
     pub const SCANNER: u64 = 48;
 }
+
+// No structure may be priced below its size, on any target: a build where one
+// is does not compile.
+const _: () = {
+    use std::mem::size_of;
+    assert!(size_of::<usize>() as u64 <= frozen::WORD);
+    assert!(size_of::<Thread>() as u64 <= frozen::THREAD);
+    assert!(size_of::<(usize, Slots)>() as u64 <= frozen::STACK_ENTRY);
+    assert!(size_of::<State>() as u64 <= frozen::STATE);
+    assert!(size_of::<(State, u64)>() as u64 <= frozen::STATE_ENTRY);
+    assert!(size_of::<u64>() as u64 <= frozen::SCAN_WORD);
+    assert!(size_of::<Scanner>() as u64 <= frozen::SCANNER);
+};
 
 /// What the scanners of a text of `length` bytes add to the workspace.
 fn scanner_bytes(program: &Program, length: usize) -> Option<u64> {
@@ -590,9 +624,12 @@ impl<'a> Vm<'a> {
         }
         let q = skip.per_position;
         let budget = || {
-            // A count never passes its limit.
-            ((meters.step_limit - meters.usage.steps) / q)
-                .min(meters.decode_limit - meters.usage.decode_steps)
+            // A count never passes its limit; saturating all the same.
+            (meters.step_limit.saturating_sub(meters.usage.steps) / q).min(
+                meters
+                    .decode_limit
+                    .saturating_sub(meters.usage.decode_steps),
+            )
         };
         #[cfg(not(test))]
         let budget = budget();
@@ -604,12 +641,27 @@ impl<'a> Vm<'a> {
         };
         let max_bytes = usize::try_from(budget).unwrap_or(usize::MAX);
         let window = bytes.get(..to).unwrap_or(bytes);
+        // A scanner's reading is not metered, so it is handed no more than
+        // the budget pays for: the text ends at the last character boundary at
+        // or below `at + max_bytes`. `at` is a boundary, so this stops there
+        // at the latest, after at most three steps back.
+        let mut cut = at.saturating_add(max_bytes).min(window.len());
+        while !self.text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let handed = window.get(..cut).unwrap_or(window);
+        #[cfg(test)]
+        let handed = if mode == SkipMode::Uncut {
+            window
+        } else {
+            handed
+        };
         let (landing, passed) = match self.scanner {
-            None => skip_scan::scan(window, at, max_bytes, &skip.lead),
+            None => skip_scan::scan(handed, at, max_bytes, &skip.lead),
             Some((scanner, trusted)) => {
                 let lead = &skip.lead;
                 let answer =
-                    skip_scan::scan_injected(scanner, trusted, window, at, max_bytes, lead);
+                    skip_scan::scan_injected(scanner, trusted, handed, at, max_bytes, lead);
                 match answer {
                     Some(found) => found,
                     // It broke its contract. Walk for the rest of the call, so
@@ -625,23 +677,33 @@ impl<'a> Vm<'a> {
         #[cfg(test)]
         let (landing, passed) = match mode {
             SkipMode::Scanner(fault) => {
-                skip_scan::scan_with(window, at, max_bytes, &skip.lead, fault)
+                skip_scan::scan_with(handed, at, max_bytes, &skip.lead, fault)
             }
             _ => (landing, passed),
         };
         if passed == 0 {
             return stay;
         }
-        // `passed <= budget`, so neither sum passes its limit.
-        let steps = passed.saturating_mul(q);
+        // `passed <= budget`, so this fits; if it ever did not, nothing is
+        // written and the position is run instead.
+        let fits = meters.pass(passed, q);
+        // Broken on purpose: charge what no budget pays for.
         #[cfg(test)]
-        let steps = if mode == SkipMode::OneStepShort {
-            steps - 1
-        } else {
-            steps
+        let fits = fits || {
+            if mode == SkipMode::Unbounded {
+                let steps = passed.saturating_mul(q);
+                meters.usage.steps = meters.usage.steps.saturating_add(steps);
+                meters.usage.decode_steps = meters.usage.decode_steps.saturating_add(passed);
+            }
+            mode == SkipMode::Unbounded
         };
-        meters.usage.steps = meters.usage.steps.saturating_add(steps);
-        meters.usage.decode_steps = meters.usage.decode_steps.saturating_add(passed);
+        if !fits {
+            return stay;
+        }
+        #[cfg(test)]
+        if mode == SkipMode::OneStepShort {
+            meters.usage.steps -= 1;
+        }
         // What the first passed position's seed would have reached.
         meters.usage.peak_threads = meters.usage.peak_threads.max(skip.threads);
         #[cfg(test)]

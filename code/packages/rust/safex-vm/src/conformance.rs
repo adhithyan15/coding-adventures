@@ -77,13 +77,12 @@ fn one(
 }
 
 fn set_of(chars: &str) -> LeadSet {
-    let mut set = LeadSet::default();
     let mut buffer = [0; 4];
-    for c in chars.chars() {
-        set.insert(c.encode_utf8(&mut buffer).as_bytes()[0]);
-    }
-    set.classify();
-    set
+    let leads: Vec<u8> = chars
+        .chars()
+        .map(|c| c.encode_utf8(&mut buffer).as_bytes()[0])
+        .collect();
+    LeadSet::from_bytes(&leads)
 }
 
 /// The greatest boundary of `text` at or below `at`.
