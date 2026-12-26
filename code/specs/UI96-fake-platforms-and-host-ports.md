@@ -1893,6 +1893,7 @@ A are accessibility and agent work beyond the pilot.
 | Reader transcript | one line per spoken element in reading order: name, role words, then states, for example `Save, button, dimmed`. Unnamed containers are silent, hidden subtrees are skipped, and values are not read yet |
 | Vectors | the three `HostButton` vectors pass in `input` mode. The `agent` mode is `NotLive(NoDriver)` until brick 8, so **no `HostButton` vector passes overall yet** |
 | Host text | `mosaic_kit::name_from_host` removes soft hyphen, LRM, RLM, ZWSP, MVS and tag characters, turns each run of white space into one space, trims, and then applies the name rule. It returns a typed error rather than invent a name |
+| Slot names | `mosaic_kit::name_slot!` takes a literal only |
 | Bundled catalogs | **still owed.** The kit loads no catalog. Until it does, a catalog string enters as `Remote`, which agents do not read by default |
 
 **Owed by brick 8**, found while building brick 7:

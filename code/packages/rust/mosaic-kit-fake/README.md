@@ -69,14 +69,14 @@ Each negative control was run: the check was removed and the named test failed.
 | CWE | Where it could bite | Test (in `tests/`) | Negative control |
 |---|---|---|---|
 | 862 operating what must not be operated | disabled or hidden press | `tier_a2.rs`: `mount_press_one_dispatch...`, `hidden_buttons_and_hidden_parents...` | dispatch on disabled, or ignore hidden parents |
-| 672 stale or foreign id | `press`, `remove`, `set_disabled` | `removed_foreign_and_unpressable_ids_are_typed_errors` | keep the binding after removal |
+| 672 stale or foreign id | `press`, `remove`, `set_disabled` | `removed_foreign_and_unpressable_ids_are_typed_errors` | none of its own: the tree refuses (its matrix) |
 | 20, 1284 bad fixture props | `InputDriver::start` | `vectors.rs`: `a_misspelt_or_hostile_fixture_is_never_mounted` | ignore unknown keys |
 | 441 a confused target | `act` | `steps_the_recorder_cannot_do...`, `two_buttons_of_one_name...` (driver unit test) | take the first match |
 | 290, 346 an input run passed off as an agent | driver slots | `the_input_driver_in_the_agent_slot_is_refused` | report `agent` as the mode |
 | 754 ignored failure | sink, clock | `faults.rs`: `a_refused_dispatch...`, `a_failed_clock...`; `vectors.rs` | record a refused dispatch as sent |
 | 770, 400 exhaustion | the log, the node list | `a_full_log_refuses...`, `a_screen_past_the_node_limit_is_refused` | remove the log cap |
 | 190 time arithmetic | records | `a_clock_that_runs_backwards...` (times are stored, never subtracted) | |
-| 532 text in logs and errors | `Debug`, `KitError` | `errors_and_debug_output_carry_no_text` | derive `Debug` on `Mounted` |
+| 532 text in logs and errors | `Debug`, `KitError` | `errors_and_debug_output_carry_no_text` | none of its own: names redact themselves, and records hold event names only |
 | 248, 129 panics | all of it | `properties.rs`: random operations, hostile fixtures | none of its own |
 
 Not applicable: 22 and 59 (no paths); 74, 79 and 94 (nothing is emitted as
