@@ -140,7 +140,7 @@ evidence" is required **in addition to** the exploit test. Codes:
 |---|---|
 | **S-NP** | the no-panic lint set (§3.9) denied on non-test code |
 | **S-NUM** | the numeric lint set (§3.9) denied |
-| **S-UNSAFE** | `#![forbid(unsafe_code)]` in every crate root, or the unsafe audit of §3.5 |
+| **S-UNSAFE** | `#![forbid(unsafe_code)]` in every library and binary crate root (the unsafe rule of §3.9), or the unsafe audit of §3.5 |
 | **S-CAP** | `ca-capability-analyzer-rs` clean against `required_capabilities.json` (CAP001–003) |
 | **S-DEP** | shipped dependency closure check (§3.9) |
 | **F:** *property* | a fuzz target (VER06; until then a seeded mutation loop) asserting the property on every input |
@@ -306,7 +306,7 @@ and a reviewer's judgement is not a reason.
 
 | reason | verified by |
 |---|---|
-| `forbid-unsafe` | checker: `#![forbid(unsafe_code)]` in every crate root of the package, and CAP002 clean |
+| `forbid-unsafe` | checker: the three conditions of the unsafe rule in §3.9, and CAP002 clean |
 | `capabilities-empty` | checker: `"capabilities": []` and S-CAP clean (closes path, command, temp-file and environment classes) |
 | `no-capability:<category>` | checker: no declared capability of that category |
 | `no-dependency:<family>` | checker: no crate of the named family (below) is in the shipped closure of §3.9, read from `cargo metadata` |
@@ -346,8 +346,22 @@ code may not.
 |---|---|
 | **S-NP** | clippy: `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo`, `unimplemented`, `indexing_slicing`, `string_slice`, `get_unwrap`, `unwrap_in_result`, `panic_in_result_fn`, `exit`, `let_underscore_must_use`, `mem_forget`; rustc: `unused_must_use` |
 | **S-NUM** | clippy: `arithmetic_side_effects`, `as_conversions`, `cast_possible_truncation`, `cast_possible_wrap`, `cast_sign_loss`, `cast_precision_loss`, `float_cmp`, `integer_division_remainder_used` where division by an input occurs |
-| **S-UNSAFE** | rustc: `unsafe_code = "forbid"`; in `host` crates instead: clippy `undocumented_unsafe_blocks`, `multiple_unsafe_ops_per_block`, rustc `unsafe_op_in_unsafe_fn` |
+| **S-UNSAFE** | rustc: `unsafe_code = "forbid"`, or `"deny"` under the unsafe rule below; in `host` crates instead: clippy `undocumented_unsafe_blocks`, `multiple_unsafe_ops_per_block`, rustc `unsafe_op_in_unsafe_fn` |
 | **S-DEP** | a script over `cargo metadata`: every package in the **shipped closure** (below) has `source == null` (path dependency). `cargo deny` (`sources`, `bans`) and `cargo audit` are ready-made tools for the same questions, and are required for any `host` crate that is allowed a shipped registry dependency such as `libc` |
+
+**The unsafe rule.** The allocator test binaries of §4.3 need `unsafe`, so
+"no unsafe" is stated over what each target is. A package meets it, and may
+close memory-safety rows as `forbid-unsafe`, when the checker verifies all
+three:
+
+1. `#![forbid(unsafe_code)]` is in every **library and binary** crate root:
+   `src/lib.rs`, `src/main.rs` and `src/bin/*`.
+2. `[lints]` sets `unsafe_code` to `"forbid"`, or to `"deny"` when, and only
+   when, the package has allocator test binaries. (`[lints]` also covers test
+   targets, and `forbid` cannot be relaxed by them.)
+3. `unsafe` appears only in the integration-test files that §4.3 names (the
+   allocator binaries), each use with a `// SAFETY:` comment. Each such file
+   relaxes the `deny` for itself with `#![allow(unsafe_code)]`.
 
 **The shipped closure.** S-DEP governs what ships to customers, not what only
 tests it. The closure starts at the crates that ship and follows **normal and
@@ -467,6 +481,9 @@ surprise*, rather than pretending every `Vec::push` is recoverable.
      is armed and disarmed through its own statics by the test that owns it.
    - `std::alloc::set_alloc_error_hook`, `#[no_mangle] malloc` and preload
      interposition remain forbidden.
+   - It is the only place `unsafe` is permitted in a package that otherwise
+     forbids it, and each use carries a `// SAFETY:` comment (the unsafe rule
+     of §3.9).
 6. **Residual risk, recorded and not called passed:** real exhaustion on an
    incidental allocation still aborts. The bound in step 3 is what keeps that
    out of a page's reach. A shared, injected allocation budget across
@@ -695,7 +712,8 @@ Input: the diff base. It needs no shared state file.
 7. **Exclusions.** Each `excluded` reason is from §3.8 and its mechanical
    condition holds. Any other reason is an error.
 8. **Static sets.** The package's `[lints]` table contains S-NP and S-NUM at
-   `deny`; S-UNSAFE holds or the package is of kind `host`; `expects` in the
+   `deny`; S-UNSAFE holds (all three conditions of the unsafe rule in §3.9) or the
+   package is of kind `host`; `expects` in the
    declaration equals the set of `#[expect]`/`#[allow]` of those lints found
    in library source.
 9. **Collaborators.** Every `pub trait` and every `&dyn`/`impl Fn` parameter
@@ -714,7 +732,7 @@ Exit codes: 0 clean; 1 findings; 2 the checker could not analyze (never a pass).
 | automatic today, or with the checker | needs review |
 |---|---|
 | S-NP, S-NUM through the existing clippy gate | whether each exploit test is a real attack through the real API |
-| `forbid(unsafe_code)`; capability analyzer; Miri on unsafe crates | whether each negative control proves anything |
+| the unsafe rule of §3.9; capability analyzer; Miri on unsafe crates | whether each negative control proves anything |
 | dependency closure | every `control: none` |
 | declaration exists, is complete, and every id has a test | whether `kinds` is right and complete |
 | 95% line and branch coverage (existing bar) | G3 and G5: is the state assertion meaningful? |
@@ -754,7 +772,7 @@ The tables are a work list, not the definition of completeness: §6.2 is.
 ### 7.1 Common to all four (now)
 
 1. Add `code/specs/<pkg>.hardening.json`.
-2. Add `#![forbid(unsafe_code)]` and the S-NP and S-NUM `[lints]` tables;
+2. Add `#![forbid(unsafe_code)]` to every library and binary crate root, and the S-NP and S-NUM `[lints]` tables;
    fix what they find (a grep finds about 44 `as` integer casts in the GIF sources and 64 in the JPEG sources).
 3. Name exploit tests per §2.2 and add controls.
 4. Run exploit tests in release as well as debug, in `BUILD`.
