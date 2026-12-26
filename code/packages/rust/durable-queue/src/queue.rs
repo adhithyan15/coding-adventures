@@ -251,7 +251,7 @@ impl<S: RecordStore> Queue<S> {
             let base = queue.policies.settings(&m.env.topic).backoff;
             for (subscription, d) in &m.deliveries {
                 if let (Some(s), true) = (subscription, d.failures > 0) {
-                    let until = mono.saturating_add(backoff(base, d.failures));
+                    let until = fence::deadline(mono, backoff(base, d.failures));
                     m.run.not_before.insert(s.clone(), until);
                 }
             }
@@ -753,7 +753,10 @@ impl<S: RecordStore> Queue<S> {
             let Some(m) = messages.get(&id) else {
                 return false;
             };
-            m.run.not_before.get(name).is_none_or(|&t| mono >= t)
+            m.run
+                .not_before
+                .get(name)
+                .is_none_or(|wait| wait.is_expired(mono))
                 && m.env.latest.as_ref().is_none_or(|l| !busy.contains(&l.0))
                 && options.accept.is_none_or(|accept| accept(&m.view()))
         };
@@ -1161,7 +1164,7 @@ impl<S: RecordStore> Queue<S> {
         let base = self.policies.settings(&m.env.topic).backoff;
         match m.deliveries.get(&Some(subscription.clone())) {
             Some(d) if d.state == DeliveryState::Waiting => {
-                let until = mono.saturating_add(backoff(base, d.failures));
+                let until = fence::deadline(mono, backoff(base, d.failures));
                 m.run.not_before.insert(subscription, until);
             }
             Some(Delivery {

@@ -125,7 +125,8 @@ lease stands; anything else is `StaleClaim` and changes nothing. A lease that
 expired or ended at reopen is over even if nobody else has claimed yet.
 
 **When a lease is over.** From the instant its deadline is reached on the
-monotonic clock, whether or not `maintain` has run: `ack`, `renew` and `release`
+monotonic clock (the deadline is DIO01's `Wait::after`, which is never early:
+one tick past reading plus length; back-off uses the same rule), whether or not `maintain` has run: `ack`, `renew` and `release`
 check the deadline themselves and write nothing. The `LeaseExpired` record (one
 failed attempt, backoff) is written by the next `claim_next` of that topic or
 `maintain`. Until then views still read `Leased`, and `cancel`, `reprioritize`

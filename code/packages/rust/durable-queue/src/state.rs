@@ -32,7 +32,7 @@ use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 
 use idempotency_store::{Begin, Note, Op, Outcome, Retention, Table};
-use mono_clock::Ticks;
+use mono_clock::Wait;
 use record_log::Position;
 use schedule_policy::{ItemId, ItemOrder, WallSecs};
 
@@ -85,7 +85,7 @@ pub(crate) struct Runtime {
     pub at: Option<Position>,
     pub leases: BTreeMap<SubscriptionId, Lease>,
     /// Backoff: not to be offered before this.
-    pub not_before: BTreeMap<SubscriptionId, Ticks>,
+    pub not_before: BTreeMap<SubscriptionId, Wait>,
 }
 
 /// A live message.

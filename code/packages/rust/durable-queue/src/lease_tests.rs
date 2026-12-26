@@ -224,7 +224,9 @@ fn a_lapsed_lease_is_dead_before_maintain_runs() {
     lapsed_lease_is_dead(Switches::SOUND);
 }
 
-/// The deadline itself is already past: the same boundary `maintain` uses.
+/// A lease lasts at least its length (the reading it started from was rounded
+/// down, so the deadline is one tick later), and then it is over: the same
+/// boundary `maintain` uses.
 #[test]
 fn a_lease_is_over_at_its_deadline_and_a_wall_jump_does_not_end_it() {
     let clocks = Clocks::default();
@@ -235,6 +237,8 @@ fn a_lease_is_over_at_its_deadline_and_a_wall_jump_does_not_end_it() {
     clocks.wall.set(1 << 40);
     assert_eq!(q.renew(&held), Ok(()));
     clocks.mono.set(LEASE);
+    assert_eq!(q.renew(&held), Ok(()), "not a tick early");
+    clocks.mono.set(2 * LEASE + 1);
     assert_eq!(q.ack(&held), Err(QueueError::StaleClaim));
 }
 
@@ -247,7 +251,7 @@ fn dead_consumers_do_not_keep_the_subscription_at_capacity() {
     let first = token(&mut q);
     token(&mut q);
     assert_eq!(claim(&mut q), Ok(Claim::AtCapacity));
-    clocks.mono.set(LEASE);
+    clocks.mono.set(LEASE + 1);
     assert_eq!(token(&mut q).id, first.id);
 }
 
@@ -294,7 +298,7 @@ fn fault_one(op: MediumOp, effect: MediumEffect, skip: u32) -> bool {
         let (mut q, ids) = seeded(&mut medium, &clocks, Switches::SOUND);
         let old = token(&mut q);
         token(&mut q);
-        clocks.mono.set(LEASE);
+        clocks.mono.set(LEASE + 1);
         // The step under test, in the process that is running.
         let _ = claim(&mut q);
         (old, ids)
@@ -389,7 +393,7 @@ fn two_workers(script: &[Step], switches: Switches) -> bool {
                         let other = held[1 - w].get(&c.view.id);
                         let own = held[w].get(&c.view.id);
                         // Nobody, this worker included, still stands on it.
-                        if other.into_iter().chain(own).any(|h| now < h.1) {
+                        if other.into_iter().chain(own).any(|h| h.1 != 0 && now <= h.1) {
                             return false;
                         }
                         held[w].insert(c.view.id, (c.token, now + LEASE));
@@ -405,7 +409,7 @@ fn two_workers(script: &[Step], switches: Switches) -> bool {
                         _ => q.release(&token, None),
                     };
                     // A standing lease is accepted, a lapsed one refused.
-                    let expected = match now < until {
+                    let expected = match until != 0 && now <= until {
                         true => Ok(()),
                         false => Err(QueueError::StaleClaim),
                     };
@@ -426,7 +430,7 @@ fn two_workers(script: &[Step], switches: Switches) -> bool {
             continue;
         }
         // Nothing is lost: drain without `maintain`.
-        clocks.mono.set(clocks.mono.get() + LEASE);
+        clocks.mono.set(clocks.mono.get() + LEASE + 1);
         while let Claim::Message(c) = claim(&mut q).unwrap() {
             q.ack(&c.token).unwrap();
         }

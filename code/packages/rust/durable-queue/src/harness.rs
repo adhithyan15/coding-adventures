@@ -832,7 +832,9 @@ impl Model {
     fn current(&self, t: (u64, u8, u64)) -> Result<(), Answer> {
         match self.delivery(t.0, Some(t.1)) {
             Ok(d)
-                if d.state == DeliveryState::Leased && d.fence == t.2 && self.mono < d.lease.0 =>
+                if d.state == DeliveryState::Leased
+                    && d.fence == t.2
+                    && !over(d.lease, self.mono) =>
             {
                 Ok(())
             }
@@ -1129,7 +1131,7 @@ impl Model {
         let mono = self.mono;
         let Some(&(_, id, ..)) = waiting
             .iter()
-            .find(|w| mono >= w.2 && w.3.is_none_or(|l| !busy.contains(&l.0)))
+            .find(|w| (w.2 == 0 || mono > w.2) && w.3.is_none_or(|l| !busy.contains(&l.0)))
         else {
             return Ok(Answer::NoneEligible);
         };
@@ -1163,7 +1165,7 @@ impl Model {
             .flat_map(|(&id, m)| {
                 m.deliveries
                     .iter()
-                    .filter(|(_, d)| d.state == DeliveryState::Leased && mono >= d.lease.0)
+                    .filter(|(_, d)| d.state == DeliveryState::Leased && over(d.lease, mono))
                     .filter_map(move |(&s, _)| Some((id, s?)))
             })
             .collect();
@@ -1381,6 +1383,13 @@ impl Invariants {
         }
         Ok(())
     }
+}
+
+/// Whether a `(until, length)` lease has ended. Time here moves in whole
+/// seconds and the queue's deadline is one tick past `until` (the reading it
+/// started from was rounded down), except for a lease of no length.
+fn over((until, length): (u64, u64), mono: u64) -> bool {
+    mono > until || (length == 0 && mono >= until)
 }
 
 /// A back-off hold is about waiting; it ends when the delivery stops waiting.
@@ -1809,14 +1818,14 @@ pub fn scenario() -> Vec<Act> {
         Ack { t: 0 },
         publish(4, 1, 1, None, Some((1, 2))),
         claim(1, 0),
-        Advance { secs: 30 },
+        Advance { secs: 31 },
         Maintain,
         Complete { n: 2, s: 0 },
         Compact,
         Restart,
         Advance { secs: 10 },
         claim(0, 0),
-        Advance { secs: 30 },
+        Advance { secs: 31 },
         Maintain,
         Advance { secs: 20 },
         claim(0, 0),

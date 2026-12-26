@@ -179,9 +179,9 @@ fn dq_q5_a_stale_token_changes_nothing() {
         SUBSCRIBE,
         publish(0, 0, 0),
         CLAIM,
-        Act::Advance { secs: 30 },
+        Act::Advance { secs: 31 },
         Act::Maintain,
-        Act::Advance { secs: 4 },
+        Act::Advance { secs: 5 },
         CLAIM,
         Act::Ack { t: 1 },
     ];

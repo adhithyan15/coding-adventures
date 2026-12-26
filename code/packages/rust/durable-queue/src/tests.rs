@@ -220,7 +220,7 @@ mod Q {
         with_queue(SOUND, |q, clocks| {
             let id = published(q, message("a", "t", 0));
             let first = taken(q, "t", "r");
-            clocks.sleep(30);
+            clocks.sleep(31);
             assert_eq!(
                 q.maintain(),
                 Ok(std::vec![Notice::LeaseReturned(id, sub("r"))])
@@ -232,7 +232,7 @@ mod Q {
                     scan_limited: false
                 }
             );
-            clocks.sleep(4);
+            clocks.sleep(5);
             let second = taken(q, "t", "r");
             assert!(second.fence > first.fence);
         });
@@ -243,11 +243,11 @@ mod Q {
         with_queue(SOUND, |q, clocks| {
             published(q, message("a", "t", 0));
             let slept = taken(q, "t", "r");
-            clocks.sleep(30);
+            clocks.sleep(31);
             q.maintain().unwrap();
             // Stale even before anyone else holds it.
             assert_eq!(q.ack(&slept), Err(QueueError::StaleClaim));
-            clocks.sleep(4);
+            clocks.sleep(5);
             let holder = taken(q, "t", "r");
             assert_eq!(q.ack(&slept), Err(QueueError::StaleClaim));
             assert_eq!(q.release(&slept, None), Err(QueueError::StaleClaim));
@@ -268,7 +268,7 @@ mod Q {
             clocks.sleep(29);
             assert_eq!(q.maintain(), Ok(std::vec![]));
             assert_eq!(claim(q, "t", "r"), Claim::Empty);
-            clocks.sleep(1);
+            clocks.sleep(2);
             q.maintain().unwrap();
             assert_eq!(q.renew(&t), Err(QueueError::StaleClaim));
         });
@@ -327,9 +327,9 @@ mod Q {
             published(q, message("b", "t", 0));
             for _ in 0..2 {
                 assert_eq!(taken(q, "t", "r").id, poison);
-                clocks.sleep(30);
+                clocks.sleep(31);
                 q.maintain().unwrap();
-                clocks.sleep(8);
+                clocks.sleep(9);
             }
             let dead: Vec<_> = q.dead(&topic("t")).collect();
             assert_eq!(dead.len(), 1);
@@ -551,9 +551,9 @@ fn mutant_accepting_a_stale_fence_is_caught() {
         |q, clocks| {
             published(q, message("a", "t", 0));
             let slept = taken(q, "t", "r");
-            clocks.sleep(30);
+            clocks.sleep(31);
             q.maintain().unwrap();
-            clocks.sleep(4);
+            clocks.sleep(5);
             taken(q, "t", "r");
             assert_eq!(q.ack(&slept), Err(QueueError::StaleClaim));
         },
@@ -595,7 +595,7 @@ where
         10 => q.unhold(ItemId(2), &sub("r")),
         11 => grab(q, "t", tokens),
         12 => {
-            clocks.sleep(30);
+            clocks.sleep(31);
             q.maintain().map(drop)
         }
         13 => grab(q, "done", tokens),
