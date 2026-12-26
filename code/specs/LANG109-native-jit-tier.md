@@ -8,6 +8,9 @@
 unsafe isolation, fault model), [LANG108](LANG108-iir-universal-target.md) (`IirEngine`, the HL, OP,
 CK and PE rules).
 
+The LANG107 G rules (§1.4), its unsafe-isolation rules (§6.4, UI01 to UI12) and E7a, cited below,
+are follow-ups on branch `claude/iir-lang107-followups`. They are not yet in the LANG107 on `main`.
+
 Code citations name a file under `code/packages/rust/`. They come from reading the source. Nothing
 was run, so every "today" claim is a claim about the code, not a test result.
 
@@ -374,7 +377,8 @@ repository's own ISA simulators, watched, and compared with the oracle.
 | NJ44 | **Ledger cells.** Simulated native results are columns of `iir-conformance-results.json` (LANG107 §4.2), named `native-jit/<target>` and `native-aot/<target>`, where `<target>` is `x86_64-sysv`, `x86_64-ms`, `aarch64-linux` or `aarch64-macos`. A cell has LANG107's `class`, `detail` and `issues`, plus `evidence`: `sim-checked` or `sim-unchecked`, taken from the NJ22 table so that the ledger bytes do not depend on the host. A run the simulator could not model is class `not-reached`. Hardware results go in the main-only job's report, not in the committed ledger. |
 
 **AOT scope.** The AOT cells cover the objects `aarch64-backend` and `x86_64-backend` emit for
-programs within §8, with their runtime symbols bound to simulator host hooks. The system linker and
+programs within §8, with their runtime symbols bound to simulator host hooks. An AOT cell reads a
+trap or a budget ending from the artifact's final report line, as LANG107 E7 and E7a say. The system linker and
 the linked C runtime are not simulated, and programs that need them are `not-run`. Other machine
 back ends are covered by their execution tests in the NJ22 table.
 
