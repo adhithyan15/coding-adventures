@@ -11,6 +11,8 @@ moslayout-compiler = { path = "../moslayout-compiler" }
 mosstyle-compiler = { path = "../mosstyle-compiler" }
 
 [dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 # Used only by the task-app acceptance tests, to resolve `pkg::P::C`
 # references the same way mosaic-compile's CLI does before handing a
 # layout to any backend emitter (UI34 §5).

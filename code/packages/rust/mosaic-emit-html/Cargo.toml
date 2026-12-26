@@ -13,6 +13,8 @@ mosstyle-compiler = { path = "../mosstyle-compiler" }
 serde_json = "1"
 
 [dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 # The TaskApp static-snapshot acceptance gate resolves package-qualified
 # components exactly as mosaic-compile does before invoking this emitter.
 mosaic-package-resolver = { path = "../mosaic-package-resolver" }

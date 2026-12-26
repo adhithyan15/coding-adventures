@@ -5004,6 +5004,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_guest_microbenchmark_support",
  "coding_adventures_microbenchmark",
+ "coding_adventures_test_bootstrap",
  "mosaic-analyzer",
  "mosaic-vm",
  "serde_json",
@@ -10671,6 +10672,7 @@ dependencies = [
 name = "mosaic-analyzer"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10684,6 +10686,7 @@ dependencies = [
 name = "mosaic-app-bindings"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
 ]
 
@@ -10691,6 +10694,7 @@ dependencies = [
 name = "mosaic-app-capi"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "serde",
  "serde_json",
@@ -10700,6 +10704,7 @@ dependencies = [
 name = "mosaic-app-conformance"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-capi",
  "mosaic-app-runtime",
  "mosaic-app-wasm",
@@ -10710,6 +10715,7 @@ dependencies = [
 name = "mosaic-app-runtime"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "serde",
  "serde_json",
 ]
@@ -10718,6 +10724,7 @@ dependencies = [
 name = "mosaic-app-wasm"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "serde",
  "serde_json",
@@ -10728,6 +10735,7 @@ name = "mosaic-compile"
 version = "0.1.0"
 dependencies = [
  "cli-builder",
+ "coding_adventures_test_bootstrap",
  "mosaic-analyzer",
  "mosaic-emit-compose",
  "mosaic-emit-flutter",
@@ -10750,6 +10758,7 @@ dependencies = [
 name = "mosaic-driver"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "moslayout-compiler",
  "mosmodel-compiler",
  "mosstyle-compiler",
@@ -10760,6 +10769,7 @@ dependencies = [
 name = "mosaic-emit-compose"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "moslayout-compiler",
  "mosmodel-compiler",
  "mosstyle-compiler",
@@ -10769,6 +10779,7 @@ dependencies = [
 name = "mosaic-emit-flutter"
 version = "0.2.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "moslayout-compiler",
  "mosmodel-compiler",
  "mosstyle-compiler",
@@ -10778,6 +10789,7 @@ dependencies = [
 name = "mosaic-emit-html"
 version = "0.3.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-analyzer",
  "mosaic-package-resolver",
  "mosaic-vm",
@@ -10792,6 +10804,7 @@ name = "mosaic-emit-paint"
 version = "0.1.0"
 dependencies = [
  "barcode-2d",
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10810,6 +10823,7 @@ dependencies = [
 name = "mosaic-emit-qt"
 version = "0.2.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "moslayout-compiler",
  "mosmodel-compiler",
  "mosstyle-compiler",
@@ -10819,6 +10833,7 @@ dependencies = [
 name = "mosaic-emit-react"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10837,6 +10852,7 @@ dependencies = [
 name = "mosaic-emit-swiftui"
 version = "0.5.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-package-resolver",
  "moslayout-compiler",
  "mosmodel-compiler",
@@ -10847,6 +10863,7 @@ dependencies = [
 name = "mosaic-emit-webcomponent"
 version = "0.2.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10865,6 +10882,7 @@ dependencies = [
 name = "mosaic-emit-xaml"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-package-resolver",
  "moslayout-compiler",
  "mosmodel-compiler",
@@ -10874,11 +10892,15 @@ dependencies = [
 [[package]]
 name = "mosaic-ios-project"
 version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "mosaic-lexer"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10888,6 +10910,7 @@ dependencies = [
 name = "mosaic-package-artifact-builder"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-bindings",
  "mosaic-emit-compose",
  "mosaic-emit-flutter",
@@ -10925,6 +10948,7 @@ dependencies = [
 name = "mosaic-package-resolver"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-package-manifest",
  "moslayout-compiler",
  "mosmodel-compiler",
@@ -10935,6 +10959,7 @@ dependencies = [
 name = "mosaic-parser"
 version = "0.2.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10947,6 +10972,7 @@ dependencies = [
 name = "mosaic-vm"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10968,6 +10994,7 @@ dependencies = [
 name = "moslayout-compiler"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10983,6 +11010,7 @@ name = "mosmodel-compiler"
 version = "0.1.2"
 dependencies = [
  "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",
@@ -10998,6 +11026,7 @@ name = "mosstyle-compiler"
 version = "0.1.1"
 dependencies = [
  "coding-adventures-lattice-transpiler",
+ "coding_adventures_test_bootstrap",
  "directed-graph",
  "grammar-tools",
  "lexer",

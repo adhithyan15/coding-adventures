@@ -5,3 +5,7 @@ edition = "2021"
 description = "Generate the Xcode project for a Mosaic app on iOS and iPadOS (UI89 §2.2)"
 
 [dependencies]
+
+[dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

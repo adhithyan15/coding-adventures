@@ -18,3 +18,7 @@ parser = { path = "../parser" }
 state-machine = { path = "../state-machine" }
 paint-instructions = { path = "../paint-instructions" }
 barcode-2d = { path = "../barcode-2d" }
+
+[dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

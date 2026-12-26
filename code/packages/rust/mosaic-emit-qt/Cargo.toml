@@ -8,3 +8,7 @@ description = "Qt backend: emits QML source from the Mosaic three-language pipel
 mosmodel-compiler = { path = "../mosmodel-compiler" }
 moslayout-compiler = { path = "../moslayout-compiler" }
 mosstyle-compiler = { path = "../mosstyle-compiler" }
+
+[dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

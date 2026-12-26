@@ -8,3 +8,7 @@ description = "Tokenizes .mosaic source using the grammar-driven lexer"
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 directed-graph = { path = "../directed-graph" }
+
+[dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

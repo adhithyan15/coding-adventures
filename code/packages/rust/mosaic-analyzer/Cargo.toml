@@ -12,3 +12,7 @@ lexer = { path = "../lexer" }
 directed-graph = { path = "../directed-graph" }
 parser = { path = "../parser" }
 state-machine = { path = "../state-machine" }
+
+[dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

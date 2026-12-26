@@ -10,4 +10,6 @@ moslayout-compiler = { path = "../moslayout-compiler" }
 mosmodel-compiler = { path = "../mosmodel-compiler" }
 
 [dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 tempfile = "3"

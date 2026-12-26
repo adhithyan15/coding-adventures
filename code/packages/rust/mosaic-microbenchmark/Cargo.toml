@@ -14,3 +14,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 [[bin]]
 name = "mosaic-microbenchmark"
 path = "src/bin/main.rs"
+
+[dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

@@ -16,5 +16,7 @@ serde_json     = "1"
 coding_adventures_bounded_json = { path = "../bounded-json" }
 
 [dev-dependencies]
+# In-repo test harness (no third-party code): counting allocator.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 # Pins RESERVED_EMIT_NAMES to the events the runtime intercepts (UI48 §7.1).
 mosaic-app-runtime = { path = "../mosaic-app-runtime" }
