@@ -1,0 +1,365 @@
+-- Accordion (mosaic-pkg-toolkit): the component contract.          UI95 template, pilot 3 of 3.
+--
+-- A vertical stack of panels, each a header button and a body text.  This is the template for
+-- a component with PARALLEL LISTS, a REPEATED GROUP of nodes and a slot the layout DOES NOT
+-- READ YET.  It describes Accordion 0.7 as it is, and section 9 lists what that exposes.
+-- Read Button.warrant first: it explains the conventions (`--| [VER04aa]` proposed lines, the
+-- <Roster>_<name> stand-ins and their _v1_pad, the `-- [VER04l] t"..."` twins).
+--
+-- ============================================================================================
+-- 1. THE IDEA
+-- ============================================================================================
+--
+--      Column #accordion                                  node 0
+--        Column #accordion-item        panel i            node 1 + 3i
+--          HostButton #accordion-header  (headers[i])     node 2 + 3i      fires onToggle(i)
+--          Text #accordion-body          (bodies[i])      node 3 + 3i
+--
+-- The host owns open-index.  A header click reports onToggle(index); the host opens, closes or
+-- switches.  In 0.7 the layout does not read open-index: every body is always drawn, and the
+-- host closes a panel by passing an empty body (Accordion.mll, "v0.7 limitation").
+--
+-- ============================================================================================
+-- 2. NAMES (checked against Accordion.mil / .mll / .<theme>.msl, both ways)
+-- ============================================================================================
+--
+--     mosaic.slot               headers, bodies, open-index
+--     mosaic.event              onToggle            mosaic.payload(onToggle)   index
+--     mosaic.part               #accordion, #accordion-item, #accordion-header, #accordion-body
+--     mosaic.tag                Column, HostButton, Text
+--     mosaic.theme              light, dark
+--     mosaic.state(<part>)      none
+--
+-- ============================================================================================
+-- 3. STATES, AND WHAT MOVES BETWEEN THEM
+-- ============================================================================================
+--
+-- No closed axis.  Open axes, cut into classes (each has a story and a claim):
+--
+--     headers      empty | one | many | at the limit (1024) | over the limit (refused)
+--     bodies       same length as headers | shorter (missing bodies draw as empty text)
+--                  | longer (the extra bodies are not drawn)
+--     open-index   -1 (all closed) | in range | stale: any other value
+--
+--     view            when                                 the reference reducer m_next, on onToggle(i)
+--     all-closed      open-index == -1                     opens i
+--     open(j)         0 <= open-index < len(headers)       i == j: closes (to -1); otherwise switches to i
+--     stale           anything else                        opens i
+--
+--                  onToggle(i)                 onToggle(i)
+--     all-closed --------------> open(i) --------------> all-closed
+--                                  |  onToggle(j), j != i
+--                                  +---------------------> open(j)
+--
+-- So at most one panel is open, by construction: the position is one number.
+--
+-- ============================================================================================
+-- 4. ERRORS: the UI95 prelude (MOS-C001..MOS-C004); see Button.warrant section 4.
+-- ============================================================================================
+-- Which error wins here: LIST_LIMIT_EXCEEDED for headers, then for bodies, then UNKNOWN_NODE.
+-- Lists of different lengths are NOT an error (section 3).
+--
+-- ============================================================================================
+-- 5. SEMANTICS THE TYPES CANNOT CARRY
+-- ============================================================================================
+-- The number of panels is len(headers).  bodies never adds or removes a panel.
+-- A header's accessible name is its text.  A body is text: role text, never interactive.
+-- Only header nodes fire.  The payload is the PANEL index, not the node index.
+-- Keyboard: every header is a stop, in panel order.  Bodies are not stops.
+--
+-- ============================================================================================
+-- 6. FAULTS (injected by the binding; UI95 section 6.4)
+-- ============================================================================================
+--     the host passes fewer bodies than headers   every header still renders; the body is empty
+--     the host ignores onToggle                   render of the same slots is unchanged
+--     onToggle is delivered twice                 the reducer closes again: state_toggle_twice_...
+--     the host keeps a stale open-index           nothing is drawn differently; never an error
+--     the kit refuses to build a node             Err or the whole tree; never a part of it
+--
+-- ============================================================================================
+-- 7. CWE MAP        cwe: <id> | <what addresses it> | <what is NOT covered>
+-- ============================================================================================
+-- Status of every row: open.  No binding exists.
+-- cwe: CWE-20  | input blocks; LIST_LIMIT_EXCEEDED | per-item text limit; ill-formed UTF-8
+-- cwe: CWE-79  | hostile_text_is_data | the platform's own escaping (the adapter, E6)
+-- cwe: CWE-125 | fault_missing_body_is_empty_text: bodies[i] past the end is empty, not a read | none
+-- cwe: CWE-129 | event_payload_is_in_range; stale open-index is not an error | none
+-- cwe: CWE-400 | max_list_items; bound rows (linear in the panels) | declared, not proved
+--
+-- ============================================================================================
+-- 8. NOT EXPRESSIBLE TODAY (recorded, not faked)
+-- ============================================================================================
+--   G1  No `map`/`all` (VER04k WX-D2): m_node(s, k) gives one node; claims quantify over k.
+--   G2  Mosaic's `number` is not an integer (VER04p): `open-index` is Int here.
+--   G3  No text type (VER04l) and no external names (VER04aa): as in Button.warrant.
+--   G4  What an UNBOUND slot means is undecided (mosaic-unbound-slot-semantics-v1 section 7).
+--       story_default below assumes the existing "Default" story (no fixtures at all) means
+--       empty lists; that story's meaning is otherwise not stated anywhere.
+--
+-- ============================================================================================
+-- 9. FINDINGS THIS CONTRACT EXPOSED (each needs an issue; none is claimed below)
+-- ============================================================================================
+--   A-F1  `open-index` is declared and never read (UI94 `unused-declaration`).  The claim
+--         state_open_index_is_not_read_yet PINS that, so the day the layout starts reading it
+--         the claim fails, the contract changes, and the version must be bumped (UI95 7.3).
+--   A-F2  A header does not report expanded or collapsed (no `expanded` state in the kernel).
+--   A-F3  What `bodies[i]` does past the end of `bodies` is not specified by UI29 and not tested
+--         on any backend.  This contract CHOOSES empty text (fault_missing_body_is_empty_text).
+--         UNVERIFIED against any backend: the claim may fail today, and that would be a bug.
+--   A-F4  The one existing story is "Default" with no fixtures: no header, no body, nothing to
+--         look at.  The stories below replace it.
+warrant mosaic_pkg_toolkit_Accordion v1
+  -- >>> UI95 prelude 1 (byte-identical in every component file; the gate compares it) >>>
+  error MosaicError = SLOT_LIMIT_EXCEEDED | LIST_LIMIT_EXCEEDED | NODE_LIMIT_EXCEEDED | UNKNOWN_NODE
+  --| [VER04aa] variant Role of mosaic.role = n"none" | n"button" | n"text" | n"group"
+  variant Role = Role_none | Role_button | Role_text | Role_group
+  record Paint(background: U32, color: U32, border_color: U32, opacity_permille: Int)
+  model max_text_bytes() -> Nat = 16384
+  model max_list_items() -> Nat = 1024
+  model max_nodes() -> Nat = 4096
+  -- <<< UI95 prelude 1 <<<
+
+  -- ---- names (section 2) ------------------------------------------------------------------
+  --| [VER04aa] variant Event of mosaic.event = n"onToggle"(index: Int)
+  --| [VER04aa]   payload n"onToggle" of mosaic.payload(n"onToggle"): index
+  variant Event = Event_onToggle(index: Int) | Event_v1_pad  -- pad: a v1 variant needs two constructors (VER04j 4.1)
+  --| [VER04aa] variant Part of mosaic.part = n"#accordion" | n"#accordion-item" | n"#accordion-header" | n"#accordion-body"
+  variant Part = Part_accordion | Part_accordion_item | Part_accordion_header | Part_accordion_body
+  --| [VER04aa] variant Tag of mosaic.tag = n"Column" | n"HostButton" | n"Text"
+  variant Tag = Tag_Column | Tag_HostButton | Tag_Text
+  --| [VER04aa] variant Theme of mosaic.theme = n"light" | n"dark"
+  variant Theme = Theme_light | Theme_dark
+  --| [VER04aa] record Slots of mosaic.slot (headers: List<Text>, bodies: List<Text>, n"open-index": Int)
+  record Slots(headers: List<Bytes>, bodies: List<Bytes>, open_index: Int)
+
+  -- UI95 node shape 1: the same eight fields, in this order, in every component file.
+  record Node(depth: Int, tag: Tag, part: Option<Part>, role: Role, name: Bytes, text: Bytes, disabled: Bool, selected: Option<Bool>)
+  variant View = View_all_closed | View_open(index: Int) | View_stale
+
+  -- ---- reference models (sections 3 and 5) --------------------------------------------------
+  model m_view(s: Slots) -> View = (if s.open_index == 0 - 1 then View_all_closed else (if s.open_index >= 0 and s.open_index < len(s.headers) then View_open(s.open_index) else View_stale))
+  model m_count(s: Slots) -> Int = 1 + 3 * len(s.headers)
+  -- Node k >= 1 is slot (k - 1) rem 3 of panel (k - 1) div 3.
+  model panel_of(k: Int) -> Int = unwrap_or(div(k - 1, 3), 0)
+  model slot_of(k: Int) -> Int = unwrap_or(rem(k - 1, 3), 0)
+  model text_at(xs: List<Bytes>, i: Int) -> Bytes = (match at(xs, i) with None -> b"" | Some(x) -> x)
+  model panel_node(s: Slots, i: Int, r: Int) -> Node = (if r == 0 then Node(1, Tag_Column, Some(Part_accordion_item), Role_none, b"", b"", false, None) else (if r == 1 then Node(2, Tag_HostButton, Some(Part_accordion_header), Role_button, text_at(s.headers, i), text_at(s.headers, i), false, None) else Node(2, Tag_Text, Some(Part_accordion_body), Role_text, b"", text_at(s.bodies, i), false, None)))
+  -- The node at pre-order index k, or None when the tree has no such node.
+  model m_node(s: Slots, k: Int) -> Option<Node> = (if k == 0 then Some(Node(0, Tag_Column, Some(Part_accordion), Role_none, b"", b"", false, None)) else (if k >= 1 and k < m_count(s) then Some(panel_node(s, panel_of(k), slot_of(k))) else None))
+  -- What activating node k sends to the host: only a header fires, with its panel's index.
+  model m_fires(s: Slots, k: Int) -> Option<Event> = (if k >= 1 and k < m_count(s) and slot_of(k) == 1 then Some(Event_onToggle(panel_of(k))) else None)
+  -- The j-th keyboard stop is the header of panel j.
+  model m_focus_at(s: Slots, j: Int) -> Option<Int> = (if j >= 0 and j < len(s.headers) then Some(2 + 3 * j) else None)
+  -- The reducer the host is expected to apply: toggle the panel, one open at most.
+  model m_next(s: Slots, e: Event) -> Slots = (match e with Event_onToggle(i) -> Slots(s.headers, s.bodies, (if s.open_index == i then 0 - 1 else i)) | Event_v1_pad -> s)
+  model no_text() -> List<Bytes> = []
+  model faq_headers() -> List<Bytes> = [b"5368697070696e67", b"52657475726e73", b"57617272616e7479"]  -- [VER04l] t"Shipping", t"Returns", t"Warranty"
+  model faq_bodies() -> List<Bytes> = [b"4f7264657273207368697020696e2074776f20646179732e", b"52657475726e2077697468696e20333020646179732e", b"54776f2079656172732c20706172747320616e64206c61626f75722e"]  -- [VER04l] t"Orders ship in two days.", t"Return within 30 days.", t"Two years, parts and labour."
+
+  -- ---- stories (UI95 5.2) ---------------------------------------------------------------------
+  model story_default() -> Slots = Slots(no_text(), no_text(), 0 - 1)
+  model story_three_panels() -> Slots = Slots(faq_headers(), faq_bodies(), 0 - 1)
+  model story_first_open() -> Slots = Slots(faq_headers(), faq_bodies(), 0)
+  model story_last_open() -> Slots = Slots(faq_headers(), faq_bodies(), 2)
+  model story_one_panel() -> Slots = Slots([b"44657461696c73"], [b"4f6e6c79206f6e652070616e656c2e"], 0)  -- [VER04l] t"Details", t"Only one panel."
+  model story_closed_by_empty_bodies() -> Slots = Slots(faq_headers(), [b"", b"52657475726e2077697468696e20333020646179732e", b""], 1)  -- [VER04l] t"", t"Return within 30 days.", t""
+
+  -- ---- hostile fixtures (each is also a generated story, tagged hostile) ----------------------
+  model hostile_fewer_bodies() -> Slots = Slots(faq_headers(), [b"4f7264657273207368697020696e2074776f20646179732e"], 0)  -- [VER04l] t"Orders ship in two days."
+  model hostile_no_bodies() -> Slots = Slots(faq_headers(), no_text(), 0)
+  model hostile_more_bodies() -> Slots = Slots([b"5368697070696e67"], faq_bodies(), 0)  -- [VER04l] t"Shipping"
+  model hostile_bodies_without_headers() -> Slots = Slots(no_text(), faq_bodies(), 0)
+  model hostile_stale_open_index() -> Slots = Slots(faq_headers(), faq_bodies(), 3)
+  model hostile_negative_open_index() -> Slots = Slots(faq_headers(), faq_bodies(), 0 - 7)
+  model hostile_right_to_left() -> Slots = Slots([b"d8b4d8add986", b"e280ae7478742e657865"], [b"d8a7d984d8b7d984d8a8d8a7d8aa", b""], 0)  -- [VER04l] t"\u{634}\u{62d}\u{646}", t"\u{202e}txt.exe", t"\u{627}\u{644}\u{637}\u{644}\u{628}\u{627}\u{62a}", t""
+  model hostile_markup() -> Slots = Slots([b"7b7b7b686561646572737d7d7d", b"6100620d0a63"], [b"3c696d67207372633d78206f6e6572726f723d616c6572742831292f2f", b"1b5b324a"], 1)  -- [VER04l] t"{{{headers}}}", t"a\0b\r\nc", t"<img src=x onerror=alert(1)//", t"\u{1b}[2J"
+  model hostile_panels_at_the_limit() -> Slots = Slots(replicate(b"68", 1024), replicate(b"62", 1024), 1023)  -- [VER04l] t"h", t"b"
+  model hostile_headers_over_the_limit() -> Slots = Slots(replicate(b"68", 1025), no_text(), 0)  -- [VER04l] t"h"
+  model hostile_bodies_over_the_limit() -> Slots = Slots([b"68"], replicate(b"62", 1025), 0)  -- [VER04l] t"h", t"b"
+
+  -- ---- operations ---------------------------------------------------------------------------
+  op render(s: Slots) -> Result<List<Node>, MosaicError>
+  op activate(s: Slots, node: Int) -> Result<Option<Event>, MosaicError>
+  op focus_order(s: Slots) -> Result<List<Int>, MosaicError>
+  op paint(theme: Theme, s: Slots, node: Int) -> Result<Paint, MosaicError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels render:
+    s public
+  labels activate:
+    s public
+    node public
+  labels focus_order:
+    s public
+  labels paint:
+    theme public
+    s public
+    node public
+
+  -- ---- hostile inputs -------------------------------------------------------------------------
+  input render.s:
+    hostile
+    rejects len(s.headers) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    rejects len(s.bodies) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input activate.s:
+    hostile
+    rejects len(s.headers) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    rejects len(s.bodies) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input activate.node:
+    hostile
+    rejects node < 0 with MosaicError.UNKNOWN_NODE
+    rejects node >= 1 + 3 * len(s.headers) with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+  input focus_order.s:
+    hostile
+    rejects len(s.headers) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    rejects len(s.bodies) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input paint.theme:
+    hostile
+    ensures no_panic, terminates
+  input paint.s:
+    hostile
+    rejects len(s.headers) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    rejects len(s.bodies) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input paint.node:
+    hostile
+    rejects node < 0 with MosaicError.UNKNOWN_NODE
+    rejects node >= 1 + 3 * len(s.headers) with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+
+  -- ---- bounds (illustrative coefficients: brick W2 measures and replaces them) ---------------
+  -- Linear in the number of panels, and independent of len(bodies) beyond that.
+  bound render:
+    output <= 1 + 3 * len(s.headers)
+    steps <= 8192 * len(s.headers) + 4096
+    heap <= 8192 * len(s.headers) + 4096
+    depth <= 16
+  bound activate:
+    steps <= 64 * len(s.headers) + 1024
+    heap <= 1024
+    depth <= 16
+  bound focus_order:
+    output <= len(s.headers)
+    steps <= 64 * len(s.headers) + 1024
+    heap <= 64 * len(s.headers) + 1024
+    depth <= 16
+  bound paint:
+    steps <= 64 * len(s.headers) + 4096
+    heap <= 1024
+    depth <= 16
+
+  -- ---- examples on the models alone (evaluated today, with no binding) -----------------------
+  example model_no_panels_is_one_node:
+    m_count(story_default()) == 1 and m_node(story_default(), 0) == Some(Node(0, Tag_Column, Some(Part_accordion), Role_none, b"", b"", false, None)) and m_node(story_default(), 1) == None
+  example model_three_panels_make_ten_nodes:
+    m_count(story_three_panels()) == 10 and m_node(story_three_panels(), 10) == None and m_node(story_three_panels(), 0 - 1) == None
+  example model_index_arithmetic:
+    panel_of(1) == 0 and slot_of(1) == 0 and panel_of(3) == 0 and slot_of(3) == 2 and panel_of(4) == 1 and slot_of(4) == 0 and panel_of(9) == 2 and slot_of(9) == 2
+  example model_item_header_body:
+    m_node(story_three_panels(), 4) == Some(Node(1, Tag_Column, Some(Part_accordion_item), Role_none, b"", b"", false, None)) and m_node(story_three_panels(), 5) == Some(Node(2, Tag_HostButton, Some(Part_accordion_header), Role_button, b"52657475726e73", b"52657475726e73", false, None))  -- [VER04l] t"Returns", t"Returns"
+  example model_body_is_text:
+    m_node(story_three_panels(), 6) == Some(Node(2, Tag_Text, Some(Part_accordion_body), Role_text, b"", b"52657475726e2077697468696e20333020646179732e", false, None))  -- [VER04l] t"Return within 30 days."
+  example model_missing_body_is_empty:
+    m_node(hostile_fewer_bodies(), 6) == Some(Node(2, Tag_Text, Some(Part_accordion_body), Role_text, b"", b"", false, None)) and m_count(hostile_fewer_bodies()) == 10
+  example model_extra_bodies_are_not_drawn:
+    m_count(hostile_more_bodies()) == 4 and m_count(hostile_bodies_without_headers()) == 1
+  example model_views:
+    m_view(story_three_panels()) == View_all_closed and m_view(story_last_open()) == View_open(2) and m_view(hostile_stale_open_index()) == View_stale and m_view(hostile_negative_open_index()) == View_stale and m_view(hostile_bodies_without_headers()) == View_stale
+  example model_only_headers_fire:
+    m_fires(story_three_panels(), 5) == Some(Event_onToggle(1)) and m_fires(story_three_panels(), 4) == None and m_fires(story_three_panels(), 6) == None and m_fires(story_three_panels(), 0) == None and m_fires(story_three_panels(), 10) == None
+  example model_focus:
+    m_focus_at(story_three_panels(), 0) == Some(2) and m_focus_at(story_three_panels(), 2) == Some(8) and m_focus_at(story_three_panels(), 3) == None
+  example model_reducer_opens_closes_switches:
+    m_next(story_three_panels(), Event_onToggle(0)) == story_first_open() and m_next(story_first_open(), Event_onToggle(0)) == story_three_panels() and m_next(story_first_open(), Event_onToggle(2)) == story_last_open()
+  example model_reducer_recovers_from_stale:
+    m_view(m_next(hostile_stale_open_index(), Event_onToggle(1))) == View_open(1)
+  example model_limit_is_inclusive:
+    len(hostile_panels_at_the_limit().headers) == max_list_items() and m_count(hostile_panels_at_the_limit()) == 3073 and m_count(hostile_panels_at_the_limit()) <= max_nodes()
+
+  -- ---- examples on the subject (E1; each needs a binding) -------------------------------------
+  example render_default_is_the_root_alone:
+    render(story_default()) == Ok([Node(0, Tag_Column, Some(Part_accordion), Role_none, b"", b"", false, None)])
+  example render_one_panel:
+    render(story_one_panel()) == Ok([Node(0, Tag_Column, Some(Part_accordion), Role_none, b"", b"", false, None), Node(1, Tag_Column, Some(Part_accordion_item), Role_none, b"", b"", false, None), Node(2, Tag_HostButton, Some(Part_accordion_header), Role_button, b"44657461696c73", b"44657461696c73", false, None), Node(2, Tag_Text, Some(Part_accordion_body), Role_text, b"", b"4f6e6c79206f6e652070616e656c2e", false, None)])  -- [VER04l] t"Details", t"Details", t"Only one panel."
+  example render_no_bodies_still_draws_every_header:
+    render(Slots([b"44657461696c73"], no_text(), 0)) == Ok([Node(0, Tag_Column, Some(Part_accordion), Role_none, b"", b"", false, None), Node(1, Tag_Column, Some(Part_accordion_item), Role_none, b"", b"", false, None), Node(2, Tag_HostButton, Some(Part_accordion_header), Role_button, b"44657461696c73", b"44657461696c73", false, None), Node(2, Tag_Text, Some(Part_accordion_body), Role_text, b"", b"", false, None)])  -- [VER04l] t"Details", t"Details", t"Details"
+  example render_headers_over_the_limit:
+    render(hostile_headers_over_the_limit()) == Err(MosaicError.LIST_LIMIT_EXCEEDED)
+  example render_bodies_over_the_limit:
+    render(hostile_bodies_over_the_limit()) == Err(MosaicError.LIST_LIMIT_EXCEEDED)
+  example activate_header_fires_its_panel_index:
+    activate(story_three_panels(), 8) == Ok(Some(Event_onToggle(2)))
+  example activate_open_header_still_fires:
+    activate(story_first_open(), 2) == Ok(Some(Event_onToggle(0)))
+  example activate_body_fires_nothing:
+    activate(story_three_panels(), 3) == Ok(None)
+  example activate_item_fires_nothing:
+    activate(story_three_panels(), 1) == Ok(None)
+  example activate_past_the_end:
+    activate(story_three_panels(), 10) == Err(MosaicError.UNKNOWN_NODE)
+  example activate_on_empty:
+    activate(story_default(), 1) == Err(MosaicError.UNKNOWN_NODE)
+  example focus_three_headers:
+    focus_order(story_three_panels()) == Ok([2, 5, 8])
+
+  -- ---- claims: what is rendered (E3) -----------------------------------------------------------
+  claim render_matches_the_model:
+    forall s: Slots, k: Int. match render(s) with Ok(t) -> len(t) == m_count(s) and at(t, k) == m_node(s, k) | Err(e) -> (match e with MosaicError.LIST_LIMIT_EXCEEDED -> len(s.headers) > max_list_items() or len(s.bodies) > max_list_items() | MosaicError.SLOT_LIMIT_EXCEEDED -> true | _ -> false)
+  claim render_is_pure:
+    forall s: Slots. render(s) == render(s)
+  claim hostile_text_is_data:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.headers)) => (match render(s) with Ok(t) -> (match at(t, 2 + 3 * i) with Some(h) -> Some(h.text) == at(s.headers, i) | None -> false) | Err(e) -> true)
+  claim bound_tree_size_is_linear:
+    forall s: Slots. match render(s) with Ok(t) -> len(t) == 1 + 3 * len(s.headers) and len(t) <= max_nodes() | Err(e) -> true
+
+  -- ---- claims: faults --------------------------------------------------------------------------
+  -- A-F3: the contract's choice for a body the host did not supply.
+  claim fault_missing_body_is_empty_text:
+    forall s: Slots, i: Int. (i >= len(s.bodies) and i < len(s.headers) and i >= 0) => (match render(s) with Ok(t) -> (match at(t, 3 + 3 * i) with Some(b) -> len(b.text) == 0 | None -> false) | Err(e) -> true)
+  claim fault_extra_bodies_change_nothing:
+    forall s: Slots, extra: Bytes. len(s.bodies) >= len(s.headers) => (match render(s) with Ok(t) -> (match render(Slots(s.headers, concat(s.bodies, [extra]), s.open_index)) with Ok(u) -> t == u | Err(e) -> len(s.bodies) + 1 > max_list_items()) | Err(e) -> true)
+
+  -- ---- claims: accessibility (E3) --------------------------------------------------------------
+  -- Role: a button per header, text per body.  Accessible name of a header: its own text.
+  -- Keyboard: every header, in panel order; bodies are never stops.
+  claim a11y_header_name_is_its_text:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.headers)) => (match render(s) with Ok(t) -> (match at(t, 2 + 3 * i) with Some(h) -> h.role == Role_button and Some(h.name) == at(s.headers, i) and not h.disabled | None -> false) | Err(e) -> true)
+  claim a11y_body_is_text:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.headers)) => (match render(s) with Ok(t) -> (match at(t, 3 + 3 * i) with Some(b) -> b.role == Role_text and b.selected == None | None -> false) | Err(e) -> true)
+  claim a11y_focus_order_matches_the_model:
+    forall s: Slots, j: Int. match focus_order(s) with Ok(f) -> len(f) == len(s.headers) and at(f, j) == m_focus_at(s, j) | Err(e) -> len(s.headers) > max_list_items() or len(s.bodies) > max_list_items()
+
+  -- ---- claims: events (E3) ---------------------------------------------------------------------
+  claim event_fires_match_the_model:
+    forall s: Slots, k: Int. match activate(s, k) with Ok(e) -> e == m_fires(s, k) | Err(x) -> (match x with MosaicError.UNKNOWN_NODE -> k < 0 or k >= m_count(s) | MosaicError.LIST_LIMIT_EXCEEDED -> len(s.headers) > max_list_items() or len(s.bodies) > max_list_items() | _ -> false)
+  claim event_payload_is_in_range:
+    forall s: Slots, k: Int. match activate(s, k) with Ok(e) -> (match e with Some(v) -> (match v with Event_onToggle(i) -> i >= 0 and i < len(s.headers) | Event_v1_pad -> false) | None -> true) | Err(x) -> true
+  claim event_does_not_depend_on_bodies_or_open_index:
+    forall s: Slots, k: Int, j: Int. activate(s, k) == activate(Slots(s.headers, s.bodies, j), k)
+
+  -- ---- claims: states --------------------------------------------------------------------------
+  -- A-F1: pins today's behaviour.  Replacing this claim is a contract change (UI95 7.3).
+  claim state_open_index_is_not_read_yet:
+    forall s: Slots, j: Int. render(s) == render(Slots(s.headers, s.bodies, j))
+  -- Lemmas about the models only (VER04m 3.3): no subject is called.
+  claim state_toggle_twice_from_closed_is_closed:
+    forall s: Slots, i: Int. i >= 0 => m_next(m_next(Slots(s.headers, s.bodies, 0 - 1), Event_onToggle(i)), Event_onToggle(i)).open_index == 0 - 1
+  claim state_toggle_in_range_is_never_stale:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.headers)) => (match m_view(m_next(s, Event_onToggle(i))) with View_stale -> false | View_all_closed -> s.open_index == i | View_open(j) -> j == i)
+  claim state_reducer_keeps_the_lists:
+    forall s: Slots, e: Event. m_next(s, e).headers == s.headers and m_next(s, e).bodies == s.bodies
+  -- E5: every binder is closed (a bounded Int), so all 6 points are checked, for three panels.
+  claim state_every_open_index_renders_ten_nodes:
+    forall j: Int | j >= 0 - 1 and j <= 4. match render(Slots(faq_headers(), faq_bodies(), j)) with Ok(t) -> len(t) == 10 | Err(e) -> false
+
+  -- ---- claims: paint ---------------------------------------------------------------------------
+  claim paint_header_and_body_text_are_not_the_background:
+    forall th: Theme, k: Int | k >= 2 and k <= 3. match paint(th, story_one_panel(), k) with Ok(p) -> p.color != p.background | Err(e) -> false

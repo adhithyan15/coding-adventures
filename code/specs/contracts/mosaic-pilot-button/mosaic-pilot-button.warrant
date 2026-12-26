@@ -1,0 +1,408 @@
+-- Button (mosaic-pkg-toolkit): the component contract.            UI95 template, pilot 1 of 3.
+--
+-- Every backend's generated Button, and Button.mil / Button.mll / Button.<theme>.msl themselves,
+-- are checked against THIS file.  UI95-mosaic-component-warrants.md says what a component
+-- contract must hold; the numbered sections below follow its checklist (UI95 section 3) in
+-- order, so a reviewer can tick them off.
+--
+-- HOW TO READ THIS FILE.
+--   * Everything from `warrant mosaic_pkg_toolkit_Button v1` down is Warrant v1 and is checked
+--     today by coding_adventures_warrant_grammar (parse, check_warrant, ground evaluation).
+--   * A line that starts  --| [VER04aa]  is PROPOSED SYNTAX (VER04aa, external names) and is
+--     NOT CHECKED BY ANY WARRANT CHECKER.  The v1 line under it is its stand-in.  A stand-in
+--     identifier is always  <Roster>_<name>  with every "-" written "_" and the sigil dropped:
+--     n".primary" of roster Variant is Variant_primary; n"#button" of Part is Part_button.
+--     A v1 variant needs two constructors (VER04j 4.1), so a roster of ONE name carries a pad,
+--     <Roster>_v1_pad.  It is not a name, no model returns it, and VER04aa removes it.
+--     mosaic-component-pilots/prototype/check_pilots.py holds the two spellings to each other and to the component sources.
+--   * A trailing  -- [VER04l] t"..."  comment gives the text a b"hex" literal on that line
+--     stands for (VER04l text literals are specified, not implemented).  The same tool re-checks
+--     every pair, so a wrong hex digit is an error, not a silent wrong test.
+--
+-- ============================================================================================
+-- 1. THE IDEA
+-- ============================================================================================
+--
+-- A component is a VALUE-IN, VALUE-OUT function.  It owns no state.  The host holds the slot
+-- values (the "position", as in contracts/state-machine) and passes them back on every render.
+--
+--      slots  ----------------> render      ---> the primitive tree (one row per node, pre-order)
+--      slots, node -----------> activate    ---> the event the host receives, or none
+--      slots  ----------------> focus_order ---> which nodes the keyboard reaches, in order
+--      slots, node -----------> states      ---> the style states active on that node
+--      theme, slots, node ----> paint       ---> the resolved colours of that node
+--
+--      slots, event ----------> m_next      ---> the slots the HOST is expected to hold next
+--                                                 (a model: the component never calls it)
+--
+--      HostButton #button (label: label, disabled: disabled, onClick -> onClick)
+--
+-- ============================================================================================
+-- 2. NAMES (UI94 R1: every name here is checked against the component sources, both ways)
+-- ============================================================================================
+--
+--     roster                 written as        declared by
+--     mosaic.slot            label             `slot label` in Button.mil
+--     mosaic.event           onClick           `emit onClick` in Button.mil
+--     mosaic.value(variant)  .primary          the `one-of` list of slot `variant`
+--     mosaic.value(size)     .sm               the `one-of` list of slot `size`
+--     mosaic.part            #button           a part mark in Button.mll
+--     mosaic.tag             HostButton        a tag used in Button.mll
+--     mosaic.state(#button)  primary           a `state` block of that part in a Button.<theme>.msl
+--     mosaic.theme           light             a Button.<theme>.msl file
+--     mosaic.role            button            the kernel role roster (UI95 prelude)
+--
+-- A name here that the sources do not declare is an error.  A name the sources declare that is
+-- missing here is an error.  Neither file may be the only one that knows a name.
+--
+-- ============================================================================================
+-- 3. STATES, AND WHAT MOVES BETWEEN THEM
+-- ============================================================================================
+--
+-- Closed axes: variant (8) x size (3) x disabled (2) = 48 points.  Every claim that quantifies
+-- only over these is checked on ALL 48 (E5 by exhaustion; with the two themes, 96).
+-- Open axis: label, any text of at most 16384 bytes.
+--
+--     view        when              activation of node 0     reaches the keyboard
+--     enabled     not disabled      fires onClick            yes
+--     disabled    disabled          fires nothing            no
+--
+-- Nothing the user does moves Button between views: the reference reducer m_next returns the
+-- slots unchanged.  Only the host changes `disabled`, `variant`, `size` or `label`.
+-- Hover, focus and pressed belong to the kernel primitive HostButton and are stated in ITS
+-- contract (UI95 section 9, brick W0); Button styles none of them.
+--
+-- ============================================================================================
+-- 4. ERRORS (UI95 prelude; append only; MOS-C001 onwards in declaration order)
+-- ============================================================================================
+--
+--     MOS-C001  SLOT_LIMIT_EXCEEDED   a text slot over 16384 bytes
+--     MOS-C002  LIST_LIMIT_EXCEEDED   a list slot over 1024 items
+--     MOS-C003  NODE_LIMIT_EXCEEDED   the tree would have more than 4096 nodes
+--     MOS-C004  UNKNOWN_NODE          a node index that is not in the rendered tree
+--
+-- An error is a bare case: it carries no slot value, text or count (CWE-209).
+-- Which error wins: slot limits in slot declaration order, then list limits, then the node
+-- limit, then UNKNOWN_NODE.  A failing render returns no partial tree.
+-- A value that is merely odd (an empty label, right-to-left text, control characters, text that
+-- looks like markup) is NOT an error: it renders, as data.
+--
+-- ============================================================================================
+-- 5. SEMANTICS THE TYPES CANNOT CARRY
+-- ============================================================================================
+--
+-- Tree rows.  render returns the nodes in pre-order; `depth` is 0 for the root.  `text` is what
+-- is drawn, `name` is the accessible name.  `selected` is None for a node that has no selected
+-- state at all, which is different from Some(false).
+-- Text is data.  `text` and `name` are the slot's bytes, unchanged: no trimming, no escaping,
+-- no interpolation.  Making them safe for a platform is the kit adapter's job (UI92 B4).
+-- Active states are listed in slot declaration order: variant, size, then disabled.
+-- Keyboard.  The gestures that activate a focused HostButton (click, Enter, Space) are the
+-- primitive's contract.  This file says only WHICH nodes are reachable and in what order.
+-- Paint.  Colours are 0xRRGGBBAA.  The contract promises relations between paints, never the
+-- values: a colour change is a patch release, not a contract change.
+--
+-- ============================================================================================
+-- 6. FAULTS (injected by the binding; UI95 section 6.4)
+-- ============================================================================================
+--     fault                                   what must still hold
+--     the kit refuses to build a node         render is Err or the whole tree; never a part of it
+--     render is called twice, or re-ordered   render_is_pure
+--     the host ignores onClick                nothing: Button keeps no state to go stale
+--     the host's handler throws               the next render of the same slots is unchanged
+--     a theme file cannot be read             a compile error (UI94 4.6), never a default paint
+--
+-- ============================================================================================
+-- 7. CWE MAP        cwe: <id> | <what addresses it> | <what is NOT covered>
+-- ============================================================================================
+-- Status of every row: open.  No binding exists, so nothing here has run against a backend.
+-- cwe: CWE-20  | input blocks; SLOT_LIMIT_EXCEEDED | ill-formed UTF-8 (needs Text, VER04l)
+-- cwe: CWE-79  | hostile_text_is_data; hostile_* fixtures | the real platform's escaping (E6, the adapter)
+-- cwe: CWE-116 | text and name are the slot bytes | per-backend escapers are UI92 B4's contract
+-- cwe: CWE-209 | the error enum has no payload | a lane's exception text
+-- cwe: CWE-400 | max_text_bytes; bound rows | declared, not proved
+-- cwe: CWE-451 | hostile_bidi_override renders as data | whether a platform draws it misleadingly
+--
+-- ============================================================================================
+-- 8. NOT EXPRESSIBLE TODAY (recorded, not faked)
+-- ============================================================================================
+--   G1  No text type or literal (VER04l): text is Bytes written in hex, with the t"..." twin.
+--   G2  No external names (VER04aa): rosters are v1 variants under stand-in identifiers.
+--   G3  No floats (VER04p): contrast ratio (WCAG 1.4.3) cannot be claimed; paint_text_is_not_the_
+--       background is the weaker statement that can.
+--   G4  A claim cannot observe pixels.  `paint` is the resolved style, not what a GPU drew (E6).
+--   G5  The story a model names is tied to its display name by a naming rule (UI95 5.2), not by
+--       a declaration.
+--
+-- ============================================================================================
+-- 9. FINDINGS THIS CONTRACT EXPOSED (each needs an issue; none is claimed below)
+-- ============================================================================================
+--   B-F1  Button.mil's comment says `disabled` "stops firing onClick".  Nothing tests it on any
+--         backend today.  event_disabled_never_fires is that test.
+--   B-F2  The slot `variant` and `size` have no default in the .mil (UI94 5.9 item 3), so "the
+--         base style is primary when the host omits this slot" is a comment, not a contract.
+--         This file therefore has no claim about an omitted slot.
+warrant mosaic_pkg_toolkit_Button v1
+  -- >>> UI95 prelude 1 (byte-identical in every component file; the gate compares it) >>>
+  error MosaicError = SLOT_LIMIT_EXCEEDED | LIST_LIMIT_EXCEEDED | NODE_LIMIT_EXCEEDED | UNKNOWN_NODE
+  --| [VER04aa] variant Role of mosaic.role = n"none" | n"button" | n"text" | n"group"
+  variant Role = Role_none | Role_button | Role_text | Role_group
+  record Paint(background: U32, color: U32, border_color: U32, opacity_permille: Int)
+  model max_text_bytes() -> Nat = 16384
+  model max_list_items() -> Nat = 1024
+  model max_nodes() -> Nat = 4096
+  -- <<< UI95 prelude 1 <<<
+
+  -- ---- names (section 2) ------------------------------------------------------------------
+  --| [VER04aa] variant Variant of mosaic.value(n"variant") = n".primary" | n".secondary" | n".success" | n".danger" | n".warning" | n".info" | n".light" | n".dark"
+  variant Variant = Variant_primary | Variant_secondary | Variant_success | Variant_danger | Variant_warning | Variant_info | Variant_light | Variant_dark
+  --| [VER04aa] variant Size of mosaic.value(n"size") = n".sm" | n".md" | n".lg"
+  variant Size = Size_sm | Size_md | Size_lg
+  --| [VER04aa] variant Event of mosaic.event = n"onClick"
+  variant Event = Event_onClick | Event_v1_pad  -- pad: a v1 variant needs two constructors (VER04j 4.1)
+  --| [VER04aa] variant Part of mosaic.part = n"#button"
+  variant Part = Part_button | Part_v1_pad  -- pad
+  --| [VER04aa] variant Tag of mosaic.tag = n"HostButton"
+  variant Tag = Tag_HostButton | Tag_v1_pad  -- pad
+  --| [VER04aa] variant State of mosaic.state(n"#button") = n"primary" | n"secondary" | n"success" | n"danger" | n"warning" | n"info" | n"light" | n"dark" | n"disabled" | n"sm" | n"md" | n"lg"
+  variant State = State_primary | State_secondary | State_success | State_danger | State_warning | State_info | State_light | State_dark | State_disabled | State_sm | State_md | State_lg
+  --| [VER04aa] variant Theme of mosaic.theme = n"light" | n"dark"
+  variant Theme = Theme_light | Theme_dark
+  --| [VER04aa] record Slots of mosaic.slot (label: Text, variant: Variant, size: Size, disabled: Bool)
+  record Slots(label: Bytes, variant: Variant, size: Size, disabled: Bool)
+
+  -- UI95 node shape 1: the same eight fields, in this order, in every component file.
+  record Node(depth: Int, tag: Tag, part: Option<Part>, role: Role, name: Bytes, text: Bytes, disabled: Bool, selected: Option<Bool>)
+  variant View = View_enabled | View_disabled
+
+  -- ---- reference models (sections 3 and 5) --------------------------------------------------
+  model m_view(s: Slots) -> View = (if s.disabled then View_disabled else View_enabled)
+  model m_count(s: Slots) -> Int = 1
+  -- The node at pre-order index k, or None when the tree has no such node.
+  model m_node(s: Slots, k: Int) -> Option<Node> = (if k == 0 then Some(Node(0, Tag_HostButton, Some(Part_button), Role_button, s.label, s.label, s.disabled, None)) else None)
+  -- What activating node k sends to the host.
+  model m_fires(s: Slots, k: Int) -> Option<Event> = (if k == 0 and not s.disabled then Some(Event_onClick) else None)
+  model no_focus() -> List<Int> = []
+  model m_focus(s: Slots) -> List<Int> = (if s.disabled then no_focus() else [0])
+  model state_of_variant(v: Variant) -> State = (match v with Variant_primary -> State_primary | Variant_secondary -> State_secondary | Variant_success -> State_success | Variant_danger -> State_danger | Variant_warning -> State_warning | Variant_info -> State_info | Variant_light -> State_light | Variant_dark -> State_dark)
+  model state_of_size(z: Size) -> State = (match z with Size_sm -> State_sm | Size_md -> State_md | Size_lg -> State_lg)
+  model no_states() -> List<State> = []
+  model m_states(s: Slots) -> List<State> = concat([state_of_variant(s.variant), state_of_size(s.size)], (if s.disabled then [State_disabled] else no_states()))
+  -- The reducer the host is expected to apply.  Button holds no state, so an event changes nothing.
+  model m_next(s: Slots, e: Event) -> Slots = (match e with Event_onClick -> s | Event_v1_pad -> s)
+  model with_disabled(s: Slots, d: Bool) -> Slots = Slots(s.label, s.variant, s.size, d)
+
+  -- ---- stories (UI95 5.2: `story_x_y` becomes the MosaicBook story "X y") --------------------
+  model story_primary() -> Slots = Slots(b"5072696d617279", Variant_primary, Size_md, false)  -- [VER04l] t"Primary"
+  model story_secondary() -> Slots = Slots(b"5365636f6e64617279", Variant_secondary, Size_md, false)  -- [VER04l] t"Secondary"
+  model story_success() -> Slots = Slots(b"53756363657373", Variant_success, Size_md, false)  -- [VER04l] t"Success"
+  model story_danger() -> Slots = Slots(b"44616e676572", Variant_danger, Size_md, false)  -- [VER04l] t"Danger"
+  model story_warning() -> Slots = Slots(b"5761726e696e67", Variant_warning, Size_md, false)  -- [VER04l] t"Warning"
+  model story_info() -> Slots = Slots(b"496e666f", Variant_info, Size_md, false)  -- [VER04l] t"Info"
+  model story_light() -> Slots = Slots(b"4c69676874", Variant_light, Size_md, false)  -- [VER04l] t"Light"
+  model story_dark() -> Slots = Slots(b"4461726b", Variant_dark, Size_md, false)  -- [VER04l] t"Dark"
+  model story_size_sm() -> Slots = Slots(b"53697a6520736d", Variant_primary, Size_sm, false)  -- [VER04l] t"Size sm"
+  model story_size_md() -> Slots = Slots(b"53697a65206d64", Variant_primary, Size_md, false)  -- [VER04l] t"Size md"
+  model story_size_lg() -> Slots = Slots(b"53697a65206c67", Variant_primary, Size_lg, false)  -- [VER04l] t"Size lg"
+  model story_disabled() -> Slots = Slots(b"44697361626c6564", Variant_primary, Size_md, true)  -- [VER04l] t"Disabled"
+
+  -- ---- hostile fixtures (UI92 6.2: each is also a generated story, tagged hostile) -----------
+  model hostile_empty_label() -> Slots = Slots(b"", Variant_primary, Size_md, false)  -- [VER04l] t""
+  model hostile_right_to_left() -> Slots = Slots(b"d985d8b1d8add8a8d8a7", Variant_primary, Size_md, false)  -- [VER04l] t"\u{645}\u{631}\u{62d}\u{628}\u{627}"
+  model hostile_bidi_override() -> Slots = Slots(b"e280ae7478742e657865", Variant_danger, Size_md, false)  -- [VER04l] t"\u{202e}txt.exe"
+  model hostile_control_characters() -> Slots = Slots(b"6100621b5b33316d0d0a63", Variant_primary, Size_md, false)  -- [VER04l] t"a\0b\u{1b}[31m\r\nc"
+  model hostile_markup() -> Slots = Slots(b"7b7b7b6c6162656c7d7d7d3c696d67207372633d78206f6e6572726f723d616c6572742831292f2f", Variant_primary, Size_md, false)  -- [VER04l] t"{{{label}}}<img src=x onerror=alert(1)//"
+  model hostile_label_at_the_limit() -> Slots = Slots(to_bytes(replicate(65u8, 16384)), Variant_primary, Size_lg, false)
+  model hostile_label_over_the_limit() -> Slots = Slots(to_bytes(replicate(65u8, 16385)), Variant_primary, Size_lg, false)
+
+  -- ---- operations ---------------------------------------------------------------------------
+  op render(s: Slots) -> Result<List<Node>, MosaicError>
+  op activate(s: Slots, node: Int) -> Result<Option<Event>, MosaicError>
+  op focus_order(s: Slots) -> Result<List<Int>, MosaicError>
+  op states(s: Slots, node: Int) -> Result<List<State>, MosaicError>
+  op paint(theme: Theme, s: Slots, node: Int) -> Result<Paint, MosaicError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  -- A component draws what the host gives it.  Nothing here is a secret.
+  labels render:
+    s public
+  labels activate:
+    s public
+    node public
+  labels focus_order:
+    s public
+  labels states:
+    s public
+    node public
+  labels paint:
+    theme public
+    s public
+    node public
+
+  -- ---- hostile inputs (section 4) -----------------------------------------------------------
+  input render.s:
+    hostile
+    rejects len(s.label) > max_text_bytes() with MosaicError.SLOT_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input activate.s:
+    hostile
+    rejects len(s.label) > max_text_bytes() with MosaicError.SLOT_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input activate.node:
+    hostile
+    rejects node != 0 with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+  input focus_order.s:
+    hostile
+    rejects len(s.label) > max_text_bytes() with MosaicError.SLOT_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input states.s:
+    hostile
+    rejects len(s.label) > max_text_bytes() with MosaicError.SLOT_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input states.node:
+    hostile
+    rejects node != 0 with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+  input paint.theme:
+    hostile
+    ensures no_panic, terminates
+  input paint.s:
+    hostile
+    rejects len(s.label) > max_text_bytes() with MosaicError.SLOT_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input paint.node:
+    hostile
+    rejects node != 0 with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+
+  -- ---- bounds (illustrative coefficients: brick W2 measures and replaces them) ---------------
+  bound render:
+    output <= 1
+    steps <= 16 * len(s.label) + 1024
+    heap <= 4 * len(s.label) + 1024
+    depth <= 16
+  bound activate:
+    steps <= 1024
+    heap <= 1024
+    depth <= 16
+  bound focus_order:
+    output <= 1
+    steps <= 1024
+    heap <= 1024
+    depth <= 16
+  bound states:
+    output <= 3
+    steps <= 1024
+    heap <= 1024
+    depth <= 16
+  bound paint:
+    steps <= 4096
+    heap <= 1024
+    depth <= 16
+
+  -- ---- examples on the models alone (evaluated today, with no binding) -----------------------
+  example model_primary_is_one_button:
+    m_node(story_primary(), 0) == Some(Node(0, Tag_HostButton, Some(Part_button), Role_button, b"5072696d617279", b"5072696d617279", false, None))  -- [VER04l] t"Primary", t"Primary"
+  example model_tree_has_one_node:
+    m_count(story_primary()) == 1 and m_node(story_primary(), 1) == None and m_node(story_primary(), 0 - 1) == None
+  example model_disabled_is_marked:
+    m_node(story_disabled(), 0) == Some(Node(0, Tag_HostButton, Some(Part_button), Role_button, b"44697361626c6564", b"44697361626c6564", true, None))  -- [VER04l] t"Disabled", t"Disabled"
+  example model_enabled_fires_click:
+    m_fires(story_primary(), 0) == Some(Event_onClick) and m_view(story_primary()) == View_enabled
+  example model_disabled_fires_nothing:
+    m_fires(story_disabled(), 0) == None and m_view(story_disabled()) == View_disabled
+  example model_focus:
+    m_focus(story_primary()) == [0] and len(m_focus(story_disabled())) == 0
+  example model_states_in_declaration_order:
+    m_states(story_danger()) == [State_danger, State_md] and m_states(story_disabled()) == [State_primary, State_md, State_disabled]
+  example model_size_states:
+    m_states(story_size_sm()) == [State_primary, State_sm] and m_states(story_size_lg()) == [State_primary, State_lg]
+  example model_reducer_changes_nothing:
+    m_next(story_primary(), Event_onClick) == story_primary()
+  example model_limit_is_inclusive:
+    len(hostile_label_at_the_limit().label) == max_text_bytes() and len(hostile_label_over_the_limit().label) == max_text_bytes() + 1
+  example model_hostile_text_is_kept_byte_for_byte:
+    m_node(hostile_markup(), 0) == Some(Node(0, Tag_HostButton, Some(Part_button), Role_button, hostile_markup().label, hostile_markup().label, false, None))
+
+  -- ---- examples on the subject (E1; each needs a binding) -------------------------------------
+  example render_primary:
+    render(story_primary()) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, b"5072696d617279", b"5072696d617279", false, None)])  -- [VER04l] t"Primary", t"Primary"
+  example render_disabled:
+    render(story_disabled()) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, b"44697361626c6564", b"44697361626c6564", true, None)])  -- [VER04l] t"Disabled", t"Disabled"
+  example render_empty_label:
+    render(hostile_empty_label()) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, b"", b"", false, None)])  -- [VER04l] t"", t""
+  example render_markup_is_text:
+    render(hostile_markup()) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, b"7b7b7b6c6162656c7d7d7d3c696d67207372633d78206f6e6572726f723d616c6572742831292f2f", b"7b7b7b6c6162656c7d7d7d3c696d67207372633d78206f6e6572726f723d616c6572742831292f2f", false, None)])  -- [VER04l] t"{{{label}}}<img src=x onerror=alert(1)//", t"{{{label}}}<img src=x onerror=alert(1)//"
+  example render_control_characters_survive:
+    render(hostile_control_characters()) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, b"6100621b5b33316d0d0a63", b"6100621b5b33316d0d0a63", false, None)])  -- [VER04l] t"a\0b\u{1b}[31m\r\nc", t"a\0b\u{1b}[31m\r\nc"
+  example render_label_at_the_limit:
+    render(hostile_label_at_the_limit()) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, hostile_label_at_the_limit().label, hostile_label_at_the_limit().label, false, None)])
+  example render_label_over_the_limit:
+    render(hostile_label_over_the_limit()) == Err(MosaicError.SLOT_LIMIT_EXCEEDED)
+  example activate_primary_fires_click:
+    activate(story_primary(), 0) == Ok(Some(Event_onClick))
+  example activate_disabled_fires_nothing:
+    activate(story_disabled(), 0) == Ok(None)
+  example activate_unknown_node:
+    activate(story_primary(), 1) == Err(MosaicError.UNKNOWN_NODE)
+  example activate_negative_node:
+    activate(story_primary(), 0 - 1) == Err(MosaicError.UNKNOWN_NODE)
+  example activate_limit_wins_over_unknown_node:
+    activate(hostile_label_over_the_limit(), 7) == Err(MosaicError.SLOT_LIMIT_EXCEEDED)
+  example focus_enabled:
+    focus_order(story_primary()) == Ok([0])
+  example focus_disabled:
+    focus_order(story_disabled()) == Ok(no_focus())
+  example states_danger:
+    states(story_danger(), 0) == Ok([State_danger, State_md])
+  example states_disabled:
+    states(story_disabled(), 0) == Ok([State_primary, State_md, State_disabled])
+
+  -- ---- claims: what is rendered (E3) -----------------------------------------------------------
+  claim render_matches_the_model:
+    forall s: Slots. match render(s) with Ok(t) -> len(t) == m_count(s) and at(t, 0) == m_node(s, 0) | Err(e) -> (match e with MosaicError.SLOT_LIMIT_EXCEEDED -> len(s.label) > max_text_bytes() | _ -> false)
+  claim render_is_pure:
+    forall s: Slots. render(s) == render(s)
+  claim hostile_text_is_data:
+    forall s: Slots. match render(s) with Ok(t) -> (match at(t, 0) with Some(n) -> n.text == s.label | None -> false) | Err(e) -> true
+
+  -- ---- claims: accessibility (E3) --------------------------------------------------------------
+  -- Role: button.  Accessible name: the slot `label`.  Keyboard: one stop, none when disabled.
+  claim a11y_role_and_name:
+    forall s: Slots. match render(s) with Ok(t) -> (match at(t, 0) with Some(n) -> n.role == Role_button and n.name == s.label and n.disabled == s.disabled | None -> false) | Err(e) -> true
+  claim a11y_focus_order_matches_the_model:
+    forall s: Slots. match focus_order(s) with Ok(f) -> f == m_focus(s) | Err(e) -> len(s.label) > max_text_bytes()
+
+  -- ---- claims: events (E3) ---------------------------------------------------------------------
+  claim event_click_fires_exactly_when_enabled:
+    forall s: Slots. match activate(s, 0) with Ok(e) -> e == m_fires(s, 0) | Err(x) -> len(s.label) > max_text_bytes()
+  claim event_disabled_never_fires:
+    forall s: Slots, k: Int. s.disabled => (match activate(s, k) with Ok(e) -> e == None | Err(x) -> true)
+  claim event_unknown_node_is_refused:
+    forall s: Slots, k: Int. (k != 0 and len(s.label) <= max_text_bytes()) => activate(s, k) == Err(MosaicError.UNKNOWN_NODE)
+
+  -- ---- claims: states (E5: every binder is a closed roster, so all 48 points are checked) -------
+  claim state_every_axis_point_renders:
+    forall v: Variant, z: Size, d: Bool. render(Slots(b"53617665", v, z, d)) == Ok([Node(0, Tag_HostButton, Some(Part_button), Role_button, b"53617665", b"53617665", d, None)])  -- [VER04l] t"Save", t"Save", t"Save"
+  claim state_active_states_match_the_model:
+    forall v: Variant, z: Size, d: Bool. states(Slots(b"53617665", v, z, d), 0) == Ok(m_states(Slots(b"53617665", v, z, d)))  -- [VER04l] t"Save", t"Save"
+  claim state_fires_only_when_enabled:
+    forall v: Variant, z: Size, d: Bool. activate(Slots(b"53617665", v, z, d), 0) == Ok(if d then None else Some(Event_onClick))  -- [VER04l] t"Save"
+  -- A lemma about the models only (VER04m 3.3): no subject is called, so it is never counted
+  -- as evidence about a backend.
+  claim state_click_changes_no_slot:
+    forall v: Variant, z: Size, d: Bool, e: Event. m_next(Slots(b"53617665", v, z, d), e) == Slots(b"53617665", v, z, d)  -- [VER04l] t"Save", t"Save"
+
+  -- ---- claims: paint (E5: 2 themes x 48 points) --------------------------------------------------
+  -- Pins #14639: the Disabled story once rendered pixel-identical to Primary.
+  claim paint_disabled_is_visible:
+    forall th: Theme, v: Variant, z: Size. paint(th, Slots(b"53617665", v, z, true), 0) != paint(th, Slots(b"53617665", v, z, false), 0)  -- [VER04l] t"Save", t"Save"
+  claim paint_text_is_not_the_background:
+    forall th: Theme, v: Variant, z: Size, d: Bool. match paint(th, Slots(b"53617665", v, z, d), 0) with Ok(p) -> p.color != p.background and p.opacity_permille > 0 and p.opacity_permille <= 1000 | Err(e) -> false  -- [VER04l] t"Save"
+  claim paint_ignores_the_label:
+    forall th: Theme, s: Slots. len(s.label) <= max_text_bytes() => paint(th, s, 0) == paint(th, Slots(b"", s.variant, s.size, s.disabled), 0)  -- [VER04l] t""

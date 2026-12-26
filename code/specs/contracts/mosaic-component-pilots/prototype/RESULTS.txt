@@ -1,0 +1,68 @@
+Button.warrant: OK parse+check; 115 declarations {"assume": 2, "bound": 5, "claim": 15, "error": 1, "example": 27, "input": 9, "labels": 5, "model": 34, "op": 5, "record": 3, "variant": 9}
+  examples: 11 evaluate true by ground model; 0 false; 16 not ground-evaluable {"CodegenError": 16}
+  TFV (VER04e example vectors): REFUSED CodegenError { code: W0701, kind: UnsupportedTarget("Unsupported operation for TFV: m_node"), span: (0, 0) }
+  claims classified (VER04h): 15
+SegmentedControl.warrant: OK parse+check; 115 declarations {"assume": 2, "bound": 4, "claim": 18, "error": 1, "example": 27, "input": 7, "labels": 4, "model": 39, "op": 4, "record": 3, "variant": 6}
+  examples: 14 evaluate true by ground model; 0 false; 13 not ground-evaluable {"CodegenError": 13}
+  TFV (VER04e example vectors): REFUSED CodegenError { code: W0702, kind: EvaluationError("Example body must be an equality assertion (op(...) == expected)"), span: (17886, 18021) }
+  claims classified (VER04h): 18
+Accordion.warrant: OK parse+check; 107 declarations {"assume": 2, "bound": 4, "claim": 18, "error": 1, "example": 25, "input": 7, "labels": 4, "model": 33, "op": 4, "record": 3, "variant": 6}
+  examples: 13 evaluate true by ground model; 0 false; 12 not ground-evaluable {"CodegenError": 12}
+  TFV (VER04e example vectors): REFUSED CodegenError { code: W0702, kind: EvaluationError("Example body must be an equality assertion (op(...) == expected)"), span: (17319, 17503) }
+  claims classified (VER04h): 18
+wcheck exit=0
+Button.warrant: PASS  {'rosters': 9, 'names': 36, 'text_pairs': 43, 'stories_matched': 12, 'stories': 12, 'hostile': 7, 'ops': 5, 'claims': 15}
+    control caught: contract misspells a part
+        -> [unknown-name] mosaic.part: `#buton` is in Button.warrant but the component does not declare it; did you mean `#button`?
+    control caught: contract misspells a one-of value
+        -> [unknown-name] mosaic.value(variant): `.primray` is in Button.warrant but the component does not declare it; did you mean `.primary`?
+    control caught: contract drops a slot
+        -> [uncovered-name] mosaic.slot: the component declares `disabled` and Button.warrant does not cover it
+    control caught: contract misspells a state
+        -> [unknown-name] mosaic.state(#button): `disabeld` is in Button.warrant but the component does not declare it; did you mean `disabled`?
+    control caught: component adds a one-of value
+        -> [uncovered-name] mosaic.value(variant): the component declares `.outline` and Button.warrant does not cover it
+    control caught: component renames the part in the layout
+        -> [uncovered-name] mosaic.part: the component declares `#buton` and Button.warrant does not cover it; did you mean `#button`?
+    control caught: component adds an event
+        -> [uncovered-name] mosaic.event: the component declares `onHover` and Button.warrant does not cover it
+    control caught: component retypes a slot
+        -> [type-mismatch] slot `disabled` is `text` in the .mil and `Bool` in the contract (expected `Text`)
+    control caught: one hex digit is wrong
+        -> [text-twin] line 196: b"5072696d617278" is not t"Primary"
+    control caught: stand-in drifts from the proposed line
+        -> [stand-in] variant Variant: v1 line has ['Variant_primary', 'Variant_secondary', 'Variant_success', 'Variant_danger', 'Variant_warning', 'Variant_info', 'Variant_light', 'Variant_drak'], the proposed line means ['Variant_primary', 'Variant_secondary', 'Variant_success', 'Variant_danger', 'Variant_warning', 'Variant_info', 'Variant_light', 'Variant_dark']
+    control caught: a story fixture changes
+        -> [story] `Danger`.variant: the stories file has 'warning', the contract has 'danger'
+    control caught: a story exists in the stories file only
+        -> [story] `Disabld` exists in the stories file and has no `story_disabld` model; did you mean `story_disabled`?
+    negative controls: 12/12 caught
+SegmentedControl.warrant: PASS  {'rosters': 7, 'names': 22, 'text_pairs': 50, 'stories_matched': 11, 'stories': 11, 'hostile': 10, 'ops': 4, 'claims': 18}
+    control caught: contract uses the camelCase spelling
+        -> [unknown-name] mosaic.slot: `selectedIndex` is in SegmentedControl.warrant but the component does not declare it; did you mean `selected-index`?
+    control caught: contract misspells a part
+        -> [unknown-name] mosaic.part: `#segmented-vertical-option-slected` is in SegmentedControl.warrant but the component does not declare it; did you mean `#segmented-vertical-option-selected`?
+    control caught: component adds a part
+        -> [uncovered-name] mosaic.part: the component declares `#segmented-row` and SegmentedControl.warrant does not cover it; did you mean `#segmented-root`?
+    control caught: component adds a payload field
+        -> [uncovered-name] mosaic.payload(onSelect): the component declares `label` and SegmentedControl.warrant does not cover it
+    control caught: component uses a new tag
+        -> [uncovered-name] mosaic.tag: the component declares `Stack` and SegmentedControl.warrant does not cover it
+    control caught: a theme adds a state
+        -> [uncovered-roster] mosaic.state(#segmented): the component declares ['disabled'] and the contract has no roster for it
+    control caught: a story fixture changes
+        -> [story] `Eight options`.selected-index: the stories file has 6, the contract has 7
+    negative controls: 7/7 caught
+Accordion.warrant: PASS  {'rosters': 7, 'names': 18, 'text_pairs': 35, 'stories_matched': 1, 'stories': 6, 'hostile': 11, 'ops': 4, 'claims': 18}
+    control caught: contract misspells an event
+        -> [unknown-name] mosaic.event: `onTogle` is in Accordion.warrant but the component does not declare it; did you mean `onToggle`?
+    control caught: contract drops a tag
+        -> [uncovered-name] mosaic.tag: the component declares `Text` and Accordion.warrant does not cover it
+    control caught: component drops a slot
+        -> [unknown-name] mosaic.slot: `open-index` is in Accordion.warrant but the component does not declare it
+    control caught: a theme misspells a part
+        -> theme `light` styles ['#accordion-bdy', '#accordion-body'] differently from the layout
+    negative controls: 4/4 caught
+node shape: identical in all three files
+prelude: byte-identical in all three files
+check_pilots exit=0

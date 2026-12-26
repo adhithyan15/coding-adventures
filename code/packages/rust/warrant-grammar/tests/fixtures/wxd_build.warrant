@@ -1,0 +1,64 @@
+-- WX-D1 sequence builders in generated evidence (VER04k 2.2): `replicate` and
+-- `to_bytes`, the two forms a zero-argument limit model is written with.
+warrant wxd_build v1
+  model letters(n: Int) -> Bytes = to_bytes(replicate(65u8, n))
+  model label_at_the_limit() -> Bytes = to_bytes(replicate(65u8, 16384))
+  model pairs(n: Int) -> List<(U8, Bytes)> = replicate((7u8, b"6162"), n)
+  -- Shapes for the agreement test of the generated meter with the ground
+  -- evaluator (VER04k 2.7): nesting, every value kind and every read.
+  error Big = TOO_LONG | BAD
+  record Pair(tag: U8, data: Bytes)
+  variant Tree = Leaf | Node(l: Bytes, r: Bytes)
+  model r1(n: Int) -> List<U8> = replicate(7u8, n)
+  model r2(a: Int, b: Int) -> List<List<U8>> = replicate(replicate(7u8, a), b)
+  model r3(a: Int, b: Int, c: Int) -> List<List<List<U8>>> = replicate(r2(a, b), c)
+  model bs(a: Int, b: Int) -> List<Bytes> = replicate(to_bytes(replicate(65u8, a)), b)
+  model step(op: Int, k: Int, xs: List<U8>) -> List<U8> = if op == 0 then take(xs, k) else if op == 1 then drop(xs, k) else if op == 2 then slice(xs, k, k) else if op == 3 then concat(xs, xs) else if op == 4 then concat(xs, replicate(7u8, k)) else if op == 5 then replicate(65u8, k) else if op == 6 and len(to_bytes(xs)) == k then [1u8, 2u8] else if op == 7 then unwrap_or(Some(xs), []) else (match Some(xs) with Some(y) -> y | None -> xs)
+  model chain(n: Int, o1: Int, k1: Int, o2: Int, k2: Int, o3: Int, k3: Int) -> List<U8> = step(o3, k3, step(o2, k2, step(o1, k1, replicate(9u8, n))))
+  model fail() -> Result<U8, Big> = Err(Big.TOO_LONG)
+  model size(t: Tree, n: Int) -> Int = match t with Leaf -> n | Node(l, r) -> len(concat(l, r)) + n
+  model boxes(a: Int, b: Int) -> Int = len(replicate((Pair(1u8, to_bytes(replicate(2u8, a))), Node(b"0102", b"")), b))
+  model trees(a: Int, b: Int) -> Int = len(replicate(size(Node(to_bytes(replicate(1u8, a)), b"00"), 1), b)) + size(Leaf, a)
+  model errors(n: Int) -> Int = len(replicate(fail(), n)) + (match fail() with Ok(v) -> 0 | Err(e) -> len(replicate(e, n)))
+  model options(a: Int, b: Int) -> Int = len(replicate(Some(be_bytes(shl(5u64, 3))), a)) + popcount(rotl(5u32, 1)) + (match (Some(replicate(1u8, b)), a) with (Some(x), y) -> len(x) + y | (None, _) -> 0)
+  model tag_of(p: Pair) -> Bytes = concat(p.data, p.data)
+  model fields(a: Int) -> Int = len(tag_of(Pair(1u8, to_bytes(replicate(3u8, a))))) + len((replicate(1u8, a), 0).0)
+  -- Reads copy: the read-copy guard of the ground evaluator.
+  model many(x: List<U8>) -> Int = len([x, x, x, x, x, x, x, x, x, x, x, x])
+  model reads(a: Int) -> Int = many(replicate(7u8, a))
+  -- One value wrapped twice: data without copies, for the exact data boundary.
+  -- (A list, not a tuple: a tuple of this size would hit the leaf cap first.)
+  model hoard(n: Int, k: Int, r: Int) -> List<List<Bytes>> = [replicate(to_bytes(replicate(65u8, n)), k), replicate(to_bytes(replicate(66u8, r)), 1)]
+  -- Work without much data, for the exact work boundary.
+  model spin(x: Bytes, s: Int) -> Int = len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, 65536)) + len(take(x, s))
+  model spins(s: Int) -> Int = spin(to_bytes(replicate(65u8, 65536)), s)
+  -- The leaf cap of a tuple.
+  model leafy(n: Int) -> (List<U8>, U8) = (replicate(1u8, n), 0u8)
+  -- `fixed<N>` copies its operand when the length matches, and not otherwise.
+  model fixes(x: Bytes, y: Bytes, n: Int, s: Int) -> Int = len(replicate(fixed<4096>(x), n)) + len(take(y, s))
+  model fixed_at(n: Int, s: Int) -> Int = fixes(to_bytes(replicate(65u8, 4096)), to_bytes(replicate(66u8, 8192)), n, s)
+  model fixed_of(a: Int, b: Int) -> Int = len(replicate(fixed<4>(to_bytes(replicate(65u8, a))), b)) + len(unwrap_or(fixed<4>(to_bytes(replicate(66u8, a))), b"00000000"))
+  -- Depth 64 (accepted) and 65 (refused), through calls and groups.
+  model hop1() -> List<U8> = ((((((((((hop2()))))))))))
+  model hop2() -> List<U8> = ((((((((((hop3()))))))))))
+  model hop3() -> List<U8> = ((((((((((hop4()))))))))))
+  model hop4() -> List<U8> = ((((((((((hop5()))))))))))
+  model hop5() -> List<U8> = ((((((((((deep_at()))))))))))
+  model deep_at() -> List<U8> = ((((((replicate(1u8, 1)))))))
+  model over1() -> List<U8> = ((((((((((over2()))))))))))
+  model over2() -> List<U8> = ((((((((((over3()))))))))))
+  model over3() -> List<U8> = ((((((((((over4()))))))))))
+  model over4() -> List<U8> = ((((((((((over5()))))))))))
+  model over5() -> List<U8> = ((((((((((deep_over()))))))))))
+  model deep_over() -> List<U8> = (((((((replicate(1u8, 1))))))))
+  op fill(n: U8) -> Bytes
+  labels fill:
+    n public
+  ensures fill:
+    result == to_bytes(replicate(65u8, to_int(n)))
+  example fill_three:
+    fill(3u8) == b"414141"
+  claim fill_matches_the_model:
+    forall n: U8. fill(n) == letters(to_int(n))
+  claim short_fills_are_short:
+    forall n: U8 | len(to_bytes(replicate(65u8, to_int(n)))) < 200. len(fill(n)) < 200
