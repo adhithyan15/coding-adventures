@@ -350,61 +350,129 @@ describe("§10 review round 3", () => {
     expect(dot).toContain('"\\u0301x"');
     expect(dot).toContain('"a\\u200b\\u0338"');
     expect(dot).toContain('"pa\u0301y"');
+    const spaced = new Graph();
+    spaced.addNode(" \u0338"); // a mark right after the table's leading \u0020
+    expect(toAsciiTable(spaced).split("\n")[2].trimEnd()).toBe("\\u0020\\u0338 | -");
   });
 
-  it("a removal that runs out of call stack changes nothing, or finishes", () => {
-    /** The state of a labeled graph, through its public API only. */
-    const state = (lg: LabeledDirectedGraph): string =>
-      JSON.stringify([lg.nodes(), lg.edges(), lg.underlying().edges(), lg.underlying().size]);
-    const build = (): LabeledDirectedGraph => {
-      const lg = new LabeledDirectedGraph();
+  it("a change that runs out of call stack changes nothing, or finishes", () => {
+    // A RangeError from a nearly full call stack can strike inside any
+    // mutation. The graph must then be exactly as it was -- including its
+    // hidden counters -- or exactly as the finished call leaves it. Each
+    // case is warmed up first (so the JIT has compiled and inlined it, which
+    // moves where the error can strike), then run at every stack depth
+    // across the edge, under 16 stack alignments 8 bytes apart.
+
+    /** How much budget is left: properties added until one is refused. */
+    const propertyRoom = (g: Graph): number => {
+      let n = 0;
+      try {
+        while (n < 500) g.setGraphProperty(`r${n++}`, "");
+      } catch (error) {
+        if (!(error instanceof DirectedGraphError)) throw error;
+      }
+      return n;
+    };
+    const edgeRoom = (lg: LabeledDirectedGraph): number => {
+      let n = 0;
+      try {
+        while (n < 500) lg.addEdge("r", "s", `l${n++}`);
+      } catch (error) {
+        if (!(error instanceof DirectedGraphError)) throw error;
+      }
+      return n;
+    };
+    const graphState = (g: Graph): string =>
+      JSON.stringify([
+        String(g),
+        g.edgesWeighted(),
+        g.graphPropertyList(),
+        g.nodes().map((n) => [n, g.nodePropertyList(n)]),
+        g.edges().map(([a, b]) => g.edgePropertyList(a, b)),
+        propertyRoom(g), // last: it changes the graph
+      ]);
+    const labeledState = (lg: LabeledDirectedGraph): string =>
+      JSON.stringify([lg.nodes(), lg.edges(), lg.underlying().edgesWeighted(), edgeRoom(lg)]);
+    const plain = (): Graph => {
+      const g = new Graph({ limits: { maxPropertyBytes: 60, maxProperties: 1024 } });
+      g.setGraphProperty("gp", "graph-level");
+      g.addNode("a", { na: "node-a" });
+      g.addEdge("a", "b", 1, { ea: "edge-ab" });
+      g.addEdge("c", "a");
+      return g;
+    };
+    const labeled = (): LabeledDirectedGraph => {
+      const lg = new LabeledDirectedGraph({ limits: { maxEdges: 12 } });
       lg.addEdge("a", "b", "x");
+      lg.addEdge("a", "b", "z");
       lg.addEdge("c", "a", "y");
+      lg.addEdge("a", "a", "self");
       return lg;
     };
+    const cases: [string, () => unknown, (g: never) => void, (g: never) => string][] = [
+      ["addNode", plain, (g: Graph) => g.addNode("n", { k: "v" }), graphState],
+      ["addEdge", plain, (g: Graph) => g.addEdge("b", "n", 2, { k: "v" }), graphState],
+      ["removeNode", plain, (g: Graph) => g.removeNode("a"), graphState],
+      ["removeEdge", plain, (g: Graph) => g.removeEdge("a", "b"), graphState],
+      ["setGraphProperty", plain, (g: Graph) => g.setGraphProperty("k", "v"), graphState],
+      ["setNodeProperty", plain, (g: Graph) => g.setNodeProperty("a", "na", "longer value"), graphState],
+      ["setEdgeProperty", plain, (g: Graph) => g.setEdgeProperty("a", "b", "k", "v"), graphState],
+      ["set weight", plain, (g: Graph) => g.setEdgeProperty("a", "b", "weight", 3), graphState],
+      ["removeGraphProperty", plain, (g: Graph) => g.removeGraphProperty("gp"), graphState],
+      ["removeNodeProperty", plain, (g: Graph) => g.removeNodeProperty("a", "na"), graphState],
+      ["removeEdgeProperty", plain, (g: Graph) => g.removeEdgeProperty("a", "b", "ea"), graphState],
+      ["L.addEdge", labeled, (lg: LabeledDirectedGraph) => lg.addEdge("b", "n", "w"), labeledState],
+      ["L.removeEdge one of two", labeled, (lg: LabeledDirectedGraph) => lg.removeEdge("a", "b", "x"), labeledState],
+      ["L.removeEdge last", labeled, (lg: LabeledDirectedGraph) => lg.removeEdge("c", "a", "y"), labeledState],
+      ["L.removeNode", labeled, (lg: LabeledDirectedGraph) => lg.removeNode("a"), labeledState],
+    ];
     const outcomes = new Set<string>();
-    for (const op of ["removeEdge", "removeNode"] as const) {
-      const before = state(build());
+    const bad: string[] = [];
+    for (const [name, build, op, state] of cases) {
+      const before = state(build() as never);
       const after = (() => {
-        const lg = build();
-        if (op === "removeEdge") lg.removeEdge("a", "b", "x");
-        else lg.removeNode("a");
-        return state(lg);
+        const g = build();
+        op(g as never);
+        return state(g as never);
       })();
-      /** Runs `op` on a fresh graph under `room` extra frames: did it throw? */
-      const attempt = (room: number): boolean => {
-        const lg = build();
-        let threw = false;
+      for (let warm = 0; warm < 3000; warm++) op(build() as never);
+      /** Runs the case under `room` extra frames and `pad` extra arguments. */
+      const attempt = (room: number, pad: number): boolean => {
+        const g = build();
         const at = (n: number): void => {
           if (n > 0) return at(n - 1);
-          if (op === "removeEdge") lg.removeEdge("a", "b", "x");
-          else lg.removeNode("a");
+          op(g as never);
         };
+        let threw = false;
         try {
-          at(room);
+          Reflect.apply(at, undefined, [room, ...new Array<number>(pad).fill(0)]);
         } catch (error) {
           if (!(error instanceof RangeError)) throw error;
           threw = true;
         }
-        expect(state(lg)).toBe(threw ? before : after);
-        outcomes.add(`${op}:${threw}`);
+        const now = state(g as never);
+        if (now !== (threw ? before : after)) bad.push(`${name} at ${room}+${pad}: ${now}`);
+        outcomes.add(`${name}:${threw}`);
         return threw;
       };
-      // Find where the stack runs out, coarsely, then try every depth across
-      // that edge: each one is a different point inside the removal.
       let room = 1 << 17;
-      while (room > 0 && attempt(room)) room = Math.floor(room / 2);
+      while (room > 0 && attempt(room, 0)) room = Math.floor(room / 2);
       let high = room * 2;
       while (high - room > 1) {
         const mid = Math.floor((room + high) / 2);
-        if (attempt(mid)) high = mid;
+        if (attempt(mid, 0)) high = mid;
         else room = mid;
       }
-      for (let r = Math.max(0, room - 50); r <= room + 300; r += 1) attempt(r);
+      for (let pad = 0; pad < 16; pad++) {
+        for (let r = Math.max(0, room - 40); r <= room + 40; r++) attempt(r, pad);
+      }
     }
-    // Both outcomes were seen for both operations, so the sweep crossed the
-    // point where the stack runs out (it is not vacuous).
-    expect([...outcomes].sort()).toEqual(["removeEdge:false", "removeEdge:true", "removeNode:false", "removeNode:true"]);
+    expect(bad.slice(0, 5)).toEqual([]);
+    // Every case both threw and finished somewhere in the sweep, so it
+    // crossed the point where the stack runs out (it is not vacuous).
+    for (const [name] of cases) {
+      expect([outcomes.has(`${name}:true`), outcomes.has(`${name}:false`)]).toEqual([true, true]);
+    }
   });
 
   it("isValidName refuses a limit that is not a number, and never runs the caller's code", () => {

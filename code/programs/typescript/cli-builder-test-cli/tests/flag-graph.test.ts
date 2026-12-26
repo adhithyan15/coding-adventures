@@ -112,3 +112,25 @@ describe("the requires graph", () => {
     expect(() => new SpecLoader("(test)", { limits, graphFactory: kit.graph }).loadFromObject(spec(true))).toThrow(SpecError);
   });
 });
+
+describe("the graph factory is the caller's own option", () => {
+  it("an inherited graphFactory is ignored, so a polluted prototype cannot choose the graph", () => {
+    const cyclic = {
+      cli_builder_spec_version: "1.0",
+      name: "tool",
+      description: "d",
+      flags: [
+        { id: "a", long: "one", description: "d", type: "boolean", requires: ["b"] },
+        { id: "b", long: "two", description: "d", type: "boolean", requires: ["a"] },
+      ],
+    };
+    // A factory whose graph never reports a cycle, offered only by
+    // inheritance (an object with its own prototype, so nothing global is
+    // changed).
+    const blind = () => ({ addNode() {}, addEdge() {}, hasCycle: () => false, transitiveClosure: () => new Set(), size: 0 });
+    const inherited = Object.create({ graphFactory: blind }) as object;
+    expect(() => new SpecLoader("(test)", inherited).loadFromObject(cyclic)).toThrow(SpecError);
+    const notAFunction = { graphFactory: 1 } as object;
+    expect(() => new SpecLoader("(test)", notAFunction).loadFromObject(cyclic)).toThrow(SpecError);
+  });
+});

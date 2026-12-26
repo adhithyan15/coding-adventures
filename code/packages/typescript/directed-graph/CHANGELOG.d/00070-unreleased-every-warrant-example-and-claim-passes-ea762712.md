@@ -139,6 +139,18 @@ A third review round found, and these are now fixed and tested:
 - `isValidName(text, max)` coerced a non-number `max` with the caller's code.
 - A property list read inherited array elements (holes).
 
+A fourth, verification review found the stack-exhaustion fix incomplete
+once the JIT compiles the code: inlining removes the calls that proved
+headroom, so the built-in `Map.delete` itself threw after the byte counter
+had been lowered (each such error leaked property budget), and the labeled
+graph's catch-and-restore needed `set`, heavier than the `delete` that had
+passed. Now every mutation changes state first with the call that can throw,
+follows it only with no-heavier built-in calls, and updates counters last;
+the restore is gone. The regression test covers all 15 mutators, warmed up,
+across 16 stack alignments, and reads hidden counters through the budget
+left. Also: a combining mark after the table's leading `\u0020` escape is
+escaped; `toString` no longer reads the overridable `size`.
+
 ### Migration
 
 Callers whose names can hold anything (state-machine, cli-builder) now give

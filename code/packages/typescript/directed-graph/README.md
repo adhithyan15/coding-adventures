@@ -120,8 +120,14 @@ hostile (`src/input.ts`):
 - **Private state.** Internal maps are `#private` fields and internal calls
   never go through overridable methods, so neither an outside write nor a
   subclass can change what the package stores, checks or draws.
-- **Removals are all-or-nothing even when the stack runs out.** A `RangeError`
-  from a nearly full call stack leaves the graph as it was.
+- **Changes are all-or-nothing even when the stack runs out.** A `RangeError`
+  from a nearly full call stack leaves the graph as it was, hidden counters
+  included, or finished. This holds by construction -- every mutation does
+  its first change with the call that can throw, then only no-heavier
+  built-in calls, then updates counters -- and by a test that runs every
+  mutator, warmed up, at every stack depth across the edge under 16 stack
+  alignments. It is evidence, not a proof: an engine could still deoptimize
+  between two built-in calls.
 - **Out of scope:** calling a method with a `this` that is not a graph
   (`Graph.prototype.nodes.call({})`) throws `TypeError`, as built-in methods
   such as `Map.prototype.get.call({})` do.

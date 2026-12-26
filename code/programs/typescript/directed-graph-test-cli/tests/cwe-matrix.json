@@ -83,7 +83,7 @@
       ["contract-rules", "orders by code point, not by UTF-16 unit"],
       ["sat-order", "the order formula is satisfiable exactly when the graph has no cycle"] ] },
     { "cwe": 755, "name": "Improper handling of exceptional conditions", "status": "tested", "evidence": [
-      ["red-team", "a removal that runs out of call stack changes nothing, or finishes"],
+      ["red-team", "a change that runs out of call stack changes nothing, or finishes"],
       ["fault-injection", "reports a non-contract throw and a change despite a refusal"],
       ["fault-injection", "a meter that throws does not change what the graph does"] ] },
     { "cwe": 770, "name": "Allocation without limits", "status": "tested", "evidence": [

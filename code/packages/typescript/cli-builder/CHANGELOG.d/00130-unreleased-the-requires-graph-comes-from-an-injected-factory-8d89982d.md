@@ -19,3 +19,6 @@ tests under the kit found no reliance on unpromised behaviour: cli-builder reads
 `hasCycle()`, and sorts `transitiveClosure` results by flag index itself. What the kit did
 expose is the type: `FlagGraph.graph` was declared as the class `Graph`, so no other graph
 could be injected; it is now the narrow interface.
+
+- `SpecLoader` takes `graphFactory` only as an own function property; an
+  inherited one (a polluted `Object.prototype`) or a non-function is ignored.

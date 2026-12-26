@@ -130,7 +130,12 @@ export class SpecLoader {
     this._specText = specText;
     this.limits = resolveLimits(options.limits);
     this._onGraphEdges = options.onGraphEdges;
-    this._makeGraph = options.graphFactory ?? newRequiresGraph;
+    // An own function only: an inherited `graphFactory` (a polluted
+    // Object.prototype) must not choose the graph.
+    this._makeGraph =
+      Object.hasOwn(options, "graphFactory") && typeof options.graphFactory === "function"
+        ? options.graphFactory
+        : newRequiresGraph;
   }
 
   /**

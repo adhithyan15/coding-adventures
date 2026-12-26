@@ -73,3 +73,7 @@
   (every depth across the edge must leave the graph unchanged or finished);
   `isValidName` with hostile limits; inherited array elements. The three
   structural ones fail on the previous package.
+- The stack-exhaustion test now covers every mutator (11 on Graph, 4 on the
+  labeled graph), warms each up so the JIT has compiled it, sweeps 16 stack
+  alignments, and measures the budget left so a drifted counter shows. It
+  fails on the round-3 package.

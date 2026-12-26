@@ -779,7 +779,14 @@ function tableCell(text: string): string {
   while (start < cell.length && cell.charCodeAt(start) === 0x20) start += 1;
   let end = cell.length;
   while (end > start && cell.charCodeAt(end - 1) === 0x20) end -= 1;
-  return "\\u0020".repeat(start) + cell.slice(start, end) + "\\u0020".repeat(cell.length - end);
+  let middle = cell.slice(start, end);
+  // A combining mark right after the leading escape would attach to its
+  // last "0": escape it like any mark after an escape.
+  if (start > 0 && middle.length > 0) {
+    const first = String.fromCodePoint(middle.codePointAt(0) as number);
+    if (MARK.test(first)) middle = escapeOne(first) + middle.slice(first.length);
+  }
+  return "\\u0020".repeat(start) + middle + "\\u0020".repeat(cell.length - end);
 }
 
 /**

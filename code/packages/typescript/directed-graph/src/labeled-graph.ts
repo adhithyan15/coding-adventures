@@ -157,11 +157,12 @@ export class LabeledDirectedGraph {
    * `NodeNotFoundError`. */
   removeNode(node: string): void {
     if (!this.#graph.hasNode(node)) throw new NodeNotFoundError();
-    // The label maps change first and the inner graph last, inside `try`.
-    // If the inner call throws -- a RangeError when the call stack is nearly
-    // full is the only way it can -- the label maps are put back, at the
-    // same stack depth at which they were just changed, so the two never
-    // disagree. (A red team found them disagreeing for good.)
+    // The inner graph changes first: its first change is the call that can
+    // throw (a RangeError when the call stack is nearly full). After it the
+    // label maps only lose entries -- `delete` after `delete`, never a
+    // heavier call after a lighter one -- and the counter is set last. A
+    // catch-and-restore was tried and is not safe: restoring needs `set`,
+    // which can need more stack than the `delete` that just passed.
     const outgoing = this.#labels.get(node);
     const incoming: [Map<string, Set<string>>, Set<string>][] = [];
     let removed = 0;
@@ -175,17 +176,10 @@ export class LabeledDirectedGraph {
         removed += labels.size;
       }
     }
+    this.#graph.removeNode(node);
     this.#labels.delete(node);
     for (const [targets] of incoming) targets.delete(node);
     this.#tripleCount -= removed;
-    try {
-      this.#graph.removeNode(node);
-    } catch (error) {
-      this.#tripleCount += removed;
-      for (const [targets, labels] of incoming) targets.set(node, labels);
-      if (outgoing !== undefined) this.#labels.set(node, outgoing);
-      throw error;
-    }
   }
 
   hasNode(node: string): boolean {
@@ -243,22 +237,16 @@ export class LabeledDirectedGraph {
   removeEdge(fromNode: string, toNode: string, label: string): void {
     const labelSet = this.#labelSet(fromNode, toNode);
     if (labelSet === undefined || !labelSet.has(label)) throw new EdgeNotFoundError();
-    labelSet.delete(label);
-    this.#tripleCount -= 1;
-    if (labelSet.size === 0) {
-      // The inner graph last, with the labels put back if it throws (see
-      // removeNode).
+    // The inner graph first, then deletes only, then the counter (see
+    // removeNode).
+    if (labelSet.size === 1) {
       const targets = this.#labels.get(fromNode) as Map<string, Set<string>>;
+      this.#graph.removeEdge(fromNode, toNode);
       targets.delete(toNode);
-      try {
-        this.#graph.removeEdge(fromNode, toNode);
-      } catch (error) {
-        targets.set(toNode, labelSet);
-        labelSet.add(label);
-        this.#tripleCount += 1;
-        throw error;
-      }
+    } else {
+      labelSet.delete(label);
     }
+    this.#tripleCount -= 1;
   }
 
   /** With a label, true if that triple is there; without one, true if the

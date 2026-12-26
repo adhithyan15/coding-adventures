@@ -582,8 +582,9 @@ export class Graph {
    * `PropertyLimitExceededError`. */
   setGraphProperty(key: string, value: GraphPropertyValue): void {
     const entries = this.#checkProperties([[key, value]], false);
-    this.#propertyBytes += this.#propertyGrowth(this.#graphProperties, entries);
-    this.#graphProperties.set(key, value);
+    const growth = this.#propertyGrowth(this.#graphProperties, entries);
+    this.#graphProperties.set(key, value); // the change first, the counter last
+    this.#propertyBytes += growth;
   }
 
   /** Removes one graph property; a missing key changes nothing. */
@@ -593,8 +594,12 @@ export class Graph {
 
   static #removeFrom(map: PropertyMap, key: string, graph: Graph): void {
     if (!map.has(key)) return;
-    graph.#propertyBytes -= utf8Length(key) + valueBytes(map.get(key) as GraphPropertyValue);
+    // The change itself comes first and the counter last: when the JIT
+    // inlines the byte count, the built-in `delete` is the first real call,
+    // and it can be what throws when the call stack is nearly full.
+    const freed = utf8Length(key) + valueBytes(map.get(key) as GraphPropertyValue);
     map.delete(key);
+    graph.#propertyBytes -= freed;
   }
 
   /** A node's properties as an object. `NodeNotFoundError`. */
@@ -615,8 +620,9 @@ export class Graph {
     const map = this.#nodeProperties.get(node);
     if (map === undefined) throw new NodeNotFoundError();
     const entries = this.#checkProperties([[key, value]], false);
-    this.#propertyBytes += this.#propertyGrowth(map, entries);
-    map.set(key, value);
+    const growth = this.#propertyGrowth(map, entries);
+    map.set(key, value); // the change first, the counter last
+    this.#propertyBytes += growth;
   }
 
   /** Removes one node property. `NodeNotFoundError`. */
@@ -657,8 +663,9 @@ export class Graph {
     }
     const map = (this.#edgeProperties.get(fromNode) as Map<string, PropertyMap>).get(toNode) as PropertyMap;
     const entries = this.#checkProperties([[key, value]], false);
-    this.#propertyBytes += this.#propertyGrowth(map, entries);
-    map.set(key, value);
+    const growth = this.#propertyGrowth(map, entries);
+    map.set(key, value); // the change first, the counter last
+    this.#propertyBytes += growth;
   }
 
   /** Removes one edge property; removing "weight" resets the weight to 1.
@@ -707,7 +714,7 @@ export class Graph {
   }
 
   toString(): string {
-    return `Graph(nodes=${this.size}, edges=${this.#edgeCount})`;
+    return `Graph(nodes=${this.#forward.size}, edges=${this.#edgeCount})`;
   }
 
   // ------------------------------------------------------------------
