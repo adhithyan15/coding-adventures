@@ -7,9 +7,19 @@
  * ids still load, cycle-check and validate exactly like ordinary ones, and
  * that an oversized scope is refused as a SpecLimitError, never as a graph
  * library error.
+ *
+ * Every test here runs under the directed-graph test kit (VER37 section
+ * 5.8): `shimTest` runs the body eleven times, and in each run the graph
+ * factory hands out a real graph whose UNPROMISED behaviour -- error text,
+ * extra error fields, how errors print, the step meter's counts -- is
+ * different. The kit's graph reaches cli-builder through the factory
+ * parameter of `buildFlagGraph`, `FlagValidator` and `SpecLoader`. If
+ * cli-builder ever relied on something the directed-graph contract does not
+ * promise, these tests would fail, naming the schedule and seed.
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { shimSuite } from "@coding-adventures/directed-graph-test-kit";
 import { buildFlagGraph } from "@coding-adventures/cli-builder/src/flag-graph.js";
 import { FlagValidator } from "@coding-adventures/cli-builder/src/flag-validator.js";
 import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
@@ -38,9 +48,19 @@ function flag(id: string, requires: string[] = []): FlagDef {
  * line breaks, a lone surrogate, longer than its default name limit). */
 const AWKWARD = ["a\u0000b", "line\nbreak", "\u2028", "\ud800", "x".repeat(2000)];
 
+/** The suite seed: fixed text, since no ver37-seed build step exists yet. */
+const shimTest = shimSuite({ seed: "cli-builder-test-cli/flag-graph", test: it });
+
 describe("the requires graph", () => {
-  it("indexes flags in order; the first flag with an id owns it", () => {
-    const fg = buildFlagGraph([flag("b", ["a", "missing"]), flag("a"), flag("b", ["b"])]);
+  it("is built by the real directed graph unless a factory is given", () => {
+    // The production default, outside the kit: a cycle is still a cycle.
+    const fg = buildFlagGraph([flag("a", ["b"]), flag("b", ["a"])]);
+    expect(fg.graph.hasCycle()).toBe(true);
+    expect([...fg.graph.transitiveClosure("f0")]).toEqual(["f1"]);
+  });
+
+  shimTest("indexes flags in order; the first flag with an id owns it", (kit) => {
+    const fg = buildFlagGraph([flag("b", ["a", "missing"]), flag("a"), flag("b", ["b"])], undefined, kit.graph);
     expect(fg.nodeOf("b")).toBe("f0");
     expect(fg.nodeOf("a")).toBe("f1");
     expect(fg.nodeOf("missing")).toBe(undefined);
@@ -49,27 +69,27 @@ describe("the requires graph", () => {
     expect(fg.graph.size).toBe(2);
   });
 
-  it("refuses a scope too big for the graph as a SpecLimitError", () => {
+  shimTest("refuses a scope too big for the graph as a SpecLimitError", (kit) => {
     const flags = [flag("a", ["b"]), flag("b", ["a"])];
-    expect(() => buildFlagGraph(flags, { maxNodes: 1, maxEdges: 10 })).toThrow(SpecLimitError);
-    expect(() => buildFlagGraph(flags, { maxNodes: 10, maxEdges: 1 })).toThrow(SpecLimitError);
-    expect(buildFlagGraph(flags, { maxNodes: 2, maxEdges: 2 }).edgeCount).toBe(2);
+    expect(() => buildFlagGraph(flags, { maxNodes: 1, maxEdges: 10 }, kit.graph)).toThrow(SpecLimitError);
+    expect(() => buildFlagGraph(flags, { maxNodes: 10, maxEdges: 1 }, kit.graph)).toThrow(SpecLimitError);
+    expect(buildFlagGraph(flags, { maxNodes: 2, maxEdges: 2 }, kit.graph).edgeCount).toBe(2);
   });
 
-  it("validates requirements between awkward ids, in declaration order", () => {
+  shimTest("validates requirements between awkward ids, in declaration order", (kit) => {
     const [p, q, r] = AWKWARD;
-    const validator = new FlagValidator([flag(p, [q]), flag(q, [r]), flag(r)], []);
+    const validator = new FlagValidator([flag(p, [q]), flag(q, [r]), flag(r)], [], kit.graph);
     const errors = validator.validate({ [p]: true }, ["tool"]);
     expect(errors.map((e) => e.errorType)).toEqual(["missing_dependency_flag", "missing_dependency_flag"]);
     expect(validator.validate({ [p]: true, [q]: true, [r]: true }, ["tool"])).toEqual([]);
   });
 
-  it("ignores a present id that is not in the scope", () => {
-    const validator = new FlagValidator([flag("a", ["b"]), flag("b")], []);
+  shimTest("ignores a present id that is not in the scope", (kit) => {
+    const validator = new FlagValidator([flag("a", ["b"]), flag("b")], [], kit.graph);
     expect(validator.validate({ ghost: true }, ["tool"])).toEqual([]);
   });
 
-  it("loads a spec whose ids are longer than a graph node name may be", () => {
+  shimTest("loads a spec whose ids are longer than a graph node name may be", (kit) => {
     // The loader refuses control characters in any spec string, but a caller
     // may raise maxNameBytes past the graph's 1024-byte name limit.
     const a = "a".repeat(2000);
@@ -85,10 +105,10 @@ describe("the requires graph", () => {
     });
     const limits = { maxNameBytes: 4096, maxStringBytes: 4096 };
     let edges = -1;
-    const loaded = new SpecLoader("(test)", { limits, onGraphEdges: (n) => { edges = n; } })
+    const loaded = new SpecLoader("(test)", { limits, onGraphEdges: (n) => { edges = n; }, graphFactory: kit.graph })
       .loadFromObject(spec(false));
     expect(loaded.flags.map((f) => f.id.length)).toEqual([2000, 2000]);
     expect(edges).toBe(1);
-    expect(() => new SpecLoader("(test)", { limits }).loadFromObject(spec(true))).toThrow(SpecError);
+    expect(() => new SpecLoader("(test)", { limits, graphFactory: kit.graph }).loadFromObject(spec(true))).toThrow(SpecError);
   });
 });
