@@ -1,0 +1,6 @@
+cargo fmt --package ingotg1-warrant -- --check
+cargo clippy --locked -p ingotg1-warrant --all-targets -- -D warnings
+set RUSTDOCFLAGS=-D warnings&& cargo doc --locked -p ingotg1-warrant --no-deps
+cargo test --locked -q -p ingotg1-warrant
+cargo run --locked --release -q -p ingotg1-warrant -- check
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
