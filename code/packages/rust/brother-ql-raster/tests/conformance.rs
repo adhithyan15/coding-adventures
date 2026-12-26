@@ -1,0 +1,121 @@
+//! The QL-800 dialect under the conformance kit every dialect must pass
+//! (PRN03), and the model check.
+
+mod common;
+
+use brother_ql_lang::table::LIMITS;
+use brother_ql_lang::TABLE;
+use brother_ql_raster::*;
+use command_stream::stream::{Event, Mode, StreamParser};
+use common::*;
+use print_raster::{Pixel, RasterSpec};
+use printer_dialect::testing::conformance::{check_dialect, Check, CompletionReplies, Fixture};
+use printer_dialect::{JobPhase, ModelMatch, StreamDialect, Verdict};
+
+/// Command ends, read by the strict table, not by the encoder.
+const GATE: QlGate = QlGate {
+    model: ModelLimits::QL_800,
+};
+
+fn command_ends(bytes: &[u8]) -> Option<Vec<usize>> {
+    let mut parser = StreamParser::new(&TABLE, Mode::Strict, LIMITS);
+    let mut ends = Vec::new();
+    let mut sink = |event: Event<'_>| -> Result<(), command_stream::Error> {
+        if let Event::Command(node) = event {
+            ends.push((node.offset + node.len) as usize);
+        }
+        Ok(())
+    };
+    parser.push(bytes, &mut sink).ok()?;
+    parser.finish(&mut sink).ok()?;
+    Some(ends)
+}
+
+fn reply(kind: StatusKind, phase: Phase, errors: u16, note: Notification) -> Vec<u8> {
+    let mut s = idle_status(62);
+    s.kind = kind;
+    s.phase = phase;
+    s.errors = ErrorSet(errors);
+    s.notification = note;
+    encode_status(&s).to_vec()
+}
+
+fn fixture() -> Fixture<Ql800, QlGate> {
+    use Notification::{CoolingStarted, None as Quiet};
+    use Phase::{Printing, Receiving};
+    use StatusKind as K;
+    let mut other = idle_status(62);
+    other.model_code = 0x39;
+    let mut a = page(696, 160);
+    a.set(0, 0, Pixel::Mono(true)).unwrap();
+    Fixture {
+        make: || Ql800::new(ModelLimits::QL_800),
+        gate: GATE,
+        identity: identity(),
+        media: media(62),
+        pages: vec![a, page(100, 30)],
+        refused_page: RasterSpec::mono(697, 200, 300),
+        replies: vec![
+            (reply(K::Reply, Receiving, 0, Quiet), Verdict::Continue),
+            (reply(K::PhaseChange, Printing, 0, Quiet), Verdict::Busy),
+            (reply(K::Completed, Printing, 0, Quiet), Verdict::PageDone),
+            (
+                reply(K::PhaseChange, Receiving, 0, Quiet),
+                Verdict::ReadyForNext,
+            ),
+            (
+                reply(K::Notification, Printing, 0, CoolingStarted),
+                Verdict::Extend,
+            ),
+            (reply(K::Error, Receiving, 1 << 12, Quiet), Verdict::Error),
+            (reply(K::Error, Receiving, 1, Quiet), Verdict::Error),
+            (reply(K::TurnedOff, Receiving, 0, Quiet), Verdict::Lost),
+        ],
+        other_model: encode_status(&other).to_vec(),
+        completion_replies: CompletionReplies::Sends(vec![reply(K::Completed, Printing, 0, Quiet)]),
+        command_ends,
+    }
+}
+
+#[test]
+fn ql800_passes_the_kit() {
+    let passed = check_dialect(&fixture()).unwrap();
+    assert!(passed.job_bytes > 16_000, "{passed:?}");
+    assert!(passed.boundaries >= 4 && passed.samples == 8 && passed.refusals == 3);
+}
+
+/// The fixture itself is checked: claiming a sibling's reply is the expected
+/// model, or the reverse, fails.
+#[test]
+fn the_kit_notices_a_swapped_model() {
+    let mut f = fixture();
+    f.other_model = encode_status(&idle_status(62)).to_vec();
+    assert_eq!(check_dialect(&f).unwrap_err().check, Check::Model);
+}
+
+#[test]
+fn only_the_ql800_model_code_is_expected() {
+    for code in 0..=255u8 {
+        let mut s = idle_status(62);
+        s.model_code = code;
+        let mut d = Ql800::new(ModelLimits::QL_800);
+        let got = d.interpret(
+            &parse_status(&encode_status(&s)).unwrap(),
+            JobPhase::Preflight,
+        );
+        let want = if code == MODEL_QL800 {
+            ModelMatch::Expected
+        } else {
+            ModelMatch::Other
+        };
+        assert_eq!(got.model, want, "{code:#x}");
+    }
+}
+
+#[test]
+fn the_resolved_media_say_the_configured_margin() {
+    let mut d = Ql800::new(ModelLimits::QL_800);
+    d.feed_margin_dots = 100;
+    let media = d.capabilities(&identity()).media.resolved;
+    assert!(!media.is_empty() && media.iter().all(|m| m.offset_y_px == 100));
+}
