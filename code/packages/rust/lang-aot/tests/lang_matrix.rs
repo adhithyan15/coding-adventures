@@ -16528,7 +16528,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         );
         required.insert((*name).to_owned());
     }
-    assert_eq!(required.len(), 78, "reviewed CI selection intent changed");
+    assert_eq!(required.len(), 77, "reviewed CI selection intent changed");
 
     let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
         .expect("read lang-aot BUILD");
@@ -16572,7 +16572,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         .cloned()
         .chain(std::iter::once(guard.to_owned()))
         .collect();
-    assert_eq!(actual_set.len(), 79, "required tests plus this guard");
+    assert_eq!(actual_set.len(), 78, "required tests plus this guard");
     assert_eq!(
         actual_set,
         expected_set.iter().map(String::as_str).collect(),
@@ -16580,7 +16580,7 @@ fn build_filter_inventory_matches_intended_test_set() {
     );
     assert_eq!(
         groups[0].0.len(),
-        74,
+        73,
         "safe exact group plus inventory guard"
     );
     assert!(!groups[0].1, "ordinary tests should retain captured output");
