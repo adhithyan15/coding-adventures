@@ -42,13 +42,19 @@ import {
   setSelectValue,
 } from "./forms.js";
 import { ELEMENT_CLASSES } from "./registry.js";
+import { setInnerHTML, serialize } from "./markup.js";
+import { computedStyle, inlineStyle } from "./styles.js";
+import { CSSStyleDeclaration } from "./style.js";
+import { isElement } from "./element.js";
+import type { Element } from "./element.js";
 import { closest, matches, querySelector, querySelectorAll } from "./selectors.js";
 import { stepOf } from "./meter.js";
 import type { DomEnvMeter } from "./meter.js";
-import { CONSTRUCT, Node, Text } from "./node.js";
+import { Comment, CONSTRUCT, Node, Text } from "./node.js";
 import { Realm } from "./realm.js";
 import type { Behaviour } from "./realm.js";
-import { EventTarget } from "./target.js";
+import { EventTarget, realmOf } from "./target.js";
+import { DomError } from "./errors.js";
 import type { EventListenerValue, ListenerOptions } from "./target.js";
 
 export interface DomEnvironmentOptions {
@@ -76,6 +82,9 @@ export type DomEnvironment = Readonly<typeof ELEMENT_CLASSES> &
     readonly EventTarget: typeof EventTarget;
     readonly Node: typeof Node;
     readonly Text: typeof Text;
+    readonly Comment: typeof Comment;
+    readonly CSSStyleDeclaration: typeof CSSStyleDeclaration;
+    readonly getComputedStyle: (element: Element, pseudoElement?: string | null) => CSSStyleDeclaration;
     readonly FormData: typeof FormData;
     /** The `window`'s own listener methods; they need no `this`. */
     readonly addEventListener: (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions) => void;
@@ -121,6 +130,9 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     closest,
     querySelector,
     querySelectorAll,
+    serialize,
+    setInnerHTML,
+    style: inlineStyle,
   });
   const realm = new Realm(createDomEnvBudget(budget), stepOf(meter), window, report, behaviour);
   windowTarget = new EventTarget(CONSTRUCT, realm, window);
@@ -129,7 +141,17 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     EventTarget,
     Node,
     Text,
+    Comment,
+    CSSStyleDeclaration,
     FormData,
+    getComputedStyle: Object.freeze((element: Element, pseudo?: string | null): CSSStyleDeclaration => {
+      // This environment's elements only: it is this budget that pays.
+      if (typeof element !== "object" || element === null || !isElement(element)) {
+        throw new TypeError("dom-env getComputedStyle: not an element");
+      }
+      if (realmOf(element) !== realm) throw new DomError("WrongDocumentError", "getComputedStyle");
+      return computedStyle(realm, element, pseudo);
+    }),
     ...ELEMENT_CLASSES,
     ...EVENT_CLASSES,
     addEventListener: Object.freeze(

@@ -5,10 +5,10 @@ A repo-owned DOM for testing React apps, specified in
 `jsdom` under React DOM and Testing Library. It executes nothing, fetches
 nothing and persists nothing.
 
-**Status: slices 2 to 5 of BR05 §9: the node tree, `Document`, events, forms
-and selectors.** Style and markup (6), mutation observation (7)
-and the `test-bootstrap --dom` runner option (8) are not built. React has not
-been run against it: that is slice 8.
+**Status: slices 2 to 6 of BR05 §9: the node tree, `Document`, events, forms,
+selectors, style and markup.** Mutation observation and window extras (7) and
+the `test-bootstrap --dom` runner option (8) are not built. React has not been
+run against it: that is slice 8.
 
 ## Where it fits
 
@@ -90,8 +90,10 @@ default action navigates or fetches.
 | Focus | `focus`, `blur`, `activeElement`, `tabIndex`, `resetDocument` |
 | Form controls | `value`, `defaultValue`, `checked`, `defaultChecked`, `type`, `name`, `disabled`, `multiple`, `min`, `max`, `step`, `options`, `selected`, `defaultSelected`, `form`, `labels`, `click()`, `FormData` |
 | Selectors | `matches`, `closest`, `querySelector`, `querySelectorAll` |
+| Style | `style` (named properties, `setProperty`, `getPropertyValue`), `getComputedStyle`, `hidden` |
+| Markup | `innerHTML` (get and set), `outerHTML`, `Comment` |
 
-A member that BR05 §4 gives to a later slice (`style`, `innerHTML`, and so on) throws
+A member that BR05 §4 gives to a later slice (`clientWidth`, `getContext`, and so on) throws
 `DomNotImplementedError`, naming that slice, for reading and for writing:
 assigning to an absent property would silently do nothing. Any other name is
 absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
@@ -130,6 +132,28 @@ limited. Steps reach the meter and the task's work 1,024 at a time, so a query
 stopped by `maxSelectorSteps` may leave up to 1,023 of them unreported. A
 method called with no selector throws `TypeError`.
 
+## Style and markup
+
+There is no CSS engine. `style` is the `style` attribute seen as properties,
+with values kept as written. `getComputedStyle` adds a default `display` per
+tag and inherited `visibility`.
+
+`innerHTML` reads a strict subset of HTML and repairs nothing. A string it does
+not accept throws, and the element is left as it was: `DomRefusedError` for
+`script`, `on…` attributes, `javascript:` and `data:` URLs and the like,
+`DomSyntaxError` for malformed input.
+
+```ts
+const { document, getComputedStyle } = createDomEnvironment({ window: {} });
+const box = document.body!.appendChild(document.createElement("div"));
+box.innerHTML = '<p class="note">hi<br></p>';
+(box as any).style.color = "red";
+getComputedStyle(box).getPropertyValue("display"); // "block"
+box.outerHTML; // '<div style="color: red;"><p class="note">hi<br></p></div>'
+```
+
+The parser is defence for tests, not a sanitizer for real pages.
+
 ## Errors and limits
 
 `DomBudgetError` names the limit passed; nothing is truncated and a refused
@@ -157,6 +181,8 @@ differences known by design.
 | Members of later slices throw | until those slices |
 | Selectors outside the subset, and unclosed strings or brackets, throw | BR05 §6.5: an answer dom-env cannot give must not look like "no match" |
 | No `getElementsByTagName` or `getElementsByClassName` | not in BR05 §4 |
+| Style values are not converted or checked, and shorthands are not expanded | no CSS engine (BR05 §6.5) |
+| `innerHTML` refuses what a browser would repair, and adds no `tbody` | BR05 §6.4 |
 | Event init dictionaries and listener options are read as own properties only | CWE-1321 |
 | `timeStamp` numbers the dispatch; it is not a time | no clock |
 | No constraint validation, text selection, `selectedIndex` or `form.elements` | not in BR05 §4 |

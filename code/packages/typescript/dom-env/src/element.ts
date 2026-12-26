@@ -18,6 +18,7 @@ import type { EventHandler } from "./handlers.js";
 import { asciiUpper, requireArgument } from "./names.js";
 import { budgetOf, charge, CONSTRUCT, Node, work } from "./node.js";
 import type { NodeList } from "./node.js";
+import type { CSSStyleDeclaration } from "./style.js";
 import type { Realm } from "./realm.js";
 import { realmOf } from "./target.js";
 
@@ -34,6 +35,12 @@ export let isElement: (node: Node) => node is Element;
 export let tagOf: (element: Element) => string;
 /** An attribute as stored, past anything shadowing the public getters. */
 export let attributeOf: (element: Element, name: string) => string | null;
+/** The attributes of an element, in the order they were first set. */
+export let attributesOf: (element: Element) => readonly (readonly [string, string])[];
+export let setAttributeOf: (element: Element, name: string, value: string) => void;
+export let namespaceOf: (element: Element) => ElementNamespace;
+/** The document that made a node. */
+export let documentOf: (node: Element) => Node;
 /** How many attributes an element has. */
 export let attributeCount: (element: Element) => number;
 
@@ -42,6 +49,7 @@ export class Element extends Node {
   readonly #localName: string;
   readonly #tagName: string;
   readonly #attributes: AttributeStore;
+  readonly #document: Node;
   #classList: { list: DOMTokenList; forget: () => void } | null = null;
 
   static {
@@ -54,6 +62,10 @@ export class Element extends Node {
     isElement = (node): node is Element => #localName in node;
     tagOf = (element) => element.#localName;
     attributeOf = (element, name) => element.#attributes.value(name);
+    attributesOf = (element) => element.#attributes.entries();
+    setAttributeOf = (element, name, value) => element.#attributes.set(name, value);
+    namespaceOf = (element) => element.#namespace;
+    documentOf = (element) => element.#document;
     attributeCount = (element) => element.#attributes.map.length;
   }
 
@@ -65,6 +77,7 @@ export class Element extends Node {
     localName: string,
   ) {
     super(key, 1, document, realm);
+    this.#document = document;
     this.#namespace = namespace;
     this.#localName = localName;
     this.#tagName = namespace === HTML_NAMESPACE ? asciiUpper(localName) : localName;
@@ -94,6 +107,26 @@ export class Element extends Node {
 
   override get nodeName(): string {
     return this.#tagName;
+  }
+
+  // ── Markup (BR05 §6.4) ──────────────────────────────────────────────────
+
+  get innerHTML(): string {
+    this.#localName;
+    const realm = realmOf(this);
+    return realm.behaviour.serialize(realm, this, false);
+  }
+
+  set innerHTML(value: string) {
+    this.#localName;
+    const realm = realmOf(this);
+    realm.behaviour.setInnerHTML(realm, this, value);
+  }
+
+  get outerHTML(): string {
+    this.#localName;
+    const realm = realmOf(this);
+    return realm.behaviour.serialize(realm, this, true);
   }
 
   // ── Selectors ───────────────────────────────────────────────────────────
@@ -193,14 +226,42 @@ export interface HTMLOrSVGElement {
 export interface HTMLElement extends HTMLOrSVGElement {}
 export interface SVGElement extends HTMLOrSVGElement {}
 
+/** Any CSS property name reads and writes as a string. */
+export type StyleDeclaration = CSSStyleDeclaration & { [property: string]: any };
+
 export class HTMLElement extends Element {
+  #style: CSSStyleDeclaration | null = null;
+
+  /** The `style` attribute, as properties (BR05 §6.5). */
+  get style(): StyleDeclaration {
+    this.#style ??= realmOf(this).behaviour.style(realmOf(this), this);
+    return this.#style as StyleDeclaration;
+  }
+
+  get hidden(): boolean {
+    return attributeOf(this, "hidden") !== null;
+  }
+
+  set hidden(value: boolean) {
+    if (value) this.setAttribute("hidden", "");
+    else this.removeAttribute("hidden");
+  }
+
   /** Only HTML elements can be clicked by script. */
   click(): void {
     const realm = realmOf(this);
     realm.behaviour.click(realm, this);
   }
 }
-export class SVGElement extends Element {}
+export class SVGElement extends Element {
+  #style: CSSStyleDeclaration | null = null;
+
+  /** The `style` attribute, as properties (BR05 §6.5). */
+  get style(): StyleDeclaration {
+    this.#style ??= realmOf(this).behaviour.style(realmOf(this), this);
+    return this.#style as StyleDeclaration;
+  }
+}
 export class HTMLAnchorElement extends HTMLElement {}
 export class HTMLCanvasElement extends HTMLElement {}
 export class HTMLLabelElement extends HTMLElement {}
@@ -217,4 +278,4 @@ export class HTMLIFrameElement extends HTMLElement {
   }
 }
 
-for (const helper of [localNameOf, isHTML, isElement, tagOf, attributeOf, attributeCount]) Object.freeze(helper);
+for (const helper of [localNameOf, isHTML, isElement, tagOf, attributeOf, attributesOf, setAttributeOf, namespaceOf, documentOf, attributeCount]) Object.freeze(helper);

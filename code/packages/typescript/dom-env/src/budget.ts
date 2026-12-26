@@ -28,13 +28,16 @@
  * | `maxCompoundsPerSelector` | 64 | a very long combinator chain | 400, 407 |
  * | `maxSimplePerCompound` | 32 | very many tests on one element | 400 |
  * | `maxSelectorSteps` | 10,000,000 | one query over a large tree | 400, 407 |
+ * | `maxMarkupBytes` | 1 MiB | a huge `innerHTML` string | 400, 770 |
+ * | `maxStyleDeclarations` | 1,024 | a `style` of very many properties | 400 |
+ * | `maxMarkupFormReferences` | 1,000 | markup whose `form="id"` radios are compared pair by pair | 407 |
  *
  * The tree values are BR04's (`dom-port`), whose depth is the one Blink allows.
  * A value set by script counts as attribute bytes do. `maxTextOutputBytes` also
  * bounds the text joined for a textarea or an option, and the names and values
  * one `FormData` holds.
  *
- * Later slices add their own fields (markup, records).
+ * Later slices add their own fields (records).
  *
  * `maxNodes` and `maxTreeBytes` count **one tree**: the document's, or a detached
  * one. A garbage-collected library cannot know how many unreferenced nodes are
@@ -63,6 +66,9 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxCompoundsPerSelector: 64,
   maxSimplePerCompound: 32,
   maxSelectorSteps: 10_000_000,
+  maxMarkupBytes: 1024 * 1024,
+  maxStyleDeclarations: 1024,
+  maxMarkupFormReferences: 1000,
 });
 
 /** Every limit of one environment. */
@@ -87,6 +93,9 @@ export interface DomEnvBudget {
   readonly maxCompoundsPerSelector: number;
   readonly maxSimplePerCompound: number;
   readonly maxSelectorSteps: number;
+  readonly maxMarkupBytes: number;
+  readonly maxStyleDeclarations: number;
+  readonly maxMarkupFormReferences: number;
 }
 
 /**

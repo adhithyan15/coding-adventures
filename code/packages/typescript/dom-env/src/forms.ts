@@ -404,7 +404,8 @@ function settlePointing(realm: Realm, root: Node, ids: readonly (string | null)[
  * `root`. They are only searched if some checked radio there names a form.
  */
 export function formsMoved(realm: Realm, moved: readonly Node[], root: Node): void {
-  if (!realm.radios.anyPointing(root)) return;
+  // Outside a document a `form` attribute names nothing, so no form matters.
+  if (root.nodeType !== 9 || !realm.radios.anyPointing(root)) return;
   const ids: (string | null)[] = [];
   let visited = 0;
   for (const node of moved) {
@@ -452,9 +453,20 @@ export function detached(realm: Realm, node: Node): void {
   for (const input of inputsIn(realm, node)) reindex(realm, input);
 }
 
-/** `node` has just been linked into a tree, with inputs or options in it. */
-export function inserted(realm: Realm, node: Node): void {
-  if (markedInputs(node) > 0) settleRadios(realm, inputsIn(realm, node));
+/**
+ * `nodes` have just been linked into one tree, with inputs or options in them.
+ * Their radios are settled together, which surveys the tree once.
+ */
+export function inserted(realm: Realm, nodes: readonly Node[]): void {
+  const inputs: HTMLInputElement[] = [];
+  for (const node of nodes) {
+    if (markedInputs(node) > 0) for (const input of inputsIn(realm, node)) inputs.push(input);
+  }
+  settleRadios(realm, inputs);
+  for (const node of nodes) settleOptions(realm, node);
+}
+
+function settleOptions(realm: Realm, node: Node): void {
   // Options arrive one by one, or in an optgroup, or inside their own select.
   const arrived = isHTML(node, "optgroup") ? [...childrenOf(node)].filter(isOption) : isOption(node) ? [node] : [];
   const select = arrived.length === 0 ? null : ownerSelect(arrived[0]);
@@ -582,7 +594,7 @@ for (const helper of [idsOf, rivals, sameGroup, settleRadios, setChecked, ownerS
 for (const helper of [optionDisabled, settleSelect, rereadSelect, setSelected, selectValue, setSelectValue, options]) {
   Object.freeze(helper);
 }
-for (const helper of [settlePointing, formsMoved]) Object.freeze(helper);
+for (const helper of [settlePointing, formsMoved, settleOptions]) Object.freeze(helper);
 for (const helper of [attributeChanging, attributeChanged, followChange, inputsIn, detached, inserted, removed]) {
   Object.freeze(helper);
 }

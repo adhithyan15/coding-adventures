@@ -26,6 +26,7 @@
  * own limits bound, and is not counted.
  */
 import { DomBudgetError, DomRefusedError } from "./errors.js";
+import type { CSSStyleDeclaration } from "./style.js";
 import type { DomEnvBudget } from "./budget.js";
 import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
@@ -52,9 +53,12 @@ export interface Behaviour {
   /** `data` is what the attribute is about to hold; `null` if removed. */
   attributeChanging(realm: Realm, element: Element, name: string, data: string | null): void;
   attributeChanged(realm: Realm, element: Element, name: string, old: string | null): void;
-  inserted(realm: Realm, node: Node): void;
+  inserted(realm: Realm, nodes: readonly Node[]): void;
   detached(realm: Realm, node: Node): void;
   formsMoved(realm: Realm, moved: readonly Node[], root: Node): void;
+  serialize(realm: Realm, element: Element, outer: boolean): string;
+  setInnerHTML(realm: Realm, element: Element, value: unknown): void;
+  style(realm: Realm, element: Element): CSSStyleDeclaration;
   matches(realm: Realm, element: Element, selectors: string): boolean;
   closest(realm: Realm, element: Element, selectors: string): Element | null;
   querySelector(realm: Realm, root: Node, selectors: string): Element | null;

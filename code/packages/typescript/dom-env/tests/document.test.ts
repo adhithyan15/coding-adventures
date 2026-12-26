@@ -159,8 +159,6 @@ describe("members of later slices", () => {
     const { document } = env();
     const make = (tag: string): object => document.createElement(tag);
     const table: [object, number, string[]][] = [
-      [make("div"), 6, ["innerHTML", "outerHTML", "style", "hidden"]],
-      [document.createElementNS(SVG_NAMESPACE, "svg"), 6, ["innerHTML", "style"]],
       [make("div"), 7, ["clientWidth"]],
       [make("canvas"), 7, ["getContext", "width", "height"]],
     ];

@@ -92,9 +92,9 @@ describe("CWE-1321 prototype pollution", () => {
     expect(() => {
       (made.document.createElement("p") as unknown as { __proto__: Record<string, unknown> }).__proto__.polluted = 1;
     }).toThrow(TypeError);
-    const { document, addEventListener, removeEventListener, dispatchEvent, ...classes } = made;
+    const { document, addEventListener, removeEventListener, dispatchEvent, getComputedStyle, ...classes } = made;
     expect(Object.isExtensible(document)).toBe(true);
-    for (const method of [addEventListener, removeEventListener, dispatchEvent]) {
+    for (const method of [addEventListener, removeEventListener, dispatchEvent, getComputedStyle]) {
       expect(Object.isFrozen(method)).toBe(true);
     }
     for (const Class of Object.values(classes)) {

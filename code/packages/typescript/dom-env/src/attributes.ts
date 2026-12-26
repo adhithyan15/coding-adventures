@@ -113,6 +113,14 @@ export class AttributeStore {
     return found === null ? null : Attr.read(CONSTRUCT, found).value;
   }
 
+  /** Names and values, in order, read from the store itself. */
+  entries(): [string, string][] {
+    return [...this.#byName.values()].map((attr) => {
+      const { name, value } = Attr.read(CONSTRUCT, attr);
+      return [name, value];
+    });
+  }
+
   set(name: string, value: unknown): void {
     // Coercion may run the caller's code, so it happens before any check.
     const text = `${name}`;

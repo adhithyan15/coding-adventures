@@ -48,6 +48,7 @@ export type DomErrorName =
   | "InvalidCharacterError"
   | "InvalidStateError"
   | "NamespaceError"
+  | "NoModificationAllowedError"
   | "NotFoundError"
   | "SyntaxError"
   | "WrongDocumentError";

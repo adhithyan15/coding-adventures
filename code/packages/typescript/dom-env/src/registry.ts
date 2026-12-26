@@ -69,9 +69,7 @@ export function htmlClassFor(localName: string): typeof HTMLElement {
 
 // ── Reserved for later slices (see `later.ts`) ─────────────────────────────
 
-reserve(Element.prototype, 6, ["innerHTML", "outerHTML"]);
 reserve(Element.prototype, 7, ["clientWidth"]);
-reserve(HTMLElement.prototype, 6, ["hidden"]);
 reserve(HTMLCanvasElement.prototype, 7, ["getContext", "width", "height"]);
 
 // What HTML and SVG elements share in a browser.
@@ -99,7 +97,6 @@ for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) {
       }),
     },
   });
-  reserve(prototype, 6, ["style"]);
 }
 
 for (const exported of Object.values(ELEMENT_CLASSES)) {

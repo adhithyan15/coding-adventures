@@ -62,8 +62,9 @@ export { CONSTRUCT, EventTarget };
 
 const ELEMENT = 1;
 const TEXT = 3;
+const COMMENT = 8;
 const DOCUMENT = 9;
-export type NodeType = typeof ELEMENT | typeof TEXT | typeof DOCUMENT;
+export type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof DOCUMENT;
 
 /** The children of one node, live. */
 export class NodeList extends LiveList<Node> {}
@@ -81,6 +82,15 @@ export let roomFor: (node: Node, delta: number) => void;
 export let work: (node: Node, amount: number) => void;
 /** Remove every child of a node. */
 let removeAllChildren: (node: Node) => void;
+/** A comment's data, or `null` if the node is not a comment. */
+export let commentOf: (node: Node) => string | null;
+/** The nodes from the root down to this one, itself included. */
+export let depthOf: (node: Node) => number;
+/**
+ * Swap `target`'s children for those of `source`, a detached node, or refuse
+ * and change neither.
+ */
+export let replaceChildren: (target: Node, source: Node) => void;
 /** A text node's stored data. */
 export let textOf: (node: Node) => string;
 /**
@@ -196,6 +206,47 @@ export class Node extends EventTarget {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       }
     };
+    depthOf = (node) => {
+      let depth = 0;
+      for (let at: Node | null = node; at !== null; at = at.#parent) depth++;
+      return depth;
+    };
+    replaceChildren = (target, source) => {
+      const realm = target.#realm;
+      realm.refuseWhileMetering();
+      // Depth needs no check here: the parser counted it from `target`.
+      const { maxNodes, maxTreeBytes, maxOptionsPerSelect } = target.#budget;
+      const root = Node.#rootOf(target);
+      if (root.#size - target.#size + source.#size > maxNodes) throw new DomBudgetError("maxNodes", maxNodes);
+      // `target` keeps its own bytes, and `source`'s own are left behind.
+      if (root.#bytes - (target.#bytes - target.#own) + (source.#bytes - source.#own) > maxTreeBytes) {
+        throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
+      }
+      const select = target.#isSelect ? target : target.#parent !== null && target.#parent.#isSelect ? target.#parent : null;
+      if (select !== null && select.#options - target.#options + source.#options > maxOptionsPerSelect) {
+        throw new DomBudgetError("maxOptionsPerSelect", maxOptionsPerSelect);
+      }
+      const settles =
+        target.#inputs + target.#options + source.#inputs + source.#options > 0 ||
+        target.#formsMatter(target, root) ||
+        target.#formsMatter(source, root);
+      if (settles) realm.ready();
+      // From here nothing refuses: not once half way.
+      realm.finishing(() => {
+        removeAllChildren(target);
+        const arrived: Node[] = [];
+        while (source.#first !== null) {
+          const child = source.#first;
+          source.#detach(child);
+          target.#attach(child, null);
+          arrived.push(child);
+        }
+        // Together: settling after each would survey the tree for each.
+        const controls = arrived.filter((child) => child.#inputs + child.#options > 0);
+        if (controls.length > 0) realm.behaviour.inserted(realm, controls);
+        target.#noteForms(arrived, root);
+      });
+    };
     removeAllChildren = (node) => {
       const root = Node.#rootOf(node);
       // Not once half way, nor once the task is spent.
@@ -228,9 +279,10 @@ export class Node extends EventTarget {
     return this.#type;
   }
 
-  /** `#text`, `#document`, or (overridden by `Element`) the tag name. */
+  /** `#text`, `#comment`, `#document`, or (overridden by `Element`) the tag name. */
   get nodeName(): string {
-    return this.#type === DOCUMENT ? "#document" : "#text";
+    if (this.#type === DOCUMENT) return "#document";
+    return this.#type === TEXT ? "#text" : "#comment";
   }
 
   get ownerDocument(): Node | null {
@@ -411,7 +463,7 @@ export class Node extends EventTarget {
   #insert(child: Node, before: Node | null, operation: string): void {
     this.#realm.refuseWhileMetering();
     if (before !== null && before.#parent !== this) throw new DomError("NotFoundError", operation);
-    if (this.#type === TEXT || child.#type === DOCUMENT) throw new DomError("HierarchyRequestError", operation);
+    if (this.#type === TEXT || this.#type === COMMENT || child.#type === DOCUMENT) throw new DomError("HierarchyRequestError", operation);
     if (child.#document !== this.#document) throw new DomError("WrongDocumentError", operation);
     let depth = 0;
     let root: Node = this;
@@ -462,7 +514,7 @@ export class Node extends EventTarget {
       const from = child.#parent === null ? null : Node.#rootOf(child);
       if (child.#parent !== null) child.#parent.#detach(child);
       this.#attach(child, next);
-      if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, child);
+      if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, [child]);
       this.#noteForms([child], root);
       if (from !== null && from !== root) this.#noteForms([child], from);
     });
@@ -559,7 +611,7 @@ export class Node extends EventTarget {
 
   /** Would moving `subtree` into or out of `root` re-settle any radio? */
   #formsMatter(subtree: Node, root: Node): boolean {
-    return subtree.#forms > 0 && this.#realm.radios.anyPointing(root);
+    return subtree.#forms > 0 && root.#type === DOCUMENT && this.#realm.radios.anyPointing(root);
   }
 
   /** Radios that name a form by id may gain or lose it with those `moved`. */
@@ -636,7 +688,7 @@ export class Node extends EventTarget {
    */
   get textContent(): string | null {
     if (this.#type === DOCUMENT) return null;
-    if (this.#type === TEXT) return this.nodeValue;
+    if (this.#type === TEXT || this.#type === COMMENT) return this.nodeValue;
     const { maxTextOutputBytes } = this.#budget;
     const parts: string[] = [];
     let bytes = 0;
@@ -653,7 +705,7 @@ export class Node extends EventTarget {
   /** Replace every child with one text node (none, for the empty string). */
   set textContent(value: string | null) {
     if (this.#type === DOCUMENT) return;
-    if (this.#type === TEXT) {
+    if (this.#type === TEXT || this.#type === COMMENT) {
       this.nodeValue = value;
       return;
     }
@@ -681,16 +733,17 @@ export class Node extends EventTarget {
   }
 }
 
-/** A run of characters. Its data is never parsed as markup. */
-export class Text extends Node {
+/** What text and comment nodes share: a string, within the limits. */
+export class CharacterData extends Node {
   #data = "";
 
   static {
-    textOf = (node) => (node as Text).#data;
+    textOf = (node) => (node as CharacterData).#data;
+    commentOf = (node) => (node.nodeType === COMMENT ? (node as CharacterData).#data : null);
   }
 
-  constructor(key: typeof CONSTRUCT, document: Node, realm: Realm, data: string) {
-    super(key, TEXT, document, realm);
+  constructor(key: typeof CONSTRUCT, type: typeof TEXT | typeof COMMENT, document: Node, realm: Realm, data: string) {
+    super(key, type, document, realm);
     this.#write(data);
   }
 
@@ -721,6 +774,25 @@ export class Text extends Node {
   }
 }
 
+/** A run of characters. Its data is never parsed as markup. */
+export class Text extends CharacterData {
+  constructor(key: typeof CONSTRUCT, document: Node, realm: Realm, data: string) {
+    super(key, TEXT, document, realm, data);
+  }
+}
+
+/** `<!--data-->`. Only the parser of `innerHTML` makes one (BR05 §6.1). */
+export class Comment extends CharacterData {
+  constructor(key: typeof CONSTRUCT, document: Node, realm: Realm, data: string) {
+    super(key, COMMENT, document, realm, data);
+  }
+}
+
+/** A comment of `document`'s environment; only the parser makes one. */
+export const createComment = (document: Node, data: string): Comment =>
+  new Comment(CONSTRUCT, document, realmOf(document), data);
+Object.freeze(createComment);
+
 Object.freeze(following);
 Object.freeze(charge);
 Object.freeze(roomFor);
@@ -731,7 +803,8 @@ Object.freeze(rootOf);
 Object.freeze(tallyListeners);
 Object.freeze(remembered);
 for (const helper of [childrenOf, markFormPart, markedInputs, versionOf, textOf]) Object.freeze(helper);
-for (const exported of [NodeList, Node, Text]) {
+for (const helper of [commentOf, depthOf, replaceChildren]) Object.freeze(helper);
+for (const exported of [NodeList, Node, CharacterData, Text, Comment]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);
 }
