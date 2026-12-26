@@ -19,8 +19,8 @@
 ### Changed
 
 - In decoder and encoder alike, buffers whose size follows the input or image
-  are allocated fallibly (`OutOfMemory`); only the palette and code tables,
-  with fixed bounds, are not. A broken internal invariant is a typed
+  are allocated fallibly (`OutOfMemory`); only the palette, the median-cut
+  bucket list and the code tables, with fixed bounds, are not. A broken internal invariant is a typed
   `Internal` error instead of silently wrong pixels. LZW strings are rebuilt
   in place without per-code allocation, and de-interlacing no longer copies.
 - An unknown version's bytes are escaped in the error message.

@@ -31,8 +31,9 @@ use crate::{lzw, GifEncodeError, MAX_DIMENSION};
 ///
 /// [`GifEncodeError`] for an image with no pixels, a side over
 /// [`MAX_DIMENSION`], a `data` buffer whose length does not match the
-/// dimensions, or a buffer the allocator refused. Only the palette and the
-/// code tables, which have fixed bounds, are allocated infallibly.
+/// dimensions, or a buffer the allocator refused. Only the palette, the
+/// median-cut bucket list (at most 256 entries) and the code tables, which
+/// have fixed bounds, are allocated infallibly.
 ///
 /// # Limits and memory
 ///

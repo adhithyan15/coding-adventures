@@ -187,13 +187,16 @@ fn cwe_197_encoder_refuses_a_side_over_65535() {
 /// table size field.
 #[test]
 fn cwe_1335_shift_counts_from_the_file_are_bounded() {
-    // Control: the clear code computed without the range check. A size of 18
-    // gives the same clear code as 2, so an unguarded decoder would read this
-    // file as the honest one below it.
+    // Without the range check, a size of 18 shifts to the same clear code as
+    // 2 and makes codes 19 bits wide. This stream is written that way, so an
+    // unguarded decoder reads it as an honest one-pixel image.
+    let stream = pack(&[(4, 19), (1, 19), (5, 19)]);
+    // Control: the library's clear code with the guard removed, and the first
+    // 19 bits of the stream, which are exactly it.
     let unguarded_clear = |min_code_size: u8| 1u16.wrapping_shl(u32::from(min_code_size));
-    assert_eq!(unguarded_clear(18), unguarded_clear(2));
-    let stream = codes(&[4, 1, 5]);
-    assert!(try_decode_gif(&gif(1, 1, 2, &stream)).is_ok());
+    let head = u32::from_le_bytes([stream[0], stream[1], stream[2], stream[3]]);
+    assert_eq!(head & ((1 << 19) - 1), u32::from(unguarded_clear(18)));
+    assert_eq!(unguarded_clear(18), 4);
     let refused = GifDecodeError::Lzw(LzwError::MinimumCodeSize(18));
     assert_eq!(error(&gif(1, 1, 18, &stream)), refused);
 
@@ -745,12 +748,11 @@ fn cwe_776_self_referring_codes_cannot_expand_past_the_declared_image() {
     assert!(chain.len() < 6000);
     // Entry k repeats one pixel more than entry k - 1: 1 + 2 + ... + 4091.
     let expanded = 4091 * 4092 / 2;
-    // Control: a bigger declared image shows the expansion is real, three
-    // orders of magnitude past the file.
-    assert_eq!(
-        error(&gif(4096, 2048, 2, &chain)),
-        short(expanded, 4096 * 2048)
-    );
+    // Control: the same stream succeeds once the declared image is exactly as
+    // big as what it expands to, three orders of magnitude past the file.
+    assert_eq!(expanded, 4091 * 2046);
+    let allowed = try_decode_gif(&gif(4091, 2046, 2, &chain)).unwrap();
+    assert_eq!(allowed.data.len(), expanded * 4);
     let too_large = GifDecodeError::Lzw(LzwError::OutputTooLarge);
     assert_eq!(error(&gif(100, 100, 2, &chain)), too_large);
 }

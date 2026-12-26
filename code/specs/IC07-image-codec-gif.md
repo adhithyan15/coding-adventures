@@ -521,8 +521,9 @@ pixels, and older callers of `encode_gif` rely on large images being written.
 So the encoder can produce a valid GIF that `try_decode_gif` declines.
 
 `OutOfMemory` and `Internal` come after these: the allocator refused a buffer
-whose size follows the image (`try_reserve`; only the palette and the code
-tables, whose bounds are fixed, are allocated infallibly), or a check inside
+whose size follows the image (`try_reserve`; only the palette, the median-cut
+bucket list of at most 256 entries and the code tables, whose bounds are
+fixed, are allocated infallibly), or a check inside
 the encoder did not hold, which is a bug in it. The decoder has `Internal`
 with the same meaning.
 
