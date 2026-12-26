@@ -282,98 +282,34 @@ argument can add a TAP line. Well-formed arguments are unchanged:
 | 9 | §6.2 five failure ids | `fuzz-leak` and `fuzz-panic` are registered but the engine cannot produce them (`FuzzOutcome` has four variants) | Open: recorded |
 | 10 | §7 coverage source | The engine takes a caller-supplied bitmap; there is no instrumentation, so every "coverage-guided" claim is only as good as the target's own edge reporting (`black-box-uninstrumented` when it records none) | Recorded |
 
----
+### 9.5 Guarded execution (#22830)
 
-## 10. Execution limits and panic capture (Rust lane; #22650 §4)
+`fuzz_target` still lets a panic propagate to the caller. A second entry
+point, `fuzz_target_guarded`, implements the parts of §5.1 the first left to
+the target:
 
-§5.1 names four outcomes. Before this section the Rust engine could only
-report the ones a target returned by hand: a panic ended the test run, a hang
-hung it, and nothing measured memory.
+1. A panic is a `Crash` with kind `panic`, deduplicated and minimized. Its one
+   frame is a 32-bit hash of the message with numbers, hex runs of two or more
+   digits, quoted text and bracketed lists collapsed. A payload whose
+   destructor panics is contained.
+2. An optional per-input step budget, counted by a `StepCounter` the target
+   ticks, yields `Timeout`. An optional per-input allocation budget (bytes
+   requested on the calling thread) yields `Oom`, and is refused, not skipped,
+   when no counting allocator is installed. Precedence: a budget tripped during
+   a tick, then crash, then allocation measured on return, then the target's
+   own outcome. A budget first exceeded while a panic is already unwinding
+   does not unwind again, and the panic is reported.
+3. An optional campaign wall-clock budget reads a caller-injected `Clock`
+   between executions and reports `stopped_by_time`; such a report is not
+   clean (`GuardedReport::is_clean`).
+4. An optional cap on distinct crash records counts the excess in
+   `unrecorded_crashes`.
 
-### 10.1 Panic capture (always on)
+`CrashRecord`'s `Debug` form now redacts `minimal_input` (§6.1).
 
-Every target execution (triage, mutation and minimization) runs under
-`catch_unwind`, in `fuzz_target` as well as `fuzz_target_with`. A panic is a
-`Crash` with kind `panic`. The limits of §10.2 and §10.3 exist only through
-`fuzz_target_with`, so `FuzzOptions` is unchanged.
-
-- **Signature.** The only frame is `msg-<8 hex>`: the low 32 bits of FNV-1a 64
-  of the *normalized* message (digit runs become `#`; the contents of `"…"`,
-  `[…]` and `{…}` are dropped). Raw message text never enters a frame. The
-  panic location is not used: it is visible only to the process panic hook.
-  Two panic sites with the same normalized message therefore share a record.
-  **One signature may cover several defects**: run the campaign again after
-  fixing one. The hash is taken from the whole message (streamed, so in
-  constant extra memory); only the stored copy is cut. A message that ends
-  with a bracket or quote still open has only its digit runs replaced, so that
-  nothing after the opener is dropped. A payload that is not a string has the
-  frame
-  `msg-nonstring`. In a private campaign the frame is the constant
-  `msg-private`: the signature is printed, and an unkeyed hash of a message
-  that quotes the input would confirm a guess at that input.
-- **Message.** Stored on the record, truncated to 4 KiB, and redacted from
-  `Debug` output; reading it is an explicit call. A payload that is neither
-  `&str` nor `String` is recorded as `<non-string panic payload>`. A payload
-  whose destructor panics is contained.
-- **Bound.** At most 16 distinct panic signatures are recorded per campaign.
-  Further ones are counted (`dropped_panics`), and a report with any is not
-  clean.
-- **Panic hook.** The engine does **not** replace the process panic hook
-  (CI-S16 rule RS1 forbids it: it is process-global state the engine does not
-  own, and there is no scoped or per-thread hook in stable Rust). The
-  consequence is that whatever hook the process has still runs for every
-  captured panic, and the default hook writes the message to standard error.
-  An application that owns its process may install a quiet hook; a library may
-  not.
-- **Private inputs.** When the campaign is marked private, the engine
-  minimizes nothing (crashes, timeouts or OOMs) and stops at the first captured
-  panic, so hostile candidates are not echoed by the hook once per shrink
-  probe. Records are also marked private,
-  and `Debug` output of a private record redacts its input.
-- **Restartable targets.** The target is called again after a panic, so it
-  must be able to run again: state a panic leaves broken (a poisoned `Mutex`,
-  say) makes later calls fail for their own reason, which can leave the first
-  finding unminimized and add findings that are not separate defects.
-- **Limits of capture.** `panic = "abort"` builds, a panic raised while already
-  unwinding (including from a panic hook), stack overflow, allocation failure
-  and `process::abort` end the process. None of these can be turned into a
-  finding in-process.
-
-### 10.2 Step and time budget (opt-in)
-
-The budget is **cooperative**: Rust cannot stop a thread. The target receives a
-`Budget` handle and calls `tick()` in its loops.
-
-- `max_steps` counts ticks per execution and is deterministic, so a timeout
-  replays exactly. `max_steps = n` allows `n` ticks.
-- A deadline needs a clock **injected by the caller**; the engine reads none.
-  It is checked at every tick and again when the target returns, so a slow
-  target that never ticks is reported once it returns.
-- A tripped budget unwinds out of the target without running the panic hook. If
-  the target swallows that unwind, the trip is still remembered: the outcome is
-  `Timeout` whatever the target returns.
-- A `tick()` made while the thread is already unwinding (from a destructor)
-  only records the trip, so a destructor that loops on `tick()` there is not
-  stopped.
-- **A loop that never ticks and never returns is not detected.** A supervisor
-  timeout (the build tool's per-command limit) remains the backstop.
-
-### 10.3 Allocation ceiling (opt-in)
-
-`max_alloc_bytes` bounds the bytes *requested* on the executing thread during
-one execution, as tallied by the counting allocator (cumulative, so a `realloc`
-counts its new size). The test binary must install it
-(`install_counting_allocator!()`); asking for a ceiling without it is a typed
-error, never a silent pass. The ceiling is checked at every tick and when the
-target returns. It is a detector, not a sandbox: a single request the system
-cannot satisfy still aborts, and other threads are not counted.
-
-A panic takes priority over a ceiling or deadline exceeded on return, so memory
-allocated while panicking never turns a crash into an OOM.
-
-### 10.4 Reporting and minimization
-
-`Timeout` and `Oom` are counted as before; the first of each also keeps a
-witness input, minimized by the §5.3 minimizer while the outcome stays the
-same, with at most `max_hang_shrink_probes` (default 4096) further executions.
-A later, shorter input replaces the witness.
+**Known leak.** The standard panic hook writes the panic message to stderr.
+std's own panics (char boundary, index, slice length) quote input-derived
+data, so this can publish input whenever a crash is found, contrary to §6.1;
+public logs must not carry it. The engine does not replace the process-global
+hook. Also still open: a loop that never ticks is not stopped, and no private
+artifact store exists (§9.4 item 8).

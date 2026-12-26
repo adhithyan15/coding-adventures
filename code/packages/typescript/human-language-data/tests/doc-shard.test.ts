@@ -183,6 +183,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // dom-core (BR04, #22450): two entries when sharded; it must keep clearing
   // its entry count minus one, so a lost shard still fails.
   "code/packages/rust/dom-core/CHANGELOG.md": 1,
+  // Sharded so concurrent GIF codec fixes add separate files (#23224).
+  "code/packages/rust/image-codec-gif/CHANGELOG.md": 1,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,

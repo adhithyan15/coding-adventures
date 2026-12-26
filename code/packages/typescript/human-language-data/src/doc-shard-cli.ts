@@ -325,6 +325,19 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The IIR interpreter and JIT changelogs, sharded so concurrent language
+  // pipeline changes add separate files (#22826, #22868). Newest-first
+  // `## Unreleased — …` sections.
+  {
+    path: "code/packages/rust/vm-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/jit-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // The first BULLET plan, and the worst remaining live conflict generator:
     // 62 close touches of 110 over 21 days. Exactly one `##` heading over 323
@@ -557,6 +570,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",
+  },
+  {
+    // Two `##` version sections, newest first; see SMALL_DOCUMENT_FLOORS.
+    path: "code/packages/rust/image-codec-gif/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
   },
   {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert

@@ -5,11 +5,18 @@
 //! deduplication via normalized FNV-1a stack hashing, crashing input minimization,
 //! closed failure vocabulary, and privacy-preserving TAP reporting.
 //!
+//! There are two ways to run a campaign. [`fuzz_target`] trusts the target:
+//! a panic fails the surrounding test, and a hang hangs it.
+//! [`fuzz_target_guarded`] does not: it captures panics and enforces optional
+//! [`Budgets`] (see "Guarded execution" below).
+//!
 //! Conforms to specification `code/specs/VER06-coverage-guided-fuzz-engine.md`.
 
 use std::collections::HashSet;
+use std::num::NonZeroUsize;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use crate::budget::{run_guarded, Deadline, ExecBudget, Guarded, Limits, Trip};
+use crate::counting_alloc;
 use crate::prng::{fnv1a64, SplitMix64};
 
 // --- Closed Failure Vocabulary (VER06 §5.1, §6) -----------------------------
@@ -539,101 +546,12 @@ impl Default for FuzzOptions {
     }
 }
 
-/// Most distinct panic signatures one campaign records (VER06 §10.1). A target
-/// that puts input text into its panic message could otherwise produce one
-/// record, and one minimization, per execution.
-pub const MAX_PANIC_RECORDS: usize = 16;
-
-/// Kind of the [`CrashRecord`] a captured panic produces.
-pub const PANIC_KIND: &str = "panic";
-
-/// How one campaign run by [`fuzz_target_with`] differs from [`fuzz_target`].
-///
-/// Built from `default()` with the methods below; it is `non_exhaustive` so
-/// that a new limit can never break a caller.
-#[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
-pub struct FuzzLimits<'a> {
-    /// Step and time budget for every execution.
-    pub budget: Limits<'a>,
-    /// Bytes one execution may request from the heap before it is reported as
-    /// an OOM. Detected at ticks and on return, never prevented. Needs the
-    /// counting allocator installed in the binary.
-    pub max_alloc_bytes: Option<u64>,
-    /// Crash inputs must not be echoed: minimize nothing, stop at the first
-    /// captured panic, and redact inputs from `Debug` output.
-    pub private_inputs: bool,
-    /// Executions spent minimizing each timeout or OOM witness.
-    pub max_hang_shrink_probes: usize,
-}
-
-impl Default for FuzzLimits<'_> {
-    fn default() -> Self {
-        FuzzLimits {
-            budget: Limits::default(),
-            max_alloc_bytes: None,
-            private_inputs: false,
-            max_hang_shrink_probes: 4096,
-        }
-    }
-}
-
-impl<'a> FuzzLimits<'a> {
-    /// Allow each execution `ticks` calls of [`ExecBudget::tick`].
-    pub fn max_steps(mut self, ticks: u64) -> Self {
-        self.budget = self.budget.max_steps(ticks);
-        self
-    }
-
-    /// Bound the time of each execution, measured by the caller's clock.
-    pub fn deadline(mut self, deadline: Deadline<'a>) -> Self {
-        self.budget = self.budget.deadline(deadline);
-        self
-    }
-
-    /// Report an execution that requests more than `bytes` from the heap.
-    /// The test binary must run `install_counting_allocator!()`.
-    pub fn max_alloc_bytes(mut self, bytes: u64) -> Self {
-        self.max_alloc_bytes = Some(bytes);
-        self
-    }
-
-    /// Mark the campaign's inputs as private (see [`FuzzLimits::private_inputs`]).
-    pub fn private(mut self) -> Self {
-        self.private_inputs = true;
-        self
-    }
-
-    /// Spend at most `probes` executions minimizing each hang witness.
-    pub fn hang_shrink_probes(mut self, probes: usize) -> Self {
-        self.max_hang_shrink_probes = probes;
-        self
-    }
-}
-
-/// A campaign that was not started because it could not have been honest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LimitError {
-    /// An allocation ceiling was asked for, but the counting allocator is not
-    /// the global allocator, so every execution would read as zero bytes.
-    AllocatorNotInstalled,
-}
-
-impl std::fmt::Display for LimitError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(
-            "max_alloc_bytes needs install_counting_allocator!() in this binary; \
-             without it the ceiling could never be checked",
-        )
-    }
-}
-
-impl std::error::Error for LimitError {}
-
 /// Deduplicated crash record.
 ///
-/// `Debug` never shows a panic message, and shows the input only when the
-/// campaign was not marked private.
+/// Its `Debug` form is hand-written so that the raw crashing input never
+/// reaches a log (VER00 §7.3): `assert!(report.is_clean(), "{report:?}")` is
+/// the most natural line to write, and it must be safe. The `signature` is the
+/// opaque token to quote; read `minimal_input` directly to reproduce locally.
 #[derive(Clone)]
 pub struct CrashRecord {
     pub signature: String,
@@ -641,64 +559,21 @@ pub struct CrashRecord {
     pub frames: Vec<String>,
     pub minimal_input: Vec<u8>,
     pub hits: usize,
-    message: Option<String>,
-    private: bool,
-}
-
-impl CrashRecord {
-    /// The captured panic message, if this record came from a panic. It may
-    /// quote the input, so it is read only on request (VER00 §7.3).
-    pub fn panic_message(&self) -> Option<&str> {
-        self.message.as_deref()
-    }
 }
 
 impl std::fmt::Debug for CrashRecord {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut s = f.debug_struct("CrashRecord");
-        s.field("signature", &self.signature);
-        // Returned kinds and frames are the target's own tokens; a private
-        // campaign hides them too, because nothing limits what they contain.
-        if self.private {
-            s.field("minimal_input", &Redacted);
-        } else {
-            s.field("kind", &self.kind)
-                .field("frames", &self.frames)
-                .field("minimal_input", &self.minimal_input);
-        }
-        s.field("hits", &self.hits).finish_non_exhaustive()
-    }
-}
-
-/// The input that made an execution time out or run out of memory.
-#[derive(Clone)]
-pub struct HangWitness {
-    pub minimal_input: Vec<u8>,
-    private: bool,
-}
-
-impl std::fmt::Debug for HangWitness {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut s = f.debug_struct("HangWitness");
-        if self.private {
-            s.field("minimal_input", &Redacted);
-        } else {
-            s.field("minimal_input", &self.minimal_input);
-        }
-        s.finish()
-    }
-}
-
-struct Redacted;
-
-impl std::fmt::Debug for Redacted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("<private>")
+        f.debug_struct("CrashRecord")
+            .field("signature", &self.signature)
+            .field("kind", &self.kind)
+            .field("frames", &self.frames)
+            .field("minimal_input", &format_args!("<redacted>"))
+            .field("hits", &self.hits)
+            .finish()
     }
 }
 
 /// Summary report returned after a bounded fuzzing run.
-#[must_use = "a panic in the target is now a finding in this report, not a failed test"]
 #[derive(Clone, Debug)]
 pub struct FuzzReport {
     /// Mutation iterations executed (initial-corpus triage is not counted).
@@ -712,12 +587,6 @@ pub struct FuzzReport {
     pub timeouts: usize,
     /// Executions (triage included) that returned [`FuzzOutcome::Oom`].
     pub ooms: usize,
-    /// Minimized input for the first timeout, if there was one.
-    pub timeout_witness: Option<HangWitness>,
-    /// Minimized input for the first OOM, if there was one.
-    pub oom_witness: Option<HangWitness>,
-    /// Panics with a new signature seen after [`MAX_PANIC_RECORDS`].
-    pub dropped_panics: usize,
 }
 
 impl FuzzReport {
@@ -728,11 +597,7 @@ impl FuzzReport {
     /// got past triage (every seed crashed or timed out, or
     /// `max_iterations == 0`) fuzzed nothing and is never clean.
     pub fn is_clean(&self) -> bool {
-        self.iterations > 0
-            && self.crashes.is_empty()
-            && self.timeouts == 0
-            && self.ooms == 0
-            && self.dropped_panics == 0
+        self.iterations > 0 && self.crashes.is_empty() && self.timeouts == 0 && self.ooms == 0
     }
 }
 
@@ -744,20 +609,6 @@ pub fn minimize_crashing_input<F>(input: &[u8], target_sig: &str, mut test_fn: F
 where
     F: FnMut(&[u8]) -> FuzzOutcome,
 {
-    minimize_while(input, |candidate| match test_fn(candidate) {
-        FuzzOutcome::Crash { kind, frames } => signature_of(&kind, &frames) == target_sig,
-        _ => false,
-    })
-}
-
-fn signature_of(kind: &str, frames: &[String]) -> String {
-    let refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-    crash_signature(kind, &refs)
-}
-
-/// The minimizer itself: shrink `input` while `still_fails` holds. Crashes,
-/// timeouts and OOMs differ only in what "still fails" means.
-fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> Vec<u8> {
     let mut current = input.to_vec();
     if current.is_empty() {
         return current;
@@ -774,9 +625,13 @@ fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> V
             candidate.extend_from_slice(&current[..offset]);
             candidate.extend_from_slice(&current[offset + actual_len..]);
 
-            if still_fails(&candidate) {
-                current = candidate;
-                continue;
+            let outcome = test_fn(&candidate);
+            if let FuzzOutcome::Crash { kind, frames } = outcome {
+                let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+                if crash_signature(&kind, &frame_refs) == target_sig {
+                    current = candidate;
+                    continue;
+                }
             }
             offset += chunk_size;
         }
@@ -790,7 +645,15 @@ fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> V
         }
         let original_byte = current[i];
         current[i] = 0;
-        if !still_fails(&current) {
+        let outcome = test_fn(&current);
+        let mut matched = false;
+        if let FuzzOutcome::Crash { kind, frames } = outcome {
+            let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+            if crash_signature(&kind, &frame_refs) == target_sig {
+                matched = true;
+            }
+        }
+        if !matched {
             current[i] = original_byte;
         }
     }
@@ -798,142 +661,45 @@ fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> V
     current
 }
 
-/// What one guarded execution produced: an outcome, and for a captured panic
-/// its message.
-struct Execution {
-    outcome: FuzzOutcome,
-    message: Option<String>,
-}
-
-/// Everything a campaign has found so far, whichever way it was found.
-#[derive(Default)]
-struct Findings {
-    crashes: Vec<CrashRecord>,
-    timeouts: usize,
-    ooms: usize,
-    timeout_witness: Option<HangWitness>,
-    oom_witness: Option<HangWitness>,
-    dropped_panics: usize,
-    /// Set when a private campaign captured a panic.
-    stop: bool,
-}
-
-impl Findings {
-    /// Record a non-passing execution of `input`. `probe` re-runs the target
-    /// on a candidate, for minimization.
-    fn record<P>(
-        &mut self,
-        execution: Execution,
-        input: Vec<u8>,
-        limits: &FuzzLimits<'_>,
-        mut probe: P,
-    ) where
-        P: FnMut(&[u8]) -> FuzzOutcome,
-    {
-        let private = limits.private_inputs;
-        match execution.outcome {
-            FuzzOutcome::Pass => {}
-            FuzzOutcome::Crash { kind, frames } => {
-                let panicked = execution.message.is_some();
-                if panicked && private {
-                    self.stop = true;
-                }
-                // One record per signature: a repeat only counts, and keeps
-                // the shorter input (VER06 §5.2).
-                let signature = signature_of(&kind, &frames);
-                if let Some(known) = self.crashes.iter_mut().find(|c| c.signature == signature) {
-                    known.hits += 1;
-                    if input.len() < known.minimal_input.len() {
-                        known.minimal_input = input;
-                        known.message = execution.message;
-                    }
-                    return;
-                }
-                if panicked {
-                    let recorded = self.crashes.iter().filter(|c| c.message.is_some()).count();
-                    if recorded >= MAX_PANIC_RECORDS {
-                        self.dropped_panics += 1;
-                        return;
-                    }
-                }
-                // Nothing is minimized in private mode: any probe may panic,
-                // and each one that does hands another candidate to the
-                // process panic hook.
-                let minimal_input = if private {
-                    input
-                } else {
-                    minimize_crashing_input(&input, &signature, &mut probe)
-                };
-                self.crashes.push(CrashRecord {
-                    signature,
-                    kind,
-                    frames,
-                    minimal_input,
-                    hits: 1,
-                    message: execution.message,
-                    private,
-                });
-            }
-            FuzzOutcome::Timeout => {
-                self.timeouts += 1;
-                Self::hang(
-                    &mut self.timeout_witness,
-                    input,
-                    limits,
-                    FuzzOutcome::Timeout,
-                    probe,
-                );
-            }
-            FuzzOutcome::Oom => {
-                self.ooms += 1;
-                Self::hang(
-                    &mut self.oom_witness,
-                    input,
-                    limits,
-                    FuzzOutcome::Oom,
-                    probe,
-                );
-            }
+/// Record one crash into `crashes`, deduplicating by signature (VER06 §5.2).
+///
+/// A signature seen before only increments `hits` (keeping the shorter input);
+/// a new one is minimized (VER06 §5.3) with `probe`, which re-runs the target
+/// on a candidate, before being stored.
+///
+/// Returns `false` if the crash was new but `max_records` distinct crashes are
+/// already held, so it was neither minimized nor stored.
+fn record_crash<P>(
+    crashes: &mut Vec<CrashRecord>,
+    kind: String,
+    frames: Vec<String>,
+    input: Vec<u8>,
+    max_records: Option<NonZeroUsize>,
+    mut probe: P,
+) -> bool
+where
+    P: FnMut(&[u8]) -> FuzzOutcome,
+{
+    let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+    let signature = crash_signature(&kind, &frame_refs);
+    if let Some(existing) = crashes.iter_mut().find(|c| c.signature == signature) {
+        existing.hits += 1;
+        if input.len() < existing.minimal_input.len() {
+            existing.minimal_input = input;
         }
-    }
-
-    /// Keep one witness per hang kind: the first one minimized, then any
-    /// shorter input seen later.
-    fn hang<P>(
-        slot: &mut Option<HangWitness>,
-        input: Vec<u8>,
-        limits: &FuzzLimits<'_>,
-        same: FuzzOutcome,
-        mut probe: P,
-    ) where
-        P: FnMut(&[u8]) -> FuzzOutcome,
-    {
-        if let Some(witness) = slot {
-            if input.len() < witness.minimal_input.len() {
-                witness.minimal_input = input;
-            }
-            return;
-        }
-        // Once the probe budget is spent every candidate is "not the same
-        // failure", so the minimizer runs out without calling the target.
-        // Private campaigns spend none, for the reason given for crashes.
-        let mut left = if limits.private_inputs {
-            0
-        } else {
-            limits.max_hang_shrink_probes
-        };
-        let minimal_input = minimize_while(&input, |candidate| {
-            if left == 0 {
-                return false;
-            }
-            left -= 1;
-            probe(candidate) == same
-        });
-        *slot = Some(HangWitness {
+    } else if max_records.is_some_and(|max| crashes.len() >= max.get()) {
+        return false;
+    } else {
+        let minimal_input = minimize_crashing_input(&input, &signature, &mut probe);
+        crashes.push(CrashRecord {
+            signature,
+            kind,
+            frames,
             minimal_input,
-            private: limits.private_inputs,
+            hits: 1,
         });
     }
+    true
 }
 
 /// Seed entry held in the active corpus.
@@ -944,107 +710,38 @@ pub struct CorpusSeed {
     pub generation: usize,
 }
 
-/// The one frame of a captured panic, from which its signature is made
-/// (VER06 §10.1). A signature is printed, so in a private campaign it is a
-/// constant: an unkeyed hash of a message that quotes the input would let a
-/// guessed input be confirmed from the report.
-fn panic_frame(digest: Option<u32>, private: bool) -> String {
-    match digest {
-        _ if private => "msg-private".to_string(),
-        None => "msg-nonstring".to_string(),
-        Some(hash) => format!("msg-{hash:08x}"),
-    }
-}
-
 /// Run a coverage-guided fuzz campaign over `initial_corpus` seeds (VER06 §7).
-///
-/// A panic in `target` is captured and reported as a `Crash` (VER06 §10.1), so
-/// **read the report**: the test run no longer stops by itself. Because the
-/// target is called again after a panic, it must be restartable: a `Mutex` it
-/// leaves poisoned makes every later call fail. For step or time budgets use
-/// [`fuzz_target_with`].
-pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, mut target: F) -> FuzzReport
+pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, target: F) -> FuzzReport
 where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
 {
-    // No probes for hang witnesses: a target that returns `Timeout` or `Oom`
-    // by hand is called exactly as often as it always was.
-    let limits = FuzzLimits::default().hang_shrink_probes(0);
-    // Infallible: with no allocation ceiling there is nothing to refuse.
-    run_campaign(initial_corpus, opts, &limits, |input, coverage, _| {
-        target(input, coverage)
-    })
+    // No deadline: the campaign is bounded by `max_iterations` alone.
+    run_campaign(initial_corpus, opts, None, target, || false).0
 }
 
-/// [`fuzz_target`] with per-execution limits (VER06 §10).
+/// The campaign shared by [`fuzz_target`] and [`fuzz_target_guarded`].
 ///
-/// The target receives an [`ExecBudget`] and calls [`ExecBudget::tick`] in its
-/// loops. Returns [`LimitError`] without running anything if a limit that was
-/// asked for could not be checked.
+/// `expired` is asked before every seed, every mutation and every
+/// minimization probe. It never draws from the PRNG, so a campaign that is
+/// not stopped is byte-for-byte the same whoever runs it.
 ///
-/// ```
-/// use coding_adventures_test_bootstrap::fuzz::*;
-///
-/// let limits = FuzzLimits::default().max_steps(10_000);
-/// let report = fuzz_target_with(&[b"ab".to_vec()], &FuzzOptions::default(), &limits, |input, _, budget| {
-///     for _byte in input {
-///         budget.tick();
-///     }
-///     FuzzOutcome::Pass
-/// })?;
-/// assert!(report.is_clean());
-/// # Ok::<(), LimitError>(())
-/// ```
-pub fn fuzz_target_with<F>(
+/// Also returns how many crashing executions `max_records` left unrecorded.
+fn run_campaign<F, S>(
     initial_corpus: &[Vec<u8>],
     opts: &FuzzOptions,
-    limits: &FuzzLimits<'_>,
-    target: F,
-) -> Result<FuzzReport, LimitError>
-where
-    F: FnMut(&[u8], &mut CoverageBitmap, &ExecBudget<'_>) -> FuzzOutcome,
-{
-    if limits.max_alloc_bytes.is_some() && !crate::counting_alloc::is_installed() {
-        return Err(LimitError::AllocatorNotInstalled);
-    }
-    Ok(run_campaign(initial_corpus, opts, limits, target))
-}
-
-fn run_campaign<F>(
-    initial_corpus: &[Vec<u8>],
-    opts: &FuzzOptions,
-    limits: &FuzzLimits<'_>,
+    max_records: Option<NonZeroUsize>,
     mut target: F,
-) -> FuzzReport
+    mut expired: S,
+) -> (FuzzReport, usize)
 where
-    F: FnMut(&[u8], &mut CoverageBitmap, &ExecBudget<'_>) -> FuzzOutcome,
+    F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
+    S: FnMut() -> bool,
 {
-    // Every call of the target, triage, mutation and minimization alike, goes
-    // through this one guarded door.
-    let mut execute = |input: &[u8], coverage: &mut CoverageBitmap| -> Execution {
-        let guarded = run_guarded(limits.budget, limits.max_alloc_bytes, |budget| {
-            target(input, coverage, budget)
-        });
-        let (outcome, message) = match guarded {
-            Guarded::Completed(outcome) => (outcome, None),
-            Guarded::Tripped(Trip::Alloc) => (FuzzOutcome::Oom, None),
-            Guarded::Tripped(Trip::Steps | Trip::Time) => (FuzzOutcome::Timeout, None),
-            Guarded::Panicked { message, digest } => {
-                let frame = panic_frame(digest, limits.private_inputs);
-                let outcome = FuzzOutcome::Crash {
-                    kind: PANIC_KIND.to_string(),
-                    frames: vec![frame],
-                };
-                (outcome, Some(message))
-            }
-        };
-        Execution { outcome, message }
-    };
-
     let mut rng = SplitMix64::new(opts.seed);
     let mut cumulative_coverage = CoverageBitmap::new();
     let mut corpus: Vec<CorpusSeed> = Vec::new();
-    let mut findings = Findings::default();
+    let mut crashes: Vec<CrashRecord> = Vec::new();
+    let (mut timeouts, mut ooms, mut unrecorded) = (0usize, 0usize, 0usize);
 
     // 1. Initial corpus triage
     let seeds = if initial_corpus.is_empty() {
@@ -1054,38 +751,51 @@ where
     };
 
     for seed in seeds {
-        if findings.stop {
+        if expired() {
             break;
         }
         let mut step_coverage = CoverageBitmap::new();
-        let execution = execute(&seed, &mut step_coverage);
-        if execution.outcome == FuzzOutcome::Pass {
-            let trace = step_coverage.covered_edges();
-            let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
-            if has_new || corpus.is_empty() {
-                corpus.push(CorpusSeed {
-                    data: seed,
-                    new_edges: new_count,
-                    generation: 0,
-                });
+        let outcome = target(&seed, &mut step_coverage);
+        match outcome {
+            FuzzOutcome::Pass => {
+                let trace = step_coverage.covered_edges();
+                let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
+                if has_new || corpus.is_empty() {
+                    corpus.push(CorpusSeed {
+                        data: seed,
+                        new_edges: new_count,
+                        generation: 0,
+                    });
+                }
             }
-        } else {
-            findings.record(execution, seed, limits, |data| {
-                execute(data, &mut CoverageBitmap::new()).outcome
-            });
+            FuzzOutcome::Crash { kind, frames } => {
+                let recorded =
+                    record_crash(&mut crashes, kind, frames, seed, max_records, |data| {
+                        // Past the deadline every candidate "passes", which makes
+                        // the minimizer finish quickly and keep what it has.
+                        if expired() {
+                            FuzzOutcome::Pass
+                        } else {
+                            target(data, &mut CoverageBitmap::new())
+                        }
+                    });
+                unrecorded += usize::from(!recorded);
+            }
+            FuzzOutcome::Timeout => timeouts += 1,
+            FuzzOutcome::Oom => ooms += 1,
         }
     }
 
     // 2. Fuzzing loop
     let mut iterations = 0;
-    while iterations < opts.max_iterations && !corpus.is_empty() && !findings.stop {
+    while iterations < opts.max_iterations && !corpus.is_empty() && !expired() {
         let seed_idx = rng.bounded(corpus.len() as u64) as usize;
         let seed = corpus[seed_idx].clone();
         let total_cov = cumulative_coverage.count();
         let energy = calculate_energy(opts.base_energy, seed.data.len(), seed.new_edges, total_cov);
 
         for _ in 0..energy {
-            if iterations >= opts.max_iterations || findings.stop {
+            if iterations >= opts.max_iterations || expired() {
                 break;
             }
             iterations += 1;
@@ -1108,37 +818,439 @@ where
             }
 
             let mut step_cov = CoverageBitmap::new();
-            let execution = execute(&candidate, &mut step_cov);
+            let outcome = target(&candidate, &mut step_cov);
 
-            if execution.outcome == FuzzOutcome::Pass {
-                let trace = step_cov.covered_edges();
-                let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
-                if has_new {
-                    corpus.push(CorpusSeed {
-                        data: candidate,
-                        new_edges: new_count,
-                        generation: seed.generation + 1,
-                    });
+            match outcome {
+                FuzzOutcome::Pass => {
+                    let trace = step_cov.covered_edges();
+                    let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
+                    if has_new {
+                        corpus.push(CorpusSeed {
+                            data: candidate,
+                            new_edges: new_count,
+                            generation: seed.generation + 1,
+                        });
+                    }
                 }
-            } else {
-                findings.record(execution, candidate, limits, |data| {
-                    execute(data, &mut CoverageBitmap::new()).outcome
-                });
+                FuzzOutcome::Crash { kind, frames } => {
+                    let recorded =
+                        record_crash(&mut crashes, kind, frames, candidate, max_records, |data| {
+                            if expired() {
+                                FuzzOutcome::Pass
+                            } else {
+                                target(data, &mut CoverageBitmap::new())
+                            }
+                        });
+                    unrecorded += usize::from(!recorded);
+                }
+                FuzzOutcome::Timeout => timeouts += 1,
+                FuzzOutcome::Oom => ooms += 1,
             }
         }
     }
 
-    FuzzReport {
+    let report = FuzzReport {
         iterations,
         admitted_seeds: corpus.len(),
         total_edges: cumulative_coverage.count(),
-        crashes: findings.crashes,
-        timeouts: findings.timeouts,
-        ooms: findings.ooms,
-        timeout_witness: findings.timeout_witness,
-        oom_witness: findings.oom_witness,
-        dropped_panics: findings.dropped_panics,
+        crashes,
+        timeouts,
+        ooms,
+    };
+    (report, unrecorded)
+}
+
+// --- Guarded execution: panics, hangs, runaway allocation (#22830) ----------
+//
+// A fuzzer exists to feed code inputs its author did not imagine, so the
+// three worst things that can happen are exactly the ones a plain function
+// call cannot report:
+//
+//   | the target ...        | plain call            | guarded call          |
+//   |-----------------------|-----------------------|-----------------------|
+//   | panics                | the whole test fails  | `Crash`, minimized    |
+//   | loops forever         | the test hangs        | `Timeout` (steps)     |
+//   | allocates far too much| nobody notices        | `Oom` (bytes)         |
+//   | is merely very slow   | the campaign drags on | campaign stops (clock)|
+//
+// ## Why `catch_unwind`
+//
+// A Rust panic unwinds the stack frame by frame, and `catch_unwind` is the one
+// safe place to stop it. Stopping it turns "the first bad input ends the run"
+// into an ordinary finding that can be deduplicated and shrunk like any other.
+//
+// **The unwind-safety caveat.** A panic can leave the target's captured state
+// half-updated. Rust's `UnwindSafe` marker would reject most stateful
+// closures, so the engine asserts it (`AssertUnwindSafe`) and takes on the
+// obligation to tell you what that means: after a panic, the *same* closure is
+// called again, and it sees whatever the interrupted call left behind (a
+// half-filled cache, a poisoned `Mutex`). Targets should build their state
+// afresh for each input. This is a correctness-of-findings concern, not a
+// memory-safety one.
+//
+// Not catchable at all: `panic = "abort"` builds, stack overflow, a failed
+// allocation (the process aborts) and crashes inside foreign code.
+//
+// **What still reaches stderr.** The standard panic hook prints the panic
+// message before unwinding starts, and a message may quote the input. The
+// report never does, but the engine does not replace the process-global hook
+// (that would be monkey patching the host). Keep input data out of panic
+// messages in targets whose logs are public.
+//
+// ## Why budgets, and why they count rather than time
+//
+// A stopwatch gives a different answer on a loaded CI machine than on a
+// laptop, so a "hang" found by time may never reproduce. A *step count* is a
+// pure function of the input: the same input trips the same budget everywhere.
+// The price is cooperation — the target (or the loop it drives) must call
+// [`StepCounter::tick`]. Likewise the allocation budget counts bytes
+// requested, read from [`counting_alloc`].
+
+/// A monotonic clock supplied by the caller.
+///
+/// This library never reads host time itself (CLAUDE.md rules 17-18): an
+/// application hands in `Instant`-backed code, a test hands in a fake that
+/// advances however the test needs.
+pub trait Clock {
+    /// Milliseconds since an arbitrary fixed origin; never decreases.
+    fn now_millis(&self) -> u64;
+}
+
+/// Optional limits for a guarded campaign. The default is no limits.
+#[derive(Clone, Copy, Default)]
+pub struct Budgets<'a> {
+    /// Most [`StepCounter::tick`] calls one input may make. Exceeding it is
+    /// [`FuzzOutcome::Timeout`].
+    pub max_steps: Option<u64>,
+    /// Most bytes one input may request from the heap on the calling thread,
+    /// summed over all its allocations (frees are not credited back).
+    /// Exceeding it is [`FuzzOutcome::Oom`]. Requires
+    /// [`install_counting_allocator!`](crate::install_counting_allocator).
+    pub max_alloc_bytes: Option<u64>,
+    /// Most milliseconds the whole campaign may run, and the clock that
+    /// measures them. Checked between executions: it cannot interrupt one
+    /// that is stuck, which is what `max_steps` is for.
+    pub wall_clock: Option<(u64, &'a dyn Clock)>,
+    /// Most distinct crash signatures to keep and minimize. Further new ones
+    /// are only counted, in [`GuardedReport::unrecorded_crashes`]. This bounds
+    /// the cost of a target whose messages defeat deduplication. `None` (the
+    /// default) keeps them all. Non-zero, so a capped campaign that crashed
+    /// can never look clean.
+    pub max_crash_records: Option<NonZeroUsize>,
+}
+
+/// Why a guarded campaign refused to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardError {
+    /// An allocation budget was set but the binary has no counting allocator.
+    /// Every input would have "allocated 0 bytes" and passed, so the engine
+    /// refuses instead of reporting a check it cannot perform.
+    AllocatorNotInstalled,
+}
+
+impl std::fmt::Display for GuardError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GuardError::AllocatorNotInstalled => f.write_str(
+                "allocation budget set but the counting allocator is not installed \
+                 (add install_counting_allocator!() to the test binary)",
+            ),
+        }
     }
+}
+
+impl std::error::Error for GuardError {}
+
+/// Which budget an execution blew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trip {
+    Steps,
+    Alloc,
+}
+
+/// The private panic payload that unwinds an over-budget target. Being a
+/// type nothing else can name, it can never be confused with a real panic.
+struct BudgetTrip;
+
+/// The per-input step counter handed to a guarded target.
+pub struct StepCounter {
+    used: u64,
+    max_steps: Option<u64>,
+    /// `(bytes already allocated on this thread when the input began, limit)`.
+    alloc: Option<(u64, u64)>,
+    tripped: Option<Trip>,
+    /// The budget tripped while a panic was already unwinding the target.
+    tripped_while_unwinding: bool,
+}
+
+impl StepCounter {
+    fn start(budgets: &Budgets<'_>) -> Self {
+        StepCounter {
+            used: 0,
+            max_steps: budgets.max_steps,
+            alloc: budgets
+                .max_alloc_bytes
+                .map(|limit| (counting_alloc::thread_stats().bytes_allocated, limit)),
+            tripped: None,
+            tripped_while_unwinding: false,
+        }
+    }
+
+    fn over_alloc(&self) -> bool {
+        self.alloc.is_some_and(|(start, limit)| {
+            counting_alloc::thread_stats()
+                .bytes_allocated
+                .saturating_sub(start)
+                > limit
+        })
+    }
+
+    /// Count one unit of work. Call it once per loop iteration (or per
+    /// instruction, for an interpreter).
+    ///
+    /// If this input is now over its step or allocation budget, `tick` does
+    /// not return: it unwinds out of the target, so even a `loop {}` that
+    /// ignores results is stopped. Use `resume_unwind` rather than `panic!`
+    /// so the panic hook stays silent. A target that catches unwinds itself
+    /// should re-raise them; the verdict is recorded either way.
+    ///
+    /// The one exception: called while the thread is already unwinding (from
+    /// a drop guard, say), `tick` records the trip and returns. A second
+    /// unwind from inside a destructor would abort the whole process.
+    pub fn tick(&mut self) {
+        self.used = self.used.saturating_add(1);
+        let over = if self.max_steps.is_some_and(|max| self.used > max) {
+            Some(Trip::Steps)
+        } else if self.over_alloc() {
+            Some(Trip::Alloc)
+        } else {
+            None
+        };
+        let unwinding = std::thread::panicking();
+        if let (None, Some(trip)) = (self.tripped, over) {
+            self.tripped = Some(trip);
+            self.tripped_while_unwinding = unwinding;
+        }
+        if self.tripped.is_some() && !unwinding {
+            resume_unwind(Box::new(BudgetTrip));
+        }
+    }
+
+    /// Ticks counted so far for this input.
+    pub fn used(&self) -> u64 {
+        self.used
+    }
+}
+
+/// Reduce a panic message to a signature frame.
+///
+/// Messages such as `index out of bounds: the len is 3 but the index is 7`
+/// differ on every input although the defect is one. Numbers, runs of two or
+/// more hex digits (hex dumps), quoted text and bracketed lists are therefore
+/// collapsed to `#` before hashing, and only a 32-bit hash is kept, so no part
+/// of a message (which may quote the input) appears in a report. The hex rule
+/// also eats letters in ordinary words (`add` becomes `#`); wording still
+/// tells most messages apart. The trade-off: two panic sites with messages of
+/// the same shape share one signature, because the payload carries no
+/// location.
+fn panic_frame(message: &str) -> String {
+    let mut shape = String::new();
+    // The hex digits seen since the last other character.
+    let mut run = String::new();
+    // The closer we are skipping towards, if inside "..." or [...].
+    let mut skipping: Option<char> = None;
+    for c in message.chars() {
+        match skipping {
+            Some(close) if c == close => {
+                skipping = None;
+                shape.push(c);
+            }
+            Some(_) => {}
+            None if c.is_ascii_hexdigit() => run.push(c),
+            None => {
+                end_hex_run(&mut shape, &mut run);
+                shape.push(c);
+                if c == '"' || c == '[' {
+                    skipping = Some(if c == '[' { ']' } else { '"' });
+                    shape.push('#');
+                }
+            }
+        }
+    }
+    end_hex_run(&mut shape, &mut run);
+    format!("msg:{:08x}", fnv1a64(shape.as_bytes()) & 0xFFFF_FFFF)
+}
+
+/// Append a finished hex run to `shape`: a single letter `a`-`f` is wording
+/// and stays; a digit or anything longer is data and becomes `#`.
+fn end_hex_run(shape: &mut String, run: &mut String) {
+    if run.len() >= 2 || run.starts_with(|c: char| c.is_ascii_digit()) {
+        if !shape.ends_with('#') {
+            shape.push('#');
+        }
+    } else {
+        shape.push_str(run);
+    }
+    run.clear();
+}
+
+/// Turn a caught panic into its signature frame and dispose of the payload.
+///
+/// `panic_any` accepts any type, including one whose `Drop` panics, which
+/// would escape the guard from here. So the payload is dropped inside a second
+/// `catch_unwind`, and if that panics too, its payload is leaked rather than
+/// dropped: the chain stops there.
+fn take_panic(payload: Box<dyn std::any::Any + Send>) -> String {
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-string panic payload");
+    let frame = panic_frame(message);
+    if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+        std::mem::forget(second);
+    }
+    frame
+}
+
+/// Run one input under the budgets and classify what happened.
+///
+/// Precedence: a tripped budget, then a panic (or a returned `Crash`), then
+/// the after-the-fact allocation check, then the target's own verdict. A
+/// crash outranks "also used too much memory" because it is the more specific
+/// finding and can be minimized.
+fn guarded_call<F>(
+    target: &mut F,
+    budgets: &Budgets<'_>,
+    input: &[u8],
+    coverage: &mut CoverageBitmap,
+) -> FuzzOutcome
+where
+    F: FnMut(&[u8], &mut CoverageBitmap, &mut StepCounter) -> FuzzOutcome,
+{
+    let mut steps = StepCounter::start(budgets);
+    let result = catch_unwind(AssertUnwindSafe(|| target(input, coverage, &mut steps)));
+    // Read the heap tally before the engine allocates anything of its own.
+    let over_alloc = steps.over_alloc();
+    let result = result.map_err(take_panic);
+    let crash = |frame| FuzzOutcome::Crash {
+        kind: "panic".into(),
+        frames: vec![frame],
+    };
+
+    match (steps.tripped, result) {
+        // A real panic came first; the budget only tripped in its cleanup.
+        (Some(_), Err(frame)) if steps.tripped_while_unwinding => crash(frame),
+        (Some(Trip::Steps), _) => FuzzOutcome::Timeout,
+        (Some(Trip::Alloc), _) => FuzzOutcome::Oom,
+        (None, Err(frame)) => crash(frame),
+        (None, Ok(found @ FuzzOutcome::Crash { .. })) => found,
+        (None, Ok(_)) if over_alloc => FuzzOutcome::Oom,
+        (None, Ok(outcome)) => outcome,
+    }
+}
+
+/// What a guarded campaign found.
+#[derive(Clone, Debug)]
+pub struct GuardedReport {
+    /// The ordinary campaign report.
+    pub report: FuzzReport,
+    /// True if the wall-clock budget ended the campaign (or cut a
+    /// minimization short). `report.iterations` says how far it got.
+    pub stopped_by_time: bool,
+    /// Crashing executions not recorded because
+    /// [`Budgets::max_crash_records`] was reached.
+    pub unrecorded_crashes: usize,
+}
+
+impl GuardedReport {
+    /// [`FuzzReport::is_clean`], and the campaign was not cut short by the
+    /// clock. A run that stopped early has not shown what the options asked
+    /// it to show. Prefer this to `self.report.is_clean()`.
+    pub fn is_clean(&self) -> bool {
+        self.report.is_clean() && !self.stopped_by_time
+    }
+
+    /// Opaque TAP failure lines (VER06 §6), numbered from 1: one per crash
+    /// signature, then one each for timeouts and OOMs. No input bytes, panic
+    /// text or frames appear in them.
+    pub fn failure_lines(&self, target_id: &str) -> Vec<String> {
+        let report = &self.report;
+        let mut findings: Vec<(&str, String)> = report
+            .crashes
+            .iter()
+            .map(|c| (FID_FUZZ_CRASH, c.signature.clone()))
+            .collect();
+        if report.timeouts > 0 {
+            findings.push((FID_FUZZ_TIMEOUT, crash_signature("timeout", &[])));
+        }
+        if report.ooms > 0 {
+            findings.push((FID_FUZZ_OOM, crash_signature("oom", &[])));
+        }
+        findings
+            .iter()
+            .enumerate()
+            .map(|(i, (id, sig))| format_tap_failure(i + 1, target_id, id, sig))
+            .collect()
+    }
+}
+
+/// [`fuzz_target`] with panics captured and optional [`Budgets`] enforced.
+///
+/// ```
+/// use coding_adventures_test_bootstrap::fuzz::{
+///     fuzz_target_guarded, Budgets, FuzzOptions, FuzzOutcome,
+/// };
+///
+/// let budgets = Budgets { max_steps: Some(1_000), ..Budgets::default() };
+/// let found = fuzz_target_guarded(
+///     &[vec![1, 2, 3]],
+///     &FuzzOptions { max_iterations: 50, ..FuzzOptions::default() },
+///     &budgets,
+///     |input, _coverage, steps| {
+///         for _byte in input {
+///             steps.tick();
+///         }
+///         FuzzOutcome::Pass
+///     },
+/// )
+/// .expect("no allocation budget, so nothing to refuse");
+/// assert!(found.is_clean());
+/// ```
+pub fn fuzz_target_guarded<F>(
+    initial_corpus: &[Vec<u8>],
+    opts: &FuzzOptions,
+    budgets: &Budgets<'_>,
+    mut target: F,
+) -> Result<GuardedReport, GuardError>
+where
+    F: FnMut(&[u8], &mut CoverageBitmap, &mut StepCounter) -> FuzzOutcome,
+{
+    if budgets.max_alloc_bytes.is_some() && !counting_alloc::is_installed() {
+        return Err(GuardError::AllocatorNotInstalled);
+    }
+
+    let deadline = budgets
+        .wall_clock
+        .map(|(limit, clock)| (clock.now_millis(), limit, clock));
+    let mut stopped_by_time = false;
+    let (report, unrecorded_crashes) = run_campaign(
+        initial_corpus,
+        opts,
+        budgets.max_crash_records,
+        |input, coverage| guarded_call(&mut target, budgets, input, coverage),
+        || {
+            if let Some((start, limit, clock)) = deadline {
+                stopped_by_time |= clock.now_millis().saturating_sub(start) >= limit;
+            }
+            stopped_by_time
+        },
+    );
+    Ok(GuardedReport {
+        report,
+        stopped_by_time,
+        unrecorded_crashes,
+    })
 }
 
 // --- Unit Tests (VER06 §6, §7) -----------------------------------------------
@@ -1410,6 +1522,18 @@ mod tests {
             minimize_crashing_input(&[], "any", |_| FuzzOutcome::Pass),
             Vec::<u8>::new()
         );
+    }
+
+    #[test]
+    fn panic_frames_ignore_varying_data_but_not_wording() {
+        let a = panic_frame("index out of bounds: the len is 3 but the index is 17");
+        let b = panic_frame("index out of bounds: the len is 40 but the index is 9");
+        assert_eq!(a, b);
+        assert_eq!(
+            panic_frame("bad \"ab\" in [1, 2]"),
+            panic_frame("bad \"c\" in [3]")
+        );
+        assert_ne!(a, panic_frame("attempt to add with overflow"));
     }
 
     #[test]
