@@ -406,6 +406,14 @@ pub enum ChiefDaemonError {
 
 impl Display for ChiefDaemonError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        // The entry point prints only this line, so a refusal the operator has
+        // to fix carries its reason here. That reason is fixed text, no path.
+        if let Self::Credential(error @ CredentialFileError::UnsafeParentDirectory(_)) = self {
+            return write!(
+                formatter,
+                "chief daemon: operator credential failed: {error}"
+            );
+        }
         formatter.write_str(match self {
             Self::InvalidInvocation => "chief daemon: invalid invocation",
             Self::HomeUnavailable => "chief daemon: home directory unavailable",
