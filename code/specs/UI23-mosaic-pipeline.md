@@ -615,6 +615,18 @@ the `interface` field (before the dot). A layout declaring
 `layout Grid.desktop implements Grid 2.x` cannot be used with
 `interface = "FormulaBar@1.x"`.
 
+Rule L2 also binds every backend emitter, which receives the compiled
+interface and layout and may be called without a pipeline manifest. When the
+layout's component name is not exactly the interface's (names are compared
+byte for byte, so `card`, `Cards` and `Card ` all differ from `Card`), the
+emitter emits nothing and refuses with
+`component name mismatch: mosmodel says '<interface>', moslayout says '<layout>'`.
+Each name is echoed with control, format and quote characters escaped, and is
+cut after 80 characters with `…`, so a hostile name cannot forge diagnostic
+lines or flood a log. One conformance table in `mosaic-compile`
+(`tests/emitter_name_mismatch.rs`) runs every emitter entry point against this
+rule.
+
 ### §6.2 Style → interface/layout compatibility
 
 **Rule S1.** If the selected style file is interface-scoped (`for Grid 2.x`),
