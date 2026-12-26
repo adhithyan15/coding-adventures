@@ -367,7 +367,8 @@ func emitKilnLegacyGraph(packages []discovery.Package, repoRoot, outputPath stri
 	graph, err := buildKilnLegacyGraph(packages, repoRoot)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error building Kiln legacy graph: %v\n", logtext.Inert(err.Error()))
-		return 1
+		_, exitCode := formatResolverError(err)
+		return exitCode
 	}
 	data, err := marshalKilnLegacyGraph(graph)
 	if err != nil {

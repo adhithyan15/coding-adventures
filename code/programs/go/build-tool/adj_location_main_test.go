@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 )
 
 func TestRunRefusesAdjManifestUnderSkippedDirectory(t *testing.T) {
@@ -97,5 +98,17 @@ func TestPlanRefusesBadAdjDepsInAnotherPlatformsBuild(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "ADJ_DEPENDENCY_INVALID: package=adj/facts/a") {
 		t.Fatalf("output lacks the refusal:\n%s", output)
+	}
+
+	// The Kiln graph export resolves every platform too. It is called here
+	// directly, because the program also demands the real repository's
+	// external consumers, which this tree does not have.
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	graphPath := filepath.Join(root, "kiln.json")
+	if code := emitKilnLegacyGraph(packages, root, graphPath, false); code != 2 {
+		t.Fatalf("emitKilnLegacyGraph = %d, want 2", code)
 	}
 }
