@@ -952,12 +952,14 @@ func (m *model) apply(rec *record) *Error {
 	}
 	// D33: a phantom execve line was accepted in pass 1 against this exec; it
 	// is sound only if its thread was torn down by this very exec, so it must
-	// be in the same thread group.  Otherwise refuse at the ghost's line.
+	// be in the same thread group.  Otherwise refuse as the trace was refused
+	// without the rule (ghost.miss): at the ghost's line, or for a D33a ghost
+	// result at its resume.
 	if len(rec.ghosts) > 0 {
 		owner := m.threadGroupOf(rec.pid)
 		for _, g := range rec.ghosts {
 			if m.threadGroupOf(g.pid) != owner {
-				return incomplete(g.line, reasonUnresumed)
+				return g.miss()
 			}
 		}
 	}
