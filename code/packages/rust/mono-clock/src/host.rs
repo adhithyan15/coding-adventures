@@ -9,6 +9,12 @@ use std::time::Instant;
 use crate::{MonoClock, Pacer, Ticks};
 
 /// `std::time::Instant` measured from the moment of construction.
+///
+/// **Suspend is not counted** on Linux and macOS: while the machine sleeps,
+/// this clock stands still. A lease or deadline held across sleep still looks
+/// valid on resume, although other hosts may long since have given it up.
+/// Leases shared between hosts need a clock adapter that counts suspended
+/// time, or fencing tokens that the resource checks (DQ02, "Fencing").
 #[derive(Clone, Copy, Debug)]
 pub struct StdClock {
     origin: Instant,

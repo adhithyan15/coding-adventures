@@ -110,7 +110,8 @@ fn mc_p2_since_a_later_instant_is_zero() {
 type Expired = fn(Wait, Ticks) -> bool;
 
 /// MC-P3: `Wait::after(c, d)` is expired exactly when `c` has advanced by at
-/// least `d` (in whole microseconds, rounded up). Start and `d` are kept small
+/// least `d` (in whole microseconds, rounded up) plus one tick, or at once if
+/// `d` is zero. Start and `d` are kept small
 /// enough that the deadline does not saturate; saturation is in `hostile.rs`.
 fn mc_p3(expired: Expired) -> Verdict {
     check(
@@ -126,7 +127,12 @@ fn mc_p3(expired: Expired) -> Verdict {
             let d = Duration::from_nanos(d_ns);
             let wait = Wait::after(&clock, d);
             clock.advance(Duration::from_micros(moved_us));
-            expired(wait, clock.now()) == (Duration::from_micros(moved_us) >= d)
+            let needed = if d.is_zero() {
+                0
+            } else {
+                d_ns.div_ceil(1_000) + 1
+            };
+            expired(wait, clock.now()) == (moved_us >= needed)
         },
     )
 }
@@ -137,6 +143,42 @@ fn mc_p3_expiry_is_exact() {
     // Mutant: `>` where `>=` belongs.
     let strict: Expired = |w, now| matches!(w, Wait::Until(t) if now > t);
     assert_ne!(mc_p3(strict), Verdict::Pass);
+}
+
+/// A clock like a real one: time is finer than a tick, and a reading is that
+/// hidden time rounded *down* to whole microseconds.
+struct Coarse(u64);
+impl MonoClock for Coarse {
+    fn now(&self) -> Ticks {
+        Ticks(self.0 / 1_000)
+    }
+}
+
+type After = fn(&dyn MonoClock, Duration) -> Wait;
+
+/// MC-P3, second half: wherever inside a tick the wait starts, it is never
+/// expired before the requested time has really passed.
+fn mc_p3_never_early(after: After) -> Verdict {
+    check(
+        |rng| (rng.bounded(1 << 30), rng.bounded(5_000), rng.bounded(8_000)),
+        move |&(start_ns, d_ns, passed_ns)| {
+            let wait = after(&Coarse(start_ns), Duration::from_nanos(d_ns));
+            let now = Coarse(start_ns + passed_ns).now();
+            !wait.is_expired(now) || passed_ns >= d_ns
+        },
+    )
+}
+
+#[test]
+fn mc_p3_never_early_from_any_sub_tick_start() {
+    assert_eq!(mc_p3_never_early(Wait::after), Verdict::Pass);
+    // Mutant: no extra tick for the part of the current one already gone.
+    let truncating: After = |c, d| Wait::Until(c.now().saturating_add(d));
+    assert_ne!(mc_p3_never_early(truncating), Verdict::Pass);
+    // The worst case by hand: start at the last nanosecond of tick 0.
+    let wait = Wait::after(&Coarse(999), Duration::from_micros(1));
+    assert!(!wait.is_expired(Coarse(1_000).now()), "1 ns has passed");
+    assert!(wait.is_expired(Coarse(2_000).now()));
 }
 
 type Share = fn(&SimClock) -> SimClock;
