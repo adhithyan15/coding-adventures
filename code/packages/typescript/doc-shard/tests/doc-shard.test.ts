@@ -171,6 +171,12 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // REPO01 1b: the paint chain, sharded before its validation entries. Each
+  // floor is the number of release sections at sharding minus one.
+  "code/packages/typescript/pixel-container/CHANGELOG.md": 1,
+  "code/packages/typescript/paint-instructions/CHANGELOG.md": 1,
+  "code/packages/typescript/paint-vm/CHANGELOG.md": 1,
+  "code/packages/typescript/paint-vm-svg/CHANGELOG.md": 2,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,

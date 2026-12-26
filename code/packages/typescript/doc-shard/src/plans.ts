@@ -527,6 +527,29 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // REPO01 1b: the paint chain and pixel-container are validated for release,
+  // and each validation change gets its own entry. Each release or
+  // Unreleased section is one entry.
+  {
+    path: "code/packages/typescript/pixel-container/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/paint-instructions/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/paint-vm/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/paint-vm-svg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
