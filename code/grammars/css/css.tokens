@@ -122,6 +122,12 @@ STRING_SQ = /'([^'\\\n]|\\.)*'/ -> STRING
 # code points and escapes (see "Identifier Code Points and Escapes"), so the
 # old Internet Explorer hack `10px\9` lexes as one (unknown) dimension.
 
+# WARNING (CWE-1333): the unit's escape branch below is AMBIGUOUS with the hex
+# letters that follow it. It is linear only because nothing follows the unit.
+# Adding anything after the unit, or full-matching this pattern, brings back
+# exponential backtracking. See specs/16-css-parser.md, "Lexing Untrusted
+# Input": the token patterns must match in linear time.
+
 DIMENSION   = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?(?:[a-zA-Z]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))+/
 PERCENTAGE  = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?%/
 NUMBER      = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/
