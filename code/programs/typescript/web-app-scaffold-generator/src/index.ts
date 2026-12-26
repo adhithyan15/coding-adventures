@@ -216,9 +216,9 @@ function withLatticeChain(packageDeps: string[]): string[] {
  * shares one shell, so each `cd` is kept inside a subshell; otherwise the
  * second relative `cd` would start from the first package and fail.
  */
-function workflowInstalls(packageDeps: string[]): string {
+function workflowInstalls(packageDeps: string[], flags = ""): string {
   return withLatticeChain(packageDeps)
-    .map((dep) => `          (cd code/packages/typescript/${dep} && npm install)`)
+    .map((dep) => `          (cd code/packages/typescript/${dep} && npm install${flags})`)
     .join("\n");
 }
 
@@ -505,6 +505,8 @@ function rendererBuild(name: string, packageDeps: string[]): string {
   );
   lines.push(`cd ../../../programs/typescript/${name} && npm install`);
   lines.push("npm run build");
+  // Fails if the Lattice compiler ended up in what was just built.
+  lines.push("node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist");
   lines.push("npm test");
   return `${lines.join("\n")}\n`;
 }
@@ -512,7 +514,8 @@ function rendererBuild(name: string, packageDeps: string[]): string {
 function visualizationWorkflow(name: string, pagesSlug: string, packageDeps: string[]): string {
   const dependencyPaths = withLatticeChain(packageDeps);
   const pathLines = dependencyPaths.map((dep) => `      - "code/packages/typescript/${dep}/**"`).join("\n");
-  const installLines = workflowInstalls(packageDeps);
+  // This job holds a write token, so no dependency may run an install script.
+  const installLines = workflowInstalls(packageDeps, " --ignore-scripts");
 
   return `name: Deploy ${titleFromKebab(name)}
 
@@ -533,6 +536,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -546,7 +551,7 @@ ${installLines}
       - name: Install app dependencies
         run: |
           cd code/programs/typescript/${name}
-          npm install
+          npm install --ignore-scripts
 
       - name: Build
         run: |
