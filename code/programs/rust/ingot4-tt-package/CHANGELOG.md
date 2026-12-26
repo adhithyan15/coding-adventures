@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Changed: the top module is `tt_um_adhithyan15_ingot4`
+
+- Renamed from `tt_um_ingot4` in the generator, `info.yaml` (`top_module`, `source_files`), the wrapper file
+  (`src/tt_um_adhithyan15_ingot4.v`), `test/Makefile`, `test/tb.v` and `docs/info.md`. The name carries the owner's
+  GitHub username, so a clash is very unlikely; it has not been checked against the Tiny Tapeout registry, and the
+  uniqueness `OWNER-TODO` is replaced by a comment saying so.
+
+### Changed: the owner's author, Discord and copyright values
+
+- `info.yaml` now has `author: "Adhithya Rajasekaran"` and `discord: ""` (the owner has no Discord account; the
+  Tiny Tapeout template allows an empty value). `LICENSE` stays MIT and reads
+  `Copyright (c) 2026 Adhithya Rajasekaran`. `package/` is regenerated.
+- Tests assert these values, that no `OWNER-TODO` remains for the three fields, and that the name appears in no
+  other file of the package. The ROM condition and the tile size
+  remain `OWNER-TODO`.
+
 ### Added: the Tiny Tapeout package for Ingot-4 (issue #21022, PF46 section 14)
 
 - `gen` writes `package/`, laid out like the root of a Tiny Tapeout project repository: `info.yaml`
