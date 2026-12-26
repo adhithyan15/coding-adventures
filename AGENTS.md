@@ -18,3 +18,15 @@ Do not leave worktrees behind. When the PR for your branch merges (or is closed)
 
 See the "Clean up your worktree once its PR merges" bullet in the Workflow section of
 `CLAUDE.md` for the full rule.
+
+## When CI is congested: the warehouse
+
+The repository runs on the free GitHub Actions plan, and the workflow queue is often
+long. When 50 or more runs are queued, follow
+[CI-S19](code/specs/CI-S19-warehouse-pattern.md):
+- never wait on CI;
+- commit complete, reviewed branches locally, and branch on top of them to keep working;
+- push them oldest-root-first when the queue drops below 50.
+
+Removing a worktree whose branch is not pushed yet is allowed: the branch keeps the
+commits (CI-S19 WH05). Delete such a branch only after its pull request merges.
