@@ -4564,14 +4564,37 @@ fn lower_function(
                 let descriptor = make_descriptor(&callee_fn.params, &callee_fn.return_type);
 
                 // Push argument slots onto the JVM stack.
-                for arg in instr.srcs.iter().skip(1) {
+                for (position, arg) in instr.srcs.iter().skip(1).enumerate() {
+                    // The callee's descriptor fixes each argument's width. A
+                    // comparison's 0 / 1 may sit in a one-slot `int` while the
+                    // parameter is a two-slot `long` (Oct types every
+                    // parameter `i64`, a `bool` one included), so such an
+                    // argument is widened with `i2l`; pushing the bare `int`
+                    // would leave the call one stack word short.
+                    let widen = callee_fn
+                        .params
+                        .get(position)
+                        .is_some_and(|(_, ty)| iir_type_to_jvm(ty) == Some(JvmType::Long));
                     match arg {
                         Operand::Var(n) => {
                             let (slot, jtype) = lookup_var(n)?;
                             emit_typed_load(&mut code, slot, jtype);
+                            if widen && jtype == JvmType::Int {
+                                code.push(I2L);
+                            }
                         }
-                        Operand::Int(v) => emit_iconst_cp(&mut code, cp, *v as i32),
-                        Operand::Bool(b) => emit_iconst(&mut code, if *b { 1 } else { 0 }),
+                        Operand::Int(v) => {
+                            emit_iconst_cp(&mut code, cp, *v as i32);
+                            if widen {
+                                code.push(I2L);
+                            }
+                        }
+                        Operand::Bool(b) => {
+                            emit_iconst(&mut code, if *b { 1 } else { 0 });
+                            if widen {
+                                code.push(I2L);
+                            }
+                        }
                         Operand::Float(f) => emit_fconst(&mut code, *f as f32),
                         // LANG32: Str is a compile-time string literal — not
                         // a passable argument in V1; return an error.
@@ -7069,6 +7092,40 @@ mod tests {
         let class = lower_iir_to_jvm(&make_module(func), &make_cfg()).expect("lowers");
         let code = method_code(&class, "main");
         assert!(code.contains(&L2I), "a Long-slotted operand must be narrowed for ixor: {code:?}");
+    }
+
+    /// A `long` parameter takes two stack words. A comparison's 0/1 held in a
+    /// one-word `int` slot is widened before the call, or the verifier (and
+    /// our stack-depth analysis) sees the call one word short.
+    #[test]
+    fn a_comparison_passed_to_a_long_parameter_is_widened() {
+        let ins = |op: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str| {
+            IIRInstr::new(op, dest.map(String::from), srcs, ty)
+        };
+        let var = |n: &str| Operand::Var(n.into());
+        let main = IIRFunction::new(
+            "main",
+            vec![],
+            "i64",
+            vec![
+                ins("const", Some("a"), vec![Operand::Int(1)], "i32"),
+                ins("cmp_lt", Some("c"), vec![var("a"), var("a")], "bool"),
+                ins("call", Some("r"), vec![var("id"), var("c")], "i64"),
+                ins("ret", None, vec![var("r")], "i64"),
+            ],
+        );
+        let id = IIRFunction::new(
+            "id",
+            vec![("b".into(), "i64".into())],
+            "i64",
+            vec![ins("ret", None, vec![var("b")], "i64")],
+        );
+        let mut module = make_module(main);
+        module.add_or_replace(id);
+        let class = lower_iir_to_jvm(&module, &make_cfg()).expect("lowers");
+        let code = method_code(&class, "main");
+        let call = code.iter().position(|&b| b == INVOKESTATIC).expect("a call");
+        assert_eq!(code[call - 1], I2L, "{code:?}");
     }
 
     /// A 0/1 int has no meaning in a float/double/reference slot, and silently
