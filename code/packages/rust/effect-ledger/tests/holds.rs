@@ -188,3 +188,28 @@ fn a_crash_while_taking_a_hold_never_loses_it() {
     }
     assert!(cases > 40, "{cases}");
 }
+
+/// The outcomes of `effect-machine` (PRN32) in ledger terms: what was never
+/// performed is `NotStarted` or a final `Failed`; a torn step's effect is
+/// `Unknown` so that a person, not a redelivery, decides; a late second report
+/// is refused and changes nothing.
+#[test]
+fn effect_machine_outcomes_have_a_place() {
+    let mut medium = medium();
+    let clocks = Clocks::default();
+    let mut ledger = open(&mut medium, &clocks);
+    let cancelled = Ended::Failed {
+        retry: false,
+        reason: Outcome::new(b"cancelled").unwrap(),
+    };
+    let t = token(ledger.begin(request(0)).unwrap());
+    assert_eq!(ledger.ended(&t, cancelled), Ok(EntryState::Dead));
+    let abandoned = Ended::Unknown(Outcome::new(b"abandoned").unwrap());
+    let t = token(ledger.begin(request(1)).unwrap());
+    assert_eq!(ledger.ended(&t, abandoned.clone()), Ok(EntryState::InDoubt));
+    // A torn `Done` is reported again as in doubt, after it was recorded.
+    let t = token(ledger.begin(request(2)).unwrap());
+    assert_eq!(ledger.ended(&t, confirmed()), Ok(EntryState::Done));
+    assert_eq!(ledger.ended(&t, abandoned), Err(LedgerError::Stale));
+    assert_eq!(ledger.get(&key(2)).unwrap().state, EntryState::Done);
+}
