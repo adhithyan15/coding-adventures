@@ -1401,28 +1401,33 @@ mean as written.
   the width of `cm_ram`) and `data_w` (1 to 4; `src` is twice it).  Registered: real
   `banks=4;data_w=4`, the bus of ING04 5.2; twin `banks=2;data_w=1`.  Interface: every signal of
   5.2 plus `clk rst`, outputs `bad[6]` (this clock) and `seen[6]` (sticky, one clock late).
-* **Rules** (bit 0 first), with `read = exec & !src_strobe & ((cm_ram != 0 & opa in
-  {8,9,B,C,D,E,F}) | (cm_rom & opa = A))`: `rdata != 0` outside a read; `cm_rom` during `SRC`; no
-  `cm_ram` during `SRC`; a strobe or command line with `exec = 0`; `cm_rom` with `cm_ram`; an
-  `opa` outside the class of its command line.  The last two are read off 5.2's signal table and
-  the step model 3.1, not stated as numbered rules in 5.2.  The read set is that of the step
-  model 4.2.  `src` and `wdata` are observed and unread (rule 7: unqualified data is free).
+* **Rules** (numbered by their bit, from 0), with `read = exec & !src_strobe & ((cm_ram != 0 & opa in
+  {8,9,B,C,D,E,F}) | (cm_rom & opa = A))`: 0: `rdata != 0` outside a read; 1: `cm_rom` during `SRC`;
+  2: no `cm_ram` during `SRC`; 3: a strobe or command line with `exec = 0`; 4: `cm_rom` with
+  `cm_ram`; 5: an `opa` outside the class of its command line.  Bits 4 and 5 are read off ING04
+  5.2's signal table and the step model 3.1; 5.2's list of rules does not state them.  The read set is that of the step
+  model 4.2.  `src` and `wdata` are observed and unread (ING04 5.2: data that nothing qualifies is
+  don't-care).
 * **Claim.** `reset`, `miter` (`checked`) on both sets, `exhaustive` on the twin only (the real
-  set has 27 free input and 6 state bits).  **Divergence from the card:** the card's "the monitor
+  set has 28 free input bits, `rst` included, and 6 state bits: 34; the twin has 14 and 6, so
+  2^20 cases).  **Divergence from the card:** the card's "the monitor
   as a `Pred` over the slaves' netlists (`step` claim under reset)" needs the slaves, which are
   B11; this slice's claim is that the monitor netlist implements the rules.  B11 owes the claim
   over `rom-port-chip` and `ram-reg-chip`.
 * **The card's shape rules are two structural checks**, not netlist rows (`tested`):
-  `check_cbus4_slave` (a slave drives no master signal; every `rdata` bit depends
+  `check_cbus4_slave` (a slave drives no master signal; no `rdata` bit depends on `wdata`; every
+  `rdata` bit depends
   combinationally on `exec`, `opa` and a command line, and on `src_strobe` if on `cm_ram`) and
-  `check_cbus4_master` (5.2 rule 2: no master output or `rom_addr` in the cone of `rdata`).
+  `check_cbus4_master` (ING04 5.2's master-side rule: no master output or `rom_addr` in the cone of `rdata`).
   There is no master netlist yet, so the latter is exercised on small shapes only.
 * **Replay and planted slaves** (`tested`, `hnl-bricks-bus`): four programs run on
   `intel4004-simulator`, the bus traffic derived per 5.2 and the step model, don't-care fields
   filled with changing values (`opa` walks all sixteen during `SRC`), answered by the simulator
   and by netlist slaves.  Rejected: the card's two (registered `rdata`; a slave that drives
   `cm_rom` and answers on it) by the monitor and the shape check; `opa` decoded during `SRC` and
-  driving when not addressed, also by both.
+  driving when not addressed, also by both.  A RAM bank whose read
+  returns `wdata` (ING04 10.1's sabotage) is rejected by the shape check and the replay, **not**
+  by the monitor: it answers in the right clocks.
 * **Limit.** A monitor cannot see a slave's state.  A slave that answers for every bank, or
   writes wrongly without driving, breaks no rule; only the comparison with the oracle finds it
   (kept visible by a test).  B11's "select sabotage rejected" must therefore use the oracle.

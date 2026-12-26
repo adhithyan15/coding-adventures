@@ -16,21 +16,24 @@ flip-flops (`gate.sequential.ideal-dff`).  For the `reset` row,
 ## Guarantees
 
 In the clock it sees them, `bad` names the rules broken (bit 0 first), with `rst = 0`; with
-`rst = 1` it is 0.  With `read = exec & !src_strobe & ((cm_ram != 0 & opa in {8,9,B,C,D,E,F}) |
+`rst = 1` it is 0.  Rules are numbered by their bit, from 0.  With `read = exec & !src_strobe & ((cm_ram != 0 & opa in {8,9,B,C,D,E,F}) |
 (cm_rom & opa = A))`:
 
-1. `rdata != 0` while not `read`;
-2. `src_strobe & cm_rom`;
-3. `src_strobe & cm_ram = 0`;
-4. `(src_strobe | cm_rom | cm_ram != 0) & !exec`;
-5. `cm_rom & cm_ram != 0`;
-6. not `src_strobe`, and `cm_rom` with `opa` not 2 or A, or `cm_ram != 0` with `opa` 2, 3 or A.
+| bit | broken when |
+|---:|---|
+| 0 | `rdata != 0` while not `read` |
+| 1 | `src_strobe & cm_rom` |
+| 2 | `src_strobe & cm_ram = 0` |
+| 3 | `(src_strobe \| cm_rom \| cm_ram != 0) & !exec` |
+| 4 | `cm_rom & cm_ram != 0` |
+| 5 | not `src_strobe`, and `cm_rom` with `opa` not 2 or A, or `cm_ram != 0` with `opa` 2, 3 or A |
 
 `seen` is the OR of every `bad` since the last reset, one clock late.
 
 ## Defined but unused
 
-- `src` and `wdata` are observed; no rule reads them (ING04 rule 7: unqualified data is free).
+- `src` and `wdata` are observed; no rule reads them (ING04 section 5.2: data that nothing qualifies is
+  don't-care).
 - `cm_ram` multi-hot is legal (the `published` profile).
 
 ## Timing
@@ -43,11 +46,14 @@ In the clock it sees them, `bad` names the rules broken (bit 0 first), with `rst
 
 ## Use
 
-Connect the monitor beside the bus.  A proof property over a slave is `seen = 0` from reset, with
-the master's signals constrained to what the core does.  **The monitor cannot see a slave's
+Connect the monitor beside the bus.  The proof property over a slave's netlist (`seen = 0` from
+reset, with the master's signals constrained to what the core does) is **deferred to B11**, where
+the first real slaves are built; no row here says anything about a slave.
+**The monitor cannot see a slave's
 state:** a slave that writes wrongly and drives nothing, or one that answers for a bank that was
 not addressed, is found only by comparing values with a reference.  The shape rules (a slave
-answers combinationally and drives no master signal; no master output depends on `rdata`) are the
+answers combinationally, drives no master signal and its `rdata` does not depend on `wdata`; no master
+output depends on `rdata`) are the
 structural checks `check_cbus4_slave` and `check_cbus4_master`, not netlist rows.
 
 ## Provenance
@@ -74,11 +80,13 @@ Model sabotage, each rejected in every registered set by a counterexample:
 - `opa-decoded-during-src`: a read is allowed during `SRC`.
 - `exec-ignored`: a read is allowed with `exec = 0`.
 - `rom-read-dropped`: `RDR` is not a read.
-- `rom-during-src-allowed`: rule 2 is dropped.
+- `rom-during-src-allowed`: rule bit 1 (`src_strobe` with `cm_rom`) is dropped.
 - `reset-missing`: the flags ignore `rst`.
 - `not-sticky`: the flags keep only the last clock.
 
 Planted slaves (`hnl-bricks-bus/tests/test_replay.rs`), each rejected by the replay: registered
 `rdata` (card), a slave that drives `cm_rom` and answers on it (card), `opa` decoded during `SRC`,
-driving when not addressed.  The full single-cell sweep belongs to slice K4 and is
+driving when not addressed.  One more, a RAM bank whose read
+returns `wdata`, breaks no monitor rule: `check_cbus4_slave` rejects it and the replay sees its
+wrong values.  The full single-cell sweep belongs to slice K4 and is
 `pending (K4)`.

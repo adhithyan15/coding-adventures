@@ -160,7 +160,7 @@ fn inline_and_instance_forms_behave_the_same() {
 fn wrong_bus_widths_and_bad_configs_are_refused_by_both_forms() {
     for inst in [false, true] {
         let mut b = NetlistBuilder::new("top");
-        assert!(!wrap(&mut b, Cbus4Cfg::REAL, 3, inst) || !b.is_ok());
+        assert!(!wrap(&mut b, Cbus4Cfg::REAL, 3, inst));
         assert!(!b.is_ok());
         let mut b = NetlistBuilder::new("top");
         wrap(

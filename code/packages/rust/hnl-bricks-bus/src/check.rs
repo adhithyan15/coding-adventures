@@ -9,9 +9,11 @@
 //!   depend on a strobe it drives: a loop through the bus), and refuses `rdata` that does not
 //!   depend, without a register in between, on `exec`, `opa` and a command line (a registered
 //!   answer), or on `src_strobe` when it depends on `cm_ram` (a slave that decodes `opa` during
-//!   `SRC`).
+//!   `SRC`).  It also refuses `rdata` whose cone reaches `wdata`: a read answers with what the
+//!   slave stored, not with what the master is saying in the same clock.
 //! * **Nothing the master says depends on the answer.** [`check_cbus4_master`] refuses a `cbus4`
-//!   output or `rom_addr` whose combinational cone reaches `rdata` (ING04 5.2 rule 2).
+//!   output or `rom_addr` whose combinational cone reaches `rdata` (ING04 section 5.2, the
+//!   master-side rule that the question may not feed on the answer).
 //!
 //! A **combinational cone** is everything that can change an output within one clock: walk back
 //! from the output through cells, stopping at inputs, constants and flip-flop outputs.
@@ -40,7 +42,8 @@ pub const CBUS4_MASTER_SIGNALS: [&str; 9] = [
     "wdata",
 ];
 
-/// The master outputs that may not depend on `rdata` within one clock (rule 2).
+/// The master outputs that may not depend on `rdata` within one clock (ING04 section 5.2,
+/// the master-side rule).
 const MASTER_OUTPUTS: [&str; 8] = [
     "exec",
     "src_strobe",
@@ -58,7 +61,10 @@ fn cones(net: &FlatNetlist) -> Result<Vec<u64>, String> {
     if net.inputs.len() > 64 {
         return Err("more than 64 input ports".to_string());
     }
-    let total = net.first_cell_id() + net.cells.len() as u64;
+    let total = net
+        .first_cell_id()
+        .checked_add(net.cells.len() as u64)
+        .ok_or("too many ids")?;
     let total = usize::try_from(total).map_err(|_| "too many ids".to_string())?;
     let mut set = vec![0u64; total];
     let mut at = 2usize; // ids 0 and 1 are the constants
@@ -115,12 +121,19 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
     if cm_rom | cm_ram == 0 {
         return Err("no command line input".to_string());
     }
+    // A slave need not take `wdata` at all (a read-only one); then nothing can reach it.
+    let wdata = input_bit(net, "wdata").unwrap_or(0);
     let set = cones(net)?;
     for (k, &id) in rdata.bits.iter().enumerate() {
         if id < 2 {
             continue; // a constant answers nothing
         }
         let m = *set.get(id as usize).ok_or("rdata id out of range")?;
+        if m & wdata != 0 {
+            return Err(format!(
+                "rdata[{k}] depends on wdata in the same clock: a read must answer with stored state, not the master's data"
+            ));
+        }
         if m & exec == 0 || m & opa == 0 || m & (cm_rom | cm_ram) == 0 {
             return Err(format!(
                 "rdata[{k}] does not answer combinationally: it must depend on exec, opa and a command line in the same clock"
@@ -135,7 +148,7 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
     Ok(())
 }
 
-/// Check rule 2 of ING04 5.2 on a master netlist: no `cbus4` output and no `rom_addr` depends
+/// Check the master-side rule of ING04 section 5.2 on a master netlist: no `cbus4` output and no `rom_addr` depends
 /// combinationally on the input `rdata`.
 pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
     let rdata = input_bit(net, "rdata").ok_or("a master has an input `rdata`")?;

@@ -3,6 +3,7 @@
 mod common;
 
 use common::module;
+use common::slaves::{ram_bank, Plant};
 use hnl_bricks_bus::*;
 use hnl_builder::NetlistBuilder;
 use hnl_flat::FlatNetlist;
@@ -49,6 +50,27 @@ fn a_slave_that_looks_at_the_request_passes_and_the_others_do_not() {
     assert!(e(&ALL, &[("rdata", &["exec", "cm_rom"])]).contains("combinationally"));
     assert!(e(&ALL, &[("rdata", &["opa", "cm_rom"])]).contains("combinationally"));
     assert!(e(&ALL, &[("rdata", &["exec", "opa", "cm_ram"])]).contains("not src_strobe"));
+}
+
+#[test]
+fn a_slave_may_not_answer_with_the_masters_data() {
+    let with = ["exec", "src_strobe", "opa", "cm_rom", "cm_ram", "wdata"];
+    // Taking `wdata` (to write it) is fine; so is having no such input at all.
+    check_cbus4_slave(&net(&with, &[("rdata", &ALL)])).unwrap();
+    let e = check_cbus4_slave(&net(&with, &[("rdata", &with)])).unwrap_err();
+    assert!(e.starts_with("rdata[0] depends on wdata"), "{e}");
+    let e = check_cbus4_slave(&net(&with, &[("rdata", &["wdata"])])).unwrap_err();
+    assert!(e.contains("depends on wdata"), "{e}");
+}
+
+#[test]
+fn the_planted_ram_bank_that_reads_wdata_is_refused_by_name() {
+    for bank in 0..4 {
+        let net = module(|b| ram_bank(b, bank, Plant::ReadsWdata));
+        let e = check_cbus4_slave(&net).unwrap_err();
+        assert!(e.contains("depends on wdata"), "{e}");
+    }
+    check_cbus4_slave(&module(|b| ram_bank(b, 0, Plant::None))).unwrap();
 }
 
 #[test]

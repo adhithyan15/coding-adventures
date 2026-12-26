@@ -199,6 +199,21 @@ fn planted_slave_that_drives_the_bus_when_not_selected_is_rejected() {
     assert!(e.contains("does not answer combinationally"), "{e}");
 }
 
+/// A read that returns `wdata` answers in exactly the right clocks, so the **monitor alone does
+/// not catch it**: no rule fires.  The structural check refuses it, and the comparison with the
+/// oracle sees the wrong values.
+#[test]
+fn planted_slave_whose_read_returns_wdata_is_rejected_by_the_structural_check() {
+    for bank in 0..4 {
+        let s = planted(Plant::None, (bank, Plant::ReadsWdata));
+        assert_eq!(s.fired, [false; CBUS4_RULES], "{s:?}");
+        assert_eq!(s.sticky, 0, "{s:?}");
+        assert!(s.wrong_answers > 0, "{s:?}");
+        let e = check_cbus4_slave(&module(|b| ram_bank(b, bank, Plant::ReadsWdata))).unwrap_err();
+        assert!(e.contains("depends on wdata"), "{e}");
+    }
+}
+
 /// The limit of a monitor, kept visible: a slave that answers for another bank is not a protocol
 /// foul.  Only the comparison with the oracle sees it.
 #[test]

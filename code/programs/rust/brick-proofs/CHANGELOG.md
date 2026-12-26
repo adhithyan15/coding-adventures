@@ -4,6 +4,9 @@
 
 - Brick `cbus4` (the `cbus4` protocol monitor: real `banks=4;data_w=4`, twin `banks=2;data_w=1`)
   with contract, receipt and lock rows.  Depends on the new crate `hnl-bricks-bus`.
+- After review: the contract numbers the rules by bit, says the proof property over a slave's netlist
+  is deferred to B11, and records the `wdata` check of `check_cbus4_slave`; the real set has 28 free
+  input bits (`rst` included) and 6 state bits.
 
 ## Unreleased (B6 security review)
 

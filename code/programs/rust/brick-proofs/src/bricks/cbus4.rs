@@ -10,7 +10,8 @@
 //! Rows per parameter set: `reset`, `miter` (the netlist equals the model from every state, SAT
 //! and DRAT, `checked`) and, for the twin, `exhaustive` (every state and input, against the
 //! plain-integer model too).  The real instance (`banks=4;data_w=4`, the bus of ING04 5.2) has
-//! 27 input and 6 state bits, too many to enumerate.
+//! 28 input bits (`rst` included, `clk` not) and 6 state bits, 34 in all, too many to enumerate;
+//! the twin has 14 and 6, so 2^20 cases.
 //!
 //! The claim is about the **monitor**: it flags what the six rules say.  That `rom-port-chip` and
 //! `ram-reg-chip` satisfy the protocol is slice B11.  The planted slaves and the replay of the

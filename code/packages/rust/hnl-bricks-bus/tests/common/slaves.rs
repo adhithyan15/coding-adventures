@@ -26,6 +26,9 @@ pub enum Plant {
     DrivesUnselected,
     /// Answers for every bank (RAM slave only): invisible to a monitor.
     IgnoresBank,
+    /// A read returns this clock's `wdata` instead of the stored character (RAM slave only):
+    /// legal on the wires, so invisible to a monitor.
+    ReadsWdata,
 }
 
 struct Io {
@@ -207,6 +210,10 @@ pub fn ram_bank(b: &mut NetlistBuilder, bank: usize, plant: Plant) -> String {
         let s = gate(m, status_sel, &status);
         let rdata = if plant == Plant::DrivesUnselected {
             main.clone()
+        } else if plant == Plant::ReadsWdata {
+            // The right clocks, the wrong value.
+            let asked = m.or(main_sel, status_sel);
+            gate(m, asked, &io.wdata)
         } else {
             or_words(m, &[a, s])
         };

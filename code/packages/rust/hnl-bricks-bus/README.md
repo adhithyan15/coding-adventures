@@ -9,7 +9,7 @@ port bricks.  The signals are owned by ING04 section 5.2; this crate only checks
 |---|---|
 | `cbus4_monitor*` (`Cbus4Cfg`, `Cbus4Sigs`, `Cbus4Buses`, `Cbus4Out`) | the monitor netlist, inline, module and instance forms |
 | `check_cbus4_slave` | structural check of a slave netlist |
-| `check_cbus4_master` | structural check of a master netlist (ING04 5.2 rule 2) |
+| `check_cbus4_master` | structural check of a master netlist (ING04 5.2: no output depends on `rdata`) |
 
 ## The bus in one picture
 
@@ -23,6 +23,8 @@ port bricks.  The signals are owned by ING04 section 5.2; this crate only checks
 
 A slave answers in the **same clock** and drives 0 unless it is being read.  A read is
 `exec AND NOT src_strobe AND ((cm_ram != 0 AND opa in {8,9,B..F}) OR (cm_rom AND opa = A))`.
+
+Rules are numbered by their bit in `bad`, from 0.
 
 | `bad` bit | rule |
 |---:|---|
@@ -80,4 +82,5 @@ The planned `rom-port-chip` and `ram-reg-chip` (slice B11) will satisfy this mon
 define-once checks; the traffic of four 4004 programs (RAM fill and read in all banks, status and
 arithmetic, ports, `SRC` before `DCL`) replayed against the simulator and against netlist slaves;
 planted slaves (registered `rdata`, a slave that drives a strobe it answers on, `opa` decoded
-during `SRC`, driving when not addressed), each rejected.
+during `SRC`, driving when not addressed), each rejected by the monitor; a RAM bank whose read
+returns `wdata` is rejected by the structural check and the replay, not by the monitor.

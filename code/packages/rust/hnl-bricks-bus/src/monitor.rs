@@ -15,16 +15,18 @@
 //!          OR (cm_rom AND opa = A) )                       RDR
 //! ```
 //!
-//! | bit | name | broken when (and `rst` is 0) | ING04 5.2 |
+//! Rules are numbered by their bit in `bad` and `seen`, from 0.
+//!
+//! | bit | name | broken when (and `rst` is 0) | from ING04 section 5.2 |
 //! |---:|---|---|---|
-//! | 0 | `idle-rdata` | `rdata != 0` and not `read` | rules 1, 6, 7: an unselected slave drives 0 |
-//! | 1 | `src-rom` | `src_strobe` and `cm_rom` | rule 6 |
-//! | 2 | `src-no-ram` | `src_strobe` and `cm_ram = 0` | rule 6 |
-//! | 3 | `no-exec` | any of `src_strobe`, `cm_rom`, `cm_ram` while `exec = 0` | rule 7 |
+//! | 0 | `idle-rdata` | `rdata != 0` and not `read` | an unselected slave drives 0; nothing is read during `SRC` or without `exec` |
+//! | 1 | `src-rom` | `src_strobe` and `cm_rom` | what holds during `SRC` |
+//! | 2 | `src-no-ram` | `src_strobe` and `cm_ram = 0` | what holds during `SRC` |
+//! | 3 | `no-exec` | any of `src_strobe`, `cm_rom`, `cm_ram` while `exec = 0` | `exec` qualifies the command lines |
 //! | 4 | `both-lines` | `cm_rom` and `cm_ram != 0` | one instruction class at a time (the signal table) |
 //! | 5 | `opa-class` | not `src_strobe`, and `cm_rom` with `opa` not `2`/`A`, or `cm_ram != 0` with `opa` `2`/`3`/`A` | the signal table |
 //!
-//! Rules 4 and 5 are read off the signal table ("`cm_rom`: a ROM-port instruction (`WRR`,
+//! Bits 4 and 5 are read off the signal table ("`cm_rom`: a ROM-port instruction (`WRR`,
 //! `RDR`)"); `cm_ram` may be **multi-hot** (the `published` profile), which is legal.
 //!
 //! What the monitor **cannot** see: a slave's state.  A slave that writes during `SRC` but
@@ -44,8 +46,8 @@
 //!
 //! Ports.  Inputs, in order: `clk`, `rst`, `src_strobe`, `src[2*data_w]`, `cm_rom`,
 //! `cm_ram[banks]`, `opa[4]`, `wdata[data_w]`, `rdata[data_w]`, `exec`.  Outputs: `bad[6]`,
-//! `seen[6]`.  `src` and `wdata` are observed but no rule reads them (their values are free,
-//! ING04 rule 7).
+//! `seen[6]`.  `src` and `wdata` are observed but no rule reads them (ING04 section 5.2: data
+//! that nothing qualifies is don't-care).
 
 use hnl_builder::{BuildError, NetlistBuilder, Sig};
 
@@ -178,8 +180,8 @@ pub fn cbus4_monitor(
     let rom_opa = b.or(is_2, is_a);
     let not_rom_opa = b.not(rom_opa);
     let rom_bad = b.and(s.cm_rom, not_rom_opa);
-    let not_ram_opa = b.or(is_2_or_3, is_a);
-    let ram_bad = b.and(any_ram, not_ram_opa);
+    let rom_only_opa = b.or(is_2_or_3, is_a);
+    let ram_bad = b.and(any_ram, rom_only_opa);
     let either = b.or(rom_bad, ram_bad);
     let opa_class = b.and(not_src, either);
 
@@ -265,7 +267,8 @@ pub struct Cbus4Buses<'a> {
     pub exec: Sig,
 }
 
-/// Instance form of [`cbus4_monitor`]: the form a chip cites.
+/// Instance form of [`cbus4_monitor`]: the form a chip cites.  `None` if `cfg`, the instance name
+/// or the widths of the buses are wrong; the error is recorded on `b`.
 pub fn cbus4_monitor_inst(
     b: &mut NetlistBuilder,
     inst: &str,
@@ -293,6 +296,9 @@ pub fn cbus4_monitor_inst(
             ("exec", &one(s.exec)),
         ],
     );
+    if !b.is_ok() {
+        return None;
+    }
     Some(Cbus4Out {
         bad: b.out_bus(&o, "bad"),
         seen: b.out_bus(&o, "seen"),
