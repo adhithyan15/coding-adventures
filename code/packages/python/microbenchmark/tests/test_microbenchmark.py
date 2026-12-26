@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import io
 import json
 import math
@@ -710,21 +711,79 @@ def test_platform_metadata_uses_constants_and_nonempty_fallback() -> None:
     assert array_driver._platform_metadata(bare) == ("unknown", "unknown")
 
 
-def test_source_never_probes_the_host_platform() -> None:
-    """``platform.system()`` and friends may spawn commands; never call them."""
-    tree = ast.parse(Path(array_driver.__file__).read_text(encoding="utf-8"))
-    used = {
-        node.attr
+def _platform_probes(source: str) -> list[str]:
+    """Every way ``source`` could reach ``platform`` beyond ``python_version``.
+
+    ``platform.system()`` and friends may spawn commands or read the registry.
+    The only use allowed is the plain ``import platform`` followed by
+    ``platform.python_version``. Aliased and ``from`` imports, passing the
+    module around, and looking it up by name are all reported. This reads the
+    source; it is a guard against slips, not a sandbox (a name assembled at
+    run time would get past it).
+    """
+    tree = ast.parse(source)
+    allowed = {
+        id(node.value)
         for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "platform"
+        if isinstance(node, ast.Attribute) and node.attr == "python_version"
     }
-    assert used == {"python_version"}
-    assert not any(
-        isinstance(node, ast.ImportFrom) and node.module == "platform"
-        for node in ast.walk(tree)
-    )
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [
+                "aliased or sub-module import"
+                for name in node.names
+                if name.name.split(".")[0] == "platform"
+                and (name.asname is not None or name.name != "platform")
+            ]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0 and (node.module or "").split(".")[0] == "platform":
+                found.append("from import")
+        elif isinstance(node, ast.Name):
+            if node.id == "platform" and id(node) not in allowed:
+                found.append("bare use of the module")
+        elif isinstance(node, ast.Call | ast.Subscript):
+            if isinstance(node, ast.Subscript):
+                looked_up: list[ast.expr] = [node.slice]
+            else:
+                func = node.func
+                callee = getattr(func, "id", getattr(func, "attr", None))
+                if callee not in {"getattr", "__import__", "import_module"}:
+                    continue
+                looked_up = node.args
+            if any(
+                isinstance(arg, ast.Constant) and arg.value == "platform"
+                for arg in looked_up
+            ):
+                found.append("lookup by name")
+    return found
+
+
+def test_source_never_probes_the_host_platform() -> None:
+    """Every module that runs during a benchmark passes the check."""
+    modules: list[Path] = []
+    for name in ("microbenchmark", "rank_statistics"):
+        spec = importlib.util.find_spec(name)
+        assert spec is not None and spec.origin is not None, name
+        modules += Path(spec.origin).parent.rglob("*.py")
+    assert len(modules) >= 5
+    for path in modules:
+        assert _platform_probes(path.read_text(encoding="utf-8")) == [], path
+
+
+def test_platform_probe_check_rejects_each_way_in() -> None:
+    """Negative control: the check must actually catch what it claims to."""
+    for hostile in (
+        "import platform as p\np.system()",
+        "from platform import system\nsystem()",
+        "import platform\nplatform.system()",
+        "import platform\nalias = platform",
+        "import platform\ngetattr(platform, 'machine')()",
+        "__import__('platform').system()",
+        "import sys\nsys.modules['platform'].system()",
+    ):
+        assert _platform_probes(hostile), hostile
+    assert _platform_probes("import platform\nplatform.python_version()") == []
 
 
 def test_cli_help_and_invalid_configuration_are_user_facing():

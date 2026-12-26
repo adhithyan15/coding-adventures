@@ -51,7 +51,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Protocol, runtime_checkable
 
 # ---------------------------------------------------------------------------
 # Locate the JSON spec file.
@@ -64,11 +64,30 @@ SPEC_FILE = str(Path(__file__).parent / "nproc.json")
 
 
 # ---------------------------------------------------------------------------
+# What we ask of the host
+# ---------------------------------------------------------------------------
+# The ``os`` module satisfies these, and so does a few-line fake.
+
+
+class CpuHost(Protocol):
+    """A host that can say how many processors are installed."""
+
+    def cpu_count(self) -> int | None: ...
+
+
+@runtime_checkable
+class AffinityCpuHost(CpuHost, Protocol):
+    """A host (Linux) that can also say which CPUs a process may use."""
+
+    def sched_getaffinity(self, pid: int, /) -> set[int]: ...
+
+
+# ---------------------------------------------------------------------------
 # Business logic
 # ---------------------------------------------------------------------------
 
 
-def get_available_cpus(host: Any = None) -> int:  # noqa: ANN401
+def get_available_cpus(host: CpuHost | None = None) -> int:
     """Return the number of CPUs available to the current process.
 
     On Linux, we use ``os.sched_getaffinity(0)`` which respects CPU
@@ -92,7 +111,7 @@ def get_available_cpus(host: Any = None) -> int:  # noqa: ANN401
     """
     # Try the Linux-specific affinity API first.
     host = os if host is None else host
-    if hasattr(host, "sched_getaffinity"):
+    if isinstance(host, AffinityCpuHost):
         return len(host.sched_getaffinity(0))
 
     # Fall back to os.cpu_count() on macOS and other platforms.
@@ -100,7 +119,7 @@ def get_available_cpus(host: Any = None) -> int:  # noqa: ANN401
     return count if count is not None else 1
 
 
-def get_installed_cpus(host: Any = None) -> int:  # noqa: ANN401
+def get_installed_cpus(host: CpuHost | None = None) -> int:
     """Return the total number of installed CPUs.
 
     This ignores any affinity restrictions and reports the full number
@@ -147,7 +166,7 @@ def apply_ignore(cpu_count: int, ignore: int) -> int:
     return max(1, cpu_count - ignore)
 
 
-def main(argv: list[str] | None = None, *, host: Any = None) -> None:  # noqa: ANN401
+def main(argv: list[str] | None = None, *, host: CpuHost | None = None) -> None:
     """Entry point: parse args via CLI Builder, then print CPU count.
 
     Args:

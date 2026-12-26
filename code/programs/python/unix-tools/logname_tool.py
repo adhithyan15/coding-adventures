@@ -82,7 +82,7 @@ def get_login_name(getlogin: Callable[[], str] | None = None) -> str:
                  there is no controlling terminal (cron jobs, Docker
                  containers, CI pipelines, etc.).
     """
-    return (getlogin or os.getlogin)()
+    return (os.getlogin if getlogin is None else getlogin)()
 
 
 def main(

@@ -98,7 +98,7 @@ def get_tty_name(ttyname: Callable[[int], str] | None = None) -> str | None:
         If running from a pipe:    None
     """
     try:
-        return (ttyname or os.ttyname)(0)
+        return (os.ttyname if ttyname is None else ttyname)(0)
     except OSError:
         return None
 

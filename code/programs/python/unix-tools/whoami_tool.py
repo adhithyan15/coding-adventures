@@ -87,7 +87,7 @@ def get_effective_username(getuser: Callable[[], str] | None = None) -> str:
     Raises:
         OSError: If no method can determine the username (very rare).
     """
-    return (getuser or getpass.getuser)()
+    return (getpass.getuser if getuser is None else getuser)()
 
 
 def main(

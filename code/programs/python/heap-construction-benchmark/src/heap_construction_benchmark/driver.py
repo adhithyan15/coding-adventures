@@ -10,7 +10,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from contextlib import redirect_stderr
-from typing import Any, TextIO
+from typing import Protocol, TextIO
 
 from heap import BoundedHeap
 from microbenchmark import Config, collect
@@ -21,7 +21,17 @@ CHECKSUM_MULTIPLIER = 1009
 HeapBuilder = Callable[[Sequence[int]], BoundedHeap[int]]
 
 
-def _platform_metadata(host: Any = None) -> tuple[str, str]:  # noqa: ANN401
+class HostConstants(Protocol):
+    """The two interpreter constants the report reads; ``sys`` provides both."""
+
+    @property
+    def platform(self) -> str: ...
+
+    @property
+    def implementation(self) -> object: ...
+
+
+def _platform_metadata(host: HostConstants | None = None) -> tuple[str, str]:
     """Return interpreter platform constants without host OS probing.
 
     `platform.system()` and `platform.machine()` can spawn commands, read
@@ -32,11 +42,11 @@ def _platform_metadata(host: Any = None) -> tuple[str, str]:  # noqa: ANN401
     ``host`` is the object those two constants are read from. ``None`` means
     the real ``sys`` module; tests pass a small fake to reach the fallbacks.
     """
-    host = sys if host is None else host
-    os_name = host.platform
+    source: HostConstants = sys if host is None else host
+    os_name = source.platform
     if not isinstance(os_name, str) or not os_name:
         os_name = "unknown"
-    architecture = getattr(host.implementation, "_multiarch", None)
+    architecture = getattr(source.implementation, "_multiarch", None)
     if not isinstance(architecture, str) or not architecture:
         architecture = "unknown"
     return os_name, architecture
@@ -123,7 +133,7 @@ def run(
     stderr: TextIO,
     clock: Callable[[], int],
     *,
-    host: Any = None,  # noqa: ANN401
+    host: HostConstants | None = None,
 ) -> int:
     """Run one benchmark invocation with injected output and monotonic clock.
 

@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -664,3 +666,61 @@ class TestMainEntryPoint:
             )
         assert host.loop.runs == []
         assert host.handlers == {}
+
+
+# ---------------------------------------------------------------------------
+# Smoke: the default signal wiring, in a real child process
+# ---------------------------------------------------------------------------
+
+
+def _free_port() -> int:
+    """Ask the OS for a free loopback port."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _register_when_up(port: int) -> None:
+    """Connect (at most 200 tries) and wait for the end of the welcome.
+
+    A reply proves ``loop.run()`` is serving, so a signal sent afterwards
+    cannot arrive before the loop has started.
+    """
+    for _ in range(200):
+        try:
+            client = socket.create_connection(("127.0.0.1", port), timeout=10)
+            break
+        except ConnectionRefusedError:
+            time.sleep(0.05)
+    else:
+        raise AssertionError("ircd never started listening")
+    with client:
+        client.sendall(b"NICK smoke\r\nUSER smoke 0 * :Smoke\r\n")
+        received = b""
+        while b" 376 " not in received and b" 422 " not in received:
+            chunk = client.recv(4096)
+            assert chunk, "ircd closed the connection during registration"
+            received += chunk
+
+
+class TestDefaultSignalWiring:
+    """``install_signal=None`` must register real handlers."""
+
+    def test_sigterm_exits_cleanly(self) -> None:
+        if sys.platform == "win32":
+            return  # Windows has no catchable SIGTERM
+        port = _free_port()
+        server = subprocess.Popen(
+            [sys.executable, "-m", "ircd", "--host", "127.0.0.1", "--port", str(port)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            _register_when_up(port)
+            server.send_signal(signal.SIGTERM)
+            # Without the handler the default action would give -SIGTERM.
+            assert server.wait(timeout=30) == 0
+        finally:
+            if server.poll() is None:
+                server.kill()
+                server.wait(timeout=30)

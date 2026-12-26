@@ -5,15 +5,25 @@ import json
 import platform
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Protocol
 
-from .collector import Config, collect
+from .collector import Config, Report, collect
 
 ARRAY = [(17 * index + 3) % 251 for index in range(4096)]
 ONE_PASS = sum(ARRAY)
 
 
-def _platform_metadata(host: Any = None) -> tuple[str, str]:  # noqa: ANN401
+class HostConstants(Protocol):
+    """The two interpreter constants the report reads; ``sys`` provides both."""
+
+    @property
+    def platform(self) -> str: ...
+
+    @property
+    def implementation(self) -> object: ...
+
+
+def _platform_metadata(host: HostConstants | None = None) -> tuple[str, str]:
     """Use interpreter constants without probing the host OS at runtime.
 
     `platform.system()` and `platform.machine()` may spawn commands, read
@@ -24,11 +34,11 @@ def _platform_metadata(host: Any = None) -> tuple[str, str]:  # noqa: ANN401
     ``host`` is the object those two constants are read from. ``None`` means
     the real ``sys`` module; tests pass a small fake to reach the fallbacks.
     """
-    host = sys if host is None else host
-    os_name = host.platform
+    source: HostConstants = sys if host is None else host
+    os_name = source.platform
     if not isinstance(os_name, str) or not os_name:
         os_name = "unknown"
-    architecture = getattr(host.implementation, "_multiarch", None)
+    architecture = getattr(source.implementation, "_multiarch", None)
     if not isinstance(architecture, str) or not architecture:
         architecture = "unknown"
     return os_name, architecture
@@ -68,8 +78,8 @@ def parser() -> argparse.ArgumentParser:
 def main(
     argv: list[str] | None = None,
     *,
-    collect_fn: Callable[..., Any] = collect,
-    host: Any = None,  # noqa: ANN401
+    collect_fn: Callable[..., Report] = collect,
+    host: HostConstants | None = None,
 ) -> int:
     """Run the array workload and print its JSON report.
 
