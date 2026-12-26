@@ -86,7 +86,7 @@ export interface NetlistLimits {
   readonly controlLineLength?: number;
   /** Estimated characters of names in the results. From 1 to 500,000,000; 50,000,000 by default. */
   readonly outputCharacters?: number;
-  /** Deck characters times `.step` runs. From 1 to 200,000,000; 20,000,000 by default. */
+  /** Deck and expanded subcircuit text read over all `.step` runs. From 1 to 200,000,000; 20,000,000 by default. */
   readonly reparsedCharacters?: number;
 }
 
@@ -339,6 +339,10 @@ export class ParsedNetlist {
     readonly parameters: ReadonlyMap<string, number> = new Map(),
     readonly stepCards: readonly StepCard[] = [],
     readonly control: ControlOutputs = { writes: [], options: [] },
+    /** Subcircuit instances the parse expanded, empty ones included. */
+    readonly subcircuitInstances = 0,
+    /** Characters of the lines that expansion produced. */
+    readonly expandedCharacters = 0,
   ) {}
 
   opCards(): OpAnalysis[] {
@@ -729,26 +733,49 @@ function requireShortNames(parsed: ParsedNetlist, limits: Required<NetlistLimits
   for (const line of parsed.control.writes) check(line.split(" ")[1]!);
 }
 
+/** How long `text` is once written into JSON: a control character takes six. */
+function jsonLength(text: string): number {
+  return JSON.stringify(text).length - 2;
+}
+
+/** Room for the quotes, colon, comma and number beside a name in `stepValues`. */
+const STEP_VALUE_CHARACTERS = 32;
+
 /**
  * Upper estimate of the characters of names one run puts in the results: every
- * column header of every record, and the marker lines repeated on each file.
+ * column header of every record, the marker lines repeated on each file, and
+ * the `stepValues` object, which is written out again in every entry of the
+ * run.
  */
-function outputCharacters(parsed: ParsedNetlist, points: number, analyses: number): number {
+function outputCharacters(
+  parsed: ParsedNetlist,
+  points: number,
+  analyses: number,
+  steppedNames: readonly string[],
+): number {
   const columns = new Set<string>();
   forEachString(parsed.circuit.elements(), (text) => columns.add(text));
   let columnCharacters = 0;
-  for (const name of columns) columnCharacters += name.length;
+  for (const name of columns) columnCharacters += jsonLength(name);
   let selected = 0;
   forEachString(parsed.analyses, (text) => {
-    selected += text.length;
+    selected += jsonLength(text);
   });
-  for (const name of parsed.parameters.keys()) selected += name.length;
+  for (const name of parsed.parameters.keys()) selected += jsonLength(name);
   const { writes, options } = parsed.control;
-  const writeCharacters = writes.reduce((sum, line) => sum + line.length, 0);
-  const optionCharacters = options.reduce((sum, line) => sum + line.length, 0);
+  const writeCharacters = writes.reduce((sum, line) => sum + jsonLength(line), 0);
+  const optionCharacters = options.reduce((sum, line) => sum + jsonLength(line), 0);
   const perPoint = columnCharacters * (1 + writes.length) + selected + writeCharacters;
   const perAnalysis = 3 * writeCharacters + writes.length * optionCharacters;
-  return points * perPoint + analyses * perAnalysis;
+  // Each analysis has its records, its selected output and one file per write
+  // line; each `.measure` card has one record per analysis at most.
+  const stepValuesCharacters = steppedNames.reduce(
+    (sum, name) => sum + jsonLength(name) + STEP_VALUE_CHARACTERS,
+    0,
+  );
+  const measureCards = parsed.analyses.filter((card) => card.kind === "measure").length;
+  const stepValuesCopies = analyses * (2 + writes.length) + measureCards;
+  return points * perPoint + analyses * perAnalysis + stepValuesCharacters * stepValuesCopies;
 }
 
 function requireAtMost(count: number, limit: number, what: string): void {
@@ -967,6 +994,7 @@ function parseNetlistWithParameters(
 
   const parsed = new ParsedNetlist(
     circuit, analyses, models, title, text, parameters, captureSteps ? stepCards : [], control,
+    budget.instances, budget.characters,
   );
   requireShortNames(parsed, limits);
   return parsed;
@@ -1089,12 +1117,11 @@ function addStepCard(cards: StepCard[], card: StepCard): void {
   requireStepRuns(cards);
 }
 
-function requireStepRuns(cards: readonly StepCard[]): void {
-  requireAtMost(
-    cards.reduce((runs, card) => runs * card.values.length, 1),
-    MAX_STEP_RUNS,
-    ".step run count",
-  );
+/** The number of runs the `.step` cards ask for, if that many are allowed. */
+function requireStepRuns(cards: readonly StepCard[]): number {
+  const runs = cards.reduce((product, card) => product * card.values.length, 1);
+  requireAtMost(runs, MAX_STEP_RUNS, ".step run count");
+  return runs;
 }
 
 function parseParameterCard(
@@ -1276,30 +1303,46 @@ export function runAnalysisPlan(
   // A caller may hand in any plan, so it is held to the same cap.
   requireAtMost(plan.length, MAX_ANALYSIS_CARDS, "analysis card count");
   if (parsed.stepCards.length > 0) {
-    const combinations = stepValueCombinations(parsed.stepCards);
+    // Counted before any run is listed: the list itself costs time and memory.
+    const runs = requireStepRuns(parsed.stepCards);
     // Stepping changes values, never the number of elements, so this much of
     // the element total is known before anything is read again.
     requireAtMost(
-      combinations.length * parsed.circuit.elements().length,
+      runs * (parsed.circuit.elements().length + parsed.subcircuitInstances),
       MAX_RUN_ELEMENTS,
       "total element count over all runs",
     );
     // Every run reads the whole deck again, comments and option lines
-    // included, so that reading is bounded before it starts.
-    requireWithin(
-      combinations.length * parsed.sourceText.length,
-      resolved.reparsedCharacters,
-      "deck characters times .step runs",
+    // included, and expands every subcircuit again, so that work is bounded
+    // before it starts.
+    const reparseCost = (deck: ParsedNetlist) => (
+      parsed.sourceText.length + deck.expandedCharacters + deck.subcircuitInstances
     );
+    const requireReparse = (characters: number) => requireWithin(
+      characters,
+      resolved.reparsedCharacters,
+      "expanded and deck characters times .step runs",
+    );
+    requireReparse(runs * reparseCost(parsed));
+    const combinations = stepValueCombinations(parsed.stepCards);
+    const steppedNames = [...new Set(parsed.stepCards.map((card) => card.parameter))];
     const materialize = (stepValues: ReadonlyMap<string, number>) => (
       parseNetlistWithParameters(parsed.sourceText, stepValues, false, resolved)
     );
     // Stepped parameters can change point counts, so every run is costed
     // before the first one is solved.
     const budget: DeckBudget = { points: 0, elements: 0, values: 0, characters: 0 };
+    // A stepped value can also name a different subcircuit, so each run adds
+    // what it really expanded.
+    let reparsed = 0;
+    let instances = 0;
     for (const stepValues of combinations) {
       const materialized = materialize(stepValues);
-      spendDeckBudget(budget, materialized, buildAnalysisPlan(materialized), resolved);
+      reparsed += reparseCost(materialized);
+      requireReparse(reparsed);
+      instances += materialized.circuit.elements().length + materialized.subcircuitInstances;
+      requireAtMost(instances, MAX_RUN_ELEMENTS, "total element count over all runs");
+      spendDeckBudget(budget, materialized, buildAnalysisPlan(materialized), resolved, steppedNames);
     }
     return combinations.flatMap((stepValues) => {
       const materialized = materialize(stepValues);
@@ -1335,6 +1378,7 @@ function spendDeckBudget(
   parsed: ParsedNetlist,
   plan: readonly AnalysisPlanStep[],
   limits: Required<NetlistLimits>,
+  steppedNames: readonly string[] = [],
 ): void {
   const temperatures = parsed.analysisTemperaturesKelvin().length;
   const elements = parsed.circuit.elements().length;
@@ -1357,18 +1401,21 @@ function spendDeckBudget(
   requireAtMost(budget.points, limits.totalAnalysisPoints, "total analysis point count of the deck");
   requireAtMost(budget.elements, MAX_RUN_ELEMENTS, "total element count over all runs");
   requireAtMost(budget.values, MAX_RESULT_VALUES, "analysis points times values kept per point");
-  budget.characters += temperatures * outputCharacters(parsed, points, plan.length);
+  budget.characters += temperatures * outputCharacters(parsed, points, plan.length, steppedNames);
   requireWithin(budget.characters, limits.outputCharacters, "estimated characters of names in the results");
 }
 
 function stepValueCombinations(stepCards: readonly StepCard[]): Map<string, number>[] {
-  requireStepRuns(stepCards);
-  return stepCards.reduce<Map<string, number>[]>((combinations, card) => (
-    combinations.flatMap((combination) => card.values.map((value) => new Map([
-      ...combination,
-      [card.parameter, value],
-    ])))
-  ), [new Map()]);
+  const runs = requireStepRuns(stepCards);
+  // Run `n` is `n` written in mixed radix, the last card turning fastest. Each
+  // Map is built once, not copied card by card.
+  return Array.from({ length: runs }, (_, run) => {
+    let stride = runs;
+    return new Map(stepCards.map((card): [string, number] => {
+      stride /= card.values.length;
+      return [card.parameter, card.values[Math.floor(run / stride) % card.values.length]!];
+    }));
+  });
 }
 
 export function runNetlist(text: string, limits: NetlistLimits = {}): AnalysisExecutionResult[] {
@@ -1379,7 +1426,35 @@ export const CLI_RESULT_SCHEMA_VERSION = 3;
 export const CLI_INSPECTION_SCHEMA_VERSION = 1;
 export const CLI_ERROR_CODE = "SPICE_CLI_ERROR";
 
-export function runNetlistJson(text: string, limits: NetlistLimits = {}): string {
+/**
+ * `run`, with the host's `RangeError` for a string or array it cannot hold
+ * turned into a {@link NetlistLimitError}. The estimates above should refuse
+ * such a deck first; this is for what they miss.
+ */
+function refuseOversize<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new NetlistLimitError(`the results are too large to build: ${error.message}`);
+    }
+    throw error;
+  }
+}
+
+export function runNetlistJson(
+  text: string,
+  limits: NetlistLimits = {},
+  stringify: (value: unknown) => string = JSON.stringify,
+): string {
+  return refuseOversize(() => netlistJson(text, limits, stringify));
+}
+
+function netlistJson(
+  text: string,
+  limits: NetlistLimits,
+  stringify: (value: unknown) => string,
+): string {
   const resolved = resolveLimits(limits);
   const parsed = parseNetlist(text, limits);
   const plan = buildAnalysisPlan(parsed);
@@ -1421,7 +1496,7 @@ export function runNetlistJson(text: string, limits: NetlistLimits = {}): string
     });
     });
   });
-  return `${JSON.stringify(canonicalJson({
+  return `${stringify(canonicalJson({
     schemaVersion: CLI_RESULT_SCHEMA_VERSION,
     title: parsed.title ?? null,
     analyses,

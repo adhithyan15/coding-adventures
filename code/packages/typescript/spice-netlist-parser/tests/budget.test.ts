@@ -373,3 +373,70 @@ describe("CWE-436: comments on control lines", () => {
     expect(payload.rawfiles.map((file) => file.marker)).toEqual(["write a.raw V(in)"]);
   });
 });
+
+describe("CWE-770: stepValues is charged every time it is written", () => {
+  const name = `p${"x".repeat(199)}`;
+  const stepped = (...cards: string[]) =>
+    deck(`.param ${name}=1`, `.step param ${name} 1 20 1`, ".op", ...cards);
+  const over = "estimated characters of names in the results exceeds";
+
+  it("CWE-770: once per measure card in every run", () => {
+    const cards = lines(20, (i) => `.measure op m${i} MAX V(in)`);
+    expect(() => runNetlistJson(stepped(...cards), { outputCharacters: 50_000 })).toThrow(over);
+  });
+
+  it("CWE-770: once per written file in every run", () => {
+    const cards = [".control", ...lines(16, (i) => `write f${i} V(in)`), ".endc"];
+    expect(() => runNetlistJson(stepped(...cards), { outputCharacters: 50_000 })).toThrow(over);
+  });
+
+  it("CWE-770: a control character counts as the six JSON writes", () => {
+    const hostile = deck(`R2 in ${"\u0001".repeat(100)} 1k`, ".dc V1 0 100 1");
+    expect(() => runNetlistJson(hostile, { outputCharacters: 40_000 })).toThrow(over);
+  });
+
+  it("CWE-755: a RangeError while building the results is a NetlistLimitError", () => {
+    let thrown: unknown;
+    try {
+      runNetlistJson(deck(".op"), {}, () => {
+        throw new RangeError("Invalid string length");
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown instanceof NetlistLimitError).toBe(true);
+    expect(String(thrown)).toContain("too large to build: Invalid string length");
+  });
+});
+
+describe("CWE-407: subcircuit expansion is charged for every .step run", () => {
+  // Each definition instantiates the one before it twice and holds no element.
+  const empties = (depth: number) => [
+    ".subckt s0 a", ".ends",
+    ...lines(depth, (i) => [`.subckt s${i + 1} a`, `X1 a s${i}`, `X2 a s${i}`, ".ends"].join("\n")),
+  ];
+  const over = "expanded and deck characters times .step runs exceeds";
+
+  it("CWE-407: empty nested instances are costed before the runs", () => {
+    const hostile = deck(...empties(8), "X9 in s8", ".param p 1", ".step param p 1 100 1", ".op");
+    expect(() => runNetlist(hostile, { reparsedCharacters: 200_000 })).toThrow(over);
+  });
+
+  it("CWE-407: a stepped value that names a larger subcircuit is costed as it is read", () => {
+    const value = (p: number) => p.toPrecision(15);
+    const hostile = deck(
+      ...empties(8),
+      `.subckt t${value(1)} a`, ".ends",
+      ...lines(29, (i) => [`.subckt t${value(i + 2)} a`, "X1 a s8", ".ends"].join("\n")),
+      "X9 in t{p}", ".param p 1", ".step param p 1 30 1", ".op",
+    );
+    expect(() => runNetlist(hostile, { reparsedCharacters: 120_000 })).toThrow(over);
+  });
+
+  it("CWE-407: instances count as elements over all runs", () => {
+    const hostile = deck(...empties(10), "X9 in s10", ".param p 1", ".step param p 1 10000 1", ".op");
+    expect(() => runNetlist(hostile, { reparsedCharacters: 200_000_000 })).toThrow(
+      "total element count over all runs exceeds",
+    );
+  });
+});
