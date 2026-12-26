@@ -163,13 +163,31 @@ struct Case {
 }
 
 impl Case {
+    /// The case as an engine receives it: rich I/O already lowered onto the
+    /// core prelude (LANG108), so the support tables are asked about the ops
+    /// the engine will really see. A case the lowering refuses (one that
+    /// mixes host byte ops with rich forms) is returned as written, and every
+    /// compile entry point refuses it itself.
     fn module(&self) -> IIRModule {
-        (self.build)()
+        let mut module = (self.build)();
+        if lang_aot::prepare_module(&mut module).is_err() {
+            module = (self.build)();
+        }
+        module
     }
 
-    /// Every registry operation the case's module uses — computed, not listed.
+    /// Every registry operation the engine sees — computed, not listed.
     fn registry_ops(&self) -> Vec<&'static str> {
-        let module = self.module();
+        Self::ops_of(&self.module())
+    }
+
+    /// Every registry operation the case is *written* with, rich forms
+    /// included: what the case tests.
+    fn written_ops(&self) -> Vec<&'static str> {
+        Self::ops_of(&(self.build)())
+    }
+
+    fn ops_of(module: &IIRModule) -> Vec<&'static str> {
         let mut ops: Vec<&'static str> = module
             .functions
             .iter()
@@ -3303,7 +3321,7 @@ fn every_registry_op_has_cases() {
     let missing: Vec<&str> = STANDARD_OPS
         .iter()
         .map(|s| s.name)
-        .filter(|name| !corpus.iter().any(|c| c.registry_ops().contains(name)))
+        .filter(|name| !corpus.iter().any(|c| c.written_ops().contains(name)))
         .collect();
     assert!(missing.is_empty(), "registry ops with no conformance case: {missing:?}");
     // Case names are how failures are reported; keep them unambiguous.
@@ -3388,9 +3406,14 @@ fn refused_ops_are_rejected_at_compile_time() {
     assert!(refusals >= jit_refused_cases, "only {refusals} refusals exercised (JIT alone has {jit_refused_cases})");
 }
 
+/// A rich I/O form: the lowering layer's, never an engine's (LANG108).
+fn is_rich_io(name: &str) -> bool {
+    interpreter_ir::core_prelude::RICH_IO_FORMS.contains(&name)
+}
+
 #[test]
 fn pr1b_ops_are_lowered_on_every_backend() {
-    for spec in STANDARD_OPS.iter().filter(|s| s.is_pr1b()) {
+    for spec in STANDARD_OPS.iter().filter(|s| s.is_pr1b() && !is_rich_io(s.name)) {
         for backend in Backend::ALL {
             assert!(
                 backend.op_support(spec.name).is_lowered(),
@@ -3416,8 +3439,8 @@ fn pr1b_ops_are_lowered_on_every_backend() {
 ///    `java`), and compiles for CLR and BEAM, whose execution is CI's.
 #[test]
 fn pr5a_string_failures_are_registered_traps_on_every_column() {
-    const STRING_OPS: [&str; 8] =
-        ["str_const", "str_len", "str_index", "str_slice", "str_concat", "str_eq", "str_cmp", "print_str"];
+    const STRING_OPS: [&str; 7] =
+        ["str_const", "str_len", "str_index", "str_slice", "str_concat", "str_eq", "str_cmp"];
     for op in STRING_OPS {
         for backend in Backend::ALL {
             let support = backend.op_support(op);
@@ -3471,7 +3494,7 @@ fn pr5a_string_failures_are_registered_traps_on_every_column() {
 /// and compiles them for CLR and BEAM, whose execution is CI's.
 #[test]
 fn pr5b_strings_are_bytes_on_every_column() {
-    for op in ["str_const", "str_len", "str_index", "str_slice", "str_concat", "str_eq", "str_cmp", "print_str"] {
+    for op in ["str_const", "str_len", "str_index", "str_slice", "str_concat", "str_eq", "str_cmp"] {
         for backend in Backend::ALL {
             let support = backend.op_support(op);
             if backend == Backend::Jit {
@@ -4036,7 +4059,7 @@ fn print_i64_and_putchar_share_one_ordered_stream() {
     let corpus = cases();
     let case = corpus
         .iter()
-        .find(|c| c.registry_ops() == ["print_i64", "putchar"])
+        .find(|c| c.written_ops() == ["print_i64", "putchar"])
         .expect("the ordered-stream case must stay in the corpus");
     let ran = execute_everywhere(case);
     for column in ["Wasm", "Vm", "Jit"] {

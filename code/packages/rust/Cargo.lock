@@ -339,6 +339,7 @@ dependencies = [
  "aot-core",
  "coding-adventures-algol-parser",
  "dartmouth-basic-iir-compiler",
+ "iir-builtin-lowering",
  "iir-to-beam",
  "iir-to-cil-bytecode",
  "iir-to-jvm-class-file",
@@ -2842,6 +2843,7 @@ version = "0.80.0"
 dependencies = [
  "coding-adventures-cobol-parser",
  "coding-adventures-cobol-runtime",
+ "iir-builtin-lowering",
  "iir-to-beam",
  "iir-to-cil-bytecode",
  "iir-to-jvm-class-file",
@@ -6230,6 +6232,7 @@ name = "dartmouth-basic-iir-compiler"
 version = "0.41.0"
 dependencies = [
  "coding-adventures-dartmouth-basic-parser",
+ "iir-builtin-lowering",
  "iir-to-beam",
  "iir-to-cil-bytecode",
  "iir-to-jvm-class-file",

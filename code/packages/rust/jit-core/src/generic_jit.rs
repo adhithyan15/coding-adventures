@@ -397,7 +397,7 @@ struct Builtin {
 /// can plug into.  See the module-level documentation for design notes.
 pub struct GenericCirJit {
     /// Builtin name → callback.  Each language registers its own
-    /// builtins (`print_i64`, `putchar`, etc.) here before handing
+    /// builtins here before handing
     /// the backend to `JITCore`.
     builtins: Arc<Mutex<HashMap<String, Builtin>>>,
 
@@ -491,9 +491,9 @@ impl GenericCirJit {
     /// use jit_core::GenericCirJit;
     /// use vm_core::value::Value;
     /// let j = GenericCirJit::new();
-    /// j.register_builtin("putchar", |_: &[Value]| Value::Null);
-    /// j.register_builtin("print_i64", |_: &[Value]| Value::Null);
-    /// assert_eq!(j.builtin_names(), ["print_i64", "putchar"]);
+    /// j.register_builtin("record", |_: &[Value]| Value::Null);
+    /// j.register_builtin("observe", |_: &[Value]| Value::Null);
+    /// assert_eq!(j.builtin_names(), ["observe", "record"]);
     /// ```
     pub fn builtin_names(&self) -> Vec<String> {
         let map = self.builtins.lock().unwrap_or_else(|e| e.into_inner());
@@ -2801,12 +2801,12 @@ mod tests {
     // Those writers are gone (PR7e), so these tests observe it through
     // `ret_f64`, which hands back the bits as `Value::Float`.
 
-    /// A JIT with `print_i64` registered, recording every argument it sees.
+    /// A JIT with `observe` registered, recording every argument it sees.
     fn f64_jit() -> (GenericCirJit, Arc<Mutex<Vec<Value>>>) {
         let j = GenericCirJit::new();
         let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
         let s = Arc::clone(&seen);
-        j.register_builtin("print_i64", move |args: &[Value]| {
+        j.register_builtin("observe", move |args: &[Value]| {
             s.lock().unwrap().extend_from_slice(args);
             Value::Null
         });
@@ -3180,7 +3180,7 @@ mod tests {
         let ret = || CIRInstr::new("ret_void", None::<&str>, vec![], "void");
         let call = |name: &str| CIRInstr::new("call_builtin", None::<&str>, vec![var(name), var("x")], "void");
         let refused: Vec<(&str, Vec<CIRInstr>)> = vec![
-            ("print_i64 of a float", vec![c(), call("print_i64"), ret()]),
+            ("observe of a float", vec![c(), call("observe"), ret()]),
             ("integer add", vec![c(), one(), CIRInstr::new("add_i64", Some("y"), vec![var("x"), var("n")], "i64"), ret()]),
             ("comparison", vec![c(), one(), CIRInstr::new("cmp_lt_i64", Some("b"), vec![var("x"), var("n")], "bool"), ret()]),
             ("mov", vec![c(), CIRInstr::new("mov", Some("y"), vec![var("x")], "i64"), ret()]),
@@ -3206,8 +3206,8 @@ mod tests {
         let (j, seen) = f64_jit();
         // Name table: one builtin, then the old `0x51 <idx:u16> <reg>` shape.
         let mut bin = 1u16.to_le_bytes().to_vec();
-        bin.extend_from_slice(&9u16.to_le_bytes());
-        bin.extend_from_slice(b"print_i64");
+        bin.extend_from_slice(&7u16.to_le_bytes());
+        bin.extend_from_slice(b"observe");
         bin.extend_from_slice(&[0x51, 0, 0, 0]);
         j.run(&bin, &[]);
         let err = j.take_error().expect("an unknown opcode sets the error slot");
@@ -3230,7 +3230,7 @@ mod tests {
         let args = names[..srcs.len()].iter().map(|n| var(n)).collect();
         cir.push(CIRInstr::new(op, Some("r"), args, "f64"));
         cir.push(CIRInstr::new("f64_signbit", Some("s"), vec![var("r")], "i64"));
-        cir.push(CIRInstr::new("call_builtin", None::<&str>, vec![var("print_i64"), var("s")], "void"));
+        cir.push(CIRInstr::new("call_builtin", None::<&str>, vec![var("observe"), var("s")], "void"));
         cir.push(ret_f64(var("r")));
         let (j, seen) = f64_jit();
         let bin = j.compile(&cir).unwrap_or_else(|| panic!("{op} on float constants compiles"));

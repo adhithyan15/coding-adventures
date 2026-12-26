@@ -10,11 +10,6 @@
 //! |------|-----------|
 //! | `"noop"` | No-op; returns `Null` |
 //! | `"assert_eq"` | Panics if `args[0] != args[1]`; returns `Null` |
-//! | `"print"` | Prints all args to stdout with a trailing newline; returns `Null` |
-//! | `"print_str"` | Prints one string to stdout with no implicit newline; returns `Null` |
-//! | `"print_i64"` | Prints one integer in decimal **plus `\n`** to stdout (LANG83 standard builtin) |
-//! | `"putchar"` | Writes the low byte of one integer to stdout (LANG83 standard builtin) |
-//! | `"write_i64"` | Prints one integer in decimal, **no** newline (LANG83 PR1b standard builtin) |
 //!
 //! ## The dynamic builtins (what a lisp-family frontend emits)
 //!
@@ -75,15 +70,12 @@
 //! names a language (`interpreter_ir::op_registry::language_name_violation`,
 //! checked by `default_builtins_name_no_language`).
 //!
-//! ## One ordered output stream (LANG83)
+//! ## No I/O here (LANG108)
 //!
-//! `print_str`, `print_i64`, `write_i64` and `putchar` all write through the **same**
-//! `std::io::stdout()` handle, in call order, so a program that mixes them sees
-//! one ordered byte stream — never "all the integers, then all the bytes". An
-//! embedder that wants to capture output re-registers all four names with
-//! closures that append to *one* shared buffer (the `lang-aot` matrix harness
-//! does exactly that); registering separate buffers per builtin and choosing
-//! between them afterwards is the bug LANG83 removed.
+//! `print_i64`, `print_str`, `input_i64` and the other rich I/O forms are not
+//! builtins. The lowering layer turns them into core prelude functions over
+//! `host_read_byte` / `host_write_byte` before a module reaches the VM, whose
+//! only I/O is those two ops over the streams its embedder injects.
 //!
 //! # Example
 //!
@@ -101,7 +93,6 @@
 //! ```
 
 use std::collections::HashMap;
-use std::io::{self, Write};
 use crate::errors::VMError;
 use crate::value::Value;
 
@@ -385,7 +376,7 @@ fn intern_symbol(table: &std::sync::Mutex<SymbolTable>, args: &[Value]) -> Resul
 }
 
 impl BuiltinRegistry {
-    /// Create a new registry pre-loaded with `noop`, `assert_eq`, and `print`.
+    /// Create a new registry pre-loaded with `noop`, `assert_eq` and the dynamic builtins.
     pub fn new() -> Self {
         let mut reg = BuiltinRegistry {
             handlers: HashMap::new(),
@@ -409,79 +400,6 @@ impl BuiltinRegistry {
             } else {
                 Ok(Value::Null)
             }
-        });
-
-        // print — writes all args to stdout separated by spaces.
-        reg.register("print", |args| {
-            let parts: Vec<String> = args.iter().map(|v| v.to_string()).collect();
-            println!("{}", parts.join(" "));
-            Ok(Value::Null)
-        });
-
-        // print_str — writes a single string to stdout with no implicit newline.
-        reg.register("print_str", |args| {
-            // The bytes, unchanged (LANG83 PR5b): not `print!` of UTF-8
-            // text, which a lone `0xA9` could not even reach.
-            let s = args.first()
-                .and_then(Value::as_bytes)
-                .ok_or_else(|| VMError::TypeError {
-                    expected: "str".into(),
-                    actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                    context: "print_str".into(),
-                })?;
-            let mut out = io::stdout();
-            out.write_all(s)
-                .map_err(|e| VMError::Custom(format!("print_str write failed: {e}")))?;
-            out
-                .flush()
-                .map_err(|e| VMError::Custom(format!("print_str flush failed: {e}")))?;
-            Ok(Value::Null)
-        });
-
-        // print_i64 — LANG83 standard output builtin: decimal value + "\n".
-        // Before LANG83 every embedder had to register this itself, so a bare
-        // `VMCore` failed any BASIC/Oct/ALGOL program with UnknownOpcode.
-        reg.register("print_i64", |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "print_i64".into(),
-            })?;
-            let mut out = io::stdout();
-            writeln!(out, "{n}")
-                .and_then(|()| out.flush())
-                .map_err(|e| VMError::Custom(format!("print_i64 write failed: {e}")))?;
-            Ok(Value::Null)
-        });
-
-        // write_i64 — LANG83 PR1b standard output builtin: decimal value, NO
-        // newline (Perl `print`, Python `print(x, end="")`). Same handle and
-        // flush discipline as print_i64, so it shares the one ordered stream.
-        reg.register("write_i64", |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "write_i64".into(),
-            })?;
-            let mut out = io::stdout();
-            write!(out, "{n}")
-                .and_then(|()| out.flush())
-                .map_err(|e| VMError::Custom(format!("write_i64 write failed: {e}")))?;
-            Ok(Value::Null)
-        });
-
-        // putchar — LANG83 standard output builtin: the low byte of an integer.
-        reg.register("putchar", |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "putchar".into(),
-            })?;
-            let mut out = io::stdout();
-            out.write_all(&[(n & 0xFF) as u8])
-                .and_then(|()| out.flush())
-                .map_err(|e| VMError::Custom(format!("putchar write failed: {e}")))?;
-            Ok(Value::Null)
         });
 
         // `=` — the dynamic-equality primitive (E6d). The tagged/structural
@@ -625,7 +543,7 @@ impl BuiltinRegistry {
     /// use vm_core::builtins::BuiltinRegistry;
     /// let reg = BuiltinRegistry::new();
     /// let names = reg.names();
-    /// assert!(names.contains(&"putchar"));
+    /// assert!(names.contains(&"noop"));
     /// assert!(names.windows(2).all(|w| w[0] < w[1]));
     /// ```
     pub fn names(&self) -> Vec<&str> {
@@ -970,23 +888,16 @@ mod tests {
         assert_eq!(reg.call("double", &[Value::Int(21)]).unwrap(), Value::Int(42));
     }
 
+    /// LANG108: rich I/O is lowered to the core prelude before the VM sees a
+    /// module, so no I/O builtin exists here and each name is refused.
     #[test]
-    fn lang83_output_builtins_are_registered_by_default() {
+    fn no_io_builtin_is_registered() {
         let reg = BuiltinRegistry::new();
-        assert!(reg.has("print_i64"));
-        assert!(reg.has("putchar"));
-        assert!(reg.has("write_i64"));
-        // Non-integers are clean type errors, never a panic or a silent 0.
-        for name in ["print_i64", "putchar", "write_i64"] {
-            let err = reg.call(name, &[Value::str("x")]).unwrap_err();
-            assert!(matches!(err, VMError::TypeError { .. }), "{name}");
-            let err = reg.call(name, &[]).unwrap_err();
-            assert!(matches!(err, VMError::TypeError { .. }), "{name}");
+        for name in interpreter_ir::core_prelude::RICH_IO_FORMS.iter().copied().chain(["print"]) {
+            assert!(!reg.has(name), "{name}");
+            let err = reg.call(name, &[Value::Int(7)]).unwrap_err();
+            assert!(matches!(err, VMError::UnknownOpcode(_)), "{name}: {err:?}");
         }
-        // The happy path writes to the process stdout and returns Null.
-        assert_eq!(reg.call("print_i64", &[Value::Int(7)]).unwrap(), Value::Null);
-        assert_eq!(reg.call("putchar", &[Value::Int(0x10A)]).unwrap(), Value::Null);
-        assert_eq!(reg.call("write_i64", &[Value::Int(i64::MIN)]).unwrap(), Value::Null);
     }
 
     /// LANG83 PR7e: the float writers are gone, and no default builtin
@@ -1005,13 +916,6 @@ mod tests {
                 panic!("vm-core default builtin: {why}");
             }
         }
-    }
-
-    #[test]
-    fn print_str_requires_a_string() {
-        let reg = BuiltinRegistry::new();
-        let err = reg.call("print_str", &[Value::Int(1)]).unwrap_err();
-        assert!(matches!(err, VMError::TypeError { .. }));
     }
 
     #[test]

@@ -6,6 +6,19 @@ use jit_core::GenericCirJit;
 use vm_core::core::VMCore;
 use vm_core::value::Value;
 
+/// The output these programs print is not what they are checked on.
+struct Discard;
+
+impl vm_core::ByteOutput for Discard {
+    fn write_byte(&mut self, _byte: u8) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
+
 #[test]
 fn algol_scalar_program_runs_through_generic_jit() {
     let source = "begin integer i, result; result := 0; for i := 1 step 1 until 6 do result := result + i end";
@@ -17,6 +30,8 @@ fn algol_scalar_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -43,6 +58,8 @@ fn algol_for_while_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -69,6 +86,8 @@ fn algol_for_list_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -95,6 +114,8 @@ fn algol_dynamic_step_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -121,6 +142,8 @@ fn algol_proper_procedure_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -147,6 +170,8 @@ fn algol_conditional_expression_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -173,6 +198,8 @@ fn algol_nested_block_program_runs_through_generic_jit() {
     );
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -200,6 +227,8 @@ fn algol_runtime_string_local_program_runs_through_generic_jit() {
         .expect("ALGOL runtime string local should compile");
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -226,6 +255,8 @@ fn algol_runtime_string_ordering_program_runs_through_generic_jit() {
         .expect("ALGOL runtime string ordering should compile");
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -249,6 +280,8 @@ fn algol_string_array_program_runs_through_generic_jit() {
         .expect("ALGOL string array should compile");
 
     let mut vm = VMCore::new();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Discard);
     let backend = GenericCirJit::new();
     let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));

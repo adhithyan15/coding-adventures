@@ -29,6 +29,10 @@ use crate::dispatch::lookup_standard;
 pub const NO_VM_HANDLER: &str =
     "vm-core has no dispatch handler or default builtin for this operation";
 
+/// Why the VM refuses a rich I/O form (LANG108).
+const RICH_IO_IS_LOWERED: &str =
+    "rich I/O is lowered to the core prelude before an engine runs; the VM implements only the host byte ops";
+
 /// What `vm-core` does with the standard operation `name` (LANG83).
 ///
 /// ```
@@ -36,14 +40,17 @@ pub const NO_VM_HANDLER: &str =
 /// use vm_core::op_support::op_support;
 ///
 /// assert_eq!(op_support("f64_sin"), OpSupport::Lowered);   // dispatch handler
-/// assert_eq!(op_support("print_i64"), OpSupport::Lowered); // default builtin
+/// assert!(matches!(op_support("print_i64"), OpSupport::Refused(_))); // lowered first (LANG108)
 /// assert_eq!(op_support("i64_div_floor"), OpSupport::Lowered); // PR1b handler
-/// assert_eq!(op_support("write_i64"), OpSupport::Lowered);   // PR1b builtin
+/// assert_eq!(op_support("host_write_byte"), OpSupport::Lowered); // the byte op it becomes
 /// ```
 pub fn op_support(name: &str) -> OpSupport {
     let Some(spec) = lookup(name) else {
         return OpSupport::Refused("not a LANG83 standard operation");
     };
+    if interpreter_ir::core_prelude::RICH_IO_FORMS.contains(&name) {
+        return OpSupport::Refused(RICH_IO_IS_LOWERED);
+    }
     let executes = match spec.kind {
         OpKind::Op => lookup_standard(name).is_some(),
         OpKind::Builtin => BuiltinRegistry::new().has(name),
@@ -81,13 +88,17 @@ mod tests {
     fn every_standard_op_is_executed() {
         // Pins today's answer so a regression (a handler removed from the
         // dispatch table, a default builtin dropped) is loud. Since LANG83
-        // PR1b this includes write_i64, i64_div_floor, i64_mod_floor and trap,
+        // PR1b this includes i64_div_floor, i64_mod_floor and trap,
         // and since PR4 the four i64_*_ovf ops. Of the PR7f dynamic-value
         // primitives the VM lowers the five that read or make a value's kind
         // (#18470, `VM_DYNAMIC_PRIMITIVES`); it refuses the five that build or
         // take apart a tagged word or a cell, because its cells are made with
         // the structural `alloc` / `field_*` ops.
         for spec in STANDARD_OPS {
+            if interpreter_ir::core_prelude::RICH_IO_FORMS.contains(&spec.name) {
+                assert_eq!(op_support(spec.name), OpSupport::Refused(RICH_IO_IS_LOWERED), "{}", spec.name);
+                continue;
+            }
             let want = if spec.family == OpFamily::Dynamic
                 && !VM_DYNAMIC_PRIMITIVES.contains(&spec.name)
             {

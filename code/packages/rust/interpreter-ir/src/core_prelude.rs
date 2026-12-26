@@ -67,6 +67,20 @@ pub const INPUT_I64: &str = "__prelude_input_i64";
 /// `input_str`: one line, as a string.
 pub const INPUT_STR: &str = "__prelude_input_str";
 
+/// The rich I/O forms (LANG83 A3's `rich` tier). A frontend may write them;
+/// the lowering layer turns each into a prelude call before an engine sees the
+/// module, so **no engine implements any of these names**.
+pub const RICH_IO_FORMS: [&str; 8] = [
+    "putchar",
+    "write_i64",
+    "print_i64",
+    "print_str",
+    "getchar",
+    "input_more",
+    "input_i64",
+    "input_str",
+];
+
 /// The global holding the peeked byte (see the module docs).
 pub const PEEK: &str = "__prelude_peek";
 

@@ -21,14 +21,14 @@
 //! |-----------|---------------|----------|
 //! | `add sub mul div neg` (integer) | `ADD_I64` … `NEG_I64` | Lowered |
 //! | `cmp_*` (integer / bool) | `CMP_*_I64` | Lowered |
-//! | `print_i64`, `putchar`, `write_i64` | `CALL_BUILTIN` to the embedder-registered handler | Lowered |
+//! | `print_i64`, `putchar`, `write_i64`, `print_str` | — | Refused: lowered to the core prelude first (LANG108) |
 //! | `i64_div_floor`, `i64_mod_floor` | `DIV_FLOOR_I64`, `MOD_FLOOR_I64` (defined traps) | Lowered |
 //! | `trap` | `TRAP <kind id>` (error slot `trap: <kind>`) | Lowered |
 //! | `i64_add_ovf`, `i64_sub_ovf`, `i64_mul_ovf`, `i64_neg_ovf` | `ADD_OVF_I64` … `NEG_OVF_I64` (`checked_*`; `Trap.Overflow`) | Lowered |
 //! | `f64_add` `f64_sub` `f64_mul` `f64_div` `f64_neg` `f64_signbit` (LANG83 PR6c) | `ADD_F64` … `SIGNBIT_F64` on float registers (the float's bits; IEEE, never a trap); `ret_f64` → `RET_F64` | Lowered |
 //! | `f64_class` `f64_digits` `f64_exp10` (LANG83 PR7b) | `CLASS_F64` / `DIGITS_F64` / `EXP10_F64`: a float register in, an integer register out; the digits are `vm_core::float_format`'s | Lowered |
 //! | `host_read_byte`, `host_write_byte` (LANG83 A3) | `HOST_READ`, `HOST_WRITE` through the VM's injected capabilities, lent per call | Lowered |
-//! | `mod`, strings, `f64` math (`f64_sqrt` … `f64_pow`), conversions, `print_str` | — | Refused (interpreter tier only) |
+//! | `mod`, strings, `f64` math (`f64_sqrt` … `f64_pow`), conversions | — | Refused (interpreter tier only) |
 //! | `dyn_*` (LANG83 PR7f) | `CALL_BUILTIN` only to an embedder-registered handler; the harnesses register no tagged-word runtime | Refused |
 //!
 //! Like every backend's table, this one is name-granular: `add` is `Lowered`
@@ -44,13 +44,17 @@ use OpSupport::{Lowered, Refused};
 pub const INTERPRETER_TIER_ONLY: &str = "GenericCirJit does not compile this operation; a \
      function using it runs on the vm-core interpreter tier, not as JIT code";
 
+/// The reason given for a rich I/O form (LANG108): no engine implements one.
+pub const RICH_IO_IS_LOWERED: &str =
+    "rich I/O is lowered to the core prelude before an engine runs; the JIT compiles only the host byte ops";
+
 /// The generic JIT's answer for every LANG83 standard operation.
 pub const OP_SUPPORT: &[(&str, OpSupport)] = &[
-    // ── Output ──────────────────────────────────────────────────────────────
-    ("print_i64", Lowered),
-    ("putchar", Lowered),
-    ("print_str", Refused(INTERPRETER_TIER_ONLY)),
-    ("write_i64", Lowered),
+    // ── Output (rich tier: lowered before the JIT sees a module) ────────────
+    ("print_i64", Refused(RICH_IO_IS_LOWERED)),
+    ("putchar", Refused(RICH_IO_IS_LOWERED)),
+    ("print_str", Refused(RICH_IO_IS_LOWERED)),
+    ("write_i64", Refused(RICH_IO_IS_LOWERED)),
     // ── Host byte I/O (LANG83 A3) ───────────────────────────────────────────
     // Compiled code borrows vm-core's `ByteInput` / `ByteOutput` for each
     // call (`CompiledContext`), so both tiers share one stream and one
@@ -155,7 +159,6 @@ mod tests {
     use crate::specialise::specialise;
     use interpreter_ir::op_registry::{check_op_support_table, OpFamily, OpKind, OpSpec, STANDARD_OPS};
     use interpreter_ir::{IIRFunction, IIRInstr, Operand};
-    use vm_core::value::Value;
 
     #[test]
     fn every_standard_op_is_declared() {
@@ -225,11 +228,6 @@ mod tests {
     #[test]
     fn declared_support_matches_what_generic_jit_compiles() {
         let jit = GenericCirJit::new();
-        // The embedder registers the output builtins (the lang-aot matrix and
-        // conformance harnesses do), exactly as for print_i64 and putchar.
-        jit.register_builtin("print_i64", |_args: &[Value]| Value::Null);
-        jit.register_builtin("putchar", |_args: &[Value]| Value::Null);
-        jit.register_builtin("write_i64", |_args: &[Value]| Value::Null);
         for spec in STANDARD_OPS {
             let func = one_op_function(spec);
             let cir = specialise(&func, 0);

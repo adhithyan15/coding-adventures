@@ -17,16 +17,15 @@
 //!     │
 //!     ▼ JITCore::execute_with_jit
 //!   (vm-core interprets; jit-core compiles hot fns into native;
-//!    the `putchar` builtin resolves through a custom registry)
+//!    bytes leave through the injected ByteOutput)
 //! captured stdout
 //! ```
 //!
 //! ## What we capture
 //!
-//! Since the JIT path runs in-process, we register a custom `putchar`
-//! handler on the VM's `BuiltinRegistry` that pushes each printed byte to a
-//! shared `Vec<u8>`.  After execution we decode it and assert the captured
-//! string matches what the BASIC program wrote (BA2's character-level PRINT).
+//! The module is lowered onto the core prelude (LANG108), and the VM is
+//! given a `ByteOutput` that records each byte. After execution we decode the
+//! bytes and assert they are what the BASIC program wrote.
 //! The backend is `DeferToInterpreterBackend` (`compile` → `None`) so every
 //! function — including BA2's synthetic print helpers — runs through the
 //! interpreter; see its docs for why `NullBackend` is the wrong choice here.
@@ -39,6 +38,20 @@ use jit_core::cir::CIRInstr;
 use jit_core::core::JITCore;
 use vm_core::core::VMCore;
 use vm_core::value::Value;
+
+/// The one capability a test run is granted: a byte output that records.
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl vm_core::ByteOutput for Sink {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.0.lock().unwrap().push(byte);
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
 
 /// A backend that always **defers to the interpreter**: `compile` returns
 /// `None`, so jit-core caches nothing and every function — including BA2's
@@ -86,31 +99,11 @@ fn jit_execute_and_capture_prints(source: &str) -> String {
     // interpreted path still runs the whole program.
     let mut vm = VMCore::new();
 
-    // BA2: BASIC `PRINT` renders output one character at a time through the
-    // universal `putchar` builtin (digits via the synthetic recursive
-    // `__basic_print_int` helper, plus separator spaces and the line-ending
-    // newline) — *not* the old line-buffered `print_i64`.  Capture the raw
-    // byte stream and decode it to a string for comparison.
+    // PRINT writes bytes; after lowering they all leave through this sink.
     let printed: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-    {
-        let printed = Arc::clone(&printed);
-        vm.builtins_mut().register("putchar", move |args| {
-            let b = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            printed.lock().unwrap().push(b as u8);
-            Ok(Value::Null)
-        });
-    }
-    {
-        let printed = Arc::clone(&printed);
-        vm.builtins_mut().register("print_str", move |args| {
-            // The bytes, unchanged (LANG83 PR5b): a string is bytes, and
-            // `as_str` answers only for valid UTF-8, so it would silently drop
-            // a string that splits a character.
-            let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-            printed.lock().unwrap().extend_from_slice(s);
-            Ok(Value::Null)
-        });
-    }
+
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Sink(Arc::clone(&printed)));
 
     let mut jit = JITCore::new(&mut vm, Box::new(DeferToInterpreterBackend));
     jit.execute_with_jit(&mut vm, &mut module, "main", &[])

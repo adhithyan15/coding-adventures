@@ -26,13 +26,25 @@
 //! makes it easy to compare bytecode-JIT-only output (this file) with
 //! interpreter-only output (jit_smoke.rs).
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use dartmouth_basic_iir_compiler::{compile_source, BasicCirJit};
 use jit_core::core::JITCore;
 use vm_core::core::VMCore;
-use vm_core::value::Value;
+
+/// The one capability a test run is granted: a byte output that records.
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl vm_core::ByteOutput for Sink {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.0.lock().unwrap().push(byte);
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
 
 /// Run a BASIC source through the JIT chain backed by `BasicCirJit` and
 /// return everything the program PRINTed.  Each `PRINT n` becomes one
@@ -53,74 +65,17 @@ fn run_with_real_jit(source: &str) -> String {
          compile path to fire; got: {:?}", main.type_status,
     );
 
+    // PRINT writes bytes. The lowered module's prelude calls are outside
+    // `BasicCirJit`'s arithmetic vocabulary, so those functions run on the
+    // interpreter, which writes through this sink.
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    let chars: Arc<Mutex<Vec<u8>>> = Arc::default();
     let mut vm = VMCore::new();
+    vm.set_byte_output(Sink(Arc::clone(&chars)));
 
-    // The shared output buffer that BasicCirJit's PRINT_I64 opcode
-    // pushes into.  We also register a matching `print_i64` builtin
-    // on the VM so the *interpreter* fallback (used for any
-    // FullyTyped → PartiallyTyped → Untyped tier drops, and for ops
-    // BasicCirJit's compile() rejects) sees the same output sink.
-    let output: Arc<Mutex<Vec<i64>>> = Arc::new(Mutex::new(Vec::new()));
-    let input: Arc<Mutex<VecDeque<i64>>> = Arc::new(Mutex::new(VecDeque::new()));
     let steps: Arc<Mutex<u64>> = Arc::new(Mutex::new(0));
     let error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-
-    // BA2: BASIC `PRINT` now renders characters through the universal `putchar`
-    // builtin (digits via the synthetic recursive `__basic_print_int` helper,
-    // separator spaces, and the line-ending newline) rather than the old
-    // line-buffered `print_i64`. `BasicCirJit` only compiles the `print_i64`
-    // opcode + the straight-line ops; it refuses (returns `None` →
-    // interpreter-fallback) on the helper's `call`/`call_builtin putchar`, so
-    // the byte stream is produced by the VM interpreter through this builtin.
-    let chars: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-    {
-        let chars = Arc::clone(&chars);
-        vm.builtins_mut().register("putchar", move |args| {
-            let b = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            chars.lock().unwrap().push(b as u8);
-            Ok(Value::Null)
-        });
-    }
-    {
-        let chars = Arc::clone(&chars);
-        vm.builtins_mut().register("print_str", move |args| {
-            // The bytes, unchanged (LANG83 PR5b): a string is bytes, and
-            // `as_str` answers only for valid UTF-8, so it would silently drop
-            // a string that splits a character.
-            let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-            chars.lock().unwrap().extend_from_slice(s);
-            Ok(Value::Null)
-        });
-    }
-    // The legacy `print_i64` sink stays registered (and is shared with
-    // `BasicCirJit` below) so any path that still emits it has a home; BA2
-    // BASIC no longer emits it, so it simply stays empty.
-    {
-        let output = Arc::clone(&output);
-        vm.builtins_mut().register("print_i64", move |args| {
-            let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            output.lock().unwrap().push(n);
-            Ok(Value::Null)
-        });
-    }
-    {
-        let input = Arc::clone(&input);
-        vm.builtins_mut().register("input_i64", move |_args| {
-            let v = input.lock().unwrap().pop_front().unwrap_or(0);
-            Ok(Value::Int(v))
-        });
-    }
-
-    // The real JIT backend, sharing buffers with the interpreter
-    // builtins above.
-    let backend = BasicCirJit::new(
-        Arc::clone(&output),
-        Arc::clone(&input),
-        Arc::clone(&steps),
-        Arc::clone(&error),
-        None,
-        None,
-    );
+    let backend = BasicCirJit::new(Arc::clone(&steps), Arc::clone(&error), None);
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     jit.execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution must succeed");
@@ -152,33 +107,9 @@ fn real_jit_basic_print_string_literal_falls_back_to_vm() {
         .expect("BASIC source must compile");
     let chars: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
     let mut vm = VMCore::new();
-    {
-        let chars = Arc::clone(&chars);
-        vm.builtins_mut().register("putchar", move |args| {
-            let b = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            chars.lock().unwrap().push(b as u8);
-            Ok(Value::Null)
-        });
-    }
-    {
-        let chars = Arc::clone(&chars);
-        vm.builtins_mut().register("print_str", move |args| {
-            // The bytes, unchanged (LANG83 PR5b): a string is bytes, and
-            // `as_str` answers only for valid UTF-8, so it would silently drop
-            // a string that splits a character.
-            let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-            chars.lock().unwrap().extend_from_slice(s);
-            Ok(Value::Null)
-        });
-    }
-    let backend = BasicCirJit::new(
-        Arc::new(Mutex::new(Vec::new())),
-        Arc::new(Mutex::new(VecDeque::new())),
-        Arc::new(Mutex::new(0)),
-        Arc::new(Mutex::new(None)),
-        None,
-        None,
-    );
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Sink(Arc::clone(&chars)));
+    let backend = BasicCirJit::new(Arc::default(), Arc::default(), None);
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     jit.execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("string PRINT should run through interpreter fallback");

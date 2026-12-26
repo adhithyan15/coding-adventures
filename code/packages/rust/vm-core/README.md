@@ -58,7 +58,7 @@ pub enum Value { Int(i64), Float(f64), Bool(bool), Str(Arc<[u8]>), HeapRef(gc_co
 A `Str` is bytes, not UTF-8 text (LANG83 PR5b): build one with `Value::str(…)`
 from `&str`, `String`, `&[u8]` or `Vec<u8>`, read it with `as_bytes()`, and use
 `as_str()` only when you want UTF-8 text (it answers `None` otherwise).
-`str_slice "é", 1, 2` is the one-byte string `A9`, and the default `print_str`
+`str_slice "é", 1, 2` is the one-byte string `A9`, and the lowered `print_str`
 writes the bytes unchanged.
 
 `iir_type_name()` maps a `Value` to its IIR type string, with range-aware
@@ -210,7 +210,7 @@ failed `execute` clears its frames, releasing that memory immediately.
 
 ### `BuiltinRegistry` — named built-ins
 
-Pre-registered: `noop`, `assert_eq`, `print`.  Add your own:
+Pre-registered: `noop`, `assert_eq` and the dynamic builtins; no I/O (LANG108).  Add your own:
 
 ```rust
 vm.builtins_mut().register("sqrt", |args| {
@@ -392,7 +392,7 @@ refuses it.
 `vm_core::op_support::op_support(name)` (and `op_support_table()`) is this backend's answer,
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
-(`interpreter_ir::op_registry::STANDARD_OPS`). Here the answer is **derived**: an Op is lowered iff the standard dispatch table has a handler, a Builtin iff the default `BuiltinRegistry` registers it. The default registry provides the standard output builtins `print_i64` (value + newline) and `putchar`, which write through the same stdout handle as `print_str`. `lang-aot` refuses a
+(`interpreter_ir::op_registry::STANDARD_OPS`). Here the answer is **derived**: an Op is lowered iff the standard dispatch table has a handler, a Builtin iff the default `BuiltinRegistry` registers it. No rich I/O form (`print_i64`, `putchar`, `print_str`, …) is lowered here: the lowering layer turns each into a core prelude call over the host byte ops first (LANG108). `lang-aot` refuses a
 module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b every registry op is lowered here, including `write_i64`
 (no newline), `i64_div_floor`/`i64_mod_floor` (defined `Trap.DivZero` /
 `Trap.Overflow` edges) and `trap`, which surfaces as `VMError::Trap { kind }`.
@@ -414,7 +414,7 @@ There is no float writer. LANG83 PR6a's default builtins `write_f64_py` and
 layout; PR7e removed them, with `format_f64`, `python_repr` and
 `js_to_string`, because a VM builtin may not carry one language's rules. A
 compiler now prints a float with its own module-local helper built from the
-three ops, integer arithmetic and `putchar`. `BuiltinRegistry::names()` lists
+three ops, integer arithmetic and byte output. `BuiltinRegistry::names()` lists
 the registered builtins, and a test checks that no default one names a
 language (`interpreter_ir::op_registry::language_name_violation`).
 

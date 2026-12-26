@@ -79,7 +79,7 @@ use interpreter_ir::source_loc::SourceLoc;
 // `dartmouth-basic-vm` wrappers) can use it without depending on the
 // internal module path.
 pub mod jit_backend;
-pub use jit_backend::{BasicCirJit, DEFAULT_OUTPUT_CAP, DEFAULT_STEP_CAP};
+pub use jit_backend::{BasicCirJit, DEFAULT_STEP_CAP};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 /// Extract a [`SourceLoc`] from a `GrammarASTNode`, falling back to

@@ -264,17 +264,15 @@ mod tests {
         for backend in Backend::ALL {
             for spec in STANDARD_OPS {
                 let support = backend.op_support(spec.name);
-                if spec.is_pr1b() || spec.is_pr4() {
+                if (spec.is_pr1b() || spec.is_pr4()) && !is_rich_io(spec.name) {
                     // LANG83 PR1b lowered all four everywhere; PR4 registered
                     // and lowered the overflow family everywhere at once.
                     assert_eq!(support, OpSupport::Lowered, "{backend} {}", spec.name);
                 }
             }
-            // The output builtins every existing I/O frontend relies on are
-            // lowered by every column.
-            for name in ["print_i64", "putchar", "write_i64"] {
-                assert!(backend.op_support(name).is_lowered(), "{backend} {name}");
-            }
+            // What every frontend's output becomes (LANG108) is lowered by
+            // every column.
+            assert!(backend.op_support("host_write_byte").is_lowered(), "{backend}");
         }
     }
 
@@ -306,9 +304,21 @@ mod tests {
             STANDARD_OPS.iter().find(|s| s.name == "write_i64").unwrap().kind,
             OpKind::Builtin
         );
-        for backend in Backend::ALL {
-            assert!(check_module_for(backend, &module_using(vec![write.clone()])).is_ok(), "{backend}");
+        // The interpreter and the JIT have no I/O builtin (LANG108): a module
+        // that skipped `prepare_module` is refused by name.
+        for backend in [Backend::Vm, Backend::Jit] {
+            let err = check_module_for(backend, &module_using(vec![write.clone()])).unwrap_err();
+            assert_eq!(err.refusals[0].op, "write_i64", "{backend}");
         }
+        let mut prepared = module_using(vec![write]);
+        crate::prepare_module(&mut prepared).unwrap();
+        for backend in Backend::ALL {
+            assert!(check_module_for(backend, &prepared).is_ok(), "{backend}");
+        }
+    }
+
+    fn is_rich_io(name: &str) -> bool {
+        interpreter_ir::core_prelude::RICH_IO_FORMS.contains(&name)
     }
 
     #[test]
@@ -352,11 +362,9 @@ mod tests {
             IIRInstr::new(
                 "call_builtin",
                 None,
-                vec![Operand::Var("print_i64".into()), Operand::Var("y".into())],
+                vec![Operand::Var("my_host_hook".into()), Operand::Var("y".into())],
                 "void",
             ),
-            // Not a registry op: never gated here.
-            IIRInstr::new("call_builtin", Some("c".into()), vec![Operand::Var("getchar".into())], "i64"),
         ]);
         for backend in Backend::ALL {
             assert!(check_module_for(backend, &module).is_ok(), "{backend}");

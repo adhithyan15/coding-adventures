@@ -13,6 +13,8 @@ parser = { path = "../parser" }
 vm-core = { path = "../vm-core" }
 
 [dev-dependencies]
+# Rich I/O is lowered onto the core prelude before the VM runs a module.
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }
 aot-core = { path = "../aot-core" }
 iir-to-beam = { path = "../iir-to-beam" }
 iir-to-cil-bytecode = { path = "../iir-to-cil-bytecode" }

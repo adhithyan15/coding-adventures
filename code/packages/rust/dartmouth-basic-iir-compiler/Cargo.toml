@@ -13,6 +13,8 @@ jit-core         = { path = "../jit-core" }
 vm-core          = { path = "../vm-core" }
 
 [dev-dependencies]
+# Rich I/O is lowered onto the core prelude before the VM runs a module.
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }
 # Used by tests/backend_compat.rs to prove BASIC programs are
 # accepted by every IIR-to-* backend validator (wasm / jvm / clr /
 # beam).

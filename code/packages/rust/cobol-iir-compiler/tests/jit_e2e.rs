@@ -1,5 +1,5 @@
 //! End-to-end conformance: compile a COBOL program to IIR, run it on the generic
-//! JIT, capture the bytes it writes via `putchar`, and assert they are **exactly**
+//! JIT, capture the bytes it writes through the host byte op, and assert they are **exactly**
 //! what the tree-walk `cobol-runtime` interpreter — the oracle — `DISPLAY`s.
 //!
 //! This is the whole point of the rung: the compiled program running on a real
@@ -13,7 +13,20 @@ use jit_core::core::JITCore;
 use jit_core::GenericCirJit;
 use std::sync::{Arc, Mutex};
 use vm_core::core::VMCore;
-use vm_core::value::Value;
+
+/// The one capability a test run is granted: a byte output that records.
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl vm_core::ByteOutput for Sink {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.0.lock().unwrap().push(byte);
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
 
 /// Card a set of code lines into the fixed 80-column format the lexer expects
 /// (6 sequence columns + a space indicator, then code from column 8).
@@ -21,34 +34,16 @@ fn program(lines: &[&str]) -> String {
     lines.iter().map(|l| format!("000000 {l}")).collect::<Vec<_>>().join("\n")
 }
 
-/// Run the compiled module on the JIT, returning everything it wrote to stdout
-/// through the `putchar` builtin.
+/// Run the compiled module on the JIT, returning everything it wrote.
 fn run_on_jit(src: &str) -> String {
     let mut module = compile_source(src, "e2e").expect("compile");
     assert!(module.validate().is_empty(), "validate: {:?}", module.validate());
 
     let mut vm = VMCore::new();
     let out: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-    {
-        let out = Arc::clone(&out);
-        vm.builtins_mut().register("putchar", move |args| {
-            let b = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            out.lock().unwrap().push(b as u8);
-            Ok(Value::Null)
-        });
-    }
-    // `print_str` writes the string's bytes to the same stdout channel.
-    {
-        let out = Arc::clone(&out);
-        vm.builtins_mut().register("print_str", move |args| {
-            // The bytes, unchanged (LANG83 PR5b): a string is bytes, and
-            // `as_str` answers only for valid UTF-8, so it would silently drop
-            // a string that splits a character.
-            let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-            out.lock().unwrap().extend_from_slice(s);
-            Ok(Value::Null)
-        });
-    }
+
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Sink(Arc::clone(&out)));
 
     let backend = GenericCirJit::new();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
@@ -90,25 +85,9 @@ fn run_on_jit_bytes_result(src: &str) -> Result<Vec<u8>, String> {
     }
     let mut vm = VMCore::new();
     let out: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
-    {
-        let out = Arc::clone(&out);
-        vm.builtins_mut().register("putchar", move |args| {
-            let b = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-            out.lock().unwrap().push(b as u8);
-            Ok(Value::Null)
-        });
-    }
-    {
-        let out = Arc::clone(&out);
-        vm.builtins_mut().register("print_str", move |args| {
-            // The bytes, unchanged (LANG83 PR5b): a string is bytes, and
-            // `as_str` answers only for valid UTF-8, so it would silently drop
-            // a string that splits a character.
-            let s = args.first().and_then(Value::as_bytes).unwrap_or(b"");
-            out.lock().unwrap().extend_from_slice(s);
-            Ok(Value::Null)
-        });
-    }
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    vm.set_byte_output(Sink(Arc::clone(&out)));
+
     let backend = GenericCirJit::new();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     jit.execute_with_jit(&mut vm, &mut module, "main", &[])

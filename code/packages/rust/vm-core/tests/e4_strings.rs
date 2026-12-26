@@ -43,6 +43,20 @@ fn assert_trap(err: vm_core::errors::VMError, kind: &str) {
     );
 }
 
+/// A byte output that records what it was given.
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl vm_core::ByteOutput for Sink {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.0.lock().unwrap().push(byte);
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
+
 fn assert_bounds_trap(err: vm_core::errors::VMError) {
     assert_trap(err, "Trap.Bounds");
 }
@@ -302,33 +316,28 @@ fn str_index_traps_out_of_bounds() {
     assert_bounds_trap(err);
 }
 
+/// LANG108: `print_str` is not a VM operation. The lowering layer turns it
+/// into a core prelude call over `host_write_byte` (tested in
+/// `iir-builtin-lowering`); a module that reaches the VM with it is refused,
+/// whether it is written as an op or as a builtin call, and even by a host
+/// that registered a handler for the name.
 #[test]
-fn print_str_routes_through_builtin_sink_without_newline() {
-    let output = Arc::new(Mutex::new(String::new()));
-    let captured = Arc::clone(&output);
-    let mut vm = VMCore::new();
-    vm.builtins_mut().register("print_str", move |args| {
-        let s = args.first().and_then(Value::as_str).unwrap();
-        captured.lock().unwrap().push_str(s);
-        Ok(Value::Null)
-    });
-
-    let f = IIRFunction::new(
-        "main",
-        vec![],
-        "i64",
-        vec![
-            ins("str_const", Some("s"), vec![Operand::Str("HELLO".into())], "str"),
-            ins("print_str", None, vec![Operand::Var("s".into())], "void"),
-            ins("const", Some("ok"), vec![Operand::Int(7)], "i64"),
-            ins("ret", None, vec![Operand::Var("ok".into())], "i64"),
-        ],
-    );
-    let mut module = IIRModule::new("e4p", "e4p");
-    module.add_or_replace(f);
-
-    assert_eq!(vm.execute(&mut module, "main", &[]).unwrap(), Some(Value::Int(7)));
-    assert_eq!(&*output.lock().unwrap(), "HELLO");
+fn the_vm_refuses_print_str() {
+    for (op, srcs) in [
+        ("print_str", vec![Operand::Var("s".into())]),
+        ("call_builtin", vec![Operand::Var("print_str".into()), Operand::Var("s".into())]),
+    ] {
+        let err = run(
+            vec![
+                ins("str_const", Some("s"), vec![Operand::Str("HELLO".into())], "str"),
+                ins(op, None, srcs, "void"),
+                ins("ret_void", None, vec![], "void"),
+            ],
+            "void",
+        )
+        .unwrap_err();
+        assert!(matches!(&err, vm_core::errors::VMError::UnknownOpcode(name) if name.contains("print_str")), "{op}: {err:?}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -394,49 +403,23 @@ fn str_cmp_orders_bytes_unsigned() {
     assert_eq!(result, Some(Value::Int(-1)));
 }
 
-/// `print_str` hands the embedder's sink exactly the string's bytes, so a
-/// string that is not UTF-8 is written, not dropped.
-#[test]
-fn print_str_passes_the_bytes_unchanged() {
-    let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
-    let sink = Arc::clone(&printed);
-    let f = IIRFunction::new("main", vec![], "void", vec![
-        ins("str_const", Some("s"), vec![Operand::Bytes(vec![b'A', 0xA9, 0x00, 0xFF])], "str"),
-        ins("print_str", None, vec![Operand::Var("s".into())], "void"),
-        ins("ret_void", None, vec![], "void"),
-    ]);
-    let mut module = IIRModule::new("e4", "e4");
-    module.add_or_replace(f);
-    let mut vm = VMCore::new();
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        sink.lock().unwrap().extend_from_slice(args[0].as_bytes().expect("a string"));
-        Ok(Value::Null)
-    });
-    vm.execute(&mut module, "main", &[]).unwrap();
-    assert_eq!(*printed.lock().unwrap(), vec![b'A', 0xA9, 0x00, 0xFF]);
-}
-
 /// PR5b security review (L2): a raw-byte literal in a name position is
 /// refused at load (`BytesOperand`), before any instruction runs. Before,
 /// only `validate()` (which nothing outside tests calls) reported it, and the
 /// VM ran the module up to the bad instruction.
 #[test]
 fn a_raw_byte_operand_outside_str_const_is_refused_at_load() {
-    let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
-    let sink = Arc::clone(&printed);
     let f = IIRFunction::new("main", vec![], "void", vec![
-        ins("str_const", Some("s"), vec![Operand::Str("ran".into())], "str"),
-        ins("print_str", None, vec![Operand::Var("s".into())], "void"),
+        ins("const", Some("c"), vec![Operand::Int(65)], "u8"),
+        ins("host_write_byte", None, vec![Operand::Var("c".into())], "void"),
         ins("global_load", Some("g"), vec![Operand::Bytes(b"x".to_vec())], "i64"),
         ins("ret_void", None, vec![], "void"),
     ]);
     let mut module = IIRModule::new("e4", "e4");
     module.add_or_replace(f);
+    let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
     let mut vm = VMCore::new();
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        sink.lock().unwrap().extend_from_slice(args[0].as_bytes().expect("a string"));
-        Ok(Value::Null)
-    });
+    vm.set_byte_output(Sink(Arc::clone(&printed)));
     let err = vm.execute(&mut module, "main", &[]).unwrap_err();
     assert!(
         matches!(&err, vm_core::errors::VMError::InvalidModule { errors } if errors[0].starts_with("BytesOperand")),

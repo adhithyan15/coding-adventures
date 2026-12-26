@@ -1160,15 +1160,6 @@ fn handle_str_cmp(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
     Ok(Some(value))
 }
 
-fn handle_print_str(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
-    let s = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        Value::Str(string_src(frame, &instr.srcs, 0, "print_str")?)
-    };
-    ctx.builtins.call("print_str", &[s])?;
-    Ok(None)
-}
-
 // Host byte I/O (LANG83 A3) ------------------------------------------------
 
 /// `dest <- host_read_byte [eof]` — the next input byte, or the end value.
@@ -2589,7 +2580,6 @@ pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
         "str_slice"    => Some(handle_str_slice),
         "str_eq"       => Some(handle_str_eq),
         "str_cmp"      => Some(handle_str_cmp),
-        "print_str"    => Some(handle_print_str),
         "host_read_byte"  => Some(handle_host_read_byte),
         "host_write_byte" => Some(handle_host_write_byte),
         "alloc_array"  => Some(handle_alloc_array),

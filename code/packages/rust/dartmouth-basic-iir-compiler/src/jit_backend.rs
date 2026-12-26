@@ -30,18 +30,12 @@
 //!
 //! # Why BASIC-specific?
 //!
-//! Two BASIC-specific bits force this to live here rather than in
-//! `jit-core`:
+//! BASIC's V1 vocabulary is integer-only with `i64` semantics across all
+//! arithmetic, comparison, and `ret` ops, which this backend models directly.
 //!
-//! 1. **`print_i64` / `input_i64` builtins.**  The JIT handler
-//!    registered by `jit-core` has signature `Fn(&[Value]) -> Value` —
-//!    no access to `VMCore`'s builtin registry.  This backend captures
-//!    the same `Arc<Mutex<…>>` I/O buffers that the interpreter path
-//!    uses (via [`BasicCirJit::new`]'s parameters), so both execution
-//!    paths read from and write to the same logical streams.
-//! 2. **i64 register semantics.**  Brainfuck used u8 (cells) and u32
-//!    (pointer).  BASIC's V1 vocabulary is integer-only with `i64`
-//!    semantics across all arithmetic, comparison, and `ret` ops.
+//! It does **no I/O** (LANG108): `PRINT` and `INPUT` are lowered to core
+//! prelude functions over the host byte ops before a module runs, and a
+//! function that calls one is left to the interpreter.
 //!
 //! # Bytecode format
 //!
@@ -61,11 +55,11 @@
 //!
 //! # Threading
 //!
-//! All shared state (`output`, `input`, `steps`, `error`) is behind
+//! All shared state (`steps`, `error`) is behind
 //! `Arc<Mutex<…>>`.  `BasicCirJit` is `Send + Sync`, satisfying the
 //! `Backend` trait bound.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use jit_core::backend::Backend;
@@ -80,7 +74,7 @@ use vm_core::value::Value;
 ///
 /// Tags are grouped by category in the high nibble for diagnostic /
 /// disassembler convenience: constants 0x0x, arithmetic 0x1x,
-/// comparisons 0x2x, control flow 0x3x, builtins 0x4x, returns 0x5x.
+/// comparisons 0x2x, control flow 0x3x, returns 0x5x.
 #[allow(dead_code)] // each opcode is referenced in the match arms below
 pub(crate) mod opcode {
     pub const CONST_I64:    u8 = 0x01;
@@ -99,8 +93,6 @@ pub(crate) mod opcode {
     pub const JMP:          u8 = 0x30;
     pub const JMP_IF_FALSE: u8 = 0x31;
     pub const JMP_IF_TRUE:  u8 = 0x32;
-    pub const PRINT_I64:    u8 = 0x40;
-    pub const INPUT_I64:    u8 = 0x41;
     pub const RET_I64:      u8 = 0x50;
     pub const RET_VOID:     u8 = 0x51;
 }
@@ -115,9 +107,6 @@ const MAX_BYTECODE_BYTES: usize = 1 << 20;
 /// of headroom over typical run-counts.
 pub const DEFAULT_STEP_CAP: u64 = 100_000_000;
 
-/// Default output cap: 64 KiB worth of i64 entries (8192 entries).
-pub const DEFAULT_OUTPUT_CAP: usize = 8_192;
-
 // ---------------------------------------------------------------------------
 // BasicCirJit — the Backend implementation
 // ---------------------------------------------------------------------------
@@ -125,15 +114,6 @@ pub const DEFAULT_OUTPUT_CAP: usize = 8_192;
 /// A real-bytecode JIT backend for Dartmouth BASIC.  See the module-level
 /// documentation for design notes.
 pub struct BasicCirJit {
-    /// Output buffer — written by `PRINT_I64` opcodes, shared with the
-    /// test harness or VM wrapper that returns the printed sequence to
-    /// the caller.
-    output: Arc<Mutex<Vec<i64>>>,
-
-    /// Input buffer — read by `INPUT_I64` opcodes.  EOF returns 0,
-    /// mirroring BASIC's traditional "treat blank input as zero" rule.
-    input: Arc<Mutex<VecDeque<i64>>>,
-
     /// Step counter — bumped on each backward jump (loop iteration).
     /// Cross-references the fuel cap to bound runaway loops.
     steps: Arc<Mutex<u64>>,
@@ -146,34 +126,21 @@ pub struct BasicCirJit {
     /// Optional fuel cap.  When `Some(n)`, the interpreter errors out
     /// after `n` backward jumps.
     max_steps: Option<u64>,
-
-    /// Output-buffer cap.  When the JIT path's `PRINT_I64` would push
-    /// past this, the byte is silently dropped (matching common BASIC
-    /// runtime conventions for capped TTYs).
-    output_cap: usize,
 }
 
 impl BasicCirJit {
-    /// Construct a JIT backend that shares I/O buffers and the error
-    /// slot with a surrounding harness.
-    ///
-    /// Defaults: [`DEFAULT_STEP_CAP`] and [`DEFAULT_OUTPUT_CAP`] when
-    /// passed `None`s.
+    /// Construct a JIT backend that shares its step counter and error slot
+    /// with a surrounding harness. `max_steps` of `None` means
+    /// [`DEFAULT_STEP_CAP`].
     pub fn new(
-        output: Arc<Mutex<Vec<i64>>>,
-        input: Arc<Mutex<VecDeque<i64>>>,
         steps: Arc<Mutex<u64>>,
         error: Arc<Mutex<Option<String>>>,
         max_steps: Option<u64>,
-        output_cap: Option<usize>,
     ) -> Self {
         BasicCirJit {
-            output,
-            input,
             steps,
             error,
             max_steps: max_steps.or(Some(DEFAULT_STEP_CAP)),
-            output_cap: output_cap.unwrap_or(DEFAULT_OUTPUT_CAP),
         }
     }
 
@@ -354,31 +321,6 @@ impl Backend for BasicCirJit {
                         }
                         pc = (pc as isize + off) as usize;
                     }
-                }
-                opcode::PRINT_I64 => {
-                    // [src:u8]
-                    if pc + 1 > binary.len() {
-                        self.set_error("malformed bytecode: truncated PRINT_I64");
-                        return Value::Null;
-                    }
-                    let src = binary[pc] as usize;
-                    pc += 1;
-                    let mut buf = self.output.lock().unwrap_or_else(|e| e.into_inner());
-                    if buf.len() < self.output_cap {
-                        buf.push(regs[src]);
-                    }
-                }
-                opcode::INPUT_I64 => {
-                    // [dst:u8]
-                    if pc + 1 > binary.len() {
-                        self.set_error("malformed bytecode: truncated INPUT_I64");
-                        return Value::Null;
-                    }
-                    let dst = binary[pc] as usize;
-                    pc += 1;
-                    let mut buf = self.input.lock().unwrap_or_else(|e| e.into_inner());
-                    let v = buf.pop_front().unwrap_or(0);
-                    regs[dst] = v;
                 }
                 opcode::RET_I64 => {
                     // [src:u8]
@@ -645,30 +587,6 @@ fn compile_to_bytecode(ir: &[CIRInstr]) -> Option<Vec<u8>> {
             continue;
         }
 
-        // call_builtin "print_i64" v / call_builtin "input_i64" -> dest
-        if op == "call_builtin" {
-            let name = instr.srcs.first()?.as_var()?;
-            if name == "print_i64" {
-                // srcs[1] is the value to print.
-                let v = resolve_operand(
-                    instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut out,
-                )?;
-                out.push(opcode::PRINT_I64);
-                out.push(v);
-                continue;
-            }
-            if name == "input_i64" {
-                let dest = instr.dest.as_deref()?;
-                let dest_idx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-                out.push(opcode::INPUT_I64);
-                out.push(dest_idx);
-                continue;
-            }
-            // Unknown builtin — refuse to compile; jit-core falls back
-            // to the interpreter, which has the full builtin registry.
-            return None;
-        }
-
         // ret_i64 v / ret_void
         if op == "ret_i64" {
             let v = resolve_operand(
@@ -733,14 +651,7 @@ mod tests {
     }
 
     fn make_jit() -> BasicCirJit {
-        BasicCirJit::new(
-            Arc::new(Mutex::new(Vec::new())),
-            Arc::new(Mutex::new(VecDeque::new())),
-            Arc::new(Mutex::new(0)),
-            Arc::new(Mutex::new(None)),
-            None,
-            None,
-        )
+        BasicCirJit::new(Arc::default(), Arc::default(), None)
     }
 
     #[test]
@@ -761,86 +672,22 @@ mod tests {
         assert_eq!(result.as_i64(), Some(42));
     }
 
+    /// LANG108: the JIT has no I/O, so a `call_builtin` of any name is left
+    /// to the interpreter, which refuses the I/O names.
     #[test]
-    fn run_print_i64_pushes_into_shared_output() {
-        // CIR for: print_i64(7); ret_void
-        let cir = vec![
-            CIRInstr::new(
-                "const_i64",
-                Some("v0".to_string()),
-                vec![CIROperand::Int(7)],
-                "i64",
-            ),
-            CIRInstr::new(
-                "call_builtin",
-                None::<&str>,
-                vec![
-                    CIROperand::Var("print_i64".into()),
-                    CIROperand::Var("v0".into()),
-                ],
-                "void",
-            ),
-            CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
-        ];
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let jit = BasicCirJit::new(
-            Arc::clone(&output),
-            Arc::new(Mutex::new(VecDeque::new())),
-            Arc::new(Mutex::new(0)),
-            Arc::new(Mutex::new(None)),
-            None,
-            None,
-        );
-        let bytecode = jit.compile(&cir).expect("compile");
-        jit.run(&bytecode, &[]);
-        assert_eq!(*output.lock().unwrap(), vec![7]);
-    }
-
-    #[test]
-    fn run_add_i64_then_print() {
-        // CIR for: a = 30; b = 12; c = add(a, b); print(c); ret_void
-        let cir = vec![
-            CIRInstr::new(
-                "const_i64",
-                Some("a".to_string()),
-                vec![CIROperand::Int(30)],
-                "i64",
-            ),
-            CIRInstr::new(
-                "const_i64",
-                Some("b".to_string()),
-                vec![CIROperand::Int(12)],
-                "i64",
-            ),
-            CIRInstr::new(
-                "add_i64",
-                Some("c".to_string()),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
-                "i64",
-            ),
-            CIRInstr::new(
-                "call_builtin",
-                None::<&str>,
-                vec![
-                    CIROperand::Var("print_i64".into()),
-                    CIROperand::Var("c".into()),
-                ],
-                "void",
-            ),
-            CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
-        ];
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let jit = BasicCirJit::new(
-            Arc::clone(&output),
-            Arc::new(Mutex::new(VecDeque::new())),
-            Arc::new(Mutex::new(0)),
-            Arc::new(Mutex::new(None)),
-            None,
-            None,
-        );
-        let bytecode = jit.compile(&cir).expect("compile");
-        jit.run(&bytecode, &[]);
-        assert_eq!(*output.lock().unwrap(), vec![42]);
+    fn an_io_builtin_is_not_compiled() {
+        for name in interpreter_ir::core_prelude::RICH_IO_FORMS {
+            let cir = vec![
+                CIRInstr::new(
+                    "call_builtin",
+                    None::<&str>,
+                    vec![CIROperand::Var(name.into())],
+                    "void",
+                ),
+                CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+            ];
+            assert!(make_jit().compile(&cir).is_none(), "{name}");
+        }
     }
 
     #[test]
@@ -880,14 +727,7 @@ mod tests {
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let error = Arc::new(Mutex::new(None));
-        let jit = BasicCirJit::new(
-            Arc::new(Mutex::new(Vec::new())),
-            Arc::new(Mutex::new(VecDeque::new())),
-            Arc::new(Mutex::new(0)),
-            Arc::clone(&error),
-            None,
-            None,
-        );
+        let jit = BasicCirJit::new(Arc::default(), Arc::clone(&error), None);
         let bytecode = jit.compile(&cir).expect("compile");
         jit.run(&bytecode, &[]);
         let err = error.lock().unwrap().clone();
