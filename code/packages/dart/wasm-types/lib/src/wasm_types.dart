@@ -342,7 +342,7 @@ final class ValueTypeNullRef extends ValueType {
 }
 
 /// `(ref array)` — non-null reference to the abstract top of the array
-/// hierarchy. Binary encoding: `0x64 0x66`.
+/// hierarchy. Binary encoding: `0x64 0x6A` (`array` is `0x6A`).
 final class ValueTypeNonNullArrayAny extends ValueType {
   const ValueTypeNonNullArrayAny();
   @override
@@ -350,11 +350,11 @@ final class ValueTypeNonNullArrayAny extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => const [0x64, 0x66];
+  List<int> encode() => const [0x64, 0x6a];
   @override
   bool operator ==(Object other) => other is ValueTypeNonNullArrayAny;
   @override
-  int get hashCode => 0x6466;
+  int get hashCode => 0x646a;
   @override
   String toString() => 'NonNullArrayAny';
 }
@@ -377,9 +377,23 @@ final class ValueTypeNonNullAnyref extends ValueType {
   String toString() => 'NonNullAnyref';
 }
 
+/// A concrete reference type: the prefix (`0x63` nullable, `0x64` not)
+/// followed by the type index as a heap type.
+///
+/// A heap type is an `s33`, a *signed* 33-bit LEB128 (Core Specification
+/// 3.0, Binary Format, "Heap Types"): negative values are the abstract
+/// types and non-negative values are type indices. So index 64 is `C0 00`,
+/// not `40`, whose sign bit would make it -64.
+///
+/// Throws [RangeError] unless [index] is in `0 .. 2^32 - 1`.
+List<int> _concreteRef(int prefix, int index) {
+  RangeError.checkValueInInterval(index, 0, 0xffffffff, 'index');
+  return [prefix, ...encodeSigned(index)];
+}
+
 /// `(ref null $T)` — nullable reference to a concrete struct type. The
 /// payload is the type-section index naming `$T`. Encoded as `0x63`
-/// followed by `LEB128(index)`.
+/// followed by the index as an `s33`.
 final class ValueTypeStructRef extends ValueType {
   const ValueTypeStructRef(this.index);
   final int index;
@@ -388,7 +402,7 @@ final class ValueTypeStructRef extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => [0x63, ...encodeUnsigned(index)];
+  List<int> encode() => _concreteRef(0x63, index);
   @override
   bool operator ==(Object other) =>
       other is ValueTypeStructRef && other.index == index;
@@ -400,7 +414,7 @@ final class ValueTypeStructRef extends ValueType {
 
 /// `(ref null $t)` where `$t` names a concrete function type — the
 /// function-type analogue of [ValueTypeStructRef]. Encoded as `0x63`
-/// followed by `LEB128(index)`.
+/// followed by the index as an `s33`.
 final class ValueTypeConcreteFuncRef extends ValueType {
   const ValueTypeConcreteFuncRef(this.index);
   final int index;
@@ -409,7 +423,7 @@ final class ValueTypeConcreteFuncRef extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => [0x63, ...encodeUnsigned(index)];
+  List<int> encode() => _concreteRef(0x63, index);
   @override
   bool operator ==(Object other) =>
       other is ValueTypeConcreteFuncRef && other.index == index;
@@ -420,7 +434,7 @@ final class ValueTypeConcreteFuncRef extends ValueType {
 }
 
 /// `(ref $T)` — non-null reference to a concrete struct type. Encoded
-/// as `0x64` followed by `LEB128(index)`.
+/// as `0x64` followed by the index as an `s33`.
 final class ValueTypeNonNullStructRef extends ValueType {
   const ValueTypeNonNullStructRef(this.index);
   final int index;
@@ -429,7 +443,7 @@ final class ValueTypeNonNullStructRef extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => [0x64, ...encodeUnsigned(index)];
+  List<int> encode() => _concreteRef(0x64, index);
   @override
   bool operator ==(Object other) =>
       other is ValueTypeNonNullStructRef && other.index == index;
@@ -440,7 +454,7 @@ final class ValueTypeNonNullStructRef extends ValueType {
 }
 
 /// `(ref $t)` — non-null reference to a concrete function type.
-/// Encoded as `0x64` followed by `LEB128(index)`.
+/// Encoded as `0x64` followed by the index as an `s33`.
 final class ValueTypeNonNullConcreteFuncRef extends ValueType {
   const ValueTypeNonNullConcreteFuncRef(this.index);
   final int index;
@@ -449,7 +463,7 @@ final class ValueTypeNonNullConcreteFuncRef extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => [0x64, ...encodeUnsigned(index)];
+  List<int> encode() => _concreteRef(0x64, index);
   @override
   bool operator ==(Object other) =>
       other is ValueTypeNonNullConcreteFuncRef && other.index == index;
@@ -460,7 +474,7 @@ final class ValueTypeNonNullConcreteFuncRef extends ValueType {
 }
 
 /// `(ref null $t)` where `$t` names a concrete WasmGC array type.
-/// Encoded as `0x63` followed by `LEB128(index)`.
+/// Encoded as `0x63` followed by the index as an `s33`.
 final class ValueTypeArrayRef extends ValueType {
   const ValueTypeArrayRef(this.index);
   final int index;
@@ -469,7 +483,7 @@ final class ValueTypeArrayRef extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => [0x63, ...encodeUnsigned(index)];
+  List<int> encode() => _concreteRef(0x63, index);
   @override
   bool operator ==(Object other) =>
       other is ValueTypeArrayRef && other.index == index;
@@ -480,7 +494,7 @@ final class ValueTypeArrayRef extends ValueType {
 }
 
 /// `(ref $t)` — the non-null counterpart of [ValueTypeArrayRef].
-/// Encoded as `0x64` followed by `LEB128(index)`.
+/// Encoded as `0x64` followed by the index as an `s33`.
 final class ValueTypeNonNullArrayRef extends ValueType {
   const ValueTypeNonNullArrayRef(this.index);
   final int index;
@@ -489,7 +503,7 @@ final class ValueTypeNonNullArrayRef extends ValueType {
   @override
   int? get byteTag => null;
   @override
-  List<int> encode() => [0x64, ...encodeUnsigned(index)];
+  List<int> encode() => _concreteRef(0x64, index);
   @override
   bool operator ==(Object other) =>
       other is ValueTypeNonNullArrayRef && other.index == index;
