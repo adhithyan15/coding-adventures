@@ -25,6 +25,8 @@ use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
+use clr_simulator::{CLRSimulator, MethodCode};
+use iir_to_cil_bytecode::{lower_typed_scalars_to_cil, IIRClrConfig};
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use lang_aot::{compile_iir_to_cil_text, compile_source_to_iir, Language};
 use vm_core::core::VMCore;
@@ -272,5 +274,64 @@ fn integers_are_the_same_bytes_in_any_locale() {
         assert_eq!(out.stdout, expected, "CLR stdout under {locale}");
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains("<<EXIT>>-42<</EXIT>>"), "CLR result under {locale}: {err:?}");
+    }
+}
+
+/// The line `input_str` returns on the in-repo `clr-simulator`, running the
+/// encoded CIL of a `main` that reads one line and returns it.
+fn on_simulator(input: &[u8]) -> Vec<u8> {
+    let mut module = IIRModule::new("Main", "test");
+    module.entry_point = Some("main".into());
+    module.add_or_replace(IIRFunction::new(
+        "main",
+        vec![],
+        "str",
+        vec![
+            builtin(Some("line"), "input_str", &[], "str"),
+            IIRInstr::new("ret", None, vec![var("line")], "str"),
+        ],
+    ));
+    let artifact = lower_typed_scalars_to_cil(&module, &IIRClrConfig::default()).expect("lower");
+    let methods = artifact
+        .methods
+        .iter()
+        .map(|m| MethodCode {
+            body: m.body.clone(),
+            num_locals: m.local_types.len(),
+            num_args: m.parameter_types.len(),
+        })
+        .collect();
+    let mut sim = CLRSimulator::new();
+    sim.load_program(methods, 0);
+    sim.set_input(input);
+    sim.run(100);
+    assert!(sim.halted);
+    let line = sim.stack[0].expect("a string result");
+    sim.string_bytes(line).expect("string bytes").to_vec()
+}
+
+/// The simulator and real CoreCLR end a line in the same place: at LF only, so
+/// a CR before it is content. Both read the line with `input_str`; the real
+/// program prints it, the simulated one returns it, because the simulator's
+/// lowering has no output of strings.
+#[test]
+fn the_simulator_and_coreclr_read_the_same_line() {
+    let module = main_module(vec![
+        builtin(Some("line"), "input_str", &[], "str"),
+        IIRInstr::new("print_str", None, vec![var("line")], "void"),
+        IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![var("z")], "i64"),
+    ]);
+    for (input, expected) in [
+        (&b"last\r\n"[..], &b"last\r"[..]),
+        (b"last\r", b"last\r"),
+        (b"last\r\r\nnext", b"last\r\r"),
+        (b"\r\n", b"\r"),
+        (b"a\rb\n", b"a\rb"),
+        (b"\xC3\xA9\xFF\n", b"\xC3\xA9\xFF"),
+        (b"", b""),
+    ] {
+        assert_eq!(on_simulator(input), expected, "simulator, {input:?}");
+        assert_same_bytes(module.clone(), input, expected);
     }
 }

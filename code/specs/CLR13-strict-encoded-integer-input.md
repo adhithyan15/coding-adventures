@@ -13,7 +13,8 @@ Unknown MemberRef tokens and malformed builtin shapes continue to fail closed.
 
 The simulator owns a byte input buffer and cursor supplied explicitly by the
 caller. `input_more` reports whether any byte remains without consuming it.
-`input_i64` consumes one line (LF, CRLF, or the final unterminated line), trims
+`input_i64` consumes one line (ended by LF, or the final unterminated line; the
+CR of a CRLF ending is part of the line and is trimmed, #23323), trims
 surrounding Unicode-agnostic ASCII whitespace, and parses an exact signed i64.
 EOF, an empty line, malformed text, trailing non-whitespace, and overflow all
 produce zero after consuming that line. Repeated EOF reads return zero.
