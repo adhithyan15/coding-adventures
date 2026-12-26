@@ -76,6 +76,16 @@ guard is spent. Exceeding one is a `NetlistParseError`.
 | Deck characters, expanded subcircuit characters and instances, over all `.step` runs | 20,000,000 (`reparsedCharacters`, up to 200,000,000) | run |
 | Frequencies of a `dec` or `oct` sweep | 1e-300 to 1e300 Hz | parse |
 
+**These estimates are best-effort, not guarantees.** That covers
+`outputCharacters`, `reparsedCharacters` and the element and instance totals
+multiplied by the number of `.step` runs. Two ways past them are known
+([#23048](https://github.com/adhithyan15/coding-adventures/issues/23048)): `.noise` result rows are not counted by
+`outputCharacters`, and MOSFET `.model` parameters copied again on every
+`.step` run are not counted by `reparsedCharacters`. The real bound is the
+injected fuel/step counter planned in [#22991](https://github.com/adhithyan15/coding-adventures/issues/22991). Until then, anyone
+running untrusted decks should also apply process-level memory and time limits,
+for example a worker thread with `resourceLimits` and a timeout.
+
 The element cap is far above the few thousand nodes the solver is meant for. The
 deck point limit comes from memory: on a two-element circuit, `run --json` peaks
 near 650 MB at 100,000 points and does not fit 3 GB at a million. The card limit

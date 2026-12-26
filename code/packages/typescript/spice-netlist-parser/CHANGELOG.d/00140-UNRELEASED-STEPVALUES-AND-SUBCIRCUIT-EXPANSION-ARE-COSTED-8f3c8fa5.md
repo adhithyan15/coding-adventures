@@ -10,6 +10,8 @@
   nested subcircuits took two minutes (CWE-407). Expanded text and instances now
   count against the re-read and element limits.
 - `.step` combinations were listed before the limits were checked (CWE-407).
+- Documented these estimates as best-effort, with two known bypasses
+  ([#23048](https://github.com/adhithyan15/coding-adventures/issues/23048)); the real bound is planned in [#22991](https://github.com/adhithyan15/coding-adventures/issues/22991).
 
 ### Changed
 

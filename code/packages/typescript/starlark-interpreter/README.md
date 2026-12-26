@@ -104,6 +104,13 @@ With the default VM:
   to 10,000,000 characters, as is text made from lists.
 - `int()` takes only an int, bool, float or string.
 
+These caps are best-effort and do not bound running time: rendering deeply
+nested lists and `print` with many arguments can still take very long
+([#23045](https://github.com/adhithyan15/coding-adventures/issues/23045)). The real bound is the injected fuel/step counter planned
+in [#22991](https://github.com/adhithyan15/coding-adventures/issues/22991). Until then, run untrusted programs under process-level
+memory and time limits, such as a worker thread with `resourceLimits` and a
+timeout.
+
 There is no instruction, time or total-memory budget: a host that must bound
 those has to do it itself.
 
