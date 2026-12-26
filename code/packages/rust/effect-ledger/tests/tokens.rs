@@ -155,6 +155,49 @@ fn a_poor_nonce_source_is_refused_or_covered_by_the_sequence_number() {
     ledger.ended(&new, confirmed()).unwrap();
 }
 
+/// 0 is refused also once the last run's number is something else.
+#[test]
+fn zero_is_never_a_run_number() {
+    let clocks = Clocks::default();
+    let mut medium = medium();
+    let open_with = |medium: &mut MemoryMedium, offers: &[u64]| {
+        let time = Box::new(clocks.clone());
+        let mut source = Offers(offers.to_vec());
+        Ledger::open(medium, LIMITS, config(), time, &mut source).map(|_| ())
+    };
+    assert_eq!(open_with(&mut medium, &[5]), Ok(()));
+    assert_eq!(
+        open_with(&mut medium, &[0, 0, 0, 0]),
+        Err(LedgerError::NoNonce)
+    );
+    assert_eq!(open_with(&mut medium, &[0, 6]), Ok(()));
+}
+
+/// A number an older, still live attempt carries is refused, though it is no
+/// longer the last run's.
+#[test]
+fn a_live_attempts_number_is_never_used_again() {
+    let clocks = Clocks::default();
+    let mut medium = medium();
+    let open_with = |medium: &mut MemoryMedium, offers: &[u64]| {
+        let time = Box::new(clocks.clone());
+        let mut source = Offers(offers.to_vec());
+        Ledger::open(medium, LIMITS, config(), time, &mut source).map(|_| ())
+    };
+    let time = Box::new(clocks.clone());
+    let (mut ledger, _) =
+        Ledger::open(&mut medium, LIMITS, config(), time, &mut Offers(vec![5])).unwrap();
+    token(ledger.begin(request(0)).unwrap());
+    drop(ledger);
+    // The next run's number replaces 5 as the last one.
+    assert_eq!(open_with(&mut medium, &[6]), Ok(()));
+    assert_eq!(
+        open_with(&mut medium, &[5, 5, 5, 5]),
+        Err(LedgerError::NoNonce)
+    );
+    assert_eq!(open_with(&mut medium, &[5, 7]), Ok(()));
+}
+
 /// No nonce after a loss: the hold is already durable, and no run starts.
 #[test]
 fn no_nonce_after_a_torn_write_keeps_the_hold() {

@@ -194,14 +194,14 @@ fn full_key_tables() {
 #[test]
 fn a_full_medium_can_still_finish_everything_it_accepted() {
     let geometry = Geometry {
-        segments: 23,
+        segments: 25,
         segment_bytes: 1024,
         erased: 0x00,
         write_unit: 8,
     };
     let limits = LogLimits {
         max_record: 720,
-        reserve_segments: 11,
+        reserve_segments: 12,
     };
     let config = LedgerConfig {
         max_entries: 1000,

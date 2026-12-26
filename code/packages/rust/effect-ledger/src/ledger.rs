@@ -149,7 +149,8 @@ impl<S: RecordStore> Ledger<S> {
         limits.max_record as usize >= largest
             && limits.reserve_segments >= 1
             && u32::from(geometry.segments) > 2 * u32::from(limits.reserve_segments)
-            && static_part <= u64::from(limits.reserve_segments)
+            // Strictly: one reserved segment is left for a salvage (space.rs).
+            && static_part < u64::from(limits.reserve_segments)
             && config.max_attempts >= 1
     }
 
@@ -417,7 +418,8 @@ impl<S: RecordStore> Ledger<S> {
         Some(Wait::after(&At(self.time.mono()), within))
     }
 
-    /// Whether the snapshot would still fit with one more entry.
+    /// Whether the snapshot would still fit with one more entry, and leave one
+    /// reserved segment over.
     fn has_space(&self) -> bool {
         let worst = worst_entry(
             usize::from(self.config.max_meta),
@@ -425,7 +427,7 @@ impl<S: RecordStore> Ledger<S> {
         );
         let entries = self.state.entries.len() as u64 + 1;
         let segments = Packer::new(self.geometry).finish(&self.config, worst, entries);
-        segments <= u64::from(self.reserve)
+        segments < u64::from(self.reserve)
     }
 
     // ── Deliveries ──────────────────────────────────────────────────────────

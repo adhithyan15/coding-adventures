@@ -9,6 +9,12 @@
 //! after another ("next fit"), with every record at its largest. Next fit in a
 //! fixed order never needs *fewer* segments when records grow, so the real
 //! snapshot, whose records are no larger and no more numerous, fits too.
+//!
+//! The budget must be **less than** the reserve. A salvage that erases nothing
+//! writes its mark into one reserved segment (DQ00, "What salvage costs"), and
+//! a full ledger still has to compact after it. So `reserve_segments` is at
+//! least the worst snapshot's segments plus one. A second such salvage before
+//! any compaction may take another, which this does not cover.
 
 use record_log::Geometry;
 

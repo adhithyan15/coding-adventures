@@ -91,6 +91,8 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 - An ended message is remembered for `retention_secs`, which must exceed
   `max_message_age_secs`, the queue's redelivery window. Size `max_keys` for
   the peak: nothing is evicted to make room.
+- Size `reserve_segments` for the worst snapshot **plus one**: the spare segment
+  is what a salvage spends, so that a full ledger still compacts after it.
 - One writer per medium.
 - Every live entry can be ended: `resolve` with `Confirm` or `Abandon` takes an
   awaiting, in-doubt or re-armed entry (a `Began` one first lapses into doubt).
@@ -126,6 +128,7 @@ assert_eq!(ledger.delivered(&message), Ok(Delivered::Ended(EntryState::Done)));
 | crash before or after a medium call, torn append, lost tail, sync error, full, read error | typed error; poisoned | reopen shows the state before or after; a begun attempt is in doubt | `fault_matrix.rs` |
 | every `LogError` and lost reply at the store seam | same | reopen over a clean log | `store_faults.rs` |
 | torn or salvaged log | durable hold | a person clears it; work goes on | `holds.rs` |
+| salvage of a full log (one reserved segment spent) | the budget leaves it over | compaction and decisions still work | `salvaged_full.rs` |
 | rot in the last record | the commit record is what is lost | the attempt stays in doubt | `commit_records.rs` |
 | rot anywhere, including in a snapshot | refused, or held | salvage, then the hold | `fault_matrix.rs`, `salvaged_snapshot.rs` |
 | process crash, then power cut; rot after recovery | as above | never performed twice | `never_twice.rs` |

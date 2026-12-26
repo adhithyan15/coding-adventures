@@ -225,8 +225,13 @@ final `NotStarted` is written as a `Failed` that does not requeue. Replay applie
 a record only where it is legal, else `BadRecord`.
 
 `begin` of a new message is refused (`Full`) unless the worst-case snapshot with
-it still fits the log's reserve, so compaction and therefore every decision has
-room. `open` refuses limits that cannot keep that promise (`BadConfig`).
+it still fits in **one segment less than** the log's reserve, so compaction and
+therefore every decision has room, also after a salvage has spent a reserved
+segment on its mark (DQ00, "What salvage costs"). `open` refuses limits that
+cannot keep that promise (`BadConfig`): `reserve_segments` is at least the
+segments of the empty ledger's worst snapshot (history, both key tables and the
+three holds) plus one, and each live entry at its largest needs its share on
+top. A second such salvage before any compaction is not covered.
 One writer per medium.
 
 ## Outcomes of `effect-machine`
