@@ -59,6 +59,10 @@ pub enum RefusalReason {
     FloatRegisterMismatch { op: String },
     /// An instruction whose operands do not have the shape its op requires.
     MalformedInstruction { op: String },
+    /// The function has parameters and the backend does not say it gives
+    /// them the caller's arguments
+    /// ([`Backend::binds_params`](crate::backend::Backend::binds_params)).
+    ParamsNotBoundByTier,
     /// Two parameters share a name.
     DuplicateParameter { name: String },
     /// A raw-byte literal (the compiled tier has no string operations).

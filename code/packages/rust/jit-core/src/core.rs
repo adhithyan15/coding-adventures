@@ -59,6 +59,9 @@
 //! The same holds for a VM in `u8_wrap` mode, unless the backend says it
 //! honours it ([`Backend::honours_u8_wrap`]).
 //!
+//! A function with parameters is compiled only for a backend that says it
+//! binds them ([`Backend::binds_params`]).
+//!
 //! # Only where the two tiers agree
 //!
 //! The interpreter accepts any values as the entry's arguments; compiled code
@@ -1324,6 +1327,14 @@ impl JITCore {
 
         if !returns_declared_kind(fn_, &opt_cir) {
             self.refuse(fn_, RefusalReason::ReturnKindMismatch, t0);
+            return false;
+        }
+
+        // A backend that ignores its arguments would compute with whatever
+        // its registers start as, not with what the caller passed. Last, so
+        // that a function refused for another reason keeps that reason.
+        if !fn_.params.is_empty() && !self.backend.binds_params() {
+            self.refuse(fn_, RefusalReason::ParamsNotBoundByTier, t0);
             return false;
         }
 
