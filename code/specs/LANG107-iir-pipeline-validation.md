@@ -265,18 +265,48 @@ The registry rows #22812 adds or completes. Operand kinds:
 
 | Code | Meaning |
 |---|---|
-| `v` | value: `Var`, `Int`, `Float`, `Bool` or `Str` |
+| `v` | value: `Var`, `Int`, `Float` or `Bool`. **Never `Str` or `Bytes`** (see "Where `Str` is allowed") |
 | `var` | `Operand::Var` naming a register |
 | `bn` | `Operand::Var` naming a builtin (`vm-core` reads `as_var()` only, `dispatch.rs:2085`) |
 | `lbl` | `Operand::Var` naming a label |
-| `fn` | a function name: `Operand::Var`, or `Operand::Str` for `alloc_closure` |
-| `name` | a name that is not a register: `Var` or `Str` |
+| `fn` | a function name: `Operand::Var`, or `Operand::Str` for `alloc_closure` and the spawn ops (`call` takes `Var` only) |
+| `name` | a name that is not a register: `Operand::Str` (`vm-core` `global_name` reads nothing else) |
 | `kind` | `Operand::Str` naming an exception kind |
-| `type` | `Operand::Str` naming a type (the second operand of `cast` and `type_assert`) |
+| `type` | `Operand::Var` naming a type (the second operand of `cast` and `type_assert`; `vm-core` reads `as_var()` only) |
+
+**Where `Str` is allowed** (amended for #22812; the first text let every `v` slot take a `Str`,
+which was a defect). An engine reads an `Operand::Str` in one of two ways. `vm-core` resolves a value
+operand to a string value (`dispatch.rs` `resolve_operand`). The lift to CIR, which `jit-core` and
+`aot-core` use, turns the same operand into `Var(text)`, a **register read**
+(`jit-core/src/cir.rs`, `From<Operand>`). So a `Str` in a value slot means two different things, and
+the execution engine becomes observable. It was also not counted as a read by V22, so
+`ret Str("x")` passed with no `x` anywhere.
+
+A `Str` is therefore allowed only where the operand is a **literal or a name**, which every engine
+reads from the operand itself:
+
+| Position | Code | Why it is a `Str` |
+|---|---|---|
+| `str_const` `srcs[0]` (also `Bytes`) | `literal` | the string's bytes; `vm-core` `handle_str_const` and every lowering back end read the literal |
+| `call_builtin dyn_symbol` name | `literal` | the symbol's name, fixed at compile time; only `vm-core` lowers it, the other columns refuse the builtin |
+| `trap` `srcs[0]`, `catch` `srcs[0]` | `kind` | a name from the closed trap table |
+| `global_load` `global_store` `srcs[0]` | `name` | the global's name |
+| `alloc_closure` `srcs[0]`, `task_spawn` `srcs[0]`, `group_spawn` `srcs[1]` | `fn` | a function name; `vm-core` does not run these ops and back ends read the name |
+| operands of an `ExtensionOp` | (any `v` or `Str`) | only the consumer's own `vm-core` handler runs it |
+
+Everywhere else, including the registry `str` operand code, every argument of `call` and of an
+unregistered builtin, `const`, `mov` and `ret`, a `Str` is `WrongOperandKind`.
+
+**String values enter the IIR through `str_const` only.** `str_const d, Str|Bytes : str` is lowered
+by every column that has strings, and its result is an ordinary register. `const d, Str : str` is
+**not** an alternative spelling: `vm-core` makes a string, but `jit-core` and `aot-core` produce
+`const_str Var(text)`, the Wasm, LLVM, CLR and BEAM back ends refuse it, and the JVM back end skips
+the instruction. Only the NativeAot string lowering treats it like `str_const`. A front end that
+emits it is rejected (§2.12) and emits `str_const` instead.
 
 | Op | `srcs` | `dest` | In `is_known_op`? | `vm-core` runs it? |
 |---|---|---|---|---|
-| `const` | 1 literal, or `Var` symbol name when hint is `symbol` | yes | yes | yes |
+| `const` | 1 literal (`Int`, `Float` or `Bool`), or `Var` symbol name when hint is `symbol` | yes | yes | yes |
 | `mov` | `v` | yes | **no** | yes |
 | `and` `or` `xor` `shl` `shr` | `v, v` | yes | yes | yes |
 | `not` | `v` | yes | yes | yes |
@@ -341,9 +371,9 @@ Three notes on the table.
 
 | ID | Rule |
 |---|---|
-| V11 | `call_builtin` `srcs[0]` is `Operand::Var` naming the builtin. If the name is a registry entry, `Builtin` **or `Op`**, V12 to V14 apply to the remaining operands (that entry's arity and operand kinds; arity excludes the name), except that `dest` MAY be absent. If it is not in the registry, the `Portable` stage refuses it (§2.4); at a `Lowered` stage only the name is checked, and an unbound builtin is a typed run-time error. |
+| V11 | `call_builtin` `srcs[0]` is `Operand::Var` naming the builtin. If the name is a registry entry, `Builtin` **or `Op`**, V12 to V14 apply to the remaining operands (that entry's arity and operand kinds; arity excludes the name), except that `dest` MAY be absent. If it is not in the registry, the `Portable` stage refuses it (§2.4); at a `Lowered` stage only the name is checked, plus that no argument is a `Str` (its arguments are values, §2.4), and an unbound builtin is a typed run-time error. |
 | V12 | Operand count is within the registry row's range. |
-| V13 | Operand kinds match. Registry `operand_types` map as follows: `int`, `i64`: `Var` or `Int`. `f64`: `Var` or `Float`. `num`: `Var`, `Int` or `Float`, plus `Bool` for `cmp_eq` and `cmp_ne`. `str`: `Var` or `Str`. `dyn`: `Var`. `literal`: `Str`, or `Bytes` for `str_const`. `kind`: `Str` in the closed trap table (`exception_kind::is_trap_kind`). |
+| V13 | Operand kinds match. Registry `operand_types` map as follows: `int`, `i64`: `Var` or `Int`. `f64`: `Var` or `Float`. `num`: `Var`, `Int` or `Float`, plus `Bool` for `cmp_eq` and `cmp_ne`. `str`: `Var` (a string value lives in a register, §2.4). `dyn`: `Var`. `literal`: `Str`, or `Bytes` for `str_const`. `kind`: `Str` in the closed trap table (`exception_kind::is_trap_kind`). |
 | V14 | `dest` is present if the registry row requires it, absent if it forbids it. |
 
 **The `Op` form of `call_builtin`.** `twig-aot` lowers three string ops to builtin calls
