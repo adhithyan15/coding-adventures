@@ -13,6 +13,7 @@ JIT, `LANG109-native-jit-tier.md`, open as PR #23355).
 |---|---|
 | NJ00 to NJ45 | PR #23355, branch `claude/iir-lang109-native-jit` |
 | LANG107 G01 to G05, LANG108 CK01 to CK06 (where checks run), the `not-reached` class | branches `claude/iir-lang107-lang109-amendments`, `claude/iir-lang108-lang109-amendments` |
+| LANG107 §6.4: UI01 to UI12 (`unsafe` isolation), UI10 the allowlist | branches `claude/iir-lang107-followups`, `claude/iir-lang107-lang109-amendments` |
 | LANG108 §17: DE04, DE11 (`ByteInput`, `ByteOutput`), HC01 to HC09 (`host_call`) | local branch `claude/iir-dumb-engines-spec` |
 
 If any of these changes before it merges, this spec follows the merged text.
@@ -47,7 +48,15 @@ So for four bytecode targets, "it compiled" is often all a developer's machine c
 |---|---|
 | SM01 | Every engine's output MUST be executed on an in-repo machine and compared with the oracle (`iir-semantics`, LANG107 §3): `vm-core`, `jit-core`, `twig-vm` while it lives, Wasm, JVM, CIL, BEAM, LLVM, and the native back ends (through LANG109). |
 | SM02 | A real toolchain (`java`, `dotnet`, `erl`, `clang`, real hardware) is an **extra differential column**. It MUST NOT be the only execution evidence for any engine. |
-| SM03 | A machine MUST consume the artifact that ships: the same bytes or text the real toolchain is given, produced by the same `lang-aot` entry point. A second emitter that exists only for simulation is not evidence for the first. Each `sim/x` and `real/y` cell records `artifact_sha256`, the digest of the compiler's emitted files (not of anything a toolchain builds from them). The two digests of one program and target MUST be equal; a difference fails the check. For LLVM the digested text is emitted for one pinned triple, `x86_64-unknown-linux-gnu`, so a host with another triple records `real/clang` as `not-run`. |
+| SM03 | A machine MUST consume the artifact that ships: the same bytes or text the real toolchain is given, produced by the same `lang-aot` entry point. A second emitter that exists only for simulation is not evidence for the first. Each `sim/x` and `real/y` cell records `artifact_sha256`, the digest of the compiler's emitted files (not of anything a toolchain builds from them). When **one run** produces both cells of a program and target, the two digests MUST be equal; a difference fails the check. A digest that differs from a `real/` cell carried forward from an earlier run is stale, not a failure (SM44b). |
+| SM03a | For LLVM, `sim/llvm` and `real/clang` always compile the text emitted for one **pinned triple**, `x86_64-unknown-linux-gnu` (the default of `compile_source_to_llvm`). The harness MUST NOT substitute the host triple. `real/clang` runs on a **compatible** host: one whose `clang -dumpmachine` has the same architecture, operating system and environment (`x86_64`, `linux`, `gnu`). The vendor is ignored, so `x86_64-pc-linux-gnu` is compatible. On any other host the cell is `not-run (tool missing: clang for x86_64-linux-gnu)`. |
+
+SM03a is a **harness change**, due with M5. Today the LLVM runners pass the host's `clang -dumpmachine`
+string to `lang-aot` (`lang-aot/tests/conformance.rs` `run_llvm`, `op_conformance.rs` `run_llvm`,
+`nib_conformance/runners.rs`), so the text, and its digest, depend on the host. No `real/clang` cell
+records a digest before that change. `iir-to-llvm` emits its Windows stdout path (`_setmode`,
+`@llvm.global_ctors`) only for a Windows or MinGW triple, so the pinned text never contains it:
+**neither `sim/llvm` nor `real/clang` covers that path.**
 
 SM03 matters for the CLR. The real column runs **textual** `.il` (`iir-to-cil-bytecode/src/il_text.rs`,
 `compile_iir_to_cil_text`). `clr-simulator` runs the **encoded** method bodies of
@@ -89,7 +98,7 @@ artifact bytes/text ──> load ──> Loaded ──> run(entry, args, host, l
 |---|---|
 | SM04 | Loading and running are separate. Only a successful load yields a value that `run` accepts, so unchecked code cannot be run by construction. |
 | SM05 | A machine is reusable core code: `#![forbid(unsafe_code)]`, no ambient filesystem, stdio, clock, entropy, environment, process or network (CLAUDE.md rules 17 to 19; LANG107 PI01, PI03). |
-| SM05a | `unsafe` that a machine needs for speed or layout lives in a separate crate behind a narrow safe interface, on LANG107's UI10 allowlist, under UI01 to UI12. The machine's own crates keep SM05. A dependency that already holds `unsafe` is on that allowlist or is not in the machine's closure. |
+| SM05a | `unsafe` that a machine needs for speed or layout lives in a separate crate behind a narrow safe interface, on LANG107's UI10 allowlist, under UI01 to UI12. The machine's own crates keep SM05. A dependency that already holds `unsafe` is on that allowlist or is not in the machine's closure. UI10's allowlist only shrinks and an addition needs review: the entries this rule needs (the crates M1 splits out, and `gc-core` if it stays in the closure) are **reviewed one-time additions**, each recorded in the allowlist with its reason, this rule's ID and #23612. The shrink-only ratchet applies from then on. |
 | SM06 | No machine panics on any input. Every failure is a typed value. The existing `panic!` and `assert!` paths in `clr-simulator` and `jvm-simulator` do not meet this; conformance MUST use an entry point that does. |
 
 ### 2.2 Load-time checker
@@ -196,7 +205,7 @@ A **machine** here means the machine's crates: for Wasm, `wasm-runtime`, `wasm-e
 | ID | Rule |
 |---|---|
 | SM20 | A machine shares **no decode, encode or execute code** with the back end that targets it (mirrors LANG109 NJ21). The machine's transitive path-dependency closure MUST be a subset of a committed exact allowlist. A back end MAY depend on its machine only in `[dev-dependencies]` (so its tests can use the machine's decoder, SM48), and a machine MUST NOT depend on a back end in any section. |
-| SM20a | A **shared entry** is a constant, table row or function of a crate in both closures that either side uses to write or read the artifact or to decide an outcome. Every shared entry of an allowlisted crate has a test against a value hand-transcribed from the specification that defines it, citing the section. Where one is missing, the `sim/` cells of that pair are `sim-unchecked` (§7.4). The list of shared entries is committed; a `use` of an unlisted item from a shared crate fails the test. |
+| SM20a | A **shared entry** is a constant, table row or function of a crate in both closures that either side uses to write or read the artifact or to decide an outcome. Every shared entry of an allowlisted crate has a test against a value hand-transcribed from the specification that defines it, citing the section. Where one is missing, the `sim/` cells of that pair are `sim-unchecked` (§7.3). The list of shared entries is committed; a `use` of an unlisted item from a shared crate fails the test. |
 
 **What the closure is.** Start from every section of the machine crates' own manifests
 (`[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[target.*]`). From each crate
@@ -318,7 +327,7 @@ Conditions are those of the LLVM LangRef entry for each instruction.
 | `shl`, `lshr`, `ashr` | shift amount at or above the width: poison |
 | `and`, `or`, `xor`, `trunc`, `zext`, `sext`, `bitcast`, `ptrtoint` | none; poison operands give poison |
 | `fadd`, `fsub`, `fmul`, `fdiv`, `frem`, `fneg` (no fast-math flags) | none; IEEE results, including NaN and infinity |
-| `icmp` `eq ne slt sle sgt sge ult ule ugt uge`; `fcmp` `oeq one olt ole ogt oge` | none; poison operands give poison |
+| `icmp` `eq ne slt sle sgt sge ult ule ugt uge`; `fcmp` `oeq one olt ole ogt oge` | none; poison operands give poison. The machine gives `one` its LLVM meaning (ordered). The back end lowers float `ne` to `fcmp one`, so NaN `!=` NaN is false: a known back-end defect, #23613 |
 | `sitofp` | none |
 | `fptosi` | NaN, infinity or a value outside the result type: poison |
 | `inttoptr` | the address is not inside a live allocation: fault when the pointer is used (see below) |
@@ -337,7 +346,11 @@ Conditions are those of the LLVM LangRef entry for each instruction.
 | `llvm.s{add,sub,mul}.with.overflow.i64` | none |
 | `llvm.{sqrt,sin,cos,log,exp,floor,trunc}.f64` | none; a domain error gives NaN or infinity |
 | `llvm.trap` | ends the run as SM19 says |
-| `linkonce_odr`, `internal`, `private`, `unnamed_addr`, `constant`, `global`, `appending` (`llvm.global_ctors`) | linkage and storage forms; the constructor runs before `main` |
+| `linkonce_odr`, `internal`, `private`, `unnamed_addr`, `constant`, `global`, `appending` (`llvm.global_ctors`) | linkage and storage forms; the constructor runs before `main` (Windows and MinGW triples only, so never in the pinned text, SM03a) |
+| `align 8` (only on the `private unnamed_addr constant` string-literal globals) | the object's address is a multiple of 8; no UB of its own. `align` anywhere else is `Unmodelled` |
+| `define` and `declare` with no linkage word (external); `...` on `declare`d and called `printf` | external symbol; a variadic call whose arguments do not match the format is UB |
+| `; ModuleID` comment, `target triple` | the comment has no meaning; any triple but the pinned one is a load error (SM03a) |
+| types `i1`, `i8`, `i32`, `i64`, `double`, `ptr`, `void`, `[N x T]`, `{ T, U }`; constants: decimal, `0x` plus 16 hex digits (`double`), `0.000000e+00`, `c"…"`, `null`, aggregate initialisers | used for operands, `alloca` and globals; no UB of their own |
 
 **Not emitted today**, so `Unmodelled` until the row moves up: `nsw`, `nuw` (poison on signed or
 unsigned overflow); `exact` (poison when a non-zero remainder or a one bit is discarded); fast-math
@@ -404,7 +417,7 @@ This extends LANG107 §4. Its schema, result classes, digest and determinism rul
 | Wasm | `sim/wasm` (today's `wasm`) | `real/wasm`, none configured |
 | JVM | `sim/jvm` | `real/java` |
 | CLR, textual IL | `sim/clr` | `real/dotnet` |
-| CLR, encoded bodies (non-shipping, §7.4) | `sim/clr-encoded` | none |
+| CLR, encoded bodies (non-shipping, §7.3) | `sim/clr-encoded` | none |
 | BEAM | `sim/beam` | `real/erl` |
 | LLVM | `sim/llvm` | `real/clang` |
 | native | `native-jit/<target>`, `native-aot/<target>` (NJ44) | hardware results in the main-only report (NJ44) |
@@ -437,24 +450,27 @@ A program whose expected ending a compiled column cannot produce (for example `o
 | ID | Rule |
 |---|---|
 | SM41 | A skip never counts as a pass. A ledger harness records a missing real toolchain as `not-run (tool missing: X)` and MUST NOT return early and report success. A `sim/` column has no tool to be missing and MUST NOT be `not-run`. |
-| SM41a | Existing `BUILD` tests that skip when a tool is missing (`clr_real_*`, the `llvm_*` tests and others) return successfully, because libtest has no runtime skip. Each MUST report `not-run (tool missing: X): <test>` where test capture does not swallow it (a direct write to standard error, not `eprintln!`). A green `BUILD` run is **never** evidence for a real column: no ledger cell, milestone or claim cites it. Only the ledger run of SM50a is evidence. |
+| SM41a | Existing `BUILD` tests that skip when a tool is missing (`clr_real_*`, the `llvm_*` tests and others) return successfully, because libtest has no runtime skip. Each skip site MUST report `not-run (tool missing: X): <test>` through one helper that writes straight to standard error (`std::io::stderr().write_all`, not `eprintln!`, which test capture swallows on a passing test). **Test:** a parent test runs its own test binary as a child process, capture on (no `--nocapture`), filtered to a test that calls the helper for a tool that does not exist; the child MUST pass and its standard error MUST contain the line. **Negative control:** the same run with a sabotaged reporter that uses `eprintln!` MUST make the parent's assertion fail. A green `BUILD` run is **never** evidence for a real column: no ledger cell, milestone or claim cites it. Only the ledger run of SM50a is evidence. |
 | SM42 | A full-width channel is required: a machine returns the entry value at its declared width. `pass-8bit` is not allowed for a `sim/` column. The JVM harness's injected launcher is not needed: the machine invokes the entry method. |
 | SM43 | The ratchet works in both directions (LANG107 §4.5): worse fails, and better fails until recorded. |
 | SM44 | If `sim/x` and `real/y` differ on a program, an issue is filed. It is fixed in the back end or in the machine; a machine fix adds a unit test. The sim cell is never edited to copy the real one. |
 
-### 7.4 Evidence label
+### 7.3 Evidence label
 
-Every `sim/` cell carries `evidence`: `sim-checked` or `sim-unchecked`, as NJ21 and NJ44 do for
-native cells. It is computed only from committed data, so ledger bytes do not depend on the host.
+Every `sim/` cell carries `evidence`: `sim-checked`, `sim-checked:spec-suite` (`sim/wasm` only) or
+`sim-unchecked`, after NJ21 and NJ44 for native cells. It is computed only from the digests of this
+run and data in the committed ledger (a `real/` cell that is not run is carried forward unchanged),
+never from which tools the host has.
 
 | ID | Rule |
 |---|---|
-| SM44a | A `sim/` cell is `sim-checked` only if SM20a holds for its back end and machine **and** the column's check below holds. Otherwise it is `sim-unchecked`. The summary shows `pass` counts split by this field. |
+| SM44a | A `sim/` cell is `sim-checked` (on `sim/wasm`, `sim-checked:spec-suite`) only if SM20a holds for its back end and machine **and** the column's check below holds. Otherwise it is `sim-unchecked`. The summary shows `pass` counts split by this field. |
+| SM44b | **Stale real cells.** A run that does not execute `real/y` keeps the committed `real/y` cell byte for byte, old digest included. If that digest differs from this run's `sim/x` digest, `sim/x` is `sim-unchecked`; nothing fails. A PR may commit that change: SM43's "worse" and "better" order result classes, and `evidence` is not a class, so this downgrade is not worse. It is recorded like any other change (LANG107 §4.5). In the main-only job every `real/` column runs (SM50a), so the run's ledger has fresh real cells. A difference from the committed ledger that consists only of such a refresh (a stale or `not-run` real cell now run, whose class is unchanged, or was `not-run` and is now `pass`, and the `evidence` that follows from it) does not fail the job. Any other difference is judged by SM43 and SM44. The job never pushes: it publishes its `iir-conformance-results.json` as a report artifact and lists the refreshed cells, and a follow-up commit, in an ordinary PR, records that file. The author of the change that made the cells stale opens it; until then the job lists them on every run. |
 
 | Column | What makes a cell `sim-checked` |
 |---|---|
-| `sim/jvm`, `sim/clr`, `sim/beam`, `sim/llvm` | the same program's committed `real/` cell was run (not `not-run`), agrees, and has the same `artifact_sha256` |
-| `sim/wasm` | there is no real column. Every instruction form in the artifact lists the official spec testsuite files that exercise it, and those files have no `fail` and no `not_yet_supported` in the committed baseline of `wasm-conformance` (testsuite pinned at `28864811cf03bdbf880733786148feaba339582d`). This checks instruction execution against expected values we did not write. The `env.*` shims rest on LANG83 expectations only. |
+| `sim/jvm`, `sim/clr`, `sim/beam`, `sim/llvm` | the same program's `real/` cell (from this run, else the committed one) is not `not-run`, agrees, and has the same `artifact_sha256` as this run's `sim/` cell |
+| `sim/wasm` | labelled `sim-checked:spec-suite`: there is no real column. Every instruction form in the artifact lists the official spec testsuite files that exercise it, and those files have no `fail` and no `not_yet_supported` in the committed baseline of `wasm-conformance` (testsuite pinned at `28864811cf03bdbf880733786148feaba339582d`). This checks instruction execution against expected values we did not write. The label covers instructions only: **the `env.*` shims are not covered by the spec testsuite** and rest on LANG83 expectations (SM26). |
 | `sim/clr-encoded` | never. It runs `compile_iir_to_cil_artifact`, which no shipping path calls (only `lang-aot`'s library API and tests). It is always `sim-unchecked`, carries `"ships": false`, and is not evidence for the CLR target. |
 
 **Before the oracle lands.** `iir-semantics` does not exist yet. Until it does, a column is compared
@@ -485,6 +501,8 @@ A check that has never failed is not known to work.
 | a machine crate gains a dependency on its back end | SM20 test |
 | a shared crate's table entry is changed | its SM20a transcription test |
 | a helper runtime's source changes | the SM26a digest |
+| a harness gives `sim/x` and `real/y` different artifacts in one run (for example, substitutes the host triple) | SM03 digest equality |
+| a skip site reports with `eprintln!` | SM41a's child-process test |
 
 ## 9. Where checks run
 
@@ -494,7 +512,7 @@ A check that has never failed is not known to work.
 | SM48 | A machine's unit tests, load-check tests, shim tests and SM20 test run in its own package `BUILD`. A back end's golden and shape tests run in that back end's `BUILD`. |
 | SM49 | The existing `op_conformance` and `cil_*` tests in the `lang-aot` `BUILD` MAY execute on the machines, replacing compile-only or lenient arms (D9). No new cross-column test target is added to a `BUILD` (G03). |
 | SM50 | The full matrix, the ledger ratchet, the form-coverage gate (SM40), the negative-control sweep, the shim digests (SM26a) and the real-toolchain differentials run through `code/scripts/iir-sim-machines.sh`, locally and in the one main-only reconciliation job (#22957). `lang_matrix` moves there with them (G05). Native checks stay in LANG109's `iir-sim-verify.sh`. |
-| SM50a | The main-only job names every configured `real/` column (`real/java`, `real/dotnet`, `real/erl`, `real/clang`, and `real/wasm` if one is added) as must-run (LANG107 §4.5). A `not-run` cell in such a column, or a skipped shim differential, fails that job. |
+| SM50a | The main-only job names every configured `real/` column (`real/java`, `real/dotnet`, `real/erl`, `real/clang`, and `real/wasm` if one is added) as must-run (LANG107 §4.5). A `not-run` cell in such a column, or a skipped shim differential, fails that job. It refreshes stale `real/` cells as SM44b says. It MUST run on a host compatible with the pinned triple (SM03a). |
 
 ## 10. Rollout
 
@@ -505,17 +523,17 @@ LANG109 D11). A back-end defect it finds is a bug fix.
 
 Gap lists only shrink (SM51); SM52 stops new gaps.
 
-| Target | Machine today | Gap | Milestone |
-|---|---|---|---|
-| Wasm | `wasm-validator`, `wasm-execution`, `wasm-runtime`; already a conformance column | no step budget (there is a call-depth cap); errors reach the harness as strings; imports not restricted to a list; no shape checks; SM05 is not met (below) | M1 |
-| CLR | `clr-simulator`: encoded method bodies only, lenient types, panics | no textual IL loader; no type checker; few shims; no `float64`, `string` calls, fields or exceptions | M2 |
-| JVM | `jvm-simulator`: about 19 opcodes, `int` only, panics | no class loading, verifier, `invoke*`, `long`, `double`, arrays, objects or host I/O | M3 |
-| BEAM | none in Rust (the Python `beam-vm-simulator` is tiny) | a new crate: loader, register checker, interpreter, BIF shims | M4 |
-| LLVM | none | a new crate: parser, checker, interpreter, runtime shims | M5 |
-| native x86-64, AArch64 | `x86-simulator`, `aarch64-simulator` | LANG109 §9.2 | M6 |
-| other machine back ends | per LANG109 NJ22 | execution tests; oracle comparison (SM34) | M6 |
-| `vm`, `jit`, `twig-vm` | themselves | oracle; `IirEngine`; `twig-vm` column (LANG108 slice 13) | with #22814, #22815 |
-| helper runtimes: `env/BasicRuntime`, `env/BFRuntime`, `twig_runtime.c`, `dynval_runtime.c`, `gc-core-capi` | none: shims only | no machine executes their source; checked only by `real/java` and `real/clang` | none planned |
+| Target | Machine today | Gap | Milestone | Issue |
+|---|---|---|---|---|
+| Wasm | `wasm-validator`, `wasm-execution`, `wasm-runtime`; already a conformance column | no step budget (there is a call-depth cap); errors reach the harness as strings; imports not restricted to a list; no shape checks; SM05 is not met (below) | M1 | #23612 |
+| CLR | `clr-simulator`: encoded method bodies only, lenient types, panics | no textual IL loader; no type checker; few shims; no `float64`, `string` calls, fields or exceptions | M2 | #23608 |
+| JVM | `jvm-simulator`: about 19 opcodes, `int` only, panics | no class loading, verifier, `invoke*`, `long`, `double`, arrays, objects or host I/O | M3 | #23609 |
+| BEAM | none in Rust (the Python `beam-vm-simulator` is tiny) | a new crate: loader, register checker, interpreter, BIF shims | M4 | #23610 |
+| LLVM | none | a new crate: parser, checker, interpreter, runtime shims | M5 | #23611 |
+| native x86-64, AArch64 | `x86-simulator`, `aarch64-simulator` | LANG109 §9.2 | M6 | x86-64 #22981; AArch64 #22980; simulated OSes #22982 |
+| other machine back ends | per LANG109 NJ22 | execution tests; oracle comparison (SM34) | M6 | GE-225 #22984; Brainfuck #23328 |
+| `vm`, `jit`, `twig-vm` | themselves | oracle; `IirEngine`; `twig-vm` column (LANG108 slice 13) | with #22814, #22815 | none yet |
+| helper runtimes: `env/BasicRuntime`, `env/BFRuntime`, `twig_runtime.c`, `dynval_runtime.c`, `gc-core-capi` | none: shims only | no machine executes their source; checked only by `real/java` and `real/clang` | none planned | none yet |
 
 **Wasm and SM05**, counted in the source on 2026-12-26. `wasm-execution/src` has 28 `unsafe` sites on
 27 lines (2 `unsafe fn`, 1 `unsafe impl`, the rest blocks) and depends on `gc-core`, which has many
@@ -543,7 +561,7 @@ is `pass` or carries an issue.
 | 2 | M2 CLR | textual IL loader and type checker in `clr-simulator` (D2); typed stack values; `int64`, `float64`, strings, arrays, static fields, `throw`; CLR shims | `sim/clr` executes every accepted case from the same `.il` that `ilasm` gets; `op_conformance` executes CLR; `real/dotnet` agrees or has issues |
 | 3 | M3 JVM | own class-file reader; inferring verifier; `invokestatic`/`virtual`/`special`; `long`, `double`; arrays and objects; class loading of every emitted class; shims; one source file per Java helper | `sim/jvm` executes every accepted case on the shipped class bytes; float-digit shims may remain listed gaps |
 | 4 | M4 BEAM | new crate `beam-strict-machine`: chunk loader, register and liveness checker, interpreter with big integers, closures, `ets` shims | `sim/beam` executes every accepted case; a module with a bad live count is rejected by a test |
-| 5 | M5 LLVM | new crate `llvm-ir-machine` (§4) | `sim/llvm` executes every accepted case on a host with no LLVM installed; no-GC cases are listed |
+| 5 | M5 LLVM | new crate `llvm-ir-machine` (§4); harness change of SM03a (pinned triple, no host-triple substitution, compatibility check) | `sim/llvm` executes every accepted case on a host with no LLVM installed; no-GC cases are listed |
 | 6 | M6 native and the rest | LANG109 slices S2, S3, S5, S6; SM34 comparisons | NJ22 table complete; each listed back end has an oracle comparison or a listed gap |
 
 M6 does not wait for M1 to M5: LANG109's slices proceed on their own schedule.
@@ -568,7 +586,7 @@ review on 2026-12-26.
 | D7 | Does this change LANG109 D8 (NJ19 excludes bytecode and IR columns)? | No. NJ19 stays a machine-code rule. This spec gives the bytecode and IR columns their own requirement (SM01, SM52). |
 | D8 | `unmodelled` versus `not-reached`? | `unmodelled` for bytecode and IR machines, naming what is missing; native columns keep `not-reached`. |
 | D9 | May existing `lang-aot` `BUILD` tests execute on the machines? | Yes: `op_conformance` and `cil_*` (SM49). The full matrix, ratchet, negative-control sweep and real-toolchain differentials go to the main-only job and `iir-sim-machines.sh` (SM50). |
-| D10 | Is `sim/clr-encoded` evidence? | Only about a non-shipping emitter. It stays, labelled `sim-unchecked` and `"ships": false` (§7.4). |
+| D10 | Is `sim/clr-encoded` evidence? | Only about a non-shipping emitter. It stays, labelled `sim-unchecked` and `"ships": false` (§7.3). |
 | D11 | Wasm `unsafe`: move it, or narrow SM05? | Move it behind narrow interfaces (SM05a, §10.1). SM05 is not weakened. |
 
 ## 12. Open questions
@@ -594,8 +612,8 @@ This file does not edit them. They are made when this spec is accepted.
 
 | Spec and section | Amendment |
 |---|---|
-| LANG107 §4.2 | the `sim/<target>` and `real/<tool>` column names; cell fields `artifact_sha256`, `evidence` and `ships` (SM03, §7.4) |
+| LANG107 §4.2 | the `sim/<target>` and `real/<tool>` column names; cell fields `artifact_sha256`, `evidence` and `ships` (SM03, §7.3) |
 | LANG107 §4.4 | the `unmodelled` class; `compile-error` detail `load-rejected:<code>` (§7.2) |
-| LANG107 §4.5 | `unmodelled` cells carry an issue like other failing cells; the must-run `real/` columns (SM50a) |
+| LANG107 §4.5 | `unmodelled` cells carry an issue like other failing cells; the must-run `real/` columns (SM50a); a `not-run` result keeps the committed cell; stale `real/` digests and the main-only refresh (SM44b) |
 | LANG107 §7.6 | `unmodelled` is a fault-cell outcome for `sim/` columns: a bad outcome that needs an issue, the counterpart of `not-reached` |
-| LANG107 §6.4 (UI10) | allowlist entries for the crates SM05a creates |
+| LANG107 §6.4 (UI10) | reviewed one-time allowlist entries, with reasons, for the crates SM05a creates (and `gc-core` if needed) |
