@@ -620,3 +620,24 @@ fn a_rename_stales_everything_that_reads_differently() {
     assert!(tree.get(bystander).is_ok(), "it reads the same as before");
     assert!(tree.dangling().is_empty(), "every reference moved along");
 }
+
+/// An element whose label is gone has no name, so an agent is offered nothing
+/// to do with it.
+#[test]
+fn a_dangling_name_offers_no_actions() {
+    let (mut tree, [root, ..]) = root_and_two();
+    let label = tree
+        .insert(
+            Some(root),
+            Node::named(Role::Text, authored_name!("Cancel")),
+        )
+        .unwrap();
+    let labelled = tree
+        .insert(Some(root), Node::button(Name::labelled_by(label)))
+        .unwrap();
+    let view = |tree: &SemanticTree| tree.agent_view(labelled, TextClasses::default()).unwrap();
+    assert!(!view(&tree).actions.is_empty());
+    tree.remove(label).unwrap();
+    assert_eq!(view(&tree).name, Some(mosaic_semantics::ViewText::Dangling));
+    assert!(view(&tree).actions.is_empty());
+}
