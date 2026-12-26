@@ -568,6 +568,252 @@ pub const GRANDFATHERED_PREFIXED_NAMES: &[&str] = &[
 ];
 
 // ---------------------------------------------------------------------------
+// Structural ops (LANG107 §2.4)
+// ---------------------------------------------------------------------------
+//
+// `STANDARD_OPS` lists the *computational* vocabulary, and every back end must
+// declare, per row, that it lowers or refuses it. Control flow, calls, memory,
+// heap and concurrency ops are not rows there: each back end handles them as
+// part of its core loop. The verifier (`crate::verify`) still needs their
+// shapes, so they are written down here, beside the registry, as a second
+// data table with the same columns the verifier reads:
+//
+// | column         | meaning                                            |
+// |----------------|----------------------------------------------------|
+// | `min_srcs`     | fewest operands the op accepts                     |
+// | `max_srcs`     | most operands, `None` for "any number"             |
+// | `dest`         | must write a result, must not, or may              |
+// | `operands`     | the kind of each leading operand                   |
+// | `rest`         | the kind of every later operand                    |
+// | `experimental` | rejected unless the caller opts in                 |
+// | `lowered_only` | a `Portable` module must not hold it               |
+//
+// LANG107 wants one day to fold these rows into `STANDARD_OPS` itself. That
+// changes every back end's `OP_SUPPORT` table, so it is a separate slice
+// (LANG107 §2.4, "Where the rows live today").
+
+/// Whether an op writes a `dest` (LANG107 §2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DestRule {
+    /// The instruction must name a destination.
+    Required,
+    /// The instruction must not name one.
+    Forbidden,
+    /// Either is fine (`call`, `call_builtin`, `call_closure`).
+    Optional,
+}
+
+/// What an operand is, or what a slot requires (LANG107 §2.4 operand codes).
+///
+/// The first six name an `Operand` variant (the "got" side of a kind error).
+/// The rest name a slot's requirement (the "want" side).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperandKind {
+    /// `Operand::Var`; as a requirement, "a register name".
+    Var,
+    /// `Operand::Int`.
+    Int,
+    /// `Operand::Float`.
+    Float,
+    /// `Operand::Bool`.
+    Bool,
+    /// `Operand::Str`.
+    Str,
+    /// `Operand::Bytes`.
+    Bytes,
+    /// `v`: `Var`, `Int`, `Float`, `Bool` or `Str`.
+    Value,
+    /// Registry `int` / `i64`: `Var` or `Int`.
+    IntValue,
+    /// Registry `f64`: `Var` or `Float`.
+    FloatValue,
+    /// Registry `num`: `Var`, `Int` or `Float`.
+    Number,
+    /// `num` on `cmp_eq` / `cmp_ne`, which also compare booleans.
+    NumberOrBool,
+    /// Registry `str`: `Var` or `Str`.
+    StrValue,
+    /// Registry `dyn`: `Var`.
+    DynValue,
+    /// Registry `literal`: a compile-time `Str` (also `Bytes` for `str_const`).
+    Literal,
+    /// `kind`: `Str` naming an exception kind.
+    TrapKind,
+    /// `lbl`: `Var` naming a label.
+    Label,
+    /// `fn`: `Var` naming a function.
+    Function,
+    /// `fn` of `alloc_closure` and the spawn ops: `Var` or `Str`.
+    FunctionOrStr,
+    /// `name`: a name that is not a register, `Var` or `Str`.
+    Name,
+    /// `type`: `Str` naming a type.
+    TypeName,
+    /// `bn`: `Var` naming a builtin.
+    BuiltinName,
+}
+
+/// One structural (non-`STANDARD_OPS`) op.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StructuralOp {
+    /// The mnemonic.
+    pub name: &'static str,
+    /// Fewest operands.
+    pub min_srcs: usize,
+    /// Most operands; `None` is unbounded.
+    pub max_srcs: Option<usize>,
+    /// The `dest` rule.
+    pub dest: DestRule,
+    /// Kinds of the leading operands.
+    pub operands: &'static [OperandKind],
+    /// Kind of every operand after `operands`.
+    pub rest: OperandKind,
+    /// Shape not yet fixed: rejected unless opted into.
+    pub experimental: bool,
+    /// May not appear in a `Portable` module.
+    pub lowered_only: bool,
+}
+
+/// Row constructor: fixed arity `min..=max`, stable and portable.
+const fn row(
+    name: &'static str,
+    min_srcs: usize,
+    max_srcs: Option<usize>,
+    dest: DestRule,
+    operands: &'static [OperandKind],
+) -> StructuralOp {
+    StructuralOp {
+        name,
+        min_srcs,
+        max_srcs,
+        dest,
+        operands,
+        rest: OperandKind::Value,
+        experimental: false,
+        lowered_only: false,
+    }
+}
+
+/// Mark a row as lowered-only (LANG107 §2.4, LANG108 §6.5).
+const fn lowered(mut r: StructuralOp) -> StructuralOp {
+    r.lowered_only = true;
+    r
+}
+
+/// Mark a row as experimental (the reserved ops).
+const fn reserved(mut r: StructuralOp) -> StructuralOp {
+    r.experimental = true;
+    r
+}
+
+/// The structural op table. See the section comment above.
+pub const STRUCTURAL_OPS: &[StructuralOp] = {
+    use DestRule::{Forbidden as No, Optional as Opt, Required as Yes};
+    use OperandKind::{
+        BuiltinName as Bn, Function as Fun, FunctionOrStr as FunS, Label as Lbl, Name, TrapKind as Kd,
+        TypeName as Ty, Value as V, Var,
+    };
+    &[
+        // Data movement and bit ops.
+        row("const", 1, Some(1), Yes, &[V]),
+        row("mov", 1, Some(1), Yes, &[V]),
+        row("and", 2, Some(2), Yes, &[V, V]),
+        row("or", 2, Some(2), Yes, &[V, V]),
+        row("xor", 2, Some(2), Yes, &[V, V]),
+        row("shl", 2, Some(2), Yes, &[V, V]),
+        row("shr", 2, Some(2), Yes, &[V, V]),
+        row("not", 1, Some(1), Yes, &[V]),
+        // Control flow. `jmp_if_*` is `(condition, label)`.
+        row("label", 1, Some(1), No, &[Lbl]),
+        row("jmp", 1, Some(1), No, &[Lbl]),
+        row("jmp_if_true", 2, Some(2), No, &[Var, Lbl]),
+        row("jmp_if_false", 2, Some(2), No, &[Var, Lbl]),
+        row("ret", 1, Some(1), No, &[V]),
+        row("ret_void", 0, Some(0), No, &[]),
+        // Calls.
+        row("call", 1, None, Opt, &[Fun]),
+        row("call_builtin", 1, None, Opt, &[Bn]),
+        // Registers, memory, globals.
+        lowered(row("load_reg", 1, Some(1), Yes, &[V])),
+        lowered(row("store_reg", 2, Some(2), No, &[V, V])),
+        row("load_mem", 1, Some(1), Yes, &[V]),
+        row("store_mem", 2, Some(2), No, &[V, V]),
+        row("global_load", 1, Some(1), Yes, &[Name]),
+        row("global_store", 2, Some(2), No, &[Name, V]),
+        row("alloc_bytes", 0, Some(1), Yes, &[V]),
+        row("load_byte", 2, Some(2), Yes, &[V, V]),
+        row("store_byte", 3, Some(3), No, &[V, V, V]),
+        // Heap and GC.
+        row("alloc_array", 1, Some(1), Yes, &[V]),
+        row("array_len", 1, Some(1), Yes, &[V]),
+        row("array_get", 2, Some(2), Yes, &[V, V]),
+        row("array_set", 3, Some(3), No, &[V, V, V]),
+        row("alloc", 0, Some(2), Yes, &[V, V]),
+        lowered(row("gc_alloc", 0, Some(2), Yes, &[V, V])),
+        row("field_load", 2, Some(2), Yes, &[V, V]),
+        lowered(row("gc_field_load", 2, Some(2), Yes, &[V, V])),
+        row("field_store", 3, Some(3), No, &[V, V, V]),
+        lowered(row("gc_field_store", 3, Some(3), No, &[V, V, V])),
+        row("is_null", 1, Some(1), Yes, &[V]),
+        lowered(row("box", 1, Some(1), Yes, &[V])),
+        lowered(row("unbox", 1, Some(1), Yes, &[V])),
+        lowered(row("safepoint", 0, Some(0), No, &[])),
+        lowered(row("gc_collect", 0, Some(0), No, &[])),
+        // I/O and coercion.
+        row("io_in", 1, Some(1), Yes, &[V]),
+        row("io_out", 2, Some(2), No, &[V, V]),
+        row("cast", 1, Some(2), Yes, &[V, Ty]),
+        row("type_assert", 1, Some(2), No, &[V, Ty]),
+        // Closures.
+        row("alloc_closure", 1, None, Yes, &[FunS]),
+        row("call_closure", 1, None, Opt, &[V]),
+        // Reserved: exceptions (AOT00 T2).
+        reserved(row("throw", 1, Some(1), No, &[V])),
+        reserved(row("catch", 3, Some(3), No, &[Kd, Lbl, Lbl])),
+        reserved(row("landingpad", 0, Some(0), Yes, &[])),
+        // Reserved: concurrency (LANG28 "IIR additions").
+        reserved(row("task_spawn", 2, None, Yes, &[FunS])),
+        reserved(row("task_current", 0, Some(0), Yes, &[])),
+        reserved(row("task_yield", 0, Some(0), No, &[])),
+        reserved(row("task_sleep", 1, Some(1), No, &[V])),
+        reserved(row("task_join", 1, Some(1), Yes, &[V])),
+        reserved(row("task_cancel", 2, Some(2), Yes, &[V, V])),
+        reserved(row("task_check_cancel", 0, Some(0), No, &[])),
+        reserved(row("task_detach", 1, Some(1), No, &[V])),
+        reserved(row("group_new", 1, Some(1), Yes, &[V])),
+        reserved(row("group_spawn", 3, None, Yes, &[V, FunS])),
+        reserved(row("group_join", 1, Some(1), Yes, &[V])),
+        reserved(row("group_cancel", 2, Some(2), No, &[V, V])),
+        reserved(row("group_close", 1, Some(1), No, &[V])),
+        reserved(row("chan_new", 2, Some(2), Yes, &[V, V])),
+        reserved(row("chan_send", 2, Some(2), Yes, &[V, V])),
+        reserved(row("chan_recv", 1, Some(1), Yes, &[V])),
+        reserved(row("chan_try_send", 2, Some(2), Yes, &[V, V])),
+        reserved(row("chan_try_recv", 1, Some(1), Yes, &[V])),
+        reserved(row("chan_close", 1, Some(1), No, &[V])),
+        reserved(row("select_new", 0, Some(0), Yes, &[])),
+        reserved(row("select_recv", 3, Some(3), No, &[V, V, V])),
+        reserved(row("select_send", 4, Some(4), No, &[V, V, V, V])),
+        reserved(row("select_join", 3, Some(3), No, &[V, V, V])),
+        reserved(row("select_timer", 3, Some(3), No, &[V, V, V])),
+        reserved(row("select_cancel", 3, Some(3), No, &[V, V, V])),
+        reserved(row("select_wait", 1, Some(1), Yes, &[V])),
+        reserved(row("select_default", 1, Some(2), No, &[V, V])),
+    ]
+};
+
+/// Look up a structural op by mnemonic.
+///
+/// ```
+/// use interpreter_ir::op_registry::lookup_structural;
+/// assert!(lookup_structural("jmp").is_some());
+/// assert!(lookup_structural("i64_div_floor").is_none()); // a STANDARD_OPS row
+/// ```
+pub fn lookup_structural(name: &str) -> Option<&'static StructuralOp> {
+    STRUCTURAL_OPS.iter().find(|s| s.name == name)
+}
+
+// ---------------------------------------------------------------------------
 // Lookups
 // ---------------------------------------------------------------------------
 
@@ -814,6 +1060,18 @@ mod tests {
     use super::*;
     use crate::exception_kind::is_trap_kind;
     use std::collections::HashSet;
+
+    #[test]
+    fn structural_ops_are_unique_disjoint_and_consistent() {
+        let mut seen = HashSet::new();
+        for row in STRUCTURAL_OPS {
+            assert!(seen.insert(row.name), "duplicate structural op {:?}", row.name);
+            assert!(lookup(row.name).is_none(), "{} is in both tables", row.name);
+            assert!(crate::opcodes::is_known_op(row.name), "{} must be known", row.name);
+            assert!(row.max_srcs.is_none_or(|max| max >= row.min_srcs), "{}", row.name);
+            assert!(language_name_violation(row.name).is_none(), "{}", row.name);
+        }
+    }
 
     #[test]
     fn names_are_unique() {

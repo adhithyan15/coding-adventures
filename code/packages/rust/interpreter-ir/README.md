@@ -182,6 +182,39 @@ them. See
 
 ---
 
+## The verifier (LANG107 §2)
+
+`verify(&module)` checks a module against every rule of LANG107 and returns typed
+errors (`VerifyError`, one variant per failure, with a stable code such as
+`IIR-V022`). It never panics and never repairs. `verify_portable(module)` is the
+only way to make a `VerifiedModule<Portable>`, so a consumer that takes one
+cannot be handed an unchecked module.
+
+```rust
+use interpreter_ir::{verify, verify_portable, IIRFunction, IIRInstr, IIRModule};
+
+let mut module = IIRModule::new("m", "iir");
+module.functions.push(IIRFunction::new("main", vec![], "void", vec![
+    IIRInstr::new("ret_void", None, vec![], "void"),
+]));
+assert!(verify(&module).is_ok());
+let proof = verify_portable(module).unwrap();
+assert_eq!(proof.module().functions.len(), 1);
+```
+
+Among other things it refuses: duplicate labels, branches and calls to nothing,
+wrong call arity, a variable that some path never assigns, a function that can
+run off its end, unknown ops, and (for portable modules) back-end-only ops,
+unregistered builtins and the `any` hint.
+
+No consumer calls it yet (#22813 wires them in). To see which front ends emit
+modules it would refuse, run `python3 code/scripts/iir_verify_corpus.py`.
+
+`validate()` is older, returns strings and checks far less. It remains while its
+callers migrate.
+
+---
+
 ## Type-feedback profiling
 
 `IIRInstr` carries a `SlotState` that `vm-core` updates at runtime:

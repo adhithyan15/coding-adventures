@@ -340,7 +340,7 @@ impl VMFrame {
     /// [`Self::check_register_limit`]); a new register past the limit at run
     /// time is the same [`VMError::RegisterLimitExceeded`].  Neither path
     /// drops the write and carries on.
-    pub const MAX_FRAME_REGISTERS: usize = 1 << 16;
+    pub const MAX_FRAME_REGISTERS: usize = interpreter_ir::MAX_FRAME_REGISTERS;
 
     /// The most slots a frame may hold given what lies beneath it:
     ///

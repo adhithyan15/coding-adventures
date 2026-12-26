@@ -169,7 +169,7 @@ const TAG_STR_CEILING: u8 = 0x12;
 /// If a module legitimately has more items than this, `Vec` will grow
 /// incrementally as items are pushed — the cap only limits the initial
 /// reservation, not the final size.
-const MAX_SAFE_PREALLOC: usize = 65_536;
+const MAX_SAFE_PREALLOC: usize = crate::function::MAX_FRAME_REGISTERS;
 
 // ---------------------------------------------------------------------------
 // Writer helpers
