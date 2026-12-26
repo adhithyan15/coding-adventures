@@ -39,7 +39,7 @@ return typed errors and cannot claim to be authored.
 
 | Rule | Where |
 |---|---|
-| An undeclared action class is `Irreversible`; declaring twice keeps the riskier | `Node::with_action` |
+| An undeclared action class reads as `Irreversible`; of two declarations the riskier stays | `Node::with_action` |
 | Authored text only, unless the grant adds user or remote text | `TextClasses` |
 | A sensitive value and check mark are absent from the agent view | `SemanticTree::agent_view` |
 | Removing or replacing a node makes old ids stale | `SemanticTree` |
@@ -66,7 +66,7 @@ Each negative control was run: the check was removed and the named test failed.
 | 200 secret to an agent | sensitive value, check mark, replacement | `properties::a_sensitive_value_never_shows`; `faults::a_replacement_of_a_secret...` | show either in the view; drop stickiness |
 | 532 text in logs | `Debug` of any type | `faults::debug_output_never_holds_text`; `a_sensitive_value_never_shows` | print the content; print the tree's text total |
 | 200, 863 too much text by default | user and remote text | `properties::every_provenance_under_every_grant` | show user text by default |
-| 269 lowering a risk class | actions | `properties::risk_never_goes_down` | treat undeclared as safe; let a later declaration win |
+| 269 lowering a risk class | actions | `properties::risk_never_goes_down` | treat undeclared as safe; let a later declaration win; let "undeclared" block a declaration |
 | 20 invalid values | NaN, inverted range, zero step | `faults::impossible_numbers_are_refused` | remove the finite check |
 
 Not applicable: 22 and 59 (no path type and no filesystem use; the capability
