@@ -366,10 +366,10 @@ ModuleLoader.load(module_id, max_bytes)
     while the module's name still means it. The loader must therefore, after
     asking the handle and before asking the name, **wait for a change of that
     directory in progress** (on Linux, one read of the directory, which takes
-    the lock a rename holds; the entry is discarded and nothing is listed), and
-    then ask the **handle again** and refuse if it has more than one name or
-    its change time has moved, since it may have been linked in a second time
-    between the looks;
+    the lock a rename holds; what is read is discarded and nothing is listed),
+    and then, after waiting once more, ask the **handle again** and refuse if
+    it has more than one name or its change time has moved, since it may have
+    been linked in a second time between the looks;
   - **What it does not cover.** These checks describe the file at the moment
     of the load, not its history, so at least these remain:
     - a writer racing the load with hard links is stopped only as far as the
@@ -377,7 +377,8 @@ ModuleLoader.load(module_id, max_bytes)
       the directory's lock across the whole rename; the second look at the
       handle depends on every link, unlink and rename stamping a new change
       time, which coarse time stamps (Linux before 6.13, some file systems)
-      do not give within one tick. The refusals are defense in depth and not
+      do not give within one tick, and the count and the time are not updated
+      as one. Network and user-space file systems give neither assurance. The refusals are defense in depth and not
       a guarantee against such a writer (see the deployment assumptions);
     - a file system mounted under the root, bind mounts included, is followed
       into;

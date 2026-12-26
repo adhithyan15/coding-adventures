@@ -73,6 +73,9 @@ impl Root {
             settle(directory)?;
             let name =
                 statat(directory, name.as_str(), AtFlags::SYMLINK_NOFOLLOW).map_err(refused)?;
+            // Again: a rename that the look at the name caught half done must
+            // finish, and stamp the file, before the handle is asked last.
+            settle(directory)?;
             let after = fstat(&file).map_err(refused)?;
             one_name(&stat, &name, &after)?;
         }
@@ -93,11 +96,14 @@ impl Root {
 ///  loader:                               fstat: 1   stat(name): same file, 1
 /// ```
 ///
-/// The kernel holds the directory's lock across that whole bracket, and
-/// reading the directory takes the same lock. So one read of the directory,
-/// made after the handle was asked and before the name is, returns only when
-/// any such rename has finished; the name then no longer means the old file.
-/// The entry read is thrown away: nothing is listed.
+/// On Linux, for a local file system, the kernel holds the directory's lock
+/// across that whole bracket, and reading the directory takes the same lock.
+/// So one read of the directory, made after the handle was asked and before
+/// the name is, returns only when any such rename has finished; the name then
+/// no longer means the old file. Elsewhere (other kernels, network and
+/// user-space file systems) no such relation is known, and the read is only a
+/// pause. What is read (one buffer of entries, through a second read-only
+/// handle on the directory) is thrown away: nothing is listed.
 fn settle(directory: &OwnedFd) -> Result<(), LoadError> {
     let mut entries = Dir::read_from(directory).map_err(refused)?;
     match entries.next() {
@@ -108,23 +114,28 @@ fn settle(directory: &OwnedFd) -> Result<(), LoadError> {
 
 /// Is the open file known by one name, the one it was opened by?
 ///
-/// Three looks, in this order, with [`settle`] between the first two:
+/// Three looks, in this order, with a [`settle`] between each two:
 ///
-/// | look     | of what          | when                     |
-/// |----------|------------------|--------------------------|
-/// | `handle` | the open handle  | first                    |
-/// | `name`   | the name         | after the directory read |
-/// | `after`  | the open handle  | last                     |
+/// | look     | of what          | when                            |
+/// |----------|------------------|---------------------------------|
+/// | `handle` | the open handle  | first                           |
+/// | `name`   | the name         | after a directory read          |
+/// | `after`  | the open handle  | last, after another             |
 ///
 /// The handle's count alone is not enough: a writer in the directory can link
 /// an outside file in as the name, wait for it to be opened, and rename
 /// something over the name, leaving the file with one name again, outside. So
 /// the name must still mean the open file, with one name. And since a writer
 /// can link the file in *again* between the looks, the handle is asked once
-/// more: every link, unlink and rename of a file stamps its change time, so an
-/// unchanged time means the names the first look counted are the names the
-/// last one did. (How finely the time is stamped is the file system's affair;
-/// see the crate documentation.)
+/// more: every link, unlink and rename of a file stamps its change time, so a
+/// moved time shows that its names were touched between the looks.
+///
+/// That is evidence and not proof. The count and the time are neither written
+/// nor read as one: ext4 stamps the time *before* raising the count for a link
+/// and *after* lowering it for a rename, and a look can fall between. The
+/// second [`settle`] is there so that a rename the look at the name caught
+/// half done has stamped the file before the last look. How finely the time is
+/// stamped is the file system's affair; see the crate documentation.
 fn one_name(handle: &Stat, name: &Stat, after: &Stat) -> Result<(), LoadError> {
     if handle.st_nlink > 1 || after.st_nlink > 1 {
         return Err(LoadError::HardLinked);

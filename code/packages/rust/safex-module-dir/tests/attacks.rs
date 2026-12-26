@@ -310,29 +310,49 @@ struct Swapped {
     outside: u32,
 }
 
-/// LOW-B, the race itself. A writer inside the root links an outside file in
-/// under a module's name and at once renames an ordinary file over it. The
-/// outside file keeps its outside name throughout, so it is never a file with
-/// one name below the root. `enough` says when the loads have seen enough;
-/// they are tried at least `RACE_AT_LEAST` and at most `RACE_AT_MOST` times.
-fn swap_a_hard_link(
-    root: &Temp,
-    outside: &Temp,
-    loader: &DirectoryLoader,
-    enough: fn(&Swapped) -> bool,
-) -> Swapped {
+/// One round of a writer below the root: the directory and the outside file.
+type Writer = fn(&Path, &Path);
+
+/// Links the outside file in under the module's name by a rename, and at once
+/// renames an ordinary file over it.
+fn rename_over(root: &Path, secret: &Path) {
+    fs::hard_link(secret, root.join("tmp")).unwrap();
+    fs::rename(root.join("tmp"), root.join("race.safex")).unwrap();
+    fs::write(root.join("tmp"), "ours").unwrap();
+    fs::rename(root.join("tmp"), root.join("race.safex")).unwrap();
+}
+
+/// Removes the name and links the outside file in **again** under it, twice,
+/// before an ordinary file is renamed over it: the file's names change
+/// between the loader's looks, which only its change time shows.
+fn link_again(root: &Path, secret: &Path) {
+    for _ in 0..2 {
+        fs::remove_file(root.join("race.safex")).unwrap();
+        fs::hard_link(secret, root.join("race.safex")).unwrap();
+    }
+    fs::write(root.join("tmp"), "ours").unwrap();
+    fs::rename(root.join("tmp"), root.join("race.safex")).unwrap();
+}
+
+/// LOW-B, the race itself. The outside file keeps its outside name
+/// throughout, so it is never a file with one name below the root. `enough`
+/// says when the loads have seen enough; they are tried at least
+/// `RACE_AT_LEAST` and at most `RACE_AT_MOST` times.
+fn swap_a_hard_link(writer: Writer, trusting: bool, enough: fn(&Swapped) -> bool) -> Swapped {
+    let (root, outside, loader) = world();
+    let loader = if trusting {
+        loader.allowing_hard_links()
+    } else {
+        loader
+    };
     root.write("race.safex", "ours");
     let stop = AtomicBool::new(false);
     let mut seen = Swapped::default();
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            let at = |n: &str| root.0.join(n);
             let secret = outside.0.join("secret.safex");
             while !stop.load(SeqCst) {
-                fs::hard_link(&secret, at("tmp")).unwrap();
-                fs::rename(at("tmp"), at("race.safex")).unwrap();
-                fs::write(at("tmp"), "ours").unwrap();
-                fs::rename(at("tmp"), at("race.safex")).unwrap();
+                writer(&root.0, &secret);
             }
         });
         let _stop = Stop(&stop);
@@ -354,19 +374,24 @@ fn swap_a_hard_link(
 
 /// LOW-B: however the swap is timed, the outside file is not returned.
 ///
-/// This once failed some four to nine times in 4000 on Linux (ext4): a rename
-/// over the name takes the old file's count down *before* the name means the
-/// new file, and both looks of the loader fitted in between. The loader now
-/// waits for the directory before it asks the name (`settle` in `unix.rs`).
+/// The first writer once got it some four to nine times in 4000 on Linux
+/// (ext4): a rename over the name takes the old file's count down *before* the
+/// name means the new file, and both looks of the loader fitted in between.
+/// The loader now waits for the directory before it asks the name (`settle`
+/// in `unix.rs`). The second writer links the file in again between the looks.
 #[test]
 fn swapping_in_a_hard_link_cannot_leak() {
-    let (root, outside, loader) = world();
-    let seen = swap_a_hard_link(&root, &outside, &loader, |seen| {
-        seen.outside > 0 || (seen.ours > 0 && seen.refused > 0)
-    });
-    println!("hard link race: {seen:?}");
-    assert_eq!(seen.outside, 0);
-    assert!(seen.ours > 0 && seen.refused > 0);
+    for (name, writer) in [
+        ("rename over", rename_over as Writer),
+        ("link again", link_again),
+    ] {
+        let seen = swap_a_hard_link(writer, false, |seen| {
+            seen.outside > 0 || (seen.ours > 0 && seen.refused > 0)
+        });
+        println!("hard link race, {name}: {seen:?}");
+        assert_eq!(seen.outside, 0, "{name}");
+        assert!(seen.ours > 0 && seen.refused > 0, "{name}");
+    }
 }
 
 /// The control for the test above: the same race against the loader that
@@ -375,11 +400,14 @@ fn swapping_in_a_hard_link_cannot_leak() {
 /// loader's doing and not a writer that never got there.
 #[test]
 fn the_hard_link_race_reaches_a_loader_that_trusts_links() {
-    let (root, outside, loader) = world();
-    let trusting = loader.allowing_hard_links();
-    let seen = swap_a_hard_link(&root, &outside, &trusting, |seen| seen.outside > 0);
-    println!("hard link race, links trusted: {seen:?}");
-    assert!(seen.outside > 0);
+    for (name, writer) in [
+        ("rename over", rename_over as Writer),
+        ("link again", link_again),
+    ] {
+        let seen = swap_a_hard_link(writer, true, |seen| seen.outside > 0);
+        println!("hard link race, {name}, links trusted: {seen:?}");
+        assert!(seen.outside > 0, "{name}");
+    }
 }
 
 #[test]

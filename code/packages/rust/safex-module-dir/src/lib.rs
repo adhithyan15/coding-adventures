@@ -20,6 +20,7 @@
 //!  fstat(that handle)  ── a regular file? ── otherwise refused
 //!  read(acme)          ── wait out a rename in progress        ┐
 //!  stat("dates.safex") ── still that file, with that one name? ├ hard links
+//!  read(acme)          ── and let it stamp the file            │
 //!  fstat(that handle)  ── one name still, and not re-linked?   ┘
 //! ```
 //!
@@ -37,12 +38,13 @@
 //! switches the name afterwards. Between the two, the outside file has "one
 //! name" and the module's name still means it. Both looks used to fit into that
 //! gap (some 1 to 14 loads in 4000 returned the outside file on Linux). So,
-//! between the looks, the loader **reads the directory once**: the kernel
-//! holds the directory's lock for the whole rename and a read needs the same
-//! lock, so the read returns only when the name has been switched. It then
-//! asks the handle a second time and takes the file only if its change time
-//! has not moved, since a file linked in again in the meantime has been
-//! stamped. The entry read is discarded; the loader lists nothing. The
+//! between the looks, the loader **reads the directory**: on Linux, for a
+//! local file system, the kernel holds the directory's lock for the whole
+//! rename and a read needs the same lock, so the read returns only when the
+//! name has been switched. It then asks the handle a second time, after
+//! another such read, and takes the file only if its change time has not
+//! moved, since a file linked in again in the meantime has been stamped. What
+//! is read (one buffer of entries) is discarded; the loader lists nothing. The
 //! directory holding a module must therefore be readable, not only searchable.
 //!
 //! All of this is a statement about the moment of the load, not about the
@@ -68,8 +70,9 @@
 //!   nowhere else. The second look at the handle relies on every link, unlink
 //!   and rename giving the file a *new* change time; where times are stamped
 //!   coarsely (Linux before 6.13, and some file systems after), a file linked
-//!   in again within one tick is not told apart by it. Do not let an untrusted
-//!   party write below the root;
+//!   in again within one tick is not told apart by it; and the count and the
+//!   time are not updated as one, so a look can fall between them. Do not let
+//!   an untrusted party write below the root;
 //! - a **file system mounted** below the root (a bind mount too) is followed
 //!   into, so files from elsewhere can appear there, hard-link count and all;
 //! - an **outside file whose original name is later removed or replaced**

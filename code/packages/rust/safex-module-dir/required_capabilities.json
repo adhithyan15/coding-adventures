@@ -12,8 +12,8 @@
     {
       "category": "fs",
       "action": "list",
-      "target": "one entry of the directory that holds the module being loaded, beneath the one directory the application passes to DirectoryLoader::open; the entry is discarded",
-      "justification": "SAFEX23 §7.3, the hard-link refusal. A rename over a module's name is visible half done (link count already down, name not yet switched). Reading the directory takes the lock the kernel holds across a rename, so one read between the two looks waits for it to finish. No entry is kept, returned or put in a message. Skipped with allowing_hard_links."
+      "target": "two bounded reads (one getdents buffer each, through a second read-only handle) of the directory that holds the module being loaded, beneath the one directory the application passes to DirectoryLoader::open; the contents are discarded",
+      "justification": "SAFEX23 §7.3, the hard-link refusal. A rename over a module's name is visible half done (link count already down, name not yet switched). Reading the directory takes the lock the kernel holds across a rename, so a read between the looks waits for it to finish. No entry is kept, returned or put in a message. Skipped with allowing_hard_links."
     }
   ],
   "justification": "An adapter used at the application boundary: the application chooses the directory and injects the loader into safex-lang, which holds no authority of its own. No network, process, clock, randomness or environment access. Tests create their own files, FIFOs, sockets and links under the system temporary directory, and run mkfifo."

@@ -43,10 +43,11 @@ before the load.
 A rename over a name is not one step to an onlooker: the kernel takes the old
 file's link count down first and switches the name afterwards, and in between
 an outside file looks like a module with one name. So between asking the handle
-and asking the name the loader reads the directory once, which waits for a
-rename in progress to finish, and afterwards asks the handle again and refuses
-a file whose change time has moved (it may have been linked in a second time).
-The entry read is discarded; nothing is listed. The directory that holds a
+and asking the name the loader reads the directory, which on Linux, for a local
+file system, waits for a rename in progress to finish. After a second such read
+it asks the handle again and refuses a file whose change time has moved (it may
+have been linked in a second time). What is read (one buffer of entries,
+through a second read-only handle) is discarded; nothing is listed. The directory that holds a
 module must be readable, not only searchable.
 
 A module replaced or re-stamped while it is being opened is refused, but only
@@ -55,8 +56,9 @@ without `allowing_hard_links`: that option drops all of these looks.
 | Look | Asked of | Refuses |
 |------|----------|---------|
 | `fstat` | the open handle | not a regular file; more than one name |
-| read the directory | the module's directory | (waits for a rename in progress) |
+| read the directory | the module's directory | (on Linux, a local file system: waits for a rename in progress) |
 | `stat` | the name | the name means another file, or the file has another name |
+| read the directory | the module's directory | (as above, so that the rename has stamped the file) |
 | `fstat` again | the open handle | a second name; a change time that moved |
 
 ## What it does not cover
@@ -67,8 +69,10 @@ without `allowing_hard_links`: that option drops all of these looks.
   Among the others:
   - A writer racing the load. Before the directory was read between the looks,
     1 to 14 loads in 4000 returned the outside file on Linux 6.18 (ext4);
-    with it, none in 1.2 million. That is a measurement on one system and not
-    a proof for all of them. The wait relies on the kernel holding the
+    with it, none in over a million, for a writer that renames over the name
+    and for one that unlinks and links it again. That is a measurement of two
+    writers on one system and not a proof. The link count and the change time
+    are not updated as one, and a look can fall between them. The wait relies on the kernel holding the
     directory's lock for the whole rename and taking it to read the directory
     (Linux does; other systems have not been examined). The change-time look
     relies on every link, unlink and rename stamping a new time; with coarse
