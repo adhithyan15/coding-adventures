@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "vector": "counter_requests_two_effects",
+  "profiles": ["all"],
+  "fixture": {
+    "app": "mosaic-app-conformance/counter",
+    "state": { "platform": "linux", "protocolVersion": 2 }
+  },
+  "steps": [
+    { "event": { "name": "requestEffectBatch" } }
+  ],
+  "expect": {
+    "dispatched": [ { "name": "requestEffectBatch" } ],
+    "portCalls": [
+      { "port": "effect", "operation": "conformance.counter", "args": { "delivery": "await" } },
+      { "port": "effect", "operation": "conformance.counter", "args": { "delivery": "await" } }
+    ],
+    "props": { "count": 0, "platform": "linux", "status": "requested", "awaitedEffects": 2 }
+  },
+  "realizable": true,
+  "origin": "profile"
+}

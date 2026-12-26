@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "vector": "counter_starts_at_zero",
+  "profiles": ["all"],
+  "fixture": {
+    "app": "mosaic-app-conformance/counter",
+    "state": { "platform": "linux", "protocolVersion": 2 }
+  },
+  "steps": [],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "props": { "count": 0, "platform": "linux", "status": "started", "awaitedEffects": 0 }
+  },
+  "realizable": true,
+  "origin": "profile"
+}

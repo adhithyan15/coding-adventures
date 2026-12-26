@@ -1,0 +1,218 @@
+12020	win	B	row-bound HostButton label emitted with no Content; visible in markup/a11y tree
+12021	win	C	symptom is real window fill/proportional layout from StackPanel
+12025	win	B	unescaped style values in XAML attributes; structural markup check sees it
+12026	win	C	DLL glob in generated csproj is a build/packaging step
+12038	win	B	unvalidated URI scheme reaches launcher; visible in markup or host-port call
+12047	win	B	checkbox/radio expression label emits no Content
+12126	win	B	emitter silently drops Expr props in several matches
+13006	multi	B	authored indeterminate state silently ignored by emitters
+13007	apple	B	radio group dropped; selection state on fake host shows no exclusion
+13008	win	B	dialog open state not wired in emitted XAML/code-behind
+13010	flutter	B	dialog emitted as zero-size placeholder, seen in view tree
+13022	multi	X	CI dependency-install condition
+13040	win	B	latent silent prop drops in emitter matches
+13052	multi	B	no href scheme validation in emitted code
+13110	apple	B	slot-bound href falls back to '#'
+13164	win	B	authored align never lowered into markup
+13184	win	B	zero-emit scaffold references missing member; compile/structural check of code-behind
+13187	flutter	B	unvalidated hex splices into emitted Dart
+13429	flutter	C	RenderFlex unbounded-width crash in real layout
+13465	flutter	C	topbar overflow at desktop widths is real layout
+13545	flutter	B	emitted runtime type check rejects decoded lists
+13550	flutter	C	overflow at 800x600 is real layout
+13553	android	B	emitted host rejects event envelope
+13556	android	B	host JSON decoder turns numeric strings into Long, cast crash
+13559	android	X	stale assertion in test fixture, not a product bug
+13560	android	B	event index serialized as float; visible at host port
+13565	android	C	progress text pushed off-screen by real layout
+13573	win	C	DataContext not the row VM at click time, a WinUI runtime behaviour
+13629	apple	B	radio group dropped (duplicate of 13007)
+13658	win	C	publish output omits PRI/XBF, packaging
+13691	multi	A	completion control's accessible name is a bare glyph in the app's authored semantics
+13692	multi	C	compact-window squeeze/overflow is layout
+13717	multi	B	a11y-label dropped, visible in accessibility tree
+13725	flutter	C	invalid Expanded nesting fails only in real layout
+13754	multi	B	expression-bound a11y name dropped on four backends
+13984	multi	B	generated hosts show nothing on startup failure; inject load failure on fake host
+14029	android	B	JVM argument limit fails when generated Kotlin is loaded on Linux
+14030	android	B	host attempts to load an absent library, observable load call
+14049	win	B	reflection binding silently no-ops; fake host call record shows no apply
+14116	multi	B	Text color dropped, missing prop
+14132	win	B	per-side border properties dropped
+14230	win	B	duplicate event type across variants, compile/structural check
+14234	win	B	duplicate partial class across variants, compile/structural check
+14249	flutter	C	bundle packaging drops native asset on Linux runner
+14269	web	B	viewport offset not updated on navigation, host state logic
+14340	web	B	authored table section style dropped in emitted React
+14342	web	B	duplicate style keys fail TypeScript compile
+14360	win	B	zero-event project fails to compile (duplicate of 13184)
+14468	win	B	real cause was an x:Bind to a nonexistent property, checkable structurally
+14476	web	C	subpixel row pitch with collapsed borders is real layout
+14610	web	B	heading semantics dropped, a11y tree
+14635	web	B	HostSlider unsupported by three emitters
+14636	win	C	DLL imports/CRT linkage is packaging
+14639	web	C	disabled looks identical because of the browser's CSS cascade
+14686	web	B	Path rejected by the Web Component emitter
+14704	android	X	missing preview shell/fixtures is a feature request
+14708	multi	B	opacity not lowered, missing prop
+14709	multi	B	authored styles dropped by native emitters
+14717	win	B	HostButton children discarded from markup
+14720	multi	B	async effect answer fails or deadlocks in host settle loop, host-port test
+14732	android	B	no HostScroll lowering, no scroll node in view tree
+14734	multi	B	app declares no scroll container; absent from view tree
+14736	android	B	generated method exceeds JVM 64KB, compile error
+14772	multi	B	disabled forwarded as read-only, visible in accessibility tree
+14775	qt	B	opacity not applied to host controls
+14780	qt	B	part styles dropped on five host primitives
+14789	android	C	default window too small for the real layout
+14790	android	X	test-framework scroll hang on clipped node, test infrastructure
+14793	win	B	binding calls a helper never emitted, compile/structural check
+14798	android	C	visual defects only seen in a rendered screenshot
+14804	multi	B	gap dropped by three emitters
+14810	android	B	many style properties dropped
+14815	android	C	zero-width chip from real Row measurement
+14824	web	B	state hooks emitted with no CSS; state has no effect in output
+14826	web	B	malformed doubled semicolon in emitted style
+14828	android	B	Box emitted as overlay container, wrong widget in view tree
+14829	android	B	header cells miss the column width the data cells get
+14839	android	B	Row(contentAlignment) does not compile
+14842	android	B	cause is dropped overflow/scroll, so no scroll container in tree
+14843	android	B	table accessibility semantics missing
+14846	android	B	Col width emitted as a comment
+14851	flutter	B	max-width dropped
+14854	multi	B	overflow:auto dropped by five emitters
+14857	flutter	C	row overflow measured only by real layout and fonts
+14858	flutter	C	Material minimum size overrides authored padding in the real toolkit
+14861	multi	B	package component fails to emit on backends
+14866	flutter	B	unresolved component becomes empty widget, visible in view tree
+14892	flutter	B	same silent zero-size placeholder
+14912	android	C	Material Button paints over the emitted background; only rendering shows it
+14924	android	X	not a defect: a neighbouring drop shadow
+15051	web	B	bound row height not applied in emitted React
+15098	win	X	Unix-only test fails to compile on Windows
+15131	android	C	zero-width cells measured only by real layout
+15141	multi	B	inherit lowers to transparent/invalid colour value
+15142	flutter	B	HostInput part styles ignored
+15143	multi	X	unconsumed state field, unfinished feature
+15155	qt	B	duplicate QML property fails compile with Qt headless
+15160	flutter	B	negative border width reaches emitted BorderSide
+15166	flutter	B	authored font:inherit dropped on TextField
+15169	multi	B	currentColor background dropped or transparent
+15170	apple	X	bytes came from a test fixture; no real defect
+15213	flutter	B	emits SizedBox(width: 0) for unparsed lengths
+15221	web	B	style value splices into JS expression
+15225	multi	B	percentage border-radius dropped
+15247	qt	B	per-edge padding collapsed in emitted QML
+15249	flutter	B	per-edge padding not emitted
+15254	qt	B	font-size/family not lowered on controls
+15255	qt	B	border shorthand never read
+15258	multi	B	align never read by Qt/Flutter emitters
+15263	android	C	overlapping text is a real layout result
+15269	qt	B	malformed lengths reach QML, load fails headless
+15276	qt	B	Text part paint properties dropped
+15277	qt	B	state-layer overrides ignored
+15285	flutter	B	Text colour and size dropped
+15420	multi	X	missing kernel selected state and arrow traversal, feature request
+15426	web	B	a11y-label dropped on HTML/WC
+15427	multi	B	empty slot label yields unnamed button in accessibility tree
+15443	qt	B	fixture text injects C++ into generated main.cpp
+15460	web	B	runtime re-expands host text as raw HTML when JS runs
+15463	win	B	selected state not lowered on XAML
+15464	multi	B	$ interpolation in emitted Kotlin/Dart literals
+15473	win	C	WinUI stowed-exception crash on view switch
+15487	win	B	leading brace parsed as markup extension, structural check
+15601	flutter	B	controller recreated on rebuild loses caret; detectable with fake controller and rebuild
+15752	web	B	inline editor has no accessible name
+15753	web	C	native scroll position versus row window in a real browser
+15792	win	B	invalid Grid attributes, structural check
+15793	win	C	startup crash in Microsoft.UI.Xaml after successful build
+15801	win	C	Enter key not committing, WinUI runtime event behaviour
+15811	win	C	field cleared by TextChanged feedback from real controls
+15833	qt	B	SplitView zero width, measurable with headless Qt
+15834	flutter	B	compact tree has no actionable node to open the drawer
+15851	flutter	X	exponential emitter output, compiler resource bound
+15921	multi	B	HostButton children dropped
+15930	multi	B	multiline ignored, single-line field emitted
+16080	apple	X	CI shell pipeline SIGPIPE
+16201	flutter	B	font-size dropped on buttons and containers
+16223	qt	B	directional padding dropped on host controls
+16233	flutter	B	directional padding dropped on host buttons
+16241	flutter	B	directional padding dropped on text
+16267	qt	B	width/height not lowered on controls
+16884	flutter	B	fixed widths missing on leaf widgets
+16887	flutter	C	legend overflow is real layout
+16926	multi	B	Path not emitted by four backends
+16927	multi	B	app sends effect kinds no host answers, host-port record
+16928	web	X	dev-tool browser shell omits an error field, not a platform bug
+16931	win	X	CLI path splitting, compiler tooling
+16932	web	B	invalid CSS declaration emitted
+16944	flutter	B	input border radius omitted
+16949	flutter	C	RenderFlex overflows at 800x600
+17010	multi	B	letter-spacing dropped
+17031	apple	B	stack alignment not lowered
+17052	multi	B	text-transform dropped
+17073	multi	B	font-weight dropped
+17098	multi	X	false positive in degradation report only
+17126	qt	X	false positive in degradation report only
+17128	qt	B	board card styles not lowered
+17146	qt	B	calendar event text styles not lowered
+17224	flutter	B	border radii not lowered
+17237	flutter	B	text-align not consumed
+17251	flutter	B	100% widths dropped on leaves
+17289	flutter	B	percentage widths and wrap dropped from emitted widgets
+17301	flutter	B	gap not applied in drag bodies
+17308	flutter	X	false positive in degradation report only
+17313	flutter	B	undefined helper in generated Dart, compile error
+17338	qt	B	fill width not lowered on controls
+17349	apple	I	simulator failure passed on rerun
+17356	android	X	degradation report correction only
+17365	apple	B	elevation not lowered
+17386	qt	X	degradation report correction only
+17394	win	B	calendar grid lowered to wrong panels, visible in markup
+17481	apple	X	false positive in degradation report only
+17502	apple	B	rotation transform dropped
+17675	qt	B	rotation transform dropped
+18030	qt	B	delegate lacks minimum width; prop check or headless Qt
+18262	win	C	placeholder contrast from real theme resources
+18515	win	C	crash from WinUI compiled binding during real teardown
+18891	apple	I	intermittent XCTest failure, passed on retry
+21737	android	I	intermittent Compose SlotTable crash
+22239	multi	B	hand-written host out of step with generated code, compile on fake host
+22243	multi	B	emitter style drops in Venture projects
+22245	flutter	C	topbar overflow is real layout
+22247	multi	X	export on native is a feature
+22266	web	B	literal expands a slot as raw HTML in the runtime
+22273	multi	B	expression text pasted, uncompilable generated code
+22280	multi	X	primitive roster drift in compiler
+22281	multi	B	backends diverge on href, newline and control characters in output
+22283	multi	A	app core reads system clock; simulator with fake clock exposes it
+22284	multi	B	host library loading order, observable at loader port
+22286	web	X	monkey-patch and service-locator code policy
+22323	web	B	slot javascript: href in generated runtime
+22324	web	B	identifiers written unescaped by emitter
+22329	multi	B	style value injects CSS/url into output
+22437	web	X	npm advisory in a dependency
+22597	web	X	npm resolver crash
+22909	multi	B	disabled effect, group role and tab stops visible in tree
+22911	multi	B	open-index ignored; all bodies in view tree
+23013	web	B	inline handlers in emitted component, fails with scripts restricted
+23069	android	B	key handler never calls text input, host-port record
+23070	win	C	glyphs rasterized as rectangles, pixels
+23071	apple	C	wrong font face for CoreText glyph ids, pixels
+23072	win	B	surrogate throws in host character handler
+23073	multi	B	host startup fails on fetch or bookmark error, injectable
+23075	multi	B	clipboard, caret and IME exports never called
+23076	android	B	wheel, density and button handling in host, injected events
+23077	multi	B	resize never called by hosts
+23078	multi	B	picker request has no subscriber
+23079	multi	B	synchronous load across ABI, blocking fetch on fake host
+23080	apple	B	no NSTextInputClient; marked-text calls on fake host fail
+23081	multi	B	FFI panic aborts host, injected panic test
+23082	multi	B	two render calls per repaint, visible in call record
+23173	multi	X	capability manifest and CI gate
+23187	apple	C	Metal drawable size and scale
+23201	apple	C	x86_64 Objective-C ABI, needs Intel macOS
+23203	apple	B	unsafe handle API in platform binding, compile-fail or release-count test
+23330	multi	B	props silently dropped by backends
+23592	android	X	compiler name-mismatch check
+23606	multi	X	compiler diagnostic escaping
