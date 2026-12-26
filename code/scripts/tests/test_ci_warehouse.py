@@ -49,8 +49,10 @@ def pull(
     merged: bool = False,
     state: str = "open",
     base: str = "main",
+    at: str = "f",
 ) -> cw.PullRequest:
-    return cw.PullRequest(number, state, merged, base, head, sha("f"))
+    """``at`` is the letter of the commit the PR's head was on."""
+    return cw.PullRequest(number, state, merged, base, head, sha(at))
 
 
 def titled(letter: str, message: str = "feat: work", *trailers: str, **kw):
@@ -73,6 +75,8 @@ class FakeGitHub:
         self.containing: dict[str, list[int]] = {}
         self.writes: list[tuple] = []
         self.auto_merge_error: Exception | None = None
+        self.opened_at: str | None = None  # None: the branch did not move
+        self.git: FakeGit | None = None
 
     def add(self, *pulls: cw.PullRequest) -> None:
         self.pulls.update({p.number: p for p in pulls})
@@ -99,7 +103,7 @@ class FakeGitHub:
 
     def create_pull(self, *, head, title, body):
         self.writes.append(("create_pull", head, title, body))
-        return 77
+        return 77, self.opened_at or self.git.tips(head)[head]
 
     def enable_auto_merge(self, number):
         self.writes.append(("enable_auto_merge", number))
@@ -142,7 +146,8 @@ class FakeGit:
 
     def is_ancestor(self, ancestor, descendant):
         if ancestor == cw.MAIN_REF:
-            return descendant.removeprefix(cw.REMOTE_PREFIX) not in self.off_main
+            tips = self.tips("")
+            return descendant not in {tips[name] for name in self.off_main}
         return ancestor in self.on_main
 
 
@@ -150,6 +155,7 @@ class Harness(unittest.TestCase):
     def setUp(self) -> None:
         self.github = FakeGitHub()
         self.git = FakeGit()
+        self.github.git = self.git
         self.warehouse = cw.Warehouse(self.github, self.git)
 
     def load(self, name: str) -> cw.Branch:
@@ -355,9 +361,9 @@ class ListingTests(Harness):
         self.git.branches["other/thing"] = [titled("b")]
         self.git.branches["claude/bad name"] = [titled("c")]
         self.github.add(
-            pull(1, "claude/open"),
-            pull(2, "claude/merged", merged=True, state="closed"),
-            pull(3, "claude/closed", state="closed"),
+            pull(1, "claude/open", at="a"),
+            pull(2, "claude/merged", merged=True, state="closed", at="a"),
+            pull(3, "claude/closed", state="closed", at="a"),
         )
         names = [b.name for b in self.warehouse.listing("claude/")]
         self.assertEqual(names, ["claude/new"])
@@ -545,7 +551,7 @@ class ImplicitStackTests(Harness):
         self.assertEqual(self.github.writes, [])
 
     def test_it_is_releasable_once_the_base_has_a_merged_pr(self) -> None:
-        self.github.add(pull(5, "claude/low", merged=True, state="closed"))
+        self.github.add(pull(5, "claude/low", merged=True, state="closed", at="a"))
         self.assertTrue(self.load("claude/high").releasable)
         self.assertEqual(self.run_cli("release", "claude/high")[0], 0)
         self.assertEqual(self.github.writes[0][3], "high")
@@ -691,7 +697,7 @@ class SharedCommitTests(Harness):
         self.assertIn("with claude/lower, open as PR #3; wait for it", blocker)
 
     def test_a_merged_pr_means_replay_and_none_does_not_clear_it(self) -> None:
-        self.github.add(pull(8, "claude/lower", merged=True, state="closed"))
+        self.github.add(pull(8, "claude/lower", merged=True, state="closed", at="c"))
         expected = (
             "carries 2 commits of claude/lower, merged as PR #8; "
             "replay onto origin/main (CI-S19 O4)"
@@ -702,7 +708,7 @@ class SharedCommitTests(Harness):
 
     def test_content_merged_through_an_upper_branch_also_blocks(self) -> None:
         self.git.branches["claude/upper"] = [*self.shared, self.moved, self.top]
-        self.github.add(pull(8, "claude/upper", merged=True, state="closed"))
+        self.github.add(pull(8, "claude/upper", merged=True, state="closed", at="d"))
         self.assertIn("merged as PR #8", self.load("claude/lower").blockers[0])
 
     def test_a_branch_stacked_on_this_one_does_not_block_it(self) -> None:
@@ -837,7 +843,7 @@ class ReleaseTests(Harness):
         self.assert_refused("waiting for PR #8")
 
     def test_refuses_a_branch_that_has_a_pr(self) -> None:
-        self.github.add(pull(4, "claude/a", state="closed"))
+        self.github.add(pull(4, "claude/a", state="closed", at="b"))
         self.assert_refused("already has a PR: #4")
 
     def test_refuses_a_branch_not_brought_onto_main(self) -> None:
@@ -865,6 +871,315 @@ class ReleaseTests(Harness):
         code, out, err = self.run_cli("release", "claude/a")
         self.assertEqual((code, out), (2, "77\n"))
         self.assertIn("PR #77 is open but auto-merge was NOT enabled: boom", err)
+
+
+# ---------------------------------------------------------------------------
+# Hostile and unlucky input (security review)
+# ---------------------------------------------------------------------------
+
+
+class Counting(FakeGitHub):
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[tuple] = []
+
+    def pull(self, number):
+        self.asked.append(("pull", number))
+        return super().pull(number)
+
+    def pulls_for_head(self, branch):
+        self.asked.append(("head", branch))
+        return super().pulls_for_head(branch)
+
+    def pulls_with_commit(self, commit_sha):
+        self.asked.append(("commit", commit_sha))
+        return super().pulls_with_commit(commit_sha)
+
+
+class HeadMovedTests(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.git.branches["claude/a"] = [titled("a")]
+
+    def test_a_head_that_moved_never_gets_auto_merge(self) -> None:
+        self.github.opened_at = sha("9")
+        code, out, err = self.run_cli("release", "claude/a")
+        self.assertEqual((code, out), (2, "77\n"))
+        self.assertIn(
+            f"PR #77 opened but its head moved from {sha('a')} to {sha('9')}; "
+            "auto-merge not enabled",
+            err,
+        )
+        self.assertEqual([w[0] for w in self.github.writes], ["create_pull"])
+
+    def test_the_checked_head_gets_auto_merge(self) -> None:
+        self.assertEqual(self.load("claude/a").tip, sha("a"))
+        self.assertEqual(self.run_cli("release", "claude/a")[0], 0)
+        self.assertEqual(self.github.writes[-1], ("enable_auto_merge", 77))
+
+    def test_a_tip_that_moves_during_the_checks_is_refused(self) -> None:
+        class Moving(FakeGit):
+            moved = False
+
+            def tips(self, prefix):
+                if self.moved:
+                    return {"claude/a": sha("9")}
+                return super().tips(prefix)
+
+            def is_ancestor(self, ancestor, descendant):
+                self.moved = True  # someone pushed during the last check
+                return True
+
+        git = Moving()
+        git.branches = self.git.branches
+        self.git = git
+        code, _, err = self.run_cli("release", "claude/a")
+        self.assertEqual(code, 1)
+        self.assertIn("moved while it was being checked", err)
+        self.assertEqual(self.github.writes, [])
+
+
+class LimitTests(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.github = Counting()
+        self.github.git = self.git
+        self.warehouse = cw.Warehouse(self.github, self.git)
+
+    def afters(self, count: int) -> list[str]:
+        return [f"Warehouse-After: #{n}" for n in range(1, count + 1)]
+
+    def test_over_the_cap_github_is_not_asked_about_the_branch(self) -> None:
+        many = self.afters(cw.MAX_AFTER + 1)
+        self.git.branches["claude/a"] = [titled("a", "x", *many, *many)]
+        (blocker,) = self.load("claude/a").blockers
+        self.assertEqual(blocker, "too many Warehouse-After entries (21 > 20)")
+        code, _, err = self.run_cli("release", "claude/a")
+        self.assertEqual(code, 1)
+        self.assertIn(blocker, err)
+        self.assertEqual(self.github.asked, [])
+
+    def test_at_the_cap_entries_are_checked(self) -> None:
+        twenty = self.afters(cw.MAX_AFTER)
+        self.git.branches["claude/a"] = [titled("a", "x", *twenty, *twenty)]
+        self.assertEqual(len(self.load("claude/a").blockers), 20)
+
+    def test_each_pr_and_branch_is_asked_about_once(self) -> None:
+        for letter in "ab":
+            self.git.branches[f"claude/{letter}"] = [
+                titled(letter, "x", "Warehouse-After: #5", "Warehouse-After: other/z")
+            ]
+        self.warehouse.listing("claude/")
+        self.assertEqual(self.github.asked.count(("pull", 5)), 1)
+        self.assertEqual(self.github.asked.count(("head", "other/z")), 1)
+
+    def test_only_300_branches_are_examined_and_the_rest_are_counted(self) -> None:
+        for n in range(cw.MAX_BRANCHES + 2):
+            self.git.branches[f"claude/{n:04}"] = [
+                dataclasses.replace(titled("a", time=n), sha=f"{n:040x}")
+            ]
+        self.assertEqual(len(self.warehouse.listing("claude/")), 300)
+        self.assertEqual(len(self.github.asked), 300)
+        self.assertIn("2 more branches not examined\n", self.run_cli("list")[1])
+        self.assertIn("2 more branches not examined", self.run_cli("next")[2])
+        # The one being released is always examined.
+        code, _, err = self.run_cli("release", "claude/0301", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("1 more branches not examined", err)
+
+    def test_an_unexamined_branch_still_blocks_what_it_shares(self) -> None:
+        shared = titled("a")
+        self.git.branches["claude/0"] = [shared, titled("b")]
+        self.git.branches["claude/1"] = [shared, titled("c")]
+        self.git.branches["claude/1-base"] = [titled("d")]
+        self.git.branches["claude/0-top"] = [titled("d"), titled("e")]
+        survey = cw._Survey(self.github, self.git, self.git.tips("claude/"))
+        survey.examined = {"claude/0", "claude/0-top"}
+        low = self.warehouse._read("claude/0", survey)
+        (blocker,) = self.warehouse._judge("claude/0", low, survey).blockers
+        self.assertIn("with claude/1, which was not examined", blocker)
+        top = self.warehouse._read("claude/0-top", survey)
+        blockers = self.warehouse._judge("claude/0-top", top, survey).blockers
+        self.assertIn("implicit base claude/1-base has not merged", blockers[0])
+        asked = {name for kind, name in self.github.asked}
+        self.assertEqual(asked, {"claude/0", "claude/0-top"})
+
+
+class UnreadableTests(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        failing = self
+
+        class Broken(FakeGit):
+            def commits(self, branch, exclude=None):
+                if branch in failing.errors:
+                    raise failing.errors[branch]
+                return super().commits(branch, exclude)
+
+        self.errors: dict[str, Exception] = {}
+        self.git = Broken()
+        self.github.git = self.git
+        self.warehouse = cw.Warehouse(self.github, self.git)
+        self.git.branches["claude/bad"] = [titled("a", time=1)]
+        self.git.branches["claude/good"] = [titled("b", time=2)]
+
+    def test_one_unreadable_branch_leaves_the_others(self) -> None:
+        for error in (
+            cw.GitError("boom \x1b[31m"),
+            ValueError("year is out of range"),
+            OverflowError("too big"),
+        ):
+            with self.subTest(error):
+                self.errors["claude/bad"] = error
+                code, out, _ = self.run_cli("list")
+                self.assertEqual(code, 0)
+                self.assertIn("claude/bad  date unknown  blocked", out)
+                self.assertIn("why blocked: unreadable: ", out)
+                self.assertNotIn("\x1b", out)
+                self.assertEqual(self.run_cli("next")[1], "claude/good\n")
+                code, _, err = self.run_cli("release", "claude/bad")
+                self.assertEqual(code, 1)
+                self.assertIn("unreadable", err)
+        self.assertEqual(self.github.writes, [])
+
+    def test_a_failure_while_working_out_the_base_is_isolated(self) -> None:
+        class Failing(FakeGit):
+            def has_commit(self, commit_sha):
+                raise cw.GitError("boom")
+
+        git = Failing()
+        git.branches = {
+            "claude/bad": [titled("a", "x", "Warehouse-Base: " + sha("9"))],
+            "claude/good": [titled("b")],
+        }
+        found = cw.Warehouse(self.github, git).listing("claude/")
+        self.assertEqual([b.releasable for b in found], [True, False])
+
+    def test_too_many_own_commits_blocks(self) -> None:
+        self.git.branches["claude/bad"] = [
+            dataclasses.replace(titled("a"), sha=f"{n:040x}")
+            for n in range(cw.MAX_OWN_COMMITS + 1)
+        ]
+        self.assertEqual(
+            self.load("claude/bad").blockers, ("more than 2000 own commits",)
+        )
+        del self.git.branches["claude/bad"][0]
+        self.assertTrue(self.load("claude/bad").releasable)
+
+    def test_unknown_author_dates_sort_last(self) -> None:
+        self.git.branches["claude/bad"] = [
+            dataclasses.replace(titled("a"), author_time=None)
+        ]
+        self.assertEqual(self.run_cli("next")[1], "claude/good\n")
+        self.assertIn("claude/bad  date unknown  releasable", self.run_cli("list")[1])
+
+    def test_out_of_range_dates_are_clamped(self) -> None:
+        for given, shown in ((10**30, "date unknown"), (-(10**30), "1970-01-01")):
+            self.git.branches["claude/bad"] = [
+                dataclasses.replace(titled("a"), author_time=given)
+            ]
+            self.assertIn(shown, self.run_cli("list")[1])
+
+    def test_git_timestamps_are_parsed_defensively(self) -> None:
+        for text, expected in (
+            ("", None),
+            ("-1", None),
+            ("1.5", None),
+            ("\u00b2", None),
+            ("12", 12),
+            ("9" * 11, cw.MAX_EPOCH),
+            ("9" * 5000, cw.MAX_EPOCH),
+            (str(cw.MAX_EPOCH + 1), cw.MAX_EPOCH),
+        ):
+            self.assertEqual(cw._epoch(text), expected, text[:20])
+        record = f"{sha('a')}\x00\x00{'9' * 40}\x00\x00m\x00\x00\n"
+        (found,) = cw.GitCli(Script(ok(record))).commits("claude/a")
+        self.assertEqual((found.author_time, found.commit_time), (None, cw.MAX_EPOCH))
+
+    def test_overflow_and_os_errors_are_clean_at_the_boundary(self) -> None:
+        for error in (OverflowError("big"), OSError("disk")):
+
+            class Failing(FakeGit):
+                def tips(self, prefix, error=error):
+                    raise error
+
+            self.git = Failing()
+            code, _, err = self.run_cli("list")
+            self.assertEqual(code, 2)
+            self.assertIn(f"error: {type(error).__name__}: {error}", err)
+
+
+class ReusedNameTests(Harness):
+    """A branch name that was merged before, pushed again with other work."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git.branches["claude/a"] = [titled("a", time=1)]
+
+    def old(self, name: str = "claude/a", **kw) -> cw.PullRequest:
+        kw = {"merged": True, "state": "closed", **kw}
+        return pull(4, name, **kw)
+
+    def test_old_prs_of_a_reused_name_do_not_count_as_a_pr(self) -> None:
+        for kw in ({"merged": True}, {"merged": False}):
+            self.github.pulls = {4: self.old(**kw)}
+            self.assertTrue(self.load("claude/a").releasable)
+            self.assertEqual(self.run_cli("release", "claude/a", "--dry-run")[0], 0)
+
+    def test_an_open_pr_or_one_at_the_tip_still_counts(self) -> None:
+        for kw in ({"merged": False, "state": "open"}, {"at": "a"}):
+            self.github.pulls = {4: self.old(**kw)}
+            self.assertEqual(self.warehouse.listing("claude/"), [])
+            self.assertIn("already has a PR", self.run_cli("release", "claude/a")[2])
+
+    def test_work_continued_on_a_merged_head_must_be_replayed(self) -> None:
+        self.git.branches["claude/a"].append(commit("b", "more"))
+        self.github.add(self.old(at="a"))
+        (blocker,) = self.load("claude/a").blockers
+        self.assertIn("carries commits merged as PR #4", blocker)
+
+    def test_after_a_branch_needs_the_merged_head_to_be_that_branch(self) -> None:
+        self.git.branches["claude/dep"] = [titled("c", time=2), commit("d")]
+        self.git.branches["claude/a"] = [
+            titled("a", "x", "Warehouse-After: claude/dep")
+        ]
+        for at, met in (("f", False), ("c", True), ("d", True)):
+            self.github.pulls = {4: self.old("claude/dep", at=at)}
+            self.assertEqual(self.load("claude/a").releasable, met, at)
+
+    def test_implicit_base_and_shared_commits_ignore_a_reused_name(self) -> None:
+        low = self.git.branches["claude/a"][0]
+        self.git.branches["claude/top"] = [low, titled("b", time=2)]
+        self.github.add(self.old())
+        (blocker,) = self.load("claude/top").blockers
+        self.assertIn("implicit base claude/a has not merged", blocker)
+        self.git.branches["claude/top"].append(
+            commit("e", "mine", "Warehouse-Base: none")
+        )
+        self.assertTrue(self.load("claude/top").releasable)
+
+
+class OutputTests(Harness):
+    def test_stderr_from_gh_is_printed_safely(self) -> None:
+        noise = "HTTP 500 \x1b]0;pwn\x07\nsecond \x1b[2J" + "x" * 5000
+        err = io.StringIO()
+        code = cw.main(
+            ["status"],
+            github=cw.GhCli(Script(fail(noise))),
+            git=self.git,
+            clock=FakeClock(),
+            out=io.StringIO(),
+            err=err,
+        )
+        self.assertEqual(code, 2)
+        lines = err.getvalue().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertNotIn("\x1b", err.getvalue())
+        self.assertNotIn("\x07", err.getvalue())
+        self.assertEqual(len(lines[1]), len("error: ") + cw.MAX_ERROR_CHARS)
+
+    def test_help_says_listed_text_is_data(self) -> None:
+        self.assertIn(cw.UNTRUSTED_NOTE, cw.build_parser().epilog)
 
 
 # ---------------------------------------------------------------------------
@@ -957,8 +1272,10 @@ class GhCliTests(unittest.TestCase):
         self.assertEqual(api.pulls_with_commit(sha("b")), [])
 
     def test_create_and_auto_merge_calls(self) -> None:
-        api, script = self.make(ok({"number": 8}), ok(""))
-        self.assertEqual(api.create_pull(head="claude/a", title="@t", body="`$(x)`"), 8)
+        api, script = self.make(ok({"number": 8, "head": {"sha": sha("9")}}), ok(""))
+        self.assertEqual(
+            api.create_pull(head="claude/a", title="@t", body="`$(x)`"), (8, sha("9"))
+        )
         api.enable_auto_merge(8)
         argv, stdin = script.calls[0]
         self.assertEqual(
@@ -1022,6 +1339,7 @@ class GitCliTests(unittest.TestCase):
         )
         argv = script.calls[0][0]
         self.assertIn("%at%x00%ct", argv[-5])
+        self.assertIn("--max-count=2001", argv)
         self.assertEqual(argv[:4], ["git", "-C", "/repo", "log"])
         self.assertEqual(
             argv[-4:],
