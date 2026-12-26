@@ -6088,7 +6088,7 @@ version = "0.1.0"
 
 [[package]]
 name = "cpu-lockstep"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "intel4004-gatelevel",
  "intel4004-simulator",

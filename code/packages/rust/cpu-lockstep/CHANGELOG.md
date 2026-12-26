@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 0.2.0
+
+### Added (ING04 slice C2, issue #21557, finding F16)
+
+The PF46 lock-step tuple holds only CPU registers, so a fault in RAM or a port
+was invisible unless a program read it back into `ACC`.
+
+- `ext::ExtState`: RAM digest, status-character digest, the four RAM output
+  ports, the ROM port, the **2-bit** RAM bank (`dcl`) and the `SRC` latch, each
+  an `Option`. `None` means "does not vote"; such a field is never compared.
+- `Oracle::ext_state`, a provided method that votes on nothing by default, so
+  existing oracles compile and behave as before.
+- `TraceRow::ext`, and `Run::ext_compared` (how often each field had at least
+  two voters).
+- Both 4004 adapters vote on all six fields. `dcl[2]` and `src[7:6]` are modelled
+  by neither oracle and are in no field.
+- `SimulatorOracle::simulator_mut`, for fault injection in tests.
+- `tests/extended_state.rs`: eight memory-system mutants (RAM address alias,
+  read-path alias, bank alias, wrong `WMP` port, wrong `WRR` port, wrong status
+  character, wrong `SRC` latch, wrong `DCL` bank), a PF46-only sabotage control,
+  the voting rules and a seeded two-oracle fuzz of memory programs.
+
+### Changed
+
+- A run of the two 4004 oracles now also diverges when their RAM, ports, bank or
+  `SRC` latch differ. The PF46 fields, `FIELD_NAMES`, `FIELD_COUNT`,
+  `same_tuple` and `ArchState` are unchanged.
+- `GateLevelOracle` takes one snapshot after each operation and serves `state`
+  and `ext_state` from it, instead of snapshotting on every read.
+- `TraceRow` and `Run` gained a public field each: code that builds either with
+  a struct literal must add it (none in this repository does).
+
 ### Changed (LANG106 compiler-IR freeze)
 
 - `nib-compiler` is no longer a dev-dependency.  The LANG106 gate (#21104)

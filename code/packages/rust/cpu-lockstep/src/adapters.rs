@@ -9,6 +9,14 @@
 //! oracle crate is modified; everything the harness needs is read through their
 //! public API (`step`, `snapshot`, `load_program`, `reset`).
 //!
+//! ## Extended state (RAM, ports, bank, `SRC`)
+//!
+//! Both oracles model all six [`ExtState`] fields, so both vote on all of them:
+//! `ram`, `status`, `outputs` (`ram_output`), `rom_port`, `dcl` (`ram_bank`,
+//! 2 bits) and `src` (`ram_register`, `ram_character`).  Neither models `DCL`'s
+//! third bit or `SRC`'s chip-select bits `[7:6]`; no field carries them, so
+//! nothing is ever compared against a made-up value.
+//!
 //! ## Normalising the state
 //!
 //! The two crates describe the same machine differently:
@@ -25,6 +33,7 @@
 //! Neither crate exposes the PC *before* a step except through the trace, so the
 //! adapters take `pc_before` from the trace (`address`) of the step they ran.
 
+use crate::ext::{nibble_digest, ExtState, SrcLatch};
 use crate::oracle::{Oracle, OracleError, Retired};
 use crate::state::{ArchState, REGISTER_COUNT, STACK_DEPTH};
 
@@ -61,6 +70,47 @@ fn build_state(
     })
 }
 
+/// Main characters in the whole RAM: 4 banks x 4 registers x 16.
+const RAM_CHARACTERS: usize = 4 * 4 * 16;
+/// Status characters in the whole RAM: 4 banks x 4 registers x 4.
+const STATUS_CHARACTERS: usize = 4 * 4 * 4;
+
+/// Fold the RAM, ports and selectors both oracles expose into an [`ExtState`]
+/// that votes on every field.  `ram` and `status` are flattened in (bank,
+/// register, index) order.
+fn build_ext(
+    ram: &[u8],
+    status: &[u8],
+    outputs: &[u8],
+    rom_port: u8,
+    [bank, register, character]: [usize; 3],
+) -> Result<ExtState, OracleError> {
+    if ram.len() != RAM_CHARACTERS || status.len() != STATUS_CHARACTERS {
+        return Err(OracleError::new(format!(
+            "RAM has {} main and {} status characters",
+            ram.len(),
+            status.len()
+        )));
+    }
+    let outputs: [u8; 4] = outputs
+        .try_into()
+        .map_err(|_| OracleError::new(format!("{} RAM output ports", outputs.len())))?;
+    let narrow = |value: usize| {
+        u8::try_from(value).map_err(|_| OracleError::new(format!("selector {value} out of range")))
+    };
+    Ok(ExtState {
+        ram: Some(nibble_digest(ram.iter().copied())),
+        status: Some(nibble_digest(status.iter().copied())),
+        outputs: Some(outputs),
+        rom_port: Some(rom_port),
+        dcl: Some(narrow(bank)?),
+        src: Some(SrcLatch {
+            register: narrow(register)?,
+            character: narrow(character)?,
+        }),
+    })
+}
+
 /// The behavioural `intel4004-simulator` as an [`Oracle`].
 pub struct SimulatorOracle {
     cpu: intel4004_simulator::Intel4004Simulator,
@@ -78,6 +128,12 @@ impl SimulatorOracle {
         SimulatorOracle {
             cpu: intel4004_simulator::Intel4004Simulator::new(ROM_BYTES),
         }
+    }
+
+    /// The wrapped simulator, for fault injection: a test can corrupt it
+    /// between steps and check that the harness notices.
+    pub fn simulator_mut(&mut self) -> &mut intel4004_simulator::Intel4004Simulator {
+        &mut self.cpu
     }
 }
 
@@ -112,12 +168,28 @@ impl Oracle for SimulatorOracle {
             s.halted,
         )
     }
+    fn ext_state(&self) -> Result<ExtState, OracleError> {
+        let s = self.cpu.snapshot();
+        build_ext(
+            s.ram.as_flattened().as_flattened(),
+            s.ram_status.as_flattened().as_flattened(),
+            &s.ram_output,
+            s.rom_port,
+            [s.ram_bank, s.ram_register, s.ram_character],
+        )
+    }
 }
 
 /// The gate-level `intel4004-gatelevel` as an [`Oracle`].
+///
+/// A gate-level snapshot reads all 1,280 RAM flip-flops through the gates, so
+/// the adapter takes one after each operation that changes the machine and both
+/// [`Oracle::state`] and [`Oracle::ext_state`] read that copy.  The CPU is
+/// private, so nothing else can change it behind the copy's back.
 #[cfg(feature = "gatelevel")]
 pub struct GateLevelOracle {
     cpu: intel4004_gatelevel::Intel4004GateLevel,
+    snapshot: intel4004_gatelevel::GateState,
 }
 
 #[cfg(feature = "gatelevel")]
@@ -131,9 +203,9 @@ impl Default for GateLevelOracle {
 impl GateLevelOracle {
     /// A gate-level CPU (4 KiB ROM).
     pub fn new() -> Self {
-        GateLevelOracle {
-            cpu: intel4004_gatelevel::Intel4004GateLevel::new(),
-        }
+        let cpu = intel4004_gatelevel::Intel4004GateLevel::new();
+        let snapshot = cpu.snapshot();
+        GateLevelOracle { cpu, snapshot }
     }
 }
 
@@ -144,19 +216,24 @@ impl Oracle for GateLevelOracle {
     }
     fn reset(&mut self) {
         self.cpu.reset();
+        self.snapshot = self.cpu.snapshot();
     }
     fn load(&mut self, program: &[u8]) -> Result<(), OracleError> {
-        self.cpu.load_program(program).map_err(OracleError::new)
+        let loaded = self.cpu.load_program(program).map_err(OracleError::new);
+        self.snapshot = self.cpu.snapshot();
+        loaded
     }
     fn step(&mut self) -> Result<Retired, OracleError> {
-        let trace = self.cpu.step().map_err(OracleError::new)?;
+        let stepped = self.cpu.step().map_err(OracleError::new);
+        self.snapshot = self.cpu.snapshot();
+        let trace = stepped?;
         Ok(Retired {
             pc_before: trace.address,
             mnemonic: trace.mnemonic,
         })
     }
     fn state(&self) -> Result<ArchState, OracleError> {
-        let s = self.cpu.snapshot();
+        let s = &self.snapshot;
         build_state(
             s.accumulator,
             s.carry,
@@ -167,11 +244,36 @@ impl Oracle for GateLevelOracle {
             s.halted,
         )
     }
+    fn ext_state(&self) -> Result<ExtState, OracleError> {
+        let s = &self.snapshot;
+        let flat = |banks: &[Vec<Vec<u8>>]| -> Vec<u8> {
+            banks.iter().flatten().flatten().copied().collect()
+        };
+        build_ext(
+            &flat(&s.ram),
+            &flat(&s.ram_status),
+            &s.ram_output,
+            s.rom_port,
+            [s.ram_bank, s.ram_register, s.ram_character],
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_ext_rejects_every_malformed_shape_without_panicking() {
+        let ok = build_ext(&[0; 256], &[0; 64], &[1, 2, 3, 4], 5, [3, 2, 15]).unwrap();
+        assert_eq!((ok.dcl, ok.rom_port), (Some(3), Some(5)));
+        assert!(build_ext(&[0; 255], &[0; 64], &[0; 4], 0, [0; 3]).is_err());
+        assert!(build_ext(&[0; 256], &[0; 65], &[0; 4], 0, [0; 3]).is_err());
+        assert!(build_ext(&[0; 256], &[0; 64], &[0; 3], 0, [0; 3]).is_err());
+        for selectors in [[256, 0, 0], [0, 256, 0], [0, 0, 256]] {
+            assert!(build_ext(&[0; 256], &[0; 64], &[0; 4], 0, selectors).is_err());
+        }
+    }
 
     #[test]
     fn build_state_rejects_every_malformed_shape_without_panicking() {

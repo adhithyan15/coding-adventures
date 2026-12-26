@@ -51,7 +51,8 @@ match run_lockstep(&mut [&mut sim, &mut gate], &program, 1_000).unwrap() {
 
 | Piece | Module | Notes |
 |---|---|---|
-| `Oracle` trait | `oracle` | `name`, `reset`, `load`, `step`, `state`. Five methods, so a netlist adapter fits without any change to the core. |
+| `Oracle` trait | `oracle` | `name`, `reset`, `load`, `step`, `state`, and the optional `ext_state`. Five required methods, so a netlist adapter fits without any change to the core. |
+| Extended state | `ext` | `ExtState`: what the PF46 tuple lacks, compared between voting oracles only (below). |
 | Trace normaliser | `state` | `normalise` folds an oracle's report into PF46's tuple `(pc_before, mnemonic, acc, carry, r0..r15, stack_ptr, stack_slots, halted)`. |
 | Runner | `runner` | `run_lockstep`; `Verdict`, `Divergence` (step, disagreeing oracles, `FieldDiff`s, ring-buffer history of the last 5 rows per oracle). |
 | Gate-mutation hook | `mutation` | `GateMutable` + `mutation_sweep`: the interface the Ingot-4 netlist adapter (#20797) implements to ask "would the harness notice a stuck gate?". No netlist knowledge lives here. The sweep first runs the *healthy* design (a wrong healthy design is `BaselineDiverged`, never "100% killed"), checks after `set_mutation(Some(i))` + `reset()` that `active_mutation()` is still `Some(i)` (`MutationLostOnReset` otherwise), and refuses more than `MAX_MUTANTS` mutants. |
@@ -76,6 +77,29 @@ netlist adapter lives in the chip crate and never pays for oracles it does not u
   at termination, so a machine that ends at a different PC is reported.
 * One `max_steps` for every oracle, by construction (PF46: a mismatched bound once
   produced a false divergence).
+
+### Extended state: RAM, ports, bank, `SRC`
+
+The PF46 tuple has no RAM, so a machine with an aliased RAM decoder agrees on it
+until a program reads the damage back. `Oracle::ext_state` reports the rest
+(ING04 slice C2), and the runner compares it after every instruction.
+
+| Field | State | `SimulatorOracle` | `GateLevelOracle` | default (e.g. a netlist without RAM) |
+|---|---|---|---|---|
+| `ram` | 64-bit digest of the 256 main characters | votes | votes | does not vote |
+| `status` | 64-bit digest of the 64 status characters | votes | votes | does not vote |
+| `outputs` | the four RAM output ports (`WMP`) | votes | votes | does not vote |
+| `rom_port` | the ROM port latch (`WRR`) | votes | votes | does not vote |
+| `dcl` | the **2-bit** RAM bank | votes | votes | does not vote |
+| `src` | latched register and character | votes | votes | does not vote |
+
+* "Does not vote" is `None`. Such a field is never compared, neither with another
+  oracle nor with a default. A field needs two voters to be compared at all;
+  `Run::ext_compared` counts, per field, the rows at which that happened, so 0
+  means the run says nothing about it.
+* `DCL`'s third bit and `SRC`'s chip-select bits `[7:6]` are modelled by neither
+  4004 oracle, so no field holds them.
+* A wrapper oracle must forward `ext_state` or it stops voting.
 
 ### The `Oracle` contract an adapter must honour
 

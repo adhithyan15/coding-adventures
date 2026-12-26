@@ -12,6 +12,7 @@
 //!   load()   put the program bytes at address 0
 //!   step()   retire exactly one instruction (however many clocks that takes)
 //!   state()  read the architectural state at the instruction boundary
+//!   ext_state()  RAM, ports, bank and SRC latch (optional: default votes on nothing)
 //! ```
 //!
 //! ## Contract
@@ -20,7 +21,9 @@
 //!   need not support loading into a dirty machine.
 //! * `step()` on a halted machine should return an error (both 4004 oracles do);
 //!   the runner never calls it then.
-//! * `state()` must be a pure read.
+//! * `state()` and `ext_state()` must be pure reads.
+//! * A wrapper oracle must forward `ext_state()` as well as `state()`, or it
+//!   silently stops voting (visible as a zero in `Run::ext_compared`).
 //! * An adapter must derive the mnemonic it reports in [`Retired`] from **its own
 //!   fetched byte** (what *its* machine decoded), never from the reference
 //!   oracle or from the program image it was given.  A mnemonic copied from the
@@ -30,6 +33,7 @@
 //!   that executes the instruction (PF46 section 10.1), so its clock count
 //!   differs from the oracles' by design.  `step()` hides that.
 
+use crate::ext::ExtState;
 use crate::state::ArchState;
 
 /// A failure reported by an oracle, carried as text so oracles with different
@@ -75,4 +79,14 @@ pub trait Oracle {
     fn step(&mut self) -> Result<Retired, OracleError>;
     /// Read the architectural state at the instruction boundary.
     fn state(&self) -> Result<ArchState, OracleError>;
+    /// Read the state outside the PF46 tuple: RAM, status characters, ports,
+    /// `DCL` bank and `SRC` latch.
+    ///
+    /// The default is [`ExtState::NONE`], "does not vote" on every field, which
+    /// is right for a CPU-only model (the Ingot-4 netlist has no RAM).  An
+    /// oracle that has some of the state returns `Some` for exactly those
+    /// fields; it must never fill in a default for state it does not model.
+    fn ext_state(&self) -> Result<ExtState, OracleError> {
+        Ok(ExtState::NONE)
+    }
 }

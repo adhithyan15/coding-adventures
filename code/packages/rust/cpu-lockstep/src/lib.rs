@@ -25,6 +25,7 @@
 //! | module | what it holds |
 //! |---|---|
 //! | [`state`] | [`ArchState`], [`TraceRow`] and the PF46 trace normaliser [`normalise`] |
+//! | [`ext`] | [`ExtState`]: RAM, status, ports, `DCL` bank and `SRC` latch, with per-field voting |
 //! | [`oracle`] | the [`Oracle`] trait, [`Retired`], [`OracleError`] |
 //! | [`runner`] | [`run_lockstep`], [`Verdict`], [`Divergence`], the 5-entry ring buffer |
 //! | [`mutation`] | [`GateMutable`] and [`mutation_sweep`], the hook the netlist adapter implements |
@@ -53,6 +54,7 @@
 /// The sealed capability witness generated from `required_capabilities.json`
 /// (no capabilities: the library is pure).  Needed by the effect certificate.
 pub mod capabilities;
+pub mod ext;
 pub mod mutation;
 pub mod oracle;
 pub mod runner;
@@ -61,6 +63,7 @@ pub mod state;
 #[cfg(feature = "simulator")]
 pub mod adapters;
 
+pub use ext::{ExtState, SrcLatch, EXT_FIELD_COUNT, EXT_FIELD_NAMES};
 pub use mutation::{mutation_sweep, GateMutable, MutationOutcome, MAX_MUTANTS, MAX_SWEEP_STEPS};
 pub use oracle::{Oracle, OracleError, Retired};
 pub use runner::{

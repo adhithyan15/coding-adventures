@@ -1,6 +1,6 @@
 [package]
 name = "cpu-lockstep"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "N-way lock-step differential harness for 4-bit CPU models (PF46 section 10.1): oracle trait, trace normaliser, bounded runner, first-divergence report and gate-mutation sweep"
 license = "MIT"

@@ -25,10 +25,18 @@
 //!   comparison sees `0x1F`; masking would hide exactly the bug we are hunting.
 //! * `carry` and `halted` are booleans; the stack is three slots plus a pointer.
 //!
+//! RAM, status characters, ports, the `DCL` bank and the `SRC` latch are not part
+//! of the PF46 tuple.  They travel beside it in [`TraceRow::ext`] and are
+//! compared field by field between the oracles that vote on them (see
+//! [`crate::ext`]).  `same_tuple`, `fields`, `FIELD_NAMES` and `FIELD_COUNT`
+//! keep their PF46 meaning.
+//!
 //! One deliberate reading of the tuple: it records `pc_before` only, not the PC
 //! after the instruction.  The next row's `pc_before` reveals every PC except
 //! the one after the last instruction, so the runner additionally compares
 //! [`ArchState::pc`] once at termination (see `runner`).
+
+use crate::ext::ExtState;
 
 /// Number of index registers, `R0..R15`.
 pub const REGISTER_COUNT: usize = 16;
@@ -114,11 +122,15 @@ pub struct TraceRow {
     pub stack_slots: [u16; STACK_DEPTH],
     /// Halted flag after the instruction.
     pub halted: bool,
+    /// RAM, ports, bank and `SRC` latch after the instruction.  Not part of the
+    /// PF46 tuple: [`normalise`] leaves it at [`ExtState::NONE`] and the runner
+    /// fills it from [`Oracle::ext_state`](crate::Oracle::ext_state).
+    pub ext: ExtState,
 }
 
 impl TraceRow {
-    /// True if every compared field is equal (`step` is bookkeeping and is
-    /// ignored).  The fast path of the runner: only when this is false does it
+    /// True if every PF46 tuple field is equal (`step` is bookkeeping and `ext`
+    /// is compared separately, by voters only; both are ignored).  The fast path of the runner: only when this is false does it
     /// pay to render [`TraceRow::fields`] for a diff.
     pub fn same_tuple(&self, other: &TraceRow) -> bool {
         self.pc_before == other.pc_before
@@ -131,7 +143,7 @@ impl TraceRow {
             && self.halted == other.halted
     }
 
-    /// The compared fields as `(name, rendered value)` pairs, in
+    /// The PF46 tuple fields as `(name, rendered value)` pairs, in
     /// [`FIELD_NAMES`] order.  `step` is bookkeeping and is not compared.
     ///
     /// Values are rendered as decimal text (the mnemonic as itself, booleans as
@@ -199,5 +211,6 @@ pub fn normalise(step: u64, pc_before: u16, raw_mnemonic: &str, state: &ArchStat
         stack_ptr: state.stack_ptr,
         stack_slots: state.stack,
         halted: state.halted,
+        ext: ExtState::NONE,
     }
 }
