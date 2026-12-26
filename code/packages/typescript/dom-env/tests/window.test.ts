@@ -178,3 +178,27 @@ describe("animation frames come from the injected scheduler", () => {
     expect([caught.length > 0, caught.every((error) => error instanceof DomRefusedError)]).toEqual([true, true]);
   });
 });
+
+describe("what the pilot's libraries read", () => {
+  it("has node type constants that cannot change", () => {
+    const window = env() as any;
+    const div = window.document.createElement("div");
+    expect([div.ELEMENT_NODE, div.TEXT_NODE, div.COMMENT_NODE, div.DOCUMENT_NODE, div.DOCUMENT_FRAGMENT_NODE]).toEqual([1, 3, 8, 9, 11]);
+    expect([window.Node.ELEMENT_NODE, window.Node.TEXT_NODE, div.nodeType === div.ELEMENT_NODE]).toEqual([1, 3, true]);
+    expect(Reflect.set(div, "ELEMENT_NODE", 2)).toBe(false);
+  });
+
+  it("lists element children, live, and charges for the listing", () => {
+    const { document } = env() as any;
+    const div = document.createElement("div");
+    const children = div.children;
+    expect([children.length, children === div.children]).toEqual([0, true]);
+    const p = div.appendChild(document.createElement("p"));
+    div.appendChild(document.createTextNode("x"));
+    const i = div.appendChild(document.createElement("i"));
+    expect([children.length, children[0] === p, children.item(1) === i, [...children].length]).toEqual([2, true, true, 2]);
+    div.removeChild(p);
+    expect([children.length, children[0] === i]).toEqual([1, true]);
+    expect([document.children.length, document.children[0] === document.documentElement]).toEqual([1, true]);
+  });
+});

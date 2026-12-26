@@ -41,7 +41,7 @@ export type {
 export type { Element, ElementNamespace, HTMLElement, HTMLIFrameElement, SVGElement } from "./element.js";
 export type { FormData } from "./formdata.js";
 export type { HTMLOptionsCollection } from "./forms.js";
-export type { CharacterData, Comment, Node, NodeList, Text } from "./node.js";
+export type { CharacterData, Comment, HTMLCollection, Node, NodeList, Text } from "./node.js";
 export type { CSSStyleDeclaration } from "./style.js";
 export type { DomEnvBudget } from "./budget.js";
 export type { DomEnvironment, DomEnvironmentOptions } from "./environment.js";

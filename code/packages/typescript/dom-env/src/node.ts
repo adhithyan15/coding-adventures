@@ -70,6 +70,11 @@ export type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof DO
 /** The children of one node, live. */
 export class NodeList extends LiveList<Node> {}
 
+/** The element children of one node, live: what `children` returns. */
+export class HTMLCollection extends LiveList<Node> {}
+/** The one collection of a node's element children. */
+export let childElementsOf: (node: Node) => HTMLCollection;
+
 /** The budget of the environment a node belongs to. */
 export let budgetOf: (node: Node) => DomEnvBudget;
 /**
@@ -123,6 +128,17 @@ export let watchedIn: (node: Node) => number;
 export let weightOf: (node: Node) => { nodes: number; bytes: number };
 
 export class Node extends EventTarget {
+  declare static readonly ELEMENT_NODE: 1;
+  declare static readonly TEXT_NODE: 3;
+  declare static readonly COMMENT_NODE: 8;
+  declare static readonly DOCUMENT_NODE: 9;
+  declare static readonly DOCUMENT_FRAGMENT_NODE: 11;
+  declare readonly ELEMENT_NODE: 1;
+  declare readonly TEXT_NODE: 3;
+  declare readonly COMMENT_NODE: 8;
+  declare readonly DOCUMENT_NODE: 9;
+  declare readonly DOCUMENT_FRAGMENT_NODE: 11;
+
   readonly #type: NodeType;
   readonly #document: Node;
   readonly #budget: DomEnvBudget;
@@ -164,6 +180,9 @@ export class Node extends EventTarget {
   #watchers: readonly Watcher[] | null = null;
   /** Those of the whole subtree rooted here, counted. */
   #watching = 0;
+  #elementList: HTMLCollection | null = null;
+  /** The element children, listed until the children next change. */
+  #elements: Node[] | null = null;
 
   static {
     watchersOf = (node) => (#watchers in node ? node.#watchers : undefined);
@@ -173,6 +192,21 @@ export class Node extends EventTarget {
       for (let at: Node | null = node; at !== null; at = at.#parent) at.#watching += delta;
     };
     watchedIn = (node) => Node.#rootOf(node).#watching;
+    const listed = (node: Node): Node[] => {
+      if (node.#elements !== null) return node.#elements;
+      node.#realm.work(node.#count);
+      const elements: Node[] = [];
+      for (let child = node.#first; child !== null; child = child.#next) {
+        if (child.#type === ELEMENT) elements.push(child);
+      }
+      node.#elements = elements;
+      return elements;
+    };
+    childElementsOf = (node) =>
+      (node.#elementList ??= makeLive(new HTMLCollection(), {
+        length: () => listed(node).length,
+        item: (index: number) => listed(node)[index],
+      }));
     weightOf = (node) => ({ nodes: node.#size, bytes: node.#bytes });
     following = (node, root) => {
       if (node.#first !== null) return node.#first;
@@ -705,6 +739,7 @@ export class Node extends EventTarget {
   #changed(sign: 1 | -1, child: Node): void {
     this.#count += sign;
     this.#remembered = undefined;
+    this.#elements = null;
     this.#walked = 0;
     this.#snapshot = null;
     for (let node: Node | null = this; node !== null; node = node.#parent) {
@@ -778,6 +813,19 @@ export class Node extends EventTarget {
       this.#realm.mutations.childList(this, text === null ? [] : [text], gone, null, null);
     });
   }
+}
+
+// What libraries compare `nodeType` against, on the class and every node.
+// Without them `dom-accessibility-api` names nothing.
+for (const [name, value] of Object.entries({
+  ELEMENT_NODE: ELEMENT,
+  TEXT_NODE: TEXT,
+  COMMENT_NODE: COMMENT,
+  DOCUMENT_NODE: DOCUMENT,
+  DOCUMENT_FRAGMENT_NODE: 11,
+})) {
+  Object.defineProperty(Node, name, { value, enumerable: true });
+  Object.defineProperty(Node.prototype, name, { value, enumerable: true });
 }
 
 /** What text and comment nodes share: a string, within the limits. */

@@ -16,8 +16,8 @@ import { AttributeStore, createTokenList } from "./attributes.js";
 import type { Attr, DOMTokenList, NamedNodeMap } from "./attributes.js";
 import type { EventHandler } from "./handlers.js";
 import { asciiUpper, parseInteger, requireArgument } from "./names.js";
-import { budgetOf, charge, CONSTRUCT, Node, work } from "./node.js";
-import type { NodeList } from "./node.js";
+import { budgetOf, charge, childElementsOf, CONSTRUCT, Node, work } from "./node.js";
+import type { HTMLCollection, NodeList } from "./node.js";
 import type { CSSStyleDeclaration } from "./style.js";
 import type { Realm } from "./realm.js";
 import { realmOf } from "./target.js";
@@ -214,6 +214,10 @@ export class Element extends Node {
   get clientWidth(): number {
     this.#localName;
     return 0;
+  }
+
+  get children(): HTMLCollection {
+    return childElementsOf(this);
   }
 
   get classList(): DOMTokenList {

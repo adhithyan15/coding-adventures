@@ -18,8 +18,8 @@ import { htmlClassFor } from "./registry.js";
 import type { Element } from "./element.js";
 import { DomError, DomRefusedError } from "./errors.js";
 import { asciiLower, elementName, requireArgument } from "./names.js";
-import { budgetOf, CONSTRUCT, following, Node, Text } from "./node.js";
-import type { NodeList } from "./node.js";
+import { budgetOf, childElementsOf, CONSTRUCT, following, Node, Text } from "./node.js";
+import type { HTMLCollection, NodeList } from "./node.js";
 
 /**
  * BR05 §2.1: `script` is refused in both namespaces, comparing the name ASCII
@@ -78,6 +78,10 @@ export class Document extends Node {
 
   createTextNode(data: string): Text {
     return new Text(CONSTRUCT, this, realmOf(this), `${data}`);
+  }
+
+  get children(): HTMLCollection {
+    return childElementsOf(this);
   }
 
   get documentElement(): HTMLElement | null {
