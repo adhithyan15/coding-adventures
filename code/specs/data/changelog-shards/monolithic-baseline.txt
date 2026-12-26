@@ -5700,7 +5700,6 @@ code/programs/dart/build-tool
 code/programs/dart/conduit-hello
 code/programs/dart/cowsay
 code/programs/dart/hello-world
-code/programs/dart/scaffold-generator
 code/programs/dart/visicalc-flutter
 code/programs/dotnet/build-tool-fsharp
 code/programs/dotnet/hello-world-csharp
@@ -5749,7 +5748,6 @@ code/programs/lua/grammar-tools
 code/programs/lua/hash-breaker
 code/programs/lua/hello-world
 code/programs/lua/parrot
-code/programs/lua/scaffold-generator
 code/programs/mosaic/photo-picker-app
 code/programs/mosaic/task-app
 code/programs/mosaic/task-app/host/web/webcomponent
