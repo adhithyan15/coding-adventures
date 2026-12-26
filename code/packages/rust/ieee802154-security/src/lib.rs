@@ -365,6 +365,20 @@ impl NormalizedKeyIdentifier {
 /// let moved = key;
 /// let again = key;
 /// ```
+///
+/// It cannot be duplicated on request either:
+///
+/// ```compile_fail,E0599
+/// use ieee802154_security::Aes128Key;
+/// let copy = Aes128Key::new([0; 16]).clone();
+/// ```
+///
+/// Nor compared, which would leak timing:
+///
+/// ```compile_fail,E0369
+/// use ieee802154_security::Aes128Key;
+/// let same = Aes128Key::new([0; 16]) == Aes128Key::new([0; 16]);
+/// ```
 pub struct Aes128Key(Zeroizing<[u8; AES_128_KEY_LEN]>);
 
 impl Aes128Key {
