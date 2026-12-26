@@ -250,7 +250,7 @@ mod Q {
             clocks.sleep(4);
             let holder = taken(q, "t", "r");
             assert_eq!(q.ack(&slept), Err(QueueError::StaleClaim));
-            assert_eq!(q.release(&slept, false), Err(QueueError::StaleClaim));
+            assert_eq!(q.release(&slept, None), Err(QueueError::StaleClaim));
             assert_eq!(q.ack(&holder), Ok(()));
             // A repeat of the accepted fence is the same answer.
             assert_eq!(q.ack(&holder), Ok(()));
@@ -428,7 +428,7 @@ mod Q {
             published(q, keyed("d", "t", "k", 3));
             assert_eq!(state_of(q, two), MessageState::Live);
             // Given back after its key moved on, it is superseded.
-            q.release(&t, false).unwrap();
+            q.release(&t, None).unwrap();
             assert_eq!(state_of(q, two), MessageState::Superseded);
         });
     }
@@ -589,7 +589,7 @@ where
         4 => q.publish(message("c", "done", 0)).map(drop),
         5 => q.subscribe(&topic("done"), &sub("r")),
         6 => grab(q, "t", tokens),
-        7 => q.release(&tokens[0], true),
+        7 => q.release(&tokens[0], Some(HoldReason::Backoff)),
         8 => q.compact(),
         9 => q.reprioritize(ItemId(1), Priority(7), None),
         10 => q.unhold(ItemId(2), &sub("r")),
@@ -682,8 +682,16 @@ fn enumerate(
         };
         let got = observe(&mut q);
         let allowed = [done, (done + 1).min(STEPS)];
-        // A wall clock is fixed here, so times in the views agree.
-        if !allowed.iter().any(|&i| states[i] == got) {
+        // A wall clock is fixed here, so times in the views agree. After lost
+        // records the same state comes back with every delivery held.
+        let lost = got.contains("Some(Torn)");
+        let plain = |s: &str| match lost {
+            true => s
+                .replace("hold: Some(Torn)", "hold: None")
+                .replace("hold: Some(Backoff)", "hold: None"),
+            false => s.into(),
+        };
+        if !allowed.iter().any(|&i| plain(&states[i]) == plain(&got)) {
             return (skip, Some(skip));
         }
     }
@@ -749,7 +757,7 @@ fn fences_rise(switches: Switches) {
     q.subscribe(&topic("t"), &sub("r")).unwrap();
     published(&mut q, message("a", "t", 0));
     let first = taken(&mut q, "t", "r");
-    q.release(&first, false).unwrap();
+    q.release(&first, None).unwrap();
     q.compact().unwrap();
     drop(q);
     let mut q = open(&mut medium, &clocks, switches).unwrap();

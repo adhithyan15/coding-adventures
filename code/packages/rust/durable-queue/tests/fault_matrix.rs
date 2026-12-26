@@ -220,6 +220,9 @@ fn second_crash_during_recovery() {
                     // Reopened once by the failed attempt or not at all.
                     let mut reopened: Vec<Model> = candidates.clone();
                     reopened.extend(candidates.iter().map(Model::reopened));
+                    // The failed attempt may have made the torn hold durable.
+                    reopened.extend(candidates.iter().map(Model::held_after_loss));
+                    reopened.extend(candidates.iter().map(|m| m.held_after_loss().reopened()));
                     recover(&Public, &medium.reboot(), &reopened).expect("recovers");
                 }
             }
@@ -310,23 +313,22 @@ fn flip(op: MediumOp, skip: u32, offset: u32, tally: &mut Flips) -> bool {
     'lives: loop {
         clocks.mono.set(model.mono);
         clocks.wall.set(model.clock.then_some(model.wall));
-        let mut q = match Public.open(&mut medium, LIMITS, config(), clocks.clone()) {
-            Ok((q, _)) => q,
+        let (mut q, reopened) = match Public.open(&mut medium, LIMITS, config(), clocks.clone()) {
+            Ok(opened) => opened,
             Err(e) => {
                 assert!(is_damage(&e), "{e:?}");
                 detected = true;
                 break;
             }
         };
-        model = model.reopened();
+        model = after_open(&model, &reopened);
         if shows(&mut q, &model) != Ok(true) {
             // The one thing a flip can cost without a word: the very last
             // record, which cannot be told from a torn write (DQ00).
-            let dropped = history
-                .iter()
-                .rev()
-                .take(3)
-                .any(|m| shows(&mut q, &at_time(m, &model).reopened()) == Ok(true));
+            let dropped =
+                history.iter().rev().take(3).any(|m| {
+                    shows(&mut q, &after_open(&at_time(m, &model), &reopened)) == Ok(true)
+                });
             if !dropped {
                 // Otherwise the flip is under a payload still to be read: the
                 // views are right and the read names the damage.
@@ -382,11 +384,11 @@ fn flip(op: MediumOp, skip: u32, offset: u32, tally: &mut Flips) -> bool {
             assert!(is_damage(&e), "{e:?}");
             detected = true;
         }
-        Ok((mut q, _)) => {
+        Ok((mut q, reopened)) => {
             let real = history
                 .iter()
                 .rev()
-                .any(|m| shows(&mut q, &at_time(m, &model).reopened()) == Ok(true));
+                .any(|m| shows(&mut q, &after_open(&at_time(m, &model), &reopened)) == Ok(true));
             assert!(real, "{op:?} {skip} {offset}: a state that never was");
         }
     }
@@ -438,7 +440,7 @@ fn bit_flip_at_rest_in_every_byte() {
         &mut MemoryMedium::new(GEOMETRY),
         &script[..script.len() - 1],
     );
-    let states = [last.reopened(), without_last.reopened()];
+    let states = [last.clone(), without_last];
     let geometry = medium.geometry();
     let (mut refused, mut tried) = (0, 0);
     for segment in 0..geometry.segments {
@@ -458,8 +460,10 @@ fn bit_flip_at_rest_in_every_byte() {
                     assert!(is_damage(&e), "{e:?}");
                     refused += 1;
                 }
-                Ok((mut q, _)) => assert!(
-                    states.iter().any(|m| shows(&mut q, m) == Ok(true)),
+                Ok((mut q, reopened)) => assert!(
+                    states
+                        .iter()
+                        .any(|m| shows(&mut q, &after_open(m, &reopened)) == Ok(true)),
                     "{segment}:{offset}"
                 ),
             }

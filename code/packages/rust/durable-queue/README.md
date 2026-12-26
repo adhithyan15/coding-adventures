@@ -28,6 +28,12 @@ The crate documentation in `src/lib.rs` has a runnable example.
 
 - Handle redelivery: the same message can arrive twice.
 - A log error means **unknown**: drop the queue, reopen and read what is true.
+  Views of a poisoned queue may be behind the log.
+- After a torn tail or a salvage (`Reopened::recovery`), every unsettled
+  delivery is held with `HoldReason::Torn`. A person, or your own record of
+  what you did, decides each one with `unhold` (or `cancel`, `discard`).
+  **Never lift these from a loop.** Publish keys may be missing after a
+  salvage, so a publisher's retry can arrive as a new message.
 - A lease is over at its deadline, on the monotonic clock: `ack` then is
   `StaleClaim` and the message will come again.
 - One writer per medium.
@@ -39,7 +45,7 @@ The crate documentation in `src/lib.rs` has a runnable example.
 | memory | `forbid(unsafe_code)`, strict decoder, fuzzed | |
 | authority | no capabilities; medium and clocks injected | |
 | integrity | every record checksummed | records are not authenticated |
-| delivery | at least once, fenced | never "exactly once"; see `effect-ledger` |
+| delivery | at least once, fenced; everything unsettled held after lost records | never "exactly once"; see `effect-ledger`. A lease the crash ended is offered again |
 | ownership | the owner tag stops a wrong program | it is not authentication |
 | concurrency | | one writer per medium is assumed |
 
@@ -48,9 +54,11 @@ The crate documentation in `src/lib.rs` has a runnable example.
 | Fault | Answer | After reopen | Test |
 |---|---|---|---|
 | power cut before or after any call, unsynced tail lost | log error, poisoned | state before or after the call | `tests/fault_matrix.rs` |
-| torn append, sync error, medium full | log error, poisoned | the same | `tests/fault_matrix.rs` |
+| torn append, sync error, medium full | log error, poisoned | the same; after a torn tail, all unsettled held | `tests/fault_matrix.rs`, `tests/recovery_holds.rs` |
+| process crash, then power cut; rot after recovery | refusal, or held, or unchanged | nothing told is lost or repeated | `tests/crash_sweep.rs` |
+| log full when the torn hold is due | hold written by compaction | held | `tests/recovery_holds.rs` |
 | second power cut during recovery | open fails | the same | `tests/fault_matrix.rs` |
-| flipped bit, running or at rest | typed damage error, or only the very last record lost | a state it had, or refusal | `tests/fault_matrix.rs` |
+| flipped bit, running or at rest | typed damage error, or only the very last record lost | a state it had, held if a record was lost, or refusal | `tests/fault_matrix.rs` |
 | failed `payload` read | error, not poisoned | unchanged | `tests/store_faults.rs` |
 | store refuses, loses a reply, fails to compact | error, poisoned | before or after | `tests/store_faults.rs` |
 | fault while claiming the owner tag | error | tag wholly there or not | `tests/owner.rs` |

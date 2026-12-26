@@ -13,7 +13,8 @@
 //!   Release         Leased                 Waiting (maybe held)
 //!   LeaseExpired    Leased                 Waiting, one failure more
 //!   Open            every Leased           Waiting, one failure more
-//!   Unhold          Waiting, held          Waiting
+//!   Unhold          held (any unsettled)   not held
+//!   TornHold        every unsettled        held, reason Torn
 //!   Ack             Leased                 Acked, or Owned
 //!   Complete        Owned                  Acked
 //!   Expire          Waiting (all of them)  Dead
@@ -23,7 +24,8 @@
 //! ```
 //!
 //! A delivery that returns to `Waiting` becomes `Dead` instead if its message
-//! has expired, and `Superseded` if its compact key has moved on. A message
+//! has expired, and `Superseded` if its compact key has moved on (unless it is
+//! held because records were lost: then a person decides first). A message
 //! whose deliveries are all settled ends, in the same step.
 
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -129,16 +131,24 @@ impl Message {
                     state: d.state,
                     failures: d.failures,
                     fence: d.fence,
+                    hold: d.hold,
                 })
                 .collect(),
         }
+    }
+
+    /// Whether any delivery is held because records were lost.
+    pub(crate) fn torn_held(&self) -> bool {
+        self.deliveries
+            .values()
+            .any(|d| d.hold == Some(HoldReason::Torn))
     }
 
     /// Whether every delivery is still only waiting.
     pub(crate) fn undelivered(&self) -> bool {
         self.deliveries
             .values()
-            .all(|d| matches!(d.state, DeliveryState::Waiting { .. }))
+            .all(|d| d.state == DeliveryState::Waiting)
     }
 }
 
@@ -206,13 +216,14 @@ pub(crate) fn note_of(id: ItemId) -> Note {
     Note::new(&id.0.to_le_bytes()).unwrap_or_else(Note::empty)
 }
 
-const WAITING: DeliveryState = DeliveryState::Waiting { held: false };
+const WAITING: DeliveryState = DeliveryState::Waiting;
 
 fn fresh() -> Delivery {
     Delivery {
         state: WAITING,
         failures: 0,
         fence: 0,
+        hold: None,
     }
 }
 
@@ -316,6 +327,11 @@ impl State {
                 fence,
             } => {
                 delivery(*id, subscription, &|s| s == WAITING)?;
+                need(
+                    self.delivery(*id, &Some(subscription.clone()))?
+                        .hold
+                        .is_none(),
+                )?;
                 need(Some(*fence) == self.live(*id)?.fences.checked_add(1))
             }
             Record::Release {
@@ -327,17 +343,21 @@ impl State {
             | Record::LeaseExpired {
                 id, subscription, ..
             } => delivery(*id, subscription, &leased),
-            Record::Unhold { id, subscription } => delivery(*id, subscription, &|s| {
-                s == DeliveryState::Waiting { held: true }
-            }),
+            Record::Unhold { id, subscription } => {
+                let d = self.delivery(*id, &Some(subscription.clone()))?;
+                match d.hold.is_some() && !d.state.is_settled() {
+                    true => Ok(()),
+                    false => Err(Illegal::State),
+                }
+            }
+            // Legal whatever the state: it only ever holds more.
+            Record::TornHold => Ok(()),
             Record::Complete {
                 id, subscription, ..
             } => delivery(*id, subscription, &|s| s == DeliveryState::Owned),
             Record::Exhaust {
                 id, subscription, ..
-            } => delivery(*id, subscription, &|s| {
-                matches!(s, DeliveryState::Waiting { .. })
-            }),
+            } => delivery(*id, subscription, &|s| s == WAITING),
             Record::Cancel { id, .. } => match self.live(*id)?.undelivered() {
                 true => Ok(()),
                 false => Err(Illegal::State),
@@ -355,7 +375,10 @@ impl State {
             }
             Record::Transfer { id, topic, .. } => {
                 let m = self.live(*id)?;
-                match m.undelivered() && !self.outdated(topic, &m.env.latest) {
+                // A transfer makes fresh deliveries, which would lose a
+                // hold that says a message may already have been delivered.
+                let free = m.undelivered() && !m.torn_held();
+                match free && !self.outdated(topic, &m.env.latest) {
                     true => need(m.env.topic != *topic),
                     false => Err(Illegal::State),
                 }
@@ -414,7 +437,7 @@ impl State {
                     })
                     .collect();
                 for (id, subscription) in leased {
-                    self.give_back(id, &subscription, true, false, when)?;
+                    self.give_back(id, &subscription, true, None, when)?;
                 }
             }
             Record::Publish {
@@ -464,7 +487,7 @@ impl State {
                         continue;
                     }
                     let unnamed = m.deliveries.get(&None);
-                    if unnamed.is_some_and(|d| matches!(d.state, DeliveryState::Waiting { .. })) {
+                    if unnamed.is_some_and(|d| d.state == WAITING) {
                         if let Some(d) = m.deliveries.remove(&None) {
                             m.deliveries.insert(Some(subscription.clone()), d);
                             self.touched.insert(m.env.id);
@@ -502,15 +525,36 @@ impl State {
             Record::Release {
                 id,
                 subscription,
-                held,
+                hold,
                 at: when,
-            } => self.give_back(id, &Some(subscription), false, held, when)?,
+            } => self.give_back(id, &Some(subscription), false, hold, when)?,
             Record::LeaseExpired {
                 id,
                 subscription,
                 at: when,
-            } => self.give_back(id, &Some(subscription), true, false, when)?,
-            Record::Unhold { id, subscription } => self.set(id, &Some(subscription), WAITING),
+            } => self.give_back(id, &Some(subscription), true, None, when)?,
+            Record::Unhold { id, subscription } => {
+                let slot = Some(subscription);
+                let outdated = {
+                    let m = self.live(id)?;
+                    self.outdated(&m.env.topic, &m.env.latest)
+                };
+                if let Some(d) = self
+                    .messages
+                    .get_mut(&id)
+                    .and_then(|m| m.deliveries.get_mut(&slot))
+                {
+                    d.hold = None;
+                    // It was held past a newer sequence of its key.
+                    if outdated && d.state == WAITING {
+                        d.state = DeliveryState::Superseded;
+                    }
+                }
+                self.touched.insert(id);
+                // `Record::Unhold` carries no time; the key's age does not matter.
+                self.settle(id, None)?;
+            }
+            Record::TornHold => self.hold_unsettled(),
             Record::Ack {
                 id,
                 subscription,
@@ -565,11 +609,12 @@ impl State {
                 if let Some(m) = self.messages.get_mut(&id) {
                     m.expired = true;
                     for d in m.deliveries.values_mut() {
-                        if matches!(d.state, DeliveryState::Waiting { .. }) {
+                        if d.state == WAITING {
                             d.state = DeliveryState::Dead {
                                 reason: DeadReason::Expired,
                                 at: when.map(WallSecs),
                             };
+                            d.drop_stale_backoff();
                         }
                     }
                 }
@@ -690,8 +735,11 @@ impl State {
         for id in older {
             if let Some(m) = self.messages.get_mut(&id) {
                 for d in m.deliveries.values_mut() {
-                    if matches!(d.state, DeliveryState::Waiting { .. }) {
+                    // One that may have been delivered already stays in
+                    // sight until a person resolves it.
+                    if d.state == WAITING && d.hold != Some(HoldReason::Torn) {
                         d.state = DeliveryState::Superseded;
+                        d.drop_stale_backoff();
                     }
                 }
             }
@@ -707,7 +755,7 @@ impl State {
         id: ItemId,
         subscription: &Option<SubscriptionId>,
         failed: bool,
-        held: bool,
+        hold: Option<HoldReason>,
         when: Option<u64>,
     ) -> Result<(), Illegal> {
         let outdated = {
@@ -720,20 +768,35 @@ impl State {
                 if failed {
                     d.failures = d.failures.saturating_add(1);
                 }
+                d.hold = hold.or(d.hold);
                 d.state = if expired {
                     DeliveryState::Dead {
                         reason: DeadReason::Expired,
                         at: when.map(WallSecs),
                     }
-                } else if outdated {
+                } else if outdated && d.hold != Some(HoldReason::Torn) {
                     DeliveryState::Superseded
                 } else {
-                    DeliveryState::Waiting { held }
+                    DeliveryState::Waiting
                 };
+                d.drop_stale_backoff();
             }
         }
         self.touched.insert(id);
         self.settle(id, when)
+    }
+
+    /// Holds every unsettled delivery because records were lost. A back-off
+    /// hold becomes a torn one: the stronger reason wins.
+    pub(crate) fn hold_unsettled(&mut self) {
+        for (id, m) in &mut self.messages {
+            for d in m.deliveries.values_mut() {
+                if !d.state.is_settled() {
+                    d.hold = Some(HoldReason::Torn);
+                    self.touched.insert(*id);
+                }
+            }
+        }
     }
 
     fn set(&mut self, id: ItemId, subscription: &Option<SubscriptionId>, state: DeliveryState) {
@@ -743,6 +806,7 @@ impl State {
             .and_then(|m| m.deliveries.get_mut(subscription))
         {
             d.state = state;
+            d.drop_stale_backoff();
         }
         self.touched.insert(id);
     }

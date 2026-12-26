@@ -104,7 +104,7 @@ key does not revive an older one.
 ```rust
 pub fn subscribe(topic, name);                         // durable, idempotent
 pub fn claim_next(topic, name, &ClaimOptions) -> Claim; // lease length per claim
-pub fn renew(token);  pub fn ack(token);  pub fn release(token, hold);
+pub fn renew(token);  pub fn ack(token);  pub fn release(token, Option<HoldReason>);
 pub fn unhold(id, name);  pub fn complete(id, name);
 pub enum HoldReason { Backoff, Torn }     // recorded with the hold, shown to callers
 pub struct ClaimToken { pub id: MessageId, pub subscription: SubscriptionId, pub fence: u64 }
@@ -204,16 +204,32 @@ clock. Within one run the queue's ordering time never goes backwards.
 `salvaged` ([DQ00](DQ00-record-log.md)) records are gone, and a lost `Cancel`,
 `Discard` or `Ack` would bring a finished message back as ready. So **every
 unsettled delivery** (waiting, leased, owned or dead) is put on hold with reason
-`Torn`: it is not offered or replayed until someone calls `unhold`. A consumer
-that guards an effect must not unhold it automatically; a person, or its own
-ledger ([DQ05](DQ05-effect-ledger.md)), decides. Code that lifts back-off holds
-at open lifts `Backoff` only, never `Torn`. The holds are **one** `TornHold`
-record, appended before `Open` or any other record (DQ00), and kept by
-snapshots; if it cannot be appended, `open` fails. After a salvage, publish keys
-may also be missing, so a publisher's retry can arrive as a new message: the
-consumer's ledger takes its own salvage hold.
+`Torn`, shown as `hold` on `DeliveryView` and `DeadLetter`: it is not offered or
+replayed until someone calls `unhold`. A consumer that guards an effect must not
+unhold it automatically; a person, or its own ledger
+([DQ05](DQ05-effect-ledger.md)), decides. Code that lifts back-off holds at open
+lifts `Backoff` only, never `Torn`.
+
+While held that way a delivery also is not moved (`transfer` is refused) and
+not superseded by a newer sequence of its compact key: it stays in sight, and
+`unhold` then applies latest-wins. It may still be ended on purpose (`cancel`,
+`complete`, `discard`). A `Backoff` hold ends by itself when a delivery stops
+waiting.
+
+The holds are **one** `TornHold` record, appended before `Open` or any other
+record (DQ00), and kept by snapshots. If the log has no room for it (`Full`),
+the queue holds in memory and **compacts**, so that the snapshot carries the
+holds: compaction is all or nothing, so no crash leaves a log that reads clean
+and unheld. Any other failure to write it fails `open`. After a salvage,
+publish keys may also be missing, so a publisher's retry can arrive as a new
+message: the consumer's ledger takes its own salvage hold.
 
 ## Crash testing
+
+`tests/crash_sweep.rs` faults a life at every medium call, then cuts the power
+(at once, or after a second crash during recovery), then rots every byte of the
+recovered medium: nothing told is lost, nothing acknowledged is offered again,
+and after lost records nothing unsettled is offered before `unhold`.
 
 `src/lease_tests.rs` interleaves two workers (claim, ack, renew, release,
 sleep, maintain, reopen) and requires that no message has two owners, a lapsed

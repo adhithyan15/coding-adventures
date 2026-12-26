@@ -132,7 +132,7 @@ fn brought_to(q: &mut Q<'_>, clocks: &Clocks, from: From_) -> (MessageId, ClaimT
         From_::Waiting => {}
         From_::Held => {
             token = claim(q);
-            q.release(&token, true).unwrap();
+            q.release(&token, Some(HoldReason::Backoff)).unwrap();
         }
         From_::Leased => token = claim(q),
         From_::Owned | From_::Acked => {
@@ -166,8 +166,8 @@ fn state_of(q: &Q<'_>, id: MessageId) -> From_ {
         MessageState::Cancelled => From_::Cancelled,
         MessageState::Discarded => From_::Discarded,
         MessageState::Live => match view.deliveries[0].state {
-            DeliveryState::Waiting { held: false } => From_::Waiting,
-            DeliveryState::Waiting { held: true } => From_::Held,
+            DeliveryState::Waiting if view.deliveries[0].hold.is_none() => From_::Waiting,
+            DeliveryState::Waiting => From_::Held,
             DeliveryState::Leased => From_::Leased,
             DeliveryState::Owned => From_::Owned,
             DeliveryState::Dead { .. } => From_::Dead,
@@ -186,7 +186,7 @@ fn apply(q: &mut Q<'_>, id: MessageId, token: &ClaimToken, op: Op) -> Then {
         },
         Op::Ack => q.ack(token),
         Op::Renew => q.renew(token),
-        Op::Release => q.release(token, false),
+        Op::Release => q.release(token, None),
         Op::Unhold => q.unhold(id, &name),
         Op::Complete => q.complete(id, &name),
         Op::Cancel => q.cancel(id),

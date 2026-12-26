@@ -336,6 +336,7 @@ pub struct MDelivery {
     pub state: DeliveryState,
     pub failures: u8,
     pub fence: u64,
+    pub hold: Option<HoldReason>,
     /// `(until, length)`; meaningful while leased.
     lease: (u64, u64),
     not_before: u64,
@@ -343,7 +344,8 @@ pub struct MDelivery {
 
 fn fresh() -> MDelivery {
     MDelivery {
-        state: DeliveryState::Waiting { held: false },
+        state: DeliveryState::Waiting,
+        hold: None,
         failures: 0,
         fence: 0,
         lease: (0, 0),
@@ -370,10 +372,16 @@ pub struct MMessage {
 }
 
 impl MMessage {
+    fn torn_held(&self) -> bool {
+        self.deliveries
+            .values()
+            .any(|d| d.hold == Some(HoldReason::Torn))
+    }
+
     fn undelivered(&self) -> bool {
         self.deliveries
             .values()
-            .all(|d| matches!(d.state, DeliveryState::Waiting { .. }))
+            .all(|d| d.state == DeliveryState::Waiting)
     }
 }
 
@@ -496,6 +504,7 @@ impl Model {
                         state: d.state,
                         failures: d.failures,
                         fence: d.fence,
+                        hold: d.hold,
                     })
                     .collect(),
             })
@@ -534,11 +543,25 @@ impl Model {
                         reason,
                         failures: d.failures,
                         at,
+                        hold: d.hold,
                     });
                 }
             }
         }
         out
+    }
+
+    /// What `open` does first when the log says records are gone.
+    pub fn held_after_loss(&self) -> Model {
+        let mut m = self.clone();
+        for msg in m.messages.values_mut() {
+            for d in msg.deliveries.values_mut() {
+                if !settled(d.state) {
+                    d.hold = Some(HoldReason::Torn);
+                }
+            }
+        }
+        m
     }
 
     /// What `open` does to a queue a process left behind.
@@ -594,6 +617,7 @@ impl Model {
             .and_then(|m| m.deliveries.get_mut(&s))
         {
             d.state = state;
+            keep_hold(d);
         }
     }
 
@@ -644,17 +668,21 @@ impl Model {
         let m = self.messages.get_mut(&id).unwrap();
         let expired = m.expired;
         let d = m.deliveries.get_mut(&Some(s)).unwrap();
+        if held {
+            d.hold = Some(HoldReason::Backoff);
+        }
         d.failures += u8::from(failed);
         d.state = if expired {
             DeliveryState::Dead {
                 reason: DeadReason::Expired,
                 at,
             }
-        } else if outdated {
+        } else if outdated && d.hold != Some(HoldReason::Torn) {
             DeliveryState::Superseded
         } else {
-            DeliveryState::Waiting { held }
+            DeliveryState::Waiting
         };
+        keep_hold(d);
         self.settle(id);
     }
 
@@ -671,8 +699,9 @@ impl Model {
             .collect();
         for id in older {
             for d in self.messages.get_mut(&id).unwrap().deliveries.values_mut() {
-                if matches!(d.state, DeliveryState::Waiting { .. }) {
+                if d.state == DeliveryState::Waiting && d.hold != Some(HoldReason::Torn) {
                     d.state = DeliveryState::Superseded;
+                    keep_hold(d);
                 }
             }
             self.settle(id);
@@ -764,11 +793,12 @@ impl Model {
             let m = self.messages.get_mut(&id).unwrap();
             m.expired = true;
             for (&s, d) in &mut m.deliveries {
-                if matches!(d.state, DeliveryState::Waiting { .. }) {
+                if d.state == DeliveryState::Waiting {
                     d.state = DeliveryState::Dead {
                         reason: DeadReason::Expired,
                         at: Some(WallSecs(wall)),
                     };
+                    keep_hold(d);
                     notices.push(Notice::DeadLettered(
                         ItemId(id),
                         s.map(sub),
@@ -784,7 +814,7 @@ impl Model {
         let mut due = Vec::new();
         for (&id, m) in &self.messages {
             for (&s, d) in &m.deliveries {
-                let waiting = matches!(d.state, DeliveryState::Waiting { .. });
+                let waiting = d.state == DeliveryState::Waiting;
                 if let (Some(s), true) = (s, waiting && d.failures >= MAX_ATTEMPTS) {
                     due.push((id, s));
                 }
@@ -880,7 +910,7 @@ impl Model {
                         let waiting = m
                             .deliveries
                             .get(&None)
-                            .is_some_and(|d| matches!(d.state, DeliveryState::Waiting { .. }));
+                            .is_some_and(|d| d.state == DeliveryState::Waiting);
                         if waiting {
                             let d = m.deliveries.remove(&None).unwrap();
                             m.deliveries.insert(Some(s), d);
@@ -931,12 +961,21 @@ impl Model {
             }
             Act::Unhold { n, s } => {
                 let id = self.id(n);
-                match self.delivery(id, Some(s))?.state {
-                    DeliveryState::Waiting { held: false } => {}
-                    DeliveryState::Waiting { held: true } => {
-                        self.set(id, Some(s), DeliveryState::Waiting { held: false })
+                let d = self.delivery(id, Some(s))?;
+                let (state, hold) = (d.state, d.hold);
+                if state != DeliveryState::Waiting || hold.is_some() {
+                    if hold.is_none() || settled(state) {
+                        return Err(Answer::NotAllowed);
                     }
-                    _ => return Err(Answer::NotAllowed),
+                    let m = &self.messages[&id];
+                    let outdated = self.outdated(m.topic, m.latest);
+                    let m = self.messages.get_mut(&id).unwrap();
+                    let d = m.deliveries.get_mut(&Some(s)).unwrap();
+                    d.hold = None;
+                    if outdated && state == DeliveryState::Waiting {
+                        d.state = DeliveryState::Superseded;
+                    }
+                    self.settle(id);
                 }
                 Answer::Ok
             }
@@ -989,7 +1028,7 @@ impl Model {
                 let id = self.id(n);
                 let m = self.live(id)?;
                 let latest = m.latest;
-                if !m.undelivered() || self.outdated(topic, latest) {
+                if !m.undelivered() || m.torn_held() || self.outdated(topic, latest) {
                     return Err(Answer::NotAllowed);
                 }
                 if m.topic != topic {
@@ -1010,7 +1049,9 @@ impl Model {
                 if let Some(known) = self.known(k, 0) {
                     return Ok(Answer::Published(known));
                 }
-                if !matches!(self.delivery(id, s)?.state, DeliveryState::Dead { .. }) {
+                let d = self.delivery(id, s)?;
+                let dead = matches!(d.state, DeliveryState::Dead { .. });
+                if !dead || d.hold == Some(HoldReason::Torn) {
                     return Err(Answer::NotAllowed);
                 }
                 let old = &self.messages[&id];
@@ -1074,7 +1115,7 @@ impl Model {
             if matches!(d.state, DeliveryState::Leased | DeliveryState::Owned) {
                 busy.extend(m.latest.map(|l| l.0));
             }
-            if d.state == (DeliveryState::Waiting { held: false }) && d.failures < MAX_ATTEMPTS {
+            if d.state == DeliveryState::Waiting && d.hold.is_none() && d.failures < MAX_ATTEMPTS {
                 waiting.push((u8::MAX - m.pri, id, d.not_before, m.latest));
             }
         }
@@ -1135,7 +1176,7 @@ impl Model {
                 .and_then(|m| m.deliveries.get_mut(&Some(s)))
             {
                 match d.state {
-                    DeliveryState::Waiting { .. } => d.not_before = mono + backoff(d.failures),
+                    DeliveryState::Waiting => d.not_before = mono + backoff(d.failures),
                     DeliveryState::Dead { reason, .. } => {
                         notices.push(Notice::DeadLettered(ItemId(id), Some(sub(s)), reason))
                     }
@@ -1243,7 +1284,10 @@ pub fn perform<S: RecordStore>(
         }
         Act::Renew { t } => answer(q.renew(&token(t)?), ok),
         Act::Ack { t } => answer(q.ack(&token(t)?), ok),
-        Act::Release { t, hold } => answer(q.release(&token(t)?, hold), ok),
+        Act::Release { t, hold } => {
+            let reason = hold.then_some(HoldReason::Backoff);
+            answer(q.release(&token(t)?, reason), ok)
+        }
         Act::Unhold { n, s } => answer(q.unhold(id(n), &sub(s)), ok),
         Act::Complete { n, s } => answer(q.complete(id(n), &sub(s)), ok),
         Act::Cancel { n } => answer(q.cancel(id(n)), ok),
@@ -1305,11 +1349,10 @@ impl Invariants {
             {
                 return Err("DQ-Q16: a fence did not rise");
             }
-            let held = before.messages.get(&id).is_some_and(|m| {
-                m.deliveries
-                    .get(&Some(s))
-                    .is_some_and(|d| d.state == DeliveryState::Waiting { held: true })
-            });
+            let held = before
+                .messages
+                .get(&id)
+                .is_some_and(|m| m.deliveries.get(&Some(s)).is_some_and(|d| d.hold.is_some()));
             if held {
                 return Err("DQ-Q9: a held delivery was claimed");
             }
@@ -1337,6 +1380,13 @@ impl Invariants {
             }
         }
         Ok(())
+    }
+}
+
+/// A back-off hold is about waiting; it ends when the delivery stops waiting.
+fn keep_hold(d: &mut MDelivery) {
+    if d.hold == Some(HoldReason::Backoff) && d.state != DeliveryState::Waiting {
+        d.hold = None;
     }
 }
 
@@ -1434,17 +1484,18 @@ where
             clocks.wall.set(model.wall_now());
         };
         set(&model);
-        let after_open = model.reopened();
         let opened = opener.open(&mut *medium, LIMITS, config(), clocks.clone());
-        let mut q = match opened {
-            Ok((q, _)) => q,
+        let (mut q, reopened) = match opened {
+            Ok(opened) => opened,
             Err(QueueError::Log(e)) => {
                 invariants.medium_error = Some(format!("{e:?}"));
-                return End::Interrupted(vec![model]);
+                // The failed open may have made a torn hold durable.
+                let held = model.held_after_loss();
+                return End::Interrupted(vec![model, held]);
             }
             Err(_) => return End::Wrong("open refused a queue it wrote"),
         };
-        model = after_open;
+        model = after_open(&model, &reopened);
         match shows(&mut q, &model) {
             Ok(true) => {}
             Ok(false) => return End::Wrong("state after open differs"),
@@ -1504,6 +1555,15 @@ where
     }
 }
 
+/// What `model` should look like after an open that reported `reopened`.
+pub fn after_open(model: &Model, reopened: &Reopened) -> Model {
+    let lost = reopened.recovery.tail == record_log::Tail::Torn || reopened.recovery.salvaged;
+    match lost {
+        true => model.held_after_loss().reopened(),
+        false => model.reopened(),
+    }
+}
+
 /// Reopens what a crash left and finds the candidate it shows, keys included.
 pub fn recover<O: Opener>(
     opener: &O,
@@ -1520,9 +1580,11 @@ pub fn recover<O: Opener>(
         let expected = candidate.reopened();
         let mut copy = medium.clone();
         let clocks = clocks_for(&expected);
-        let (mut q, _) = opener
+        let (mut q, reopened) = opener
             .open(&mut copy, LIMITS, config(), clocks.clone())
             .map_err(|_| "open failed after a crash")?;
+        // Lost records: everything unsettled must come back held.
+        let expected = after_open(candidate, &reopened);
         if shows(&mut q, &expected) == Ok(true) && remembers(&mut q, &expected, &clocks) {
             return Ok(candidate.clone());
         }

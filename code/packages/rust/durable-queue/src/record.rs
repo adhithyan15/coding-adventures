@@ -12,7 +12,8 @@ use idempotency_store::{decode_op, encode_op, Fingerprint, Key, Op};
 use schedule_policy::{Cost, ItemId, Priority, WallSecs};
 
 use crate::types::{
-    CompactKey, DeadReason, DeliveryState, MessageId, MessageState, SubscriptionId, TopicId,
+    CompactKey, DeadReason, DeliveryState, HoldReason, MessageId, MessageState, SubscriptionId,
+    TopicId,
 };
 
 const VERSION: u8 = 2;
@@ -39,6 +40,17 @@ pub(crate) struct Delivery {
     pub state: DeliveryState,
     pub failures: u8,
     pub fence: u64,
+    pub hold: Option<HoldReason>,
+}
+
+impl Delivery {
+    /// A back-off hold is about waiting, so it ends when the delivery stops
+    /// waiting. A torn hold stays until a person lifts it.
+    pub(crate) fn drop_stale_backoff(&mut self) {
+        if self.hold == Some(HoldReason::Backoff) && self.state != DeliveryState::Waiting {
+            self.hold = None;
+        }
+    }
 }
 
 /// Deliveries by subscription; `None` while the topic has none.
@@ -91,7 +103,7 @@ pub(crate) enum Record {
     Release {
         id: MessageId,
         subscription: SubscriptionId,
-        held: bool,
+        hold: Option<HoldReason>,
         at: Option<u64>,
     },
     Unhold {
@@ -165,6 +177,9 @@ pub(crate) enum Record {
         key: CompactKey,
         sequence: u64,
     },
+    /// Records were lost (torn tail or salvage): hold every unsettled
+    /// delivery with [`HoldReason::Torn`].
+    TornHold,
 }
 
 impl Record {
@@ -201,6 +216,13 @@ impl Writer<'_> {
     }
     fn flag(&mut self, v: bool) {
         self.u8(u8::from(v));
+    }
+    fn hold(&mut self, v: Option<HoldReason>) {
+        self.u8(match v {
+            None => 0,
+            Some(HoldReason::Backoff) => 1,
+            Some(HoldReason::Torn) => 2,
+        });
     }
     fn opt64(&mut self, v: Option<u64>) {
         self.flag(v.is_some());
@@ -317,12 +339,12 @@ impl Record {
             Record::Release {
                 id,
                 subscription,
-                held,
+                hold,
                 at,
             } => {
                 w.u8(5);
                 w.of(*id, subscription);
-                w.flag(*held);
+                w.hold(*hold);
                 w.opt64(*at);
             }
             Record::Unhold { id, subscription } => {
@@ -403,6 +425,7 @@ impl Record {
                 w.maybe(subscription);
                 w.opt64(*at);
             }
+            Record::TornHold => w.u8(23),
             Record::ExpireKey { key } => {
                 w.u8(16);
                 encode_op(&Op::Expire { key: key.clone() }, w.0);
@@ -416,10 +439,7 @@ impl Record {
                 for (subscription, d) in &m.deliveries {
                     w.maybe(subscription);
                     match d.state {
-                        DeliveryState::Waiting { held } => {
-                            w.u8(0);
-                            w.flag(held);
-                        }
+                        DeliveryState::Waiting => w.u8(0),
                         DeliveryState::Leased => w.u8(1),
                         DeliveryState::Owned => w.u8(2),
                         DeliveryState::Acked => w.u8(3),
@@ -433,6 +453,7 @@ impl Record {
                     }
                     w.u8(d.failures);
                     w.u64(d.fence);
+                    w.hold(d.hold);
                 }
                 w.long(&m.payload);
             }
@@ -535,6 +556,14 @@ impl<'a> Reader<'a> {
             _ => Err(DecodeError::Bad),
         }
     }
+    fn hold(&mut self) -> Result<Option<HoldReason>, DecodeError> {
+        match self.u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(HoldReason::Backoff)),
+            2 => Ok(Some(HoldReason::Torn)),
+            _ => Err(DecodeError::Bad),
+        }
+    }
     fn opt64(&mut self) -> Result<Option<u64>, DecodeError> {
         Ok(match self.flag()? {
             true => Some(self.u64()?),
@@ -615,7 +644,7 @@ impl<'a> Reader<'a> {
     fn delivery(&mut self) -> Result<(Option<SubscriptionId>, Delivery), DecodeError> {
         let subscription = self.maybe()?;
         let state = match self.u8()? {
-            0 => DeliveryState::Waiting { held: self.flag()? },
+            0 => DeliveryState::Waiting,
             1 => DeliveryState::Leased,
             2 => DeliveryState::Owned,
             3 => DeliveryState::Acked,
@@ -634,6 +663,7 @@ impl<'a> Reader<'a> {
             state,
             failures: self.u8()?,
             fence: self.u64()?,
+            hold: self.hold()?,
         };
         Ok((subscription, delivery))
     }
@@ -661,7 +691,7 @@ impl<'a> Reader<'a> {
             5 => Record::Release {
                 id: self.id()?,
                 subscription: self.subscription()?,
-                held: self.flag()?,
+                hold: self.hold()?,
                 at: self.opt64()?,
             },
             6 => Record::Unhold {
@@ -773,6 +803,7 @@ impl<'a> Reader<'a> {
                 key: self.compact_key()?,
                 sequence: self.u64()?,
             },
+            23 => Record::TornHold,
             _ => return Err(DecodeError::Unknown),
         })
     }
@@ -798,7 +829,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Record, DecodeError> {
 /// field present, the longest names, and every delivery it may have.
 pub(crate) fn worst_message(key: usize, meta: usize, subs: usize, payload: usize) -> usize {
     // A delivery: name, a dead state with its time, failures and fence.
-    200 + key + meta + subs.max(1) * 53 + payload
+    200 + key + meta + subs.max(1) * 54 + payload
 }
 
 /// The longest history record.

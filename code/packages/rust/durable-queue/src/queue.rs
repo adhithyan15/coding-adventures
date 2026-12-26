@@ -22,7 +22,7 @@ use idempotency_store::{Begin, Fingerprint, Key, Op};
 use mono_clock::Ticks;
 use record_log::{
     Entry, Geometry, Log, LogError, LogLimits, LogMedium, LogSource, Position, RecordReader,
-    RecordSource, RecordStore, Recovery, SnapshotSource,
+    RecordSource, RecordStore, Recovery, SnapshotSource, Tail,
 };
 use schedule_policy::{Filter, ItemId, Pick, Priority, ReadyIndex, WallSecs};
 
@@ -69,6 +69,11 @@ fn refusal<E>(illegal: Illegal) -> QueueError<E> {
         Illegal::State => QueueError::NotAllowed,
         Illegal::Bad => QueueError::BadRecord,
     }
+}
+
+/// Whether recovery says records are gone.
+fn queue_lost(recovery: &Recovery) -> bool {
+    recovery.tail == Tail::Torn || recovery.salvaged
 }
 
 /// A position this queue recorded that no longer holds a record is damage,
@@ -222,6 +227,12 @@ impl<S: RecordStore> Queue<S> {
         // have accepted the messages it holds is refused, not "applied" by
         // dead-lettering them.
         queue.check_topics()?;
+        // A torn tail or a salvage means records are gone, so what looks
+        // unsettled may have been delivered or withdrawn. This goes first:
+        // the log stops reporting the loss once anything is appended.
+        if queue_lost(&recovery) {
+            queue.hold_after_loss()?;
+        }
         let epoch = queue.state.epoch.checked_add(1).ok_or(QueueError::Full)?;
         let at = queue.time.wall().map(|w| w.0);
         queue.commit(Record::Open { epoch, at })?;
@@ -262,6 +273,31 @@ impl<S: RecordStore> Queue<S> {
     }
 
     // ── Plumbing ────────────────────────────────────────────────────────────
+
+    /// Makes the torn hold durable: one `TornHold` record, or, if the log
+    /// has no room for it, a compaction whose snapshot already carries the
+    /// holds. The state is held *before* that compaction, and a compaction is
+    /// all or nothing, so no crash can leave a log that reads as clean and
+    /// unheld. (Appending after an ordinary compaction would: the compaction
+    /// itself would end the log's warning.)
+    fn hold_after_loss(&mut self) -> Result<(), S> {
+        let result = self.log.append(&Record::TornHold.encode());
+        let full = match result {
+            Ok(_) => false,
+            Err(LogError::Full) => true,
+            Err(e) => {
+                self.poisoned = true;
+                return Err(QueueError::Log(e));
+            }
+        };
+        self.state.hold_unsettled();
+        // `open` indexes every message after this.
+        self.state.touched.clear();
+        match full {
+            true => self.compact_now(),
+            false => Ok(()),
+        }
+    }
 
     fn usable(&self) -> Result<(), S> {
         match self.poisoned {
@@ -343,7 +379,8 @@ impl<S: RecordStore> Queue<S> {
             .deliveries
             .iter()
             .filter(|(_, d)| {
-                d.state == DeliveryState::Waiting { held: false }
+                d.state == DeliveryState::Waiting
+                    && d.hold.is_none()
                     && (d.failures < settings.max_attempts || settings.max_attempts == 0)
             })
             .filter_map(|(s, _)| s.clone())
@@ -589,7 +626,7 @@ impl<S: RecordStore> Queue<S> {
     pub fn transfer(&mut self, id: MessageId, to: &TopicId) -> Result<(), S> {
         self.enter()?;
         let m = self.state.live(id).map_err(refusal)?;
-        if !m.undelivered() || self.state.outdated(to, &m.env.latest) {
+        if !m.undelivered() || m.torn_held() || self.state.outdated(to, &m.env.latest) {
             return Err(QueueError::NotAllowed);
         }
         if m.env.topic == *to {
@@ -817,9 +854,9 @@ impl<S: RecordStore> Queue<S> {
         Ok(())
     }
 
-    /// Gives a lease back without counting an attempt. With `hold`, the
-    /// delivery is not offered until [`unhold`](Self::unhold).
-    pub fn release(&mut self, token: &ClaimToken, hold: bool) -> Result<(), S> {
+    /// Gives a lease back without counting an attempt. With a `hold` reason,
+    /// the delivery is not offered until [`unhold`](Self::unhold).
+    pub fn release(&mut self, token: &ClaimToken, hold: Option<HoldReason>) -> Result<(), S> {
         self.enter()?;
         let mono = self.time.mono();
         self.current(token, mono)?;
@@ -827,19 +864,25 @@ impl<S: RecordStore> Queue<S> {
         self.transition(Record::Release {
             id: token.id,
             subscription: token.subscription.clone(),
-            held: hold,
+            hold,
             at,
         })
     }
 
-    /// Offers a held delivery again. Nothing to do if it is not held.
+    /// Lifts a hold: a waiting delivery is offered again, a dead one may be
+    /// replayed. Nothing to do for a waiting delivery that is not held.
+    ///
+    /// For a [`HoldReason::Torn`] hold this is **the** human decision that the
+    /// message was not delivered already (or that delivering it twice is
+    /// fine). Never call it from a retry loop. A held delivery whose compact
+    /// key has moved on becomes `Superseded` instead of being offered.
     pub fn unhold(&mut self, id: MessageId, name: &SubscriptionId) -> Result<(), S> {
         self.enter()?;
         let d = self
             .state
             .delivery(id, &Some(name.clone()))
             .map_err(refusal)?;
-        if d.state == (DeliveryState::Waiting { held: false }) {
+        if d.state == DeliveryState::Waiting && d.hold.is_none() {
             return Ok(());
         }
         self.transition(Record::Unhold {
@@ -893,6 +936,7 @@ impl<S: RecordStore> Queue<S> {
                         reason,
                         failures: d.failures,
                         at,
+                        hold: d.hold,
                     });
                 }
             }
@@ -914,7 +958,10 @@ impl<S: RecordStore> Queue<S> {
         }
         let slot = subscription.cloned();
         let d = self.state.delivery(id, &slot).map_err(refusal)?;
-        if !matches!(d.state, DeliveryState::Dead { .. }) {
+        // A dead letter whose records may be incomplete might have been
+        // delivered already: `unhold` first.
+        let dead = matches!(d.state, DeliveryState::Dead { .. });
+        if !dead || d.hold == Some(HoldReason::Torn) {
             return Err(QueueError::NotAllowed);
         }
         let mut payload = Vec::new();
@@ -980,7 +1027,7 @@ impl<S: RecordStore> Queue<S> {
         deliveries
             .into_iter()
             .flatten()
-            .filter(|(_, d)| matches!(d.state, DeliveryState::Waiting { .. }))
+            .filter(|(_, d)| d.state == DeliveryState::Waiting)
             .map(|(s, _)| s.clone())
             .collect()
     }
@@ -995,7 +1042,7 @@ impl<S: RecordStore> Queue<S> {
                 continue;
             }
             for (subscription, d) in &m.deliveries {
-                let waiting = matches!(d.state, DeliveryState::Waiting { .. });
+                let waiting = d.state == DeliveryState::Waiting;
                 if let (Some(s), true) = (subscription, waiting && d.failures >= max) {
                     due.push((m.env.id, s.clone()));
                 }
@@ -1084,7 +1131,7 @@ impl<S: RecordStore> Queue<S> {
         };
         let base = self.policies.settings(&m.env.topic).backoff;
         match m.deliveries.get(&Some(subscription.clone())) {
-            Some(d) if matches!(d.state, DeliveryState::Waiting { .. }) => {
+            Some(d) if d.state == DeliveryState::Waiting => {
                 let until = mono.saturating_add(backoff(base, d.failures));
                 m.run.not_before.insert(subscription, until);
             }
@@ -1260,10 +1307,8 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
                     payload,
                 };
                 for (_, d) in &mut rec.deliveries {
-                    if switches.snapshot_drops_hold
-                        && matches!(d.state, DeliveryState::Waiting { .. })
-                    {
-                        d.state = DeliveryState::Waiting { held: false };
+                    if switches.snapshot_drops_hold {
+                        d.hold = None;
                     }
                     if switches.snapshot_drops_failures {
                         d.failures = 0;

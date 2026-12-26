@@ -214,14 +214,24 @@ pub enum DeadReason {
     TooManyAttempts,
 }
 
+/// Why a delivery is held: not offered, and not replayed, until somebody
+/// calls [`unhold`](crate::Queue::unhold).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HoldReason {
+    /// A consumer gave it back and asked for it to wait.
+    Backoff,
+    /// The log was torn or salvaged, so records about this delivery may be
+    /// gone: it may have been delivered, acknowledged or withdrawn already.
+    /// **Only a person, or the consumer's own record of what it did, may lift
+    /// this.** Never lift it from a retry loop.
+    Torn,
+}
+
 /// Where one delivery is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeliveryState {
-    /// To be offered; with `held`, not until `unhold`.
-    Waiting {
-        /// Not claimable.
-        held: bool,
-    },
+    /// To be offered, unless it is held ([`DeliveryView::hold`]).
+    Waiting,
     /// Somebody has the right to acknowledge it.
     Leased,
     /// Acknowledged; its compact key is still occupied.
@@ -259,6 +269,8 @@ pub struct DeliveryView {
     pub failures: u8,
     /// The fence of its latest lease; 0 before any.
     pub fence: u64,
+    /// Why it is held, if it is.
+    pub hold: Option<HoldReason>,
 }
 
 /// A message as seen from outside. Ended messages keep only the summary
@@ -304,6 +316,9 @@ pub struct DeadLetter {
     pub failures: u8,
     /// When, if there was a clock.
     pub at: Option<WallSecs>,
+    /// Why it is held, if it is. A [`HoldReason::Torn`] dead letter cannot be
+    /// replayed until `unhold`.
+    pub hold: Option<HoldReason>,
 }
 
 /// Narrows what `claim_next` may return.

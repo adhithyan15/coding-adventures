@@ -210,7 +210,7 @@ fn lapsed_lease_is_dead(switches: Switches) {
     clocks.mono.set(10_000);
     assert_eq!(q.renew(&old), Err(QueueError::StaleClaim));
     assert_eq!(q.ack(&old), Err(QueueError::StaleClaim));
-    assert_eq!(q.release(&old, false), Err(QueueError::StaleClaim));
+    assert_eq!(q.release(&old, None), Err(QueueError::StaleClaim));
     // `claim_next` alone redelivers it, under a new fence.
     let new = token(&mut q);
     assert_eq!(new.id, old.id);
@@ -306,6 +306,19 @@ fn fault_one(op: MediumOp, effect: MediumEffect, skip: u32) -> bool {
         assert!(q.get(*id).is_some(), "{op:?} {effect:?} {skip}: lost");
     }
     assert_eq!(q.ack(&old), Err(QueueError::StaleClaim));
+    // Lost records hold everything until somebody lifts it; do so.
+    let held: Vec<MessageId> = ids
+        .iter()
+        .copied()
+        .filter(|&id| q.get(id).unwrap().deliveries[0].hold == Some(HoldReason::Torn))
+        .collect();
+    if !held.is_empty() {
+        assert_eq!(held.len(), ids.len(), "{op:?} {effect:?} {skip}");
+        assert_eq!(claim(&mut q).unwrap(), Claim::Empty);
+        for id in held {
+            q.unhold(id, &name()).unwrap();
+        }
+    }
     let mut ended = 0;
     while let Claim::Message(c) = claim(&mut q).unwrap() {
         q.ack(&c.token).unwrap();
@@ -389,7 +402,7 @@ fn two_workers(script: &[Step], switches: Switches) -> bool {
                     let answer = match next {
                         Step::Ack(_) => q.ack(&token),
                         Step::Renew(_) => q.renew(&token),
-                        _ => q.release(&token, false),
+                        _ => q.release(&token, None),
                     };
                     // A standing lease is accepted, a lapsed one refused.
                     let expected = match now < until {
@@ -544,7 +557,7 @@ fn a_filling_log_is_compacted_and_keeps_what_is_live() {
     let (mut q, ids) = seeded(&mut medium, &clocks, Switches::SOUND);
     for _ in 0..600 {
         let held = token(&mut q);
-        q.release(&held, false).unwrap();
+        q.release(&held, None).unwrap();
         q.maintain().unwrap();
     }
     drop(q);

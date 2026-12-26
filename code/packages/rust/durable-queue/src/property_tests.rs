@@ -337,9 +337,9 @@ fn damage_is_detected(switches: Switches, script: &[Act], at: (u16, u32, u8)) ->
     let opened = Mutant(switches).open(&mut medium, LIMITS, config(), clocks);
     match opened {
         Err(_) => true,
-        Ok((mut q, _)) => [*model, *before]
+        Ok((mut q, reopened)) => [*model, *before]
             .iter()
-            .any(|m| shows(&mut q, &m.reopened()) == Ok(true)),
+            .any(|m| shows(&mut q, &after_open(m, &reopened)) == Ok(true)),
     }
 }
 

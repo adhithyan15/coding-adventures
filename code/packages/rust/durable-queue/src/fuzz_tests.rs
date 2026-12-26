@@ -53,6 +53,7 @@ fn longest() -> Vec<Record> {
             },
             failures: u8::MAX,
             fence: u64::MAX,
+            hold: Some(HoldReason::Torn),
         };
         (SubscriptionId::new(&[n; 32]), delivery)
     };
@@ -76,9 +77,10 @@ fn longest() -> Vec<Record> {
         Record::Release {
             id,
             subscription: subscription.clone(),
-            held: true,
+            hold: Some(HoldReason::Torn),
             at,
         },
+        Record::TornHold,
         Record::Unhold {
             id,
             subscription: subscription.clone(),

@@ -92,9 +92,10 @@ fn history(id: u64, state: MessageState) -> Record {
 #[test]
 fn records_that_cannot_follow_are_refused_and_change_nothing() {
     let waiting = Delivery {
-        state: DeliveryState::Waiting { held: false },
+        state: DeliveryState::Waiting,
         failures: 0,
         fence: 0,
+        hold: None,
     };
     let one = ItemId(1);
     let transfer = |to: &[u8]| Record::Transfer {
