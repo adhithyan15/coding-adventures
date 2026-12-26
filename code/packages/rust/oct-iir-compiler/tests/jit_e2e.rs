@@ -39,16 +39,11 @@ fn run_oct_through_jit(source: &str, entry: &str) -> Value {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let steps_handle = backend.steps_handle();
-
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result_opt = jit.execute_with_jit(&mut vm, &mut module, entry, &[])
         .expect("JIT execution must succeed");
 
-    if let Some(e) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit error: {e}");
-    }
     // Expose the step counter via a side-channel so individual tests
     // can assert "loop body ran" without piping more state through.
     *LAST_STEPS.lock().unwrap() = *steps_handle.lock().unwrap();

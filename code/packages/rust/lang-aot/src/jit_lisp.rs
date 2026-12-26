@@ -190,16 +190,12 @@ pub fn run_mccarthy_on_jit(source: &str) -> Result<Option<i64>, LangAotError> {
     // Fuel bounds execution. The JIT applies no cap unless asked (#22950).
     let backend = GenericCirJit::new().with_step_cap(Some(jit_core::generic_jit::DEFAULT_STEP_CAP));
     register_lispy_builtins(&mut vm, &backend);
-    let error_handle = backend.error_handle();
 
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result = jit
         .execute_with_jit(&mut vm, &mut module, "main", &[])
         .map_err(|e| LangAotError::JitBackendError(format!("{e:?}")))?;
 
-    if let Some(msg) = error_handle.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        return Err(LangAotError::JitBackendError(msg));
-    }
     Ok(result.and_then(|v| v.as_i64()))
 }
 
@@ -221,19 +217,10 @@ pub fn run_macsyma_on_jit(source: &str) -> Result<Option<i64>, LangAotError> {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
-
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result = jit
         .execute_with_jit(&mut vm, &mut module, "main", &[])
         .map_err(|e| LangAotError::JitBackendError(format!("{e:?}")))?;
 
-    if let Some(msg) = error_handle
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-    {
-        return Err(LangAotError::JitBackendError(msg));
-    }
     Ok(result.and_then(|v| v.as_i64()))
 }

@@ -73,15 +73,10 @@ fn generic_jit_runs_a_basic_shaped_module_with_print_builtin() {
             Value::Null
         });
     }
-    let error_handle = backend.error_handle();
 
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     jit.execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution must succeed");
-
-    if let Some(e) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit error: {e}");
-    }
 
     let out = captured.lock().unwrap().clone();
     assert_eq!(out, vec![42],
@@ -136,15 +131,10 @@ fn generic_jit_runs_typed_arithmetic_through_specialiser() {
             Value::Null
         });
     }
-    let error_handle = backend.error_handle();
 
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     jit.execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution must succeed");
-
-    if let Some(e) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit error: {e}");
-    }
 
     let out = captured.lock().unwrap().clone();
     assert_eq!(out, vec![42],

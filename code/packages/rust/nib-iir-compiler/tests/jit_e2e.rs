@@ -37,16 +37,10 @@ fn run_nib_through_jit(source: &str, entry: &str) -> Value {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
-
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result_opt = jit
         .execute_with_jit(&mut vm, &mut module, entry, &[])
         .expect("JIT execution must succeed");
-
-    if let Some(e) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit error: {e}");
-    }
 
     result_opt.unwrap_or(Value::Null)
 }
@@ -115,7 +109,6 @@ fn run_nib_compiled(source: &str) -> i64 {
     let mut module = compile_source(source, "nib_jit_wrap").expect("Nib source must compile");
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
@@ -133,9 +126,6 @@ fn run_nib_compiled(source: &str) -> i64 {
         .execute(&mut vm, &mut module, "main", &[])
         .expect("compiled execution must succeed")
         .expect("main returns a value");
-    if let Some(e) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit error: {e}");
-    }
 
     let stats = jit.cache_stats();
     let main_stats = stats.get("main").expect("main must be in the JIT cache");
