@@ -848,8 +848,10 @@ from the frame dimensions**:
 1. `width != 0` and `height != 0`;
 2. `width * height <= DecodeLimits::max_pixels` (default `4096 * 4096`);
 3. the RGBA buffer `width * height * 4` and the plane padded to whole blocks,
-   `ceil(width/8)*8 * ceil(height/8)*8`, are computed with checked arithmetic;
-   overflow is an error even if a caller raised `max_pixels` very high.
+   `ceil(width/8)*8 * ceil(height/8)*8`, are computed with checked arithmetic.
+   It is an error if a size overflows, or if the RGBA buffer or one `f32`
+   plane would be larger than `isize::MAX` bytes, even if a caller raised
+   `max_pixels` very high.
 
 A scan (SOS) with no accepted SOF0 before it is an error. With the default cap
 the decoder's largest buffers are the RGBA output (64 MiB) and three `f32`

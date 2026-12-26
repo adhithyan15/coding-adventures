@@ -46,6 +46,11 @@ impl Default for DecodeLimits {
     }
 }
 
+/// A buffer's size in bytes, if it did not overflow and Rust can ask for it.
+fn allocatable(bytes: Option<usize>) -> Option<usize> {
+    bytes.filter(|&n| n <= isize::MAX as usize)
+}
+
 /// The sizes of everything the decoder allocates for one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FrameLayout {
@@ -84,14 +89,19 @@ impl FrameLayout {
         };
 
         // A caller may raise the cap far enough for these to overflow, so
-        // each product is checked rather than trusted to the cap.
+        // each size is checked rather than trusted to the cap. The limit is
+        // in bytes and is `isize::MAX`, not `usize::MAX`: asking `vec!` for
+        // more panics with "capacity overflow".
         let blocks_wide = w.div_ceil(8);
         let blocks_tall = h.div_ceil(8);
         let padded = blocks_wide.checked_mul(8).and_then(|padded_width| {
             let plane_len = padded_width.checked_mul(blocks_tall.checked_mul(8)?)?;
+            // Each plane holds `f32` samples, four bytes apiece.
+            allocatable(plane_len.checked_mul(std::mem::size_of::<f32>()))?;
             Some((padded_width, plane_len))
         });
-        let (Some((padded_width, plane_len)), Some(rgba_len)) = (padded, pixels.checked_mul(4))
+        let (Some((padded_width, plane_len)), Some(rgba_len)) =
+            (padded, allocatable(pixels.checked_mul(4)))
         else {
             return Err("JPEG: frame size overflows".to_string());
         };
@@ -142,6 +152,29 @@ mod tests {
         // on 32-bit the pixel count itself overflows. Both are errors.
         let huge = FrameLayout::plan(u32::MAX, u32::MAX, &capped(usize::MAX));
         assert!(huge.is_err(), "{huge:?}");
+    }
+
+    /// No buffer may exceed `isize::MAX` bytes: `vec!` panics on a larger
+    /// request instead of failing. The shapes are built from the pointer
+    /// width, so this exercises the same edges on 32-bit and 64-bit targets.
+    #[test]
+    fn buffers_larger_than_isize_max_bytes_are_refused() {
+        let unlimited = capped(usize::MAX);
+        // width = 2^(BITS/2 - 1), height near width / 2, so that
+        // width * height sits just around isize::MAX / 4.
+        let width = 1u32 << (usize::BITS / 2 - 1);
+        let height = width / 2;
+
+        // RGBA is exactly one byte past isize::MAX, without wrapping usize.
+        assert!(FrameLayout::plan(width, height, &unlimited).is_err());
+        // RGBA fits, but block padding rounds the height back up, so one
+        // f32 plane does not.
+        assert!(FrameLayout::plan(width, height - 1, &unlimited).is_err());
+        // One whole block row fewer and every buffer fits.
+        let frame = FrameLayout::plan(width, height - 8, &unlimited).unwrap();
+        let largest = isize::MAX as usize;
+        assert!(frame.rgba_len <= largest);
+        assert!(frame.plane_len * std::mem::size_of::<f32>() <= largest);
     }
 
     /// Exhaustive proof of the size bounds under the default cap.
