@@ -492,6 +492,14 @@ fn x_a_layout_indexing_with_a_string() {
         "( bodies[i][\"lenght\"] )",
         "( bodies[\"lenght\"] )",
         "( bodies[((\"lenght\"))] )",
+        "( bodies[false || \"lenght\"] )",
+        "( bodies[0 || \"lenght\"] )",
+        "( bodies[i && \"lenght\"] )",
+        "( bodies[i][!i || \"lenght\"] )",
+        "( bodies[(false) || (\"lenght\")] )",
+        "( bodies[!\"x\"] )",
+        // Still inside the outer index after an inner one has closed.
+        "( bodies[bodies[i] || \"lenght\"] )",
     ] {
         let mut files = common::accordion();
         assert!(files.sources.mll.1.contains("( bodies[i] )"));
@@ -505,5 +513,21 @@ fn x_a_layout_indexing_with_a_string() {
             "{new}: {}",
             common::report(&found)
         );
+    }
+}
+
+/// Strings outside an index, and indexes without strings, are not member reads.
+#[test]
+fn a_string_outside_an_index_is_not_a_member_read() {
+    for new in [
+        "( bodies[i] == \"x\" )",
+        "( bodies[0.5] )",
+        "( bodies[bodies[i]] )",
+    ] {
+        let mut files = common::accordion();
+        files.sources.mll.1 = files.sources.mll.1.replacen("( bodies[i] )", new, 1);
+        assert!(files.sources.mll.1.contains(new), "{new}");
+        let found = mosaic_warrant_gate::check_component(&files);
+        assert!(found.is_empty(), "{new}: {}", common::report(&found));
     }
 }
