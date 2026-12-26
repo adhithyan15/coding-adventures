@@ -1,4 +1,4 @@
-### Added — native table keyboard activation
+### Added â€” native table keyboard activation
 
 Native table arrows invoke the target cell's unique authored container action
 using the current row VM, then reacquire focus after adapter updates. Inputs
