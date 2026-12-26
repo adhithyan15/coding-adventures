@@ -153,10 +153,17 @@ clone dies with the container. Trailers travel with the branch.
 
 ## Review before every push
 
-CLAUDE.md, Workflow: "Before pushing code, always run `/security-review` [...]
-Do not push until the review passes." **That covers warehouse branches.** The
-owner has not relaxed it (see [open question 2](#open-questions-for-the-owner)).
-The secret scan and the trigger check are extra gates on top of the review, not
+**Settled: every push of code needs a passed security review of exactly the
+commits it publishes, warehouse backup pushes included.** The owner,
+2026-12-26:
+
+> "Just because I had asked you to push doesn't mean you get to YOLO on
+> security reviews. So, please review any code before you push"
+
+A request to push never waives the review. The warehouse waives the CI gate,
+not review. This is CLAUDE.md's Workflow rule ("Before pushing code, always run
+`/security-review` [...] Do not push until the review passes."). The secret
+scan and the trigger check are extra gates on top of the review, not
 substitutes.
 
 So commit as often as you like, and push each time a review of what is unpushed
@@ -187,8 +194,9 @@ is reclaimed. **Durable means committed and pushed.** The owner, 2026-12-26:
 
 > "You can always push branches up to Github. You just don't have to open PRs."
 
-So a warehouse push **never waits for the CI queue**. It does wait for its
-review, the scan and the trigger check. Push as soon as they pass. The
+That is about PRs and the CI gate, not review. So a warehouse push **never
+waits for the CI queue**. It does wait for its review, the scan and the trigger
+check. Push as soon as they pass. The
 repository is public and a pushed commit cannot be reliably withdrawn.
 
 ### Private items
@@ -210,7 +218,7 @@ note. Never push `refs/notes/*` or use `--mirror`. After its PR merges, remove
 the note (`git notes --ref=warehouse-private remove <commit>`); a child that
 still holds the original commits stays refused, so replay the child's own change
 onto `main` under a new name. Whether an ordinary reviewed security fix may be
-warehoused is [open question 6](#open-questions-for-the-owner).
+warehoused is [open question 5](#open-questions-for-the-owner).
 
 ### The secret scan
 
@@ -1053,26 +1061,18 @@ gate is agreed and lives in #23732's body.
 1. **Keep the coordinator's < 50 open-PRs condition?** (51 are open now, so it
    blocks.) The owner, to one session: "You need to pounce when CI has less
    than 50 PRs open. That is the sweet spot". **Now:** the coordinator keeps it.
-2. **Is a full security review needed before a branch-only push?**
-   - CLAUDE.md: "Before pushing code, always run `/security-review` to have a
-     sub-agent perform a security code review. Do not push until the review
-     passes."
-   - The owner: "You can always push branches up to Github. You just don't have
-     to open PRs." This is about PRs; it does not mention review.
-
-   **Now:** yes, before every push.
-3. **Stack record.** Commit trailers, or a pinned GitHub issue? No owner
+2. **Stack record.** Commit trailers, or a pinned GitHub issue? No owner
    statement. Trailers travel with the branch; an issue is one view across
    sessions. **Now:** trailers for the stack, #23732 for releases.
-4. **Disk.** "Keep at least 200 GB free" (cannot hold in a cloud container of
+3. **Disk.** "Keep at least 200 GB free" (cannot hold in a cloud container of
    about 250 GB; it may be meant for local machines), against the watermarks
    "start above 20 GB, stop below 15 GB, delete build output below 10 GB".
    **Now:** the watermarks.
-5. **Fixes to open PRs while the gate is closed.** Some drafts allow a batched
+4. **Fixes to open PRs while the gate is closed.** Some drafts allow a batched
    push that turns a red PR green, repairs `main` or resolves a conflict.
    **Now:** not allowed; a push to an open PR waits for the queue to be under
    the gate.
-6. **Early disclosure of security fixes.** One draft warehouses reviewed
+5. **Early disclosure of security fixes.** One draft warehouses reviewed
    security fixes while nothing is published ("Nothing is released yet", owner);
    another never pushes an unreported vulnerability's fix. **Now:** a fix that
    must stay private is not pushed.
