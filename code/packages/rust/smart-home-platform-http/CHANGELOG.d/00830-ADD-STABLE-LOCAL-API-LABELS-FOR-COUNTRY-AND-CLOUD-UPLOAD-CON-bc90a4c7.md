@@ -1,0 +1,1 @@
+- Add stable local API labels for country and cloud-upload configuration.

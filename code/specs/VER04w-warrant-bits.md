@@ -946,7 +946,9 @@ top-level document as well. A hardware document at the top level would be fed to
 readers that must not see one.
 
 Slice 2 adds a test that no top-level `code/specs/*.warrant` declares
-`profile hardware`. Fixtures follow `warrant-profile-algorithm-v1`: one file per
+`profile hardware`. Those readers, and that test, now also cover the contracts
+`code/specs/contracts/<c>/<c>.warrant` (VER37 D18), so a hardware document
+may not live there either. Fixtures follow `warrant-profile-algorithm-v1`: one file per
 case with `-- expect:` on line 1. One shared fixture, `lane-refusal.warrant`,
 is the document every lane test uses, so a later non-Rust change can pin the
 same case.

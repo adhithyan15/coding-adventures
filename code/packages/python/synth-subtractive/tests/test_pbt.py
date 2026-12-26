@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from synth_subtractive import (
     MAX_UNISON,
     MAX_VOICES,
@@ -226,3 +232,14 @@ def test_pbt_voice_allocator_and_synth_chunk_invariance() -> None:
         cr = cr1 + cr2
         assert wl == cl
         assert wr == cr
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-subtractive/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

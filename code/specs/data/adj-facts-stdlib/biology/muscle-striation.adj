@@ -31,12 +31,14 @@
 %
 % This is a native `table` (ADJ-TABLES RS-5, an ordinary two-column EXACT
 % lookup): each `row` lowers to a ground relation `muscle_striated(muscle,
-% striated)` carrying the citation, so the lookup above is the ordinary SLD
-% binding query — the engine returns the striation fact WITH its source, on
-% the CPU, with zero model calls. All three muscle types `muscle-types.adj`
-% ships have a striation fact stated in this SAME cited span, so this
-% sibling covers the full three-type domain with no abstention. The query
-% also runs BACKWARD — bind `no` and recall the one non-striated type:
+% striated)` carrying the provenance that row states in its own `{ … }` block,
+% and the envelope's for whatever the row does not state, so the lookup above
+% is the ordinary SLD binding query — the engine returns the striation fact
+% WITH its source, on the CPU, with zero model calls. All three muscle types
+% `muscle-types.adj` ships have a striation fact stated in this SAME cited
+% span, so this sibling covers the full three-type domain with no abstention.
+% The query also runs BACKWARD — bind `no` and recall the one non-striated
+% type:
 %
 %     ? muscle_striated($Muscle, no)
 %       % smooth

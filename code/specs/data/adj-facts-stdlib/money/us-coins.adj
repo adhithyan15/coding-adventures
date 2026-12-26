@@ -44,8 +44,9 @@
 %                    pennies to equal a dollar!"
 %                                             https://kids.usmint.gov/about-the-mint/dollar
 %
-% ADJ `table` carries ONE provenance envelope per table (per-row provenance is a
-% documented future extension — ADJ-TABLES §6), so the `source`/`locator` below
+% An ADJ `table` has one envelope `source`, and a row may also carry its own
+% `{ … }` block (ADJ-TABLES RS-5e). This table's rows carry none, so the
+% `source`/`locator` below
 % cite the Mint's Coin Classroom hub, whose "Circulating Coins" section
 % enumerates exactly these six denominations; the per-row byte-quotes above pin
 % each individual value to its own U.S. Mint page. (See ../README.md; ADJ-TABLES.md;

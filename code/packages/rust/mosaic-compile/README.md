@@ -88,6 +88,8 @@ authored appearance in every backend.
 Passing `--package-manifest <mosaic-package.toml>` also resolves bare component
 names listed as sibling exports in that manifest. Names that are neither kernel
 primitives nor declared package exports remain explicit compilation errors.
+A manifest that cannot be read or parsed (a misspelled key, say) stops the
+build with exit status 1, whatever the backend.
 For HTML, Web Component, and React pipeline builds, the manifest's
 `[styles].token_palette` is loaded relative to the manifest directory before
 the selected stylesheet is compiled.

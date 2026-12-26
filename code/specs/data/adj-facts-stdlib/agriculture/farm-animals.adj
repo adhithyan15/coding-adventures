@@ -12,11 +12,13 @@
 %     ? farm_animal_product(sheep, $Product)        % wool
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `farm_animal_product(animal, product)` carrying the table's citation,
-% so the lookup above is the ordinary SLD binding query — the engine returns the
-% product WITH its source, on the CPU, with zero model calls, and abstains on any
-% animal that is not one of the recorded ones (ask it about a `tiger` and it stays
-% honestly silent rather than inventing a product).
+% relation `farm_animal_product(animal, product)` carrying the provenance that
+% row states in its own `{ … }` block, and the envelope's for whatever the row
+% does not state, so the lookup above is the ordinary SLD binding query — the
+% engine returns the product WITH its source, on the CPU, with zero model
+% calls, and abstains on any animal that is not one of the recorded ones (ask
+% it about a `tiger` and it stays honestly silent rather than inventing a
+% product).
 %
 % The farm-animal → product pairs shipped here, as a truth table:
 %

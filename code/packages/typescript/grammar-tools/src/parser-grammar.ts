@@ -345,6 +345,13 @@ export const MAX_RELEX_RULES = 4096;
 /** Most `from` terminals one relex rule may list. */
 export const MAX_RELEX_FROM = 64;
 
+/**
+ * Most (target, from) pairs one `relex:` section may declare in all. The
+ * rule cap and the per-rule source cap alone allow 4096 x 64 = 262,144
+ * pairs, and the parser's tables grow with them (#22360, #22384).
+ */
+export const MAX_RELEX_PAIRS = 4096;
+
 /** Longest relex line accepted, in characters, before any matching. */
 const MAX_RELEX_LINE = 4096;
 
@@ -421,6 +428,14 @@ function extractRelexSection(
     if (relex!.length >= MAX_RELEX_RULES) {
       throw new ParserGrammarError(
         `Too many relex rules (max ${MAX_RELEX_RULES})`,
+        lineNumber,
+      );
+    }
+    // Checked before the pairs are recorded, so seenPairs never holds more
+    // than MAX_RELEX_PAIRS entries.
+    if (seenPairs.size + rule.from.length > MAX_RELEX_PAIRS) {
+      throw new ParserGrammarError(
+        `Too many relex (target, from) pairs (max ${MAX_RELEX_PAIRS})`,
         lineNumber,
       );
     }
