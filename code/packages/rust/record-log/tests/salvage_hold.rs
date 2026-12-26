@@ -100,8 +100,8 @@ fn damaged_images() -> Vec<(&'static str, MemoryMedium)> {
                 GEOMETRY,
                 &[
                     join(&[header(0, 1, 0, 0), data(1, 1, "a"), spoil(data(1, 2, "b"))]),
-                    join(&[header(0, 2, 1, 82), data(2, 3, "c")]),
-                    join(&[header(0, 3, 2, 57), data(3, 4, "d")]),
+                    join(&[header(0, 2, 1, 90), data(2, 3, "c")]),
+                    join(&[header(0, 3, 2, 65), data(3, 4, "d")]),
                 ],
             ),
         ),
@@ -127,8 +127,8 @@ fn damaged_images() -> Vec<(&'static str, MemoryMedium)> {
                 GEOMETRY,
                 &[
                     join(&[header(0, 1, 0, 0), data(1, 1, "a")]),
-                    join(&[header(0, 3, 2, 32), data(3, 2, "c")]),
-                    join(&[header(0, 4, 3, 57), data(4, 3, "d")]),
+                    join(&[header(0, 3, 2, 40), data(3, 2, "c")]),
+                    join(&[header(0, 4, 3, 65), data(4, 3, "d")]),
                 ],
             ),
         ),
@@ -394,8 +394,8 @@ fn salvages_own_records_do_not_end_the_mark() {
 /// other follower was written before the salvage, so the log is damaged.
 #[test]
 fn an_older_segment_cannot_end_the_mark() {
-    let marker = header(SALVAGED, 2, 1, 57);
-    let older = [header(0, 3, 2, 32), record(3, DATA, 2, b"old")].concat();
+    let marker = header(SALVAGED, 2, 1, 65);
+    let older = [header(0, 3, 2, 40), record(3, DATA, 2, b"old")].concat();
     let first = [header(0, 1, 0, 0), record(1, DATA, 1, b"a")].concat();
     let medium = image(GEOMETRY, &[first, marker, older]);
     assert_eq!(
@@ -419,7 +419,7 @@ fn an_older_segment_cannot_end_the_mark_after_a_closed_snapshot() {
         record(1, END, 1, b""),
     ]
     .concat();
-    let older = [header(0, 2, 1, 56), record(2, DATA, 2, b"old")].concat();
+    let older = [header(0, 2, 1, 64), record(2, DATA, 2, b"old")].concat();
     let medium = image(GEOMETRY, &[marker, older]);
     assert_eq!(
         look(&medium),
@@ -437,7 +437,7 @@ fn salvage_without_room_for_the_mark_changes_nothing() {
     let mut medium = damaged_images().remove(1).1;
     // Fill the three free segments with segments to be discarded.
     for (slot, g) in [(3u16, 4u64), (4, 5), (5, 6)] {
-        medium.overwrite(slot, 0, &header(0, g, g - 1, 32));
+        medium.overwrite(slot, 0, &header(0, g, g - 1, 40));
     }
     let before: Vec<Vec<u8>> = (0..6).map(|s| medium.segment(s).to_vec()).collect();
     assert_eq!(salvage(&mut medium), Err(Error::Full));
@@ -451,7 +451,7 @@ fn salvage_without_room_for_the_mark_changes_nothing() {
 fn a_torn_mark_in_the_last_free_segment_can_be_retried() {
     let mut damaged = damaged_images().remove(1).1;
     for (slot, g) in [(3u16, 4u64), (4, 5)] {
-        damaged.overwrite(slot, 0, &header(0, g, g - 1, 32));
+        damaged.overwrite(slot, 0, &header(0, g, g - 1, 40));
     }
     let mut faults = FaultPlan::new();
     faults.queue(MediumOp::Append, MediumEffect::TornAppend { keep: 9 });
@@ -504,7 +504,7 @@ fn salvage_marks_only_what_it_cut() {
 fn old_flagged_segments_are_not_taken_for_the_mark() {
     let lost = [header(0, 3, 2, 0), record(3, DATA, 1, b"a")].concat();
     for (name, old) in [
-        ("another generation chain", header(SALVAGED, 6, 5, 32)),
+        ("another generation chain", header(SALVAGED, 6, 5, 40)),
         ("a snapshot", header(SALVAGED | SNAPSHOT, 7, 0, 0)),
         (
             "a record",

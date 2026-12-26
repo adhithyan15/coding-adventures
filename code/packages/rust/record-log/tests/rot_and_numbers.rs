@@ -152,7 +152,7 @@ fn a_rotted_byte_never_hides_a_lost_hold() {
     let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
     log.append(b"first").unwrap();
     drop(log);
-    medium.overwrite(0, 61, &[0; 3]);
+    medium.overwrite(0, 69, &[0; 3]);
     let (mut log, r) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
     assert_eq!(r.tail, Tail::Torn);
     log.append(b"hold").unwrap();
@@ -190,9 +190,12 @@ fn salvage_never_reuses_a_dropped_number() {
     assert!(at.lsn.0 > 70, "{at:?}");
 }
 
-/// A compaction handed out positions and then died. Their numbers are spent.
+/// A compaction handed out positions and then died (DQ00 rule 4). The next
+/// process does not issue them again, and once anything has been written the
+/// numbers are on the medium for good. (If that process dies first, they may
+/// recur: those positions never became valid.)
 #[test]
-fn an_abandoned_compaction_never_gives_its_numbers_back() {
+fn an_abandoned_compactions_numbers_are_kept_once_anything_is_written() {
     for (op, skip) in [
         (MediumOp::Append, 1),
         (MediumOp::Append, 2),
@@ -212,12 +215,27 @@ fn an_abandoned_compaction_never_gives_its_numbers_back() {
         drop(log);
         let spent = source.1.iter().map(|p| p.lsn.0).max().unwrap_or(1);
         let mut medium = faulty.reboot();
-        for round in 0..2 {
-            let (_, r) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
-            assert!(round == 0 || r.tail == Tail::Clean, "{op:?} {skip}");
-        }
         let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
         let at = log.append(b"next").unwrap();
         assert!(at.lsn.0 > spent, "{op:?} {skip}: {at:?} after {spent}");
+        drop(log);
+        let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+        assert!(log.append(b"later").unwrap().lsn.0 > at.lsn.0);
     }
+}
+
+/// Numbers of records a completed compaction dropped are remembered by the
+/// segment headers alone.
+#[test]
+fn a_header_remembers_numbers_whose_records_are_gone() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    let last = (0..3)
+        .map(|_| log.append(b"x").unwrap().lsn.0)
+        .max()
+        .unwrap();
+    log.compact(&mut Keep(vec![], Vec::new())).unwrap();
+    drop(log);
+    let (mut log, _) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+    assert!(log.append(b"next").unwrap().lsn.0 > last + 1);
 }

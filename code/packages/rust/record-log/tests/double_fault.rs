@@ -160,7 +160,7 @@ fn salvage_survives_a_process_crash_and_then_a_power_cut() {
         GEOMETRY,
         &[
             [header(0, 1, 0, 0), record(1, DATA, 1, b"a"), spoiled].concat(),
-            [header(0, 2, 1, 82), record(2, DATA, 3, b"c")].concat(),
+            [header(0, 2, 1, 90), record(2, DATA, 3, b"c")].concat(),
         ],
     );
     let salvage = |m: &mut FaultyMedium| {

@@ -67,9 +67,9 @@ pub(crate) struct Analysis {
     pub abandoned_snapshot: bool,
     pub discarded_bytes: u64,
     pub last_lsn: u64,
-    /// The number reached before the last snapshot began. Below `last_lsn` and
-    /// with `abandoned_snapshot` set, numbers are about to be forgotten.
-    pub lsn_before_snapshot: u64,
+    /// The part of `last_lsn` that the kept segments themselves remember: it
+    /// leaves out an abandoned snapshot, which is about to be erased.
+    pub kept_lsn: u64,
     /// The last kept segment has damage, not just a torn tail.
     pub last_damaged: bool,
     /// The log was salvaged and the caller has appended nothing since.
@@ -240,39 +240,44 @@ fn discard_on_show<M: LogMedium>(
     Ok(false)
 }
 
+/// May this segment serve as a salvage mark: flagged, with no data record, and
+/// with no good record beyond what was accepted of it?
+pub(crate) fn reusable_mark<M: LogMedium>(
+    reader: &mut Reader<'_, M>,
+    segment: &Segment,
+) -> Result<bool, LogError<M::Error>> {
+    if !segment.header.is_salvaged() || segment.has_data {
+        return Ok(false);
+    }
+    let Some(used) = reader.used_end(segment.index, segment.end)? else {
+        return Ok(true);
+    };
+    let generation = segment.header.generation;
+    Ok(!reader.newer_record_after(segment.index, generation, segment.end, None, used, 0)?)
+}
+
 /// Is this the marker of a salvage with no valid prefix: flagged, linked to
-/// nothing, holding at most its mark record, whole or torn?
+/// nothing, holding at most its mark record, whole or torn? The number is the
+/// highest it remembers.
 fn bare_marker<M: LogMedium>(
     reader: &mut Reader<'_, M>,
     segment: &Segment,
-) -> Result<Option<Segment>, LogError<M::Error>> {
+) -> Result<Option<(Segment, u64)>, LogError<M::Error>> {
     let header = segment.header;
     if !header.is_salvaged() || header.is_snapshot() || header.prev_generation != 0 {
         return Ok(None);
     }
     let mut marker = *segment;
+    let mut numbered = header.lsn_floor;
     let first = reader.layout.first;
-    let generation = header.generation;
-    Ok(match reader.record(segment.index, generation, first)? {
-        Found::Blank => reader
-            .used_end(segment.index, first)?
-            .is_none()
-            .then_some(marker),
-        Found::Record { head, size } if head.kind == KIND_MARK => {
-            marker.end = first + size;
-            reader
-                .used_end(segment.index, marker.end)?
-                .is_none()
-                .then_some(marker)
+    if let Found::Record { head, size } = reader.record(segment.index, header.generation, first)? {
+        if head.kind != KIND_MARK {
+            return Ok(None);
         }
-        Found::Record { .. } => None,
-        Found::Bad { size } => {
-            let used = reader.used_end(segment.index, first)?.unwrap_or(first);
-            let newer =
-                reader.newer_record_after(segment.index, generation, first, size, used, 0)?;
-            (!newer).then_some(marker)
-        }
-    })
+        marker.end = first + size;
+        numbered = numbered.max(head.lsn);
+    }
+    Ok(reusable_mark(reader, &marker)?.then_some((marker, numbered)))
 }
 
 /// The highest sequence number readable anywhere on the medium, including in
@@ -284,6 +289,7 @@ pub(crate) fn newest_lsn<M: LogMedium>(
     let mut newest = 0;
     for segment in survey(reader)?.segments {
         let (index, generation) = (segment.index, segment.header.generation);
+        newest = newest.max(segment.header.lsn_floor);
         let used = reader.used_end(index, reader.layout.first)?.unwrap_or(0);
         let mut at = reader.layout.first;
         while at < used {
@@ -479,10 +485,12 @@ pub(crate) fn analyze<M: LogMedium>(
             break;
         }
         if header.is_first() {
-            out.lsn_before_snapshot = order.last_lsn;
+            out.kept_lsn = order.last_lsn;
             order.in_snapshot = true;
             snapshot_start = out.kept.len();
         }
+        // Every record here is numbered above what had been issued before it.
+        order.last_lsn = order.last_lsn.max(header.lsn_floor);
         let limit = segments
             .get(i + 1)
             .filter(|next| header.generation.checked_add(1) == Some(next.header.generation))
@@ -506,6 +514,9 @@ pub(crate) fn analyze<M: LogMedium>(
         }
     }
     out.last_lsn = order.last_lsn;
+    if !order.in_snapshot {
+        out.kept_lsn = order.last_lsn;
+    }
 
     if order.in_snapshot && !out.kept.is_empty() {
         if snapshot_start > 0 || oldest.prev_generation == 0 {
@@ -515,8 +526,22 @@ pub(crate) fn analyze<M: LogMedium>(
                 out.discarded_bytes += u64::from(s.end);
             }
             out.kept.truncate(snapshot_start);
+            out.last_damaged = false;
         } else {
+            out.kept_lsn = order.last_lsn;
             out.close_snapshot = true;
+        }
+    }
+
+    // Salvage: a damaged last segment with no good record is a husk. Drop it,
+    // so that the mark takes its place and the salvage costs no segment.
+    if lenient && out.last_damaged {
+        if let Some(&last) = out.kept.last() {
+            if last.end == reader.layout.first && !reusable_mark(reader, &last)? {
+                out.kept.pop();
+                out.last_damaged = false;
+                out.close_snapshot &= !out.kept.is_empty();
+            }
         }
     }
 
@@ -524,7 +549,9 @@ pub(crate) fn analyze<M: LogMedium>(
     // segments. Keep it, so that trying again needs no further room.
     if lenient && out.kept.is_empty() {
         for s in &segments {
-            if let Some(marker) = bare_marker(reader, s)? {
+            if let Some((marker, numbered)) = bare_marker(reader, s)? {
+                out.last_lsn = out.last_lsn.max(numbered);
+                out.kept_lsn = out.kept_lsn.max(numbered);
                 out.kept.push(marker);
                 out.last_damaged = false;
                 break;

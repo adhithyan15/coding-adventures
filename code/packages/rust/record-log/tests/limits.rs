@@ -68,8 +68,8 @@ fn open_with_no_number_left_erases_nothing() {
         &[
             [header(0, 1, 0, 0), record(1, DATA, 1, b"a")].concat(),
             [
-                header(SNAPSHOT | FIRST, 2, 1, 57),
-                record(2, PART, u64::MAX - 1, b"a"),
+                header(SNAPSHOT | FIRST, 2, 1, 65),
+                record(2, PART, u64::MAX, b"a"),
             ]
             .concat(),
         ],

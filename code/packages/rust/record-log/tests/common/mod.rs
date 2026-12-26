@@ -26,12 +26,24 @@ pub const LIMITS: LogLimits = LogLimits {
 };
 
 pub fn header(flags: u16, generation: u64, prev: u64, prev_valid_end: u32) -> Vec<u8> {
+    header_floor(flags, generation, prev, prev_valid_end, 0)
+}
+
+/// A header that remembers sequence numbers up to `floor`.
+pub fn header_floor(
+    flags: u16,
+    generation: u64,
+    prev: u64,
+    prev_valid_end: u32,
+    floor: u64,
+) -> Vec<u8> {
     let mut b = b"RLG1".to_vec();
-    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
     b.extend_from_slice(&flags.to_le_bytes());
     b.extend_from_slice(&generation.to_le_bytes());
     b.extend_from_slice(&prev.to_le_bytes());
     b.extend_from_slice(&prev_valid_end.to_le_bytes());
+    b.extend_from_slice(&floor.to_le_bytes());
     let crc = crc32(&b);
     b.extend_from_slice(&crc.to_le_bytes());
     b

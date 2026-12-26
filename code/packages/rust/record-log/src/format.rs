@@ -1,11 +1,12 @@
 //! The bytes on the medium. All integers are little-endian.
 //!
 //! ```text
-//! segment header (32 bytes, padded to the write unit)
-//!    0  "RLG1"           4  version u16 = 1     6  flags u16 (1 snapshot,
+//! segment header (40 bytes, padded to the write unit)
+//!    0  "RLG1"           4  version u16 = 2     6  flags u16 (1 snapshot,
 //!                                                  2 first of it, 4 salvaged)
 //!    8  generation u64  16  prev_generation u64 (0 = none)
-//!   24  prev_valid_end u32                     28  crc u32 of bytes 0..28
+//!   24  prev_valid_end u32                     28  lsn_floor u64
+//!   36  crc u32 of bytes 0..36
 //!
 //! record (padded with zeros to the write unit)
 //!    0  length u32       4  kind u8              5  zero [3]
@@ -22,12 +23,12 @@
 
 use crate::crc::Crc32;
 
-pub(crate) const HEADER_LEN: usize = 32;
+pub(crate) const HEADER_LEN: usize = 40;
 pub(crate) const HEAD_LEN: usize = 20;
 pub(crate) const TRAILER_LEN: usize = 4;
 
 pub(crate) const MAGIC: [u8; 4] = *b"RLG1";
-pub(crate) const VERSION: u16 = 1;
+pub(crate) const VERSION: u16 = 2;
 
 /// The segment holds (part of) a snapshot.
 pub(crate) const FLAG_SNAPSHOT: u16 = 1;
@@ -68,6 +69,9 @@ pub(crate) struct Header {
     pub generation: u64,
     pub prev_generation: u64,
     pub prev_valid_end: u32,
+    /// The highest sequence number issued when the header was written. It
+    /// outlives the records, so no number is handed out twice.
+    pub lsn_floor: u64,
 }
 
 impl Header {
@@ -99,8 +103,9 @@ impl Header {
         b[8..16].copy_from_slice(&self.generation.to_le_bytes());
         b[16..24].copy_from_slice(&self.prev_generation.to_le_bytes());
         b[24..28].copy_from_slice(&self.prev_valid_end.to_le_bytes());
-        let crc = Crc32::new().update(&b[..28]).finish();
-        b[28..32].copy_from_slice(&crc.to_le_bytes());
+        b[28..36].copy_from_slice(&self.lsn_floor.to_le_bytes());
+        let crc = Crc32::new().update(&b[..36]).finish();
+        b[36..40].copy_from_slice(&crc.to_le_bytes());
         b
     }
 }
@@ -113,7 +118,7 @@ pub(crate) enum HeaderRead {
 }
 
 pub(crate) fn decode_header(b: &[u8; HEADER_LEN]) -> HeaderRead {
-    if b[0..4] != MAGIC || Crc32::new().update(&b[..28]).finish() != u32_at(b, 28) {
+    if b[0..4] != MAGIC || Crc32::new().update(&b[..36]).finish() != u32_at(b, 36) {
         return HeaderRead::Invalid;
     }
     let version = u16_at(b, 4);
@@ -125,6 +130,7 @@ pub(crate) fn decode_header(b: &[u8; HEADER_LEN]) -> HeaderRead {
         generation: u64_at(b, 8),
         prev_generation: u64_at(b, 16),
         prev_valid_end: u32_at(b, 24),
+        lsn_floor: u64_at(b, 28),
     };
     if header.is_sane() {
         HeaderRead::Valid(header)
@@ -196,6 +202,7 @@ mod hostile_format_tests {
             generation: 5,
             prev_generation: 4,
             prev_valid_end: 0,
+            lsn_floor: 0,
         };
         let valid = |h: Header| matches!(decode_header(&h.encode()), HeaderRead::Valid(_));
         assert!(valid(sane));

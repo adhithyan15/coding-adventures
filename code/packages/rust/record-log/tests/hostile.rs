@@ -100,7 +100,7 @@ fn the_crate_writes_and_reads_the_documented_format() {
         Position {
             lsn: Lsn(1),
             segment: 0,
-            offset: 32
+            offset: 40
         }
     );
     let expected = join(&[header(0, 1, 0, 0), record(1, DATA, 1, b"abc")]);
@@ -128,7 +128,7 @@ fn impossible_geometries_are_refused() {
         (with(|g| g.erased = 0x55), limits(8, 0)),
         (with(|g| g.segment_bytes = 32), limits(0, 0)),
         (with(|g| g.write_unit = u16::MAX), limits(8, 0)),
-        (GEOMETRY, limits(49, 1)),
+        (GEOMETRY, limits(41, 1)),
         (GEOMETRY, limits(u32::MAX, 1)),
         (GEOMETRY, limits(8, 4)),
     ];
@@ -138,10 +138,10 @@ fn impossible_geometries_are_refused() {
         assert_eq!(got, Err(LogError::BadGeometry), "{geometry:?} {limits:?}");
     }
     // The largest record that exactly fills a segment beside its header and a
-    // mark record (32 + 24 + 24 + 48 = 128) is fine.
+    // mark record (40 + 24 + 24 + 40 = 128) is fine.
     let medium = MemoryMedium::new(GEOMETRY);
-    let (mut log, _) = Log::open(medium, limits(48, 1), &mut |_, _| {}).unwrap();
-    assert!(log.append(&[7; 48]).is_ok());
+    let (mut log, _) = Log::open(medium, limits(40, 1), &mut |_, _| {}).unwrap();
+    assert!(log.append(&[7; 40]).is_ok());
 }
 
 #[test]
@@ -272,12 +272,12 @@ fn fake_media_enforce_the_contract() {
 #[test]
 fn a_newer_format_is_left_alone() {
     let mut h = header(0, 1, 0, 0);
-    h[4] = 2;
-    let crc = record_log::crc32(&h[..28]);
-    h[28..].copy_from_slice(&crc.to_le_bytes());
+    h[4] = 3;
+    let crc = record_log::crc32(&h[..36]);
+    h[36..].copy_from_slice(&crc.to_le_bytes());
     let mut medium = image(GEOMETRY, &[h]);
-    assert_eq!(open(&mut medium), Err(LogError::VersionUnsupported(2)));
-    assert_eq!(salvage(&mut medium), Err(LogError::VersionUnsupported(2)));
+    assert_eq!(open(&mut medium), Err(LogError::VersionUnsupported(3)));
+    assert_eq!(salvage(&mut medium), Err(LogError::VersionUnsupported(3)));
 }
 
 #[test]
@@ -326,7 +326,7 @@ fn sequence_numbers_and_generations_run_out_cleanly() {
 
     // Generation `u64::MAX` can be read but no segment can follow it.
     let segment = join(&[
-        header(FIRST | SNAPSHOT, u64::MAX, u64::MAX - 1, 32),
+        header(FIRST | SNAPSHOT, u64::MAX, u64::MAX - 1, 40),
         record(u64::MAX, END, 1, b""),
     ]);
     let medium = image(GEOMETRY, &[segment]);
@@ -353,7 +353,7 @@ fn broken_chains_are_corrupt_and_salvage_keeps_the_prefix() {
     let cases: Vec<(&str, Vec<Vec<u8>>, Entries)> = vec![
         (
             "missing generation",
-            vec![first.clone(), second(0, 3, 2, 32, DATA, 3)],
+            vec![first.clone(), second(0, 3, 2, 40, DATA, 3)],
             ab.clone(),
         ),
         (
@@ -398,7 +398,7 @@ fn broken_chains_are_corrupt_and_salvage_keeps_the_prefix() {
         ),
         (
             "the oldest segment is gone",
-            vec![vec![], second(0, 2, 1, 32, DATA, 3)],
+            vec![vec![], second(0, 2, 1, 40, DATA, 3)],
             vec![],
         ),
     ];
@@ -495,13 +495,13 @@ fn a_torn_segment_offers_no_space() {
     log.append(b"a").unwrap();
     let whole = log.free_bytes();
     drop(log);
-    medium.overwrite(0, 57, &[0]);
+    medium.overwrite(0, 65, &[0]);
     let (log, recovery) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
     assert_eq!(recovery.tail, Tail::Torn);
-    let spare = u64::from(GEOMETRY.segment_bytes - 32);
+    let spare = u64::from(GEOMETRY.segment_bytes - 40);
     assert_eq!(
         log.free_bytes(),
-        whole - (u64::from(GEOMETRY.segment_bytes) - 57)
+        whole - (u64::from(GEOMETRY.segment_bytes) - 65)
     );
     assert_eq!(log.free_bytes() % spare, 0);
 }

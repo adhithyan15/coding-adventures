@@ -7,7 +7,7 @@ use crate::crc::Crc32;
 use crate::format::{self, Head, Header, FLAG_FIRST, FLAG_SALVAGED, FLAG_SNAPSHOT, HEAD_LEN};
 use crate::format::{HeaderRead, HEADER_LEN, KIND_DATA, KIND_MARK, KIND_SNAP_END, KIND_SNAP_PART};
 use crate::medium::LogMedium;
-use crate::recovery::{analyze, newest_lsn, Analysis, Segment};
+use crate::recovery::{analyze, newest_lsn, reusable_mark, Analysis, Segment};
 use crate::segment::{Found, Layout, Policy, Reader};
 
 /// What the user of a log chooses.
@@ -198,18 +198,27 @@ impl<M: LogMedium> Log<M> {
             let beyond = reader.used_end(last.index, last.end)?;
             dropped += u64::from(beyond.map_or(0, |used| used - last.end));
         }
-        // Numbers in what is dropped are spent: the mark record carries on
-        // from the highest of them.
-        analysis.last_lsn = analysis.last_lsn.max(newest_lsn(&mut reader)?);
+        // Everything readable counts as issued, the dropped records included.
+        let target = analysis.last_lsn.max(newest_lsn(&mut reader)?);
         // `Full` must leave the medium as it was, so make sure now that there
         // is a number for the mark, one for a closing `SNAP_END`, and one more.
-        let numbers = if analysis.close_snapshot { 3 } else { 2 };
-        analysis
-            .last_lsn
-            .checked_add(numbers)
-            .ok_or(LogError::Full)?;
+        target.checked_add(3).ok_or(LogError::Full)?;
         sync_all(reader.medium, &analysis.kept)?;
-        let mark = Self::existing_mark(&mut reader, &analysis)?;
+        // A reused mark must remember as far as `target`; a torn one cannot be
+        // written to again.
+        let mut mark = Self::existing_mark(&mut reader, &analysis)?;
+        if mark == Mark::Sealed && target > analysis.kept_lsn {
+            mark = match analysis.kept.last() {
+                Some(&last)
+                    if layout.extent(last.end, 0).is_some()
+                        && reader.used_end(last.index, last.end)?.is_none() =>
+                {
+                    Mark::HeaderOnly
+                }
+                _ => Mark::Missing,
+            };
+        }
+        analysis.last_lsn = target;
         if mark == Mark::Missing {
             Self::write_marker(&mut reader, &mut analysis)?;
         }
@@ -226,7 +235,7 @@ impl<M: LogMedium> Log<M> {
     }
 
     /// How much of the mark an earlier, interrupted salvage left at the end of
-    /// the kept log.
+    /// the kept log. Any byte after its header seals it, torn or not.
     fn existing_mark(
         reader: &mut Reader<'_, M>,
         analysis: &Analysis,
@@ -235,39 +244,25 @@ impl<M: LogMedium> Log<M> {
         let Some(&last) = analysis.kept.last() else {
             return Ok(Mark::Missing);
         };
-        let usable = last.header.is_salvaged()
-            && !last.has_data
-            // A snapshot still to be closed needs room for its end.
-            && (!analysis.close_snapshot || layout.extent(last.end, 0).is_some());
-        if !usable {
+        if !reusable_mark(reader, &last)? {
             return Ok(Mark::Missing);
         }
-        if reader.used_end(last.index, last.end)?.is_none() {
-            return Ok(if last.end == layout.first {
-                Mark::HeaderOnly
-            } else {
-                Mark::Sealed
-            });
-        }
-        // Damage with a newer record after it has to be fenced off.
-        if analysis.last_damaged {
+        // A snapshot still to be closed needs clean room for its end.
+        if analysis.close_snapshot
+            && (layout.extent(last.end, 0).is_none()
+                || reader.used_end(last.index, last.end)?.is_some())
+        {
             return Ok(Mark::Missing);
         }
-        // A torn mark record: a fresh marker is better, but without room the
-        // torn bytes already tell this header from an interrupted creation.
-        let mut full = true;
-        for index in 0..layout.geometry.segments {
-            full &= reader.used_end(index, 0)?.is_some();
-        }
-        Ok(if full && !analysis.close_snapshot {
-            Mark::Sealed
+        Ok(if reader.used_end(last.index, layout.first)?.is_none() {
+            Mark::HeaderOnly
         } else {
-            Mark::Missing
+            Mark::Sealed
         })
     }
 
-    /// Appends an empty record of `kind` to the last kept segment, which has
-    /// room for it, while other segments may still be waiting to be erased.
+    /// Appends an empty record of `kind` to the last kept segment, while other
+    /// segments may still be waiting to be erased.
     fn append_to_last(
         medium: &mut M,
         limits: LogLimits,
@@ -277,7 +272,7 @@ impl<M: LogMedium> Log<M> {
     ) -> Result<(), LogError<M::Error>> {
         let mut log =
             Log::<&mut M>::assemble(&mut *medium, limits, layout, Policy::SOUND, analysis, true)?;
-        let at = log.write_record(kind, &[], 0, false)?;
+        let at = log.write_in_place(kind, &[])?;
         analysis.last_lsn = at.lsn.0;
         if let Some(last) = analysis.kept.last_mut() {
             last.end = layout
@@ -340,6 +335,7 @@ impl<M: LogMedium> Log<M> {
             generation,
             prev_generation: last.map_or(0, |s| s.header.generation),
             prev_valid_end: last.map_or(0, |s| s.end),
+            lsn_floor: analysis.last_lsn,
         };
         let mut bytes = vec![0u8; layout.first as usize];
         let encoded = header.encode();
@@ -428,12 +424,9 @@ impl<M: LogMedium> Log<M> {
         // What is erased below is chosen by what was just read, and some of
         // that may exist only in a cache (a process died between an append and
         // its sync). Make every segment the decision rests on durable first.
-        // An interrupted snapshot is about to be erased. Its numbers were
-        // handed out, so how far they went must be written down afterwards.
-        let forgetting =
-            analysis.abandoned_snapshot && analysis.last_lsn > analysis.lsn_before_snapshot;
         // A salvage may have died between its header and its mark record.
-        // Write the record before anything is erased on the header's word.
+        // Write the record, in place, before anything is erased on the
+        // header's word. `open` never starts a segment.
         let bare = match analysis.kept.last() {
             Some(&last) => {
                 analysis.salvaged
@@ -443,22 +436,11 @@ impl<M: LogMedium> Log<M> {
             }
             None => false,
         };
-        if bare {
-            analysis.last_lsn = analysis.last_lsn.max(newest_lsn(&mut reader)?);
-        }
-        // `Full` must leave the medium as it was: check the numbers that the
-        // writes below will take before the first of them, and before erasing.
-        let writes = bare || forgetting;
+        // `Full` must leave the medium as it was.
         analysis
             .last_lsn
-            .checked_add(1 + u64::from(writes))
+            .checked_add(1 + u64::from(bare))
             .ok_or(LogError::Full)?;
-        if let Some(last) = analysis.kept.last() {
-            last.header
-                .generation
-                .checked_add(u64::from(forgetting))
-                .ok_or(LogError::Full)?;
-        }
         sync_all(reader.medium, &analysis.kept)?;
         if bare {
             Self::append_to_last(&mut medium, limits, layout, &mut analysis, KIND_MARK)?;
@@ -477,12 +459,7 @@ impl<M: LogMedium> Log<M> {
                 !policy.leave_torn_segment || reader.used_end(last.index, last.end)?.is_none();
         }
         let records = replay(&mut reader, &analysis.kept, visit)?;
-        let mut log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
-        // An interrupted snapshot has just been erased. Its numbers were handed
-        // out, so remember how far they went.
-        if forgetting && !bare {
-            log.write_record(KIND_MARK, &[], 0, false)?;
-        }
+        let log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
         // An unanswered discard outranks an abandoned snapshot: reporting the
         // latter would let a guarding user append without its hold.
         let tail = if analysis.unanswered_discard {
@@ -703,6 +680,7 @@ impl<M: LogMedium> Log<M> {
             generation: prev_generation.checked_add(1).ok_or(LogError::Full)?,
             prev_generation,
             prev_valid_end: previous.map_or(0, |(_, end)| end),
+            lsn_floor: self.next_lsn - 1,
         };
         let mut bytes = vec![0u8; self.layout.first as usize];
         let encoded = header.encode();
@@ -714,6 +692,21 @@ impl<M: LogMedium> Log<M> {
         Ok(())
     }
 
+    /// Where a record of this length would go without starting a segment:
+    /// `(generation, offset, size)`.
+    fn place(&self, length: usize) -> Option<(u64, u32, u32)> {
+        let (header, end) = self.active().filter(|_| self.appendable)?;
+        let size = self.layout.extent(end, length as u64)?;
+        Some((header.generation, end, size))
+    }
+
+    /// Writes one record in the newest segment, or answers `Full`: never starts
+    /// a segment.
+    fn write_in_place(&mut self, kind: u8, payload: &[u8]) -> Result<Position, LogError<M::Error>> {
+        let place = self.place(payload.len()).ok_or(LogError::Full)?;
+        self.write_at(place, kind, payload)
+    }
+
     /// Writes one record, starting a segment with `flags` if it does not fit.
     fn write_record(
         &mut self,
@@ -722,24 +715,27 @@ impl<M: LogMedium> Log<M> {
         flags: u16,
         keep_reserve: bool,
     ) -> Result<Position, LogError<M::Error>> {
-        let lsn = self.next_lsn;
-        let next_lsn = lsn.checked_add(1).ok_or(LogError::Full)?;
-        let fits = |log: &Self| {
-            log.active()
-                .filter(|_| log.appendable)
-                .and_then(|(h, end)| {
-                    let size = log.layout.extent(end, payload.len() as u64)?;
-                    Some((h.generation, end, size))
-                })
-        };
-        let (generation, offset, size) = match fits(self) {
+        // No number, no new segment.
+        self.next_lsn.checked_add(1).ok_or(LogError::Full)?;
+        let place = match self.place(payload.len()) {
             Some(place) => place,
             None => {
                 self.start_segment(flags, keep_reserve)?;
                 // `max_record` was checked against an empty segment.
-                fits(self).ok_or(LogError::TooLarge)?
+                self.place(payload.len()).ok_or(LogError::TooLarge)?
             }
         };
+        self.write_at(place, kind, payload)
+    }
+
+    fn write_at(
+        &mut self,
+        (generation, offset, size): (u64, u32, u32),
+        kind: u8,
+        payload: &[u8],
+    ) -> Result<Position, LogError<M::Error>> {
+        let lsn = self.next_lsn;
+        let next_lsn = lsn.checked_add(1).ok_or(LogError::Full)?;
         let segment = self.newest.ok_or(LogError::Full)?;
 
         let head = format::encode_head(
