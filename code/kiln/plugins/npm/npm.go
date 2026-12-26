@@ -78,6 +78,9 @@ const (
 
 	compiler = "node_modules/typescript/bin/tsc"
 
+	// typescript is where the repository keeps this language's packages.
+	typescript = "code/packages/typescript/"
+
 	// dependencies is the one pattern an action may declare as an output:
 	// the directory the install fills, as fixed by the lockfile.
 	dependencies = "node_modules/**"
@@ -108,7 +111,13 @@ func New() Pack { return Pack{} }
 // Describe names the pack and its rules.
 func (Pack) Describe() kp.Description {
 	return kp.Description{Name: "npm", Version: "1", Rules: []string{ruleInstall, ruleBuild, ruleTest},
-		Fetched: map[string]string{ruleInstall: dependencies}}
+		Fetched:    map[string]string{ruleInstall: dependencies},
+		TestPrefix: "tests/", TestSuffix: ".test.ts",
+		// The test library, the property engine, the fuzzer and the compiler
+		// settings they extend judge the package's tests (KILN22 P18).
+		JudgeSources: []string{typescript + "test-bootstrap/", typescript + "pbt/", typescript + "fuzz/",
+			typescript + "tsconfig.base.json"},
+		GatePaths: []string{typescript + "test-bootstrap-cli/", typescript + "host-"}}
 }
 
 // manifest is the part of package.json the pack reads.
@@ -180,6 +189,33 @@ func localDependencies(m manifest) (map[string]string, error) {
 			return nil, errors.New("a file: dependency must name a sibling directory, not " + spec)
 		}
 		out[base] = clean
+	}
+	return out, nil
+}
+
+// LocalDependencies names each "file:" dependency and its directory, for the
+// gate's check that the test tooling is the judge's own (KILN22 section 5.1).
+// A name that one group takes from a directory and the other from somewhere
+// else is refused: which of the two is installed is not for a reader to guess.
+func (Pack) LocalDependencies(read kp.Reader) (map[string]string, error) {
+	m, err := readManifest(read, "package.json")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := localDependencies(m); err != nil {
+		return nil, err
+	}
+	specs, out := map[string]string{}, map[string]string{}
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for name, spec := range group {
+			if other, seen := specs[name]; seen && other != spec {
+				return nil, errors.New(name + " is taken from two places")
+			}
+			specs[name] = spec
+			if rel, ok := strings.CutPrefix(spec, "file:"); ok {
+				out[name] = path.Clean(rel)
+			}
+		}
 	}
 	return out, nil
 }
