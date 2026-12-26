@@ -114,8 +114,8 @@ first to send a valid `ShareP`, once its attempt is charged, takes the session.
 From then on the other link, and any new one, is answered `Busy` without
 disturbing the holder. A
 session never moves between transports: reconnecting means a new handshake, then
-`GetStatus` by transaction id. Falling back never changes versions, suites or
-attempt limits.
+`GetStatus` by transaction id. Falling back never changes versions or suites,
+and never resets an attempt count (section 7 keeps a separate budget for serial).
 
 ## 5. Messages
 
@@ -349,28 +349,34 @@ The device answers a handshake only while its **window** is open.
 
 | Device | A window opens on |
 |---|---|
-| no committed credentials, static code | power-on, or a button press |
+| no committed credentials, static code | a button press; power-on too only in a build that enables that convenience option |
 | no committed credentials, per-arming code | a button press |
 | has committed credentials | a button press only; never anything heard over a transport |
 
-A window lasts 10 minutes (after its delay, below) and allows **3** handshakes
-that reach `ShareP` without a verified `ConfirmP`. Then it closes. Arming again
+There are two **attempt budgets**: one for serial, which needs physical access,
+and one shared by the radio transports (BLE and SoftAP). Each has its own stored
+`failed` count, delay, 10 minutes, 3 attempts and 30-minute limit (section 8.2).
+
+A window lasts 10 minutes (after its delay, below) and allows each budget **3**
+handshakes that reach `ShareP` without a verified `ConfirmP`. A spent budget is
+closed: its transports are refused. The window closes when no budget is left. Arming again
 while a window is open changes nothing.
 
 Sending `confirmV` lets the other side test one guess offline without ever
 replying. So the attempt is charged **before** `ShareV` leaves:
 
-1. write `failed = failed + 1` to the credential store and read it back;
+1. write `failed = failed + 1`, for that transport's budget, to the credential
+   store and read it back;
 2. if that fails, answer `StorageFailed` and send nothing else;
 3. only then compute and send `ShareV`;
-4. when `ConfirmP` verifies, write `failed = 0`.
+4. when `ConfirmP` verifies, write `failed = 0` for both budgets.
 
 If that last write fails, the session still opens (the installer has proved the
 secret), and the count stays conservative: the stored value and the window's
 count of 3 both keep the charge.
 
-**Delay.** When arming finds `failed` at 3 or more, the window begins with a
-delay of `min(2^(failed-2), 3600)` seconds, and its 10 minutes start when that
+**Delay.** When arming finds a budget's `failed` at 3 or more, that budget begins
+with a delay of `min(2^(failed-2), 3600)` seconds, and its 10 minutes start when that
 delay ends:
 
 ```text
@@ -427,7 +433,7 @@ join in progress.
 | Open | `Close`, link loss, limits | Armed (Closed if the window expired) | keys zeroized |
 | Armed, Negotiating, Confirming, Open | `ClockFault` | Closed | keys zeroized |
 | any but Closed | delay and window have both run, with no open session, and no txn `Trying`, `AwaitingCommit` or ended less than 2 minutes ago; or 30 minutes since the delay ended, whatever the txn | Closed | stops advertising; an open session runs to its own limits |
-| Armed | third charged attempt of this window not refunded, during a txn or not | Closed | |
+| Armed | third charged attempt of a budget in this window not refunded, during a txn or not | Closed if no budget is left, else Armed | that budget's transports are refused |
 
 An unauthenticated link that sends nothing for 30 s is closed; at most two are
 held. An open session outlives the window that admitted it, up to its own limits. `Negotiating` is held per link; the other states belong to the one session.
@@ -469,7 +475,8 @@ credentials, or none.
 While a txn is `Trying` or `AwaitingCommit`, and for 2 minutes after it ends
 (committed or rolled back), the window stays open, so the installer can reconnect
 and ask. The attempt limits of section 7 still apply. The third unrefunded
-charge closes the window even during a txn (the fail-safe then rolls back). An
+charge of a budget closes the window to that budget even during a txn (with no
+other budget in use, the fail-safe then rolls back). An
 extension admits no more than the window's remaining attempts, and a window
 never lasts beyond 30 minutes after its delay ends.
 
@@ -572,7 +579,8 @@ error carries a confidence of `Reported` or `Inferred`.
 ## 10. Credential store
 
 The store holds two records: **configuration** (empty, or SSID, security,
-passphrase, hidden flag, last txn id) and **attempts** (`failed`). The verifier
+passphrase, hidden flag, last txn id) and **attempts** (`failed` for serial and
+`failed` for radio). The verifier
 record is factory data, read-only here. The port under the store is the flash
 region of RAD00's chip ports (RAD02), or a file that behaves like one. It
 reports a blank slot, an invalid slot and a failed read distinctly.
@@ -755,6 +763,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-K14 | the refund write (`failed = 0`) fails | session opens; the charge stays counted | a later successful handshake clears it |
 | PF-K15 | `HelloReply` with a code class other than the code's | installer refuses before deriving anything | the matching device works |
 | PF-K16 | a continuous `Hello` flood on many links | a third `Hello` replaces the longest-waiting link, whose state is zeroized; at most two are held | the flood stops; the owner's handshake completes |
+| PF-K17 | a radio attacker spends every radio attempt, window after window | radio is delayed or closed; the serial budget is untouched | the owner arms and the right code is accepted over serial |
 
 ### 14.4 Machines
 
@@ -768,7 +777,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-M6 | session lost in `AwaitingCommit` | fail-safe keeps running | reconnect and commit in time, or rolled back |
 | PF-M7 | session lost, or no `Apply` for 120 s, in `Staged`; a second txn; `Scan` while staged | candidate zeroized; replaced; `Error(Busy)` | a new `SetCredentials` is applied |
 | PF-M8 | network link lost, or a required check regresses, in `AwaitingCommit`, also just as `Commit` arrives | rolled back; nothing written | retry works |
-| PF-M9 | three failed handshakes while a txn is `AwaitingCommit`; txns started back to back to hold the window | window closes on the third charge, or at 30 minutes; the fail-safe rolls back | a button press arms; the right code works |
+| PF-M9 | three failed radio handshakes while a txn is `AwaitingCommit`; txns started back to back to hold the window | the radio budget closes on the third charge, the window at 30 minutes; without a commit the fail-safe rolls back | a button press arms; the right code works |
 
 ### 14.5 Air, radio and access point (RAD01 or scripted `NetworkJoin`)
 
@@ -866,8 +875,9 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P40 | after a failed commit the old record is verified current, or the outcome is `Unknown` and `InDoubt`, never `RolledBack` | failure reported as rolled back without reading back |
 | PRV-P41 | nothing is committed unless association and the required checks pass at the time of `Commit` | `Commit` writes without re-checking |
 | PRV-P42 | a clock that does not advance across 1,000 paced polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic; counts datagram-driven calls |
-| PRV-P43 | the third unrefunded charge closes the window, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
+| PRV-P43 | the third unrefunded charge of a budget closes the window to it, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
 | PRV-P44 | an unreadable attempts slot never lowers the count, and `failed` never wraps | the unreadable slot is ignored; 255 plus 1 becomes 0 |
+| PRV-P45 | failures on the radio transports never delay or close the serial budget, nor the reverse; neither budget exceeds its limit | one shared counter |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
 check-symbol property over all single and double errors; power cuts over every
@@ -880,7 +890,7 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 | [#23383](https://github.com/adhithyan15/coding-adventures/issues/23383) | `provision-codec` | 5.1, 5.3 to 5.5, 12; PRV-P1 to P4, P39 | `[]` |
 | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) | `p256-group` | 6.2 (point and scalar rules), constant time | `[]` |
 | [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P7b, P8 | `[]` (randomness is injected) |
-| [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35 | `[]` |
+| [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35, P45 | `[]` |
 | [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37, P41 to P43 | `[]` |
 | [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27, P36, P38, P40, P44 | core `[]`; a flash or file adapter: read and write of exactly its region |
 | [#23389](https://github.com/adhithyan15/coding-adventures/issues/23389) | `network-join` | 9; P28; PF-N, PF-I | port and fake `[]`; a real adapter: the one radio or network service it is given |
@@ -946,11 +956,14 @@ decides otherwise.
 
 | # | Decision | Default taken | Trade-off |
 |---|---|---|---|
-| 1 | denial-of-service posture | the session is taken only at a charged `ShareP`; bad records never end a session | a flood cannot take or end a session cheaply, but it uses time and requests until the idle, total and request limits |
-| 2 | lockout | delay of at most 3600 s before the window; only a verified code or a physical factory reset clears `failed` | an attacker in range can make the owner wait up to an hour, but never locks them out; a shorter cap gives more guesses |
-| 3 | a static code never rotates | rotate at factory reset where the device can show a new code; otherwise static | a photograph of the label works for the device's life; rotation needs a display or a new label |
-| 4 | arming at power-on with no credentials | yes, and only while unprovisioned; a build may require the button | easier first set-up; whoever can cut power can open a window, and still needs the code |
+| 1 | denial-of-service posture | the session is taken only at a charged `ShareP`; a third `Hello` replaces the link that has waited longest; bad records never end a session | a session cannot be taken or ended cheaply, but a continuous `Hello` flood, or holding the transport's connection slots, still delays the owner |
+| 2 | lockout | delay of at most 3600 s before the window; only a verified code or a physical factory reset clears `failed` | once the attacker stops, the owner waits at most an hour; while an attacker keeps spending attempts in every window, the owner is kept out (residual, §7) |
+| 3 | a static code never rotates | static; no rotation in v1. A device with a display should use class 2 | a photograph of the label works for the device's life |
+| 4 | arming at power-on with no credentials | the button | power-on arming is the convenience option: easier first set-up, but whoever can cut power can open a window, and still needs the code |
 | 5 | PBKDF2 or a memory-hard function; iteration floor | PBKDF2-HMAC-SHA-256, floor 1,000 iterations; revisit | the secret is random, so stretching matters little; a memory-hard function costs RAM small devices lack |
 | 6 | our own P-256 arithmetic at a security boundary | no hardware use until constant-time evidence exists: for each secret-dependent operation on each target, a timing test over at least 1,000,000 measurements with Welch \|t\| below 4.5, and review of the generated code for secret-dependent branches and indexes | delays hardware use; an established library would bring unreviewed code and its own authority |
 | 7 | temporary access point | open network, plain HTTP; all security in the record layer | anyone can join and see record sizes and timing; a passphrase adds a second thing to print and type |
 | 8 | how a blank store becomes usable | both a factory format step and a first-use physical reset are supported; neither bricks | a factory step needs tooling; first-use reset needs the person to press it before the device can be provisioned |
+| 9 | superseded configuration records | erased once the new one verifies | kept as a fallback, a failed newest slot would not need a reset, but an old passphrase would stay at rest and could return |
+| 10 | maximum window lifetime | 30 minutes after the delay | longer helps a slow trial; shorter limits how long txns can hold a window open |
+| 11 | serial attempt budget | separate from the radio transports, so the owner can get past a radio attacker | someone with physical access to serial gets 3 more guesses per window, on top of the radio's |
