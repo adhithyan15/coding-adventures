@@ -23,14 +23,14 @@
 mod support;
 
 use gallery_corpus::{ByteStore, StoreError};
+#[cfg(unix)]
 use image_oracle_process::MAX_STDERR_BYTES;
 use image_oracle_process::{ProcessRequest, ProcessRunner, RunError, Tool};
 use support::scratch;
 use toy_gallery::app::{Clock, GalleryStore};
 use toy_gallery::cli::{Host, ToolPaths};
 use toy_gallery::host::{
-    collect, open_for_read, read_capped, read_regular_with, settle, wait_for, DirStore, SystemHost,
-    SystemRunner,
+    collect, read_capped, settle, wait_for, DirStore, SystemHost, SystemRunner,
 };
 
 const BINARY: &str = env!("CARGO_BIN_EXE_toy-gallery");
@@ -258,6 +258,7 @@ fn collecting_output_stops_at_the_limit_instead_of_buffering_everything() {
 #[cfg(unix)]
 mod pipes {
     use super::*;
+    use toy_gallery::host::{open_for_read, read_regular_with};
 
     fn fifo(label: &str) -> std::path::PathBuf {
         let path = scratch(label).join("fifo");

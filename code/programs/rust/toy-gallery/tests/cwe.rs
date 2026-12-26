@@ -28,9 +28,7 @@ use support::{corpus_dir, gif, picture, scratch, At, FakeHost, Fixed, Shelf};
 use toy_gallery::app::{ingest, thumbnail, GalleryLimits, GalleryStore, IngestError, Upload};
 use toy_gallery::cli::{run, ToolPaths};
 use toy_gallery::codecs::{Gif, Jpeg, Png};
-use toy_gallery::host::{
-    create_exclusive, open_for_read, read_regular_with, DirStore, SystemRunner,
-};
+use toy_gallery::host::{open_for_read, read_regular_with, DirStore, SystemRunner};
 use toy_gallery::probe::declared_pixels;
 
 const GIF: Gif = Gif {
@@ -275,6 +273,7 @@ fn cwe_23_relative_traversal_is_refused_by_the_directory_store() {
 mod links {
     use super::*;
     use std::os::unix::fs::symlink;
+    use toy_gallery::host::create_exclusive;
 
     #[test]
     fn cwe_59_links_out_of_the_gallery_are_not_followed() {
@@ -359,11 +358,29 @@ fn script(dir: &std::path::Path, name: &str, body: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// `path` rewritten relative to this process's working directory.
+/// `path` rewritten relative to this process's working directory: up from
+/// where we are to the shared ancestor, then down. (Component by component, so
+/// that a Windows drive letter stays out of the middle of the result.)
 fn relative_to_here(path: &str) -> String {
     let here = std::env::current_dir().unwrap();
-    let up = "../".repeat(here.components().count() - 1);
-    format!("{up}{}", path.trim_start_matches('/'))
+    let there = std::path::Path::new(path);
+    let shared = here
+        .components()
+        .zip(there.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let up = here.components().skip(shared).map(|_| "..".as_ref());
+    let down = there.components().skip(shared).map(|c| c.as_os_str());
+    let relative: std::path::PathBuf = up.chain(down).collect();
+    relative.to_string_lossy().into_owned()
+}
+
+/// Copies our own binary to `dir/name`: a real program on every platform,
+/// which answers a decoder's arguments with its usage text.
+fn program(dir: &std::path::Path, name: &str) -> String {
+    let path = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_toy-gallery"), &path).unwrap();
+    path.to_string_lossy().into_owned()
 }
 
 fn runner_for(djpeg: &str) -> SystemRunner {
@@ -401,7 +418,7 @@ fn request() -> ProcessRequest<'static> {
 fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     // Plant a real program where the relative name would find it.
     let dir = scratch("cwe426");
-    let planted = script(&dir, "djpeg", "echo planted");
+    let planted = program(&dir, "djpeg");
     let relative = relative_to_here(&planted);
     assert!(std::path::Path::new(&relative).is_file(), "{relative}");
     assert_eq!(
@@ -411,7 +428,7 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     );
     // The same file, named absolutely, does run.
     let output = run_script(&runner_for(&planted)).unwrap();
-    assert_eq!(output.stdout, b"planted\n");
+    assert!(output.stdout.starts_with(b"usage:"));
     // Bare names, on a search path the test controls: the child finds "djpeg"
     // on PATH and in its working directory, and runs neither.
     let marker = dir.join("marker");
@@ -429,6 +446,9 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     assert!(!marker.exists());
 }
 
+// Unix only: the decoder here has to print its environment, and the program
+// that does so is a `/bin/sh` script.
+#[cfg(unix)]
 #[test]
 fn cwe_426_a_tool_inherits_none_of_our_environment() {
     // A planted LD_PRELOAD, PATH or configuration variable must not reach a
@@ -450,13 +470,14 @@ fn cwe_426_a_tool_inherits_none_of_our_environment() {
 fn cwe_78_shell_syntax_in_a_tool_path_is_not_interpreted() {
     let dir = scratch("cwe78");
     let marker = dir.join("marker");
-    let command = format!("/bin/true; touch {}", marker.display());
+    let real = program(&dir, "real");
+    let command = format!("{real}; touch {}", marker.display());
     assert_eq!(runner_for(&command).run(&request()), Err(RunError::Spawn));
     assert!(!marker.exists());
     // A program whose name really holds that syntax runs as that one file.
-    let literal = script(&dir, "tool; touch injected", "echo literal");
+    let literal = program(&dir, "tool; touch injected");
     let output = run_script(&runner_for(&literal)).unwrap();
-    assert_eq!(output.stdout, b"literal\n");
+    assert!(output.stdout.starts_with(b"usage:"));
     assert!(!dir.join("injected").exists());
 }
 

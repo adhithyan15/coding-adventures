@@ -1,4 +1,6 @@
-# BR05 — Venture: headless engine, layering and package map
+# BR12 — Venture: headless engine, layering and package map
+
+> Renumbered from BR05 on 2026-12-26: BR05 is BR05-react-testing-dom.md.
 
 **Status:** proposed (2026-12-26). Spec only: nothing described here as a
 "target" package exists yet.
@@ -38,7 +40,7 @@ fakes and fault matrix (#23138), BR09 platform port (#23139), the V8C amendment
 ## 1. What this replaces
 
 BR01 says: "Venture sits at the top of the stack. It is a **program** (not a
-library) that consumes nearly every layer". **BR05 supersedes that sentence.**
+library) that consumes nearly every layer". **BR12 supersedes that sentence.**
 Venture is a set of libraries. A browser window is one program assembled from
 them; a command-line dumper and an embedded app view are others. Editing BR01's
 text is #23141's job.
