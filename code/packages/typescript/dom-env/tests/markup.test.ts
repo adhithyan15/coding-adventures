@@ -42,11 +42,11 @@ describe("innerHTML and outerHTML", () => {
       ["&amp;&lt;&gt;&quot;&apos;&nbsp;&#65;&#x41;&#X1F600;", "&amp;&lt;&gt;\"'&nbsp;AA\u{1F600}"],
       ['<a title="&lt;&quot;&amp;>">t</a>', '<a title="&lt;&quot;&amp;&gt;">t</a>'],
       ["a\r\nb\rc", "a\nb\nc"],
-      ["<pre>\n\nx</pre>", "<pre>\nx</pre>"],
+      ["<pre>\nx</pre>", "<pre>x</pre>"],
       ["<textarea></p> &lt; <b></textarea>", "<textarea>&lt;/p&gt; &lt; &lt;b&gt;</textarea>"],
-      ["<textarea></TEXTAREA><title>t</title>", "<textarea></textarea><title>t</title>"],
-      ["<svg viewBox='0 0 1 1'><rect/><g></g><foreignObject><P>x</P></foreignObject></svg>",
-        '<svg viewBox="0 0 1 1"><rect></rect><g></g><foreignObject><p>x</p></foreignObject></svg>'],
+      ["<textarea></TEXTAREA>", "<textarea></textarea>"],
+      ["<SVG viewBox='0 0 1 1'><rect/><g></g><title>t</title></svg>",
+        '<svg viewBox="0 0 1 1"><rect></rect><g></g><title>t</title></svg>'],
       ['<svg/><a href="https://x/?q=javascript:1">k</a>', '<svg></svg><a href="https://x/?q=javascript:1">k</a>'],
     ];
     for (const [markup, expected] of table) expect([markup, round(markup)]).toEqual([markup, expected]);
@@ -55,25 +55,25 @@ describe("innerHTML and outerHTML", () => {
   it("makes real nodes of the right namespace and class", () => {
     const window = env();
     const target = box(window);
-    target.innerHTML = "<svg><Path D='m0'/></svg><input type=\"checkbox\" checked><!--n-->";
+    target.innerHTML = "<svg><path d='m0'/></svg><input type=\"checkbox\" checked><!--n-->";
     const [svg, input, comment] = [...target.childNodes] as any[];
-    expect([svg.namespaceURI, svg.firstChild.localName, svg.firstChild.getAttribute("D")]).toEqual([SVG_NAMESPACE, "Path", "m0"]);
+    expect([svg.namespaceURI, svg.firstChild.localName, svg.firstChild.getAttribute("d")]).toEqual([SVG_NAMESPACE, "path", "m0"]);
     expect([input instanceof window.HTMLInputElement, input.checked]).toEqual([true, true]);
     expect([comment instanceof window.Comment, comment.nodeType, comment.nodeName, comment.data, comment.textContent]).toEqual([true, 8, "#comment", "n", "n"]);
     expect(target.textContent).toBe("");
     comment.textContent = "m";
     expect(comment.nodeValue).toBe("m");
     expect(() => comment.appendChild(window.document.createTextNode(""))).toThrow("HierarchyRequestError");
-    expect(target.outerHTML).toBe('<div><svg><Path D="m0"></Path></svg><input type="checkbox" checked=""><!--m--></div>');
+    expect(target.outerHTML).toBe('<div><svg><path d="m0"></path></svg><input type="checkbox" checked=""><!--m--></div>');
   });
 
-  it("parses inside SVG as SVG, and inside foreignObject as HTML", () => {
+  it("parses inside SVG as SVG", () => {
     const window = env();
     const svg = window.document.body!.appendChild(window.document.createElementNS(SVG_NAMESPACE, "svg")) as any;
-    svg.innerHTML = "<G/><foreignObject/>";
-    expect([svg.firstChild.namespaceURI, svg.firstChild.localName]).toEqual([SVG_NAMESPACE, "G"]);
-    svg.lastChild.innerHTML = "<P></P>";
-    expect(svg.lastChild.firstChild.localName).toBe("p");
+    svg.innerHTML = "<g/><defs><linearGradient/></defs>";
+    expect([svg.firstChild.namespaceURI, svg.lastChild.firstChild.localName]).toEqual([SVG_NAMESPACE, "linearGradient"]);
+    svg.firstChild.innerHTML = "<rect></rect>";
+    expect(svg.firstChild.firstChild.namespaceURI).toBe(SVG_NAMESPACE);
   });
 
   it("escapes what was set by other means", () => {
@@ -150,6 +150,71 @@ describe("innerHTML and outerHTML", () => {
     expect(cost(401) - cost(1) < 20_000).toBe(true);
   });
 
+  it("settles options once, however many arrive", () => {
+    let work = 0;
+    const window = createDomEnvironment({ window: {}, meter: { step: (n) => void (work += n) } });
+    const select = window.document.body!.appendChild(window.document.createElement("select")) as any;
+    work = 0;
+    // None can be chosen, so each settling would read them all.
+    select.innerHTML = "<option disabled></option>".repeat(2000);
+    expect([work > 2000, work < 200_000]).toEqual([true, true]); // once, not 2,000 × 2,000 / 2
+  });
+
+  it("settles options once, however many leave", () => {
+    for (const empty of [(select: any) => (select.innerHTML = ""), (select: any) => (select.textContent = "")]) {
+      let work = 0;
+      const window = createDomEnvironment({ window: {}, meter: { step: (n) => void (work += n) } });
+      const select = window.document.body!.appendChild(window.document.createElement("select")) as any;
+      select.innerHTML = "<option disabled></option>".repeat(2000);
+      work = 0;
+      empty(select);
+      expect([select.childNodes.length, work < 200_000]).toEqual([0, true]);
+    }
+  });
+
+  it("leaves the options that go with the marks they had, and chooses again", () => {
+    const window = env();
+    const select = connect(window, "select");
+    select.innerHTML = "<optgroup><option>a</option><option>b</option></optgroup><option>c</option>";
+    const [group, c] = [...select.childNodes] as any[];
+    const b = group.lastChild;
+    group.textContent = "";
+    expect([select.value, b.selected]).toEqual(["c", false]);
+    select.innerHTML = "";
+    expect([select.value, c.parentNode]).toEqual(["", null]);
+    select.innerHTML = "<option>d</option>";
+    expect(select.value).toBe("d");
+  });
+
+  it("MEDIUM-2: selects the option a browser would, in select and optgroup", () => {
+    const window = env();
+    const select = connect(window, "select");
+    const set = (target: any, markup: string): [string, string] => {
+      target.innerHTML = markup;
+      const chosen = [...select.querySelectorAll("option")].filter((option: any) => option.selected);
+      return [select.value, chosen.map((option: any) => option.value).join()];
+    };
+    const abc = "<option>a</option><option>b</option><option>c</option>";
+    expect(set(select, abc)).toEqual(["a", "a"]);
+    expect(set(select, "<option>a</option><option selected>b</option><option>c</option>")).toEqual(["b", "b"]);
+    expect(set(select, "<option selected>a</option><option selected>b</option><option>c</option>")).toEqual(["b", "b"]);
+    expect(set(select, "<optgroup><option>a</option><option selected>b</option></optgroup><optgroup><option>c</option></optgroup>")).toEqual(["b", "b"]);
+    expect(set(select, `<optgroup>${abc}</optgroup>`)).toEqual(["a", "a"]);
+    expect(set(select.firstChild, abc)).toEqual(["a", "a"]);
+    expect(set(select.firstChild, "<option>d</option><option selected>e</option>")).toEqual(["e", "e"]);
+    select.multiple = true;
+    expect(set(select, abc)).toEqual(["", ""]);
+    expect(set(select, "<option selected>a</option><option selected>b</option>")).toEqual(["a", "a,b"]);
+  });
+
+  it("MEDIUM-2: the same in a select that markup brings with it", () => {
+    const target = box();
+    target.innerHTML = "<select><option>a</option><option selected>b</option><option>c</option></select>";
+    expect(target.firstChild.value).toBe("b");
+    target.innerHTML = "<select><option>a</option><option>b</option></select>";
+    expect(target.firstChild.value).toBe("a");
+  });
+
   it("converts its argument before it looks at anything", () => {
     const window = env();
     const target = box(window);
@@ -188,7 +253,7 @@ const FORBIDDEN = [
   "<a href='java\tscr\nipt:x'></a>", "<a href='&#106;avascript:x'></a>", "<a href='&#x6A;&#x61;vascript&#58;x'></a>",
   "<a href='java&#9;script:x'></a>", "<a href='&#1;javascript:x'></a>", "<a href='vbscript:x'></a>",
   "<img src='data:image/png,x'>", "<form action='javascript:x'></form>", "<button formaction='javascript:x'></button>",
-  "<a data='data:x'></a>", "<video poster='javascript:x'></video>", "<svg><a xlink:href='javascript:x'></a></svg>", "<IFRAME></IFRAME>", "<Style></Style>",
+  "<a data='data:x'></a>", "<video poster='javascript:x'></video>", "<svg><a xlink:href='javascript:x'></a></svg>", "<IFRAME></IFRAME>", "<Style></Style>", "<svg:rect></svg:rect>",
 ];
 
 /** Malformed, or HTML a browser would have to repair. */
@@ -196,7 +261,7 @@ const MALFORMED = [
   "<b>", "</b>", "<b></i>", "<b><i></b></i>", "<div/>", "</br>", "<br></br>", "a < b", "<", "<>", "< b>", "<1>",
   "<!DOCTYPE html>", "<![CDATA[x]]>", "<?xml?>", "<!x>", "<!--", "<!-->", "<!--->x-->", "<!--a--!>b-->", "<!--a<!--->",
   "<b a=1></b>", "<b a='1></b>", "<b a='1'b='2'></b>", "<b a='1' a='2'></b>", "<b A='1' a='2'></b>", "<b <></b>",
-  "<b a=></b>", "<b", "<b ", "<b/ ></b>", "<svg:rect></svg:rect>", "<b \"></b>", "&", "a & b", "&copy;", "&amp", "&#;",
+  "<b a=></b>", "<b", "<b ", "<b/ ></b>", "<b \"></b>", "&", "a & b", "&copy;", "&amp", "&#;",
   "&#x;", "&#0;", "&#xD800;", "&#x110000;", "&#128;", "&#99999999999999999;", "&#12a;", "<textarea>", "<textarea></title>",
   "a\0b", "<b></b x>",
 ];
@@ -221,20 +286,22 @@ describe("CWE-79, CWE-83 and CWE-20: what is refused", () => {
 
   it("gives no children to elements whose content is not markup", () => {
     const window = env();
-    for (const tag of ["style", "iframe", "textarea", "title", "input", "br", "meta", "object"]) {
+    for (const tag of ["style", "iframe", "textarea", "title", "input", "br", "meta", "object", "head", "html", "x-y"]) {
       const target = connect(window, tag);
       expect([tag, thrownBy(() => (target.innerHTML = "x")) instanceof DomRefusedError]).toEqual([tag, true]);
       target.innerHTML = "";
     }
-    for (const tag of ["body", "head", "html"]) {
+    for (const tag of ["body"]) {
       const target = window.document.createElement(tag);
       target.innerHTML = "x";
       expect(target.innerHTML).toBe("x");
     }
-    // In SVG these names are ordinary elements.
-    const style = window.document.createElementNS(SVG_NAMESPACE, "style") as any;
-    style.innerHTML = "x";
-    expect(style.innerHTML).toBe("x");
+    // In SVG too, only the listed elements take markup.
+    for (const name of ["style", "foreignObject", "script2", "a"]) {
+      const target = window.document.createElementNS(SVG_NAMESPACE, name) as any;
+      expect([name, thrownBy(() => (target.innerHTML = "x")) instanceof DomRefusedError]).toEqual([name, true]);
+      target.innerHTML = "";
+    }
   });
 });
 
@@ -244,11 +311,11 @@ describe("CWE-400, CWE-674 and CWE-770: limits (with negative controls)", () => 
     ["maxMarkupBytes", 8, "12345678", "123456789"],
     ["maxNodes", 7, "<b></b><b></b><b></b><b></b><b></b><b></b>", "<b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b>"],
     ["maxDepth", 5, "<b><b><b><b></b></b></b></b>", "<b><b><b><b><b></b></b></b></b></b>"],
-    ["maxAttributesPerElement", 2, "<b a b></b>", "<b a b c></b>"],
-    ["maxNameBytes", 8, "<abcdefgh></abcdefgh>", "<abcdefghi></abcdefghi>"],
-    ["maxValueBytes", 4, "<b a='1234'></b>", "<b a='12345'></b>"],
+    ["maxAttributesPerElement", 2, "<b data-a data-b></b>", "<b data-a data-b data-c></b>"],
+    ["maxNameBytes", 8, "<b data-abc></b>", "<b data-abcd></b>"],
+    ["maxValueBytes", 4, "<b id='1234'></b>", "<b id='12345'></b>"],
     ["maxTextBytes", 4, "1234", "12345"],
-    ["maxMarkupFormReferences", 2, "<b form='a'></b><b FORM='a'></b>", "<b form='a'></b><b form='a'></b><b form></b>"],
+    ["maxMarkupFormReferences", 2, "<input form='a'><input FORM='a'>", "<input form='a'><input form='a'><input form>"],
     ["maxTreeBytes", 8, "12345678", "1234<!--56789-->"],
   ];
 
@@ -269,7 +336,7 @@ describe("CWE-400, CWE-674 and CWE-770: limits (with negative controls)", () => 
     // The unfinished `<` would be a SyntaxError if the parser got that far.
     for (const [limit, max, markup] of [
       ["maxNodes", 7, `${"<b></b>".repeat(8)}<`],
-      ["maxAttributesPerElement", 2, "<b a b c></b><"],
+      ["maxAttributesPerElement", 2, "<b data-a data-b data-c></b><"],
     ] as const) {
       const target = box(env({ [limit]: max }));
       expect([limit, (thrownBy(() => (target.innerHTML = markup)) as DomBudgetError).limit]).toEqual([limit, limit]);
@@ -376,7 +443,7 @@ describe("CWE-116: what is serialized parses back the same", () => {
           if (kind === 0 && open.length > 1) open.pop();
           else if (kind === 1) parent.appendChild(window.document.createTextNode(text() + "x"));
           else if (kind === 2) {
-            const child = window.document.createElement(["b", "p", "span"][next(3)]);
+            const child = window.document.createElement(["b", "i", "span"][next(3)]);
             child.setAttribute(["title", "data-x"][next(2)], text());
             open.push(parent.appendChild(child));
           } else if (parent.lastChild?.nodeType !== 3) parent.appendChild(window.document.createTextNode("y"));

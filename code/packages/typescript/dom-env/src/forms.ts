@@ -463,12 +463,23 @@ export function inserted(realm: Realm, nodes: readonly Node[]): void {
     if (markedInputs(node) > 0) for (const input of inputsIn(realm, node)) inputs.push(input);
   }
   settleRadios(realm, inputs);
-  for (const node of nodes) settleOptions(realm, node);
+  settleOptions(realm, nodes);
 }
 
-function settleOptions(realm: Realm, node: Node): void {
+/**
+ * Options that arrive together are settled together, as radios are: of those
+ * marked `selected` the last wins, whichever node brought it.
+ */
+function settleOptions(realm: Realm, nodes: readonly Node[]): void {
   // Options arrive one by one, or in an optgroup, or inside their own select.
-  const arrived = isHTML(node, "optgroup") ? [...childrenOf(node)].filter(isOption) : isOption(node) ? [node] : [];
+  const arrived: HTMLOptionElement[] = [];
+  for (const node of nodes) {
+    if (isOption(node)) arrived.push(node);
+    else if (isHTML(node, "optgroup")) {
+      for (const child of childrenOf(node)) if (isOption(child)) arrived.push(child);
+    }
+  }
+  // They are all in one tree, under one parent, so they share a select.
   const select = arrived.length === 0 ? null : ownerSelect(arrived[0]);
   if (select === null) return;
   const selected = arrived.filter((option) => selectedness(option).checked);

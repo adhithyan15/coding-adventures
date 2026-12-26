@@ -2,9 +2,9 @@
  * # The strict fragment parser (BR05 §6.4)
  *
  * `innerHTML` turns a string into structure, which is where markup injection
- * happens (CWE-79). So this reads a **small, exact subset** of HTML and refuses
- * everything else. It never repairs: there is no guessing that a browser and
- * this parser could do differently.
+ * happens (CWE-79). So this reads a **small, exact subset** of HTML and SVG,
+ * the names and shapes listed in `markup-allow.ts`, and refuses everything
+ * else. It never repairs.
  *
  * ```text
  *   fragment = (text | element | comment)*
@@ -14,6 +14,9 @@
  *              &#123; or &#x1F600;
  * ```
  *
+ * The aim is that what is accepted reads the same in a browser. Tests compare
+ * it with `parse5` on generated strings; that is evidence, not a proof.
+ *
  * The result is a flat list of tokens, so nothing here touches a tree: a
  * refused string changes nothing. One pass, no regular expression, no
  * recursion (CWE-1333, CWE-674); length, depth and node count are limited
@@ -21,6 +24,17 @@
  */
 import { DomBudgetError, DomRefusedError, DomSyntaxError } from "./errors.js";
 import type { DomEnvBudget } from "./budget.js";
+import {
+  allowedAttribute,
+  EATS_NEWLINE,
+  holdsText,
+  htmlHolds,
+  htmlNests,
+  isHtmlElement,
+  SVG_ELEMENTS,
+  TEXT_ONLY,
+  VOID,
+} from "./markup-allow.js";
 import { asciiLower, attributeName, elementName, isAsciiSpace, utf8LengthUpTo } from "./names.js";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -42,35 +56,9 @@ export interface Context {
   readonly localName: string;
   /** How deep that element already is, itself included. */
   readonly depth: number;
+  /** The HTML elements from the root down to it, itself included if it is one. */
+  readonly ancestors: readonly string[];
 }
-
-/**
- * Elements refused by name, in either namespace. The first nine are BR05
- * §6.4's; the rest are those whose content a browser reads by other rules, or
- * which it will not nest where they are written.
- */
-const REFUSED: ReadonlySet<string> = new Set(
-  (
-    "script iframe object embed template base link meta style " +
-    "applet body frame frameset head html math noembed noframes noscript plaintext xmp"
-  ).split(" "),
-);
-
-/** Elements with no content and no end tag. */
-export const VOID: ReadonlySet<string> = new Set(
-  "area base br col embed hr img input link meta source track wbr".split(" "),
-);
-
-/** Their content is text, whatever it looks like. */
-const TEXT_ONLY: ReadonlySet<string> = new Set(["textarea", "title"]);
-
-/** A browser drops one newline right after these. */
-const EATS_NEWLINE: ReadonlySet<string> = new Set(["listing", "pre", "textarea"]);
-
-const URL_ATTRIBUTES: ReadonlySet<string> = new Set(
-  "href xlink:href src action formaction data poster".split(" "),
-);
-const SCHEMES = ["javascript:", "vbscript:", "data:"];
 
 const ENTITIES: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],
@@ -99,8 +87,11 @@ function codePoint(digits: string, radix: number): string {
     code = code * radix + digit;
     if (code > 0x10ffff) return refuse();
   }
-  // NUL, surrogates, and the controls a browser would read as something else.
-  if (code === 0 || (code >= 0xd800 && code <= 0xdfff) || (code >= 0x7f && code <= 0x9f)) return refuse();
+  // NUL, surrogates, the controls a browser would read as something else, and
+  // CR, which would not survive being written out and read again.
+  if (code === 0 || code === 13 || (code >= 0xd800 && code <= 0xdfff) || (code >= 0x7f && code <= 0x9f)) {
+    return refuse();
+  }
   return String.fromCodePoint(code);
 }
 
@@ -125,17 +116,6 @@ function decode(text: string): string {
     from = at + semicolon + 1;
   }
   return out + text.slice(from);
-}
-
-/** A URL attribute whose decoded value would run or smuggle a document. */
-function hostileUrl(value: string): boolean {
-  let bare = "";
-  // Browsers ignore these anywhere in a scheme; 11 letters is the longest.
-  for (let i = 0; i < value.length && bare.length < 11; i++) {
-    if (value.charCodeAt(i) > 0x20) bare += value[i];
-  }
-  const lower = asciiLower(bare);
-  return SCHEMES.some((scheme) => lower.startsWith(scheme));
 }
 
 interface Cursor {
@@ -177,12 +157,10 @@ interface Tag {
   readonly selfClosing: boolean;
 }
 
-/** After `<`: a start tag. */
-function startTag(cursor: Cursor, svg: boolean): Tag {
+/** After `<`: a start tag. Only its form is read here. */
+function startTag(cursor: Cursor): Tag {
   const { text, budget } = cursor;
   const name = checked(elementName, word(cursor), budget);
-  if (name.includes(":")) return refuse();
-  if (REFUSED.has(asciiLower(name))) return forbid("an element");
   const attributes: [string, string][] = [];
   const seen = new Set<string>();
   for (;;) {
@@ -197,11 +175,9 @@ function startTag(cursor: Cursor, svg: boolean): Tag {
     }
     if (!spaced) return refuse();
     const called = checked(attributeName, word(cursor), budget);
-    const lower = asciiLower(called);
-    if (lower.startsWith("on")) return forbid("an event handler attribute");
-    if (lower === "srcdoc") return forbid("a srcdoc attribute");
-    if (seen.has(svg ? called : lower)) return refuse();
-    seen.add(svg ? called : lower);
+    // A browser lower-cases first, so two spellings are one attribute.
+    if (seen.has(asciiLower(called))) return refuse();
+    seen.add(asciiLower(called));
     const after = cursor.at;
     let value = "";
     skipSpace(cursor);
@@ -214,7 +190,6 @@ function startTag(cursor: Cursor, svg: boolean): Tag {
       value = decode(text.slice(cursor.at + 1, end));
       cursor.at = end + 1;
     } else cursor.at = after;
-    if (URL_ATTRIBUTES.has(lower) && hostileUrl(value)) return forbid("a script or data URL");
     if (attributes.length >= budget.maxAttributesPerElement) {
       throw new DomBudgetError("maxAttributesPerElement", budget.maxAttributesPerElement);
     }
@@ -246,9 +221,33 @@ interface Open {
   readonly namespace: typeof HTML | typeof SVG;
 }
 
-/** The namespace of what is written inside `open`. */
-function inside(open: Open): typeof HTML | typeof SVG {
-  return open.namespace === SVG && open.name !== "foreignObject" ? SVG : HTML;
+/** The namespace and name a start tag makes inside `parent`, or a refusal. */
+function place(tag: Tag, parent: Open, chain: readonly string[]): Open {
+  const svg = parent.namespace === SVG || asciiLower(tag.name) === "svg";
+  if (!svg) {
+    const name = asciiLower(tag.name);
+    if (!isHtmlElement(name)) return forbid("an element");
+    if (!htmlNests(name, chain)) return forbid("nesting a browser would rearrange");
+    return { name, namespace: HTML };
+  }
+  // `<SVG>` opens SVG content as `<svg>` does; within it, case is exact.
+  const name = parent.namespace === SVG ? tag.name : "svg";
+  if (!SVG_ELEMENTS.has(name)) return forbid("an element");
+  // `title` and `desc` are read as HTML by a browser: they hold text only.
+  if (parent.namespace === SVG && (parent.name === "title" || parent.name === "desc")) {
+    return forbid("an element");
+  }
+  if (parent.namespace === HTML && !htmlNests("svg", chain)) return forbid("nesting a browser would rearrange");
+  return { name, namespace: SVG };
+}
+
+/** Refuse an attribute the element may not have. */
+function permit(element: Open, attributes: Tag["attributes"]): void {
+  const svg = element.namespace === SVG;
+  for (const [called, value] of attributes) {
+    const name = svg ? called : asciiLower(called);
+    if (!allowedAttribute(svg, element.name, name, value)) forbid("an attribute or its value");
+  }
 }
 
 /** Line breaks as a browser reads them: CR LF and CR are LF. */
@@ -257,25 +256,24 @@ function lines(text: string): string {
 }
 
 export function parseFragment(source: string, context: Context, budget: DomEnvBudget): Token[] {
-  const { maxMarkupBytes, maxDepth, maxNodes } = budget;
+  const { maxMarkupBytes, maxDepth, maxNodes, maxMarkupFormReferences } = budget;
   // UTF-16 length first: no string is shorter in bytes than in units.
   if (source.length > maxMarkupBytes || utf8LengthUpTo(source, maxMarkupBytes) > maxMarkupBytes) {
     throw new DomBudgetError("maxMarkupBytes", maxMarkupBytes);
   }
   if (source === "") return [];
-  // A target whose content is not markup takes none.
-  const target = asciiLower(context.localName);
-  // `body`, `head` and `html` are refused as written, but hold markup.
-  const sealed = REFUSED.has(target) && target !== "body" && target !== "head" && target !== "html";
-  if (context.namespace === HTML && (sealed || VOID.has(target) || TEXT_ONLY.has(target))) {
-    forbid("children of this element");
-  }
+  // The target must itself be one whose content a browser reads as written.
+  const holds =
+    context.namespace === SVG ? SVG_ELEMENTS.has(context.localName) : htmlHolds(context.localName);
+  if (!holds) forbid("children of this element");
   if (source.includes("\0")) refuse();
 
   const cursor: Cursor = { text: lines(source), budget, at: 0 };
   const { text } = cursor;
   const root: Open = { name: context.localName, namespace: context.namespace };
   const open: Open[] = [];
+  /** The HTML element names above, kept beside `open`. */
+  const chain: string[] = [...context.ancestors];
   const tokens: Token[] = [];
   let nodes = 0;
   let references = 0;
@@ -284,11 +282,18 @@ export function parseFragment(source: string, context: Context, budget: DomEnvBu
     if (context.depth + open.length + 1 > maxDepth) throw new DomBudgetError("maxDepth", maxDepth);
     tokens.push(token);
   };
+  const addText = (data: string, parent: Open): void => {
+    if (parent.namespace === HTML && !holdsText(parent.name) && !isSpace(data)) {
+      forbid("text a browser would move");
+    }
+    add({ kind: "text", data });
+  };
   while (cursor.at < text.length) {
+    const parent = open[open.length - 1] ?? root;
     if (text[cursor.at] !== "<") {
       const found = text.indexOf("<", cursor.at);
       const end = found < 0 ? text.length : found;
-      add({ kind: "text", data: decode(text.slice(cursor.at, end)) });
+      addText(decode(text.slice(cursor.at, end)), parent);
       cursor.at = end;
       continue;
     }
@@ -300,34 +305,43 @@ export function parseFragment(source: string, context: Context, budget: DomEnvBu
     }
     if (text[cursor.at] === "/") {
       cursor.at++;
-      endTag(cursor, (open.pop() ?? refuse()).name);
+      const closed = open.pop() ?? refuse();
+      endTag(cursor, closed.name);
+      if (closed.namespace === HTML) chain.pop();
       tokens.push({ kind: "close" });
       continue;
     }
-    const outer = inside(open[open.length - 1] ?? root);
-    const svg = outer === SVG || startsSvg(text, cursor.at);
-    const tag = startTag(cursor, svg);
-    const namespace = svg ? SVG : HTML;
-    const name = svg ? tag.name : asciiLower(tag.name);
+    const tag = startTag(cursor);
+    const element = place(tag, parent, chain);
+    const { name, namespace } = element;
+    const svg = namespace === SVG;
+    permit(element, tag.attributes);
     // Radios that name a form are compared with each other (CWE-407).
     if (!svg && tag.attributes.some(([called]) => asciiLower(called) === "form")) {
-      const { maxMarkupFormReferences } = budget;
       if (++references > maxMarkupFormReferences) {
         throw new DomBudgetError("maxMarkupFormReferences", maxMarkupFormReferences);
       }
     }
     add({ kind: "open", namespace, name, attributes: tag.attributes });
-    const isVoid = !svg && VOID.has(name);
-    if (isVoid || (svg && tag.selfClosing)) {
+    if ((!svg && VOID.has(name)) || (svg && tag.selfClosing)) {
       tokens.push({ kind: "close" });
       continue;
     }
     if (tag.selfClosing) refuse(); // `<div/>` opens an element in a browser
-    open.push({ name, namespace });
-    if (!svg && EATS_NEWLINE.has(name) && text[cursor.at] === "\n") cursor.at++;
+    open.push(element);
+    if (!svg) chain.push(name);
+    if (!svg && EATS_NEWLINE.has(name)) {
+      if (text[cursor.at] === "\n") cursor.at++;
+      // A second one would be lost when what is written out is read again.
+      if (text[cursor.at] === "\n" || text.startsWith("&#10;", cursor.at)) refuse();
+    }
     if (!svg && TEXT_ONLY.has(name)) {
       const end = closing(text, cursor.at, name);
-      if (end > cursor.at) add({ kind: "text", data: decode(text.slice(cursor.at, end)) });
+      if (end > cursor.at) {
+        const data = decode(text.slice(cursor.at, end));
+        if (data.startsWith("\n")) refuse();
+        add({ kind: "text", data });
+      }
       cursor.at = end;
     }
   }
@@ -335,10 +349,10 @@ export function parseFragment(source: string, context: Context, budget: DomEnvBu
   return tokens;
 }
 
-/** Does the tag name at `at` read `svg`? It starts SVG content. */
-function startsSvg(text: string, at: number): boolean {
-  const next = text[at + 3] ?? "";
-  return asciiLower(text.slice(at, at + 3)) === "svg" && (next === ">" || next === "/" || isAsciiSpace(next.charCodeAt(0)));
+/** Only the characters HTML counts as space. */
+function isSpace(text: string): boolean {
+  for (let i = 0; i < text.length; i++) if (!isAsciiSpace(text.charCodeAt(i))) return false;
+  return true;
 }
 
 /** Where the `</name` that ends a text-only element starts. */
@@ -349,7 +363,7 @@ function closing(text: string, from: number, name: string): number {
   return refuse();
 }
 
-for (const helper of [refuse, forbid, codePoint, decode, hostileUrl, skipSpace, word, checked, startTag, comment]) {
+for (const helper of [refuse, forbid, codePoint, decode, skipSpace, word, checked, startTag, comment]) {
   Object.freeze(helper);
 }
-for (const helper of [endTag, inside, lines, parseFragment, startsSvg, closing]) Object.freeze(helper);
+for (const helper of [endTag, place, permit, lines, parseFragment, isSpace, closing]) Object.freeze(helper);

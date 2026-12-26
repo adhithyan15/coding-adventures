@@ -16,12 +16,23 @@
  * members of an instance, which a page can shadow (CWE-693).
  */
 import { Document } from "./document.js";
-import { attributesOf, documentOf, Element, isElement, isHTML, namespaceOf, tagOf } from "./element.js";
+import {
+  attributesOf,
+  documentOf,
+  Element,
+  HTML_NAMESPACE,
+  isElement,
+  isHTML,
+  localNameOf,
+  namespaceOf,
+  tagOf,
+} from "./element.js";
 import { DomBudgetError } from "./errors.js";
-import { parseFragment, VOID } from "./markup-parse.js";
+import { VOID } from "./markup-allow.js";
+import { parseFragment } from "./markup-parse.js";
 import type { Token } from "./markup-parse.js";
 import { utf8LengthUpTo } from "./names.js";
-import { childrenOf, commentOf, createComment, depthOf, Node, replaceChildren, textOf, work } from "./node.js";
+import { childrenOf, commentOf, createComment, depthOf, Node, parentOf, replaceChildren, textOf, work } from "./node.js";
 import type { Realm } from "./realm.js";
 
 /** Append what `tokens` describe to `holder`, a detached element. */
@@ -52,10 +63,18 @@ export function setInnerHTML(realm: Realm, element: Element, value: unknown): vo
   work(element, source.length);
   realm.ready();
   const namespace = namespaceOf(element);
-  const context = { namespace, localName: tagOf(element), depth: depthOf(element) };
+  const ancestors: string[] = [];
+  for (let at: Node | null = element; at !== null; at = parentOf(at)) {
+    const name = localNameOf(at);
+    if (name !== null) ancestors.push(name);
+  }
+  ancestors.reverse();
+  const context = { namespace, localName: tagOf(element), depth: depthOf(element), ancestors };
   const tokens = parseFragment(source, context, realm.budget);
   const document = documentOf(element) as Document;
-  const holder = Document.prototype.createElementNS.call(document, namespace, tagOf(element));
+  // A neutral element: a `select` would settle its options as they were built,
+  // and again as they left.
+  const holder = Document.prototype.createElementNS.call(document, namespace, namespace === HTML_NAMESPACE ? "div" : "g");
   build(document, holder, tokens);
   replaceChildren(element, holder);
 }

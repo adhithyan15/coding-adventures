@@ -138,10 +138,19 @@ There is no CSS engine. `style` is the `style` attribute seen as properties,
 with values kept as written. `getComputedStyle` adds a default `display` per
 tag and inherited `visibility`.
 
-`innerHTML` reads a strict subset of HTML and repairs nothing. A string it does
-not accept throws, and the element is left as it was: `DomRefusedError` for
-`script`, `on…` attributes, `javascript:` and `data:` URLs and the like,
-`DomSyntaxError` for malformed input.
+`innerHTML` reads a strict subset of HTML and SVG and repairs nothing. It is an
+allow-list ([`src/markup-allow.ts`](src/markup-allow.ts)): listed elements and
+attributes, `data-*` and `aria-*`, URLs that are relative or `http`, `https`,
+`mailto` or `tel`, and only nesting a browser would keep as written. Anything
+else throws and leaves the element as it was: `DomRefusedError` for what is not
+allowed, `DomSyntaxError` for malformed input.
+
+Not allowed, though apps may use them: `iframe`, `style`, `video`, `audio`,
+`picture`, `source`, `ruby`, `template`, custom elements, `srcset`,
+`crossorigin`, and in SVG `a`, `image`, `marker`, `pattern`, `filter`,
+`textPath` and `foreignObject`. This limits `innerHTML` (and so
+`dangerouslySetInnerHTML`) only; `createElement` and `setAttribute` are
+unaffected.
 
 ```ts
 const { document, getComputedStyle } = createDomEnvironment({ window: {} });
@@ -152,7 +161,9 @@ getComputedStyle(box).getPropertyValue("display"); // "block"
 box.outerHTML; // '<div style="color: red;"><p class="note">hi<br></p></div>'
 ```
 
-The parser is defence for tests, not a sanitizer for real pages.
+The parser is defence for tests, not a sanitizer for real pages: `url(…)` in
+styles is not examined, and agreement with a browser is tested (against
+`parse5`), not proved.
 
 ## Errors and limits
 

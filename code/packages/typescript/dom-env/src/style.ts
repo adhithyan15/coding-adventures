@@ -119,7 +119,9 @@ function scan(text: string, from: number): Scan {
   for (; i < text.length; i++) {
     const char = text[i];
     if (char === "\\") {
-      if (i + 1 >= text.length) sound = false;
+      // Nothing to escape, or a line break, which CSS does not escape.
+      const newline = quote === "" && "\n\r\f".includes(text[i + 1] ?? "");
+      if (i + 1 >= text.length || newline) sound = false;
       out += char + (text[++i] ?? "");
       continue;
     }
@@ -148,18 +150,55 @@ function scan(text: string, from: number): Scan {
   return { end: Math.min(i, text.length), bang, text: out, sound: sound && quote === "" && closers.length === 0 };
 }
 
+/** Is the character at `at` preceded by an odd number of backslashes? */
+function escapes(text: string, at: number): boolean {
+  let count = 0;
+  while (count < at && text[at - count - 1] === "\\") count++;
+  return count % 2 === 1;
+}
+
 function trim(text: string): string {
   let from = 0;
   let to = text.length;
   while (from < to && isAsciiSpace(text.charCodeAt(from))) from++;
-  while (to > from && isAsciiSpace(text.charCodeAt(to - 1))) to--;
+  // Space after an odd number of backslashes is escaped: it is part of the
+  // value, and without it the backslash would escape the `;` written next.
+  while (to > from && isAsciiSpace(text.charCodeAt(to - 1)) && !escapes(text, to - 1)) to--;
   return text.slice(from, to);
 }
 
 /** The value if it can be one declaration's whole value, else `null`. */
 export function propertyValue(value: string): string | null {
   const found = scan(value, 0);
+  // A backslash with nothing left to escape is unsound, and `trim` never
+  // makes one.
   return found.sound && found.bang < 0 && found.end === value.length ? trim(found.text) : null;
+}
+
+/** The two properties whose keywords are read, by `getComputedStyle`. */
+const KEYWORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  [
+    [
+      "display",
+      "none block inline inline-block flex inline-flex grid inline-grid table inline-table table-row-group " +
+        "table-header-group table-footer-group table-row table-cell table-column-group table-column " +
+        "table-caption list-item contents flow-root ruby -webkit-box -webkit-inline-box",
+    ],
+    ["visibility", "visible hidden collapse"],
+  ].map(([name, words]) => [name, new Set(`${words} inherit initial unset revert revert-layer`.split(" "))]),
+);
+
+/**
+ * The value as stored: a `display` or `visibility` keyword in lower case, and
+ * `null` for one that is neither a keyword nor a `var(…)`, so that the
+ * declaration before it stands, as in a browser.
+ */
+export function keyword(name: string, value: string): string | null {
+  const allowed = KEYWORDS.get(name);
+  if (allowed === undefined || value === "") return value;
+  const lower = asciiLower(value);
+  if (lower.startsWith("var(")) return value;
+  return allowed.has(lower) ? lower : null;
 }
 
 /**
@@ -177,8 +216,9 @@ export function parseDeclarations(text: string, max: number): Map<string, Declar
     if (name === null) continue;
     const important = part.bang > colon;
     if (important && asciiLower(trim(part.text.slice(part.bang + 1))) !== "important") continue;
-    const value = trim(part.text.slice(colon + 1, important ? part.bang : part.text.length));
-    if (value === "" || (!important && found.get(name)?.important === true)) continue;
+    const written = trim(part.text.slice(colon + 1, important ? part.bang : part.text.length));
+    const value = keyword(name, written);
+    if (value === null || value === "" || (!important && found.get(name)?.important === true)) continue;
     if (!found.has(name) && found.size >= max) throw new DomBudgetError("maxStyleDeclarations", max);
     found.set(name, { value, important });
   }
@@ -235,7 +275,8 @@ export class CSSStyleDeclaration {
     const text = value === null ? "" : `${value}`;
     const { set } = this.#source;
     if (set === null) throw new DomError("NoModificationAllowedError", "style");
-    const checked = value === undefined ? null : propertyValue(text);
+    const read = value === undefined ? null : propertyValue(text);
+    const checked = read === null || name === null ? null : keyword(name, read);
     if (name !== null && checked !== null) set(name, checked, important);
   }
 
@@ -255,7 +296,7 @@ export class CSSStyleDeclaration {
   }
 }
 
-for (const helper of [camel, propertyName, isCustom, scan, trim, propertyValue, parseDeclarations, writeDeclarations]) {
+for (const helper of [camel, propertyName, isCustom, scan, escapes, trim, propertyValue, keyword, parseDeclarations, writeDeclarations]) {
   Object.freeze(helper);
 }
 Object.freeze(CSSStyleDeclaration.prototype);

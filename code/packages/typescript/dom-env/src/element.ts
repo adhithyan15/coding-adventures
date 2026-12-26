@@ -238,11 +238,14 @@ export class HTMLElement extends Element {
     return this.#style as StyleDeclaration;
   }
 
+  // Both prove the receiver first: only an HTML element has `hidden`.
   get hidden(): boolean {
+    this.#style;
     return attributeOf(this, "hidden") !== null;
   }
 
   set hidden(value: boolean) {
+    this.#style;
     if (value) this.setAttribute("hidden", "");
     else this.removeAttribute("hidden");
   }

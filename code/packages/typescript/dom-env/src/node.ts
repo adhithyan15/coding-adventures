@@ -253,12 +253,14 @@ export class Node extends EventTarget {
       if (node.#options > 0 || node.#formsMatter(node, root)) node.#realm.ready();
       node.#realm.finishing(() => {
         const withForms: Node[] = [];
+        const options = node.#options;
         while (node.#first !== null) {
           const child = node.#first;
-          node.#detach(child);
+          node.#detach(child, false);
           if (child.#forms > 0) withForms.push(child);
         }
         // Once for them all: settling after each would cost their square.
+        if (options > 0) node.#realm.behaviour.removed(node.#realm, node);
         node.#noteForms(withForms, root);
       });
     };
@@ -620,7 +622,8 @@ export class Node extends EventTarget {
     if (forms.length > 0) this.#realm.behaviour.formsMoved(this.#realm, forms, root);
   }
 
-  #detach(child: Node): void {
+  /** `settle` is false when the caller settles a select once, afterwards. */
+  #detach(child: Node, settle = true): void {
     this.#realm.refuseWhileMetering();
     this.#shiftCursorForRemove(child);
     this.#unfocus(child);
@@ -632,7 +635,7 @@ export class Node extends EventTarget {
     this.#changed(-1, -child.#size, -child.#bytes, -child.#listening, -child.#signalled);
     this.#countParts(-child.#inputs, -child.#options, -child.#forms);
     if (child.#inputs > 0) this.#realm.behaviour.detached(this.#realm, child);
-    if (child.#options > 0) this.#realm.behaviour.removed(this.#realm, this);
+    if (settle && child.#options > 0) this.#realm.behaviour.removed(this.#realm, this);
   }
 
   /**

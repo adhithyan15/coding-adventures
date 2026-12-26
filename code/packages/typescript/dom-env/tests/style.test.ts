@@ -81,6 +81,67 @@ describe("element.style is the style attribute", () => {
     expect(box.style.color).toBe("red");
   });
 
+  it("MEDIUM-3, CWE-74: an escaped space at the end cannot swallow the next declaration", () => {
+    const window = env();
+    const box = connect(window, "div", { style: "margin: 1px\\ ; display: none" });
+    box.style.color = "red";
+    expect([box.getAttribute("style"), (window.getComputedStyle(box) as any).display]).toEqual([
+      "margin: 1px\\ ; display: none; color: red;",
+      "none",
+    ]);
+    box.style.margin = "a\\ ";
+    expect([box.style.margin, box.style.display]).toEqual(["a\\ ", "none"]);
+    box.style.margin = "b\\\\ "; // an escaped backslash: the space may go
+    expect(box.style.margin).toBe("b\\\\");
+    for (const refused of ["c\\", "c\\\\\\", "c\\\n", "c\\\r"]) {
+      box.style.margin = refused;
+      expect([refused, box.style.margin]).toEqual([refused, "b\\\\"]);
+    }
+  });
+
+  it("MEDIUM-3: what is written reads back the same, with trailing escapes", () => {
+    const pieces = ["a", " ", "\\", "\\", "\\", ";", "\n", "\t", "'", '"', "/", "*", "(", ")"];
+    const window = env();
+    const box = connect(window, "div");
+    let taken = 0;
+    assertProperty(
+      Gen.bytes(1, 8),
+      (bytes) => {
+        const value = [...bytes].map((byte) => pieces[byte % pieces.length]).join("");
+        box.setAttribute("style", "left: 2px");
+        box.style.margin = value;
+        const stored = box.style.margin as string;
+        box.style.top = "1px"; // writes `margin` out and reads it again
+        box.style.color = "red";
+        if (stored !== "") taken++;
+        return box.style.margin === stored && box.style.top === "1px" && box.style.left === "2px";
+      },
+      { numTests: 4000, seed: 0x5ca9en },
+    );
+    expect(taken > 500).toBe(true);
+  });
+
+  it("LOW-1: display and visibility keywords are lower-cased, and others ignored", () => {
+    const window = env();
+    const box = connect(window, "div", { style: "display: NONE; visibility: HIDDEN" });
+    const computed = window.getComputedStyle(box) as any;
+    expect([computed.display, computed.visibility]).toEqual(["none", "hidden"]);
+    box.setAttribute("style", "display: none; display: bogus; visibility: VISIBLE; visibility: nope");
+    expect([computed.display, computed.visibility]).toEqual(["none", "visible"]);
+    box.style.display = "nonsense";
+    expect(box.style.display).toBe("none");
+    box.style.display = "Flex";
+    expect(box.style.display).toBe("flex");
+    box.style.display = "var(--D)";
+    expect(box.style.display).toBe("var(--D)");
+    for (const wide of ["inherit", "initial", "unset", "revert", "revert-layer"]) {
+      box.style.display = wide;
+      expect([wide, computed.display]).toEqual([wide, "block"]);
+    }
+    box.style.display = "";
+    expect(box.style.display).toBe("");
+  });
+
   it("CWE-20: any value it takes reads back and changes no other property", () => {
     const pieces = ["a", " ", ";", ":", "!", "'", '"', "(", ")", "[", "]", "{", "}", "\\", "/", "*", "\n", "important"];
     const window = env();
@@ -159,6 +220,19 @@ describe("element.style is the style attribute", () => {
     expect(() => {
       (svg as any).style = "x";
     }).toThrow(TypeError);
+  });
+
+  it("refuses the hidden accessors on anything but an HTML element", () => {
+    const window = env();
+    const box = connect(window, "div");
+    const accessor = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "hidden")!;
+    for (const victim of [{}, window.document.createElementNS(SVG_NAMESPACE, "g")]) {
+      expect(() => accessor.get!.call(victim)).toThrow(TypeError);
+      expect(() => accessor.set!.call(victim, true)).toThrow(TypeError);
+      expect(() => accessor.set!.call(victim, false)).toThrow(TypeError);
+    }
+    accessor.set!.call(box, true);
+    expect(accessor.get!.call(box)).toBe(true);
   });
 
   it("reads hidden from its attribute", () => {

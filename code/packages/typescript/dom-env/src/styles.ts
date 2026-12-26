@@ -96,9 +96,12 @@ export function inlineStyle(realm: Realm, element: Element): CSSStyleDeclaration
 const inline = (realm: Realm, element: Element, name: string): string =>
   reader(realm, element)().get(name)?.value ?? "";
 
+/** Keywords that ask for the value an element would have had anyway. */
+const WIDE: ReadonlySet<string> = new Set(["", "inherit", "initial", "unset", "revert", "revert-layer"]);
+
 function display(realm: Realm, element: Element): string {
   const own = inline(realm, element, "display");
-  if (own !== "") return own;
+  if (!WIDE.has(own)) return own;
   if (!isHTML(element)) return "inline";
   if (attributeOf(element, "hidden") !== null || NOT_RENDERED.has(tagOf(element))) return "none";
   return DISPLAY.get(tagOf(element)) ?? "inline";
