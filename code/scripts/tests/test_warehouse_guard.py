@@ -49,23 +49,27 @@ class BranchNames(unittest.TestCase):
 
 
 class GlobMatching(unittest.TestCase):
-    def test_github_semantics(self) -> None:
+    def test_exact_for_literals_and_stars(self) -> None:
         cases = [
             ("main", "main", True), ("main", BRANCH, False),
             ("*", "warehouse/a", False), ("*", "feature", True),
             ("**", "warehouse/a/b", True),
             ("warehouse/*", "warehouse/a", True), ("warehouse/*", "warehouse/a/b", False),
             ("warehouse/**", "warehouse/a/b", True),
-            ("release-v?", "release-v1", True), ("release-v?", "release-v10", False),
-            ("v[12]", "v1", True), ("v[12]", "v3", False),
-            ("ma+in", "maaain", True),
         ]
         for pattern, name, expected in cases:
             self.assertEqual(guard.github_glob_matches(pattern, name), expected, (pattern, name))
 
-    def test_an_unparseable_pattern_counts_as_a_match(self) -> None:
-        # Fail closed: a pattern the guard cannot reason about must refuse.
-        self.assertTrue(guard.github_glob_matches("v[z-a]", "anything"))
+    def test_unmodelled_syntax_fails_closed(self) -> None:
+        # GitHub's `?` is "zero or one of the preceding character", so
+        # `w?arehouse/**` matches warehouse/... on GitHub; `\\` escapes. The
+        # guard must never say "no match" when GitHub may say yes.
+        for pattern in ("w?arehouse/**", "warehousex?/**", "warehouse\\/**", "[w]arehouse/**", "w+arehouse/**"):
+            self.assertTrue(guard.github_glob_matches(pattern, BRANCH), pattern)
+
+    def test_unmodelled_syntax_still_rules_out_by_literal_start(self) -> None:
+        for pattern in ("main?", "release-v[12]", "x+/**"):
+            self.assertFalse(guard.github_glob_matches(pattern, BRANCH), pattern)
 
 
 class WorkflowTriggers(unittest.TestCase):
@@ -101,6 +105,11 @@ class WorkflowTriggers(unittest.TestCase):
         self.assertTrue(guard.workflow_problems({"w.yml": None}, BRANCH))
         self.assertTrue(guard.workflow_problems({"w.yml": ["not", "a", "mapping"]}, BRANCH))
 
+    def test_default_branch_lifecycle_events_are_refused(self) -> None:
+        for event in ("create", "delete", "workflow_run", "check_suite", "check_run", "status"):
+            self.assertTrue(guard.lifecycle_problems({"w.yml": wf(f"on: [{event}]\n")}), event)
+        self.assertEqual(guard.lifecycle_problems({"w.yml": wf("on:\n  push:\n    branches: [main]\n")}), [])
+
     def test_a_workflow_with_no_triggers_is_safe(self) -> None:
         self.assertEqual(guard.workflow_problems({"w.yml": {"jobs": {}}}, BRANCH), [])
         self.assertEqual(guard.workflow_problems({"w.yml": {True: 7}}, BRANCH), [])
@@ -116,8 +125,27 @@ class PrivateContent(unittest.TestCase):
         "an Anthropic or OpenAI key": "sk-" + "ant-" + "x" * 40,
         "a Google API key": "AIza" + "B" * 35,
         "a JSON web token": "eyJ" + "a" * 12 + ".eyJ" + "b" * 12 + "." + "c" * 12,
-        "a credential in a URL": "https://user:" + "hunter22" + "@example.com/",
+        "a credential in a URL": "postgres://user:" + "hunter22" + "@db.example/",
+        "an npm token": "npm_" + "a1B2" * 9,
+        "a PyPI token": "pypi-" + "AgE" + "Ic" * 30,
+        "a RubyGems key": "rubygems_" + "0a" * 24,
+        "a crates.io token": "cio" + "Ab3" * 10 + "Xy",
+        "a Stripe live key": "sk_" + "live_" + "a" * 24,
+        "a Hugging Face token": "hf_" + "Ab" * 17,
     }
+
+    def test_a_token_glued_to_a_word_and_a_pgp_key_are_refused(self) -> None:
+        self.assertTrue(guard.content_problems(["x" + "ghp_" + "A1b2" * 9]))
+        self.assertTrue(guard.content_problems(["-----BEGIN PGP " + "PRIVATE KEY BLOCK-----"]))
+
+    def test_key_store_file_names_are_refused(self) -> None:
+        for path in ("a/b/release.p12", "id_ed25519", "deploy/.npmrc", ".env.local", "vault.kdbx"):
+            self.assertTrue(guard.path_problems([path]), path)
+        self.assertEqual(guard.path_problems(["code/fixtures/fonts/Inter-Regular.ttf", "README.md"]), [])
+
+    def test_added_lines_are_parsed_by_hunk_not_by_prefix(self) -> None:
+        patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1,2 @@\n+++hidden\n+plain\n-gone\n context"
+        self.assertEqual(guard.added_lines_from_patch(patch), ["++hidden", "plain"])
 
     def test_clean_lines_pass(self) -> None:
         lines = ["## Unreleased", "- uses a token from the environment", "AKIA is how AWS key ids start"]
@@ -128,6 +156,11 @@ class PrivateContent(unittest.TestCase):
             problems = guard.content_problems([f"value = {sample}"])
             self.assertTrue(any(label in problem for problem in problems), label)
             self.assertNotIn(sample, " ".join(problems), "a report must not repeat the secret")
+
+    def test_only_a_real_address_is_private(self) -> None:
+        self.assertTrue(guard.is_private_address("someone@example.com"))
+        for public in ("noreply@anthropic.com", "123+me@users.noreply.github.com", "bot-noreply@x.org", "", "no-at-sign"):
+            self.assertFalse(guard.is_private_address(public), public)
 
     def test_private_values_and_container_paths_are_refused(self) -> None:
         self.assertTrue(guard.content_problems(["mail Someone@Example.com"], ["someone@example.com"]))
@@ -157,48 +190,6 @@ class TheScript(unittest.TestCase):
         self.assertGreater(len(workflows), 0)
         self.assertEqual(guard.workflow_problems(workflows, BRANCH), [])
 
-    def test_a_root_commit_is_scanned_whole(self) -> None:
-        # The ledger backup shares no history with main. Every line it holds
-        # must be scanned, including one carrying a private value.
-        with tempfile.TemporaryDirectory() as directory:
-            def git(*args: str) -> str:
-                return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, check=True).stdout
-
-            git("init", "-q")
-            git("config", "user.email", "nobody@example.invalid")
-            git("config", "user.name", "test")
-            Path(directory, "a.md").write_text(f"clean line\nsee {LEAK}\n", encoding="utf-8")
-            git("add", "a.md")
-            git("commit", "-qm", "root")
-            git("checkout", "-q", "--orphan", "other")
-            git("rm", "-qrf", ".")
-            Path(directory, "b.md").write_text("other\n", encoding="utf-8")
-            git("add", "b.md")
-            git("commit", "-qm", "unrelated")
-            first = "master" if git("branch", "--list", "master") else "main"
-            lines = guard._added_lines(first, "other", cwd=directory)
-        self.assertEqual(lines, ["clean line", f"see {LEAK}"])
-
-    def test_a_diff_with_bytes_that_are_not_utf8_is_still_scanned(self) -> None:
-        # Repairing a Windows-1252 byte is itself a diff line holding that
-        # byte. The scan must read past it, not crash.
-        with tempfile.TemporaryDirectory() as directory:
-            def git(*args: str) -> None:
-                subprocess.run(["git", "-C", directory, *args], capture_output=True, check=True)
-
-            git("init", "-q")
-            git("config", "user.email", "nobody@example.invalid")
-            git("config", "user.name", "test")
-            Path(directory, "a.md").write_bytes(b"Added \x97 rows\n")
-            git("add", "a.md")
-            git("commit", "-qm", "base")
-            git("branch", "base")
-            Path(directory, "a.md").write_bytes(f"Added \u2014 rows\nsee {LEAK}\n".encode())
-            git("commit", "-qam", "fix")
-            lines = guard._added_lines("HEAD", "base", cwd=directory)
-        self.assertEqual(lines, ["Added \u2014 rows", f"see {LEAK}"])
-        self.assertTrue(guard.content_problems(lines))
-
     def test_runs_as_a_program(self) -> None:
         result = subprocess.run(
             [sys.executable, str(SCRIPTS / "warehouse_guard.py"), "HEAD", "main"],
@@ -206,6 +197,135 @@ class TheScript(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1)
         self.assertIn("is not under warehouse/", result.stderr)
+
+
+class Repository:
+    """A throwaway repository with its own bare ``origin`` holding ``main``."""
+
+    def __init__(self, directory: str) -> None:
+        self.path = str(Path(directory, "work"))
+        origin = str(Path(directory, "origin.git"))
+        subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", self.path], check=True)
+        self.git("config", "user.email", "nobody@example.invalid")
+        self.git("config", "user.name", "test")
+        self.git("config", "core.quotePath", "true")
+        self.git("remote", "add", "origin", origin)
+        self.write(".github/workflows/ci.yml", "on:\n  push:\n    branches: [main]\n")
+        self.commit("base")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "-b", "shelf")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", self.path, *args], capture_output=True, text=True, check=True).stdout
+
+    def write(self, name: str, content: str | bytes) -> None:
+        target = Path(self.path, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content, encoding="utf-8")
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def check(self, commit: str = "HEAD") -> list[str]:
+        return guard.check(self.git("rev-parse", commit).strip(), BRANCH, [], cwd=self.path)
+
+
+TOKEN = "ghp_" + "A1b2" * 9
+
+
+class WhatAPushPublishes(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.repo = Repository(self.directory.name)
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def test_a_clean_commit_passes(self) -> None:
+        self.repo.write("notes.md", "plain text\n")
+        self.repo.commit("notes")
+        self.assertEqual(self.repo.check(), [])
+
+    def test_a_workflow_with_a_non_ascii_name_is_read(self) -> None:
+        self.repo.write(".github/workflows/\u00fc.yml", "on: push\n")
+        self.repo.write('.github/workflows/a"b.yml', "on: push\n")
+        self.repo.commit("sneaky workflows")
+        problems = " ".join(self.repo.check())
+        self.assertIn("\u00fc.yml", problems)
+        self.assertIn('a"b.yml', problems)
+
+    def test_a_workflow_that_is_a_link_is_refused(self) -> None:
+        Path(self.repo.path, ".github/workflows/link.yml").symlink_to("ci.yml")
+        self.repo.commit("link")
+        self.assertTrue(any("not a regular file" in problem for problem in self.repo.check()))
+
+    def test_a_secret_added_then_removed_is_still_published_and_refused(self) -> None:
+        self.repo.write("a.md", f"{TOKEN}\n")
+        self.repo.commit("add")
+        self.repo.write("a.md", "gone\n")
+        self.repo.commit("remove")
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
+
+    def test_binary_and_minus_diff_files_are_scanned(self) -> None:
+        self.repo.write("blob.bin", b"\x00\x01" + TOKEN.encode() + b"\n")
+        self.repo.commit("binary")
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
+
+    def test_gitattributes_cannot_hide_a_file(self) -> None:
+        self.repo.write(".gitattributes", "* -diff\n")
+        self.repo.write("hidden.md", f"{TOKEN}\n")
+        self.repo.commit("hide")
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
+
+    def test_a_commit_message_is_scanned(self) -> None:
+        self.repo.write("a.md", "x\n")
+        self.repo.commit(f"oops {TOKEN}")
+        self.assertTrue(any("its message" in problem for problem in self.repo.check()))
+
+    def test_a_key_store_file_is_refused(self) -> None:
+        self.repo.write("deploy/signing.p12", b"\x30\x82\x01")
+        self.repo.commit("keystore")
+        self.assertTrue(any("signing.p12" in problem for problem in self.repo.check()))
+
+    def test_bytes_that_are_not_utf8_are_read_past(self) -> None:
+        self.repo.write("a.md", b"Added \x97 rows\n")
+        self.repo.commit("cp1252")
+        self.repo.write("a.md", f"Added \u2014 rows\nsee {LEAK}\n")
+        self.repo.commit("fix")
+        self.assertTrue(any("container-only path" in problem for problem in self.repo.check()))
+
+    def test_a_root_commit_is_scanned_whole(self) -> None:
+        # The ledger backup shares no history with main.
+        self.repo.git("checkout", "-q", "--orphan", "ledger")
+        self.repo.git("rm", "-qrf", ".")
+        self.repo.write("ledger.jsonl", f"{TOKEN}\n")
+        self.repo.commit("ledger")
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
+
+    def test_commits_already_on_origin_are_not_rescanned(self) -> None:
+        # Only what the push would newly publish is in scope; main's own
+        # history is already public.
+        self.repo.write("a.md", "x\n")
+        self.repo.commit("one")
+        self.assertEqual(len(guard._commits_to_publish("HEAD", cwd=self.repo.path)), 1)
+
+    def test_a_missing_origin_main_is_refused(self) -> None:
+        self.repo.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertTrue(any("origin/main is not available" in problem for problem in self.repo.check()))
+
+    def test_a_default_branch_lifecycle_workflow_is_refused(self) -> None:
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write(".github/workflows/on-delete.yml", "on: [delete]\n")
+        self.repo.commit("lifecycle on main")
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("checkout", "-q", "shelf")
+        self.assertTrue(any("(default branch)" in problem for problem in self.repo.check()))
 
 
 if __name__ == "__main__":

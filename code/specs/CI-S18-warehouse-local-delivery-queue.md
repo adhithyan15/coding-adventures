@@ -226,14 +226,27 @@ immediately:
   `python3 code/scripts/warehouse_guard.py <commit> <target-branch>`.
   It refuses:
   - a target outside `warehouse/`;
-  - any workflow *in the commit being pushed* that the push would start;
-  - credential shapes, private keys, the committer's e-mail, or
-    container-only paths in any line the commit adds relative to
-    `origin/main`.
+  - any workflow *in the commit being pushed* that the push would start,
+    with workflow files listed byte for byte, so that a non-ASCII or quoted
+    file name cannot slip past;
+  - any workflow *on the default branch* that a branch's creation, deletion
+    or checks would start, because GitHub reads those events from there;
+  - in **every commit the push would newly publish** (not just the net
+    diff, since a secret added and then removed is published all the same):
+    - credential shapes, private keys, the committer's e-mail, or
+      container-only paths, in added lines and in commit messages;
+    - key-store file names (`.p12`, `.jks`, `id_ed25519`, `.npmrc`, `.env`
+      and the like).
 
-  Act on its **exit status**: `guard && git push ...`. Do not pipe its
-  output, because a pipeline's status is its last command's, and that is how
-  the first backup run pushed two refused commits.
+    Binary files and files marked `-diff` are scanned as text, so neither a
+    NUL byte nor a `.gitattributes` line can hide one.
+
+  Act on its **exit status**, and push the exact commit id it printed, not
+  a branch name that may have moved since:
+  `python3 code/scripts/warehouse_guard.py "$sha" "$backup" && git push origin "$sha:refs/heads/$backup"`.
+  Do not pipe its output, because a pipeline's status is its last
+  command's, and that is how the first backup run pushed two refused
+  commits.
 - **Review is still required before the PR.** A backed-up shelf that is not
   yet reviewed is marked `unreviewed` in the ledger, and delivery reviews it
   first. Any change to a shelf, of any file type, repeats the review before
