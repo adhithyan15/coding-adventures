@@ -5,7 +5,13 @@
 //! `html-parser`; geometry stays in layout engines such as `layout-block`; and
 //! painting stays in `layout-to-paint`.
 
-use std::cmp::Ordering;
+pub mod limits;
+
+mod grid;
+mod selectors;
+mod values;
+
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use browser_form_controls::{control_key, project_control};
@@ -49,6 +55,11 @@ use layout_table::{
 use lexer::token::TokenType;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
+use grid::{apply_grid_line, clamp_placement};
+use limits::*;
+use selectors::{parse_selector, NodePosition, PseudoElement, Selector, SourceMap, Specificity};
+use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value};
+
 pub const VERSION: &str = "0.7.0";
 
 /// A parsed author stylesheet ready for deterministic cascade evaluation.
@@ -86,7 +97,13 @@ impl HtmlAuthorStylesheet {
     /// Parse one stylesheet. `source` is untrusted: text that this crate does
     /// not understand as CSS is an `Err`, never a panic, and the caller drops
     /// the sheet.
+    ///
+    /// A sheet longer than [`limits::MAX_STYLESHEET_BYTES`] or holding more
+    /// than [`limits::MAX_STYLE_RULES`] rules is refused.
     pub fn parse(source: &str) -> Result<Self, HtmlStyleError> {
+        if source.len() > MAX_STYLESHEET_BYTES {
+            return Err(limit_error("stylesheet bytes", MAX_STYLESHEET_BYTES));
+        }
         let ast = try_create_css_parser(source)
             .map_err(|error| HtmlStyleError {
                 message: error.to_string(),
@@ -96,7 +113,10 @@ impl HtmlAuthorStylesheet {
                 message: error.to_string(),
             })?;
         let mut rules = Vec::new();
-        collect_style_rules(&ast, &[], &mut rules);
+        collect_style_rules(&ast, &[], &SourceMap::new(source), &mut rules);
+        if rules.len() > MAX_STYLE_RULES {
+            return Err(limit_error("style rules", MAX_STYLE_RULES));
+        }
         let mut imports = Vec::new();
         collect_stylesheet_imports(&ast, &mut imports);
         Ok(Self { rules, imports })
@@ -104,6 +124,12 @@ impl HtmlAuthorStylesheet {
 
     pub fn imports(&self) -> &[HtmlStylesheetImport] {
         &self.imports
+    }
+}
+
+fn limit_error(what: &str, limit: usize) -> HtmlStyleError {
+    HtmlStyleError {
+        message: format!("too many {what}: the limit is {limit}"),
     }
 }
 
@@ -148,14 +174,19 @@ impl HtmlStyleContext {
         self
     }
 
+    /// Parse every source. Any sheet that is refused, or more than
+    /// [`limits::MAX_AUTHOR_STYLESHEETS`] of them, is an error.
     pub fn with_author_stylesheets(
         theme: HtmlTheme,
         sources: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> Result<Self, HtmlStyleError> {
-        let author_stylesheets = sources
-            .into_iter()
-            .map(|source| HtmlAuthorStylesheet::parse(source.as_ref()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut author_stylesheets = Vec::new();
+        for source in sources {
+            if author_stylesheets.len() == MAX_AUTHOR_STYLESHEETS {
+                return Err(limit_error("author stylesheets", MAX_AUTHOR_STYLESHEETS));
+            }
+            author_stylesheets.push(HtmlAuthorStylesheet::parse(source.as_ref())?);
+        }
         Ok(Self {
             theme,
             author_stylesheets,
@@ -312,6 +343,9 @@ pub fn html_render_tree_to_layout_with_style_context<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
+    // The fields are public, so what `with_viewport` and friends refuse can
+    // still be written directly.
+    let context = &*sanitized(context);
     let theme = &context.theme;
     let style = root_computed_style(context);
     let ancestors = Vec::new();
@@ -362,8 +396,47 @@ where
     root
 }
 
+/// `context` as the converter needs it: finite non-negative sizes throughout.
+/// Borrowed when it is already so, which is the normal case.
+fn sanitized(context: &HtmlStyleContext) -> Cow<'_, HtmlStyleContext> {
+    let size = |value: f64| finite_non_negative(value).min(MAX_LENGTH);
+    let font = |font: &FontSpec| FontSpec {
+        size: finite_non_negative(font.size).min(MAX_FONT_SIZE),
+        line_height: finite_non_negative(font.line_height).min(MAX_LINE_HEIGHT),
+        ..font.clone()
+    };
+    let theme = &context.theme;
+    let clean_theme = HtmlTheme {
+        body_font: font(&theme.body_font),
+        heading_fonts: std::array::from_fn(|level| font(&theme.heading_fonts[level])),
+        code_font: font(&theme.code_font),
+        page_padding: size(theme.page_padding),
+        block_spacing: size(theme.block_spacing),
+        heading_spacing: size(theme.heading_spacing),
+        ..theme.clone()
+    };
+    let usable = |(width, height): &(f64, f64)| {
+        [*width, *height]
+            .iter()
+            .all(|side| *side > 0.0 && *side <= MAX_LENGTH)
+    };
+    if clean_theme == context.theme
+        && size(context.viewport_width) == context.viewport_width
+        && size(context.viewport_height) == context.viewport_height
+        && context.image_intrinsics.values().all(usable)
+    {
+        return Cow::Borrowed(context);
+    }
+    let mut clean = context.clone();
+    clean.theme = clean_theme;
+    clean.viewport_width = size(context.viewport_width);
+    clean.viewport_height = size(context.viewport_height);
+    clean.image_intrinsics.retain(|_, sides| usable(sides));
+    Cow::Owned(clean)
+}
+
 #[derive(Default)]
-struct ConversionState {
+struct ConversionState<'a> {
     counters: CounterContext,
     control_index: usize,
     image_index: usize,
@@ -372,43 +445,40 @@ struct ConversionState {
     focus_index: usize,
     access_index: usize,
     top_layers: Vec<LayoutNode>,
-    image_maps: Vec<ImageMapDefinition>,
+    image_maps: Vec<ImageMapDefinition<'a>>,
 }
 
-#[derive(Clone, Debug)]
-struct ImageMapDefinition {
-    name: String,
-    areas: Vec<BrowserRenderNode>,
+struct ImageMapDefinition<'a> {
+    name: &'a str,
+    areas: Vec<&'a BrowserRenderNode>,
 }
 
-fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition> {
-    fn visit(nodes: &[BrowserRenderNode], maps: &mut Vec<ImageMapDefinition>) {
-        for node in nodes {
-            if node.role == "image_map" {
-                if let Some(name) = node
-                    .image_map_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                {
-                    maps.push(ImageMapDefinition {
-                        name: name.to_string(),
-                        areas: node
-                            .children
-                            .iter()
-                            .filter(|child| child.role == "image_map_area")
-                            .cloned()
-                            .collect(),
-                    });
-                }
-            }
-            visit(&node.children, maps);
-        }
-    }
+/// Every node below `nodes` (and `nodes` themselves) in document order, without
+/// recursion: the tree's depth is the page's choice.
+fn descendants(nodes: &[BrowserRenderNode]) -> impl Iterator<Item = &BrowserRenderNode> {
+    let mut stack = nodes.iter().rev().collect::<Vec<_>>();
+    std::iter::from_fn(move || {
+        let node = stack.pop()?;
+        stack.extend(node.children.iter().rev());
+        Some(node)
+    })
+}
 
-    let mut maps = Vec::new();
-    visit(nodes, &mut maps);
-    maps
+fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition<'_>> {
+    descendants(nodes)
+        .filter(|node| node.role == "image_map")
+        .filter_map(|node| {
+            let name = node.image_map_name.as_deref()?.trim();
+            (!name.is_empty()).then(|| ImageMapDefinition {
+                name,
+                areas: node
+                    .children
+                    .iter()
+                    .filter(|child| child.role == "image_map_area")
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 fn convert_node<F>(
@@ -417,13 +487,16 @@ fn convert_node<F>(
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     is_visited: &F,
 ) -> Option<LayoutNode>
 where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let style = style_for_node(node, context, inherited, ancestors, position, is_visited);
+    // Boxed: the style is large and this frame is repeated per level.
+    let style = Box::new(style_for_node(
+        node, context, inherited, ancestors, position, is_visited,
+    ));
     let display = style.display.as_deref().unwrap_or(&node.display);
     let disclosure_index = (node.disclosure_kind.as_deref() == Some("details")).then(|| {
         let index = state.disclosure_index;
@@ -476,38 +549,20 @@ where
     let supports_generated = node.name.is_some()
         && node.role != "control"
         && !matches!(display, "inline-text" | "line-break" | "inline-replaced");
-    let mut generated = Vec::new();
-    if supports_generated {
-        if display == "list-item" {
-            state
-                .counters
-                .set("list-item", list_item_ordinal(node, ancestors));
-            if let Some(marker) = marker_box(
-                node,
-                context,
-                &style,
-                ancestors,
-                position,
-                &state.counters,
-                is_visited,
-            ) {
-                generated.push(marker);
-            }
-        }
-        if let Some(before) = pseudo_box(
+    let generated = if supports_generated {
+        leading_boxes(
             node,
-            PseudoElement::Before,
-            GeneratedKind::Before,
             context,
             &style,
+            display,
             ancestors,
             position,
-            &state.counters,
+            state,
             is_visited,
-        ) {
-            generated.push(before);
-        }
-    }
+        )
+    } else {
+        Vec::new()
+    };
 
     let mut next_ancestors = ancestors.to_vec();
     next_ancestors.push(node);
@@ -527,63 +582,21 @@ where
     };
 
     if supports_generated {
-        if display == "list-item" {
-            state
-                .counters
-                .set("list-item", list_item_ordinal(node, ancestors));
-        }
-        let after = pseudo_box(
+        layout = surround(
+            layout,
+            generated,
             node,
-            PseudoElement::After,
-            GeneratedKind::After,
             context,
             &style,
+            display,
             ancestors,
             position,
-            &state.counters,
+            state,
             is_visited,
         );
-        if !generated.is_empty() || after.is_some() {
-            if layout.content.is_some() {
-                layout = LayoutNode::container(vec![layout]);
-            }
-            generated.append(&mut layout.children);
-            if let Some(after) = after {
-                generated.push(after);
-            }
-            layout.children = generated;
-        }
     }
 
-    if let Some(id) = &node.id {
-        layout = layout.with_id(id);
-    }
-    apply_size_hints(&mut layout, node, &style, display);
-    apply_spacing(&mut layout, node, &context.theme, &style);
-    if let Some(padding) = style.padding {
-        layout.padding = Some(padding);
-    } else if display == "list-item" && style.list_style_position == MarkerPosition::Outside {
-        layout.padding = Some(Edges {
-            left: style.font.size * 1.75,
-            ..Edges::default()
-        });
-    }
-    if style.background.is_some() || style.border_width != Edges::default() {
-        layout.ext.insert("paint".into(), box_paint_ext(&style));
-    }
-    let effects = effect_style_for_layout(&style, matches!(layout.content, Some(Content::Text(_))));
-    if !effects.is_default() {
-        layout.ext.insert("effects".into(), effects.to_ext());
-    }
-    let backgrounds = background_style_for_layout(&style, layout.padding.unwrap_or_default());
-    if !backgrounds.layers.is_empty()
-        || backgrounds.corners != [CornerRadius::default(); 4]
-        || backgrounds.border != layout_backgrounds::BoxEdges::default()
-    {
-        layout
-            .ext
-            .insert("backgrounds".into(), backgrounds.to_ext());
-    }
+    decorate(&mut layout, node, context, &style, display);
     layout.ext.insert(
         "html".into(),
         html_ext(
@@ -598,29 +611,6 @@ where
     if let Some(image_map) = image_map_ext(node, state, image_index) {
         layout.ext.insert("imageMap".into(), image_map);
     }
-    layout
-        .ext
-        .insert("block".into(), block_ext(node, display, &style));
-    layout.ext.insert("float".into(), float_ext(style.float));
-    layout.ext.insert(
-        "inlineBox".into(),
-        inline_box_ext(style.box_decoration_break),
-    );
-    layout.ext.insert(
-        "flex".into(),
-        flex_ext(style.flex_container, style.flex_item),
-    );
-    layout.ext.insert(
-        "grid".into(),
-        grid_ext(&style.grid_container, &style.grid_item),
-    );
-    layout.ext.insert(
-        "table".into(),
-        table_ext(style.table_container, &table_item_for_node(node, &style)),
-    );
-    layout
-        .ext
-        .insert("positioned".into(), positioned_ext(style.positioned));
     if let (Some(index), Some(kind)) = (top_layer_index, top_layer_kind) {
         let mut positioned = style.positioned;
         positioned.position = Position::Fixed;
@@ -645,24 +635,173 @@ where
     Some(layout)
 }
 
+/// The `::marker` and `::before` boxes of one element.
+///
+/// Out of line for the same reason as [`decorate`].
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn leading_boxes<F>(
+    node: &BrowserRenderNode,
+    context: &HtmlStyleContext,
+    style: &HtmlComputedStyle,
+    display: &str,
+    ancestors: &[&BrowserRenderNode],
+    position: Option<NodePosition>,
+    state: &mut ConversionState<'_>,
+    is_visited: &F,
+) -> Vec<LayoutNode>
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    let mut generated = Vec::new();
+    if display == "list-item" {
+        state
+            .counters
+            .set("list-item", list_item_ordinal(node, ancestors));
+        generated.extend(marker_box(
+            node,
+            context,
+            style,
+            ancestors,
+            position,
+            &state.counters,
+            is_visited,
+        ));
+    }
+    generated.extend(pseudo_box(
+        node,
+        PseudoElement::Before,
+        GeneratedKind::Before,
+        context,
+        style,
+        ancestors,
+        position,
+        &state.counters,
+        is_visited,
+    ));
+    generated
+}
+
+/// Put the generated boxes around the element's own content.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn surround<F>(
+    mut layout: LayoutNode,
+    mut generated: Vec<LayoutNode>,
+    node: &BrowserRenderNode,
+    context: &HtmlStyleContext,
+    style: &HtmlComputedStyle,
+    display: &str,
+    ancestors: &[&BrowserRenderNode],
+    position: Option<NodePosition>,
+    state: &mut ConversionState<'_>,
+    is_visited: &F,
+) -> LayoutNode
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    if display == "list-item" {
+        state
+            .counters
+            .set("list-item", list_item_ordinal(node, ancestors));
+    }
+    let after = pseudo_box(
+        node,
+        PseudoElement::After,
+        GeneratedKind::After,
+        context,
+        style,
+        ancestors,
+        position,
+        &state.counters,
+        is_visited,
+    );
+    if !generated.is_empty() || after.is_some() {
+        if layout.content.is_some() {
+            layout = LayoutNode::container(vec![layout]);
+        }
+        generated.append(&mut layout.children);
+        generated.extend(after);
+        layout.children = generated;
+    }
+    layout
+}
+
+/// Attach everything the computed style says about one box: size, spacing,
+/// paint, and the typed layout contracts.
+///
+/// Kept out of line on purpose. [`convert_node`] recurses once per element of
+/// nesting, so every temporary in its frame is multiplied by the depth.
+#[inline(never)]
+fn decorate(
+    layout: &mut LayoutNode,
+    node: &BrowserRenderNode,
+    context: &HtmlStyleContext,
+    style: &HtmlComputedStyle,
+    display: &str,
+) {
+    layout.id = node.id.clone().or(layout.id.take());
+    apply_size_hints(layout, node, style, display);
+    apply_spacing(layout, node, &context.theme, style);
+    if let Some(padding) = style.padding {
+        layout.padding = Some(padding);
+    } else if display == "list-item" && style.list_style_position == MarkerPosition::Outside {
+        layout.padding = Some(Edges {
+            left: style.font.size * 1.75,
+            ..Edges::default()
+        });
+    }
+    if style.background.is_some() || style.border_width != Edges::default() {
+        layout.ext.insert("paint".into(), box_paint_ext(style));
+    }
+    let effects = effect_style_for_layout(style, matches!(layout.content, Some(Content::Text(_))));
+    if !effects.is_default() {
+        layout.ext.insert("effects".into(), effects.to_ext());
+    }
+    let backgrounds = background_style_for_layout(style, layout.padding.unwrap_or_default());
+    if !backgrounds.layers.is_empty()
+        || backgrounds.corners != [CornerRadius::default(); 4]
+        || backgrounds.border != layout_backgrounds::BoxEdges::default()
+    {
+        layout
+            .ext
+            .insert("backgrounds".into(), backgrounds.to_ext());
+    }
+    layout
+        .ext
+        .insert("block".into(), block_ext(node, display, style));
+    layout.ext.insert("float".into(), float_ext(style.float));
+    layout.ext.insert(
+        "inlineBox".into(),
+        inline_box_ext(style.box_decoration_break),
+    );
+    layout.ext.insert(
+        "flex".into(),
+        flex_ext(style.flex_container, style.flex_item),
+    );
+    layout.ext.insert(
+        "grid".into(),
+        grid_ext(&style.grid_container, &style.grid_item),
+    );
+    layout.ext.insert(
+        "table".into(),
+        table_ext(style.table_container, &table_item_for_node(node, style)),
+    );
+    layout
+        .ext
+        .insert("positioned".into(), positioned_ext(style.positioned));
+}
+
 fn count_details_nodes(nodes: &[BrowserRenderNode]) -> usize {
-    nodes
-        .iter()
-        .map(|node| {
-            usize::from(node.disclosure_kind.as_deref() == Some("details"))
-                + count_details_nodes(&node.children)
-        })
-        .sum()
+    descendants(nodes)
+        .filter(|node| node.disclosure_kind.as_deref() == Some("details"))
+        .count()
 }
 
 fn count_top_layer_nodes(nodes: &[BrowserRenderNode]) -> usize {
-    nodes
-        .iter()
-        .map(|node| {
-            usize::from(node.disclosure_kind.as_deref() == Some("dialog") || node.popover.is_some())
-                + count_top_layer_nodes(&node.children)
-        })
-        .sum()
+    descendants(nodes)
+        .filter(|node| node.disclosure_kind.as_deref() == Some("dialog") || node.popover.is_some())
+        .count()
 }
 
 fn top_layer_backdrop(index: usize) -> LayoutNode {
@@ -709,7 +848,7 @@ fn convert_children<F>(
     context: &HtmlStyleContext,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     is_visited: &F,
 ) -> Vec<LayoutNode>
 where
@@ -739,7 +878,7 @@ fn container_or_fallback<F>(
     context: &HtmlStyleContext,
     style: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     is_visited: &F,
 ) -> LayoutNode
 where
@@ -754,14 +893,28 @@ where
     } else {
         node.children.as_slice()
     };
-    let mut children = convert_children(
-        visible_children,
-        context,
-        style,
-        ancestors,
-        state,
-        is_visited,
-    );
+    // `ancestors` ends with `node`, so its length is the depth of `node`.
+    let mut children = match ancestors.len().cmp(&MAX_TREE_DEPTH) {
+        std::cmp::Ordering::Less => convert_children(
+            visible_children,
+            context,
+            style,
+            ancestors,
+            state,
+            is_visited,
+        ),
+        // The deepest level kept: everything below becomes its children.
+        std::cmp::Ordering::Equal => flattened(visible_children)
+            .into_iter()
+            .filter_map(|descendant| {
+                convert_node(
+                    descendant, context, style, ancestors, None, state, is_visited,
+                )
+            })
+            .collect(),
+        // A node that was itself flattened: its subtree is already listed.
+        std::cmp::Ordering::Greater => Vec::new(),
+    };
 
     if node.disclosure_kind.as_deref() == Some("details")
         && !node
@@ -801,6 +954,23 @@ where
     }
 }
 
+/// Document-order list of the nodes under `nodes`, leaving out whatever sits
+/// inside a subtree that would not be rendered.
+fn flattened(nodes: &[BrowserRenderNode]) -> Vec<&BrowserRenderNode> {
+    let mut stack = nodes.iter().rev().collect::<Vec<_>>();
+    let mut list = Vec::new();
+    while let Some(node) = stack.pop() {
+        list.push(node);
+        let closed = node.hidden
+            || (!node.open && matches!(node.disclosure_kind.as_deref(), Some("dialog" | "details")))
+            || (!node.open && node.popover.is_some());
+        if !closed {
+            stack.extend(node.children.iter().rev());
+        }
+    }
+    list
+}
+
 fn text_leaf(value: &str, style: &HtmlComputedStyle) -> LayoutNode {
     LayoutNode::leaf_text(TextContent {
         value: value.to_string(),
@@ -838,7 +1008,7 @@ where
         return None;
     }
     let value = evaluate_content(content, counters, |name| node_attribute(node, name));
-    if value.is_empty() {
+    if value.is_empty() || value.len() > MAX_GENERATED_TEXT_BYTES {
         return None;
     }
     Some(generated_text_box(
@@ -884,7 +1054,7 @@ where
     } else {
         format_marker(list_item_ordinal(node, ancestors), marker_style)
     };
-    if value.is_empty() {
+    if value.is_empty() || value.len() > MAX_GENERATED_TEXT_BYTES {
         return None;
     }
     let value = if inherited.list_style_position == MarkerPosition::Inside {
@@ -1182,86 +1352,12 @@ struct Declaration {
     important: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct Selector {
-    compounds: Vec<CompoundSelector>,
-    relations: Vec<SelectorRelation>,
-    specificity: (u16, u16, u16),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum SelectorRelation {
-    Descendant,
-    Child,
-    Unsupported,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct CompoundSelector {
-    tag: Option<String>,
-    id: Option<String>,
-    classes: Vec<String>,
-    attributes: Vec<AttributeSelector>,
-    link_state: Option<LinkState>,
-    structural: Vec<StructuralPseudo>,
-    pseudo_element: Option<PseudoElement>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PseudoElement {
-    Before,
-    After,
-    Marker,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct AttributeSelector {
-    name: String,
-    operator: Option<String>,
-    value: Option<String>,
-    case_insensitive: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StructuralPseudo {
-    First,
-    Last,
-    Nth(usize),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct NodePosition {
-    index: usize,
-    count: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LinkState {
-    Link,
-    Visited,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct CascadePriority {
+    // The derived order compares these top to bottom, as the cascade does.
     important: bool,
-    specificity: (u16, u16, u16),
+    specificity: Specificity,
     order: usize,
-}
-
-impl Ord for CascadePriority {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (self.important, self.specificity, self.order).cmp(&(
-            other.important,
-            other.specificity,
-            other.order,
-        ))
-    }
-}
-
-impl PartialOrd for CascadePriority {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
@@ -1315,7 +1411,7 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
     };
     let mut winners = HashMap::new();
     let mut order = 0;
-    for stylesheet in &context.author_stylesheets {
+    for stylesheet in author_stylesheets(context) {
         for rule in &stylesheet.rules {
             if !rule_media_applies(rule, context) {
                 continue;
@@ -1336,6 +1432,13 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
     style
 }
 
+/// The sheets that take part in a cascade. The field is public, so the limit
+/// is applied where it is read.
+fn author_stylesheets(context: &HtmlStyleContext) -> &[HtmlAuthorStylesheet] {
+    let sheets = &context.author_stylesheets;
+    &sheets[..sheets.len().min(MAX_AUTHOR_STYLESHEETS)]
+}
+
 fn apply_author_cascade<F>(
     style: &mut HtmlComputedStyle,
     node: &BrowserRenderNode,
@@ -1348,7 +1451,7 @@ fn apply_author_cascade<F>(
 {
     let mut winners = HashMap::new();
     let mut order = 0;
-    for stylesheet in &context.author_stylesheets {
+    for stylesheet in author_stylesheets(context) {
         for rule in &stylesheet.rules {
             if !rule_media_applies(rule, context) {
                 continue;
@@ -1369,7 +1472,7 @@ fn apply_author_cascade<F>(
     }
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
-            record_declarations(&mut winners, &declarations, (u16::MAX, 0, 0), &mut order);
+            record_declarations(&mut winners, &declarations, Specificity::INLINE, &mut order);
         }
     }
     apply_declaration_winners(style, winners, context);
@@ -1403,7 +1506,7 @@ where
     style.counter_increment.clear();
     let mut winners = HashMap::new();
     let mut order = 0;
-    for stylesheet in &context.author_stylesheets {
+    for stylesheet in author_stylesheets(context) {
         for rule in &stylesheet.rules {
             if !rule_media_applies(rule, context) {
                 continue;
@@ -1429,7 +1532,7 @@ where
 fn record_declarations(
     winners: &mut HashMap<String, (CascadePriority, Vec<String>)>,
     declarations: &[Declaration],
-    specificity: (u16, u16, u16),
+    specificity: Specificity,
     order: &mut usize,
 ) {
     for declaration in declarations {
@@ -1466,14 +1569,14 @@ fn apply_declaration_winners(
         style.custom_properties.insert(property, value);
     }
     if let Some((_, raw_value)) = winners.get("font-size") {
-        if let Some(value) = resolve_css_value(raw_value, &style.custom_properties, 0) {
+        if let Some(value) = resolve_css_value(raw_value, &style.custom_properties) {
             if let Some(size) = parse_css_length_in_context(
                 &value,
                 inherited_font_size,
                 context.theme.body_font.size,
                 inherited_font_size,
             ) {
-                style.font.size = size;
+                style.font.size = size.min(MAX_FONT_SIZE);
             }
         }
     }
@@ -1483,7 +1586,7 @@ fn apply_declaration_winners(
         if property.starts_with("--") {
             continue;
         }
-        let Some(value) = resolve_css_value(&raw_value, &style.custom_properties, 0) else {
+        let Some(value) = resolve_css_value(&raw_value, &style.custom_properties) else {
             continue;
         };
         match property.as_str() {
@@ -1506,12 +1609,15 @@ fn apply_declaration_winners(
                 style.background_properties.insert(property, value);
             }
             "opacity" => {
-                if let Some(opacity) = value.first().and_then(|value| value.parse::<f64>().ok()) {
+                if let Some(opacity) = value.first().and_then(|value| number(value)) {
                     style.effects.opacity = opacity.clamp(0.0, 1.0);
                 }
             }
             "transform" => {
-                if let Some(transform) = parse_transform(&value, style, context) {
+                // A product of large but finite factors can still overflow.
+                if let Some(transform) = parse_transform(&value, style, context)
+                    .filter(|transform| transform.iter().all(|cell| cell.is_finite()))
+                {
                     style.effects.transform = transform;
                 }
             }
@@ -1538,7 +1644,12 @@ fn apply_declaration_winners(
             "font-weight" => {
                 if value.first().is_some_and(|value| value == "bold") {
                     style.font = font_bold(style.font.clone());
-                } else if let Some(weight) = value.first().and_then(|value| value.parse().ok()) {
+                } else if let Some(weight) = value
+                    .first()
+                    .and_then(|value| value.parse().ok())
+                    // CSS Fonts 4: a weight outside 1..=1000 is invalid.
+                    .filter(|weight| (1..=1000).contains(weight))
+                {
                     style.font.weight = weight;
                 }
             }
@@ -1550,9 +1661,9 @@ fn apply_declaration_winners(
                 style.font = font_italic(style.font.clone());
             }
             "line-height" => {
-                if let Some(line_height) = value.first().and_then(|value| value.parse().ok()) {
+                if let Some(line_height) = value.first().and_then(|value| number(value)) {
                     if line_height > 0.0 {
-                        style.font.line_height = line_height;
+                        style.font.line_height = line_height.min(MAX_LINE_HEIGHT);
                     }
                 }
             }
@@ -1638,7 +1749,9 @@ fn apply_declaration_winners(
                 style.positioned.z_index = value
                     .first()
                     .filter(|value| value.as_str() != "auto")
-                    .and_then(|value| value.parse().ok())
+                    .and_then(|value| value.parse::<i64>().ok())
+                    // Browsers keep z-index in 32 bits.
+                    .map(|index| index.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as _)
             }
             "overflow" => {
                 let first = parse_overflow(&value);
@@ -1873,6 +1986,7 @@ fn apply_declaration_winners(
             _ => {}
         }
     }
+    clamp_placement(&mut style.grid_item);
 }
 
 fn background_style_for_layout(style: &HtmlComputedStyle, padding: Edges) -> BackgroundStyle {
@@ -2027,7 +2141,7 @@ fn parse_gradient_stop(value: &str) -> Option<GradientStop> {
     let mut parts = value.split_whitespace().collect::<Vec<_>>();
     let offset = parts.last().and_then(|part| {
         part.strip_suffix('%')
-            .and_then(|value| value.parse::<f64>().ok())
+            .and_then(number)
             .map(|value| value / 100.0)
     });
     if offset.is_some() {
@@ -2066,25 +2180,18 @@ fn parse_background_length(
     if value == "auto" {
         return None;
     }
+    let bounded = |value: f64| value.clamp(-MAX_LENGTH, MAX_LENGTH);
     if let Some(percent) = value.strip_suffix('%') {
-        return percent
-            .parse::<f64>()
-            .ok()
-            .map(|value| LengthPercent::percent(value / 100.0));
+        return number(percent).map(|value| LengthPercent::percent(bounded(value) / 100.0));
     }
     let length = if let Some(value) = value.strip_suffix("px") {
-        value.parse::<f64>().ok()
+        number(value)
     } else if let Some(value) = value.strip_suffix("em") {
-        value
-            .parse::<f64>()
-            .ok()
-            .map(|value| value * style.font.size)
-    } else if value == "0" {
-        Some(0.0)
+        number(value).map(|value| value * style.font.size)
     } else {
-        value.parse::<f64>().ok()
+        number(value)
     };
-    length.map(LengthPercent::length)
+    length.map(|value| LengthPercent::length(bounded(value)))
 }
 
 fn parse_background_repeat(value: Option<&str>) -> BackgroundRepeat {
@@ -2193,7 +2300,7 @@ fn parse_transform(
         let transform = match name.as_str() {
             "matrix" if args.len() == 6 => args
                 .iter()
-                .map(|value| value.parse::<f64>().ok())
+                .map(|value| number(value))
                 .collect::<Option<Vec<_>>>()?
                 .try_into()
                 .ok()?,
@@ -2206,15 +2313,15 @@ fn parse_transform(
             "translatex" => translation(parse_effect_length(args.first()?, style, context)?, 0.0),
             "translatey" => translation(0.0, parse_effect_length(args.first()?, style, context)?),
             "scale" => {
-                let x = args.first()?.parse::<f64>().ok()?;
+                let x = number(args.first()?)?;
                 let y = args
                     .get(1)
-                    .and_then(|value| value.parse::<f64>().ok())
+                    .and_then(|value| number(value))
                     .unwrap_or(x);
                 scale(x, y)
             }
-            "scalex" => scale(args.first()?.parse::<f64>().ok()?, 1.0),
-            "scaley" => scale(1.0, args.first()?.parse::<f64>().ok()?),
+            "scalex" => scale(number(args.first()?)?, 1.0),
+            "scaley" => scale(1.0, number(args.first()?)?),
             "rotate" => rotation(parse_angle(args.first()?)?),
             "skewx" => [
                 1.0,
@@ -2278,10 +2385,8 @@ fn parse_origin_component(
         ("left", true) | ("top", false) => Some(OriginComponent::percent(0.0)),
         ("center", _) => Some(OriginComponent::percent(0.5)),
         ("right", true) | ("bottom", false) => Some(OriginComponent::percent(1.0)),
-        (value, _) if value.ends_with('%') => value
-            .trim_end_matches('%')
-            .parse::<f64>()
-            .ok()
+        (value, _) if value.ends_with('%') => number(value
+            .trim_end_matches('%'))
             .map(|value| OriginComponent::percent(value / 100.0)),
         (value, _) => parse_effect_length(value, style, context).map(OriginComponent::length),
     }
@@ -2408,21 +2513,22 @@ fn parse_effect_length(
 
 fn parse_filter_amount(value: &str) -> Option<f64> {
     if let Some(percent) = value.strip_suffix('%') {
-        return percent.parse::<f64>().ok().map(|value| value / 100.0);
+        return number(percent).map(|value| value / 100.0);
     }
-    value.parse().ok()
+    number(value)
 }
 
 fn parse_angle(value: &str) -> Option<f64> {
-    if let Some(value) = value.strip_suffix("deg") {
-        value.parse().ok()
+    let angle = if let Some(value) = value.strip_suffix("deg") {
+        number(value)
     } else if let Some(value) = value.strip_suffix("rad") {
-        value.parse::<f64>().ok().map(|value| value.to_degrees())
+        number(value).map(f64::to_degrees)
     } else if let Some(value) = value.strip_suffix("turn") {
-        value.parse::<f64>().ok().map(|value| value * 360.0)
+        number(value).map(|value| value * 360.0)
     } else {
-        value.parse().ok()
-    }
+        number(value)
+    };
+    angle.filter(|angle| angle.is_finite())
 }
 
 fn function_calls(tokens: &[String]) -> Option<Vec<(String, String)>> {
@@ -2512,9 +2618,11 @@ fn parse_counter_changes(value: &[String], default_value: i64) -> Vec<CounterCha
             index += 1;
             continue;
         }
+        // Browsers keep counters in 32 bits.
         let authored = tokens
             .get(index + 1)
-            .and_then(|token| token.parse::<i64>().ok());
+            .and_then(|token| token.parse::<i64>().ok())
+            .map(|value| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
         changes.push(CounterChange {
             name: name.to_string(),
             value: authored.unwrap_or(default_value),
@@ -2639,7 +2747,7 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
             _ => {}
         }
     }
-    (!parts.is_empty()).then_some(parts)
+    (!parts.is_empty() && parts.len() <= MAX_CONTENT_PARTS).then_some(parts)
 }
 
 fn split_css_arguments(value: &str) -> Vec<String> {
@@ -2851,7 +2959,7 @@ fn parse_grid_track_list(
     context: &HtmlStyleContext,
 ) -> Option<Vec<GridTrack>> {
     let source = normalized_grid_track_source(value, style, context);
-    GridTrack::parse_list(&source).ok()
+    grid::parse_track_list(&source)
 }
 
 fn parse_grid_track(
@@ -2860,7 +2968,7 @@ fn parse_grid_track(
     context: &HtmlStyleContext,
 ) -> Option<GridTrack> {
     let source = normalized_grid_track_source(value, style, context);
-    GridTrack::parse(&source).ok()
+    grid::parse_track(&source)
 }
 
 fn normalized_grid_track_source(
@@ -2915,8 +3023,10 @@ fn parse_grid_template_areas(value: &[String]) -> Vec<Vec<Option<String>>> {
             row.trim_matches(['\'', '"'])
                 .split_whitespace()
                 .map(|name| (name != ".").then(|| name.to_string()))
+                .take(MAX_GRID_TRACKS)
                 .collect()
         })
+        .take(MAX_GRID_TRACKS)
         .collect()
 }
 
@@ -2933,41 +3043,6 @@ fn apply_grid_template(
     }
     if let Some(columns) = parse_grid_track_list(&value[slash + 1..], style, context) {
         style.grid_container.template_columns = columns;
-    }
-}
-
-fn apply_grid_line(item: &mut GridItemStyle, column: bool, start: bool, value: &[String]) {
-    if value.first().is_some_and(|token| token == "auto") {
-        set_grid_line(item, column, start, None);
-        return;
-    }
-    if let Some(span) = value
-        .iter()
-        .position(|token| token == "span")
-        .and_then(|index| value.get(index + 1))
-        .and_then(|token| token.parse::<usize>().ok())
-        .filter(|span| *span > 0)
-    {
-        if column {
-            item.column_span = span;
-        } else {
-            item.row_span = span;
-        }
-        return;
-    }
-    let line = value
-        .iter()
-        .find_map(|token| token.parse::<usize>().ok())
-        .filter(|line| *line > 0);
-    set_grid_line(item, column, start, line);
-}
-
-fn set_grid_line(item: &mut GridItemStyle, column: bool, start: bool, value: Option<usize>) {
-    match (column, start) {
-        (true, true) => item.column_start = value,
-        (true, false) => item.column_end = value,
-        (false, true) => item.row_start = value,
-        (false, false) => item.row_end = value,
     }
 }
 
@@ -3045,11 +3120,9 @@ fn parse_align_content(value: &[String]) -> AlignContent {
 }
 
 fn parse_non_negative_number(value: &[String]) -> Option<f64> {
-    value
-        .first()?
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value.first()?)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn parse_flex_basis(
@@ -3066,8 +3139,8 @@ fn parse_flex_basis(
         "min-content" => FlexBasis::MinContent,
         _ if value.ends_with('%') => value
             .strip_suffix('%')
-            .and_then(|value| value.parse::<f64>().ok())
-            .map(|value| FlexBasis::Percent((value / 100.0).max(0.0)))
+            .and_then(number)
+            .map(|value| FlexBasis::Percent(value.clamp(0.0, MAX_LENGTH) / 100.0))
             .unwrap_or(FlexBasis::Auto),
         _ => parse_css_length_in_context(
             std::slice::from_ref(value),
@@ -3106,186 +3179,29 @@ fn apply_flex_shorthand(
     }
     let mut numbers = value
         .iter()
-        .filter_map(|token| token.parse::<f64>().ok())
-        .filter(|value| value.is_finite() && *value >= 0.0);
+        .filter_map(|token| number(token))
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH));
     if let Some(grow) = numbers.next() {
         style.flex_item.grow = grow;
         style.flex_item.shrink = numbers.next().unwrap_or(1.0);
         style.flex_item.basis = value
             .iter()
-            .find(|token| token.parse::<f64>().is_err())
+            .find(|token| number(token).is_none())
             .map(|token| parse_flex_basis(std::slice::from_ref(token), style, context))
             .unwrap_or(FlexBasis::Percent(0.0));
     }
 }
 
-impl Selector {
-    fn pseudo_element(&self) -> Option<PseudoElement> {
-        self.compounds
-            .last()
-            .and_then(|compound| compound.pseudo_element)
-    }
-
-    fn matches<F>(
-        &self,
-        node: &BrowserRenderNode,
-        ancestors: &[&BrowserRenderNode],
-        position: Option<NodePosition>,
-        is_visited: &F,
-    ) -> bool
-    where
-        F: Fn(&str) -> bool + ?Sized,
-    {
-        let Some(last) = self.compounds.last() else {
-            return false;
-        };
-        if !last.matches(node, position, is_visited) {
-            return false;
-        }
-        let mut ancestor_limit = ancestors.len();
-        for index in (0..self.compounds.len().saturating_sub(1)).rev() {
-            let relation = &self.relations[index];
-            let compound = &self.compounds[index];
-            match relation {
-                SelectorRelation::Child => {
-                    if ancestor_limit == 0 {
-                        return false;
-                    }
-                    ancestor_limit -= 1;
-                    if !compound.matches(ancestors[ancestor_limit], None, is_visited) {
-                        return false;
-                    }
-                }
-                SelectorRelation::Descendant => {
-                    let Some(found) = (0..ancestor_limit)
-                        .rev()
-                        .find(|position| compound.matches(ancestors[*position], None, is_visited))
-                    else {
-                        return false;
-                    };
-                    ancestor_limit = found;
-                }
-                SelectorRelation::Unsupported => return false,
-            }
-        }
-        true
-    }
-
-    fn matches_virtual_body(&self) -> bool {
-        self.compounds.len() == 1
-            && self.compounds[0].tag.as_deref() == Some("body")
-            && self.compounds[0].id.is_none()
-            && self.compounds[0].classes.is_empty()
-            && self.compounds[0].attributes.is_empty()
-            && self.compounds[0].link_state.is_none()
-            && self.compounds[0].structural.is_empty()
-            && self.compounds[0].pseudo_element.is_none()
-    }
-}
-
-impl CompoundSelector {
-    fn matches<F>(
-        &self,
-        node: &BrowserRenderNode,
-        position: Option<NodePosition>,
-        is_visited: &F,
-    ) -> bool
-    where
-        F: Fn(&str) -> bool + ?Sized,
-    {
-        if self
-            .tag
-            .as_deref()
-            .is_some_and(|tag| tag != "*" && node.name.as_deref() != Some(tag))
-        {
-            return false;
-        }
-        if self
-            .id
-            .as_deref()
-            .is_some_and(|id| node.id.as_deref() != Some(id))
-        {
-            return false;
-        }
-        if self
-            .classes
-            .iter()
-            .any(|class| !node.classes.iter().any(|candidate| candidate == class))
-        {
-            return false;
-        }
-        if self
-            .attributes
-            .iter()
-            .any(|selector| !selector.matches(node))
-        {
-            return false;
-        }
-        if self
-            .structural
-            .iter()
-            .any(|selector| !selector.matches(position))
-        {
-            return false;
-        }
-        match self.link_state {
-            Some(LinkState::Link) => node.role == "link",
-            Some(LinkState::Visited) => {
-                node.role == "link"
-                    && node
-                        .resolved_href
-                        .as_deref()
-                        .or(node.href.as_deref())
-                        .is_some_and(is_visited)
-            }
-            None => true,
-        }
-    }
-}
-
-impl AttributeSelector {
-    fn matches(&self, node: &BrowserRenderNode) -> bool {
-        let Some(actual) = node_attribute(node, &self.name) else {
-            return false;
-        };
-        let Some(expected) = self.value.as_deref() else {
-            return true;
-        };
-        let (actual, expected) = if self.case_insensitive {
-            (actual.to_ascii_lowercase(), expected.to_ascii_lowercase())
-        } else {
-            (actual, expected.to_string())
-        };
-        match self.operator.as_deref() {
-            Some("=") => actual == expected,
-            Some("~=") => actual.split_whitespace().any(|part| part == expected),
-            Some("|=") => actual == expected || actual.starts_with(&format!("{expected}-")),
-            Some("^=") => actual.starts_with(&expected),
-            Some("$=") => actual.ends_with(&expected),
-            Some("*=") => actual.contains(&expected),
-            None => true,
-            _ => false,
-        }
-    }
-}
-
-impl StructuralPseudo {
-    fn matches(self, position: Option<NodePosition>) -> bool {
-        let Some(position) = position else {
-            return false;
-        };
-        match self {
-            Self::First => position.index == 1,
-            Self::Last => position.index == position.count,
-            Self::Nth(index) => position.index == index,
-        }
-    }
-}
-
-fn collect_style_rules(node: &GrammarASTNode, media: &[Vec<String>], rules: &mut Vec<StyleRule>) {
+fn collect_style_rules(
+    node: &GrammarASTNode,
+    media: &[Vec<String>],
+    source: &SourceMap<'_>,
+    rules: &mut Vec<StyleRule>,
+) {
     match node.rule_name.as_str() {
         "qualified_rule" => {
-            if let Some(mut rule) = parse_style_rule(node) {
+            if let Some(mut rule) = parse_style_rule(node, source) {
                 rule.media = media.to_vec();
                 rules.push(rule);
             }
@@ -3306,7 +3222,7 @@ fn collect_style_rules(node: &GrammarASTNode, media: &[Vec<String>], rules: &mut
                 nested_media.push(prelude);
                 for child in child_nodes(node) {
                     if child.rule_name == "block" {
-                        collect_style_rules(child, &nested_media, rules);
+                        collect_style_rules(child, &nested_media, source, rules);
                     }
                 }
             }
@@ -3315,7 +3231,7 @@ fn collect_style_rules(node: &GrammarASTNode, media: &[Vec<String>], rules: &mut
         _ => {}
     }
     for child in child_nodes(node) {
-        collect_style_rules(child, media, rules);
+        collect_style_rules(child, media, source, rules);
     }
 }
 
@@ -3376,7 +3292,7 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
     })
 }
 
-fn parse_style_rule(node: &GrammarASTNode) -> Option<StyleRule> {
+fn parse_style_rule(node: &GrammarASTNode, source: &SourceMap<'_>) -> Option<StyleRule> {
     let selector_list = child_nodes(node)
         .into_iter()
         .find(|child| child.rule_name == "selector_list")?;
@@ -3386,7 +3302,7 @@ fn parse_style_rule(node: &GrammarASTNode) -> Option<StyleRule> {
     let selectors = child_nodes(selector_list)
         .into_iter()
         .filter(|child| child.rule_name == "complex_selector")
-        .filter_map(parse_selector)
+        .filter_map(|selector| parse_selector(selector, source))
         .collect::<Vec<_>>();
     let mut declarations = Vec::new();
     collect_direct_declarations(block, &mut declarations);
@@ -3398,7 +3314,14 @@ fn parse_style_rule(node: &GrammarASTNode) -> Option<StyleRule> {
 }
 
 fn parse_inline_declarations(source: &str) -> Result<Vec<Declaration>, HtmlStyleError> {
-    let stylesheet = HtmlAuthorStylesheet::parse(&format!("* {{{source};}}"))?;
+    if source.len() > MAX_INLINE_STYLE_BYTES {
+        return Err(limit_error("style attribute bytes", MAX_INLINE_STYLE_BYTES));
+    }
+    let list = inline_declaration_list(source);
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stylesheet = HtmlAuthorStylesheet::parse(&format!("* {{{list}}}"))?;
     Ok(stylesheet
         .rules
         .into_iter()
@@ -3427,6 +3350,7 @@ fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Dec
         let property = descendant_named_node(node, "property")
             .and_then(|property| descendant_tokens(property).first().map(|name| property_name(name)));
         let value = descendant_named_node(node, "value_list").map(descendant_css_value_tokens);
+        let value = value.filter(|value| value.len() <= MAX_VALUE_TOKENS);
         if let (Some(property), Some(value)) = (property, value) {
             declarations.push(Declaration {
                 property,
@@ -3439,153 +3363,6 @@ fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Dec
     for child in child_nodes(node) {
         collect_direct_declarations(child, declarations);
     }
-}
-
-fn parse_selector(node: &GrammarASTNode) -> Option<Selector> {
-    let mut compounds = Vec::new();
-    let mut relations = Vec::new();
-    for child in child_nodes(node) {
-        match child.rule_name.as_str() {
-            "compound_selector" => {
-                if !compounds.is_empty() && relations.len() < compounds.len() {
-                    relations.push(SelectorRelation::Descendant);
-                }
-                compounds.push(parse_compound_selector(child));
-            }
-            "combinator" => {
-                let relation = match descendant_tokens(child).first().map(String::as_str) {
-                    Some(">") => SelectorRelation::Child,
-                    Some("+" | "~") => SelectorRelation::Unsupported,
-                    _ => SelectorRelation::Descendant,
-                };
-                if !compounds.is_empty() {
-                    if relations.len() == compounds.len() {
-                        relations.pop();
-                    }
-                    relations.push(relation);
-                }
-            }
-            _ => {}
-        }
-    }
-    if compounds.is_empty() {
-        return None;
-    }
-    while relations.len() + 1 < compounds.len() {
-        relations.push(SelectorRelation::Descendant);
-    }
-    let specificity = compounds.iter().fold((0, 0, 0), |mut total, compound| {
-        total.0 += u16::from(compound.id.is_some());
-        total.1 += compound.classes.len() as u16
-            + compound.attributes.len() as u16
-            + compound.structural.len() as u16
-            + u16::from(compound.link_state.is_some());
-        total.2 += u16::from(compound.tag.as_deref().is_some_and(|tag| tag != "*"));
-        total.2 += u16::from(compound.pseudo_element.is_some());
-        total
-    });
-    Some(Selector {
-        compounds,
-        relations,
-        specificity,
-    })
-}
-
-fn parse_compound_selector(node: &GrammarASTNode) -> CompoundSelector {
-    let mut compound = CompoundSelector::default();
-    collect_compound_parts(node, &mut compound);
-    compound
-}
-
-fn collect_compound_parts(node: &GrammarASTNode, compound: &mut CompoundSelector) {
-    for child in child_nodes(node) {
-        match child.rule_name.as_str() {
-            "simple_selector" => {
-                compound.tag = descendant_tokens(child)
-                    .first()
-                    .map(|tag| type_selector_name(tag))
-            }
-            "class_selector" => {
-                if let Some(class) = descendant_tokens(child).get(1) {
-                    compound.classes.push(decode_css_escapes(class).into_owned());
-                }
-            }
-            "id_selector" => {
-                compound.id = descendant_tokens(child)
-                    .first()
-                    .map(|id| decode_css_escapes(id.trim_start_matches('#')).into_owned())
-            }
-            "attribute_selector" => {
-                if let Some(selector) = parse_attribute_selector(&descendant_tokens(child)) {
-                    compound.attributes.push(selector);
-                }
-            }
-            "pseudo_class" => {
-                let tokens = descendant_tokens(child);
-                if tokens.iter().any(|token| token == "visited") {
-                    compound.link_state = Some(LinkState::Visited);
-                } else if tokens.iter().any(|token| token == "link") {
-                    compound.link_state = Some(LinkState::Link);
-                } else if tokens.iter().any(|token| token == "first-child") {
-                    compound.structural.push(StructuralPseudo::First);
-                } else if tokens.iter().any(|token| token == "last-child") {
-                    compound.structural.push(StructuralPseudo::Last);
-                } else if tokens.iter().any(|token| token.starts_with("nth-child")) {
-                    if let Some(index) = tokens.iter().find_map(|token| token.parse().ok()) {
-                        compound.structural.push(StructuralPseudo::Nth(index));
-                    }
-                }
-            }
-            "pseudo_element" => {
-                compound.pseudo_element = descendant_tokens(child).iter().find_map(|token| {
-                    match token.trim_start_matches(':') {
-                        "before" => Some(PseudoElement::Before),
-                        "after" => Some(PseudoElement::After),
-                        "marker" => Some(PseudoElement::Marker),
-                        _ => None,
-                    }
-                });
-            }
-            _ => collect_compound_parts(child, compound),
-        }
-    }
-}
-
-/// The element name a type selector asks for.
-///
-/// `\*` is an element literally named `*`, not the universal selector, so it
-/// stays as written and matches nothing.
-fn type_selector_name(written: &str) -> String {
-    let decoded = decode_css_escapes(written).to_ascii_lowercase();
-    if decoded == "*" && written != "*" {
-        written.to_string()
-    } else {
-        decoded
-    }
-}
-
-fn parse_attribute_selector(tokens: &[String]) -> Option<AttributeSelector> {
-    let tokens = tokens
-        .iter()
-        .filter(|token| !matches!(token.as_str(), "[" | "]"))
-        .collect::<Vec<_>>();
-    let name = decode_css_escapes(tokens.first()?).to_ascii_lowercase();
-    let operator_index = tokens
-        .iter()
-        .position(|token| matches!(token.as_str(), "=" | "~=" | "|=" | "^=" | "$=" | "*="));
-    let operator = operator_index.map(|index| tokens[index].to_string());
-    let value = operator_index
-        .and_then(|index| tokens.get(index + 1))
-        .map(|value| decode_css_escapes(value).into_owned());
-    let case_insensitive = operator_index
-        .and_then(|index| tokens.get(index + 2))
-        .is_some_and(|flag| flag.eq_ignore_ascii_case("i"));
-    Some(AttributeSelector {
-        name,
-        operator,
-        value,
-        case_insensitive,
-    })
 }
 
 fn child_nodes(node: &GrammarASTNode) -> Vec<&GrammarASTNode> {
@@ -3675,49 +3452,6 @@ fn rule_media_applies(rule: &StyleRule, context: &HtmlStyleContext) -> bool {
     rule.media.iter().all(|query| {
         media_query_list_applies(query, context.viewport_width, context.viewport_height)
     })
-}
-
-fn media_query_list_applies(tokens: &[String], width: f64, height: f64) -> bool {
-    let query = tokens.join(" ").to_ascii_lowercase();
-    query.split(',').any(|candidate| {
-        let candidate = candidate.trim();
-        if candidate.starts_with("not ") || candidate.contains("print") {
-            return false;
-        }
-        let type_applies =
-            candidate.contains("screen") || candidate.contains("all") || candidate.starts_with('(');
-        type_applies
-            && media_feature_applies(candidate, "min-width", width, |actual, limit| {
-                actual >= limit
-            })
-            && media_feature_applies(candidate, "max-width", width, |actual, limit| {
-                actual <= limit
-            })
-            && media_feature_applies(candidate, "min-height", height, |actual, limit| {
-                actual >= limit
-            })
-            && media_feature_applies(candidate, "max-height", height, |actual, limit| {
-                actual <= limit
-            })
-    })
-}
-
-fn media_feature_applies(
-    query: &str,
-    feature: &str,
-    actual: f64,
-    compare: impl Fn(f64, f64) -> bool,
-) -> bool {
-    let Some(index) = query.find(feature) else {
-        return true;
-    };
-    let remainder = &query[index + feature.len()..];
-    let value = remainder
-        .trim_start_matches([' ', ':'])
-        .split(|character: char| character == ')' || character.is_whitespace())
-        .find(|part| !part.is_empty())
-        .and_then(|part| parse_css_length(&[part.to_string()]));
-    value.is_some_and(|limit| compare(actual, limit))
 }
 
 fn expand_declaration(declaration: &Declaration) -> Vec<(String, Vec<String>)> {
@@ -3837,42 +3571,6 @@ fn expand_edge_values(value: &[String]) -> Option<[String; 4]> {
     }
 }
 
-fn resolve_css_value(
-    value: &[String],
-    custom_properties: &HashMap<String, Vec<String>>,
-    depth: usize,
-) -> Option<Vec<String>> {
-    if depth > 16 {
-        return None;
-    }
-    let Some(var_index) = value
-        .iter()
-        .position(|token| token == "var" || token.starts_with("var("))
-    else {
-        return Some(value.to_vec());
-    };
-    let name_index = value[var_index..]
-        .iter()
-        .position(|token| token.starts_with("--"))?
-        + var_index;
-    let name = &value[name_index];
-    let end_index = value[name_index..]
-        .iter()
-        .position(|token| token == ")")
-        .map(|index| name_index + index)
-        .unwrap_or(name_index);
-    let replacement = custom_properties.get(name).cloned().or_else(|| {
-        value[name_index + 1..=end_index]
-            .iter()
-            .position(|token| token == ",")
-            .map(|comma| value[name_index + 2 + comma..end_index].to_vec())
-    })?;
-    let mut resolved = value[..var_index].to_vec();
-    resolved.extend(replacement);
-    resolved.extend_from_slice(&value[end_index.saturating_add(1)..]);
-    resolve_css_value(&resolved, custom_properties, depth + 1)
-}
-
 #[derive(Clone, Copy)]
 enum EdgeSide {
     Top,
@@ -3926,11 +3624,9 @@ fn parse_css_length(value: &[String]) -> Option<f64> {
     if value == "0" {
         return Some(0.0);
     }
-    value
-        .strip_suffix("px")?
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value.strip_suffix("px")?)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn parse_css_length_in_context(
@@ -3953,22 +3649,17 @@ fn parse_css_length_in_context(
         let number = value.strip_suffix('%')?;
         (number, percentage_basis / 100.0)
     };
-    number
-        .parse::<f64>()
-        .ok()
+    // `number * scale` may exceed every finite length: clamp, as CSS does.
+    crate::number(number)
         .map(|number| number * scale)
-        .filter(|value| value.is_finite() && *value >= 0.0)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn parse_percentage(value: &[String]) -> Option<f64> {
-    value
-        .first()?
-        .trim()
-        .strip_suffix('%')?
-        .parse::<f64>()
-        .ok()
-        .map(|value| value / 100.0)
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value.first()?.trim().strip_suffix('%')?)
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH) / 100.0)
 }
 
 fn parse_aspect_ratio(value: &[String]) -> Option<f64> {
@@ -3978,8 +3669,8 @@ fn parse_aspect_ratio(value: &[String]) -> Option<f64> {
         .cloned()
         .collect::<String>();
     let (numerator, denominator) = authored.split_once('/').unwrap_or((authored.as_str(), "1"));
-    let numerator = numerator.parse::<f64>().ok()?;
-    let denominator = denominator.parse::<f64>().ok()?;
+    let numerator = number(numerator)?;
+    let denominator = number(denominator)?;
     let ratio = numerator / denominator;
     (ratio.is_finite() && ratio > 0.0).then_some(ratio)
 }
@@ -4172,12 +3863,9 @@ fn apply_spacing(
 }
 
 fn parse_dimension(value: Option<&str>) -> Option<f64> {
-    value?
-        .trim()
-        .trim_end_matches("px")
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite() && *value >= 0.0)
+    number(value?.trim().trim_end_matches("px"))
+        .filter(|value| *value >= 0.0)
+        .map(|value| value.min(MAX_LENGTH))
 }
 
 fn table_item_for_node(node: &BrowserRenderNode, style: &HtmlComputedStyle) -> TableItemStyle {
@@ -4349,7 +4037,7 @@ fn access_key_eligible(node: &BrowserRenderNode) -> bool {
 
 fn image_map_ext(
     node: &BrowserRenderNode,
-    state: &mut ConversionState,
+    state: &mut ConversionState<'_>,
     image_index: Option<usize>,
 ) -> Option<ExtValue> {
     if node.role != "image" {
@@ -4359,11 +4047,7 @@ fn image_map_ext(
     if name.is_empty() {
         return None;
     }
-    let map = state
-        .image_maps
-        .iter()
-        .find(|map| map.name == name)?
-        .clone();
+    let map = state.image_maps.iter().find(|map| map.name == name)?;
     let image_index = image_index?;
     let image_key = node
         .id
@@ -4448,7 +4132,7 @@ fn image_map_ext(
         })
         .collect();
     let mut values = HashMap::from([
-        ("name".into(), ExtValue::Str(map.name.clone())),
+        ("name".into(), ExtValue::Str(map.name.into())),
         ("imageIndex".into(), ExtValue::Int(image_index as i64)),
         ("areas".into(), ExtValue::List(areas)),
     ]);
