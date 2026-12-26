@@ -142,6 +142,32 @@ describe("element.style is the style attribute", () => {
     expect(box.style.display).toBe("");
   });
 
+  it("LOW-1: takes display written as two or three parts, and no escaped keyword", () => {
+    const window = env();
+    const box = connect(window, "div");
+    const computed = window.getComputedStyle(box) as any;
+    for (const [value, stored] of [
+      ["block flow", "block flow"],
+      ["INLINE  Flow-Root", "inline flow-root"],
+      ["flex\tinline", "flex inline"],
+      ["list-item block flow", "list-item block flow"],
+      ["list-item inline", "list-item inline"],
+      ["run-in", "run-in"],
+    ]) {
+      box.style.display = value;
+      expect([value, box.style.display, computed.display]).toEqual([value, stored, stored]);
+    }
+    box.style.display = "none";
+    for (const refused of ["block block", "flex grid", "block inline", "list-item flex", "list-item list-item", "block none", "n\\6fne", "\\6e one", "block \\66low"]) {
+      box.style.display = refused;
+      expect([refused, box.style.display]).toEqual([refused, "none"]);
+    }
+    box.setAttribute("style", "display: none; display: n\\6fne; display: bl\\ock flow");
+    expect(computed.display).toBe("none");
+    box.setAttribute("style", "visibility: hidden; visibility: visible hidden");
+    expect(computed.visibility).toBe("hidden");
+  });
+
   it("CWE-20: any value it takes reads back and changes no other property", () => {
     const pieces = ["a", " ", ";", ":", "!", "'", '"', "(", ")", "[", "]", "{", "}", "\\", "/", "*", "\n", "important"];
     const window = env();

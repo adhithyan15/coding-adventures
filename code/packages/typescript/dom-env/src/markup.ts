@@ -37,21 +37,30 @@ import type { Realm } from "./realm.js";
 
 /** Append what `tokens` describe to `holder`, a detached element. */
 function build(document: Document, holder: Element, tokens: readonly Token[]): void {
-  const open: Node[] = [holder];
+  /**
+   * Where children go. A `select` settles its options on every arrival, so its
+   * content is gathered in a `div` and moved in at the end, settled once.
+   */
+  const open: { into: Node; select: Element | null }[] = [{ into: holder, select: null }];
+  const make = (namespace: string, name: string): Element =>
+    Document.prototype.createElementNS.call(document, namespace, name);
   for (const token of tokens) {
     const parent = open[open.length - 1];
-    if (token.kind === "close") open.pop();
-    else if (token.kind === "open") {
-      const element = Document.prototype.createElementNS.call(document, token.namespace, token.name);
+    if (token.kind === "close") {
+      open.pop();
+      if (parent.select !== null) replaceChildren(parent.select, parent.into as Element);
+    } else if (token.kind === "open") {
+      const element = make(token.namespace, token.name);
       for (const [name, value] of token.attributes) Element.prototype.setAttribute.call(element, name, value);
-      Node.prototype.appendChild.call(parent, element);
-      open.push(element);
+      Node.prototype.appendChild.call(parent.into, element);
+      const select = token.namespace === HTML_NAMESPACE && token.name === "select" ? element : null;
+      open.push(select === null ? { into: element, select } : { into: make(HTML_NAMESPACE, "div"), select });
     } else {
       const node =
         token.kind === "text"
           ? Document.prototype.createTextNode.call(document, token.data)
           : createComment(document, token.data);
-      Node.prototype.appendChild.call(parent, node);
+      Node.prototype.appendChild.call(parent.into, node);
     }
   }
 }

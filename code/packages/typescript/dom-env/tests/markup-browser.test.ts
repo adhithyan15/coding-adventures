@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ACCEPTED, build, HOSTILE } from "./markup-cases.js";
+import { env } from "./support.js";
 
 describe("CWE-79 and CWE-116: what a browser would read differently is refused", () => {
   it("refuses each, changing nothing", () => {
@@ -49,5 +50,13 @@ describe("CWE-79 and CWE-116: what a browser would read differently is refused",
     expect([taken("<svg data-x='1'></svg>"), taken("<svg data-X='1'></svg>")]).toEqual([true, false]);
     expect(taken("<table><tbody><tr><td align='right'></td><th align='left'></th></tr></tbody></table>")).toBe(true);
     expect(taken("<p align='left'></p>")).toBe(false);
+  });
+
+  it("takes no markup into an HTML element named svg", () => {
+    const window = env();
+    const target = window.document.body!.appendChild(window.document.createElement("svg")) as any;
+    expect(() => (target.innerHTML = "<p>x</p>")).toThrow("markup");
+    expect(target.childNodes.length).toBe(0);
+    target.innerHTML = "";
   });
 });

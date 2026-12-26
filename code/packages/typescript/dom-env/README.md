@@ -147,8 +147,8 @@ allowed, `DomSyntaxError` for malformed input.
 
 Not allowed, though apps may use them: `iframe`, `style`, `video`, `audio`,
 `picture`, `source`, `ruby`, `template`, custom elements, `srcset`,
-`crossorigin`, and in SVG `a`, `image`, `marker`, `pattern`, `filter`,
-`textPath` and `foreignObject`. This limits `innerHTML` (and so
+`crossorigin`, and in SVG `image`, `feImage`, `feDropShadow`, `textPath` and
+`foreignObject`. This limits `innerHTML` (and so
 `dangerouslySetInnerHTML`) only; `createElement` and `setAttribute` are
 unaffected.
 

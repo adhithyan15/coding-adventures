@@ -41,7 +41,12 @@ const HTML_ELEMENTS: ReadonlySet<string> = new Set([
 
 export const SVG_ELEMENTS = set(
   "svg g path rect circle ellipse line polyline polygon text tspan title desc defs use symbol linearGradient " +
-    "radialGradient stop clipPath mask",
+    "radialGradient stop clipPath mask a marker pattern filter " +
+    // Filter primitives, without `feImage`, which fetches what it names, and
+    // `feDropShadow`, whose capitals the HTML standard's parser does not restore.
+    "feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap " +
+    "feDistantLight feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur feMerge feMergeNode " +
+    "feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence",
 );
 
 /** Elements with no content and no end tag. */
@@ -123,15 +128,17 @@ export const holdsText = (parent: string): boolean => !ONLY_CHILDREN.has(parent)
 
 /** May `innerHTML` put anything into the HTML element `name`? */
 export const htmlHolds = (name: string): boolean =>
-  name === "body" || (HTML_ELEMENTS.has(name) && !VOID.has(name) && !TEXT_ONLY.has(name));
+  name === "body" ||
+  // An HTML element named `svg` would be read back as SVG, which holds no `<p>`.
+  (name !== "svg" && HTML_ELEMENTS.has(name) && !VOID.has(name) && !TEXT_ONLY.has(name));
 
 export const isHtmlElement = (name: string): boolean => HTML_ELEMENTS.has(name);
 
 // ── Attributes ─────────────────────────────────────────────────────────────
 
 const GLOBAL = set(
-  "accesskey autofocus class contenteditable dir draggable hidden id inert lang popover role spellcheck style " +
-    "tabindex title translate",
+  "accesskey autocapitalize autofocus class contenteditable dir draggable enterkeyhint hidden id inert lang " +
+    "part popover role slot spellcheck style tabindex title translate",
 );
 
 const BY_ELEMENT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
@@ -141,7 +148,7 @@ const BY_ELEMENT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
     "input",
     set(
       "type name value checked disabled readonly required placeholder min max step maxlength minlength pattern " +
-        "size multiple accept autocomplete list form src alt inputmode enterkeyhint formaction formmethod " +
+        "size multiple accept autocomplete list form src alt inputmode formaction formmethod " +
         "formtarget formnovalidate formenctype",
     ),
   ],
@@ -156,13 +163,7 @@ const BY_ELEMENT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["select", set("name disabled required multiple size form autocomplete")],
   ["option", set("value selected disabled label")],
   ["optgroup", set("label disabled")],
-  [
-    "textarea",
-    set(
-      "name rows cols placeholder disabled readonly required maxlength minlength wrap form autocomplete inputmode " +
-        "enterkeyhint",
-    ),
-  ],
+  ["textarea", set("name rows cols placeholder disabled readonly required maxlength minlength wrap form autocomplete inputmode")],
   ["label", set("for form")],
   ["fieldset", set("disabled name form")],
   ["output", set("for name form")],
@@ -196,7 +197,15 @@ const SVG_ATTRIBUTES = set(
     "stroke-linejoin stroke-miterlimit stroke-opacity stroke-width text-anchor transform vector-effect visibility " +
     "x y x1 y1 x2 y2 cx cy r rx ry fx fy fr d points dx dy rotate width height offset version focusable " +
     "textLength lengthAdjust viewBox preserveAspectRatio pathLength gradientUnits gradientTransform spreadMethod " +
-    "clipPathUnits maskUnits maskContentUnits",
+    "clipPathUnits maskUnits maskContentUnits " +
+    // Markers, patterns and filters.
+    "marker-start marker-mid marker-end markerWidth markerHeight markerUnits refX refY orient patternUnits " +
+    "patternContentUnits patternTransform filter filterUnits primitiveUnits in in2 result mode type values " +
+    "tableValues slope intercept amplitude exponent operator k1 k2 k3 k4 order kernelMatrix divisor bias targetX " +
+    "targetY edgeMode kernelUnitLength preserveAlpha surfaceScale diffuseConstant specularConstant " +
+    "specularExponent scale xChannelSelector yChannelSelector azimuth elevation flood-color flood-opacity " +
+    "lighting-color color-interpolation color-interpolation-filters stdDeviation radius baseFrequency numOctaves " +
+    "seed stitchTiles z pointsAtX pointsAtY pointsAtZ limitingConeAngle",
 );
 
 /** A namespace declaration may only say what is already so. */
@@ -237,7 +246,9 @@ export function allowedUrl(value: string): boolean {
 export function allowedAttribute(svg: boolean, element: string, name: string, value: string): boolean {
   if (svg) {
     // A reference within this document only: nothing else is fetched.
-    if (element === "use" && (name === "href" || name === "xlink:href")) return value.startsWith("#");
+    const href = name === "href" || name === "xlink:href";
+    if (element === "use" && href) return value.startsWith("#");
+    if (element === "a" && (href || name === "target" || name === "rel")) return !href || allowedUrl(value);
     if (element === "svg" && DECLARATIONS.has(name)) return DECLARATIONS.get(name) === value;
     // A browser lower-cases `data-X` here as everywhere.
     return SVG_GLOBAL.has(name) || SVG_ATTRIBUTES.has(name) || (isPrefixed(name) && name === asciiLower(name));

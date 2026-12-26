@@ -963,13 +963,19 @@ follows.
   malformed input is `DomSyntaxError`.
 - **Elements.** A fixed list of HTML elements, and inside `<svg>` only `svg g
   path rect circle ellipse line polyline polygon text tspan title desc defs use
-  symbol linearGradient radialGradient stop clipPath mask`, spelled exactly.
+  symbol linearGradient radialGradient stop clipPath mask a marker pattern
+  filter` and the `fe*` filter primitives but `feImage` and `feDropShadow` (the
+  HTML standard's parser lower-cases the latter), spelled exactly.
   `foreignObject` is refused; SVG `title` and `desc` hold text only; an SVG
   name outside SVG is refused. `script`, `style`, `iframe`, `math`, SVG
   animation and custom elements are therefore all refused.
+- **Add on demand:** media elements, custom elements, `iframe`, `style`,
+  `template`, `image` and `feImage` are left out until something needs them.
+  An HTML element named `svg` takes no markup.
 - **Attributes.** Global ones, `data-*`, `aria-*`, then a list per element, and
   presentation attributes for SVG. `use` takes an `href` only of the form
-  `#id`.
+  `#id`; SVG `a` takes a link by the rule below; `pattern`, `filter` and the
+  gradients take none.
 - **URLs.** `href`, `xlink:href`, `src`, `action`, `formaction` and `cite` take
   relative URLs and `http`, `https`, `mailto` and `tel`, judged after entity
   decoding, ignoring spaces and controls. `url(…)` in a style or presentation
@@ -995,7 +1001,8 @@ follows.
 
 **Style values, after review.** `display` and `visibility` keywords are stored
 in lower case, and an unknown one is ignored so that an earlier declaration
-stands. `inherit`, `initial`, `unset` and `revert` read as unset. An escaped
+stands. `display` may be written in parts (`inline flow-root`); a keyword
+spelled with a CSS escape is always ignored. `inherit`, `initial`, `unset` and `revert` read as unset. An escaped
 space at the end of a value is kept, and a value that would end in a lone
 backslash is ignored (CWE-74).
 

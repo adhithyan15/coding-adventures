@@ -88,7 +88,7 @@ const CONTEXTS: readonly Context[] = [
   ["div"], ["span"], ["p"], ["a"], ["li"], ["form"], ["button"], ["h1"], ["pre"],
   ["ul"], ["dl"], ["select"], ["select", "optgroup"], ["select", "option"],
   ["table"], ["table", "tbody"], ["table", "tbody", "tr"], ["table", "tbody", "tr", "td"], ["table", "colgroup"],
-  ["svg"], ["svg", "g"], ["svg", "title"], ["svg", "desc"], ["form", "div"], ["p", "span"], ["ul", "li", "div"],
+  ["svg"], ["svg", "g"], ["svg", "a"], ["svg", "filter"], ["svg", "title"], ["svg", "desc"], ["form", "div"], ["p", "span"], ["ul", "li", "div"],
 ];
 
 describe("parse5 reads what is beside each rule as dom-env does", () => {
@@ -111,7 +111,7 @@ const NAMES = [
   "a", "b", "p", "div", "span", "ul", "li", "dl", "dt", "dd", "h1", "h2", "form", "button", "input", "br", "img", "hr",
   "pre", "textarea", "select", "option", "optgroup", "table", "caption", "colgroup", "col", "thead", "tbody", "tr",
   "td", "th", "label", "em", "svg", "g", "path", "title", "desc", "defs", "use", "linearGradient", "stop", "clipPath",
-  "text", "tspan", "foreignObject", "script", "style", "math", "image", "A", "DIV", "SVG", "Path",
+  "text", "tspan", "marker", "pattern", "filter", "feGaussianBlur", "feMergeNode", "feblend", "feImage", "foreignObject", "script", "style", "math", "image", "A", "DIV", "SVG", "Path",
 ];
 const ATTRIBUTES = [
   "id='i'", "class=\"c d\"", "href='/x?a=1&amp;b'", "href='#f'", "src='a.png'", "data-x='&lt;&quot;&gt;'", "value='v'",

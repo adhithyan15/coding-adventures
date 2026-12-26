@@ -182,7 +182,7 @@ const KEYWORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
       "display",
       "none block inline inline-block flex inline-flex grid inline-grid table inline-table table-row-group " +
         "table-header-group table-footer-group table-row table-cell table-column-group table-column " +
-        "table-caption list-item contents flow-root ruby -webkit-box -webkit-inline-box",
+        "table-caption list-item contents flow-root flow run-in ruby -webkit-box -webkit-inline-box",
     ],
     ["visibility", "visible hidden collapse"],
   ].map(([name, words]) => [name, new Set(`${words} inherit initial unset revert revert-layer`.split(" "))]),
@@ -198,7 +198,43 @@ export function keyword(name: string, value: string): string | null {
   if (allowed === undefined || value === "") return value;
   const lower = asciiLower(value);
   if (lower.startsWith("var(")) return value;
-  return allowed.has(lower) ? lower : null;
+  if (allowed.has(lower)) return lower;
+  return name === "display" ? displayWords(lower) : null;
+}
+
+const OUTER: ReadonlySet<string> = new Set("block inline run-in".split(" "));
+const INNER: ReadonlySet<string> = new Set("flow flow-root table flex grid ruby".split(" "));
+
+/**
+ * `display` written as parts, in any order, each at most once: an outer and an
+ * inner type (`inline flow-root`), with `list-item` allowed beside a flowing
+ * one. Returned one space apart, or `null`. A keyword spelled with a CSS
+ * escape matches nothing here or above, so it is always ignored.
+ */
+function displayWords(value: string): string | null {
+  const words: string[] = [];
+  let word = "";
+  for (let i = 0; i <= value.length; i++) {
+    if (i < value.length && !isAsciiSpace(value.charCodeAt(i))) word += value[i];
+    else if (word !== "") {
+      words.push(word);
+      word = "";
+    }
+  }
+  let outer = 0;
+  let inner = 0;
+  let item = 0;
+  let flowing = true;
+  for (const part of words) {
+    if (OUTER.has(part)) outer++;
+    else if (INNER.has(part)) {
+      inner++;
+      flowing = part === "flow" || part === "flow-root";
+    } else if (part === "list-item") item++;
+    else return null;
+  }
+  const once = words.length > 1 && outer <= 1 && inner <= 1 && item <= 1;
+  return once && (item === 0 || flowing) ? words.join(" ") : null;
 }
 
 /**
@@ -296,7 +332,7 @@ export class CSSStyleDeclaration {
   }
 }
 
-for (const helper of [camel, propertyName, isCustom, scan, escapes, trim, propertyValue, keyword, parseDeclarations, writeDeclarations]) {
+for (const helper of [camel, propertyName, isCustom, scan, escapes, trim, propertyValue, keyword, displayWords, parseDeclarations, writeDeclarations]) {
   Object.freeze(helper);
 }
 Object.freeze(CSSStyleDeclaration.prototype);

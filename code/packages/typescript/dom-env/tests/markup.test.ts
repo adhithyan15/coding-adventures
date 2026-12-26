@@ -160,6 +160,21 @@ describe("innerHTML and outerHTML", () => {
     expect([work > 2000, work < 200_000]).toEqual([true, true]); // once, not 2,000 × 2,000 / 2
   });
 
+  it("settles once the options of a select that markup brings", () => {
+    let work = 0;
+    const window = createDomEnvironment({ window: {}, meter: { step: (n) => void (work += n) } });
+    const target = window.document.body!.appendChild(window.document.createElement("div")) as any;
+    work = 0;
+    target.innerHTML = `<select>${"<option disabled></option>".repeat(2000)}</select>`;
+    expect([work > 2000, work < 200_000]).toEqual([true, true]);
+    target.innerHTML =
+      "<select><optgroup><option selected>a</option></optgroup><option selected>b</option><option>c</option></select>" +
+      "<select><option>d</option></select><select></select>";
+    const [first, second, third] = [...target.childNodes] as any[];
+    expect([first.value, second.value, third.value]).toEqual(["b", "d", ""]);
+    expect([first.firstChild.firstChild.selected, first.childNodes.length]).toEqual([false, 3]);
+  });
+
   it("settles options once, however many leave", () => {
     for (const empty of [(select: any) => (select.innerHTML = ""), (select: any) => (select.textContent = "")]) {
       let work = 0;
@@ -297,7 +312,7 @@ describe("CWE-79, CWE-83 and CWE-20: what is refused", () => {
       expect(target.innerHTML).toBe("x");
     }
     // In SVG too, only the listed elements take markup.
-    for (const name of ["style", "foreignObject", "script2", "a"]) {
+    for (const name of ["style", "foreignObject", "script2", "image"]) {
       const target = window.document.createElementNS(SVG_NAMESPACE, name) as any;
       expect([name, thrownBy(() => (target.innerHTML = "x")) instanceof DomRefusedError]).toEqual([name, true]);
       target.innerHTML = "";
