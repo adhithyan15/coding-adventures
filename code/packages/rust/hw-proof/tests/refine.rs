@@ -1066,3 +1066,28 @@ fn a_comb_netlist_has_no_refinement() {
     .unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw10));
 }
+
+#[test]
+fn a_wrapped_machine_carries_its_own_label_and_is_not_an_isa_equivalence_basis() {
+    let net = toy_cpu(ToyNet::Good);
+    let p = ToyParts::good();
+    let plain = p.refinement();
+    let wrapped = p.refinement().wrapped();
+    let label_of = |r: &Refinement<'_>| {
+        let jobs = jobs_of(&net, &p, r);
+        let g = gen("toy", &Limits::default(), &jobs).unwrap();
+        // The receipt re-derives byte for byte, label included.
+        let again = hw_proof::check("toy", &Limits::default(), &jobs, &g.text).unwrap();
+        assert_eq!(again.text, g.text);
+        g.rows.last().unwrap().clone()
+    };
+    let (a, b) = (label_of(&plain), label_of(&wrapped));
+    assert_eq!(a.label, LABEL_REFINE_OBS);
+    assert_eq!(b.label, hw_proof::labels::LABEL_REFINE_WRAPPED);
+    assert_eq!(hw_proof::labels::forbidden_word_in(&b.label), None);
+    assert!(b
+        .label
+        .contains("the first-byte frame is stated by the client"));
+    assert!(!b.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
+    assert!(a.supports_isa_equivalence(&["addr"], &["rom"], &["rst"]));
+}

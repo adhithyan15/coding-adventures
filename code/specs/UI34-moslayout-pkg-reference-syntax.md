@@ -66,7 +66,7 @@ component reference.
 
 The qualified form **`pkg::P::C`** names component `C` exported by
 package `P`.  `P` is the package's `name` field in `mosaic-package.toml`
-(kebab-case, e.g. `mosaic-pkg-grid`).  `C` is one of the entries in
+(kebab-case, e.g. `mosaic-pkg-grid`, at most 214 bytes: see §5.1.1).  `C` is one of the entries in
 `[components].exports` (PascalCase, e.g. `Grid`).
 
 ### 2.1 Example
@@ -318,6 +318,228 @@ The resolver is purely additive — when `--package-search-path` is
 not set and no `pkg::` references are present, the compile path is
 unchanged from today.
 
+### 5.1.1 Composition budget (#22272)
+
+The parser caps each file's nesting, but inlining composes files. A
+dependency made of individually legal files could compose without bound:
+
+- 201 tiny components, each nesting 40 `Column`s and mounting the next,
+  compose to about 8,040 levels and overflowed the compiler's stack;
+- a chain of n components that each mount the next twice produces
+  2^(n+1) − 1 nodes. 21 files of 60 bytes produced two million nodes,
+  and n ≈ 30 exhausted memory.
+
+So one resolution, both the required-binding walk and the inlining walk,
+spends a single `ResolveBudget`:
+
+| limit            | default | measured need (2026-12-21)          |
+|------------------|---------|-------------------------------------|
+| `max_depth`      | 64      | 20 (TaskApp, the deepest real app)  |
+| `max_nodes`      | 100,000 | 435 (TaskApp, the largest)          |
+| `max_components` | 1,024   | under 30 distinct components        |
+| `max_bytes`      | 8 MiB   | 22 KB (EngramApp, the largest)      |
+| `max_read_bytes` | 16 MiB  | 544 KB (every `.mil`, `.mll` and manifest in the repository, 2026-12-22) |
+
+- **Depth** is the depth of the composed output tree (root = 1). A mounted
+  component's root takes its call site's depth. Every walk checks depth
+  *before* it recurses.
+- **Depth also bounds the mount chain**: the components inlined one inside
+  another. A component need not add depth: an alias (`layout A { B }`)
+  adds none, and content a component forwards to another as its children
+  lands below the node they share. Without this rule a chain of 1,000
+  aliases is one node deep, and a walk still recurses 1,000 times. With it,
+  a walk's stack is bounded by `max_depth` levels plus `max_depth` links,
+  whatever the input.
+- **A substitution is measured before it is built.** When a component's
+  root is itself a call site, every link of the chain is inlined at the
+  same output node, carrying everything built so far into the next as
+  children. Charging that node once let a chain of 60 forwarding
+  components carry 2,400 levels before any check saw them. Each
+  substitution now computes the height and node count of what it is about
+  to splice (the callee's folded layout plus the children it carries) and
+  is refused if that cannot fit. The figures are lower bounds on the
+  finished subtree, because inlining never replaces a node with fewer than
+  one, so the refusal is the one the walk would reach later. The limit protects the consumers of the resolved tree
+  too, so it is sized for the hungriest measured one. Measured in an
+  unoptimised build on a 1 MB stack (the Windows main-thread default),
+  where frames are largest:
+  - the resolver costs about 1.2 KB per level;
+  - `mosaic-emit-html` costs about 8–10 KB per level and overflowed
+    between 96 and 128 levels.
+  64 fits both with room to spare. Each crate has a test that runs the
+  default depth on a 1 MB thread. The other emitters are not yet measured.
+- **Nodes** counts the output tree as it is produced, so an exponential
+  composition is refused after `max_nodes` steps. The work done is
+  O(`max_nodes` × largest component), not O(2^n).
+- **Components** counts distinct `(package, component)` pairs, each
+  counted when it is first *asked for*, before it is loaded, so a layout
+  naming thousands of missing components cannot buy thousands of package
+  scans. Loading a component also loads the interface of every component
+  its layout mounts. A layout that mounts more distinct components than
+  `max_components` is refused as it is loaded, before any of them is read.
+  Once a component has loaded, its mounts are counted at once rather than
+  when the walk reaches them, so interface loads stay within twice
+  `max_components`.
+- **Reads** (`max_read_bytes`, #22377) counts the bytes of package files
+  one resolver reads: manifests, `.mil` and `.mll` files. Each file is
+  read and compiled at most once per resolver. A component's `.mil` used
+  to be compiled twice, once for its interface and again when it was
+  loaded. Each file is capped (`MAX_SOURCE_BYTES`, 1 MiB;
+  `MAX_MANIFEST_BYTES`, 256 KiB), but nothing capped the total, and
+  compiling costs about 1.2 s per MiB in a release build (4.6 s in
+  debug). So 1,024 components of 1 MiB each could take about 2.6 hours
+  of debug compile time. A file is charged once it is read and before it
+  is compiled: a read that takes the total past the limit is refused
+  with `BudgetExceeded { limit: Reads }`, and nothing past it is
+  compiled. The default is 16 MiB, about 30 times every Mosaic source in
+  the repository, or about 20 s of release compile time at worst. The
+  total is per resolver, not per resolution: a file read for one
+  resolution is not read again for the next.
+- **Bytes** (`max_bytes`, #22352) counts the text substitution writes.
+  A node's text is its tag, its part name, and every prop's name and
+  value. A number counts as the length it prints: emitters write it with
+  Rust's `Display`, which prints an `f64` in full decimal, so `1e308`
+  prints as 309 digits and the smallest subnormal as 326 characters
+  (#22377). Counting every number as 8 bytes let what emitters write
+  pass `max_bytes` by about 40×. Each mount writes a copy of the
+  callee's layout and then grows it by binding: a `slot:` reader takes the
+  bound value, and an expression takes the bound value's text at every
+  occurrence. Without this limit, a chain of seven components, each
+  reading its slot ten times in one expression, built 152 MB (2.9 GB of
+  memory) in a tree of seven nodes. The tree budget never saw it.
+  - A mount is charged the callee's size before the copy is made, then the
+    size of the copy once the caller's part name and any hygiene renames
+    are applied, then each binding's growth before the grown value is
+    built. Nothing past the limit is allocated.
+  - The consumer's own layout is not charged, only what mounts write. The
+    charge is what a mount writes, not what survives: branches that
+    constant folding later drops are charged too, and a component mounted
+    twice is charged twice.
+  - This bounds the copying half of #22353 (each mount paying for its
+    whole callee); the per-mount export lookups are fixed separately.
+- **Expression nesting.** Substitution wraps an expression bound into
+  another as `( … )`, and each link may add prefix `!` operators, so a
+  chain of links nests deeper at every link while staying small. Backends
+  re-parse expressions recursively: the XAML lowering overflows a 1 MB
+  stack between 800 and 1,600 levels. An expression's nesting is its open
+  brackets plus the prefix operators still waiting for their operand,
+  outside string literals; `slot:` in `slot: x` is part of the operand.
+  An expression that substitution makes deeper may nest at most
+  `max(max_depth, its authored nesting)` levels; past that it is refused
+  as a depth failure. An expression a file writes itself is never refused
+  for its own nesting, which the parser bounds.
+- **What a package's files may cost.** Each manifest is read and parsed
+  once per resolver, not once per mount. A manifest over 256 KiB, a source
+  over 1 MiB, or anything that is not a regular file (a FIFO would block
+  the read) is refused unread. The largest real ones are 2.6 KB and 40 KB.
+  Its export list is turned into a set once per resolver too (#22353):
+  checking whether a tag is an export is a lookup, not a copy and a scan
+  of up to ~20,000 names at every mount and every node.
+- **What looking a package up may cost (#22355).** The search path is
+  read once per resolver, on the first lookup, into a name → directory
+  index: each root is listed, each manifest parsed once, and the first
+  directory to declare a name in search-path order owns it. Every lookup
+  after that, a miss included, is a hash lookup. Before, each miss
+  rescanned the path, so a manifest declaring 15,000 missing dependencies
+  cost 15,000 scans (34 s with 1,000 packages on the path). One
+  resolver therefore sees one consistent set of packages; a package added
+  during its lifetime is seen by the next resolver.
+  - Not closed (INFO, CWE-367): `read_bounded` checks a file's metadata
+    and then opens it, and `verify_inside_package` canonicalises and then
+    opens. A file swapped between the two in a writable package directory
+    could still be read (bounded by the byte cap) or, if swapped to a FIFO,
+    block the open. Static package files are not affected.
+- **What the required-binding walk may cost (#22372).** The walk visits
+  the consumer's layout and, once each, the layout of every component it
+  reaches, so its visits are linear in what it has read. The total read
+  has no cap of its own yet (#22377). What had no bound was the work at
+  each call site. It scanned every slot of its callee and built a complete
+  `SlotBindingMissing` (with the whole call-site path joined) for every
+  missing slot, and discarded the error only afterwards, if the report was
+  full. A component with 38,000 required slots, mounted 5,000 times with
+  none bound, built 190 million errors in 67 s.
+
+  Now:
+  - A loaded component keeps the names of its required slots as a set
+    (the child-mount slot excluded). A call site counts how many of its
+    props name one, so finding how many are missing costs O(props), not
+    O(slots).
+  - An error is built only while the report has room
+    (`MAX_REPORTED_ERRORS`). A call site builds at most that many errors,
+    taking the missing slots in declaration order. It joins its path at
+    most once. Every miss past the cap is only counted, in `omitted`. The
+    same goes for `UndeclaredPackageReference`, which is not built past
+    the cap either.
+  - The report is unchanged: the same errors, in the same order, with the
+    same `omitted` count.
+  - Visits do not spend `max_nodes`. A forwarding component (`layout A { B }`)
+    is two visits but one output node, so a visit count held to
+    `max_nodes` would refuse output that fits.
+
+- **What a package's name may cost (#22373).** Inlining writes the
+  package name into the tree, and into its own records, once per local
+  reference and once per renamed part:
+  - `qualify_local_refs` turns each unqualified reference `C` to one of
+    the package's own exports into `pkg::P::C`.
+  - A second or later mount suffixes every part name with `-mN` and
+    records a `PartRename` holding the package and component names.
+
+  Before, none of this was charged, and nothing bounded the name: the
+  manifest parser accepted a kebab-case name of 50,000 characters. A
+  consumer that wrote only a short package's name could still reach a
+  long one through it. 30,000 local references in a package with a
+  60,000-character name used 1.9 GB of memory in 52 s, while only 60 KB
+  was charged.
+
+  Now:
+  - `mosaic-package-manifest` refuses a `[package].name` or a
+    `[dependencies]` key longer than `MAX_PACKAGE_NAME_BYTES` (214, npm's
+    limit) as `InvalidPackageName`. The longest real name is 54 bytes.
+    A package with a longer name is refused when the search path is read,
+    so it is never found.
+  - Component names are already bounded. A component is read from
+    `src/<C>.mil`, and a file name longer than 255 bytes cannot exist.
+  - Each mount charges the qualified tags and the `-mN` suffixes to
+    `max_bytes` *before* writing them: (`pkg::` + `P` + `::`) per local
+    reference, and the suffix per renamed part. It counts them first and
+    is refused if they do not fit, as binding is.
+  - `PartRename` records are not charged. Each one copies a part name
+    already charged in the tree, plus a package name of at most 214 bytes
+    and a component name of at most 255, so they are bounded by
+    `max_nodes` × 469 bytes plus twice `max_bytes`.
+
+- **What a mount may cost besides its text (#22374).** Each mount is
+  charged its callee's layout, but it also did work in proportion to the
+  callee's *interface*, which the layout need not mention at all:
+  - it copied every default binding;
+  - it matched each call-site prop against the whole slot list;
+  - it walked every slot looking for `one-of` values.
+
+  The scope check and the hygiene rename did the same: they copied a
+  mounted component's slot list out of the interface cache, and scanned
+  it for every bare word at a call site. A component with 38,000
+  defaulted slots and a one-node layout, mounted 99,000 times, took 505 s.
+
+  Now each component's interface is read once into a shared record: its
+  slots, plus each `one-of` slot's values as a set. A loaded component
+  also keeps:
+  - the set of names a call site may bind (its slots and emits);
+  - its defaults, kept only for the names its layout mentions. Binding
+    looks up nothing else, so the bindings are the same.
+
+  A mount then costs O(its call-site props + the defaults its layout
+  reads), and the latter is bounded by the layout, which bytes already
+  charge. `one-of` literals come from the call-site props alone; a
+  `one-of` slot cannot have a default. Checking whether a bare word is a
+  `one-of` value is a lookup.
+
+Exceeding a limit stops resolution with `BudgetExceeded`, which names the
+limit, its value and the mount chain that reached it. The error is fatal
+and is not collected into `Multiple`: work past the limit is exactly what
+the budget exists to prevent. A caller that needs more (a generated layout
+it trusts) passes a larger budget with
+`LayoutPackageResolver::with_budget`. There is no unlimited setting.
+
 ### 5.2 Cache & build-graph integration
 
 Each resolved package compilation is keyed by
@@ -419,14 +641,47 @@ The resolver surfaces precise, fixable errors:
 | Variant | Meaning | Suggested fix |
 |---|---|---|
 | `PackageNotFound { package }` | No `mosaic-package.toml` matched | Add the package directory to `--package-search-path` or check the kebab-case name. |
-| `ComponentNotExported { package, component }` | Manifest's `[components].exports` does not list the component | Add the component to the manifest, or re-check the PascalCase name. |
+| `ComponentNotExported { package, component, available, exported }` | Manifest's `[components].exports` does not list the component. `available` holds at most 8 exports, each cut to 128 bytes; `exported` is how many there are | Add the component to the manifest, or re-check the PascalCase name. |
 | `ComponentSourceMissing { package, component, file }` | `src/<C>.mil` (or `.mll`/`.msl`) is missing | Add the missing file to the package. |
 | `CircularPackageReference { cycle }` | `pkg::A::X → pkg::B::Y → pkg::A::X` | Refactor the cycle out; package graphs must be DAGs. |
+| `BudgetExceeded(BudgetExceeded { limit, max, mount_chain })` | The composed tree passed `max_depth` levels, `max_nodes` nodes, `max_components` components or `max_bytes` bytes, or substitution nested an expression too deeply (§5.1.1) | Find the component in `mount_chain` that nests or repeats without bound. If the layout is trusted and really this large, raise the limit with `with_budget`. |
 | `SlotBindingMissing { package, component, slot }` | Call site did not supply a required slot | Bind the slot at the call site, or give it a default in the component's `.mil` (`slot x : text = "" ;`). |
 | `UndeclaredPackageReference { consumer, package, component, call_site, manifest_path, found_version }` | `pkg::P::C` names a package that is neither the referencing package nor in its `mosaic-package.toml` `[dependencies]` | Add `P = "<version>"` to `[dependencies]` in the named manifest (mosaic-package-publishing-v1 §10 Phase 1b). |
 
 Each error carries the source span of the offending `pkg::` reference
 so editors and language-server clients can underline it.
+
+**An error is bounded and safe to print (#22354).** Errors are built
+from what a package supplies, which is untrusted:
+
+- **Bounded (CWE-770).** No error holds more than a bounded amount of a
+  package's text: `ComponentNotExported` lists a few names and a count,
+  not the whole export list. Compiler output, manifest and requirement
+  errors and I/O details are cut to 4 KiB (`MAX_ERROR_DETAIL_BYTES`) when
+  the error is built, ending `… (N bytes omitted)`.
+- **Names and call sites are bounded too (#22376).** The cap above
+  covered `detail` only. A call-site path is as long as the tree is deep
+  times its segments, and a name in a tag (`pkg::<P>::<C>`) is as long as
+  the source allows. One `Multiple` error from 100 call sites under a
+  720 KB path printed 72 MB. So:
+  - every name an error holds (package, component, consumer, slot,
+    identifier, and each entry of a cycle or a mount chain) is at most
+    128 bytes (`MAX_ERROR_NAME_BYTES`). A longer one keeps its first 96
+    bytes and ends `… (N bytes)`. This is applied when an error is
+    recorded, and again to every error a resolution returns;
+  - a call site is built from its path's last 8 segments
+    (`MAX_CALL_SITE_SEGMENTS`), each cut the same way, after
+    `… N more >` when segments were left out. The whole path is never
+    joined.
+
+  So one error is at most a few KiB and a `Multiple` at most a few
+  hundred, whatever the package. The count of errors left out saturates
+  rather than wraps.
+- **Escaped (CWE-150).** Every path, detail and quoted expression is
+  printed with control characters and Unicode bidi formatting characters
+  written as `\u{…}`. A directory named `x<ESC>[2J<LF>FAKE` cannot clear
+  a terminal or forge a log line, and a reader still sees the characters
+  it holds.
 
 **Implementation note: `SlotBindingMissing` (2026-10-26,
 mosaic-unbound-slot-semantics-v1 §4 R1 / follow-up F1).** Built in
@@ -530,6 +785,94 @@ How it behaves:
   positions (see "Callee scope") are not uses. A binding that captures
   nothing keeps its authored name, so the output of every layout that
   was not miscompiled is unchanged.
+
+  **Choosing `n` costs O(1) amortized (#22375).** Searching from `n = 1`
+  on every rename made each one step past every `<name>-in<k>` already
+  taken. A layout with K loops binding `row-in1 … row-inK` and B
+  capturing loops binding `row` cost O(B × (K + B)) per mount:
+  K = B = 12,000 took 148 s for one mount.
+
+  So the search keeps, per binding name, the next `n` to try. The key is
+  the name's camelCase spelling, the spelling the taken set uses, so
+  `row-a` and `rowA` share one counter.
+
+  Names are only ever added to the taken set, so every `n` below a
+  counter is still taken. The first free `n` from the counter is
+  therefore the smallest free `n`, and the output is unchanged. Each
+  taken name is stepped past at most once per counter, so choosing every
+  fresh name for one mount costs O(B + K).
+
+  **A loop's body is walked once, however many of its binders are
+  renamed.** The analyzer accepts a `For` that repeats `as:` or
+  `index:`. Renaming each capturing binder walked the whole body again,
+  so P binders over N nodes cost O(P × N), and the budget charged none
+  of it: P = N = 20,000 took 48 s for one mount.
+
+  Now every capturing binder of a `For` gets its fresh name first, and
+  the body is walked once with the whole renaming. A name bound twice
+  keeps its first fresh name for its uses, as before: the second rename
+  found every use already renamed. A nested loop that binds one of the
+  names again shadows only that name, for its own body. The shadowed
+  names are a stack along the walk, not a copy of the renaming per loop.
+  So the rename walks of one mount cost O(N) for each enclosing renamed
+  loop, at most `max_depth` of them.
+
+  **A loop binds at most two names, and only a loop copies the scope.**
+  Its review found the same cost in another place. Once renamed, P
+  repeated binders are P distinct names. Every walk that tracks the
+  names in scope (binding, hygiene, the callee scope check) copied the
+  whole scope at every node, so that was O(P × N) too: 37.7 s at
+  P = N = 20,000. A legal layout paid a smaller version of it, with 60
+  nested loops over 50,000 nodes taking 26 s.
+
+  - The analyzer now refuses a repeated `each:`, `as:` or `index:`
+    (UI29 §3.1, #22424).
+  - Each walk keeps the names in scope in one set, changed in place: a
+    `For` adds the names it binds that are not bound yet, and takes them
+    out again after its body. Nothing copies a scope.
+
+  Lending the scope at non-loop nodes and copying it only at a `For`
+  was not enough. Every `For` was still copied once per enclosing loop,
+  because the capture check walks each loop's body. Its review measured
+  61 nested loops around 50,000 sibling loops at 22 s for one mount.
+  The analyzer's walks (`validate`, the bare-name check) had the same
+  copies. The bare-name check also bound every repeated `as:`, so a
+  refused 20,000-binder loop took 18 s before its error came back. With
+  sets changed in place, a node costs at most two inserts and two
+  removes in each walk.
+
+  **A bound value's names are found once per mount (#22434).** To learn
+  what substitution brings into a loop's body, the capture check
+  re-scanned the whole bound value every time the body read it:
+  re-tokenising it, camelCasing every name and inserting each into a
+  set. It asked again for every enclosing loop, once to look for a
+  capture and once to rename. K reads of a V-name value under D loops
+  cost O(K × V × D), and the byte budget charged none of it, because the
+  check runs before substitution. One loop with K = V = 16,000 took
+  36.7 s. The same value written by the package itself, with nothing
+  hostile from the consumer, took 22.2 s, and 60 nested loops took 91.7 s
+  at K = V = 4,000.
+
+  Now:
+  - each binding's names are found once per mount, in camelCase;
+  - a loop's body yields the set of bindings it reads (a `slot:` or
+    `emit:` prop, a `slot:` name in an expression, or a bare name no loop
+    binds), each at most once, however often it is read;
+  - each of the loop's binders (at most two, UI29 §3.1) is looked up in
+    those bindings' names; and
+  - when the caller's children splice into a mount inside the loop, a
+    binder is looked up in the children's names where they are. They
+    used to be copied into each loop's set, which cost O(children) per
+    enclosing loop.
+
+  So the capture check costs O(N + B) per enclosing loop for a body of N
+  nodes and expression bytes reading B bindings, plus one scan of every
+  bound value per mount. N counts the body's expression text, which is
+  re-tokenised at every enclosing loop, so the check over a nest of depth
+  D costs O(D × body bytes). Each loop that is renamed walks and rewrites
+  its body once more, so renaming adds O(body bytes) per renamed loop.
+  Neither is charged before it runs (#22491). The names a loop is judged
+  against are unchanged, so every rename is the same as before.
 - **The message.** It names the package and component, and gives the fix.
   The "give it a default" half is offered only for `text`, `number` and
   `bool`, the types that can have one today.

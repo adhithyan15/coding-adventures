@@ -118,9 +118,70 @@ Caveats for grammar authors and callers:
   cached, so retrying a position does not lex it again.
   `parser.relexStats()` shows the attempts, work and budget. A parser
   built `withLexer` is single-use.
-- Very deep or very long inputs can still overflow the JavaScript stack.
-  That is a plain `RangeError`, not a `GrammarParseError`, so callers that
-  must fail closed should treat any exception as a rejection.
+- Deep nesting is refused, not overflowed: see the next section.
+
+### Nesting limit
+
+The parser is recursive descent, so how deep its calls go is chosen by the
+input: `((((...))))` a few kilobytes long used to exhaust the JavaScript
+stack with `RangeError: Maximum call stack size exceeded`. Now three
+bounds hold, and past any of them `parse()` throws an ordinary
+`GrammarParseError`:
+
+- at most `DEFAULT_MAX_RULE_DEPTH` (256) rules open at once;
+- at most `DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (256 x 5 = 1,280) of
+  the parser's own stack frames. This is the bound that keeps the stack
+  safe: between one rule and the next the parser holds a frame for every
+  grammar element on the path, so how much stack a rule level costs
+  depends on how the grammar is written;
+- no tree taller than 256 nodes (a left-recursive rule grows its tree in
+  a loop, so the height is checked separately).
+
+```typescript
+import { DEPTH_EXCEEDED_MESSAGE, GrammarParseError } from "@coding-adventures/parser";
+
+try {
+  parser.parse();
+} catch (e) {
+  if (e instanceof GrammarParseError && e.depthExceeded) {
+    // e.message: "Parse error at 1:257: input nests deeper than the supported limit (256)"
+  }
+}
+```
+
+- The refusal is fatal for the whole parse. It is never cached or
+  backtracked past, so no other alternative, optional, repetition or
+  negative lookahead can turn input nested too deep for one reading into
+  a success with a different tree. Calling `parse()` again throws the same
+  error.
+- A packrat memo hit opens no rule: it replays a result without
+  descending, so it is answered exactly as without the limit.
+- No rule count alone is safe: with the frame bound removed, Node's
+  default 984 KB stack overflowed at anything from 79 open rules (a
+  synthetic grammar with 40 wrapper elements per rule level) through 774
+  (q's `if` nesting) and 943 (a left-recursive grammar) to 1,313 (ruby).
+  Counted in frames, every grammar measured overflowed at 6,783 or more
+  on x64 Linux and 5,819 or more on a macOS arm64 runner, so 1,280 frames
+  leaves 4.5 times headroom. A test re-measures this on
+  every run, for synthetic wrapper grammars, a left-recursive grammar and
+  the widest in-repo grammars, and fails below four times. See the
+  comments on `DEFAULT_MAX_RULE_DEPTH` and `FRAMES_PER_RULE`.
+- On deep enough nesting, the frame bound usually binds first: a grammar
+  written `alternation -> sequence -> rule reference` spends 7 frames per
+  rule, so JSON arrays stop at 90 nested arrays (184 rules), q's `if`
+  nesting at 104 rules, and csharp 7.0 and ruby parentheses at 226 and 232
+  rules. Real code needs far less: the deepest of 696
+  ES2025 corpus files needs 54 rules and 306 frames.
+- `new GrammarParser(tokens, grammar, { maxRuleDepth: 64 })` (or the same
+  option to `withLexer`) lowers both counts (to 64 rules and 320 frames).
+  It cannot be raised: a higher value is only safe on a bigger stack,
+  which the parser cannot check.
+- The limits count rules and frames, not brackets. A grammar spends
+  several rules per level of source nesting (21 per parenthesis in
+  TypeScript ts5.8).
+- Depth bounds the height of the tree, not its width: a flat repetition of
+  a million items is one node with a million children. Bound breadth
+  separately if a consumer folds it into a deep structure.
 
 ## AST Node Types
 

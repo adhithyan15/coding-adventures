@@ -1,0 +1,1 @@
+- Validate capability declarations and derive least-privilege Deno flags.

@@ -1,0 +1,18 @@
+-- expect: W0815
+-- row: VER04y 4.3 step result a different record with the same shape
+-- phase: check
+-- message: `step` model `st` returns S2, it needs S
+warrant t v1 profile machine
+  record S(a: Bits<4>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = not s.c
+  model s_step(s: S, e: I) -> S = S(e.x, s.c)
+  model s_inv(s: S) -> Bool = true
+  model s_out(s: S) -> Bits<4> = s.a
+  record S2(a: Bits<4>, c: Bool)
+  model st(s: S, e: I) -> S2 = S2(e.x, s.c)
+  machine M:
+    state S
+    inputs I
+    init s_init
+    step st

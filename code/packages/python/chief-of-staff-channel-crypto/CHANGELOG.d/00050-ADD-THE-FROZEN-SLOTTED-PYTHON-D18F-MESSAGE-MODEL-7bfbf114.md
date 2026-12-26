@@ -1,0 +1,1 @@
+- Add the frozen, slotted Python D18F message model.

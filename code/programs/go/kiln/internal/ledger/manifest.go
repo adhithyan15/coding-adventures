@@ -24,7 +24,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -120,22 +119,22 @@ func checkEntry(e string) error {
 	}
 	prefix, rest, ok := strings.Cut(e, ":")
 	if !ok {
-		return fmt.Errorf("entry %q has no prefix", short40(e))
+		return errEntryNoPrefix(short40(e))
 	}
 	switch prefix {
 	case "pkg", "path":
 		if err := kkey.ValidatePath(rest); err != nil {
-			return fmt.Errorf("entry %q: %w", short40(e), err)
+			return wrapEntry(short40(e), err)
 		}
 	case "list":
 		if rest == "." {
 			return nil // the repository root
 		}
 		if err := kkey.ValidatePath(rest); err != nil {
-			return fmt.Errorf("entry %q: %w", short40(e), err)
+			return wrapEntry(short40(e), err)
 		}
 	default:
-		return fmt.Errorf("entry %q: prefix %q is not allowed (want pkg:, path: or list:)", short40(e), prefix)
+		return errPrefixNotAllowed(short40(e), prefix)
 	}
 	return nil
 }
@@ -159,10 +158,10 @@ func (m Manifest) validateStructure() error {
 		return err
 	}
 	if err := kkey.ValidatePath(m.Target); err != nil {
-		return fmt.Errorf("target: %w", err)
+		return wrap(msgTarget, err)
 	}
 	if len(m.Target) > MaxTargetBytes {
-		return fmt.Errorf("target is %d bytes, limit %d", len(m.Target), MaxTargetBytes)
+		return errTargetTooLong(len(m.Target))
 	}
 	for _, f := range []struct {
 		name, v  string
@@ -184,9 +183,9 @@ func (m Manifest) validateStructure() error {
 		}
 		if i > 0 && m.Entries[i-1] >= e {
 			if m.Entries[i-1] == e {
-				return fmt.Errorf("duplicate entry %q", short40(e))
+				return errDuplicateEntry(short40(e))
 			}
-			return fmt.Errorf("entries are not sorted at %q", short40(e))
+			return errNotSortedAt(short40(e))
 		}
 	}
 	return nil
@@ -196,11 +195,11 @@ func (m Manifest) validateStructure() error {
 // The line-length cap is checked on the encoded bytes.
 func (m Manifest) checkCaps() error {
 	if len(m.Entries) > MaxManifestEntries {
-		return fmt.Errorf("%w: %d entries, limit %d", ErrManifestTooLarge, len(m.Entries), MaxManifestEntries)
+		return errTooManyEntries(len(m.Entries))
 	}
 	for _, e := range m.Entries {
 		if len(e) > MaxManifestNameBytes {
-			return fmt.Errorf("%w: entry of %d bytes, limit %d", ErrManifestTooLarge, len(e), MaxManifestNameBytes)
+			return errEntryTooLong(len(e))
 		}
 	}
 	return nil
@@ -235,7 +234,7 @@ func (m Manifest) Encode() ([]byte, error) {
 	}
 	line := m.encode()
 	if len(line) > MaxManifestLineBytes {
-		return nil, fmt.Errorf("%w: line is %d bytes, limit %d", ErrManifestTooLarge, len(line), MaxManifestLineBytes)
+		return nil, errManifestLineTooLong(len(line))
 	}
 	return line, nil
 }
@@ -264,13 +263,13 @@ func decodeManifestLine(line []byte) (Manifest, error) {
 	dec.DisallowUnknownFields()
 	var w manifestWire
 	if err := dec.Decode(&w); err != nil {
-		return Manifest{}, fmt.Errorf("bad JSON: %w", err)
+		return Manifest{}, wrap(msgBadJSON, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return Manifest{}, errors.New("trailing data after the JSON value")
 	}
 	if w.Kind != KindManifest {
-		return Manifest{}, fmt.Errorf("kind is %q, want %q", w.Kind, KindManifest)
+		return Manifest{}, errKind(w.Kind, KindManifest)
 	}
 	id, err := decodeHex32("id", w.ID)
 	if err != nil {
@@ -282,7 +281,7 @@ func decodeManifestLine(line []byte) (Manifest, error) {
 	}
 	at, err := time.Parse(time.RFC3339, w.At)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("bad at: %w", err)
+		return Manifest{}, wrap(msgBadAt, err)
 	}
 	m := Manifest{Weak: weak, Target: w.Target, OS: w.OS, Arch: w.Arch, Entries: w.Entries,
 		Revision: w.Revision, Run: w.Run, At: at.UTC()}
@@ -298,7 +297,7 @@ func decodeManifestLine(line []byte) (Manifest, error) {
 		return Manifest{}, errors.New("line is not in canonical form")
 	}
 	if err := m.checkCaps(); err != nil {
-		return Manifest{}, fmt.Errorf("%w: %v", errOverCap, err)
+		return Manifest{}, errOverCapCause(err)
 	}
 	return m, nil
 }
@@ -306,11 +305,11 @@ func decodeManifestLine(line []byte) (Manifest, error) {
 func decodeHex32(name, s string) ([32]byte, error) {
 	var out [32]byte
 	if len(s) != 64 {
-		return out, fmt.Errorf("%s is %d characters, want 64", name, len(s))
+		return out, errHexLength(name, len(s))
 	}
 	for i := 0; i < 64; i++ {
 		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return out, fmt.Errorf("%s must be lowercase hex", name)
+			return out, errNotLowerHex(name)
 		}
 	}
 	_, _ = hex.Decode(out[:], []byte(s))

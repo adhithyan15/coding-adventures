@@ -1,0 +1,14 @@
+{
+  "schema": "kiln-change/1",
+  "package": "typescript/lz77",
+  "note": "Remove tests/expected-tests.txt: the unit action's tests list is the one declared list of test names.",
+  "changes": [
+    {
+      "key": "@file:tests/expected-tests.txt",
+      "previous": [
+        "bdbe9bd8f2e7d737f8055fb46a30228d61a4ce03602cffdfca424db62843da08"
+      ],
+      "value": null
+    }
+  ]
+}

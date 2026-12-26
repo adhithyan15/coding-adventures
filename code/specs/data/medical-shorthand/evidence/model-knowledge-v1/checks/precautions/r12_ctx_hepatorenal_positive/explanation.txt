@@ -1,0 +1,23 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, ceftriaxone, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"ceftriaxone\"}" @139]
+  premise finding(patient, condition, hepatic_impairment, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"hepatic_impairment\"}" @283]
+  premise finding(patient, condition, significant_renal_impairment, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"significant_renal_impairment\"}" @433]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abx_precautions__review_flag(r12_ctx_hepatorenal, ceftriaxone)  <= inference [source "abx_precautions:model_draft" trust inferred quote "{\"id\":\"r12_ctx_hepatorenal\",\"group\":\"precautions\",\"title\":\"Ceftriaxone with combined hepatic and renal impairment\",\"drug\":\"ceftriaxone\",\"risks\":[{\"predicate\":\"condition\",\"value\":\"hepatic_impairment\",\"times\":[\"current\"]},{\"predicate\":\"condition\",\"value\":\"significant_renal_impairment\",\"times\":[\"current\"]}],\"claim\":\"Proposed ceftriaxone in an adult with hepatic impairment and significant renal impairment warrants dose review for the combined-impairment label restriction.\",\"review_focus\":\"Check the current label, define these input categories and review the actual proposed daily dose; this atomic interface does not compute a numerical dose limit.\",\"exceptions\":\"This card does not imply that either impairment alone has the same restriction, and does not derive kidney or liver function from laboratory values.\",\"source_status\":\"model_draft_unverified\"}" @7698]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, ceftriaxone, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"ceftriaxone\"}" @139]
+    premise finding(patient, condition, hepatic_impairment, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"hepatic_impairment\"}" @283]
+    premise finding(patient, condition, significant_renal_impairment, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"significant_renal_impairment\"}" @433]
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
