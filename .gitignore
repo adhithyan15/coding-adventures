@@ -289,6 +289,7 @@ build_output.txt
 /code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
+/code/programs/typescript/engram-electron/CHANGELOG.md
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now

@@ -261,6 +261,7 @@ jobs:
               'code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/typescript/chief-of-staff-sdk/CHANGELOG.d/*.md'
               'code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md'
+              'code/programs/typescript/engram-electron/CHANGELOG.d/*.md'
               'code/packages/rust/jit-loader-macos/CHANGELOG.d/*.md'
               'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
@@ -466,6 +467,7 @@ jobs:
             code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md \
             code/packages/typescript/forme-plugin-host/CHANGELOG.md \
+            code/programs/typescript/engram-electron/CHANGELOG.md \
             code/packages/rust/jit-loader-macos/CHANGELOG.md \
             code/packages/rust/twig-aot/CHANGELOG.md \
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \
