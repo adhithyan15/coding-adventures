@@ -15,6 +15,12 @@ Stacked on the REPO01 1a PR; deliver after it merges.
 
 Tests: 955 of 955.
 
+
+Also on this shelf:
+- **Differential** against the pre-move code at 1c68bcf486: 64,177 pure-function comparisons and 704 file-reading comparisons over all 176 registered documents. There were no mismatches. Each harness catches a one-character perturbation.
+- A subdirectory, other non-file entry, or link of any name inside a `.d/` is now refused. Before, these were silently skipped.
+- 958 of 958 tests pass; 99.71% lines and 98.59% branches.
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 https://claude.ai/code/session_01AFQKxb1oUEULoQcWY6Ee4b

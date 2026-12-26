@@ -6,7 +6,7 @@ REPO01 phase 1a (both halves). 1a-i: the Markdown document sharder (`doc-shard-c
 
 - `doc-shard.ts`, `doc-shard-cli.ts`, `doc-shard-legacy.ts` and their tests move with history (`git mv`) to `code/packages/typescript/doc-shard/`. `DOC_SHARD_PLANS` moves to `src/plans.ts` unchanged.
 - **File access is injected** (CLAUDE.md rules 16-19). The library takes a `DocShardFiles` port and never imports `node:fs`. `src/node-files.ts` (the `./node` subpath) is the only `node:fs` binding, and only the CLI (`./cli`) wires it in, after narrowing it per document with `scopeForPlan` to the document's file, its `.d/` and the entries directly inside it. The port is a hand-written interim bridge, because the TypeScript capability generator does not yet emit write/list/create/delete, and `required_capabilities.json` records that gap.
-- Tests move from vitest to `node:test` through `test-bootstrap`, with no module mocking. This removes the `doc-shard.test.ts::JS3` entry from the monkey-patch allowlist. 916 tests, 99.7% lines, 98.4% branches, 100% functions.
+- Tests move from vitest to `node:test` through `test-bootstrap`, with no module mocking. This removes the `doc-shard.test.ts::JS3` entry from the monkey-patch allowlist. 964 tests, 99.7% lines, 98.5% branches, 100% functions.
 - `human-language-data` keeps a thin `src/doc-shard-cli.ts` wrapper with the three names its corpus tests import, and its `shard:docs`, `unshard:docs`, `check:doc-shards` and `backlog:id` scripts now run `../doc-shard/dist/cli.js`. `script-ductus` does the same. `local-deps.mjs` also builds a sibling whose `dist/` entry point is missing.
 - CI: `ci.yml`'s "Verify sharded documents rebuild" builds `doc-shard` directly. The books and macOS workflows build it before `human-language-data`. Registered with the build-tool boundary (`sync-boundary`), the TypeScript census and the `human-language-corpus` gate (its tests round-trip the curriculum's 51 documents).
 - Lessons that named the old paths now name the new ones, plus one new lesson.
@@ -57,13 +57,14 @@ Three rounds on 1a-i, plus one on 1a-ii. No CRITICAL, HIGH or MEDIUM findings. T
 
 ## Test plan
 
-- [x] `doc-shard`: `npm ci && npm run build && npm test` (916 pass; coverage thresholds 95/95/90 met)
-- [x] `human-language-data`: full vitest suite with coverage (255 files, 4,219 pass, 92.6% lines vs an 85% floor)
+- [x] `doc-shard`: its BUILD file, run at this head (964 pass; coverage thresholds 95/95/90 met)
+- [x] `human-language-data`: full vitest suite with coverage (255 files, 4,219 pass, 92.6% lines vs an 85% floor). This ran before the latest main merge; that merge changed only this package's changelog shards and the plan table, which now lives in doc-shard.
 - [x] `node dist/cli.js --check` on the whole repository: exit 0
 - [x] old-vs-new differential above
 - [x] `test_typescript_tsconfig_portability.py`, `test_ci_gate_registry.py`, `test_capability_taxonomy.py`, `lessons.py validate`, `vitest_legacy_policy.py check`
 - [x] security review (see above)
 - [x] guard step exercised against a deleting PR, a mutable-owner PR, a tracked aggregate and an empty list
+- [x] refreshed on main at ac73d45c22. Main's seven new plans (vm-core, jit-core, image-codec-gif, html-lexer, html-tree-builder, state-machine-tokenizer, http1-client) moved into `plans.ts`. A security review of that delta passed.
 - [ ] Windows and macOS runs (CI)
 
 Nothing is published. The usage line now mentions `--list`; everything else the CLI prints is unchanged.
