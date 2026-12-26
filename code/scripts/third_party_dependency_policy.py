@@ -32,6 +32,13 @@ TEST_ONLY_ENTRY_KEYS = frozenset({"reason", "approved_by", "scope"})
 ALLOWLIST_KEYS = frozenset(
     {"schema_version", "ecosystem", "allowed_dependency_names", TEST_ONLY_FIELD}
 )
+# The only keys an excepted crate's declaration may carry. Listing what is
+# safe, not what is dangerous, keeps every other source key (path, git,
+# registry, registry-index, ...) out without naming it.
+TEST_ONLY_DECLARATION_KEYS = frozenset(
+    {"version", "features", "default-features", "default_features", "optional",
+     "package"}
+)
 DEFAULT_ALLOWLISTS = {
     "cargo": Path("code/specs/data/third-party-dependencies/rust-allowlist.json"),
     "npm": Path("code/specs/data/third-party-dependencies/npm-allowlist.json"),
@@ -1119,30 +1126,11 @@ def git_tracked_symlinks(root: Path) -> set[str]:
     return links
 
 
-def crosses_symlink(start: str, relative: str, links: set[str]) -> bool:
-    """Walk ``relative`` from ``start`` one component at a time, as typed.
-
-    Cargo folds ``..`` textually while ``Path.resolve`` follows links first, so
-    the two agree only when no component on the way is a symlink.
-    """
-
-    parts = [part for part in start.split("/") if part not in ("", ".")]
-    for step in [None, *relative.split("/")]:
-        if step == "..":
-            if parts:
-                parts.pop()
-        elif step not in (None, "", "."):
-            parts.append(step)
-        if any("/".join(parts[:end]) in links for end in range(1, len(parts) + 1)):
-            return True
-    return False
-
-
 def cargo_ships(document: Mapping[str, Any]) -> bool:
     """Say whether a crate's code can end up outside this repository's tests.
 
-    Anything but a literal ``publish = false`` may be published. A ``cdylib``
-    or ``staticlib`` is loaded by some other program whether or not it is, so
+    Anything but a literal ``publish = false`` may be published. A ``cdylib``,
+    ``dylib`` or ``staticlib`` is loaded by some other program whether or not it is, so
     it ships too (the language bindings here are exactly that).
     """
 
@@ -1154,7 +1142,7 @@ def cargo_ships(document: Mapping[str, Any]) -> bool:
         return False
     kinds = [library.get("crate-type"), library.get("crate_type")]
     return any(
-        isinstance(kind, list) and {"cdylib", "staticlib"} & set(map(str, kind))
+        isinstance(kind, list) and {"cdylib", "dylib", "staticlib"} & set(map(str, kind))
         for kind in kinds
     )
 
@@ -1181,8 +1169,10 @@ def cargo_test_only_violations(
     "Ships" is defined by :func:`cargo_ships`. "Reaches" follows normal and build path edges (optional and per-target ones too),
     because those are what a dependent compiles into what it ships.
     Dev-dependency edges do not carry a crate into a shipped artifact.
-    An excepted name must also be a plain registry dependency: with ``path``,
-    ``git`` or ``registry`` it could be any code under an approved name.
+    An excepted name must also be a plain crates.io dependency, or it could be
+    any code under an approved name. A tracked symlink is refused outright:
+    Cargo folds ``..`` textually while ``Path.resolve`` follows links first, so
+    with one around the graph built here may not be the graph Cargo builds.
     Anything that would make this graph unreliable is itself a violation.
     """
 
@@ -1193,20 +1183,13 @@ def cargo_test_only_violations(
         f"{display}: redirects crate sources, so test-only scope cannot be verified"
         for display in cargo_redirections(root)
     ]
-    manifest_list = list(manifests)
-    links = git_tracked_symlinks(root)
     violations.extend(
-        f"{link}: symlinked .cargo configuration cannot be verified"
-        for link in sorted(links)
-        if ".cargo" in link.split("/")
+        f"{link}: tracked symlink, so test-only scope cannot be verified"
+        for link in sorted(git_tracked_symlinks(root))
     )
-    for manifest in manifest_list:
-        relative = manifest.relative_to(root).as_posix()
-        if crosses_symlink("", relative, links):
-            violations.append(f"{relative}: manifest is reached through a symlink")
     documents = {
         manifest.resolve(): cargo_manifest_document(manifest, root)
-        for manifest in manifest_list
+        for manifest in manifests
     }
 
     def display(path: Path) -> str:
@@ -1218,11 +1201,6 @@ def cargo_test_only_violations(
         relative = declaration.get("path")
         if not isinstance(relative, str):
             return None
-        if crosses_symlink(display(base.parent / "Cargo.toml")[: -len("Cargo.toml")],
-                           relative, links):
-            violations.append(
-                f"{display(base)}: dependency path {relative!r} crosses a symlink"
-            )
         target = (base.parent / relative / "Cargo.toml").resolve()
         return target if target in documents else None
 
@@ -1272,11 +1250,12 @@ def cargo_test_only_violations(
                 if (
                     name in excepted
                     and isinstance(declaration, Mapping)
-                    and {"path", "git", "registry"} & set(declaration)
+                    and set(declaration) - TEST_ONLY_DECLARATION_KEYS
                 ):
                     violations.append(
                         f"{display(path)}: test-only crate {name} in [{label}] must "
-                        "come from the registry, not path, git or registry"
+                        "come from crates.io: only "
+                        f"{', '.join(sorted(TEST_ONLY_DECLARATION_KEYS))} are allowed"
                     )
                 if development:
                     continue

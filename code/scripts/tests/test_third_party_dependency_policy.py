@@ -310,7 +310,7 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
 
     def test_unpublished_native_libraries_ship(self) -> None:
         self.approve()
-        for kind in ("cdylib", "staticlib"):
+        for kind in ("cdylib", "dylib", "staticlib"):
             with self.subTest(kind=kind):
                 self.write(
                     "harness/Cargo.toml",
@@ -325,6 +325,7 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
             'path = "../shim", version = "1"',
             'git = "https://example.invalid/oracle"',
             'version = "1", registry = "other"',
+            'version = "1", registry-index = "https://example.invalid/index"',
         ):
             for table in ("dependencies", "dev-dependencies"):
                 with self.subTest(source=source, table=table):
@@ -332,34 +333,14 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                         "harness/Cargo.toml",
                         f'{self.HARNESS}[{table}]\noracle = {{ {source} }}\n',
                     )
-                    self.assert_fails("must come from the registry")
+                    self.assert_fails("must come from crates.io")
 
-    def test_symlinks_cannot_hide_a_path_edge_or_a_config(self) -> None:
+    def test_any_tracked_symlink_fails(self) -> None:
         self.approve()
         self.write("harness/Cargo.toml", self.HARNESS + self.USES)
-        self.write("x/harness/Cargo.toml", self.HARNESS)
-        self.write("x/y/z/keep", "")
-        self.write("meta/library.toml", self.LIBRARY)
-        (self.root / "library").mkdir()
-
-        link = self.root / "library" / "link"
-        link.symlink_to("../x/y/z", target_is_directory=True)
-        manifest = "library/Cargo.toml"
-        self.write(
-            manifest,
-            self.LIBRARY + '[dependencies]\nh = { path = "link/../../harness" }\n',
-        )
-        self.assert_fails("crosses a symlink")
-        link.unlink()
-
-        (self.root / manifest).unlink()
-        (self.root / manifest).symlink_to("../meta/library.toml")
-        self.assert_fails("manifest is reached through a symlink")
-        (self.root / manifest).unlink()
-
-        self.write("cfg/config.toml", "")
-        (self.root / ".cargo").symlink_to("cfg", target_is_directory=True)
-        self.assert_fails("symlinked .cargo configuration")
+        self.assert_passes()
+        (self.root / "link").symlink_to("harness", target_is_directory=True)
+        self.assert_fails("link: tracked symlink")
 
     def test_unapproved_growth_still_fails(self) -> None:
         self.write("library/Cargo.toml",
