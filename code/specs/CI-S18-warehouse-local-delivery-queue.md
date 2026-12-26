@@ -277,7 +277,10 @@ expensive fails in review.
   as a single root commit, with no parent and nothing else in it. Push it to
   `warehouse/<agent>-<session>-ledger` after the guard passes on it.
 - Delete a backup once its shelf has merged. The merged PR is then the
-  durable copy.
+  durable copy. Some sessions cannot delete branches: in a Claude Code cloud
+  session the git proxy answers a branch deletion with HTTP 403, a policy
+  denial that must not be retried or worked around. List the stale refs for
+  the owner instead.
 
 Observed on the first backup run:
 
