@@ -30,6 +30,8 @@ export let localNameOf: (node: Node) => string | null;
 export let isHTML: (node: Node, localName?: string) => node is Element;
 /** An attribute as stored, past anything shadowing the public getters. */
 export let attributeOf: (element: Element, name: string) => string | null;
+/** How many attributes an element has. */
+export let attributeCount: (element: Element) => number;
 
 export class Element extends Node {
   readonly #namespace: ElementNamespace;
@@ -46,6 +48,7 @@ export class Element extends Node {
       return found !== null && (localName === undefined || found === localName);
     };
     attributeOf = (element, name) => element.#attributes.value(name);
+    attributeCount = (element) => element.#attributes.map.length;
   }
 
   constructor(
@@ -67,7 +70,7 @@ export class Element extends Node {
         if (name === "class") this.#classList?.forget();
         realm.behaviour.attributeChanged(realm, this, name);
       },
-      (name) => realm.behaviour.attributeChanging(realm, this, name),
+      (name, data) => realm.behaviour.attributeChanging(realm, this, name, data),
     );
   }
 
@@ -150,12 +153,16 @@ export interface HTMLOrSVGElement {
   onclick: EventHandler;
   [handler: `on${string}`]: EventHandler;
 }
-export interface HTMLElement extends HTMLOrSVGElement {
-  click(): void;
-}
+export interface HTMLElement extends HTMLOrSVGElement {}
 export interface SVGElement extends HTMLOrSVGElement {}
 
-export class HTMLElement extends Element {}
+export class HTMLElement extends Element {
+  /** Only HTML elements can be clicked by script. */
+  click(): void {
+    const realm = realmOf(this);
+    realm.behaviour.click(realm, this);
+  }
+}
 export class SVGElement extends Element {}
 export class HTMLAnchorElement extends HTMLElement {}
 export class HTMLCanvasElement extends HTMLElement {}
@@ -173,4 +180,4 @@ export class HTMLIFrameElement extends HTMLElement {
   }
 }
 
-for (const helper of [localNameOf, isHTML, attributeOf]) Object.freeze(helper);
+for (const helper of [localNameOf, isHTML, attributeOf, attributeCount]) Object.freeze(helper);

@@ -75,6 +75,8 @@ export let budgetOf: (node: Node) => DomEnvBudget;
  * changes if its tree would pass `maxTreeBytes`.
  */
 export let charge: (node: Node, delta: number) => void;
+/** Refuse here what {@link charge} would refuse. */
+export let roomFor: (node: Node, delta: number) => void;
 /** Report work to the meter of a node's environment (see `meter.ts`). */
 export let work: (node: Node, amount: number) => void;
 /** Remove every child of a node. */
@@ -182,16 +184,21 @@ export class Node extends EventTarget {
     };
     charge = (node, delta) => {
       node.#realm.refuseWhileMetering();
+      roomFor(node, delta);
+      node.#own += delta;
+      for (let at: Node | null = node; at !== null; at = at.#parent) at.#bytes += delta;
+    };
+    roomFor = (node, delta) => {
       const { maxTreeBytes } = node.#budget;
       if (delta > 0 && Node.#rootOf(node).#bytes + delta > maxTreeBytes) {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       }
-      node.#own += delta;
-      for (let at: Node | null = node; at !== null; at = at.#parent) at.#bytes += delta;
     };
     removeAllChildren = (node) => {
       if (node.#options > 0) node.#realm.ready(); // not once half way
-      while (node.#first !== null) node.#detach(node.#first);
+      node.#realm.finishing(() => {
+        while (node.#first !== null) node.#detach(node.#first);
+      });
     };
   }
 
@@ -370,7 +377,7 @@ export class Node extends EventTarget {
     const node = Node.#check(child, "removeChild");
     if (node.#parent !== this) throw new DomError("NotFoundError", "removeChild");
     if (node.#options > 0) this.#realm.ready(); // the select settles after
-    this.#detach(node);
+    this.#realm.finishing(() => this.#detach(node));
     return child;
   }
 
@@ -429,9 +436,11 @@ export class Node extends EventTarget {
 
     // Inserting a node before itself means "leave it where it is".
     const next = before === child ? child.#next : before;
-    if (child.#parent !== null) child.#parent.#detach(child);
-    this.#attach(child, next);
-    if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, child);
+    this.#realm.finishing(() => {
+      if (child.#parent !== null) child.#parent.#detach(child);
+      this.#attach(child, next);
+      if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, child);
+    });
   }
 
   /** A select, directly or through an optgroup, takes only so many options. */
@@ -534,6 +543,7 @@ export class Node extends EventTarget {
     child.#parent = child.#previous = child.#next = null;
     this.#changed(-1, -child.#size, -child.#bytes, -child.#listening, -child.#signalled);
     this.#countParts(-child.#inputs, -child.#options);
+    if (child.#inputs > 0) this.#realm.behaviour.detached(this.#realm, child);
     if (child.#options > 0) this.#realm.behaviour.removed(this.#realm, this);
   }
 
@@ -627,8 +637,10 @@ export class Node extends EventTarget {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       }
     }
-    removeAllChildren(this);
-    if (text !== null) this.#attach(text, null);
+    this.#realm.finishing(() => {
+      removeAllChildren(this);
+      if (text !== null) this.#attach(text, null);
+    });
   }
 }
 
@@ -674,6 +686,7 @@ export class Text extends Node {
 
 Object.freeze(following);
 Object.freeze(charge);
+Object.freeze(roomFor);
 Object.freeze(work);
 Object.freeze(budgetOf);
 Object.freeze(parentOf);

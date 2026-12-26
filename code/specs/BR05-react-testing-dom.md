@@ -845,10 +845,26 @@ Building forms changed or settled this spec as follows.
   composed `MouseEvent`, does nothing on a disabled control and does not
   re-enter on one element.
 
+**Settled after review.**
+
+- A setter coerces its argument before it reads the value it replaces
+  (CWE-367).
+- Checked radios are indexed by tree, name and form, so settling a group does
+  not walk the tree. Radios with a `form` attribute are resolved when compared,
+  which needs one walk: many of those under **one name** still cost the tree
+  each.
+- A cancelled radio click settles the group again, and gives the old radio
+  back only if it is still of the group.
+- A meter that throws while a change is being finished is heard after it.
+- A new `type` is refused before the attribute is set, if moving or cleaning
+  the value could not follow.
+- Text joined for a textarea or option is bounded by `maxTextOutputBytes`, as
+  are the names and values of one `FormData`, which also holds at most
+  `maxFormDataEntries` (100,000, new). A list made with `new FormData()` has
+  the default budget.
+
 **Budget (§3).** A value set by script is bounded by `maxValueBytes` and
 counted in its tree's `maxTreeBytes`. `maxOptionsPerSelect`, 10,000, is new.
 Searches for a form, labels, a radio group or options are work for
 `maxWorkPerTask`. Once a task has spent it, further changes and lookups that
-need such a search are refused before anything changes. Outside a task a walk
-is one operation: inserting *n* checked radios one at a time walks the tree *n*
-times (CWE-407).
+need such a search are refused before anything changes.

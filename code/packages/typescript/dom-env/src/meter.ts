@@ -18,8 +18,8 @@
  *
  * `step` is called before the operation changes anything, so a meter that
  * throws stops it and leaves the tree as it was. The exception is a walk that
- * finishes a change already made (settling radios and selects, a reset): a
- * meter that throws there stops it part way. It is a counter, and that is
+ * finishes a change already made (settling radios and selects, a reset): what
+ * it throws there is kept, the change is completed, and then it is thrown. It is a counter, and that is
  * enforced: while it runs, every change to a tree, a text, an attribute, a
  * listener, checkedness or focus of its environment, and every dispatch,
  * throws `DomRefusedError`. Reads it makes are not reported

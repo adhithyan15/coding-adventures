@@ -333,6 +333,10 @@ describe("CWE-400 and CWE-407: walking a large tree again and again", () => {
     const radio = form.appendChild(document.createElement("input")) as HTMLInputElement;
     radio.setAttribute("type", "radio");
     radio.setAttribute("name", "n");
+    // Only a checked rival whose form must be looked up needs the tree walked.
+    const far = document.body!.appendChild(document.createElement("input")) as HTMLInputElement;
+    for (const [name, value] of [["type", "radio"], ["name", "n"], ["form", "nowhere"]]) far.setAttribute(name, value);
+    far.checked = true;
     const before = work;
     radio.checked = true;
     expect(work - before).toBeGreaterThan(1000);

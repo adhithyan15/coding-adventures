@@ -2,7 +2,7 @@
  * # Which class each element gets
  *
  * Every element class, the reservations for members of later slices, and what
- * each HTML and SVG element shares: focus, `click` and the `on…` handlers. It
+ * each HTML and SVG element shares: focus and the `on…` handlers. It
  * sits above `element.ts` and `controls.ts`, so neither imports the other back.
  */
 import {
@@ -102,14 +102,6 @@ for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) {
   });
   reserve(prototype, 6, ["style"]);
 }
-
-// Only HTML elements can be clicked by script.
-Object.defineProperty(HTMLElement.prototype, "click", {
-  value: Object.freeze(function (this: HTMLElement) {
-    const realm = realmOf(this);
-    realm.behaviour.click(realm, this);
-  }),
-});
 
 for (const exported of Object.values(ELEMENT_CLASSES)) {
   Object.freeze(exported.prototype);

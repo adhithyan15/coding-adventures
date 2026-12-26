@@ -23,12 +23,25 @@
  * Every test here reads private state, never a public getter, which an
  * instance could shadow (CWE-693).
  */
-import { checkedness, isInput, setCheckedness } from "./controls.js";
+import { checkedness, isInput } from "./controls.js";
 import type { Checkedness, HTMLInputElement } from "./controls.js";
 import { attributeOf, isHTML, localNameOf } from "./element.js";
 import type { Element } from "./element.js";
 import { Event, MouseEvent, SubmitEvent } from "./events.js";
-import { CONTROLS, firstLabelable, formOwner, isDisabled, isLabelable, radioGroup, restoreDefaults, typeOf } from "./forms.js";
+import {
+  check,
+  CONTROLS,
+  firstLabelable,
+  formOwner,
+  isDisabled,
+  isLabelable,
+  restoreDefaults,
+  rivals,
+  sameGroup,
+  settleRadios,
+  typeOf,
+  uncheck,
+} from "./forms.js";
 import { following, parentOf, rootOf } from "./node.js";
 import type { Node } from "./node.js";
 import type { Realm } from "./realm.js";
@@ -50,17 +63,26 @@ function fire(realm: Realm, target: EventTarget, event: Event, reserved = false)
 }
 
 function toggle(realm: Realm, input: HTMLInputElement, radio: boolean): Activation {
-  let saved: [HTMLInputElement, Checkedness][] = [];
+  let was: Checkedness;
+  let others: [HTMLInputElement, Checkedness][] = [];
   realm.take(2); // `input` and `change`
   return {
     before() {
-      const group = radio ? radioGroup(realm, input) : [];
-      saved = [input, ...group].map((element) => [element, checkedness(element)]);
-      for (const other of group) setCheckedness(other, { checked: false, dirty: checkedness(other).dirty });
-      setCheckedness(input, { checked: radio || !checkedness(input).checked, dirty: true });
+      others = (radio ? rivals(realm, input) : []).map((other) => [other, checkedness(other)]);
+      was = checkedness(input);
+      for (const [other] of others) uncheck(realm, other);
+      check(realm, input, { checked: radio || !was.checked, dirty: true });
     },
     cancelled() {
-      for (const [element, state] of saved) setCheckedness(element, state);
+      realm.finishing(() => {
+        check(realm, input, was);
+        // Give back what was checked, if it is still of this group; listeners
+        // may have moved it, or checked another, which then gives way.
+        const back = others.filter(([other]) => sameGroup(realm, input, other));
+        for (const [other, state] of back) check(realm, other, state);
+        const winner = back.length > 0 ? back[0][0] : input;
+        if (checkedness(winner).checked) settleRadios(realm, [winner]);
+      });
     },
     activate() {
       if (rootOf(input).nodeType !== 9) return;

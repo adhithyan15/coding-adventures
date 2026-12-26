@@ -117,7 +117,8 @@ new FormData(form as import("@coding-adventures/dom-env").HTMLFormElement).get("
 change leaves the tree as it was. `DomRefusedError` is for `script`.
 `DomError` carries a browser's `DOMException` name (`HierarchyRequestError`,
 and so on) without being one. The defaults are in
-[`src/budget.ts`](src/budget.ts). Dispatches are bounded in depth
+[`src/budget.ts`](src/budget.ts). Joined textarea and option text, and what one
+`FormData` holds, are within `maxTextOutputBytes`. Dispatches are bounded in depth
 (`maxDispatchDepth`). One task (an outermost `dispatchEvent`, `focus`,
 `blur` or `reset`, and all it causes) is bounded in dispatches
 (`maxDispatchesPerTask`) and in work (`maxWorkPerTask`). `maxListeners`, like `maxNodes`, counts one tree.

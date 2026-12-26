@@ -27,11 +27,11 @@
  * Every accessor first proves its receiver: a setter borrowed and called on
  * another element throws before anything changes (CWE-843).
  */
-import { HTMLElement, attributeOf } from "./element.js";
-import { DomError } from "./errors.js";
+import { HTMLElement, attributeCount, attributeOf } from "./element.js";
+import { DomBudgetError, DomError } from "./errors.js";
 import type { LiveList } from "./lists.js";
 import { withinBytes, utf8LengthUpTo } from "./names.js";
-import { budgetOf, charge, childrenOf, following, markFormPart, Node, NodeList, Text, textOf } from "./node.js";
+import { budgetOf, charge, childrenOf, following, markFormPart, Node, NodeList, roomFor, Text, textOf } from "./node.js";
 import { realmOf } from "./target.js";
 import { collapseSpace, inputType, modeOf, normalizeNewlines, sanitize } from "./values.js";
 
@@ -49,6 +49,8 @@ export let checkedness: (input: HTMLInputElement) => Checkedness;
 export let setCheckedness: (input: HTMLInputElement, state: Checkedness) => void;
 /** Forget a set value, giving its bytes back. */
 export let forgetValue: (control: HTMLInputElement | HTMLTextAreaElement) => void;
+/** Refuse a new `type` here if {@link retype} could not follow it. */
+export let roomToRetype: (input: HTMLInputElement, data: string | null) => void;
 /** Bring an input's stored value in line with a new `type`. */
 export let retype: (input: HTMLInputElement) => void;
 /** What `value` answers, read from private state, not through the getter. */
@@ -170,6 +172,31 @@ export class HTMLInputElement extends HTMLElement {
       }
     };
     inputValue = (input) => input.#current();
+    roomToRetype = (input, data) => {
+      const value = input.#value;
+      if (value === null) return;
+      const budget = budgetOf(input);
+      const size = (of: string): number => utf8LengthUpTo(of, budget.maxValueBytes + budget.maxNameBytes);
+      const stored = (name: string, of: string | null): number => (of === null ? 0 : size(name) + size(of));
+      const type = inputType(data);
+      const mode = modeOf(type);
+      const before = attributeOf(input, "type");
+      const typed = stored("type", data) - stored("type", before);
+      let moved = -size(value);
+      let attributes = 0;
+      if (mode === "value") moved += size(input.#clean(type, value));
+      else if (mode !== "filename" && value !== "") {
+        const old = attributeOf(input, "value");
+        moved += stored("value", value) - stored("value", old);
+        // `value` is new, and so may `type` be.
+        if (old === null) attributes = before === null ? 2 : 1;
+      }
+      roomFor(input, Math.max(typed, typed + moved));
+      const { maxAttributesPerElement } = budget;
+      if (attributes > 0 && attributeCount(input) + attributes > maxAttributesPerElement) {
+        throw new DomBudgetError("maxAttributesPerElement", maxAttributesPerElement);
+      }
+    };
     retype = (input) => {
       const type = inputType(attributeOf(input, "type"));
       const mode = modeOf(type);
@@ -182,14 +209,7 @@ export class HTMLInputElement extends HTMLElement {
       // Leaving "value" mode: a set value moves into the attribute if it can.
       const kept = input.#value;
       forgetValue(input);
-      if (mode === "filename" || kept === "") return;
-      try {
-        input.setAttribute("value", kept);
-      } catch (error) {
-        // No room for the attribute's name: keep the value where it was.
-        input.#value = keep(input, kept, null);
-        throw error;
-      }
+      if (mode !== "filename" && kept !== "") input.setAttribute("value", kept);
     };
   }
 
@@ -228,7 +248,9 @@ export class HTMLInputElement extends HTMLElement {
   }
 
   set value(value: string) {
-    const old = this.#value; // the brand: nothing is touched for another element
+    this.#value; // the brand: nothing is touched for another element
+    // Coercion may run the caller's code, which may set the value: whatever is
+    // read about the old value is read after it (CWE-367).
     const given = value === null ? "" : `${value}`;
     const type = inputType(attributeOf(this, "type"));
     const mode = modeOf(type);
@@ -238,7 +260,7 @@ export class HTMLInputElement extends HTMLElement {
     } else if (mode !== "value") this.setAttribute("value", given);
     else {
       withinBytes(given, budgetOf(this), "maxValueBytes");
-      this.#value = keep(this, this.#clean(type, given), old);
+      this.#value = keep(this, this.#clean(type, given), this.#value);
     }
   }
 
@@ -335,21 +357,30 @@ export class HTMLInputElement extends HTMLElement {
   }
 }
 
-/** A textarea's default value: the text of its own text children. */
-const childText = (element: Node): string => {
+/** The data of the text nodes among `nodes`, joined within the output limit. */
+function joinedText(element: Node, nodes: Iterable<Node>): string {
+  const { maxTextOutputBytes } = budgetOf(element);
   let joined = "";
-  for (const child of childrenOf(element)) if (child.nodeType === 3) joined += textOf(child as Text);
-  return joined;
-};
-
-/** All the text of an option, for one with no `value` attribute. */
-function allText(element: Node): string {
-  let joined = "";
-  for (let node = following(element, element); node !== null; node = following(node, element)) {
-    if (node.nodeType === 3) joined += textOf(node as Text);
+  let bytes = 0;
+  for (const node of nodes) {
+    if (node.nodeType !== 3) continue;
+    const data = textOf(node as Text);
+    bytes += utf8LengthUpTo(data, maxTextOutputBytes - bytes);
+    if (bytes > maxTextOutputBytes) throw new DomBudgetError("maxTextOutputBytes", maxTextOutputBytes);
+    joined += data;
   }
   return joined;
 }
+
+function* below(element: Node): IterableIterator<Node> {
+  for (let node = following(element, element); node !== null; node = following(node, element)) yield node;
+}
+
+/** A textarea's default value: the text of its own text children. */
+const childText = (element: Node): string => joinedText(element, childrenOf(element));
+
+/** All the text of an option, for one with no `value` attribute. */
+const allText = (element: Node): string => joinedText(element, below(element));
 
 let forgetText: (area: HTMLTextAreaElement) => void;
 
@@ -370,10 +401,10 @@ export class HTMLTextAreaElement extends HTMLElement {
     return areaValue(this);
   }
   set value(value: string) {
-    const old = this.#value;
+    this.#value; // the brand, then coercion, then the old value (CWE-367)
     const given = value === null ? "" : `${value}`;
     withinBytes(given, budgetOf(this), "maxValueBytes");
-    this.#value = keep(this, normalizeNewlines(given), old);
+    this.#value = keep(this, normalizeNewlines(given), this.#value);
   }
   get defaultValue(): string {
     this.#value;
@@ -543,4 +574,4 @@ export class HTMLSelectElement extends HTMLElement {
   }
 }
 
-for (const helper of [text, flag, setFlag, keep, formOf, labelsOf, childText, allText]) Object.freeze(helper);
+for (const helper of [text, flag, setFlag, keep, formOf, labelsOf, joinedText, below, childText, allText]) Object.freeze(helper);

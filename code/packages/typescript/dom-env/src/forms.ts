@@ -13,12 +13,14 @@
  * | a single-choice select has one selected option | `selected` changes, options are inserted or removed, a reset |
  *
  * A radio group is every radio with the same non-empty name, the same form
- * owner and the same tree. A select remembers its chosen option, so adding or
+ * owner and the same tree. The checked ones are indexed (`radios.ts`), so
+ * settling a group does not walk the tree. A select remembers its chosen option, so adding or
  * removing one of many costs the same as of few (CWE-407).
  *
  * The walks are work for the meter and the task budget (CWE-400). Those that
  * finish a change already made are counted and never refused; the change is
- * refused beforehand instead, once a task's work is spent.
+ * refused beforehand instead, once a task's work is spent. A meter that throws
+ * during one is heard after the change is complete (`Realm.finishing`).
  */
 import {
   checkedness,
@@ -30,12 +32,13 @@ import {
   isTextArea,
   optionValue,
   retype,
+  roomToRetype,
   selectedness,
   setCheckedness,
   setChosen,
   setSelectedness,
 } from "./controls.js";
-import type { HTMLInputElement, HTMLOptionElement, HTMLSelectElement } from "./controls.js";
+import type { Checkedness, HTMLInputElement, HTMLOptionElement, HTMLSelectElement } from "./controls.js";
 import { attributeOf, isHTML, localNameOf } from "./element.js";
 import type { Element } from "./element.js";
 import { LiveList, makeLive } from "./lists.js";
@@ -130,40 +133,94 @@ export function formOwner(realm: Realm, element: Element, ids?: ReadonlyMap<stri
 
 const isRadio = (element: Element): element is HTMLInputElement => isInput(element) && typeOf(element) === "radio";
 
-const uncheck = (radio: HTMLInputElement): void =>
-  setCheckedness(radio, { checked: false, dirty: checkedness(radio).dirty });
+const nameOf = (radio: Element): string => attributeOf(radio, "name") ?? "";
 
-/** The other radios that share a tree, a form and a non-empty name. */
-export function radioGroup(realm: Realm, radio: Element): HTMLInputElement[] {
-  const name = attributeOf(radio, "name");
-  if (name === null || name === "") return [];
-  const { elements, ids } = survey(realm, rootOf(radio));
-  const form = formOwner(realm, radio, ids);
-  return elements.filter(
-    (other): other is HTMLInputElement =>
-      other !== radio && isRadio(other) && attributeOf(other, "name") === name && formOwner(realm, other, ids) === form,
+/** The form around an element. No more work than the walk to its root. */
+function formAround(element: Element): Node | null {
+  let at = parentOf(element);
+  while (at !== null && !isHTML(at, "form")) at = parentOf(at);
+  return at;
+}
+
+/**
+ * Set an input's checkedness and keep the index of checked radios true. It
+ * reports no work and cannot throw, so it may be called half way through a
+ * change.
+ */
+export function check(realm: Realm, input: HTMLInputElement, state: Checkedness): void {
+  setCheckedness(input, state);
+  reindex(realm, input);
+}
+
+function reindex(realm: Realm, input: HTMLInputElement): void {
+  realm.radios.remove(input);
+  const name = nameOf(input);
+  if (name === "" || !isRadio(input) || !checkedness(input).checked) return;
+  const form = attributeOf(input, "form") === null ? formAround(input) : undefined;
+  realm.radios.add(input, rootOf(input), name, form);
+}
+
+export function uncheck(realm: Realm, radio: HTMLInputElement): void {
+  check(realm, radio, { checked: false, dirty: checkedness(radio).dirty });
+}
+
+/** The ids of a tree, surveyed once and only if somebody asks. */
+type Ids = () => ReadonlyMap<string, Element>;
+
+function idsOf(realm: Realm, element: Element): Ids {
+  let found: ReadonlyMap<string, Element> | null = null;
+  return () => (found ??= survey(realm, rootOf(element)).ids);
+}
+
+/**
+ * The other **checked** radios of a radio's group: same tree, same form owner,
+ * same non-empty name. A form owner is looked up only when there is a radio of
+ * that name to compare with.
+ */
+export function rivals(realm: Realm, radio: Element, ids: Ids = idsOf(realm, radio)): HTMLInputElement[] {
+  if (!isRadio(radio)) return [];
+  const named = realm.radios.name(rootOf(radio), nameOf(radio));
+  if (named === undefined) return [];
+  const floating = [...named.floating].filter((other) => other !== radio);
+  let found: Element[];
+  if (attributeOf(radio, "form") === null && floating.length === 0) {
+    found = [...(named.byForm.get(formAround(radio)) ?? [])];
+  } else {
+    if (floating.length === 0 && named.byForm.size === 0) return [];
+    const form = formOwner(realm, radio, ids());
+    found = [
+      ...((named.byForm.get(form) as ReadonlySet<Element> | undefined) ?? []),
+      ...floating.filter((other) => formOwner(realm, other, ids()) === form),
+    ];
+  }
+  realm.work(found.length + floating.length, true);
+  return found.filter((other) => other !== radio) as HTMLInputElement[];
+}
+
+/** Are two radios, by their present names, forms and trees, one group? */
+export function sameGroup(realm: Realm, one: Element, other: Element): boolean {
+  return (
+    isRadio(one) &&
+    isRadio(other) &&
+    nameOf(one) === nameOf(other) &&
+    rootOf(one) === rootOf(other) &&
+    formOwner(realm, one) === formOwner(realm, other)
   );
 }
 
 /**
- * Each of `winners`, all in one tree, has just become checked: uncheck the
- * rest of its group. Of two in one group, the later wins. One walk, however
- * many there are.
+ * Each of `inputs`, all in one tree, has just arrived or changed: index it,
+ * and if it is a checked radio uncheck the rest of its group. Of two in one
+ * group, the later wins.
  */
-function settleRadios(realm: Realm, winners: readonly HTMLInputElement[]): void {
-  const named = winners.filter((radio) => (attributeOf(radio, "name") ?? "") !== "");
-  if (named.length === 0) return;
-  const { elements, ids } = survey(realm, rootOf(named[0]));
-  const groups = new Map<string, Map<Element | null, Element>>();
-  for (const radio of named) {
-    const name = attributeOf(radio, "name")!;
-    const forms = groups.get(name) ?? new Map<Element | null, Element>();
-    groups.set(name, forms.set(formOwner(realm, radio, ids), radio));
-  }
-  for (const element of elements) {
-    if (!isRadio(element)) continue;
-    const winner = groups.get(attributeOf(element, "name") ?? "")?.get(formOwner(realm, element, ids));
-    if (winner !== undefined && winner !== element) uncheck(element);
+export function settleRadios(realm: Realm, inputs: readonly HTMLInputElement[]): void {
+  if (inputs.length === 0) return;
+  for (const input of inputs) realm.radios.remove(input);
+  const ids = idsOf(realm, inputs[0]);
+  for (const input of inputs) {
+    reindex(realm, input);
+    if (!checkedness(input).checked) continue;
+    for (const other of rivals(realm, input, ids)) uncheck(realm, other);
   }
 }
 
@@ -173,9 +230,9 @@ export function setChecked(realm: Realm, input: Element, checked: boolean): void
   realm.ready();
   const radio = input as HTMLInputElement;
   // The group is read first, so that a budget refuses the whole change.
-  const others = checked && isRadio(radio) ? radioGroup(realm, radio) : [];
-  for (const other of others) uncheck(other);
-  setCheckedness(radio, { checked, dirty: true });
+  const others = checked ? rivals(realm, radio) : [];
+  for (const other of others) uncheck(realm, other);
+  check(realm, radio, { checked, dirty: true });
 }
 
 // ── Selects ────────────────────────────────────────────────────────────────
@@ -255,9 +312,11 @@ export function setSelected(realm: Realm, element: Element, selected: boolean): 
   realm.refuseWhileMetering();
   realm.ready();
   const option = element as HTMLOptionElement;
-  mark(option, selected, true);
-  const select = ownerSelect(option);
-  if (select !== null) settleSelect(realm, select, selected ? option : null);
+  realm.finishing(() => {
+    mark(option, selected, true);
+    const select = ownerSelect(option);
+    if (select !== null) settleSelect(realm, select, selected ? option : null);
+  });
 }
 
 export function selectValue(realm: Realm, select: Element): string {
@@ -307,21 +366,26 @@ export function options(realm: Realm, select: Element): HTMLOptionsCollection {
 /** Attributes whose change can move a checkedness or a selection. */
 const WATCHED: ReadonlySet<string> = new Set(["checked", "type", "name", "form", "selected", "multiple", "size"]);
 
-/** Before an attribute changes: refuse it here if the walk after it may not run. */
-export function attributeChanging(realm: Realm, element: Element, name: string): void {
-  if (WATCHED.has(name) && (isInput(element) || isOption(element) || isSelect(element))) realm.ready();
+/** Before an attribute changes: refuse it here if what follows could not. */
+export function attributeChanging(realm: Realm, element: Element, name: string, data: string | null): void {
+  if (!WATCHED.has(name)) return;
+  if (isInput(element) || isOption(element) || isSelect(element)) realm.ready();
+  if (name === "type" && isInput(element)) roomToRetype(element, data);
 }
 
 export function attributeChanged(realm: Realm, element: Element, name: string): void {
   if (!WATCHED.has(name)) return;
+  realm.finishing(() => followChange(realm, element, name));
+}
+
+function followChange(realm: Realm, element: Element, name: string): void {
   if (isInput(element)) {
-    const state = checkedness(element);
     if (name === "checked") {
-      if (state.dirty) return;
+      if (checkedness(element).dirty) return;
       setCheckedness(element, { checked: attributeOf(element, "checked") !== null, dirty: false });
     }
     if (name === "type") retype(element);
-    if (checkedness(element).checked && isRadio(element)) settleRadios(realm, [element]);
+    settleRadios(realm, [element]);
   } else if (isOption(element) && name === "selected" && !selectedness(element).dirty) {
     const selected = attributeOf(element, "selected") !== null;
     mark(element, selected);
@@ -332,18 +396,26 @@ export function attributeChanged(realm: Realm, element: Element, name: string): 
   }
 }
 
+/** The inputs of a subtree, in order. */
+function inputsIn(realm: Realm, root: Node): HTMLInputElement[] {
+  const found: HTMLInputElement[] = [];
+  let visited = 0;
+  for (let at: Node | null = root; at !== null; at = following(at, root)) {
+    visited++;
+    if (isInput(at)) found.push(at);
+  }
+  realm.work(visited, true);
+  return found;
+}
+
+/** `node` has just been unlinked: its radios are now of its own tree. */
+export function detached(realm: Realm, node: Node): void {
+  for (const input of inputsIn(realm, node)) reindex(realm, input);
+}
+
 /** `node` has just been linked into a tree, with inputs or options in it. */
 export function inserted(realm: Realm, node: Node): void {
-  if (markedInputs(node) > 0) {
-    const checked: HTMLInputElement[] = [];
-    let visited = 0;
-    for (let at: Node | null = node; at !== null; at = following(at, node)) {
-      visited++;
-      if (isRadio(at as Element) && checkedness(at as HTMLInputElement).checked) checked.push(at as HTMLInputElement);
-    }
-    realm.work(visited, true);
-    settleRadios(realm, checked);
-  }
+  if (markedInputs(node) > 0) settleRadios(realm, inputsIn(realm, node));
   // Options arrive one by one, or in an optgroup, or inside their own select.
   const arrived = isHTML(node, "optgroup") ? [...childrenOf(node)].filter(isOption) : isOption(node) ? [node] : [];
   const select = arrived.length === 0 ? null : ownerSelect(arrived[0]);
@@ -369,24 +441,26 @@ export function removed(realm: Realm, parent: Node): void {
  * tree, because `form="id"` reaches from anywhere in it.
  */
 export function restoreDefaults(realm: Realm, form: Element): void {
-  const { elements, ids } = survey(realm, rootOf(form));
-  const checked: HTMLInputElement[] = [];
-  for (const element of elements) {
-    if (!(isInput(element) || isTextArea(element) || isSelect(element))) continue;
-    if (formOwner(realm, element, ids) !== form) continue;
-    if (isSelect(element)) {
-      for (const option of optionsIn(element)) {
-        setSelectedness(option, { checked: attributeOf(option, "selected") !== null, dirty: false });
+  realm.finishing(() => {
+    const { elements, ids } = survey(realm, rootOf(form));
+    const inputs: HTMLInputElement[] = [];
+    for (const element of elements) {
+      if (!(isInput(element) || isTextArea(element) || isSelect(element))) continue;
+      if (formOwner(realm, element, ids) !== form) continue;
+      if (isSelect(element)) {
+        for (const option of optionsIn(element)) {
+          setSelectedness(option, { checked: attributeOf(option, "selected") !== null, dirty: false });
+        }
+        rereadSelect(realm, element);
+        continue;
       }
-      rereadSelect(realm, element);
-      continue;
+      forgetValue(element);
+      if (!isInput(element)) continue;
+      setCheckedness(element, { checked: attributeOf(element, "checked") !== null, dirty: false });
+      inputs.push(element);
     }
-    forgetValue(element);
-    if (!isInput(element)) continue;
-    setCheckedness(element, { checked: attributeOf(element, "checked") !== null, dirty: false });
-    if (isRadio(element) && checkedness(element).checked) checked.push(element);
-  }
-  settleRadios(realm, checked);
+    settleRadios(realm, inputs);
+  });
 }
 
 // ── Labels ─────────────────────────────────────────────────────────────────
@@ -409,6 +483,40 @@ export function firstLabelable(realm: Realm, label: Element): Element | null {
   return node as Element | null;
 }
 
+/** Is there anything labelable in this subtree? Each node asked is counted. */
+function holdsLabelable(root: Node, visit: () => void): boolean {
+  for (let node: Node | null = root; node !== null; node = following(node, root)) {
+    visit();
+    if (isLabelable(node as Element)) return true;
+  }
+  return false;
+}
+
+/**
+ * The `label`s without `for` whose first labelable descendant is `control`:
+ * those around it with nothing labelable before it inside them. Found by
+ * climbing from the control, so that each node is looked at once however many
+ * labels are nested (CWE-407).
+ */
+function wrappers(realm: Realm, control: Element): Set<Node> {
+  const found = new Set<Node>();
+  let visited = 0;
+  const visit = (): void => void visited++;
+  let child: Node = control;
+  climb: for (let at = parentOf(control); at !== null; child = at, at = parentOf(at)) {
+    visit();
+    for (const earlier of childrenOf(at)) {
+      if (earlier === child) break;
+      // It comes first in every label further out, too.
+      if (holdsLabelable(earlier, visit)) break climb;
+    }
+    if (isHTML(at, "label") && attributeOf(at, "for") === null) found.add(at);
+    if (isLabelable(at as Element)) break;
+  }
+  realm.work(visited, true);
+  return found;
+}
+
 /**
  * The labels of a control, in tree order: those whose `for` names it, and
  * those without `for` around it. A list taken now; it does not change later.
@@ -417,24 +525,29 @@ export function labels(realm: Realm, control: Element): NodeList {
   const { elements, ids } = survey(realm, rootOf(control));
   const id = attributeOf(control, "id");
   const named = id !== null && ids.get(id) === control;
+  const around = wrappers(realm, control);
   const found = elements.filter((label) => {
     if (!isHTML(label, "label")) return false;
     const wanted = attributeOf(label, "for");
-    if (wanted !== null) return named && wanted === id;
-    return firstLabelable(realm, label) === control;
+    return wanted === null ? around.has(label) : named && wanted === id;
   });
   return makeLive(new NodeList(), { length: () => found.length, item: (index) => found[index] });
 }
 
-for (const helper of [typeOf, isDisabled, survey, formOwner, isRadio, uncheck, radioGroup, settleRadios, setChecked]) {
+for (const helper of [typeOf, isDisabled, survey, formOwner, isRadio, nameOf, formAround, check, reindex, uncheck]) {
   Object.freeze(helper);
 }
-for (const helper of [ownerSelect, optionsIn, mark, isDropDown, optionDisabled, settleSelect, rereadSelect]) {
+for (const helper of [idsOf, rivals, sameGroup, settleRadios, setChecked, ownerSelect, optionsIn, mark, isDropDown]) {
   Object.freeze(helper);
 }
-for (const helper of [setSelected, selectValue, setSelectValue, options, attributeChanging, attributeChanged]) {
+for (const helper of [optionDisabled, settleSelect, rereadSelect, setSelected, selectValue, setSelectValue, options]) {
   Object.freeze(helper);
 }
-for (const helper of [inserted, removed, restoreDefaults, isLabelable, firstLabelable, labels]) Object.freeze(helper);
+for (const helper of [attributeChanging, attributeChanged, followChange, inputsIn, detached, inserted, removed]) {
+  Object.freeze(helper);
+}
+for (const helper of [restoreDefaults, isLabelable, firstLabelable, holdsLabelable, wrappers, labels]) {
+  Object.freeze(helper);
+}
 Object.freeze(HTMLOptionsCollection.prototype);
 Object.freeze(HTMLOptionsCollection);

@@ -26,9 +26,13 @@ import {
   selectedness,
 } from "./controls.js";
 import type { HTMLFormElement } from "./controls.js";
+import { DEFAULT_DOM_ENV_BUDGET } from "./budget.js";
+import type { DomEnvBudget } from "./budget.js";
 import { attributeOf, isHTML, localNameOf } from "./element.js";
 import type { Element } from "./element.js";
+import { DomBudgetError } from "./errors.js";
 import { formOwner, isDisabled, optionDisabled, optionsIn, survey, typeOf } from "./forms.js";
+import { utf8LengthUpTo } from "./names.js";
 import { rootOf } from "./node.js";
 import type { Realm } from "./realm.js";
 import { realmOf } from "./target.js";
@@ -44,48 +48,55 @@ function submits(element: Element): boolean {
   return isInput(element) && (type === "submit" || type === "image");
 }
 
-/** The entries one control gives. */
-function entriesOf(element: Element, submitter: Element | null): Entry[] {
+/** The entries one control gives, one at a time so each can be bounded. */
+function* entriesOf(element: Element, submitter: Element | null): IterableIterator<Entry> {
   const name = attributeOf(element, "name") ?? "";
   const tag = localNameOf(element);
   const button = tag === "button" || (isInput(element) && BUTTONS.has(typeOf(element)));
-  if (button && element !== submitter) return [];
-  if (isDisabled(element)) return [];
+  if (button && element !== submitter) return;
+  if (isDisabled(element)) return;
   if (isInput(element) && typeOf(element) === "image") {
     const prefix = name === "" ? "" : `${name}.`;
-    return [
-      [`${prefix}x`, "0"],
-      [`${prefix}y`, "0"],
-    ];
+    yield [`${prefix}x`, "0"];
+    yield [`${prefix}y`, "0"];
+    return;
   }
-  if (name === "") return [];
-  if (button) return [[name, attributeOf(element, "value") ?? ""]];
-  if (isTextArea(element)) return [[name, areaValue(element)]];
-  if (isSelect(element)) {
-    return [...optionsIn(element)]
-      .filter((option) => selectedness(option).checked && !optionDisabled(option))
-      .map((option): Entry => [name, optionValue(option)]);
+  if (name === "") return;
+  if (button) yield [name, attributeOf(element, "value") ?? ""];
+  else if (isTextArea(element)) yield [name, areaValue(element)];
+  else if (isSelect(element)) {
+    for (const option of optionsIn(element)) {
+      if (selectedness(option).checked && !optionDisabled(option)) yield [name, optionValue(option)];
+    }
+  } else if (isInput(element)) {
+    const type = typeOf(element);
+    if (type === "file") return;
+    if ((type === "checkbox" || type === "radio") && !checkedness(element).checked) return;
+    yield [name, inputValue(element)];
   }
-  if (!isInput(element)) return [];
-  const type = typeOf(element);
-  if (type === "file") return [];
-  if ((type === "checkbox" || type === "radio") && !checkedness(element).checked) return [];
-  return [[name, inputValue(element)]];
 }
 
 /** Every entry of `form`, as if `submitter` had sent it. */
-function collect(realm: Realm, form: Element, submitter: Element | null): Entry[] {
+function* collect(realm: Realm, form: Element, submitter: Element | null): IterableIterator<Entry> {
   if (submitter !== null && !(submits(submitter) && formOwner(realm, submitter) === form)) {
     throw new TypeError("FormData: the submitter is not a submit button of this form");
   }
   const { elements, ids } = survey(realm, rootOf(form));
-  return elements
-    .filter((element) => !isOption(element) && formOwner(realm, element, ids) === form)
-    .flatMap((element) => entriesOf(element, submitter));
+  for (const element of elements) {
+    if (!isOption(element) && formOwner(realm, element, ids) === form) yield* entriesOf(element, submitter);
+  }
 }
 
+/**
+ * A list belongs to no tree, so each counts itself: at most
+ * `maxFormDataEntries` entries, and names and values within
+ * `maxTextOutputBytes`. One read from a form has that form's budget; an empty
+ * one made by hand has the default.
+ */
 export class FormData {
   #entries: Entry[] = [];
+  #bytes = 0;
+  #budget: DomEnvBudget = DEFAULT_DOM_ENV_BUDGET;
 
   constructor(form?: HTMLFormElement, submitter?: Element | null) {
     if (form === undefined) return;
@@ -94,23 +105,56 @@ export class FormData {
     }
     const realm = realmOf(form);
     realm.ready();
-    this.#entries = collect(realm, form, submitter ?? null);
+    this.#budget = realm.budget;
+    for (const [name, value] of collect(realm, form, submitter ?? null)) this.#push(name, value);
   }
 
+  /** The bytes of an entry, counted no further than the limit. */
+  #size([name, value]: Entry): number {
+    const { maxTextOutputBytes } = this.#budget;
+    return utf8LengthUpTo(name, maxTextOutputBytes) + utf8LengthUpTo(value, maxTextOutputBytes);
+  }
+
+  #total(entries: readonly Entry[]): number {
+    return entries.reduce((sum, entry) => sum + this.#size(entry), 0);
+  }
+
+  /** Replace the list, or refuse and keep the old one. */
+  #room(count: number, bytes: number): void {
+    const { maxFormDataEntries, maxTextOutputBytes } = this.#budget;
+    if (count > maxFormDataEntries) throw new DomBudgetError("maxFormDataEntries", maxFormDataEntries);
+    if (bytes > maxTextOutputBytes) throw new DomBudgetError("maxTextOutputBytes", maxTextOutputBytes);
+  }
+
+  #push(name: string, value: string): void {
+    const entry: Entry = [name, value];
+    const bytes = this.#bytes + this.#size(entry);
+    this.#room(this.#entries.length + 1, bytes);
+    this.#entries.push(entry);
+    this.#bytes = bytes;
+  }
+
+  // Every method turns its arguments into strings before it reads the list:
+  // a `toString` may change it (CWE-367).
+
   append(name: string, value: string): void {
-    this.#entries.push([`${name}`, `${value}`]);
+    this.#push(`${name}`, `${value}`);
   }
 
   delete(name: string): void {
-    this.#entries = this.#entries.filter(([key]) => key !== `${name}`);
+    const key = `${name}`;
+    this.#bytes -= this.#total(this.#entries.filter(([other]) => other === key));
+    this.#entries = this.#entries.filter(([other]) => other !== key);
   }
 
   get(name: string): string | null {
-    return this.#entries.find(([key]) => key === `${name}`)?.[1] ?? null;
+    const key = `${name}`;
+    return this.#entries.find(([other]) => other === key)?.[1] ?? null;
   }
 
   getAll(name: string): string[] {
-    return this.#entries.filter(([key]) => key === `${name}`).map(([, value]) => value);
+    const key = `${name}`;
+    return this.#entries.filter(([other]) => other === key).map(([, value]) => value);
   }
 
   has(name: string): boolean {
@@ -120,10 +164,15 @@ export class FormData {
   /** Replace the first entry of this name and drop the rest, or append. */
   set(name: string, value: string): void {
     const key = `${name}`;
+    const entry: Entry = [key, `${value}`];
     const at = this.#entries.findIndex(([other]) => other === key);
-    if (at < 0) return this.append(key, value);
-    this.#entries = this.#entries.filter(([other], index) => other !== key || index === at);
-    this.#entries[at] = [key, `${value}`];
+    if (at < 0) return this.#push(...entry);
+    const bytes = this.#bytes - this.#total(this.#entries.filter(([other]) => other === key)) + this.#size(entry);
+    const next = this.#entries.filter(([other], index) => other !== key || index === at);
+    next[at] = entry;
+    this.#room(next.length, bytes);
+    this.#entries = next;
+    this.#bytes = bytes;
   }
 
   forEach(callback: (value: string, name: string, data: FormData) => void, thisArg?: unknown): void {

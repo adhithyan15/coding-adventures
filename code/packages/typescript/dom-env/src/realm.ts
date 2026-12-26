@@ -29,6 +29,7 @@ import { DomBudgetError, DomRefusedError } from "./errors.js";
 import type { DomEnvBudget } from "./budget.js";
 import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
+import { RadioIndex } from "./radios.js";
 import type { EventTarget } from "./target.js";
 import type { HTMLOptionsCollection } from "./forms.js";
 import type { Node, NodeList } from "./node.js";
@@ -48,9 +49,11 @@ export interface Behaviour {
   formOf(realm: Realm, element: Element): Element | null;
   labels(realm: Realm, control: Element): NodeList;
   reset(realm: Realm, form: Element): void;
-  attributeChanging(realm: Realm, element: Element, name: string): void;
+  /** `data` is what the attribute is about to hold; `null` if removed. */
+  attributeChanging(realm: Realm, element: Element, name: string, data: string | null): void;
   attributeChanged(realm: Realm, element: Element, name: string): void;
   inserted(realm: Realm, node: Node): void;
+  detached(realm: Realm, node: Node): void;
   removed(realm: Realm, parent: Node): void;
 }
 
@@ -86,6 +89,12 @@ export class Realm {
   /** Events dispatched so far; stands in for `timeStamp` without a clock. */
   sequence = 0;
   focused: Element | null = null;
+  /** The checked radios of this environment's trees. */
+  readonly radios = new RadioIndex<Element, Node>();
+  /** Entries into {@link finishing} not yet finished. */
+  #finishing = 0;
+  /** What the meter threw first while a change was being finished. */
+  #owed: { error: unknown } | null = null;
   /** Bumped by every focus change, so that an overtaken one can stop. */
   focusChanges = 0;
 
@@ -153,13 +162,39 @@ export class Realm {
   }
 
   /**
+   * Apply a change that takes several steps. A meter that throws at work which
+   * `mustFinish` is heard only once the outermost change is complete, so it
+   * cannot leave a moved node nowhere or two radios checked.
+   */
+  finishing<T>(apply: () => T): T {
+    this.#finishing++;
+    let owed: { error: unknown } | null = null;
+    let result: T;
+    try {
+      result = apply();
+    } finally {
+      if (--this.#finishing === 0) {
+        owed = this.#owed;
+        this.#owed = null;
+      }
+    }
+    if (owed !== null) throw owed.error;
+    return result;
+  }
+
+  /**
    * Report work to the meter, and count it against the task. Reads made by the
    * meter are not reported back. Work that `mustFinish`, the rest of a change
    * already under way, is counted but not refused; whatever comes next is.
    */
   work(amount: number, mustFinish = false): void {
     if (this.#metering) return;
-    this.guard(() => this.#step(amount));
+    try {
+      this.guard(() => this.#step(amount));
+    } catch (error) {
+      if (!mustFinish || this.#finishing === 0) throw error;
+      this.#owed ??= { error };
+    }
     if (this.#running === 0) return;
     this.#worked += amount;
     const { maxWorkPerTask } = this.budget;

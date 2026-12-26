@@ -29,6 +29,7 @@ import { FormData } from "./formdata.js";
 import {
   attributeChanged,
   attributeChanging,
+  detached,
   formOwner,
   inserted,
   labels,
@@ -109,6 +110,7 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     labels,
     reset: forms.reset,
     attributeChanging,
+  detached,
     attributeChanged,
     inserted,
     removed,
