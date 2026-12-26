@@ -62,7 +62,7 @@ fn open<'a>(
 ) -> Q<&'a mut MemoryMedium> {
     let policies = Box::new(Injected(mood.clone()));
     let time = Box::new(Wall(wall.clone()));
-    Queue::open(medium, LIMITS, config(), policies, time)
+    Queue::open(medium, LIMITS, config(), policies, time, &mut Nonces)
         .unwrap()
         .0
 }

@@ -40,6 +40,7 @@ impl Opener for Mutant {
             config,
             Box::new(Topics),
             Box::new(clocks),
+            &mut Nonces,
             self.0,
         )
     }

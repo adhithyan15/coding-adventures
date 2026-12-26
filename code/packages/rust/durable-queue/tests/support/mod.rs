@@ -63,6 +63,25 @@ impl TimeSource for Hand {
     }
 }
 
+/// Fake incarnation numbers: never the same twice in one test process.
+pub struct Nonces;
+
+impl NonceSource for Nonces {
+    fn nonce(&mut self) -> Option<u64> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Some(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// The id the queue uses now for a message an earlier life was told about.
+pub fn now<S: record_log::RecordStore>(q: &Queue<S>, id: MessageId) -> MessageId {
+    MessageId {
+        incarnation: q.incarnation(),
+        ..id
+    }
+}
+
 pub struct Plain;
 
 impl TopicPolicies for Plain {
@@ -101,6 +120,7 @@ pub fn try_open<M: LogMedium>(medium: M) -> Result<(Q<M>, Reopened), QueueError<
         config(),
         Box::new(Plain),
         Box::new(Hand::default()),
+        &mut Nonces,
     )
 }
 
@@ -137,6 +157,7 @@ pub fn salvage<M: LogMedium>(medium: M) -> Result<(Q<M>, Reopened), QueueError<M
         config(),
         Box::new(Plain),
         Box::new(Hand::default()),
+        &mut Nonces,
     )
 }
 

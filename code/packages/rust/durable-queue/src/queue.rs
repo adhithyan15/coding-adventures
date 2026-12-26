@@ -71,6 +71,14 @@ fn refusal<E>(illegal: Illegal) -> QueueError<E> {
     }
 }
 
+/// A value that is neither the current incarnation nor the first one. A source
+/// that keeps offering those is not random, and nothing is accepted from it.
+fn new_incarnation(nonces: &mut dyn NonceSource, current: u64) -> Option<u64> {
+    (0..4)
+        .filter_map(|_| nonces.nonce())
+        .find(|&n| n != 0 && n != current)
+}
+
 /// Whether recovery says records are gone.
 fn queue_lost(recovery: &Recovery) -> bool {
     recovery.tail == Tail::Torn || recovery.salvaged
@@ -102,8 +110,9 @@ impl<M: LogMedium> Queue<Log<M>> {
         config: QueueConfig,
         policies: Box<dyn TopicPolicies>,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
     ) -> Opened<Log<M>> {
-        Self::open_with(medium, log, config, policies, time, Switches::SOUND)
+        Self::open_with(medium, log, config, policies, time, nonces, Switches::SOUND)
     }
 
     pub(crate) fn open_with(
@@ -112,14 +121,15 @@ impl<M: LogMedium> Queue<Log<M>> {
         config: QueueConfig,
         policies: Box<dyn TopicPolicies>,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
         switches: Switches,
     ) -> Opened<Log<M>> {
         if switches.salvage {
             let source = Salvaging { medium, limits };
-            return Queue::recover(source, config, policies, time, switches);
+            return Queue::recover(source, config, policies, time, nonces, switches);
         }
         let source = LogSource { medium, limits };
-        Queue::recover(source, config, policies, time, switches)
+        Queue::recover(source, config, policies, time, nonces, switches)
     }
 }
 
@@ -130,8 +140,9 @@ impl<S: RecordStore> Queue<S> {
         config: QueueConfig,
         policies: Box<dyn TopicPolicies>,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
     ) -> Opened<S> {
-        Self::recover(source, config, policies, time, Switches::SOUND)
+        Self::recover(source, config, policies, time, nonces, Switches::SOUND)
     }
 
     /// The space rules of [`open`](Self::open), in one place.
@@ -156,6 +167,7 @@ impl<S: RecordStore> Queue<S> {
         config: QueueConfig,
         policies: Box<dyn TopicPolicies>,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
         switches: Switches,
     ) -> Opened<S> {
         let geometry = source.geometry();
@@ -239,6 +251,8 @@ impl<S: RecordStore> Queue<S> {
                 true => HoldReason::Salvaged,
                 false => HoldReason::Torn,
             };
+            queue.state.incarnation =
+                new_incarnation(nonces, queue.state.incarnation).ok_or(QueueError::NoNonce)?;
             queue.state.record_loss(Loss {
                 cause,
                 discarded_bytes: recovery.discarded_bytes,
@@ -298,10 +312,30 @@ impl<S: RecordStore> Queue<S> {
                 }
             }
         }
+        let returned = returned
+            .into_iter()
+            .map(|(id, s)| (queue.id(id), s))
+            .collect();
         Ok((queue, Reopened { returned, recovery }))
     }
 
     // ── Plumbing ────────────────────────────────────────────────────────────
+
+    /// The public id of a message of this incarnation.
+    fn id(&self, number: ItemId) -> MessageId {
+        MessageId {
+            number: number.0,
+            incarnation: self.state.incarnation,
+        }
+    }
+
+    /// The message a caller's id names, if the id is of this incarnation.
+    fn number(&self, id: MessageId) -> Result<ItemId, S> {
+        match id.incarnation == self.state.incarnation {
+            true => Ok(ItemId(id.number)),
+            false => Err(QueueError::StaleIncarnation),
+        }
+    }
 
     fn usable(&self) -> Result<(), S> {
         match self.poisoned {
@@ -495,6 +529,13 @@ impl<S: RecordStore> Queue<S> {
         packer.finish(&config) <= u64::from(self.reserve)
     }
 
+    // ── Ids ─────────────────────────────────────────────────────────────────
+
+    /// The [`MessageId::incarnation`] of every id this queue hands out now.
+    pub fn incarnation(&self) -> u64 {
+        self.state.incarnation
+    }
+
     // ── Losses ──────────────────────────────────────────────────────────────
 
     /// What the log has lost and nobody has acknowledged yet.
@@ -509,7 +550,7 @@ impl<S: RecordStore> Queue<S> {
         self.state.messages.values().flat_map(|m| {
             m.deliveries
                 .iter()
-                .filter_map(|(s, d)| Some((m.env.id, s.clone(), d.hold?)))
+                .filter_map(|(s, d)| Some((self.id(m.env.id), s.clone(), d.hold?)))
         })
     }
 
@@ -594,11 +635,11 @@ impl<S: RecordStore> Queue<S> {
                 let bytes = note.as_bytes().try_into().unwrap_or([0; 8]);
                 let id = ItemId(u64::from_le_bytes(bytes));
                 self.state.messages.get(&id).ok_or(QueueError::BadRecord)?;
-                Some(Published::Duplicate(id, MessageState::Live))
+                Some(Published::Duplicate(self.id(id), MessageState::Live))
             }
             Begin::Replay(outcome) => {
                 let (id, state) = read_outcome(&outcome).ok_or(QueueError::BadRecord)?;
-                Some(Published::Duplicate(id, state))
+                Some(Published::Duplicate(self.id(id), state))
             }
         })
     }
@@ -642,12 +683,13 @@ impl<S: RecordStore> Queue<S> {
         if self.state.switches.split_key {
             self.commit(Record::Key { op: begin })?;
         }
-        Ok(Published::New(id))
+        Ok(Published::New(self.id(id)))
     }
 
     /// Withdraws a message no delivery of which has been leased or ended.
     pub fn cancel(&mut self, id: MessageId) -> Result<(), S> {
         self.enter()?;
+        let id = self.number(id)?;
         let at = self.wall_secs();
         self.transition(Record::Cancel { id, at })
     }
@@ -661,6 +703,7 @@ impl<S: RecordStore> Queue<S> {
         deadline: Option<WallSecs>,
     ) -> Result<(), S> {
         self.enter()?;
+        let id = self.number(id)?;
         if self.state.switches.split_reprioritize {
             // The mutant: two records.
             let old = self.state.live(id).map_err(refusal)?.env.deadline;
@@ -680,6 +723,7 @@ impl<S: RecordStore> Queue<S> {
     /// Re-addresses an undelivered message, keeping its id.
     pub fn transfer(&mut self, id: MessageId, to: &TopicId) -> Result<(), S> {
         self.enter()?;
+        let id = self.number(id)?;
         let m = self.state.live(id).map_err(refusal)?;
         if !m.undelivered() || m.maybe_delivered() || self.state.outdated(to, &m.env.latest) {
             return Err(QueueError::NotAllowed);
@@ -774,6 +818,7 @@ impl<S: RecordStore> Queue<S> {
         let Some(index) = self.indexes.get_mut(&(topic.clone(), name.clone())) else {
             return Ok(Claim::Empty);
         };
+        let incarnation = self.state.incarnation;
         let messages = &self.state.messages;
         let accept = |id: ItemId| {
             let Some(m) = messages.get(&id) else {
@@ -784,7 +829,9 @@ impl<S: RecordStore> Queue<S> {
                 .get(name)
                 .is_none_or(|wait| wait.is_expired(mono))
                 && m.env.latest.as_ref().is_none_or(|l| !busy.contains(&l.0))
-                && options.accept.is_none_or(|accept| accept(&m.view()))
+                && options
+                    .accept
+                    .is_none_or(|accept| accept(&m.view(incarnation)))
         };
         let filter = Filter {
             budget: options.budget,
@@ -813,11 +860,14 @@ impl<S: RecordStore> Queue<S> {
             .insert(name.clone(), Lease::starting(mono, length));
         Ok(Claim::Message(Claimed {
             token: ClaimToken {
-                id,
+                id: MessageId {
+                    number: id.0,
+                    incarnation,
+                },
                 subscription: name.clone(),
                 fence,
             },
-            view: m.view(),
+            view: m.view(incarnation),
         }))
     }
 
@@ -827,12 +877,9 @@ impl<S: RecordStore> Queue<S> {
     /// often anybody calls it.
     fn current(&self, token: &ClaimToken, mono: Ticks) -> Result<&Message, S> {
         let lapses = !self.state.switches.lapse_only_in_maintain;
+        let id = self.number(token.id)?;
         let slot = Some(token.subscription.clone());
-        let m = self
-            .state
-            .messages
-            .get(&token.id)
-            .ok_or(QueueError::StaleClaim)?;
+        let m = self.state.messages.get(&id).ok_or(QueueError::StaleClaim)?;
         let over = m
             .run
             .leases
@@ -853,15 +900,18 @@ impl<S: RecordStore> Queue<S> {
 
     /// Whether this very fence was acknowledged already.
     fn already_acked(&self, token: &ClaimToken) -> bool {
+        let Ok(id) = self.number(token.id) else {
+            return false;
+        };
         let slot = Some(token.subscription.clone());
-        match self.state.messages.get(&token.id) {
+        match self.state.messages.get(&id) {
             Some(m) => m.deliveries.get(&slot).is_some_and(|d| {
                 d.fence == token.fence
                     && matches!(d.state, DeliveryState::Acked | DeliveryState::Owned)
             }),
             None => self
                 .state
-                .summary(token.id)
+                .summary(id)
                 .is_some_and(|s| s.acked.iter().any(|a| a.0 == slot && a.1 == token.fence)),
         }
     }
@@ -870,11 +920,11 @@ impl<S: RecordStore> Queue<S> {
     pub fn renew(&mut self, token: &ClaimToken) -> Result<(), S> {
         self.enter()?;
         let mono = self.time.mono();
-        self.current(token, mono)?;
+        let id = self.current(token, mono)?.env.id;
         if let Some(lease) = self
             .state
             .messages
-            .get_mut(&token.id)
+            .get_mut(&id)
             .and_then(|m| m.run.leases.get_mut(&token.subscription))
         {
             lease.renew(mono);
@@ -890,13 +940,14 @@ impl<S: RecordStore> Queue<S> {
         }
         let mono = self.time.mono();
         let m = self.current(token, mono)?;
+        let id = m.env.id;
         let keyed = m.env.latest.is_some();
         let release = self.policies.settings(&m.env.topic).key_release;
         let hold_key = keyed && release == KeyRelease::OnComplete;
         let at = self.wall_secs();
         let split = self.state.switches.split_ack && !hold_key;
         self.transition(Record::Ack {
-            id: token.id,
+            id,
             subscription: token.subscription.clone(),
             // The mutant: one transition written as two records.
             hold_key: hold_key || split,
@@ -904,7 +955,7 @@ impl<S: RecordStore> Queue<S> {
         })?;
         if split {
             self.transition(Record::Complete {
-                id: token.id,
+                id,
                 subscription: token.subscription.clone(),
                 at,
             })?;
@@ -917,10 +968,10 @@ impl<S: RecordStore> Queue<S> {
     pub fn release(&mut self, token: &ClaimToken, hold: Option<HoldReason>) -> Result<(), S> {
         self.enter()?;
         let mono = self.time.mono();
-        self.current(token, mono)?;
+        let id = self.current(token, mono)?.env.id;
         let at = self.wall_secs();
         self.transition(Record::Release {
-            id: token.id,
+            id,
             subscription: token.subscription.clone(),
             hold,
             at,
@@ -936,6 +987,7 @@ impl<S: RecordStore> Queue<S> {
     /// key has moved on becomes `Superseded` instead of being offered.
     pub fn unhold(&mut self, id: MessageId, name: &SubscriptionId) -> Result<(), S> {
         self.enter()?;
+        let id = self.number(id)?;
         let d = self
             .state
             .delivery(id, &Some(name.clone()))
@@ -953,6 +1005,7 @@ impl<S: RecordStore> Queue<S> {
     /// it has ended acknowledged already.
     pub fn complete(&mut self, id: MessageId, name: &SubscriptionId) -> Result<(), S> {
         self.enter()?;
+        let id = self.number(id)?;
         let slot = Some(name.clone());
         let done = match self.state.messages.get(&id) {
             Some(m) => m
@@ -989,7 +1042,7 @@ impl<S: RecordStore> Queue<S> {
             for (subscription, d) in &m.deliveries {
                 if let DeliveryState::Dead { reason, at } = d.state {
                     out.push(DeadLetter {
-                        id: m.env.id,
+                        id: self.id(m.env.id),
                         subscription: subscription.clone(),
                         reason,
                         failures: d.failures,
@@ -1011,6 +1064,7 @@ impl<S: RecordStore> Queue<S> {
         again: Replay,
     ) -> Result<Published, S> {
         self.enter()?;
+        let id = self.number(id)?;
         if let Some(known) = self.known(&again.key, &again.fingerprint)? {
             return Ok(known);
         }
@@ -1023,7 +1077,7 @@ impl<S: RecordStore> Queue<S> {
             return Err(QueueError::NotAllowed);
         }
         let mut payload = Vec::new();
-        self.payload(id, &mut payload)?;
+        self.payload_of_live(id, &mut payload)?;
         let old = &self.state.live(id).map_err(refusal)?.env;
         let env = Envelope {
             id: ItemId(self.state.next_id),
@@ -1043,6 +1097,7 @@ impl<S: RecordStore> Queue<S> {
         subscription: Option<&SubscriptionId>,
     ) -> Result<(), S> {
         self.enter()?;
+        let id = self.number(id)?;
         let at = self.wall_secs();
         self.transition(Record::Discard {
             id,
@@ -1074,7 +1129,7 @@ impl<S: RecordStore> Queue<S> {
                 at: Some(wall.0),
             })?;
             for s in was {
-                notices.push(Notice::DeadLettered(id, s, DeadReason::Expired));
+                notices.push(Notice::DeadLettered(self.id(id), s, DeadReason::Expired));
             }
         }
         Ok(())
@@ -1114,7 +1169,7 @@ impl<S: RecordStore> Queue<S> {
                 at,
             })?;
             notices.push(Notice::DeadLettered(
-                id,
+                self.id(id),
                 Some(subscription),
                 DeadReason::TooManyAttempts,
             ));
@@ -1183,7 +1238,8 @@ impl<S: RecordStore> Queue<S> {
             subscription: subscription.clone(),
             at,
         })?;
-        notices.push(Notice::LeaseReturned(id, subscription.clone()));
+        let public = self.id(id);
+        notices.push(Notice::LeaseReturned(public, subscription.clone()));
         let Some(m) = self.state.messages.get_mut(&id) else {
             return Ok(());
         };
@@ -1196,7 +1252,7 @@ impl<S: RecordStore> Queue<S> {
             Some(Delivery {
                 state: DeliveryState::Dead { reason, .. },
                 ..
-            }) => notices.push(Notice::DeadLettered(id, Some(subscription), *reason)),
+            }) => notices.push(Notice::DeadLettered(public, Some(subscription), *reason)),
             _ => {}
         }
         Ok(())
@@ -1265,11 +1321,17 @@ impl<S: RecordStore> Queue<S> {
         self.indexes
             .get(&(topic.clone(), name.clone()))
             .and_then(ReadyIndex::stuck)
+            .map(|id| self.id(id))
     }
 
     /// Reads the payload of a live message from the medium into `out`. A read
     /// failure does not poison the queue.
     pub fn payload(&mut self, id: MessageId, out: &mut Vec<u8>) -> Result<(), S> {
+        let id = self.number(id)?;
+        self.payload_of_live(id, out)
+    }
+
+    fn payload_of_live(&mut self, id: ItemId, out: &mut Vec<u8>) -> Result<(), S> {
         let m = self.state.live(id).map_err(refusal)?;
         let at = m.run.at.ok_or(QueueError::BadRecord)?;
         let mut bytes = Vec::new();
@@ -1280,9 +1342,13 @@ impl<S: RecordStore> Queue<S> {
 
     /// The message, live or remembered.
     pub fn get(&self, id: MessageId) -> Option<MessageView> {
+        let id = self.number(id).ok()?;
         match self.state.messages.get(&id) {
-            Some(m) => Some(m.view()),
-            None => self.state.summary(id).map(|s| s.view()),
+            Some(m) => Some(m.view(self.state.incarnation)),
+            None => self
+                .state
+                .summary(id)
+                .map(|s| s.view(self.state.incarnation)),
         }
     }
 
@@ -1301,10 +1367,10 @@ impl<S: RecordStore> Queue<S> {
             .messages
             .values()
             .filter(|m| m.env.topic == *topic)
-            .map(Message::view)
+            .map(|m| m.view(self.state.incarnation))
             .collect();
         let past = self.state.history.iter().filter(|s| s.topic == *topic);
-        views.extend(past.map(|s| s.view()));
+        views.extend(past.map(|s| s.view(self.state.incarnation)));
         views.sort_by_key(|v| v.id);
         views.into_iter()
     }
@@ -1352,6 +1418,7 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
             Step::Meta => Record::Meta {
                 next_id: self.state.next_id,
                 epoch: self.state.epoch,
+                incarnation: self.state.incarnation,
                 losses: self.state.losses.clone(),
                 owner: match switches.snapshot_drops_owner {
                     true => None,

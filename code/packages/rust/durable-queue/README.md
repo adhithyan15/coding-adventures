@@ -35,6 +35,9 @@ The crate documentation in `src/lib.rs` has a runnable example.
 - After a torn tail or a salvage, every unsettled delivery is held
   (`HoldReason::Torn` or `Salvaged`, listed by `held()`). A person, or your
   own record of what you did, decides each one with `unhold` (or `discard`).
+- Pass `open` a `NonceSource` backed by the operating system's random
+  numbers. After a loss every `MessageId` gets a new `incarnation`, and older
+  ids and tokens answer `StaleIncarnation`: list the messages again.
 - `losses()` keeps each loss until you call `acknowledge_losses()`. Keys of
   ended messages may be gone after a salvage, so a publisher's retry can
   arrive as a new message.

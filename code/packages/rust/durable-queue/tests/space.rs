@@ -22,6 +22,7 @@ fn open_with(
         config,
         Box::new(Plain),
         Box::new(Hand::default()),
+        &mut Nonces,
     )
 }
 

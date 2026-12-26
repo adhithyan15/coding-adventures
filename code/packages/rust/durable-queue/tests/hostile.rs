@@ -34,7 +34,15 @@ fn open_with(
     config: QueueConfig,
     clocks: Clocks,
 ) -> Result<Q<'_>, Error> {
-    Queue::open(medium, limits, config, Box::new(Topics), Box::new(clocks)).map(|(q, _)| q)
+    Queue::open(
+        medium,
+        limits,
+        config,
+        Box::new(Topics),
+        Box::new(clocks),
+        &mut Nonces,
+    )
+    .map(|(q, _)| q)
 }
 
 fn open(medium: &mut MemoryMedium, config: QueueConfig) -> Q<'_> {
@@ -141,6 +149,7 @@ fn a_bad_index_configuration_is_refused_before_anything_is_written() {
         config(),
         Box::new(Index(0, 0)),
         Box::new(Clocks::default()),
+        &mut Nonces,
     )
     .unwrap();
     assert_eq!(
@@ -257,6 +266,7 @@ fn a_full_medium_can_still_finish_everything_it_accepted() {
         config,
         Box::new(Index(1000, 2)),
         Box::new(clocks),
+        &mut Nonces,
     )
     .unwrap();
     q.subscribe(&topic(0), &sub(0)).unwrap();
@@ -396,7 +406,7 @@ fn numbered(kind: u8, numbers: &[u64]) -> Vec<u8> {
 
 /// The snapshot's first record.
 fn meta(next_id: u64, epoch: u64) -> Vec<u8> {
-    let mut r = numbered(18, &[next_id, epoch]);
+    let mut r = numbered(18, &[next_id, epoch, 0]);
     // No owner, no losses.
     r.extend([0, 0]);
     r
@@ -459,6 +469,7 @@ fn a_lowered_capacity_is_refused_not_lost() {
         config(),
         Box::new(Index(1, 2)),
         Box::new(Clocks::default()),
+        &mut Nonces,
     );
     assert!(matches!(lowered, Err(QueueError::BadConfig)));
     let q = open(&mut medium, config());

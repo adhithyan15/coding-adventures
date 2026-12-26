@@ -87,6 +87,7 @@ fn holds<S: record_log::RecordStore>(q: &Queue<S>, id: MessageId) -> Option<Hold
 fn a_person_resolves_each_held_delivery_and_work_goes_on() {
     let (mut medium, one, two) = torn();
     let (mut q, _) = try_open(&mut medium).unwrap();
+    let (one, two) = (now(&q, one), now(&q, two));
     for id in [one, two] {
         assert_eq!(holds(&q, id), Some(HoldReason::Torn), "visibly held");
     }
@@ -110,6 +111,7 @@ fn a_person_resolves_each_held_delivery_and_work_goes_on() {
 fn a_held_delivery_is_neither_replayed_nor_moved() {
     let (mut medium, one, two) = torn();
     let (mut q, _) = try_open(&mut medium).unwrap();
+    let (one, two) = (now(&q, one), now(&q, two));
     let elsewhere = TopicId::new(b"u").unwrap();
     assert_eq!(q.transfer(two, &elsewhere), Err(QueueError::NotAllowed));
     assert_eq!(holds(&q, one), Some(HoldReason::Torn));
@@ -140,6 +142,7 @@ fn a_dead_letter_held_after_a_torn_open_cannot_be_replayed() {
         q.dead(&topic()).next().unwrap().hold,
         Some(HoldReason::Torn)
     );
+    let id = now(&q, id);
     let again = || Replay {
         key: Key::new(b"again").unwrap(),
         fingerprint: Fingerprint([1; 32]),
@@ -187,6 +190,7 @@ fn a_held_delivery_is_not_dropped_by_a_newer_sequence_of_its_key() {
     let mut medium = faulty.reboot();
     let (mut q, _) = try_open(&mut medium).unwrap();
     q.publish(keyed(2)).unwrap();
+    let old = now(&q, old);
     assert_eq!(
         q.get(old).unwrap().state,
         MessageState::Live,
@@ -197,18 +201,18 @@ fn a_held_delivery_is_not_dropped_by_a_newer_sequence_of_its_key() {
     assert_eq!(q.get(old).unwrap().state, MessageState::Superseded);
 }
 
-/// The log has no room for the hold record: the hold goes out as part of a
-/// compaction, which is all or nothing.
+/// The compaction that records the loss fails: `open` fails, nothing has been
+/// appended, and the next one hears of the loss again.
 #[test]
-fn a_full_log_takes_the_hold_by_compacting_and_a_failure_loses_no_warning() {
+fn a_loss_that_cannot_be_recorded_is_heard_again() {
     let crashed = LogError::Medium(MediumError::Crashed);
-    for compaction in [None, Some(StoreEffect::Fail(crashed))] {
+    for (effect, expected) in [
+        (crashed, QueueError::Log(crashed)),
+        (LogError::Full, QueueError::NoRoom),
+    ] {
         let (mut medium, one, two) = torn();
         let mut plan = FaultPlan::new();
-        plan.queue(StoreOp::Append, StoreEffect::Fail(LogError::Full));
-        if let Some(effect) = compaction {
-            plan.queue(StoreOp::Compact, effect);
-        }
+        plan.queue(StoreOp::Compact, StoreEffect::Fail(effect));
         let source = LogSource {
             medium: &mut medium,
             limits: LIMITS,
@@ -218,18 +222,19 @@ fn a_full_log_takes_the_hold_by_compacting_and_a_failure_loses_no_warning() {
             config(),
             Box::new(Plain),
             Box::new(Hand::default()),
+            &mut Nonces,
         );
-        assert_eq!(opened.is_ok(), compaction.is_none());
-        drop(opened);
-        let (mut q, _) = try_open(&mut medium).unwrap();
+        assert_eq!(opened.map(|_| ()), Err(expected));
+        let (mut q, reopened) = try_open(&mut medium).unwrap();
+        assert_eq!(reopened.recovery.tail, Tail::Torn);
         assert_eq!(claim(&mut q), Claim::Empty);
         for id in [one, two] {
-            assert_eq!(holds(&q, id), Some(HoldReason::Torn));
+            assert_eq!(holds(&q, now(&q, id)), Some(HoldReason::Torn));
         }
     }
 }
 
-/// The hold record itself cannot be written: `open` fails and the next one
+/// The medium fails while the loss is being written: `open` fails and the next one
 /// still knows.
 #[test]
 fn an_open_that_cannot_write_the_hold_fails() {
@@ -242,7 +247,7 @@ fn an_open_that_cannot_write_the_hold_fails() {
         let mut after = faulty.reboot();
         let (mut q, _) = try_open(&mut after).unwrap();
         assert_eq!(claim(&mut q), Claim::Empty);
-        assert_eq!(holds(&q, one), Some(HoldReason::Torn));
+        assert_eq!(holds(&q, now(&q, one)), Some(HoldReason::Torn));
     }
 }
 
@@ -258,6 +263,7 @@ fn a_lapsed_lease_of_an_expired_message_is_dead_lettered_with_notice() {
         config(),
         Box::new(Plain),
         Box::new(time.clone()),
+        &mut Nonces,
     )
     .unwrap();
     q.subscribe(&topic(), &reader()).unwrap();

@@ -53,6 +53,7 @@ fn open<'a>(
         config(),
         Box::new(Topics),
         Box::new(clocks.clone()),
+        &mut Nonces,
     )
 }
 

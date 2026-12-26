@@ -10,6 +10,7 @@
 
 extern crate std;
 
+use crate::harness::Nonces;
 use core::time::Duration;
 use std::boxed::Box;
 use std::cell::Cell;
@@ -128,6 +129,7 @@ fn open<M: LogMedium>(
         config(),
         Box::new(Topics),
         Box::new(clocks.clone()),
+        &mut Nonces,
         switches,
     )
     .map(|(q, _)| q)
@@ -591,8 +593,8 @@ where
         6 => grab(q, "t", tokens),
         7 => q.release(&tokens[0], Some(HoldReason::Backoff)),
         8 => q.compact(),
-        9 => q.reprioritize(ItemId(1), Priority(7), None),
-        10 => q.unhold(ItemId(2), &sub("r")),
+        9 => q.reprioritize(MessageId::first(1), Priority(7), None),
+        10 => q.unhold(MessageId::first(2), &sub("r")),
         11 => grab(q, "t", tokens),
         12 => {
             clocks.sleep(31);
@@ -602,7 +604,7 @@ where
         14 => q.ack(&tokens[2]),
         15 => q.publish(keyed("d", "t", "j", 1)).map(drop),
         16 => q.compact(),
-        17 => q.transfer(ItemId(2), &topic("done")),
+        17 => q.transfer(MessageId::first(2), &topic("done")),
         18 => grab(q, "t", tokens),
         19 => {
             // The last second the lease stands.
@@ -610,7 +612,7 @@ where
             q.ack(&tokens[3])
         }
         20 => q.publish(keyed("e", "t", "k", 2)).map(drop),
-        _ => q.cancel(ItemId(5)),
+        _ => q.cancel(MessageId::first(5)),
     }
 }
 
@@ -686,16 +688,27 @@ fn enumerate(
         // records the same state comes back with every delivery held.
         let lost = got.contains("Some(Torn)");
         let plain = |s: &str| match lost {
-            true => s
+            true => without_incarnations(s)
                 .replace("hold: Some(Torn)", "hold: None")
                 .replace("hold: Some(Backoff)", "hold: None"),
-            false => s.into(),
+            false => without_incarnations(s),
         };
         if !allowed.iter().any(|&i| plain(&states[i]) == plain(&got)) {
             return (skip, Some(skip));
         }
     }
     (0, None)
+}
+
+/// A loss draws a new incarnation; the state is otherwise the same.
+fn without_incarnations(s: &str) -> String {
+    let mut parts = s.split("incarnation: ");
+    let mut out = String::from(parts.next().unwrap_or(""));
+    for part in parts {
+        out.push_str("incarnation: 0");
+        out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+    }
+    out
 }
 
 fn states(switches: Switches) -> Vec<String> {

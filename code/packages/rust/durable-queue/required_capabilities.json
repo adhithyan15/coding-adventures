@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/durable-queue",
   "capabilities": [],
-  "justification": "Pure computation: the LogMedium, the ordering policies and the time source are injected by the caller. No filesystem, network, process, clock, randomness or FFI access."
+  "justification": "Pure computation: the LogMedium, the ordering policies, the time source and the source of random incarnation numbers (NonceSource) are injected by the caller, who holds any authority they need. No filesystem, network, process, clock, randomness or FFI access."
 }

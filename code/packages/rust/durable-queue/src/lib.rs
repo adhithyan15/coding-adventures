@@ -30,6 +30,11 @@
 //! #     }
 //! #     fn policy(&self, _: &TopicId) -> Box<dyn OrderingPolicy> { Box::new(Fifo) }
 //! # }
+//! # struct Nonces;
+//! # impl NonceSource for Nonces {
+//! #     // In an application: the operating system's random source.
+//! #     fn nonce(&mut self) -> Option<u64> { Some(7) }
+//! # }
 //! # struct NoClock;
 //! # impl TimeSource for NoClock {
 //! #     fn mono(&mut self) -> Ticks { Ticks(0) }
@@ -41,7 +46,7 @@
 //! #     max_compact_keys: 4, max_meta: 16, max_payload: 256, lease: None,
 //! #     retention: Retention { max_entries: 16, max_completed: 8, max_age: None, min_age: None }, history: 8 };
 //! let mut medium = MemoryMedium::new(geometry);
-//! let (mut queue, _) = Queue::open(&mut medium, limits, config, Box::new(Fifos), Box::new(NoClock))
+//! let (mut queue, _) = Queue::open(&mut medium, limits, config, Box::new(Fifos), Box::new(NoClock), &mut Nonces)
 //!     .unwrap();
 //! let topic = TopicId::new(b"a").unwrap();
 //! let reader = SubscriptionId::new(b"r").unwrap();

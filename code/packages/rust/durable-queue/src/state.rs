@@ -109,10 +109,14 @@ impl Message {
         }
     }
 
-    pub(crate) fn view(&self) -> MessageView {
+    pub(crate) fn view(&self, incarnation: u64) -> MessageView {
+        let id = |number: ItemId| MessageId {
+            number: number.0,
+            incarnation,
+        };
         let e = &self.env;
         MessageView {
-            id: e.id,
+            id: id(e.id),
             topic: e.topic.clone(),
             state: MessageState::Live,
             priority: e.priority,
@@ -121,7 +125,7 @@ impl Message {
             expires: e.expires,
             expired: self.expired,
             latest: e.latest.clone(),
-            replay_of: e.replay_of.as_ref().map(|r| r.0),
+            replay_of: e.replay_of.as_ref().map(|r| id(r.0)),
             meta: e.meta.clone(),
             deliveries: self
                 .deliveries
@@ -151,9 +155,12 @@ impl Message {
 }
 
 impl Summary {
-    pub(crate) fn view(&self) -> MessageView {
+    pub(crate) fn view(&self, incarnation: u64) -> MessageView {
         MessageView {
-            id: self.id,
+            id: MessageId {
+                number: self.id.0,
+                incarnation,
+            },
             topic: self.topic.clone(),
             state: self.state,
             priority: Default::default(),
@@ -190,6 +197,8 @@ pub(crate) struct State {
     pub epoch: u64,
     /// The program's tag, if claimed.
     pub owner: Option<Vec<u8>>,
+    /// Changes at every loss, so that nothing handed out before it is obeyed.
+    pub incarnation: u64,
     /// Losses nobody has acknowledged, at most one per cause, by cause.
     pub losses: Vec<Loss>,
     /// Messages changed since the queue last looked, to be reindexed.
@@ -239,6 +248,7 @@ impl State {
             epoch: 0,
             owner: None,
             losses: Vec::new(),
+            incarnation: 0,
             touched: BTreeSet::new(),
             history_cap: usize::from(history),
             switches,
@@ -660,9 +670,11 @@ impl State {
             Record::Meta {
                 next_id,
                 epoch,
+                incarnation,
                 owner,
                 losses,
             } => {
+                self.incarnation = incarnation;
                 self.losses = losses;
                 self.next_id = next_id;
                 self.epoch = epoch;

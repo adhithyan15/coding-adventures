@@ -134,6 +134,7 @@ fn longest() -> Vec<Record> {
         Record::Meta {
             next_id: u64::MAX,
             epoch: u64::MAX,
+            incarnation: u64::MAX,
             owner: Some(vec![7; MAX_OWNER]),
             losses: vec![
                 Loss {

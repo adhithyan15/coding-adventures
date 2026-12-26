@@ -7,10 +7,40 @@ use core::time::Duration;
 use idempotency_store::{Fingerprint, Key, Retention};
 use mono_clock::Ticks;
 use record_log::{LogError, Recovery};
-use schedule_policy::{Cost, IndexConfig, ItemId, OrderingPolicy, Priority, WallSecs};
+use schedule_policy::{Cost, IndexConfig, OrderingPolicy, Priority, WallSecs};
 
-/// A message's identity, and its place in the publish order.
-pub type MessageId = ItemId;
+/// A message's identity.
+///
+/// `number` is its place in the publish order. `incarnation` changes every
+/// time an open finds that the log lost records, because numbers and fences
+/// may then be given out a second time: an id or token from before is refused
+/// ([`QueueError::StaleIncarnation`]) rather than obeyed for a different
+/// message. List the messages again to get current ids.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct MessageId {
+    /// The publish order.
+    pub number: u64,
+    /// 0 until the first loss.
+    pub incarnation: u64,
+}
+
+impl MessageId {
+    /// The id of message `number` in a queue that has never lost a record.
+    pub const fn first(number: u64) -> Self {
+        MessageId {
+            number,
+            incarnation: 0,
+        }
+    }
+}
+
+/// Where the queue gets a new incarnation: a random number. It must not
+/// repeat across restarts, so the operating system's random source, not a
+/// counter or a seeded generator. The queue never reads one itself.
+pub trait NonceSource {
+    /// A fresh value, or `None` if there is none to be had.
+    fn nonce(&mut self) -> Option<u64>;
+}
 
 /// A destination. Opaque, 1 to 32 bytes.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -435,6 +465,11 @@ pub enum QueueError<E> {
     UnknownRecord,
     /// A record that is damaged or does not follow from those before it.
     BadRecord,
+    /// The id or token is from before records were lost.
+    StaleIncarnation,
+    /// A loss needs a new incarnation and the [`NonceSource`] gave none.
+    /// Nothing was written.
+    NoNonce,
     /// The queue belongs to someone else (or was used without an owner).
     OtherOwner,
     /// What the log already holds cannot be compacted within the space there

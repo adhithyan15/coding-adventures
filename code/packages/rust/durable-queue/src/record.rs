@@ -12,8 +12,7 @@ use idempotency_store::{decode_op, encode_op, Fingerprint, Key, Op};
 use schedule_policy::{Cost, ItemId, Priority, WallSecs};
 
 use crate::types::{
-    CompactKey, DeadReason, DeliveryState, HoldReason, Loss, MessageId, MessageState,
-    SubscriptionId, TopicId,
+    CompactKey, DeadReason, DeliveryState, HoldReason, Loss, MessageState, SubscriptionId, TopicId,
 };
 
 const VERSION: u8 = 2;
@@ -21,7 +20,7 @@ const VERSION: u8 = 2;
 /// What a publish says, and what a snapshot keeps of it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Envelope {
-    pub id: MessageId,
+    pub id: ItemId,
     pub topic: TopicId,
     pub priority: Priority,
     pub deadline: Option<WallSecs>,
@@ -30,7 +29,7 @@ pub(crate) struct Envelope {
     pub latest: Option<(CompactKey, u64)>,
     pub key: Key,
     pub fp: Fingerprint,
-    pub replay_of: Option<(MessageId, Option<SubscriptionId>)>,
+    pub replay_of: Option<(ItemId, Option<SubscriptionId>)>,
     pub meta: Vec<u8>,
 }
 
@@ -75,7 +74,7 @@ pub(crate) struct MessageRec {
 /// What is remembered of an ended message.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Summary {
-    pub id: MessageId,
+    pub id: ItemId,
     pub topic: TopicId,
     pub state: MessageState,
     /// The fences that were accepted, so that a repeated `ack` is answered.
@@ -101,61 +100,61 @@ pub(crate) enum Record {
         subscription: SubscriptionId,
     },
     Claim {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
         fence: u64,
     },
     Release {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
         hold: Option<HoldReason>,
         at: Option<u64>,
     },
     Unhold {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
     },
     Ack {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
         hold_key: bool,
         at: Option<u64>,
     },
     Complete {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
         at: Option<u64>,
     },
     Cancel {
-        id: MessageId,
+        id: ItemId,
         at: Option<u64>,
     },
     Reprioritize {
-        id: MessageId,
+        id: ItemId,
         priority: Priority,
         deadline: Option<WallSecs>,
     },
     Transfer {
-        id: MessageId,
+        id: ItemId,
         topic: TopicId,
         at: Option<u64>,
     },
     LeaseExpired {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
         at: Option<u64>,
     },
     Expire {
-        id: MessageId,
+        id: ItemId,
         at: Option<u64>,
     },
     Exhaust {
-        id: MessageId,
+        id: ItemId,
         subscription: SubscriptionId,
         at: Option<u64>,
     },
     Discard {
-        id: MessageId,
+        id: ItemId,
         subscription: Option<SubscriptionId>,
         at: Option<u64>,
     },
@@ -166,6 +165,8 @@ pub(crate) enum Record {
     Meta {
         next_id: u64,
         epoch: u64,
+        /// Which incarnation ids and tokens belong to; 0 until a first loss.
+        incarnation: u64,
         /// The owner tag, 1..=[`MAX_OWNER`] bytes, if claimed.
         owner: Option<Vec<u8>>,
         /// Losses not yet acknowledged, at most one per cause.
@@ -256,7 +257,7 @@ impl Writer<'_> {
         self.short(v.as_ref().map_or(&[][..], SubscriptionId::as_bytes));
     }
     /// One delivery of one message.
-    fn of(&mut self, id: MessageId, subscription: &SubscriptionId) {
+    fn of(&mut self, id: ItemId, subscription: &SubscriptionId) {
         self.u64(id.0);
         self.short(subscription.as_bytes());
     }
@@ -467,12 +468,14 @@ impl Record {
             Record::Meta {
                 next_id,
                 epoch,
+                incarnation,
                 owner,
                 losses,
             } => {
                 w.u8(18);
                 w.u64(*next_id);
                 w.u64(*epoch);
+                w.u64(*incarnation);
                 w.flag(owner.is_some());
                 if let Some(owner) = owner {
                     w.short(owner);
@@ -612,7 +615,7 @@ impl<'a> Reader<'a> {
         let n = usize::from(self.u8()?);
         self.take(n)
     }
-    fn id(&mut self) -> Result<MessageId, DecodeError> {
+    fn id(&mut self) -> Result<ItemId, DecodeError> {
         Ok(ItemId(self.u64()?))
     }
     fn topic(&mut self) -> Result<TopicId, DecodeError> {
@@ -804,6 +807,7 @@ impl<'a> Reader<'a> {
             18 => Record::Meta {
                 next_id: self.u64()?,
                 epoch: self.u64()?,
+                incarnation: self.u64()?,
                 owner: match self.flag()? {
                     true => Some(self.owner()?),
                     false => None,
@@ -881,6 +885,6 @@ pub(crate) const WORST_SUBSCRIBER: usize = 68;
 pub(crate) const WORST_LATEST: usize = 76;
 
 /// The meta record without an owner tag.
-pub(crate) const META: usize = 19 + 1 + 2 * 13;
+pub(crate) const META: usize = 27 + 1 + 2 * 13;
 /// The longest owner tag.
 pub const MAX_OWNER: usize = 32;

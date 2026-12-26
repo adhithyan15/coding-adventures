@@ -136,6 +136,7 @@ fn a_failed_or_unanswered_compaction_while_claiming() {
                 config(),
                 Box::new(Topics),
                 Box::new(Clocks::default()),
+                &mut Nonces,
             )
             .unwrap();
             assert_eq!(q.claim_owner(TAG), Err(QueueError::Log(error)));

@@ -170,7 +170,14 @@ impl Opener for Public {
         config: QueueConfig,
         clocks: Clocks,
     ) -> Opening<M, M::Error> {
-        Queue::open(medium, limits, config, Box::new(Topics), Box::new(clocks))
+        Queue::open(
+            medium,
+            limits,
+            config,
+            Box::new(Topics),
+            Box::new(clocks),
+            &mut Nonces,
+        )
     }
 }
 
@@ -485,7 +492,7 @@ impl Model {
             .iter()
             .filter(|(_, m)| m.topic == of)
             .map(|(&id, m)| MessageView {
-                id: ItemId(id),
+                id: MessageId::first(id),
                 topic: topic(m.topic),
                 state: MessageState::Live,
                 priority: Priority(u16::from(m.pri)),
@@ -494,7 +501,7 @@ impl Model {
                 expires: m.expires.map(WallSecs),
                 expired: m.expired,
                 latest: m.latest.map(|(c, s)| (compact(c), u64::from(s))),
-                replay_of: m.replay_of.map(ItemId),
+                replay_of: m.replay_of.map(MessageId::first),
                 meta: vec![m.body],
                 deliveries: m
                     .deliveries
@@ -514,7 +521,7 @@ impl Model {
                 .iter()
                 .filter(|p| p.topic == of)
                 .map(|p| MessageView {
-                    id: ItemId(p.id),
+                    id: MessageId::first(p.id),
                     topic: topic(p.topic),
                     state: p.state,
                     priority: Priority::default(),
@@ -538,7 +545,7 @@ impl Model {
             for (&s, d) in &m.deliveries {
                 if let DeliveryState::Dead { reason, at } = d.state {
                     out.push(DeadLetter {
-                        id: ItemId(id),
+                        id: MessageId::first(id),
                         subscription: s.map(sub),
                         reason,
                         failures: d.failures,
@@ -720,8 +727,8 @@ impl Model {
         let had = self.keys.get(&k)?;
         Some(match (had.fp == fp, had.done) {
             (false, _) => Published::Conflict,
-            (true, None) => Published::Duplicate(ItemId(had.id), MessageState::Live),
-            (true, Some(done)) => Published::Duplicate(ItemId(had.id), done.0),
+            (true, None) => Published::Duplicate(MessageId::first(had.id), MessageState::Live),
+            (true, Some(done)) => Published::Duplicate(MessageId::first(had.id), done.0),
         })
     }
 
@@ -774,7 +781,7 @@ impl Model {
                 deliveries,
             },
         );
-        Ok(Published::New(ItemId(id)))
+        Ok(Published::New(MessageId::first(id)))
     }
 
     /// Expires what is due, one record a message.
@@ -800,7 +807,7 @@ impl Model {
                     };
                     keep_hold(d);
                     notices.push(Notice::DeadLettered(
-                        ItemId(id),
+                        MessageId::first(id),
                         s.map(sub),
                         DeadReason::Expired,
                     ));
@@ -824,7 +831,11 @@ impl Model {
         for (id, s) in due {
             let reason = DeadReason::TooManyAttempts;
             self.set(id, Some(s), DeliveryState::Dead { reason, at });
-            notices.push(Notice::DeadLettered(ItemId(id), Some(sub(s)), reason));
+            notices.push(Notice::DeadLettered(
+                MessageId::first(id),
+                Some(sub(s)),
+                reason,
+            ));
             between.push(self.clone());
         }
     }
@@ -1171,7 +1182,7 @@ impl Model {
             .collect();
         for (id, s) in lapsed {
             self.give_back(id, s, true, false);
-            notices.push(Notice::LeaseReturned(ItemId(id), sub(s)));
+            notices.push(Notice::LeaseReturned(MessageId::first(id), sub(s)));
             if let Some(d) = self
                 .messages
                 .get_mut(&id)
@@ -1179,9 +1190,11 @@ impl Model {
             {
                 match d.state {
                     DeliveryState::Waiting => d.not_before = mono + backoff(d.failures),
-                    DeliveryState::Dead { reason, .. } => {
-                        notices.push(Notice::DeadLettered(ItemId(id), Some(sub(s)), reason))
-                    }
+                    DeliveryState::Dead { reason, .. } => notices.push(Notice::DeadLettered(
+                        MessageId::first(id),
+                        Some(sub(s)),
+                        reason,
+                    )),
                     _ => {}
                 }
             }
@@ -1209,6 +1222,54 @@ impl Model {
     }
 }
 
+// Ids carry an incarnation that changes at every loss; the model numbers
+// messages only, so what it is compared with is read through these.
+
+fn plain_id(id: MessageId) -> MessageId {
+    MessageId::first(id.number)
+}
+
+/// `messages(topic t)` with the incarnation left out.
+pub fn plain_views<S: RecordStore>(q: &Queue<S>, t: u8) -> Vec<MessageView> {
+    q.messages(&topic(t))
+        .map(|mut v| {
+            v.id = plain_id(v.id);
+            v.replay_of = v.replay_of.map(plain_id);
+            v
+        })
+        .collect()
+}
+
+/// `dead(topic t)` with the incarnation left out.
+pub fn plain_dead<S: RecordStore>(q: &Queue<S>, t: u8) -> Vec<DeadLetter> {
+    q.dead(&topic(t))
+        .map(|mut d| {
+            d.id = plain_id(d.id);
+            d
+        })
+        .collect()
+}
+
+fn published(p: Published) -> Answer {
+    Answer::Published(match p {
+        Published::New(id) => Published::New(plain_id(id)),
+        Published::Duplicate(id, state) => Published::Duplicate(plain_id(id), state),
+        other => other,
+    })
+}
+
+fn noticed(notices: Vec<Notice>) -> Answer {
+    Answer::Notices(
+        notices
+            .into_iter()
+            .map(|n| match n {
+                Notice::LeaseReturned(id, s) => Notice::LeaseReturned(plain_id(id), s),
+                Notice::DeadLettered(id, s, why) => Notice::DeadLettered(plain_id(id), s, why),
+            })
+            .collect(),
+    )
+}
+
 // ── The driver ──────────────────────────────────────────────────────────────
 
 fn answer<T, E>(
@@ -1232,10 +1293,15 @@ pub fn perform<S: RecordStore>(
     model: &Model,
     act: Act,
 ) -> Option<Result<Answer, QueueError<S::Error>>> {
-    let id = |n| ItemId(model.id(n));
+    let incarnation = q.incarnation();
+    let current = move |number| MessageId {
+        number,
+        incarnation,
+    };
+    let id = |n| current(model.id(n));
     let token = |t| {
         model.token(t).map(|(id, s, fence)| ClaimToken {
-            id: ItemId(id),
+            id: current(id),
             subscription: sub(s),
             fence,
         })
@@ -1265,7 +1331,7 @@ pub fn perform<S: RecordStore>(
                 meta: &[k],
                 payload: &body,
             });
-            answer(result, Answer::Published)
+            answer(result, published)
         }
         Act::Subscribe { topic: of, s } => answer(q.subscribe(&topic(of), &sub(s)), ok),
         Act::Claim {
@@ -1278,7 +1344,7 @@ pub fn perform<S: RecordStore>(
                 ..ClaimOptions::default()
             };
             answer(q.claim_next(&topic(of), &sub(s), &options), |c| match c {
-                Claim::Message(c) => Answer::Claimed(c.token.id.0, c.token.fence),
+                Claim::Message(c) => Answer::Claimed(c.token.id.number, c.token.fence),
                 Claim::Empty => Answer::Empty,
                 Claim::NoneEligible { .. } => Answer::NoneEligible,
                 Claim::AtCapacity => Answer::AtCapacity,
@@ -1308,10 +1374,10 @@ pub fn perform<S: RecordStore>(
                 fingerprint: fp(0),
                 expires: None,
             };
-            answer(q.replay(id(n), slot(s).as_ref(), again), Answer::Published)
+            answer(q.replay(id(n), slot(s).as_ref(), again), published)
         }
         Act::Discard { n, s } => answer(q.discard(id(n), slot(s).as_ref()), ok),
-        Act::Maintain => answer(q.maintain(), Answer::Notices),
+        Act::Maintain => answer(q.maintain(), noticed),
         Act::Compact => answer(q.compact(), ok),
     })
 }
@@ -1362,13 +1428,13 @@ impl Invariants {
         for t in 0..TOPICS {
             let mut out = BTreeSet::new();
             for v in q.messages(&topic(t)) {
-                if let Some(had) = self.ended.get(&v.id.0) {
+                if let Some(had) = self.ended.get(&v.id.number) {
                     if *had != v.state {
                         return Err("DQ-Q5: an ended message changed");
                     }
                 }
                 if v.state.is_terminal() {
-                    self.ended.insert(v.id.0, v.state);
+                    self.ended.insert(v.id.number, v.state);
                 }
                 let Some((c, _)) = v.latest.clone() else {
                     continue;
@@ -1408,15 +1474,20 @@ where
         return Ok(false);
     }
     for t in 0..TOPICS {
-        let views: Vec<MessageView> = q.messages(&topic(t)).collect();
-        if views != model.views(t) || q.dead(&topic(t)).collect::<Vec<_>>() != model.dead(t) {
+        if plain_views(q, t) != model.views(t) || plain_dead(q, t) != model.dead(t) {
             return Ok(false);
         }
     }
     let live: Vec<u64> = model.messages.keys().copied().collect();
     for id in live {
         let mut got = Vec::new();
-        match q.payload(ItemId(id), &mut got) {
+        match q.payload(
+            MessageId {
+                number: id,
+                incarnation: q.incarnation(),
+            },
+            &mut got,
+        ) {
             Ok(()) => {}
             Err(QueueError::Log(LogError::Medium(e))) => return Err(format!("Medium({e:?})")),
             Err(_) => return Ok(false),
@@ -1868,4 +1939,15 @@ pub fn scenario() -> Vec<Act> {
         Transfer { n: 9, topic: 0 },
         Transfer { n: 10, topic: 0 },
     ]
+}
+
+/// Fake incarnation numbers: never the same twice in one test process.
+pub struct Nonces;
+
+impl NonceSource for Nonces {
+    fn nonce(&mut self) -> Option<u64> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Some(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }

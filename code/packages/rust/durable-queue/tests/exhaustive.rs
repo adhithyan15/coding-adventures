@@ -144,7 +144,7 @@ fn brought_to(q: &mut Q<'_>, clocks: &Clocks, from: From_) -> (MessageId, ClaimT
         }
         From_::Superseded => {
             q.publish(publish(1, 2, None)).unwrap();
-            q.cancel(ItemId(id.0 + 1)).unwrap();
+            q.cancel(MessageId::first(id.number + 1)).unwrap();
         }
         From_::Cancelled => q.cancel(id).unwrap(),
         From_::Dead | From_::Discarded => {

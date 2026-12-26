@@ -123,6 +123,7 @@ fn records_that_cannot_follow_are_refused_and_change_nothing() {
             Record::Meta {
                 next_id: 1,
                 epoch: 1,
+                incarnation: 1,
                 owner: None,
                 losses: Vec::new(),
             },

@@ -8,6 +8,36 @@ use fault_plan::FaultPlan;
 use record_log::*;
 use support::*;
 
+/// A token from before a salvage must not act on a message published after it.
+#[test]
+fn a_stale_token_cannot_ack_a_new_message() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let old = {
+        let mut q = open(&mut medium);
+        q.subscribe(&topic(), &reader()).unwrap();
+        publish(&mut q, 2);
+        let Claim::Message(c) = claim(&mut q) else {
+            panic!()
+        };
+        c.token
+    };
+    flip_in(&mut medium, b"payload-2");
+    let (mut q, _) = salvage(&mut medium).unwrap();
+    let id = publish(&mut q, 3);
+    assert!(matches!(claim(&mut q), Claim::Message(_)));
+    assert_eq!(q.ack(&old), Err(QueueError::StaleIncarnation));
+    assert_eq!(q.renew(&old), Err(QueueError::StaleIncarnation));
+    assert_eq!(q.release(&old, None), Err(QueueError::StaleIncarnation));
+    assert_eq!(q.cancel(old.id), Err(QueueError::StaleIncarnation));
+    assert_eq!(
+        q.complete(old.id, &reader()),
+        Err(QueueError::StaleIncarnation)
+    );
+    assert_eq!(q.get(old.id), None);
+    assert_ne!(id.incarnation, old.id.incarnation);
+    assert_eq!(q.get(id).unwrap().state, MessageState::Live);
+}
+
 /// The loss is reported even if `open` fails part way through.
 #[test]
 fn a_loss_is_not_forgotten_when_open_fails_after_recording_it() {
@@ -33,6 +63,7 @@ fn a_loss_is_not_forgotten_when_open_fails_after_recording_it() {
             config(),
             Box::new(Plain),
             Box::new(Hand::default()),
+            &mut Nonces,
         );
         drop(first);
         let (q, reopened) = salvage(&mut medium).unwrap();
@@ -111,4 +142,36 @@ fn a_salvage_hold_is_not_downgraded() {
     let q = open(&mut medium);
     let held: Vec<_> = q.held().map(|h| h.2).collect();
     assert_eq!(held, [HoldReason::Salvaged]);
+}
+
+/// Without a fresh number a loss cannot be recorded, so `open` writes nothing.
+/// A source that repeats the current incarnation gives nothing fresh either.
+#[test]
+fn no_fresh_incarnation_means_no_open_after_a_loss() {
+    struct Stuck(Option<u64>);
+    impl NonceSource for Stuck {
+        fn nonce(&mut self) -> Option<u64> {
+            self.0
+        }
+    }
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    {
+        let mut q = open(&mut medium);
+        q.subscribe(&topic(), &reader()).unwrap();
+        publish(&mut q, 1);
+        claim(&mut q);
+    }
+    flip_in(&mut medium, b"payload-1");
+    for stuck in [None, Some(0)] {
+        let refused = Queue::open_on(
+            Salvage(&mut medium),
+            config(),
+            Box::new(Plain),
+            Box::new(Hand::default()),
+            &mut Stuck(stuck),
+        );
+        assert_eq!(refused.map(|_| ()), Err(QueueError::NoNonce));
+    }
+    let (q, reopened) = salvage(&mut medium).unwrap();
+    assert!(reopened.recovery.salvaged && q.incarnation() != 0);
 }

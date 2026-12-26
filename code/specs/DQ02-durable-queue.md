@@ -244,6 +244,21 @@ its own record, and a key waiting for a message that is gone is dropped.
 Keys of ended messages may still be missing, so a publisher's retry can arrive
 as a new message: the consumer's ledger takes its own salvage hold.
 
+## Incarnations: ids from before a loss
+
+A loss can roll the message counter and fences back, so an old
+`ClaimToken{id: 1, fence: 1}` could otherwise acknowledge a different message
+published later, and `cancel` or `complete` by id could hit it too. Every
+`MessageId` (and so every token) is therefore `number` plus `incarnation`.
+The incarnation is 0 until a first loss; every `open` that reports a loss draws
+a new one from the injected `NonceSource` and stores it with the loss. An id or
+token of another incarnation is refused (`StaleIncarnation`; `get` finds
+nothing). Callers list the messages again; a publisher's retry answers
+`Duplicate` with the current id. Without a usable value (`NoNonce`: none, 0 or
+the current one) `open` writes nothing. Numbers therefore never go down within
+an incarnation. The source must be the operating system's random numbers; the
+queue reads none itself.
+
 ## Crash testing
 
 `tests/crash_sweep.rs` faults a life at every medium call, then cuts the power

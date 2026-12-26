@@ -18,6 +18,7 @@
 
 extern crate std;
 
+use crate::harness::Nonces;
 use core::time::Duration;
 use std::boxed::Box;
 use std::cell::Cell;
@@ -130,6 +131,7 @@ fn open<M: LogMedium>(
         config(),
         Box::new(policies),
         Box::new(clocks.clone()),
+        &mut Nonces,
         switches,
     )
     .map(|(q, _)| q)
@@ -306,10 +308,21 @@ fn fault_one(op: MediumOp, effect: MediumEffect, skip: u32) -> bool {
     let fired = medium.faults().pending() == 0;
     let mut after = medium.reboot_keeping(&mut |unit| unit % 2 == 0);
     let mut q = open(&mut after, &clocks, SOUND_POLICIES, Switches::SOUND).unwrap();
+    let ids: Vec<MessageId> = ids
+        .iter()
+        .map(|id| MessageId {
+            incarnation: q.incarnation(),
+            ..*id
+        })
+        .collect();
     for id in &ids {
         assert!(q.get(*id).is_some(), "{op:?} {effect:?} {skip}: lost");
     }
-    assert_eq!(q.ack(&old), Err(QueueError::StaleClaim));
+    // Stale either way: the lease is over, or records were lost.
+    assert!(matches!(
+        q.ack(&old),
+        Err(QueueError::StaleClaim | QueueError::StaleIncarnation)
+    ));
     // Lost records hold everything until somebody lifts it; do so.
     let held: Vec<MessageId> = ids
         .iter()
@@ -541,6 +554,7 @@ fn settings_that_go_bad_while_running_dead_letter_nothing() {
         config(),
         Box::new(Changing(limit.clone())),
         Box::new(clocks.clone()),
+        &mut Nonces,
     )
     .unwrap();
     q.subscribe(&topic(), &name()).unwrap();
