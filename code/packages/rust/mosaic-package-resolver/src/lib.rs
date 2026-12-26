@@ -3167,81 +3167,133 @@ fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
 /// std does not name these flags, and this repository takes no dependency
 /// for three integers, so they are written out here. A wrong number does
 /// not fail: it silently sets some *other* flag. So a value appears only
-/// for a platform whose own header was read for it, and every other target
+/// for a platform whose definition was read for it, and every other target
 /// gets no flags at all ([`OPEN_FLAGS`] is `None` there).
-///
-/// | platform                 | `O_NOFOLLOW` | `O_NONBLOCK` | `O_NOCTTY` | header                                    |
-/// |--------------------------|--------------|--------------|------------|-------------------------------------------|
-/// | Linux x86_64, x86, riscv64 | `0o400000` | `0o4000`     | `0o400`    | Linux `include/uapi/asm-generic/fcntl.h`  |
-/// | Linux aarch64            | `0o100000`   | `0o4000`     | `0o400`    | `arch/arm64/include/uapi/asm/fcntl.h`, then asm-generic |
-/// | Linux arm                | `0o100000`   | `0o4000`     | `0o400`    | `arch/arm/include/uapi/asm/fcntl.h`, then asm-generic |
-/// | macOS x86_64, aarch64    | `0x100`      | `0x4`        | `0x20000`  | XNU `bsd/sys/fcntl.h`                     |
-///
-/// x86 and riscv64 have no `fcntl.h` of their own that changes these, so
-/// the generic header is theirs. Note that arm and aarch64 differ in
-/// `O_NOFOLLOW`: on them the generic value `0o400000` is `O_LARGEFILE`.
 ///
 /// There is no `O_CLOEXEC` here because std sets it on every file it opens
 /// on Unix (`library/std/src/sys/fs/unix.rs`, `File::open_c`:
 /// `O_CLOEXEC | access mode | creation mode | custom flags`); a unit test
-/// checks that on Linux.
-#[derive(Clone, Copy)]
+/// checks that on Linux and Android.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct OpenFlags {
     nofollow: i32,
     nonblock: i32,
     noctty: i32,
 }
 
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "x86", target_arch = "riscv64")
-))]
-const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
-    nofollow: 0o400000,
+// ## Where each number was read
+//
+// Linux's and XNU's headers are the authority. The copy of them that can be
+// read on a build machine with no network is the `libc` crate's source (not
+// a dependency of this crate), version 0.2.192. Paths below are under its
+// `src/unix/`; numbers after a colon are line numbers, in the order
+// `O_NOFOLLOW`, `O_NONBLOCK`, `O_NOCTTY`.
+//
+// | target              | values                    | where read |
+// |---------------------|---------------------------|------------|
+// | linux x86_64        | 0x20000, 2048, 256        | `linux_like/linux/gnu/b64/x86_64/mod.rs`:448, 294, 293 |
+// | linux x86           | 0x20000, 2048, 256        | `linux_like/linux/gnu/b32/x86/mod.rs`:265, 271, 270 |
+// | linux riscv64       | 131072, 2048, 256         | `linux_like/linux/gnu/b64/riscv64/mod.rs`:385, 250, 249 |
+// | linux s390x         | 0x20000, 2048, 256        | `linux_like/linux/gnu/b64/s390x.rs`:272, 261, 265 |
+// | linux loongarch64   | 0o400000, 0o4000, 0o400   | `linux_like/linux/gnu/b64/loongarch64/mod.rs`:521, 531, 530 |
+// | linux aarch64       | 0x8000, 2048, 256         | `linux_like/linux/gnu/b64/aarch64/mod.rs`:359, 206, 205 |
+// | linux arm           | 0x8000, 2048, 256         | `linux_like/linux/gnu/b32/arm/mod.rs`:220, 226, 225 |
+// | linux powerpc       | 0x8000, 2048, 256         | `linux_like/linux/gnu/b32/powerpc.rs`:192, 198, 197 |
+// | linux powerpc64     | 0x8000, 2048, 256         | `linux_like/linux/gnu/b64/powerpc64/mod.rs`:402, 241, 240 |
+// | android x86_64      | 0x20000                   | `linux_like/android/b64/x86_64/mod.rs`:187 |
+// | android x86         | 0x20000                   | `linux_like/android/b32/x86/mod.rs`:78 |
+// | android riscv64     | 0o400000                  | `linux_like/android/b64/riscv64/mod.rs`:65 |
+// | android aarch64     | 0x8000                    | `linux_like/android/b64/aarch64/mod.rs`:98 |
+// | android arm         | 0x8000                    | `linux_like/android/b32/arm.rs`:77 |
+// | android, all arches | nonblock 2048, noctty 256 | `linux_like/android/mod.rs`:1226, 1225 |
+// | macos, ios, tvos,   | nofollow 0x100,           | `bsd/mod.rs`:286, 285 (Apple includes |
+// | watchos, visionos   | nonblock 0x4,             | it, :957), and |
+// |                     | noctty 0x00020000         | `bsd/apple/mod.rs`:2328 |
+//
+// The musl definitions, which a Linux target built against musl follows,
+// agree for every architecture above (`linux_like/linux/musl/`). The Apple
+// lines carry no architecture condition.
+//
+// Not listed, so given no flags: the BSDs, illumos and the other non-Apple
+// Unixes, and Linux on any architecture not named (riscv32, mips and sparc
+// among them; mips and sparc use quite different numbers).
+
+// Only three distinct sets of numbers exist among the platforms listed.
+// Each is written once, here; the table below says who uses which. A build
+// for one target uses at most one of them, hence each `allow(dead_code)`.
+
+/// The kernel's generic numbers (`include/uapi/asm-generic/fcntl.h`), used
+/// by the architectures that do not override them.
+#[allow(dead_code)]
+const LINUX_GENERIC: OpenFlags = OpenFlags {
+    nofollow: 0o400000, // 0x20000
+    nonblock: 0o4000,   // 0x800
+    noctty: 0o400,      // 0x100
+};
+
+/// arm, aarch64 and powerpc override `O_NOFOLLOW` (and only it, of these
+/// three) in `arch/*/include/uapi/asm/fcntl.h`. On them the generic value
+/// `0o400000` is `O_LARGEFILE`, so using it there would not refuse a link.
+#[allow(dead_code)]
+const LINUX_ARM_STYLE: OpenFlags = OpenFlags {
+    nofollow: 0o100000, // 0x8000
     nonblock: 0o4000,
     noctty: 0o400,
-});
+};
 
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
-    nofollow: 0o100000,
-    nonblock: 0o4000,
-    noctty: 0o400,
-});
-
-#[cfg(all(
-    target_os = "macos",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+/// XNU `bsd/sys/fcntl.h`: one header for every Apple system and
+/// architecture.
+#[allow(dead_code)]
+const APPLE: OpenFlags = OpenFlags {
     nofollow: 0x100,
     nonblock: 0x4,
     noctty: 0x2_0000,
-});
+};
 
-/// Every other target, Unix or not: no flag values are known here.
-#[cfg(not(any(
-    all(
-        target_os = "linux",
-        any(
-            target_arch = "x86_64",
-            target_arch = "x86",
-            target_arch = "riscv64",
-            target_arch = "aarch64",
-            target_arch = "arm"
-        )
-    ),
-    all(
-        target_os = "macos",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    )
-)))]
-const OPEN_FLAGS: Option<OpenFlags> = None;
+/// Declare which targets use which flags, **once**. From the same rows
+/// this makes both
+///
+/// - `OPEN_FLAGS`, the constant for the target being compiled, one `cfg`
+///   arm per row plus a `None` arm for everything no row names; and
+/// - (in tests) `OPEN_FLAG_ROWS`, the rows as data, so a test on any host
+///   can read every platform's numbers, not just its own.
+///
+/// A row is `target_os, [target_arch, ...] => flags`. The strings are the
+/// ones `rustc --print cfg --target <triple>` shows.
+macro_rules! open_flag_table {
+    ($($os:literal, [$($arch:literal),+] => $flags:ident;)+) => {
+        #[cfg(test)]
+        const OPEN_FLAG_ROWS: &[(&str, &[&str], OpenFlags)] =
+            &[$(($os, &[$($arch),+], $flags)),+];
+
+        $(
+            #[cfg(all(target_os = $os, any($(target_arch = $arch),+)))]
+            const OPEN_FLAGS: Option<OpenFlags> = Some($flags);
+        )+
+
+        /// Every target no row names, Unix or not: no flag values are
+        /// known here.
+        #[cfg(not(any($(all(target_os = $os, any($(target_arch = $arch),+))),+)))]
+        const OPEN_FLAGS: Option<OpenFlags> = None;
+    };
+}
+
+open_flag_table! {
+    "linux", ["x86_64", "x86", "riscv64", "s390x", "loongarch64"] => LINUX_GENERIC;
+    "linux", ["aarch64", "arm", "powerpc", "powerpc64"] => LINUX_ARM_STYLE;
+    "android", ["x86_64", "x86", "riscv64"] => LINUX_GENERIC;
+    "android", ["aarch64", "arm"] => LINUX_ARM_STYLE;
+    "macos", ["x86_64", "aarch64"] => APPLE;
+    "ios", ["x86_64", "x86", "aarch64", "arm"] => APPLE;
+    "tvos", ["x86_64", "aarch64"] => APPLE;
+    "watchos", ["x86_64", "x86", "aarch64", "arm"] => APPLE;
+    "visionos", ["aarch64"] => APPLE;
+}
 
 /// Open `path` for reading without following a link at its last
 /// component and without blocking (#22496 review).
 ///
-/// On the platforms in [`OpenFlags`]:
+/// On the targets given flags by the table above ([`OPEN_FLAGS`]):
 ///
 /// | flag         | stops                                                    |
 /// |--------------|----------------------------------------------------------|
@@ -5760,6 +5812,172 @@ mod tests {
         assert_eq!(read_bounded(&target, 100).ok().as_deref(), Some("outside"));
     }
 
+    // ── The open-flag table ─────────────────────────────────────────────
+    //
+    // The numbers are typed by hand and only the host's own can be tried
+    // against a kernel. So every platform's numbers are pinned here a
+    // second time, independently of the table: a slip in either one shows
+    // as a disagreement, on any host. No file, clock or process is used.
+
+    /// `(target_os, target_arch, O_NOFOLLOW, O_NONBLOCK, O_NOCTTY)`, one
+    /// line per supported target, in the hexadecimal `libc` mostly uses.
+    const PINNED: &[(&str, &str, i32, i32, i32)] = &[
+        ("linux", "x86_64", 0x20000, 0x800, 0x100),
+        ("linux", "x86", 0x20000, 0x800, 0x100),
+        ("linux", "riscv64", 0x20000, 0x800, 0x100),
+        ("linux", "s390x", 0x20000, 0x800, 0x100),
+        ("linux", "loongarch64", 0x20000, 0x800, 0x100),
+        ("linux", "aarch64", 0x8000, 0x800, 0x100),
+        ("linux", "arm", 0x8000, 0x800, 0x100),
+        ("linux", "powerpc", 0x8000, 0x800, 0x100),
+        ("linux", "powerpc64", 0x8000, 0x800, 0x100),
+        ("android", "x86_64", 0x20000, 0x800, 0x100),
+        ("android", "x86", 0x20000, 0x800, 0x100),
+        ("android", "riscv64", 0x20000, 0x800, 0x100),
+        ("android", "aarch64", 0x8000, 0x800, 0x100),
+        ("android", "arm", 0x8000, 0x800, 0x100),
+        ("macos", "x86_64", 0x100, 0x4, 0x20000),
+        ("macos", "aarch64", 0x100, 0x4, 0x20000),
+        ("ios", "x86_64", 0x100, 0x4, 0x20000),
+        ("ios", "x86", 0x100, 0x4, 0x20000),
+        ("ios", "aarch64", 0x100, 0x4, 0x20000),
+        ("ios", "arm", 0x100, 0x4, 0x20000),
+        ("tvos", "x86_64", 0x100, 0x4, 0x20000),
+        ("tvos", "aarch64", 0x100, 0x4, 0x20000),
+        ("watchos", "x86_64", 0x100, 0x4, 0x20000),
+        ("watchos", "x86", 0x100, 0x4, 0x20000),
+        ("watchos", "aarch64", 0x100, 0x4, 0x20000),
+        ("watchos", "arm", 0x100, 0x4, 0x20000),
+        ("visionos", "aarch64", 0x100, 0x4, 0x20000),
+    ];
+
+    type FlagRows<'a> = &'a [(&'a str, &'a [&'a str], OpenFlags)];
+
+    /// What `rows` says for one target.
+    fn row_for(rows: FlagRows<'_>, os: &str, arch: &str) -> Option<OpenFlags> {
+        rows.iter()
+            .find(|(row_os, arches, _)| *row_os == os && arches.contains(&arch))
+            .map(|(_, _, flags)| *flags)
+    }
+
+    /// Every operating system and architecture name asked about: the ones
+    /// with flags and the ones that must not have any.
+    const EVERY_OS: &[&str] = &[
+        "linux",
+        "android",
+        "macos",
+        "ios",
+        "tvos",
+        "watchos",
+        "visionos",
+        "windows",
+        "freebsd",
+        "netbsd",
+        "openbsd",
+        "dragonfly",
+        "illumos",
+        "solaris",
+        "haiku",
+        "fuchsia",
+        "redox",
+        "emscripten",
+        "wasi",
+        "none",
+    ];
+    const EVERY_ARCH: &[&str] = &[
+        "x86_64",
+        "x86",
+        "aarch64",
+        "arm",
+        "riscv64",
+        "riscv32",
+        "powerpc",
+        "powerpc64",
+        "s390x",
+        "loongarch64",
+        "mips",
+        "mips64",
+        "sparc",
+        "sparc64",
+        "m68k",
+        "hexagon",
+        "csky",
+        "wasm32",
+    ];
+
+    /// Every `(os, arch)` where `rows` and [`PINNED`] differ. The domain is
+    /// finite, so this is exhaustive: a missing row, an extra one and a
+    /// wrong number are all found.
+    fn disagreements(rows: FlagRows<'_>) -> Vec<String> {
+        let mut found = Vec::new();
+        for os in EVERY_OS {
+            for arch in EVERY_ARCH {
+                let pinned =
+                    PINNED
+                        .iter()
+                        .find(|p| p.0 == *os && p.1 == *arch)
+                        .map(|p| OpenFlags {
+                            nofollow: p.2,
+                            nonblock: p.3,
+                            noctty: p.4,
+                        });
+                let table = row_for(rows, os, arch);
+                if table != pinned {
+                    found.push(format!("{os}/{arch}: table {table:?}, pinned {pinned:?}"));
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn every_targets_open_flags_are_the_pinned_ones() {
+        assert_eq!(disagreements(OPEN_FLAG_ROWS), Vec::<String>::new());
+        // Each pinned name is one the sweep above asks about.
+        for p in PINNED {
+            assert!(EVERY_OS.contains(&p.0) && EVERY_ARCH.contains(&p.1));
+        }
+        // No target is named twice (two `cfg` arms would then collide, but
+        // only when compiling for that target).
+        let mut seen = std::collections::BTreeSet::new();
+        for (os, arches, _) in OPEN_FLAG_ROWS {
+            for arch in *arches {
+                assert!(seen.insert((*os, *arch)), "{os}/{arch} has two rows");
+            }
+        }
+        assert_eq!(seen.len(), PINNED.len());
+    }
+
+    /// Negative control for the test above: a corrupted copy of the table
+    /// is reported, whichever row and whichever number is corrupted.
+    #[test]
+    fn a_corrupted_open_flag_table_is_reported() {
+        for row in 0..OPEN_FLAG_ROWS.len() {
+            for field in 0..3 {
+                let mut rows = OPEN_FLAG_ROWS.to_vec();
+                let flags = &mut rows[row].2;
+                match field {
+                    0 => flags.nofollow ^= 1,
+                    1 => flags.nonblock ^= 1,
+                    _ => flags.noctty ^= 1,
+                }
+                assert_eq!(disagreements(&rows).len(), rows[row].1.len());
+            }
+            let mut rows = OPEN_FLAG_ROWS.to_vec();
+            rows.remove(row);
+            assert!(!disagreements(&rows).is_empty(), "a lost row went unseen");
+        }
+    }
+
+    /// `OPEN_FLAGS` is chosen by `cfg`; std describes the host separately,
+    /// in `env::consts`. The arm compiled here is the table's entry for
+    /// that description.
+    #[test]
+    fn the_hosts_open_flags_are_its_table_entry() {
+        use std::env::consts::{ARCH, OS};
+        assert_eq!(OPEN_FLAGS, row_for(OPEN_FLAG_ROWS, OS, ARCH), "{OS}/{ARCH}");
+    }
+
     /// The flag numbers in [`OpenFlags`] are typed by hand, and a wrong
     /// one sets another flag without any error. So each is proved by what
     /// the kernel does with it, on the platform running the test. Set
@@ -5767,22 +5985,24 @@ mod tests {
     /// the FIFO open never returns. (`noctty` has no observable effect
     /// without a new session and a terminal, which need more than std: it
     /// rests on the header alone.)
-    #[cfg(all(
-        any(target_os = "linux", target_os = "macos"),
-        any(
-            target_arch = "x86_64",
-            target_arch = "x86",
-            target_arch = "riscv64",
-            target_arch = "aarch64",
-            target_arch = "arm"
-        )
-    ))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     #[test]
     fn the_open_flags_do_on_this_kernel_what_they_are_named_for() {
         use std::io::Read;
         use std::os::unix::fs::symlink;
+        // Asked of the table, not of `OPEN_FLAGS`: a host that has a row
+        // but lost its `cfg` arm must fail below, not skip.
+        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+        if row_for(OPEN_FLAG_ROWS, os, arch).is_none() {
+            eprintln!("not run: no open flags are known for {os}/{arch}");
+            return;
+        }
         // `ELOOP`: Linux `asm-generic/errno.h`, XNU `bsd/sys/errno.h`.
-        const ELOOP: i32 = if cfg!(target_os = "macos") { 62 } else { 40 };
+        const ELOOP: i32 = if cfg!(target_vendor = "apple") {
+            62
+        } else {
+            40
+        };
 
         let tmp = TempDir::new().unwrap();
         let target = tmp.path().join("target");
@@ -5824,13 +6044,17 @@ mod tests {
     /// octal, in `/proc/self/fdinfo`; `O_CLOEXEC` is `0o2000000` in
     /// `asm-generic/fcntl.h`, which every architecture here uses.
     #[cfg(all(
-        target_os = "linux",
+        any(target_os = "linux", target_os = "android"),
         any(
             target_arch = "x86_64",
             target_arch = "x86",
             target_arch = "riscv64",
             target_arch = "aarch64",
-            target_arch = "arm"
+            target_arch = "arm",
+            target_arch = "powerpc",
+            target_arch = "powerpc64",
+            target_arch = "s390x",
+            target_arch = "loongarch64"
         )
     ))]
     #[test]
