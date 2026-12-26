@@ -45,7 +45,25 @@ impl Flaws {
         Flaws { on: Some(flaw) }
     }
 
-    pub(crate) fn has(self, flaw: Flaw) -> bool {
+    /// `bad` if `flaw` is on, else `good`. A mutant site is written with this
+    /// and [`when`](Self::when), so the library's own code holds no branch that
+    /// only a test can take.
+    pub(crate) fn pick<T>(self, flaw: Flaw, bad: T, good: T) -> T {
+        if self.has(flaw) {
+            bad
+        } else {
+            good
+        }
+    }
+
+    /// Runs `defect` if `flaw` is on.
+    pub(crate) fn when(self, flaw: Flaw, defect: impl FnOnce()) {
+        if self.has(flaw) {
+            defect();
+        }
+    }
+
+    fn has(self, flaw: Flaw) -> bool {
         #[cfg(test)]
         return self.on == Some(flaw);
         #[cfg(not(test))]

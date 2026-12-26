@@ -148,8 +148,8 @@ One row for each class of weakness registry v2
 - The validator, status parser, lenient reading, `Job::parse` with the writer,
   and the decoder are fuzzed. Fuzzing is seeded mutation with a coarse coverage
   signal, not instrumented coverage-guided fuzzing.
-- LG-P3 (every encoder output passes) needs an encoder and is tested in the
-  encoder's crate, not here.
+- LG-P3 (every encoder output passes) is not discharged here: it needs an
+  encoder and is owed by the encoder's crate (PRN04, divergence note).
 - The analyzer reads one package's own sources and skips `tests/` and
   `examples/`; a path dependency is covered only by its own BUILD.
 - The Rust standard library and compiler are assumed correct. Allocation

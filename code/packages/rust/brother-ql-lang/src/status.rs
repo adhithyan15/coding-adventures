@@ -88,11 +88,11 @@ pub(crate) fn parse_with(bytes: &[u8], flaws: Flaws) -> Result<Status, Error> {
     let mut raw = [0; STATUS_BYTES];
     // `parse_exact` used all of `bytes` and the layout is 32 long.
     raw.iter_mut().zip(bytes).for_each(|(to, &from)| *to = from);
-    let (low, high) = if flaws.has(Flaw::SwapsErrorBytes) {
-        (byte(7), byte(6))
-    } else {
-        (byte(6), byte(7))
-    };
+    let (low, high) = flaws.pick(
+        Flaw::SwapsErrorBytes,
+        (byte(7), byte(6)),
+        (byte(6), byte(7)),
+    );
     Ok(Status {
         raw,
         model: byte(4),

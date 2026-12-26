@@ -324,3 +324,19 @@ fn the_writer_refuses_what_the_parser_would() {
     }
     assert_eq!(good.write(&MODEL).unwrap(), job(2, 150));
 }
+
+/// `is_idle` is false for each thing that can be left open, and the offset of a
+/// cut-off stream is where it ended.
+#[test]
+fn an_open_page_or_command_is_not_idle() {
+    let mut d = QlDecoder::new(SMALL);
+    assert!(d.is_idle());
+    d.push(&small_job()[..AT_VARIOUS]).unwrap();
+    // A page is open at a command boundary, with no line yet.
+    assert!(!d.is_idle() && d.lines_buffered() == 0);
+    let error = d.finish().unwrap_err();
+    assert_eq!((error.kind, error.at), (Kind::Truncated, AT_VARIOUS as u64));
+    d.reset();
+    d.push(b"\x1bi").unwrap();
+    assert!(!d.is_idle(), "half a command");
+}

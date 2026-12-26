@@ -194,21 +194,17 @@ impl Job {
                 ],
                 &[],
             )?;
-            let various = if flaws.has(Flaw::WriterDropsFlag) {
-                page.various & !0x40
-            } else {
-                page.various
-            };
+            let various = flaws.pick(Flaw::WriterDropsFlag, page.various & !0x40, page.various);
             put(VARIOUS_MODE, &[u64::from(various)], &[])?;
             if let Some(n) = page.cut_every {
                 put(CUT_EVERY, &[u64::from(n)], &[])?;
             }
             put(EXPANDED_MODE, &[u64::from(page.expanded)], &[])?;
-            let margin = if flaws.has(Flaw::WriterSwapsBytes) {
-                page.margin.swap_bytes()
-            } else {
-                page.margin
-            };
+            let margin = flaws.pick(
+                Flaw::WriterSwapsBytes,
+                page.margin.swap_bytes(),
+                page.margin,
+            );
             put(MARGIN, &[u64::from(margin)], &[])?;
             for line in &page.lines {
                 put(RASTER_LINE, &[command_stream::widen(line.len())], line)?;

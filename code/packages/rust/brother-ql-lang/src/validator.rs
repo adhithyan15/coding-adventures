@@ -91,22 +91,16 @@ impl Rules {
         let flaws = self.flaws;
         // Every refusal goes through here, so a test can switch one rule off.
         let fail = |rule, cause| {
-            if flaws.has(Flaw::SkipRule(rule)) {
-                return Ok(());
-            }
-            Err(ValidationError {
+            let refusal = Err(ValidationError {
                 at: node.offset,
                 command_index: index,
                 rule,
                 cause,
-            })
+            });
+            flaws.pick(Flaw::SkipRule(rule), Ok(()), refusal)
         };
         let value = |i| uint_at(&node.values, i).unwrap_or(0);
-        let model = if flaws.has(Flaw::BuiltInModel) {
-            ModelLimits::QL_800
-        } else {
-            self.model
-        };
+        let model = flaws.pick(Flaw::BuiltInModel, ModelLimits::QL_800, self.model);
 
         if matches!(
             node.id,
@@ -261,11 +255,9 @@ impl Engine {
                 _ => RuleId::PARSE,
             };
         }
-        if self.rules.flaws.has(Flaw::NotSticky) {
-            *self = self.fresh();
-        } else {
-            self.failure = Some(e);
-        }
+        self.failure = Some(e);
+        let flaws = self.rules.flaws;
+        flaws.when(Flaw::NotSticky, || *self = self.fresh());
         e
     }
 
@@ -295,17 +287,18 @@ impl Engine {
         if let Err(e) = finished {
             return Err(self.record(e));
         }
-        if !self.rules.machine.is_complete() {
-            let rule = if self.rules.pages > 0 { V7 } else { V1 };
-            // A skipped count or order rule leaves the machine short of its
-            // end too, so the mutant forgets that as well.
-            let forgiven = [rule, V2, ORDER_RULE]
-                .iter()
-                .any(|&r| self.rules.flaws.has(Flaw::SkipRule(r)));
-            if !forgiven {
-                let e = Error::new(self.bytes, ErrorKind::Truncated);
-                return Err(self.record(ValidationError { rule, ..e.into() }));
-            }
+        let rule = if self.rules.pages > 0 { V7 } else { V1 };
+        // A skipped count or order rule leaves the machine short of its end
+        // too, so that mutant forgets this as well.
+        let flaws = self.rules.flaws;
+        let complete = [rule, V2, ORDER_RULE]
+            .iter()
+            .fold(self.rules.machine.is_complete(), |done, &r| {
+                flaws.pick(Flaw::SkipRule(r), true, done)
+            });
+        if !complete {
+            let e = Error::new(self.bytes, ErrorKind::Truncated);
+            return Err(self.record(ValidationError { rule, ..e.into() }));
         }
         let summary = JobSummary {
             pages: self.rules.pages,

@@ -135,11 +135,7 @@ impl DecodedPage {
         let Some(mirrored) = self.width().checked_sub(1).and_then(|w| w.checked_sub(x)) else {
             return false;
         };
-        let column = if self.flaws.has(Flaw::Unmirrored) {
-            x
-        } else {
-            mirrored
-        };
+        let column = self.flaws.pick(Flaw::Unmirrored, x, mirrored);
         let bit = usize::from(self.tape.right_pins).saturating_add(column);
         y.checked_mul(usize::from(self.line_bytes))
             .and_then(|start| start.checked_add(bit / 8))
@@ -150,17 +146,16 @@ impl DecodedPage {
     /// The page as packed one-bit rows: `width().div_ceil(8)` bytes a row, the
     /// leftmost dot in the most significant bit, 1 = black.
     pub fn to_mono1(&self) -> Vec<u8> {
-        let stride = self.width().div_ceil(8);
+        let width = self.width();
         let mut out = Vec::new();
         for y in 0..self.height() {
-            let start = out.len();
-            out.resize(start.saturating_add(stride), 0);
-            for x in 0..self.width() {
-                if self.dot(x, y) {
-                    if let Some(byte) = out.get_mut(start.saturating_add(x / 8)) {
-                        *byte |= 0x80u8 >> (x % 8);
-                    }
-                }
+            for left in (0..width).step_by(8) {
+                // `dot` is false past the right edge, so a short last byte is
+                // padded with white.
+                out.push((0usize..8).fold(0u8, |byte, bit| {
+                    let black = self.dot(left.saturating_add(bit), y);
+                    byte | (u8::from(black) << (7usize.saturating_sub(bit)))
+                }));
             }
         }
         out
@@ -212,8 +207,20 @@ impl Printer {
         };
         let value = |i| uint_at(&node.values, i).unwrap_or(0);
         let model = self.model;
-        // Settings and print information come before a page's first line.
-        let started = self.page.as_ref().is_some_and(|p| p.count > 0);
+        // Settings and print information need raster mode and come before a
+        // page's first line.
+        let setting = matches!(
+            node.id,
+            PRINT_INFO | VARIOUS_MODE | CUT_EVERY | EXPANDED_MODE | MARGIN
+        );
+        if setting {
+            if !self.raster {
+                return fail(K::NotRasterMode);
+            }
+            if self.page.as_ref().is_some_and(|p| p.count > 0) {
+                return fail(K::OutOfOrder);
+            }
+        }
         match node.id {
             INVALIDATE => {}
             INITIALIZE => {
@@ -231,12 +238,6 @@ impl Printer {
                     return fail(K::OutOfOrder);
                 }
                 self.raster = true;
-            }
-            PRINT_INFO | VARIOUS_MODE | CUT_EVERY | EXPANDED_MODE | MARGIN if !self.raster => {
-                return fail(K::NotRasterMode)
-            }
-            PRINT_INFO | VARIOUS_MODE | CUT_EVERY | EXPANDED_MODE | MARGIN if started => {
-                return fail(K::OutOfOrder)
             }
             PRINT_INFO => {
                 let width = u8::try_from(value(2)).unwrap_or(0);
@@ -273,7 +274,7 @@ impl Printer {
                 if !self.raster {
                     return fail(K::NotRasterMode);
                 }
-                let unbounded = self.flaws.has(Flaw::UnboundedPage);
+                let flaws = self.flaws;
                 let Some(page) = self.page.as_mut() else {
                     return fail(K::MissingPrintInfo);
                 };
@@ -284,7 +285,8 @@ impl Printer {
                     return fail(K::InkOutsidePrintArea);
                 }
                 // Checked before the line is stored.
-                if u64::from(page.count) >= page.declared && !unbounded {
+                let room = flaws.pick(Flaw::UnboundedPage, u64::MAX, page.declared);
+                if u64::from(page.count) >= room {
                     return fail(K::LineCountMismatch);
                 }
                 page.count = page.count.saturating_add(1);
@@ -327,6 +329,8 @@ const STREAM_LIMITS: Limits = Limits {
 pub struct QlDecoder {
     parser: StreamParser,
     printer: Printer,
+    /// Bytes pushed so far, to say where a cut-off stream ended.
+    seen: u64,
     failure: Option<DecodeError>,
 }
 
@@ -363,6 +367,7 @@ impl QlDecoder {
                 page: None,
                 flaws,
             },
+            seen: 0,
             failure,
         }
     }
@@ -372,9 +377,9 @@ impl QlDecoder {
         if let Some(e) = self.failure {
             return Err(e);
         }
-        if self.printer.flaws.has(Flaw::ForgetsPartialCommand) {
-            self.parser.reset();
-        }
+        let flaws = self.printer.flaws;
+        flaws.when(Flaw::ForgetsPartialCommand, || self.parser.reset());
+        self.seen = self.seen.saturating_add(command_stream::widen(bytes.len()));
         let mut out = Vec::new();
         let result = self
             .parser
@@ -392,17 +397,12 @@ impl QlDecoder {
         }
         let open = self.printer.page.is_some();
         let mut out = Vec::new();
-        let mut at = 0;
-        let result = self.parser.finish(&mut |event| {
-            if let Event::Command(node) = &event {
-                at = node.offset.saturating_add(node.len);
-            }
-            sink(&mut self.printer, &mut out)(event)
-        });
+        let result = self.parser.finish(&mut sink(&mut self.printer, &mut out));
         if let Err(e) = result {
             return Err(self.fail(e));
         }
         if open {
+            let at = self.seen;
             return Err(self.fail(DecodeError {
                 at,
                 kind: DecodeErrorKind::Truncated,
