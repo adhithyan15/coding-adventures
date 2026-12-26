@@ -35,8 +35,7 @@ It is the first step of the [VER26](../../../specs/VER26-ct-compare-pilot.md)
 | `run`     | `Suite`, seeded shuffled runs, panic isolation, TAP v14 output, `--seed`, `--sabotage`, optional preterminal finalizer |
 | `pbt`     | Level 2 property-based testing engine (VER05): generators, integrated shrinking, closed PBT vocabulary |
 | `fuzz`    | Level 2 coverage-guided fuzz engine (VER06): mutators, 65,536-bit bitmap, power schedule, crash deduplication |
-| `capture` | Turning a panic in code under test into a bounded, normalised finding (VER06 §10.1) |
-| `budget`  | Cooperative step and time budgets and the allocation ceiling (VER06 §10.2, §10.3) |
+| `budget`  | The cooperative step and time budget a property polls (VER05 §5.3) |
 | `bench`   | Level 5 microbenchmark harness (VER07): warmup/calibration, robust statistics, deterministic cost counters, budgets |
 
 ## Guarded fuzzing
@@ -51,6 +50,8 @@ let budgets = Budgets {
     max_alloc_bytes: Some(1 << 20),   // runaway memory  -> Oom
     wall_clock: Some((30_000, &clock)), // campaign limit, caller's Clock
     max_crash_records: NonZeroUsize::new(32), // distinct crashes kept
+    hang_shrink_probes: 1_000,        // executions spent shrinking a hang
+    private_inputs: false,            // true: see "Private inputs" below
 };
 let found = fuzz_target_guarded(&corpus, &opts, &budgets, |input, cov, steps| {
     for byte in input {
@@ -73,6 +74,20 @@ assert!(found.is_clean(), "{:?}", found.failure_lines("my-target"));
 - `GuardedReport::is_clean()` is false if the clock cut the campaign short.
   Use it rather than `found.report.is_clean()`.
 - `CrashRecord`'s `Debug` output redacts the input.
+- A timeout or an OOM keeps the input that caused it, in
+  `found.timeout_witness` and `found.oom_witness` (one each: the first, or a
+  shorter one found later). By default it is kept as found. Set
+  `hang_shrink_probes` to spend up to that many extra executions shrinking the
+  first one; a hang is the expensive outcome, so the count is yours to choose.
+  `shrink_complete` is true only if the minimizer stopped by itself, and false
+  if the probes or the clock ran out first. A witness's `Debug` output redacts
+  the input too.
+
+  | Finding | Counted in | Input kept in |
+  |---------|------------|---------------|
+  | panic, or a returned `Crash` | `report.crashes` | `minimal_input` |
+  | step budget exceeded, or a returned `Timeout` | `report.timeouts` | `timeout_witness` |
+  | allocation budget exceeded, or a returned `Oom` | `report.ooms` | `oom_witness` |
 - **Your CI log can still leak input.** The standard panic hook prints every
   panic message to stderr, and std's own panics quote input-derived data:
   char-boundary errors quote the string, and index and slice errors quote
@@ -90,6 +105,23 @@ assert!(found.is_clean(), "{:?}", found.failure_lines("my-target"));
 - A panic may leave the target's captured state half-updated, so build state
   afresh per input. Aborts, stack overflows, failed allocations and
   `panic = "abort"` builds cannot be caught.
+
+### Private inputs
+
+The report never shows an input, but the panic hook may (see above), and
+minimization multiplies the damage: every probe that panics hands the hook
+another candidate. `private_inputs: true` limits the hook to one panic:
+
+- no minimization probe is run, for crashes or for hang witnesses
+  (`hang_shrink_probes` is ignored), so findings are kept as found;
+- the campaign stops at the first captured panic;
+- every captured panic has the constant frame `msg:private`, because the
+  signature is printed and a hash of a message that quotes the input would
+  let a guess at the input be confirmed.
+
+The price is that all panics of a private campaign share one signature and
+nothing is minimal. A `Crash` the target returns keeps its own kind and
+frames, and does not stop the campaign.
 
 ## Rust source snapshots
 
@@ -173,75 +205,10 @@ ok 1 - math/two-plus-two
   keeps its counts, and the malformed verdict is not counted as a result.
 - Exit status: 0 when every test passed, 1 otherwise, 2 for a bad command line.
 
-## Fuzzing: panics, hangs and memory
-
-`fuzz_target` captures a panic in the target and reports it as a minimised
-`Crash` of kind `panic`. The test run no longer stops by itself, so **always
-check the report**:
-
-```rust
-let report = fuzz_target(&seeds, &FuzzOptions::default(), |input, coverage| {
-    parse(input); // may panic
-    FuzzOutcome::Pass
-});
-assert!(report.is_clean(), "{report:?}");
-```
-
-`fuzz_target_with` adds limits. Each is opt-in, and the default limits nothing.
-
-```rust
-coding_adventures_test_bootstrap::install_counting_allocator!(); // for the ceiling
-
-let started = std::time::Instant::now();
-let clock = move || started.elapsed(); // the engine never reads a clock itself
-
-let limits = FuzzLimits::default()
-    .max_steps(100_000)                                    // ticks per input
-    .deadline(Deadline::new(Duration::from_secs(1), &clock))
-    .max_alloc_bytes(16 << 20)                             // bytes requested per input
-    .hang_shrink_probes(1_000)
-    .private();                                            // do not echo crash inputs
-
-let report = fuzz_target_with(&seeds, &options, &limits, |input, coverage, budget| {
-    let mut parser = Parser::new(input);
-    while parser.step() {
-        budget.tick(); // every input-dependent loop
-    }
-    FuzzOutcome::Pass
-});
-```
-
-| Finding | Reported as | Witness |
-|---------|-------------|---------|
-| panic | `crashes`, `kind == "panic"`; message via `panic_message()` | `minimal_input` |
-| step or time budget exceeded | `timeouts` | `timeout_witness` |
-| allocation ceiling exceeded | `ooms` | `oom_witness` |
-
-`max_alloc_bytes` without the counting allocator returns no report to trust:
-`fuzz_target_with` returns `Err(LimitError::AllocatorNotInstalled)` and runs
-nothing.
-
-### What this cannot do
-
-- **A loop that never calls `tick()` and never returns is not detected.** Rust
-  cannot stop a thread. The build tool's command timeout is the backstop.
-- **The ceiling detects, it does not prevent.** It is read at each `tick()` and
-  after the target returns, counts cumulative bytes requested on the executing
-  thread, and cannot stop a single impossible request from aborting.
-- **`panic = "abort"` builds, a panic during unwinding, stack overflow and
-  allocation failure end the process.** Capture needs unwinding.
-- **The process panic hook still runs** for every captured panic (CI-S16
-  forbids replacing it), so messages reach standard error, and a message may
-  quote the input. `private()` minimises nothing and stops at the first panic.
-- **Panic signatures come from the message** with numbers and bracketed or
-  quoted parts removed, not from the source location. Two sites with the same
-  message share a record, so one signature may cover several defects. A
-  private campaign's signature is a constant. At most 16 distinct panic records
-  are kept; the rest are counted in `dropped_panics`.
-
 ## Property budgets
 
-`check_property_with` takes the same `Limits` and honours `PbtOptions`:
+`check_property_with` takes `Limits` (a step count and, with a clock you
+inject, a deadline) and honours `PbtOptions`:
 `max_retries` redraws a case the generator rejected, `max_shrink_steps` caps
 accepted shrink candidates, and a property that exceeds its budget fails with
 `property-timeout`. In a verdict message `minimal=` means the shrinker stopped by
@@ -258,8 +225,10 @@ let verdict = check_property_with(
 );
 ```
 
-`check_property` honours the same two options; it only lacks the step and time
-limits.
+The property polls its `ExecBudget` with `budget.tick()` in every loop whose
+length depends on the input; a property that never ticks and never returns is
+not detected. `check_property` honours the same two options; it only lacks
+the step and time limits.
 
 ## Sabotage mode
 
@@ -297,7 +266,8 @@ being tested, so the harness is not the thing reporting on itself.
   independent `u128` reference, `bounded` against the spec sampler, sub-seed
   independence.
 - `tests/fuzz_guard.rs`: panic, step, allocation and wall-clock guards, each
-  with a negative control.
+  with a negative control. `tests/fuzz_guard_witness.rs`: hang witnesses and
+  their shrinking. `tests/fuzz_guard_private.rs`: private inputs.
 - `tests/pbt_properties.rs`, `tests/fuzz_properties.rs`,
   `tests/bench_statistics.rs`: verdict honesty, generator distributions,
   exhaustive shrinking, campaign determinism and dedup, coverage feedback,

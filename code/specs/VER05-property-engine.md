@@ -212,8 +212,16 @@ from a caller. A run that passed before draws the same cases and still passes.)
   "shrinking aborted". Stopping by itself does not prove that no smaller input
   fails.
 - **`property-timeout`.** `check_property_with` gives the property a
-  cooperative `Budget` (steps and, with an injected clock, a deadline; same
-  semantics as VER06 §10.2). An evaluation that trips it fails with
+  cooperative `ExecBudget`, which the property polls with `tick()` in its
+  loops. `max_steps = n` allows `n` ticks per evaluation and is
+  deterministic, so a timeout replays exactly. A deadline needs a clock
+  injected by the caller (the engine reads none) and is checked at every tick
+  and again when the property returns. A tripped budget unwinds out of the
+  property without running the panic hook; if the property swallows that
+  unwind the trip is still remembered. A `tick()` made while the thread is
+  already unwinding only records the trip. (The fuzz engine's guarded runner
+  has its own handle with the same step semantics, `StepCounter`, VER06
+  §9.5.) An evaluation that trips the budget fails with
   `property-timeout`, and the input is shrunk while it still times out. A
   property that never ticks and never returns is not detected. While shrinking
   a counterexample, a candidate that times out does not count as the same
