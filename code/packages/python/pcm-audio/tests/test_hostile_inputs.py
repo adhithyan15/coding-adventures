@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 
-from _harness import MonkeyPatch, raises, wrap_test
+from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import Suite
 from oscillator import SampleBuffer
 from pcm_audio import (
@@ -124,12 +124,7 @@ class TestCwe400ResourceExhaustionAndGeneratorDos:
             with raises(ValueError, match="iterable"):
                 samples_to_pcm_buffer(bad, sample_rate_hz=44_100.0)  # type: ignore[arg-type]
 
-    def test_pcm_buffer_aborts_infinite_generator_without_oom(
-        self, monkeypatch: MonkeyPatch
-    ) -> None:
-        import pcm_audio.pcm_audio as pcm_mod
-
-        monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 12)
+    def test_pcm_buffer_aborts_infinite_generator_without_oom(self) -> None:
         yielded = 0
 
         def _gen() -> Iterator[int]:
@@ -139,19 +134,15 @@ class TestCwe400ResourceExhaustionAndGeneratorDos:
                 yield 0
 
         with raises(ValueError, match="MAX_SAMPLES"):
-            PCMBuffer(samples=_gen(), pcm_format=PCMFormat())  # type: ignore[arg-type]
+            PCMBuffer(samples=_gen(), pcm_format=PCMFormat(), max_samples=12)  # type: ignore[arg-type]
         assert yielded == 13
 
-    def test_pcm_buffer_aborts_lying_sized_iterable(
-        self, monkeypatch: MonkeyPatch
-    ) -> None:
-        import pcm_audio.pcm_audio as pcm_mod
-
-        monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 6)
+    def test_pcm_buffer_aborts_lying_sized_iterable(self) -> None:
         with raises(ValueError, match="MAX_SAMPLES"):
             PCMBuffer(
                 samples=_LyingSizedIterable(),  # type: ignore[arg-type]
                 pcm_format=PCMFormat(),
+                max_samples=6,
             )
 
     def test_samples_to_pcm_buffer_preflight_sized_bound(self) -> None:
@@ -167,12 +158,7 @@ class TestCwe400ResourceExhaustionAndGeneratorDos:
         with raises(ValueError, match="MAX_SAMPLES"):
             samples_to_pcm_buffer(_HugeSized(), sample_rate_hz=44_100.0)
 
-    def test_samples_to_pcm_buffer_aborts_infinite_generator(
-        self, monkeypatch: MonkeyPatch
-    ) -> None:
-        import pcm_audio.pcm_audio as pcm_mod
-
-        monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 8)
+    def test_samples_to_pcm_buffer_aborts_infinite_generator(self) -> None:
         yielded = 0
 
         def _gen() -> Iterator[float]:
@@ -182,7 +168,9 @@ class TestCwe400ResourceExhaustionAndGeneratorDos:
                 yield 0.0
 
         with raises(ValueError, match="MAX_SAMPLES"):
-            samples_to_pcm_buffer(_gen(), sample_rate_hz=44_100.0)
+            samples_to_pcm_buffer(
+                _gen(), sample_rate_hz=44_100.0, max_samples=8
+            )
         assert yielded == 9
 
     def test_encode_sample_buffer_rejects_oversized_and_non_buffer(self) -> None:

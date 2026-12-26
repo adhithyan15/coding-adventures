@@ -24,6 +24,13 @@ pcm = encode_sample_buffer(floating, PCMFormat(sample_rate_hz=4.0))
 print(pcm.samples)  # (0, 32767, 0, -32768)
 ```
 
+## Tightening the safety caps
+
+The constructors and parsers take optional keyword limits (`max_samples`,
+`max_wav_bytes`).
+A value can only tighten a built-in cap: the limit in force is the smaller of
+the two. Zero, negative and non-`int` values raise `ValueError`.
+
 ## Development
 
 ```bash

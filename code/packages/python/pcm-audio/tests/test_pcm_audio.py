@@ -6,7 +6,7 @@ import math
 import struct
 from collections.abc import Iterator
 
-from _harness import MonkeyPatch, raises, wrap_test
+from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import Suite
 from oscillator import SampleBuffer
 from pcm_audio import (
@@ -172,35 +172,25 @@ def test_pcm_buffer_rejects_oversized_allocation() -> None:
 
 
 def test_pcm_buffer_to_little_endian_bytes_rejects_oversized(
-    monkeypatch: MonkeyPatch,
 ) -> None:
-    import pcm_audio.pcm_audio as pcm_mod
-
-    monkeypatch.setattr(pcm_mod, "MAX_WAV_BYTES", 4)
     pcm = PCMBuffer((0, 1, 2), PCMFormat())
     with raises(ValueError, match="MAX_WAV_BYTES"):
-        pcm.to_little_endian_bytes()
+        pcm.to_little_endian_bytes(max_wav_bytes=4)
 
 
 def test_encode_sample_buffer_rejects_oversized(
-    monkeypatch: MonkeyPatch,
 ) -> None:
-    import pcm_audio.pcm_audio as pcm_mod
-
-    monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 2)
     buf = SampleBuffer(samples=(0.0, 0.1, 0.2), sample_rate_hz=100.0)
     with raises(ValueError, match="MAX_SAMPLES"):
-        encode_sample_buffer(buf)
+        encode_sample_buffer(buf, max_samples=2)
 
 
 def test_samples_to_pcm_buffer_rejects_oversized(
-    monkeypatch: MonkeyPatch,
 ) -> None:
-    import pcm_audio.pcm_audio as pcm_mod
-
-    monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 2)
     with raises(ValueError, match="MAX_SAMPLES"):
-        samples_to_pcm_buffer((0.0, 0.1, 0.2), sample_rate_hz=100.0)
+        samples_to_pcm_buffer(
+            (0.0, 0.1, 0.2), sample_rate_hz=100.0, max_samples=2
+        )
 
 
 # =============================================================================
@@ -294,12 +284,9 @@ def test_validate_wav_header_rejects_non_bytes() -> None:
         validate_wav_header("not bytes")  # type: ignore[arg-type]
 
 
-def test_validate_wav_header_rejects_oversized(monkeypatch: MonkeyPatch) -> None:
-    import pcm_audio.pcm_audio as pcm_mod
-
-    monkeypatch.setattr(pcm_mod, "MAX_WAV_BYTES", 10)
+def test_validate_wav_header_rejects_oversized() -> None:
     with raises(ValueError, match="MAX_WAV_BYTES"):
-        validate_wav_header(b"0" * 20)
+        validate_wav_header(b"0" * 20, max_wav_bytes=10)
 
 
 def test_validate_wav_header_rejects_chunk_exceeding_buffer() -> None:
@@ -414,14 +401,70 @@ def test_validate_wav_header_rejects_missing_fmt_and_data() -> None:
 
 
 def test_from_wav_bytes_rejects_sample_count_too_large(
-    monkeypatch: MonkeyPatch,
 ) -> None:
-    import pcm_audio.pcm_audio as pcm_mod
-
-    monkeypatch.setattr(pcm_mod, "MAX_SAMPLES", 1)
     wav_bytes = _build_test_wav_bytes(pcm_data=b"\x00\x00\x00\x00")  # 2 samples
     with raises(ValueError, match="MAX_SAMPLES"):
-        from_wav_bytes(wav_bytes)
+        from_wav_bytes(wav_bytes, max_samples=1)
+
+
+# =============================================================================
+# Caller-supplied limits may only tighten the built-in caps
+# =============================================================================
+
+
+def test_larger_limits_cannot_loosen_the_builtin_caps() -> None:
+    class _OneTooMany:
+        def __len__(self) -> int:
+            return MAX_SAMPLES + 1
+
+        def __iter__(self) -> Iterator[int]:
+            raise AssertionError("must be refused before iteration")
+
+    huge = MAX_SAMPLES * 10
+    for build in (
+        lambda: PCMBuffer(_OneTooMany(), PCMFormat(), max_samples=huge),  # type: ignore[arg-type]
+        lambda: samples_to_pcm_buffer(
+            _OneTooMany(), sample_rate_hz=100.0, max_samples=huge
+        ),
+    ):
+        with raises(ValueError, match=f"MAX_SAMPLES={MAX_SAMPLES}"):
+            build()
+
+    pcm = PCMBuffer((0,), PCMFormat())
+    # A range has a length without holding anything, and the check is on length.
+    object.__setattr__(pcm, "samples", range(MAX_WAV_BYTES // 2 + 1))
+    with raises(ValueError, match=f"MAX_WAV_BYTES={MAX_WAV_BYTES}"):
+        pcm.to_little_endian_bytes(max_wav_bytes=MAX_WAV_BYTES * 10)
+    header = struct.pack("<4sI4s", b"RIFF", MAX_WAV_BYTES, b"WAVE") + bytes(32)
+    with raises(ValueError, match=f"MAX_WAV_BYTES={MAX_WAV_BYTES}"):
+        validate_wav_header(header, max_wav_bytes=MAX_WAV_BYTES * 10)
+
+
+def test_limits_must_be_positive_ints() -> None:
+    buffer = SampleBuffer(samples=(0.0,), sample_rate_hz=100.0)
+    wav = _build_test_wav_bytes(pcm_data=b"\x00\x00")
+    for bad in (0, -1, 2.0, True, "8"):
+        for call in (
+            lambda v: PCMBuffer((0,), PCMFormat(), max_samples=v),
+            lambda v: PCMBuffer((0,), PCMFormat()).to_little_endian_bytes(
+                max_wav_bytes=v
+            ),
+            lambda v: encode_sample_buffer(buffer, max_samples=v),
+            lambda v: samples_to_pcm_buffer(
+                (0.0,), sample_rate_hz=100.0, max_samples=v
+            ),
+            lambda v: validate_wav_header(wav, max_wav_bytes=v),
+            lambda v: from_wav_bytes(wav, max_samples=v),
+            lambda v: from_wav_bytes(wav, max_wav_bytes=v),
+        ):
+            with raises(ValueError, match="must be a positive int"):
+                call(bad)
+
+
+def test_from_wav_bytes_honours_a_tighter_byte_limit() -> None:
+    wav = _build_test_wav_bytes(pcm_data=b"\x00\x00")
+    with raises(ValueError, match="MAX_WAV_BYTES=44"):
+        from_wav_bytes(wav, max_wav_bytes=44)
 
 
 # =============================================================================

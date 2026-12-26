@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Iterable, Sized
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from math import isfinite
 from numbers import Integral, Real
 
@@ -48,6 +48,29 @@ def _safe_repr(value: object) -> str:
             return f"<str len={len(value)}>"
         return repr(value)
     return f"<{type(value).__name__}>"
+
+
+def _tightened(name: str, builtin: int, given: int | None) -> int:
+    """The limit in force when a caller asks for ``given``.
+
+    A caller may only *tighten* a built-in safety cap, never loosen it, so the
+    answer is the smaller of the two:
+
+    ======  =================
+    given   limit in force
+    ======  =================
+    None    ``builtin``
+    10      min(builtin, 10)
+    huge    ``builtin``
+    0, -1   error
+    2.5     error (not an int; neither is ``True``)
+    ======  =================
+    """
+    if given is None:
+        return builtin
+    if type(given) is not int or given <= 0:
+        raise ValueError(f"{name} must be a positive int")
+    return min(builtin, given)
 
 
 def _finite_float(name: str, value: Real) -> float:
@@ -215,8 +238,11 @@ class PCMBuffer:
     pcm_format: PCMFormat
     start_time_seconds: float = 0.0
     clipped_sample_count: int = 0
+    # Optional, tighter than MAX_SAMPLES; checked here and not stored.
+    max_samples: InitVar[int | None] = field(default=None, kw_only=True)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, max_samples: int | None) -> None:
+        limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
         if isinstance(self.samples, (str, bytes, bytearray)) or not isinstance(
             self.samples, Iterable
         ):
@@ -229,17 +255,17 @@ class PCMBuffer:
                 declared_len = len(self.samples)
             except OverflowError as exc:
                 raise ValueError(
-                    f"sample count exceeds MAX_SAMPLES={MAX_SAMPLES}"
+                    f"sample count exceeds MAX_SAMPLES={limit}"
                 ) from exc
-            if declared_len > MAX_SAMPLES:
+            if declared_len > limit:
                 raise ValueError(
-                    f"sample count {declared_len} exceeds MAX_SAMPLES={MAX_SAMPLES}"
+                    f"sample count {declared_len} exceeds MAX_SAMPLES={limit}"
                 )
 
         checked_samples: list[int] = []
         for index, sample in enumerate(self.samples):
-            if index >= MAX_SAMPLES:
-                raise ValueError(f"sample count exceeds MAX_SAMPLES={MAX_SAMPLES}")
+            if index >= limit:
+                raise ValueError(f"sample count exceeds MAX_SAMPLES={limit}")
             if isinstance(sample, bool) or not isinstance(sample, Integral):
                 raise ValueError(f"samples[{index}] must be a PCM integer")
             converted = int(sample)
@@ -291,12 +317,13 @@ class PCMBuffer:
             raise ValueError("computed sample time is non-finite")
         return result
 
-    def to_little_endian_bytes(self) -> bytes:
+    def to_little_endian_bytes(self, *, max_wav_bytes: int | None = None) -> bytes:
         """Pack signed 16-bit PCM integers as little-endian bytes."""
+        limit = _tightened("max_wav_bytes", MAX_WAV_BYTES, max_wav_bytes)
         byte_length = len(self.samples) * 2
-        if byte_length > MAX_WAV_BYTES:
+        if byte_length > limit:
             raise ValueError(
-                f"byte length {byte_length} exceeds MAX_WAV_BYTES={MAX_WAV_BYTES}"
+                f"byte length {byte_length} exceeds MAX_WAV_BYTES={limit}"
             )
         return b"".join(
             sample.to_bytes(2, "little", signed=True) for sample in self.samples
@@ -306,18 +333,21 @@ class PCMBuffer:
 def encode_sample_buffer(
     sample_buffer: SampleBuffer,
     pcm_format: PCMFormat | None = None,
+    *,
+    max_samples: int | None = None,
 ) -> PCMBuffer:
     """Quantize floating oscillator samples into signed 16-bit PCM."""
+    limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
     if not isinstance(sample_buffer, SampleBuffer):
         raise ValueError("sample_buffer must be an oscillator.SampleBuffer")
 
     if pcm_format is not None and not isinstance(pcm_format, PCMFormat):
         raise ValueError("pcm_format must be a PCMFormat")
 
-    if sample_buffer.sample_count() > MAX_SAMPLES:
+    if sample_buffer.sample_count() > limit:
         raise ValueError(
             f"sample count {sample_buffer.sample_count()} exceeds "
-            f"MAX_SAMPLES={MAX_SAMPLES}"
+            f"MAX_SAMPLES={limit}"
         )
 
     active_format = (
@@ -339,6 +369,7 @@ def encode_sample_buffer(
         pcm_format=active_format,
         start_time_seconds=sample_buffer.start_time_seconds,
         clipped_sample_count=clipped_count,
+        max_samples=limit,
     )
 
 
@@ -348,8 +379,10 @@ def samples_to_pcm_buffer(
     sample_rate_hz: Real,
     start_time_seconds: Real = 0.0,
     pcm_format: PCMFormat | None = None,
+    max_samples: int | None = None,
 ) -> PCMBuffer:
     """Convenience helper for demos that start with raw floating samples."""
+    limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
     if isinstance(samples, (str, bytes, bytearray)) or not isinstance(
         samples, Iterable
     ):
@@ -361,12 +394,12 @@ def samples_to_pcm_buffer(
             declared_len = len(samples)
         except OverflowError as exc:
             raise ValueError(
-                f"samples sequence length exceeds MAX_SAMPLES={MAX_SAMPLES}"
+                f"samples sequence length exceeds MAX_SAMPLES={limit}"
             ) from exc
-        if declared_len > MAX_SAMPLES:
+        if declared_len > limit:
             raise ValueError(
                 f"samples sequence length {declared_len} exceeds "
-                f"MAX_SAMPLES={MAX_SAMPLES}"
+                f"MAX_SAMPLES={limit}"
             )
 
     rate = _sample_rate("sample_rate_hz", sample_rate_hz)
@@ -374,8 +407,8 @@ def samples_to_pcm_buffer(
 
     collected: list[float] = []
     for index, sample in enumerate(samples):
-        if len(collected) >= MAX_SAMPLES:
-            raise ValueError(f"samples sequence exceeds MAX_SAMPLES={MAX_SAMPLES}")
+        if len(collected) >= limit:
+            raise ValueError(f"samples sequence exceeds MAX_SAMPLES={limit}")
         collected.append(_finite_float(f"samples[{index}]", sample))
 
     sample_buffer = SampleBuffer(
@@ -383,23 +416,26 @@ def samples_to_pcm_buffer(
         sample_rate_hz=rate,
         start_time_seconds=start,
     )
-    return encode_sample_buffer(sample_buffer, pcm_format)
+    return encode_sample_buffer(sample_buffer, pcm_format, max_samples=limit)
 
 
-def validate_wav_header(wav_bytes: bytes) -> tuple[int, int, int, int, int]:
+def validate_wav_header(
+    wav_bytes: bytes, *, max_wav_bytes: int | None = None
+) -> tuple[int, int, int, int, int]:
     """
     Validate WAV container headers fail-closed against CWE-400 and CWE-20.
 
     Returns:
         (channels, sample_rate, bit_depth, data_offset, data_length)
     """
+    limit = _tightened("max_wav_bytes", MAX_WAV_BYTES, max_wav_bytes)
     if not isinstance(wav_bytes, (bytes, bytearray)):
         raise ValueError(f"wav_bytes must be bytes, got {type(wav_bytes).__name__}")
 
     total_len = len(wav_bytes)
-    if total_len > MAX_WAV_BYTES:
+    if total_len > limit:
         raise ValueError(
-            f"WAV byte length {total_len} exceeds MAX_WAV_BYTES={MAX_WAV_BYTES}"
+            f"WAV byte length {total_len} exceeds MAX_WAV_BYTES={limit}"
         )
     if total_len < 44:
         raise ValueError(
@@ -415,9 +451,9 @@ def validate_wav_header(wav_bytes: bytes) -> tuple[int, int, int, int, int]:
     if riff_payload < 36:
         raise ValueError(f"RIFF payload size too small: {riff_payload}")
     riff_end = 8 + riff_payload
-    if riff_end > MAX_WAV_BYTES:
+    if riff_end > limit:
         raise ValueError(
-            f"RIFF declared size {riff_end} exceeds MAX_WAV_BYTES={MAX_WAV_BYTES}"
+            f"RIFF declared size {riff_end} exceeds MAX_WAV_BYTES={limit}"
         )
     if riff_end > total_len:
         raise ValueError(
@@ -516,10 +552,16 @@ def validate_wav_header(wav_bytes: bytes) -> tuple[int, int, int, int, int]:
     return channels, sample_rate, bits_per_sample, data_offset, data_len
 
 
-def from_wav_bytes(wav_bytes: bytes) -> PCMBuffer:
+def from_wav_bytes(
+    wav_bytes: bytes,
+    *,
+    max_samples: int | None = None,
+    max_wav_bytes: int | None = None,
+) -> PCMBuffer:
     """Parse RIFF/WAVE bytes into a PCMBuffer."""
+    limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
     channels, sample_rate, bits_per_sample, data_offset, data_len = validate_wav_header(
-        wav_bytes
+        wav_bytes, max_wav_bytes=max_wav_bytes
     )
 
     if channels != 1:
@@ -527,9 +569,9 @@ def from_wav_bytes(wav_bytes: bytes) -> PCMBuffer:
 
     bytes_per_sample = bits_per_sample // 8
     sample_count = data_len // bytes_per_sample
-    if sample_count > MAX_SAMPLES:
+    if sample_count > limit:
         raise ValueError(
-            f"sample count {sample_count} exceeds MAX_SAMPLES={MAX_SAMPLES}"
+            f"sample count {sample_count} exceeds MAX_SAMPLES={limit}"
         )
 
     raw_data = wav_bytes[data_offset : data_offset + data_len]
@@ -560,6 +602,7 @@ def from_wav_bytes(wav_bytes: bytes) -> PCMBuffer:
         pcm_format=fmt,
         start_time_seconds=0.0,
         clipped_sample_count=clipped_count,
+        max_samples=limit,
     )
 
 

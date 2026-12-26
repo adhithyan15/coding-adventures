@@ -69,6 +69,12 @@ limit is full, a ready receive is rejected atomically and leaves its frame
 queued. These fixed bounds prevent accidental unbounded allocation and are
 shared by all language ports.
 
+A port may let a caller lower a resource limit for one link, never raise it.
+The Python port takes optional constructor keywords for the pending-copy,
+pending-byte, trace-record and trace-byte limits; the value in force is the
+smaller of the built-in and the given one, and a non-positive or non-integer
+value is an argument error.
+
 Frame values must be immutable byte strings. Inputs are stored as bytes and
 returned as bytes without modification. Integers use exact integer semantics:
 Boolean values are rejected even though some languages treat them as integers.
