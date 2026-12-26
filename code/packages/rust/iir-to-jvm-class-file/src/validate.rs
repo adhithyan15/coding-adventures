@@ -69,51 +69,33 @@ use interpreter_ir::{IIRModule, Operand};
 
 const UNSUPPORTED_OPS: &[&str] = &[
     // `call_builtin` is *conditionally* unsupported — handled below.
-    // See [`CALL_BUILTIN_SUPPORTED_NAMES`] for the whitelist.  Whitelisting
-    // specific builtins (today: `putchar`, `getchar`) lets Brainfuck flow
-    // through this backend while still rejecting unknown / unsafe names.
+    // See [`CALL_BUILTIN_SUPPORTED_NAMES`] for the whitelist.  Every name off
+    // that list, the I/O builtins included, is rejected.
     "io_in",
     "io_out",
+    // The rich text op: lowered onto the host byte ops before this backend
+    // runs (LANG108).
+    "print_str",
     "cast",
     // `load_mem` / `store_mem` — Brainfuck: now supported (baload/bastore
     // over a host-provided `env/BFRuntime.__tape : [B` static byte array).
     "safepoint",
 ];
 
-/// Builtin names that the JVM backend can lower via `invokestatic` to a
-/// host-provided helper class.
+/// The `call_builtin` names this backend lowers: the McCarthy W4 (F3–F5) lisp
+/// predicates.
 ///
-/// Each entry maps to a `(class, name, descriptor)` triple resolved at
-/// lowering time.  The standard host class is `env/BFRuntime`:
+/// | Builtin    | JVM lowering                    |
+/// |------------|---------------------------------|
+/// | `"pair?"`  | `instanceof Object[]`           |
+/// | `"not"`    | `arg ^ 1`                       |
+/// | `"equal?"` | unbox both, compare             |
 ///
-/// | Builtin       | JVM call                                       |
-/// |---------------|------------------------------------------------|
-/// | `"putchar"`   | `invokestatic env/BFRuntime.putchar(I)V`       |
-/// | `"getchar"`   | `invokestatic env/BFRuntime.getchar()I`        |
-/// | `"print_i64"` | `invokestatic env/BasicRuntime.println(J)V`    |
-///
-/// Adding a new builtin requires:
-///   1. Listing the name here so the validator accepts it.
-///   2. Adding a matching `case` to `lower.rs::lower_function`'s
-///      `call_builtin` branch that emits the right `invokestatic`.
-///   3. Documenting the expected host-class signature.
-///
-/// G3 note: `print_i64` is the JVM counterpart to the wasm
-/// `env.__print_i64` host import (see `iir-to-wasm` v0.8.0).  It lets
-/// BASIC's `PRINT` statement reach real JVM bytecode by deferring the
-/// actual write to a host class that the launcher provides.  We pick a
-/// dedicated host class (`env/BasicRuntime`) rather than overloading
-/// `BFRuntime` because BASIC and Brainfuck have different I/O models:
-/// BF is byte-stream oriented, BASIC's PRINT is line/value oriented.
-pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] =
-    // McCarthy W4 (F3–F5): the lisp predicates — `pair?` (instanceof Object[]),
-    // `not` (logical not), `equal?` (unbox + if_icmpeq).
-    // `input_i64`: BASIC `INPUT X` — reads a long from stdin via `BasicRuntime.readLong()J`.
-    // `input_str`: BASIC string `INPUT A$` (E4-dyn) — reads a whole line as a
-    //   `java.lang.String` via `BasicRuntime.readLine()Ljava/lang/String;`.
-    // `write_i64` (LANG83 PR1b): `System.out.print(J)V`, no newline.
-    // (LANG83 PR6a's `write_f64_py` / `write_f64_js` were removed in PR7e.)
-    &["putchar", "getchar", "print_i64", "write_i64", "input_i64", "input_more", "input_str", "pair?", "not", "equal?"];
+/// No I/O builtin is on the list.  The rich I/O forms are lowered onto
+/// `host_read_byte` / `host_write_byte` by
+/// `iir_builtin_lowering::lower_core_io` before this backend runs (LANG108), so
+/// one that reaches it is refused.
+pub(crate) const CALL_BUILTIN_SUPPORTED_NAMES: &[&str] = &["pair?", "not", "equal?"];
 
 /// Ops that are conditionally supported depending on their `type_hint`.
 ///
@@ -313,16 +295,13 @@ pub fn validate_for_jvm(module: &IIRModule) -> Vec<String> {
             if instr.type_hint == "str"
                 && !matches!(
                     instr.op.as_str(),
-                    // `call_builtin`: a `str`-returning host builtin — BASIC's string
-                    //   `INPUT A$` (`input_str` → `BasicRuntime.readLine()`), the string
-                    //   sibling of `input_i64`. The `str` result is a `java.lang.String`.
                     // `mov`: copy a `str` value between reference slots — the string
                     //   `INPUT` temp moves into the `$`-variable's slot; a plain
                     //   reference `astore`/`aload` carries it (see `lower_mov`).
                     // `array_get`/`array_set`: E4d-BA-arr BASIC string arrays — a `str`
                     //   element is a `java.lang.String` in a `String[]` (aaload/aastore).
                     "str_const" | "str_concat" | "str_slice" | "call" | "ret"
-                        | "call_builtin" | "mov" | "array_get" | "array_set"
+                        | "mov" | "array_get" | "array_set"
                         | "global_load" | "global_store"
                 )
             {
@@ -452,12 +431,12 @@ pub fn validate_for_jvm(module: &IIRModule) -> Vec<String> {
                 match name {
                     Some(n) if CALL_BUILTIN_SUPPORTED_NAMES.contains(&n) => {
                         // Accepted — lower.rs will emit the corresponding
-                        // invokestatic to `env/BFRuntime.<name>`.
+                        // predicate's bytecode.
                     }
                     _ => {
                         errors.push(format!(
                             "UnsupportedOp: function {:?}, op \"call_builtin\" with \
-                             builtin name {:?} is not in the JVM backend's host-class \
+                             builtin name {:?} is not in the JVM backend's \
                              whitelist (supported: {:?}); add the builtin to \
                              CALL_BUILTIN_SUPPORTED_NAMES and the lowering rule in \
                              lower.rs to extend coverage",
@@ -594,21 +573,15 @@ mod tests {
         assert!(errs.iter().any(|e| e.contains("UnsupportedType")));
     }
 
-    #[test]
-    fn str_const_literal_accepted() {
+#[test]
+    fn unlowered_print_str_rejected() {
         let errs = validate_for_jvm(&single_fn_module(vec![
-            IIRInstr::new(
-                "str_const",
-                Some("s".into()),
-                vec![Operand::Str("HELLO".into())],
-                "str",
-            ),
+            IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("A".into())], "str"),
             IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ]));
-        assert!(errs.is_empty(), "str_const + print_str should pass: {:?}", errs);
+        assert!(errs.iter().any(|e| e.contains("print_str")), "{errs:?}");
     }
-
     #[test]
     fn str_len_literal_accepted() {
         let errs = validate_for_jvm(&single_fn_module(vec![
@@ -902,71 +875,19 @@ mod tests {
         );
     }
 
-    // ─── BF lowering: call_builtin whitelist (putchar / getchar) ─────────────
+    // ─── BF lowering: call_builtin whitelist (no I/O names) ─────────────
 
-    #[test]
-    fn call_builtin_putchar_accepted() {
-        let errs = validate_for_jvm(&single_fn_module(vec![
-            IIRInstr::new(
-                "call_builtin",
-                None,
-                vec![
-                    Operand::Var("putchar".into()),
-                    Operand::Var("v".into()),
-                ],
-                "void",
-            ),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter().all(|e| !e.contains("UnsupportedOp")),
-            "call_builtin \"putchar\" should be accepted; got: {:?}",
-            errs
-        );
+#[test]
+    fn call_builtin_io_names_rejected() {
+        for name in ["putchar", "getchar", "input_str"] {
+            let errs = validate_for_jvm(&single_fn_module(vec![
+                IIRInstr::new("call_builtin", None,
+                    vec![Operand::Var(name.into()), Operand::Var("v".into())], "void"),
+                IIRInstr::new("ret_void", None, vec![], "void"),
+            ]));
+            assert!(errs.iter().any(|e| e.contains("UnsupportedOp")), "{name}: {errs:?}");
+        }
     }
-
-    #[test]
-    fn call_builtin_getchar_accepted() {
-        let errs = validate_for_jvm(&single_fn_module(vec![
-            IIRInstr::new(
-                "call_builtin",
-                Some("v".into()),
-                vec![Operand::Var("getchar".into())],
-                "u8",
-            ),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter().all(|e| !e.contains("UnsupportedOp")),
-            "call_builtin \"getchar\" should be accepted; got: {:?}",
-            errs
-        );
-    }
-
-    /// E4-dyn: BASIC string `INPUT A$` lowers to a `str`-typed `call_builtin
-    /// "input_str"` (`BasicRuntime.readLine()`) followed by a `str`-typed `mov`
-    /// into the string slot. Both must clear the whitelist AND the `str`-type
-    /// gate — a `str` result on `call_builtin`/`mov` was previously rejected.
-    #[test]
-    fn call_builtin_input_str_and_str_mov_accepted() {
-        let errs = validate_for_jvm(&single_fn_module(vec![
-            IIRInstr::new(
-                "call_builtin",
-                Some("t".into()),
-                vec![Operand::Var("input_str".into())],
-                "str",
-            ),
-            IIRInstr::new("mov", Some("s".into()), vec![Operand::Var("t".into())], "str"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]));
-        assert!(
-            errs.iter()
-                .all(|e| !e.contains("UnsupportedOp") && !e.contains("UnsupportedType")),
-            "str call_builtin \"input_str\" + str mov should be accepted; got: {:?}",
-            errs
-        );
-    }
-
     #[test]
     fn call_builtin_unknown_name_rejected() {
         // An arbitrary builtin name not in the whitelist must still fail

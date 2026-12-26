@@ -221,38 +221,21 @@ const PUTSTATIC: u8 = 0xB3; // set value of static field (2-byte CP index)
 const BALOAD: u8 = 0x33;
 const BASTORE: u8 = 0x54;
 
-/// Host class name for Brainfuck's I/O builtins and tape storage.
+/// Host class name for Brainfuck's tape storage.
 ///
 /// The host (Java runtime / launcher) must provide a class with this binary
 /// name (slash-separated) containing:
 ///
 ///   * `public static byte[] __tape` — the BF tape (typically 30,000 bytes)
-///   * `public static void putchar(int)` — write one byte to stdout
-///   * `public static int  getchar()`    — read one byte from stdin, or `-1` / `0`
-///     on EOF (BF's interpreter convention is `0`)
 ///
 /// Picking a fixed host class keeps the BF-compiled class self-contained:
 /// no `<clinit>` required on the BF side, and no per-program tape size baked
 /// into the bytecode — the host can dial that knob without recompiling.
+///
+/// There is no host class for text I/O: the compiled class reads and writes
+/// bytes through its own `__iir_host_read_byte` / `__iir_host_write_byte`
+/// (LANG83 A3, LANG108).
 const BF_RUNTIME_CLASS: &str = "env/BFRuntime";
-
-/// Host class name for BASIC's `PRINT` builtin (and future BASIC I/O).
-///
-/// The host (Java runtime / launcher) must provide a class with this binary
-/// name (slash-separated) containing:
-///
-///   * `public static void println(long)` — print a 64-bit integer value
-///     followed by a newline to stdout.
-///
-/// We pick a dedicated class instead of overloading [`BF_RUNTIME_CLASS`]
-/// because BASIC's I/O model (line/value oriented, mostly numeric) differs
-/// from Brainfuck's (byte-stream oriented).  Keeping them separate lets a
-/// JVM launcher provide just one, or stub them independently.
-///
-/// This mirrors the wasm backend's `env.__print_i64` host import (see
-/// `iir-to-wasm` v0.8.0, gap G2): both let BASIC's `PRINT` reach real
-/// backend bytecode by deferring the actual write to the host.
-const BASIC_RUNTIME_CLASS: &str = "env/BasicRuntime";
 
 // ── Comparison and branching ───────────────────────────────────────────────
 const IFEQ: u8 = 0x99;      // branch if TOS int == 0
@@ -667,16 +650,9 @@ fn compute_max_stack(code: &[u8], cp: &[Option<JvmConstantPoolEntry>]) -> Result
 // | `str_concat` | `concat`                 |                                     |
 // | `str_cmp`    | `compareTo`              | chars 0–255 order as unsigned bytes |
 //
-// So only what ENTERS a string (a literal, `input_str`) and what LEAVES one
-// (`print_str`) must know the rule:
-//
-// - a literal's bytes are widened to chars here (`latin1_chunks`);
-// - `print_str` calls the synthetic `__iir_print_str`, which narrows each char
-//   back to a byte with `getBytes("ISO-8859-1")` and writes the bytes to
-//   `System.out` (`PrintStream.print(String)` would encode with the platform
-//   charset, turning the char U+00E9 into the two bytes `C3 A9`);
-// - `input_str`'s host `BasicRuntime.readLine()` appends each input byte as
-//   one `(char)`, which is ISO-8859-1 decoding.
+// So only what ENTERS a string must know the rule: a literal's bytes are
+// widened to chars here (`latin1_chunks`). Text leaves as bytes, one
+// `str_index` at a time, through the core prelude (LANG108).
 
 /// The most bytes one `CONSTANT_Utf8` entry may hold (JVMS §4.4.7: a `u2`).
 const JVM_UTF8_MAX: usize = 65_535;
@@ -758,35 +734,6 @@ fn modified_utf8_str_len(s: &str) -> usize {
             _ => 6, // two surrogates, three bytes each
         })
         .sum()
-}
-
-/// The synthetic `print_str` method (LANG83 PR5b), and its descriptor.
-const PRINT_STR_METHOD: &str = "__iir_print_str";
-const PRINT_STR_DESCRIPTOR: &str = "(Ljava/lang/String;)V";
-
-/// Build `private static void __iir_print_str(String s)`:
-///
-/// ```java
-/// byte[] b = s.getBytes("ISO-8859-1");   // one byte per char (every char < 256)
-/// System.out.write(b, 0, b.length);       // the same PrintStream as print(J)
-/// ```
-///
-/// `getBytes(String)` and `PrintStream.write([BII)V` are Java 1.1 APIs, so a
-/// version-49 class may call them on any JVM. `write` goes through the same
-/// `System.out` buffer as `print(J)` and the host `BFRuntime.putchar`, so the
-/// ordered output stream stays ordered.
-fn build_print_str_method(cp: &mut ConstantPoolBuilder) -> Result<JvmMethodInfo, IIRJvmError> {
-    const S: u8 = 0;
-    const B: u8 = 1;
-    let out = cp.add_fieldref("java/lang/System", "out", "Ljava/io/PrintStream;");
-    let latin1 = cp.add_string("ISO-8859-1");
-    let get_bytes = cp.add_methodref("java/lang/String", "getBytes", "(Ljava/lang/String;)[B");
-    let write = cp.add_methodref("java/io/PrintStream", "write", "([BII)V");
-    let mut b = Bytecode::new();
-    b.op_u8(ALOAD, S).op_u16(LDC_W, latin1).op_u16(INVOKEVIRTUAL, get_bytes).op_u8(ASTORE, B);
-    b.op_u16(GETSTATIC, out).op_u8(ALOAD, B).op(ICONST_0).op_u8(ALOAD, B).op(ARRAYLENGTH);
-    b.op_u16(INVOKEVIRTUAL, write).op(RETURN);
-    synthetic_method(cp, PRINT_STR_METHOD, PRINT_STR_DESCRIPTOR, b, 2)
 }
 
 // ---------------------------------------------------------------------------
@@ -1227,7 +1174,7 @@ fn iir_type_to_jvm(hint: &str) -> Option<JvmType> {
         "closure" => Some(JvmType::Ref),
         // LANG-FULL E4: first string foothold. A `str` value is a JVM reference
         // local so `str_const` can materialise a `java.lang.String` and
-        // `print_str` can pass it to `PrintStream.print(String)`. Richer byte
+        // the string ops can work on it. Richer byte
         // string ops remain unsupported by the validator.
         "str" => Some(JvmType::Ref),
         // LANG-FULL E5: an `array<T>` handle is a JVM primitive-array reference
@@ -2196,7 +2143,7 @@ fn is_narrow_width(hint: &str) -> bool {
 /// Two value models reach this backend (see [`iir_type_to_jvm`]): an exit-code
 /// scalar program is concretized to `i32` (operands are `int`), but a **printing**
 /// program (Oct's `out`, Dartmouth BASIC's `PRINT`) keeps the `i64`/`long` model so
-/// its value can be passed to `print_i64`. Oct's only integer type is `u8`, so a
+/// its value can be passed to a printer. Oct's only integer type is `u8`, so a
 /// printing Oct program emits a narrow-hinted `add`/`~`/… over `long` operands. By
 /// default the narrow hint maps the op to the `int` model (`iadd`), but the operands
 /// are loaded as `long` — an unverifiable mix. Such an op must therefore stay on the
@@ -3071,38 +3018,6 @@ fn lower_function(
                     code.push(I2L);
                 }
                 emit_typed_store(&mut code, dest_slot, dest_type);
-            }
-
-            "print_str" => {
-                if instr.dest.is_some() {
-                    return Err(IIRJvmError::InvalidOperand {
-                        function: fname.clone(),
-                        detail: "print_str is a side-effecting op and must not have a dest".to_string(),
-                    });
-                }
-                let src = match instr.srcs.first() {
-                    Some(Operand::Var(s)) => s,
-                    other => {
-                        return Err(IIRJvmError::InvalidOperand {
-                            function: fname.clone(),
-                            detail: format!("print_str expects a string variable, got {other:?}"),
-                        })
-                    }
-                };
-                let (src_slot, src_type) = lookup_var(src)?;
-                if src_type != JvmType::Ref {
-                    return Err(IIRJvmError::UnsupportedType {
-                        function: fname.clone(),
-                        type_hint: instr.type_hint.clone(),
-                    });
-                }
-                // LANG83 PR5b: the class's own `__iir_print_str`, which writes
-                // one byte per char. `PrintStream.print(String)` encoded with
-                // the platform charset, so the byte 0xE9 came out as C3 A9.
-                emit_aload(&mut code, src_slot);
-                let print_ref = cp.add_methodref(class_name, PRINT_STR_METHOD, PRINT_STR_DESCRIPTOR);
-                code.push(INVOKESTATIC);
-                code.extend_from_slice(&print_ref.to_be_bytes());
             }
 
             // ── label ───────────────────────────────────────────────────────
@@ -4299,19 +4214,14 @@ fn lower_function(
                 emit_typed_store(&mut code, dest_slot, dest_ty);
             }
 
-            // ── call_builtin (Brainfuck putchar / getchar) ───────────────────
+            // ── call_builtin (the lisp predicates) ───────────────────────────
             //
             // The validator (validate.rs) enforces that `srcs[0]` is in
             // [`CALL_BUILTIN_SUPPORTED_NAMES`], so the inner match here only
-            // handles whitelisted names.  Falling off the match indicates a
-            // validator/lowerer drift and returns `UnsupportedOp` as a safety
-            // net.
-            //
-            // | Builtin   | Operand layout                          | Bytecode emitted |
-            // |-----------|------------------------------------------|-------------------|
-            // | `putchar`   | srcs = [Var("putchar"), Var(val)]; no dest    | [l]load val [l2i]; invokestatic env/BFRuntime.putchar(I)V |
-            // | `getchar`   | srcs = [Var("getchar")]; dest = byte slot     | invokestatic env/BFRuntime.getchar()I; istore dest |
-            // | `print_i64` | srcs = [Var("print_i64"), Var(val:i64)]; no dest | lload val; invokestatic env/BasicRuntime.println(J)V |
+            // handles whitelisted names.  No I/O builtin is served: the rich
+            // I/O forms are lowered onto the host byte ops before this backend
+            // runs (LANG108).  Falling off the match returns `UnsupportedOp`
+            // as a safety net.
             "call_builtin" => {
                 let builtin_name = match instr.srcs.first() {
                     Some(Operand::Var(s)) => s.clone(),
@@ -4321,141 +4231,6 @@ fn lower_function(
                     }),
                 };
                 match builtin_name.as_str() {
-                    "putchar" => {
-                        // putchar takes one i32 arg and returns void.
-                        //
-                        // In the narrow i32 value model (expression programs, Brainfuck)
-                        // the char value is an `Int` slot → load with `iload`.
-                        //
-                        // In the wide i64 value model (BASIC `INPUT` + `PRINT`, where
-                        // `input_i64` forces i64 — see BA-JVM-INPUT in `lang-aot`) the
-                        // char value is a `Long` slot → load with `lload` then narrow
-                        // with `l2i` before handing it to `putchar(I)V`.
-                        let val_name = match instr.srcs.get(1) {
-                            Some(Operand::Var(s)) => s.clone(),
-                            _ => return Err(IIRJvmError::InvalidOperand {
-                                function: fname.clone(),
-                                detail: "call_builtin \"putchar\" requires srcs[1] = Operand::Var(val)".to_string(),
-                            }),
-                        };
-                        let (val_slot, val_type) = lookup_var(&val_name)?;
-                        if val_type == JvmType::Long {
-                            emit_lload(&mut code, val_slot);
-                            code.push(L2I);
-                        } else {
-                            emit_iload(&mut code, val_slot);
-                        }
-                        let mref = cp.add_methodref(BF_RUNTIME_CLASS, "putchar", "(I)V");
-                        code.push(INVOKESTATIC);
-                        code.extend_from_slice(&mref.to_be_bytes());
-                    }
-                    "getchar" => {
-                        // getchar takes no args, returns i32 (the byte, or -1/0
-                        // for EOF — host convention).
-                        let dest_name = instr.dest.as_deref().ok_or_else(|| {
-                            IIRJvmError::InvalidOperand {
-                                function: fname.clone(),
-                                detail: "call_builtin \"getchar\" requires a dest register".to_string(),
-                            }
-                        })?;
-                        let (dest_slot, _) = lookup_var(dest_name)?;
-                        let mref = cp.add_methodref(BF_RUNTIME_CLASS, "getchar", "()I");
-                        code.push(INVOKESTATIC);
-                        code.extend_from_slice(&mref.to_be_bytes());
-                        emit_istore(&mut code, dest_slot);
-                    }
-                    "write_i64" => {
-                        // LANG83 PR1b — decimal, NO newline, straight to
-                        // `System.out.print(J)V` (no host class needed). Every
-                        // other output path also ends in `System.out`, so the
-                        // stream stays ordered.
-                        let val_name = match instr.srcs.get(1) {
-                            Some(Operand::Var(s)) => s.clone(),
-                            _ => return Err(IIRJvmError::InvalidOperand {
-                                function: fname.clone(),
-                                detail: "call_builtin \"write_i64\" requires srcs[1] = Operand::Var(val:i64)".to_string(),
-                            }),
-                        };
-                        let (val_slot, val_type) = lookup_var(&val_name)?;
-                        let out_ref = cp.add_fieldref("java/lang/System", "out", "Ljava/io/PrintStream;");
-                        code.push(GETSTATIC);
-                        code.extend_from_slice(&out_ref.to_be_bytes());
-                        emit_typed_load(&mut code, val_slot, val_type);
-                        if val_type == JvmType::Int {
-                            code.push(I2L);
-                        }
-                        let print_ref = cp.add_methodref("java/io/PrintStream", "print", "(J)V");
-                        code.push(INVOKEVIRTUAL);
-                        code.extend_from_slice(&print_ref.to_be_bytes());
-                    }
-                    "print_i64" => {
-                        // print_i64 takes one i64 (`long` on the JVM) arg and
-                        // returns void.  This is BASIC's `PRINT` lowered: the
-                        // value is loaded with `lload` (long load) and then
-                        // we invokestatic the host's `println(J)V` method on
-                        // [`BASIC_RUNTIME_CLASS`].  The host is responsible
-                        // for the actual write — we just hand the long to it.
-                        //
-                        // Mirrors the wasm backend (iir-to-wasm v0.8.0) which
-                        // routes the same builtin to `env.__print_i64`.
-                        let val_name = match instr.srcs.get(1) {
-                            Some(Operand::Var(s)) => s.clone(),
-                            _ => return Err(IIRJvmError::InvalidOperand {
-                                function: fname.clone(),
-                                detail: "call_builtin \"print_i64\" requires srcs[1] = Operand::Var(val:i64)".to_string(),
-                            }),
-                        };
-                        let (val_slot, _) = lookup_var(&val_name)?;
-                        emit_lload(&mut code, val_slot);
-                        let mref = cp.add_methodref(BASIC_RUNTIME_CLASS, "println", "(J)V");
-                        code.push(INVOKESTATIC);
-                        code.extend_from_slice(&mref.to_be_bytes());
-                    }
-                    "input_i64" => {
-                        // input_i64 takes no arguments and returns one i64 (`long`).
-                        // This is BASIC's `INPUT X` lowered: we call the host's
-                        // `readLong()J` static method, which reads one line from stdin
-                        // and parses it as a `long` (0 on EOF / parse failure — the
-                        // same V1 permissive contract as `__twig_input_i64` in C).
-                        // The result sits on the JVM stack as a long; `lstore` moves
-                        // it into `dest`.
-                        let dest_name = builtin_dest(instr, fname, "input_i64")?;
-                        let (dest_slot, _) = lookup_var(dest_name)?;
-                        let mref = cp.add_methodref(BASIC_RUNTIME_CLASS, "readLong", "()J");
-                        code.push(INVOKESTATIC);
-                        code.extend_from_slice(&mref.to_be_bytes());
-                        emit_lstore(&mut code, dest_slot);
-                    }
-                    "input_more" => {
-                        // The host peeks at the same stream used by readLong/readLine.
-                        // Its boolean result uses the IIR i64 host ABI, hence lstore.
-                        let dest_name = builtin_dest(instr, fname, "input_more")?;
-                        let (dest_slot, _) = lookup_var(dest_name)?;
-                        let mref = cp.add_methodref(BASIC_RUNTIME_CLASS, "inputMore", "()J");
-                        code.push(INVOKESTATIC);
-                        code.extend_from_slice(&mref.to_be_bytes());
-                        emit_lstore(&mut code, dest_slot);
-                    }
-                    "input_str" => {
-                        // BASIC string `INPUT A$` (E4-dyn): read a whole line *as
-                        // the string value itself* — no numeric parse, unlike
-                        // `input_i64`. LANG83 PR5b host contract: `readLine()`
-                        // returns one char per input byte (ISO-8859-1), the
-                        // representation every string op here assumes. The host `BasicRuntime.readLine()` returns a
-                        // `java.lang.String`, which is exactly how a `str` value is
-                        // carried on the JVM (`iir_type_to_jvm("str") = Ref`), so the
-                        // returned reference `astore`s straight into the `str`-typed
-                        // dest slot. `PRINT A$` then consumes it via the shared E4
-                        // string path. Like `input_i64` this assumes input is present
-                        // (V1 permissive contract).
-                        let dest_name = builtin_dest(instr, fname, "input_str")?;
-                        let (dest_slot, _) = lookup_var(dest_name)?;
-                        let mref = cp.add_methodref(
-                            BASIC_RUNTIME_CLASS, "readLine", "()Ljava/lang/String;");
-                        code.push(INVOKESTATIC);
-                        code.extend_from_slice(&mref.to_be_bytes());
-                        emit_astore(&mut code, dest_slot);
-                    }
                     // ── McCarthy W4: the lisp predicates (F3–F5). ──
                     //
                     // The structural pass emits these as the *same* backend-agnostic
@@ -6862,17 +6637,6 @@ pub fn lower_iir_to_jvm(
         if uses_exp10 {
             methods.push(build_f64_query_method(&mut cp, &config.class_name, false)?);
         }
-    }
-
-    // ── Step 3d: LANG83 PR5b byte-exact `print_str` ──────────────────────────
-    if module_uses_op(module, "print_str") {
-        if let Some(f) = module.functions.iter().find(|f| f.name == PRINT_STR_METHOD) {
-            return Err(IIRJvmError::InvalidOperand {
-                function: f.name.clone(),
-                detail: format!("a module function may not take the synthetic method name {PRINT_STR_METHOD}"),
-            });
-        }
-        methods.push(build_print_str_method(&mut cp)?);
     }
 
     // ── Step 3e: LANG83 A3 host byte methods ─────────────────────────────────

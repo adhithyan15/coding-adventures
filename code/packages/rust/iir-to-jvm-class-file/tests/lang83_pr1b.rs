@@ -1,5 +1,5 @@
 //! LANG83 PR1b on the JVM backend: bytecode shape of `i64_div_floor`,
-//! `i64_mod_floor`, `trap` and `write_i64` — and of the PR4 overflow-checked
+//! `i64_mod_floor` and `trap` — and of the PR4 overflow-checked
 //! `i64_add_ovf`, `i64_sub_ovf`, `i64_mul_ovf`, `i64_neg_ovf` (end of file).
 //!
 //! Execution on a real `java` (with the class-file verifier on) is proven by
@@ -177,21 +177,34 @@ fn trap_flushes_then_throws_a_runtime_exception_naming_the_kind() {
 }
 
 #[test]
-fn write_i64_prints_through_system_out_without_a_newline() {
-    let class = lower(
-        vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-5)], "i64"),
-            IIRInstr::new("call_builtin", None, vec![v("write_i64"), v("n")], "void"),
-            IIRInstr::new("ret", None, vec![v("n")], "i64"),
-        ],
-        vec![],
-    );
-    let code = main_code(&class);
-    let calls: Vec<String> = refs(&class, &code, INVOKEVIRTUAL).into_iter().map(|(_, m)| m).collect();
-    assert_eq!(calls, ["java/io/PrintStream.print:(J)V"]);
-    assert!(refs(&class, &code, INVOKESTATIC).is_empty(), "no host runtime class needed");
+fn an_unlowered_io_builtin_is_a_typed_refusal() {
+    // LANG108: no I/O builtin, and no `print_str` op, is this back end's.  One
+    // that arrives skipped the core lowering and is refused by name.
+    for name in ["print_i64", "write_i64", "putchar", "getchar", "input_i64", "input_more", "input_str", "print_str"] {
+        let instr = if name == "print_str" {
+            IIRInstr::new("print_str", None, vec![v("n")], "void")
+        } else {
+            IIRInstr::new("call_builtin", None, vec![v(name), v("n")], "void")
+        };
+        let module = IIRModule {
+            name: "io".into(),
+            functions: vec![IIRFunction::new("main", vec![], "i64", vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-5)], "i64"),
+                instr,
+                IIRInstr::new("ret", None, vec![v("n")], "i64"),
+            ])],
+            entry_point: Some("main".into()),
+            language: "test".into(),
+            exports: vec![],
+            imports: vec![],
+            release: None,
+            str_max_bytes: None,
+        };
+        let errors = validate_for_jvm(&module);
+        assert!(errors.iter().any(|e| e.starts_with("UnsupportedOp") && e.contains(name)), "{name}: {errors:?}");
+        assert!(lower_iir_to_jvm(&module, &IIRJvmConfig::new("Main")).is_err(), "{name}");
+    }
 }
-
 #[test]
 fn unregistered_trap_kind_is_refused() {
     let module = IIRModule {

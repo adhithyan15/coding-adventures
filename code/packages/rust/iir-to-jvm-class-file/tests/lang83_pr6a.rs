@@ -32,8 +32,7 @@ fn base() -> IIRModule {
     writes("write_i64", &[])
 }
 
-/// `main() -> i64`: `builtin(x); print_str("\n")` for every value. (`print_str`
-/// is `System.out.print`; `putchar` would need the `env.BFRuntime` host class.)
+/// `main() -> i64`: `builtin(x); print_str("\n")` for every value.
 fn writes(builtin: &str, values: &[f64]) -> IIRModule {
     let mut body = vec![IIRInstr::new("str_const", Some("nl".into()), vec![Operand::Str("\n".into())], "str")];
     for (i, x) in values.iter().enumerate() {
@@ -56,8 +55,11 @@ fn writes(builtin: &str, values: &[f64]) -> IIRModule {
     }
 }
 
+/// Lower the output builtins onto the core prelude (LANG108), then to JVM.
 fn lower(m: &IIRModule) -> JvmClassFile {
-    lower_iir_to_jvm(m, &IIRJvmConfig::new("Main")).expect("lowers")
+    let mut m = m.clone();
+    iir_builtin_lowering::lower_core_io(&mut m).expect("core I/O lowering");
+    lower_iir_to_jvm(&m, &IIRJvmConfig::new("Main")).expect("lowers")
 }
 
 fn utf8(cp: &[Option<Cp>], i: u16) -> String {

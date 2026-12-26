@@ -8627,6 +8627,7 @@ name = "iir-to-jvm-class-file"
 version = "0.37.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "jvm-class-file",
 ]
