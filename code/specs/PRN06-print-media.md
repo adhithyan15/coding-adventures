@@ -89,7 +89,8 @@ device prints whatever is in it. The safe area is the inscribed region:
 | `Ellipse` | side kept is `floor(size * 7071 / 10_000)`, one less if `size - kept` is odd, so it centres exactly (an off-centre side can put a corner outside) |
 | `Outline` | the stated `safe` rectangle |
 
-Integer arithmetic, rounding inward, so two targets agree exactly. A barcode and
+Integer arithmetic, rounding inward, so two targets agree exactly. An ellipse
+axis of `Hmm(1)` has no room: its area is empty (and so not centred). A barcode and
 its quiet zones must lie inside the safe area (PRN13).
 
 ### Orientation
@@ -136,15 +137,17 @@ pub enum MediaError {
   compares every field.
 - `parse_pwg_name` reads `class_name_WxHunit` with unit `mm` or `in` and decimal
   dimensions, for example `iso_a4_210x297mm` or `na_letter_8.5x11in`, using
-  integer arithmetic.
+  integer arithmetic, rounded half up to a whole `Hmm`.
 - `ResolvedMedia` comes from the **driver's** tables, not from `margins`, because
   pixel pitch and head offsets are device facts. Example: 62 mm continuous tape
   on a 720-dot, 300 dpi head prints 696 dots (PRN04), although 732 dots fit the
   tape.
 
-Named standard sizes (ISO A, North American letter and legal, common roll
-widths) are constructors in `media::standard`, a fixed table checked against
-`parse_pwg_name`.
+Standard sizes are constructors in `print_media::standard`. The sheets (ISO A4,
+A5 and A6, North American letter and legal) carry their PWG names, each checked
+against `parse_pwg_name`. Rolls have no table: `standard::continuous_roll(width,
+min, max)` builds one of any width, without a name. All of them are black with no
+margins.
 
 ## Properties (E3)
 
