@@ -254,6 +254,13 @@ fn integers_are_the_same_bytes_in_any_locale() {
         builtin(None, "print_i64", &["m"], "void"),
         IIRInstr::new("ret", None, vec![var("n")], "i64"),
     ]);
+    // .NET on Windows takes its culture from the user's regional settings, not
+    // from `LC_ALL`/`LANG`, so these environment variables cannot select a
+    // culture there. Rather than fail the culture probe below, say so and skip.
+    if cfg!(windows) {
+        eprintln!("skipped: LC_ALL does not select the .NET culture on Windows");
+        return;
+    }
     let (input, expected) = (b"-42\n+5\n", b"-42\n-425\n");
     assert_eq!(on_vm(module.clone(), input), expected, "VM, the reference");
     let il = compile_iir_to_cil_text(module, "Main").expect("emit .il");
