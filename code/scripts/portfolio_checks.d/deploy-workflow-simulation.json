@@ -1,0 +1,6 @@
+{
+  "description": "Deploy workflows keep their failure-handling invariants on a fake GitHub Actions runner (CI-S18).",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_deploy_workflow_simulation.py"]
+  ]
+}
