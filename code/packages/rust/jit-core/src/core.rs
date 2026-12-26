@@ -1051,7 +1051,7 @@ impl JITCore {
     ///   the callee is the function this was compiled from
     ///   one argument per parameter, each of the declared kind
     ///   no VM limit or mode that compiled code ignores
-    ///   no `ret_void` whose unwritten destination a result would fill
+    ///   not both `ret` and `ret_void` when the call has a destination
     /// ```
     ///
     /// It also FAILS CLOSED: right after the run it drains the backend's error
@@ -1071,14 +1071,18 @@ impl JITCore {
         let limit_hit = Arc::clone(&ledger.limit_hit);
         let backend = Arc::clone(&self.backend);
         let default_limits = self.default_limits;
-        let may_return_void = source.instructions.iter().any(|i| i.op == "ret_void");
+        // One writes the destination and the other does not, and a compiled
+        // run does not say which it took. (With `ret_void` alone, vm-core
+        // writes nothing.)
+        let returns = |op| source.instructions.iter().any(|i| i.op == op);
+        let mixed_returns = returns("ret") && returns("ret_void");
 
         vm.register_jit_handler(fn_name, move |call: &JitCall<'_>| {
             if !same_source(&source, call.callee)
                 || !arguments_match(&source.params, call.args)
                 || VmLimits::of_call(call) != default_limits
                 || (call.u8_wrap && !backend.honours_u8_wrap())
-                || (call.has_dest && may_return_void)
+                || (call.has_dest && mixed_returns)
             {
                 return Ok(None);
             }

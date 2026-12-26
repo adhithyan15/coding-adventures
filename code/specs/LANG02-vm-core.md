@@ -369,7 +369,7 @@ pub type JitHandler =
 
 | return | meaning |
 |---|---|
-| `Ok(Some(v))` | the compiled code ran; `v` is written to the destination |
+| `Ok(Some(v))` | the compiled code ran; `v` is written to the destination, unless the callee returns only by `ret_void` |
 | `Ok(None)` | declined before any side effect; the call is interpreted |
 | `Err(e)` | the compiled code failed; the program stops at the `call` |
 
