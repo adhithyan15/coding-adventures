@@ -351,3 +351,37 @@ fn a_torn_step_refuses_a_cancel_until_recover() {
     assert!(out.cancel(second));
     assert_eq!((out.queued_effects(), out.torn_steps()), (0, 1));
 }
+
+/// [`Outbox::recover`] from inside a step does nothing: the step is running,
+/// not torn, so what it cancelled still applies when it commits.
+#[test]
+fn recover_inside_a_step_does_nothing() {
+    struct Recovers;
+    impl Machine for Recovers {
+        type Input = ();
+        type Effect = Chunk;
+        type Event = ();
+        fn lapsed(_: Lapsed<()>) {}
+        fn handle(&mut self, (): (), _: Ticks, out: &mut Outbox<Chunk, ()>) {
+            if out.accepted() == 0 && out.owed_reports() == 0 {
+                let id = out.effect(Chunk(1, Ticks(u64::MAX)));
+                assert!(out.cancel(id));
+                out.recover();
+            }
+        }
+    }
+    impl Driver<Recovers> for () {
+        fn now(&mut self) -> Ticks {
+            Ticks(1)
+        }
+        fn perform(&mut self, _: EffectId, _: Chunk) {
+            unreachable!("it was cancelled")
+        }
+        fn wait_until(&mut self, _: Ticks) {}
+        fn event(&mut self, _: &()) {}
+    }
+    let mut out = Outbox::new();
+    let end = run_blocking(&mut Recovers, &mut (), &mut out, &mut Some(()), 20);
+    assert_eq!(end, End::Idle);
+    assert_eq!((out.accepted(), out.torn_steps()), (1, 0));
+}
