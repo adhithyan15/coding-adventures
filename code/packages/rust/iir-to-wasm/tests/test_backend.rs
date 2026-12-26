@@ -1152,7 +1152,7 @@ fn emit_i32_rem_s() {
 // `field_store`, `is_null`, `const ref<LispyPair>`) lower correctly to
 // WasmGC bytecode.
 
-// Test 11.1 — alloc ref<LispyPair> emits ref.null none (0xD0 0x0F)
+// Test 11.1 — alloc ref<LispyPair> emits ref.null none (0xD0 0x71)
 #[test]
 fn gc_alloc_emits_ref_null_none() {
     let m = module_one("make_nil", vec![], "void", vec![
@@ -1160,10 +1160,10 @@ fn gc_alloc_emits_ref_null_none() {
         IIRInstr::new("ret_void", None, vec![], "void"),
     ]);
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
-    // ref.null none = [0xD0, 0x0F]
+    // ref.null none = [0xD0, 0x71]
     let code = &wm.code[0].code;
-    assert!(code.windows(2).any(|w| w == [0xD0, 0x0F]),
-        "alloc should emit ref.null none (0xD0 0x0F); code: {:?}", code);
+    assert!(code.windows(2).any(|w| w == [0xD0, 0x71]),
+        "alloc should emit ref.null none (0xD0 0x71); code: {:?}", code);
 }
 
 // Test 11.2 — field_load index 0 (car) emits struct.get prefix (0xFB 0x02)
@@ -1254,8 +1254,8 @@ fn gc_const_ref_nil_emits_ref_null() {
     ]);
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
-    // ref.null none = [0xD0, 0x0F]
-    assert!(code.windows(2).any(|w| w == [0xD0, 0x0F]),
+    // ref.null none = [0xD0, 0x71]
+    assert!(code.windows(2).any(|w| w == [0xD0, 0x71]),
         "const ref<LispyPair> should emit ref.null none; code: {:?}", code);
 }
 
