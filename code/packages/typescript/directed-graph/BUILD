@@ -1,5 +1,8 @@
-npm ci --prefix ../test-bootstrap --silent
-npm run build --prefix ../test-bootstrap
+# needs-toolchain: python
+# Builds and type-checks only. The tests live in
+# code/programs/typescript/directed-graph-test-cli, which depends on this
+# package and is therefore rebuilt whenever it changes.
 npm ci --quiet
+# The source list in tsconfig.json must match src/ exactly.
+python3 ../../../scripts/check_source_list.py .
 npm run build
-npm test

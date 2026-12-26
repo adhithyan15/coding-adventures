@@ -3,6 +3,14 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod report;
+
+pub use report::{
+    ReconcileEvent, ReconcileObserver, StorageCause, MAX_TRANSITIONS_PER_WINDOW,
+    STORAGE_ENTER_TICKS, STORAGE_LEAVE_TICKS, SUMMARY_TICKS,
+};
+use report::{ReportTracker, Tick};
+
 use chief_of_staff_daemon_api::{
     bind_daemon, BindAddress, ChiefControlPlane, ControlPlaneError, DaemonApi, DaemonSession,
     SessionAuthorizer,
@@ -98,6 +106,7 @@ where
     websocket: WebSocketRuntime<P, DaemonSession<A::Session>>,
     api: Arc<DaemonApi<C, A>>,
     schedule: ReconcileSchedule,
+    observer: Arc<dyn ReconcileObserver>,
 }
 
 impl<P, C, A> ChiefDaemonRuntime<P, C, A>
@@ -107,19 +116,22 @@ where
     A: SessionAuthorizer + Send + Sync + 'static,
     A::Session: Send + 'static,
 {
-    /// Bind the caller-supplied API and schedule to an explicit listener.
+    /// Bind the caller-supplied API, schedule and reconcile observer to an
+    /// explicit listener.
     pub fn bind(
         platform: P,
         address: BindAddress,
         options: WebSocketServerOptions,
         api: Arc<DaemonApi<C, A>>,
         schedule: ReconcileSchedule,
+        observer: Arc<dyn ReconcileObserver>,
     ) -> Result<Self, DaemonRuntimeError> {
         let websocket = bind_daemon(platform, address, options, Arc::clone(&api))?;
         Ok(Self {
             websocket,
             api,
             schedule,
+            observer,
         })
     }
 
@@ -135,8 +147,12 @@ where
 
     /// Reconcile once before serving, then run periodic fail-closed convergence.
     pub fn serve(&mut self) -> Result<(), DaemonRuntimeError> {
-        self.api
-            .reconcile_once()
+        let mut reports = Reports {
+            tracker: ReportTracker::default(),
+            observer: Arc::clone(&self.observer),
+        };
+        reports
+            .tick(&self.api)
             .map_err(DaemonRuntimeError::Reconciliation)?;
 
         let state = Arc::new((Mutex::new(SchedulerState::default()), Condvar::new()));
@@ -145,6 +161,7 @@ where
             self.schedule,
             Arc::clone(&state),
             self.websocket.stop_handle(),
+            reports,
         )?;
         let transport_result = self.websocket.serve();
         request_scheduler_stop(&state);
@@ -159,11 +176,48 @@ where
     }
 }
 
+/// One scheduled tick and whatever it has to say.
+///
+/// The startup tick and the loop share this, so both are heard, and they share
+/// one tracker, so a failure found at startup is not announced a second time.
+struct Reports {
+    tracker: ReportTracker,
+    observer: Arc<dyn ReconcileObserver>,
+}
+
+impl Reports {
+    fn tick<C, A>(&mut self, api: &DaemonApi<C, A>) -> Result<(), ControlPlaneError>
+    where
+        C: ChiefControlPlane,
+        A: SessionAuthorizer,
+    {
+        // The API's lock is released before the observer runs, so a slow sink
+        // cannot hold up operator requests.
+        let report = api.reconcile_scheduled().inspect_err(|error| {
+            // The registry could not be listed, or worse. The daemon is about
+            // to stop (fail closed); say why first.
+            // Only an internal failure can be the storage; a regressed clock
+            // (the one `Conflict` a tick can produce) is not.
+            self.observer.observe(&match error {
+                ControlPlaneError::Internal => {
+                    ReconcileEvent::StorageUnhealthy(StorageCause::TickFailed(*error))
+                }
+                _ => ReconcileEvent::TickFailed(*error),
+            });
+        })?;
+        for event in self.tracker.observe(&Tick::from(&report)) {
+            self.observer.observe(&event);
+        }
+        Ok(())
+    }
+}
+
 fn spawn_scheduler<C, A>(
     api: Arc<DaemonApi<C, A>>,
     schedule: ReconcileSchedule,
     state: Arc<(Mutex<SchedulerState>, Condvar)>,
     server_stop: StopHandle,
+    reports: Reports,
 ) -> Result<JoinHandle<()>, DaemonRuntimeError>
 where
     C: ChiefControlPlane + Send + 'static,
@@ -175,7 +229,7 @@ where
             let panic_state = Arc::clone(&state);
             let panic_stop = server_stop.clone();
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                scheduler_loop(api, schedule, state, server_stop);
+                scheduler_loop(api, schedule, state, server_stop, reports);
             }));
             if let Err(payload) = result {
                 request_scheduler_stop(&panic_state);
@@ -191,6 +245,7 @@ fn scheduler_loop<C, A>(
     schedule: ReconcileSchedule,
     state: Arc<(Mutex<SchedulerState>, Condvar)>,
     server_stop: StopHandle,
+    mut reports: Reports,
 ) where
     C: ChiefControlPlane,
     A: SessionAuthorizer,
@@ -206,7 +261,7 @@ fn scheduler_loop<C, A>(
         }
         drop(guard);
 
-        if let Err(error) = api.reconcile_once() {
+        if let Err(error) = reports.tick(&api) {
             let mut guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             guard.failure = Some(error);
             guard.stopped = true;
@@ -271,7 +326,20 @@ mod tests {
         }
     }
 
+    /// What a scripted control plane does on each scheduled tick.
+    type Script = Box<dyn FnMut() -> Result<ReconcileReport, ControlPlaneError> + Send>;
+
+    #[derive(Default)]
+    struct RecordingObserver(Mutex<Vec<ReconcileEvent>>);
+
+    impl ReconcileObserver for RecordingObserver {
+        fn observe(&self, event: &ReconcileEvent) {
+            self.0.lock().unwrap().push(event.clone());
+        }
+    }
+
     struct CountingControlPlane {
+        script: Option<Script>,
         reconciliations: Arc<AtomicUsize>,
         fail_at: usize,
         panic_at: usize,
@@ -280,6 +348,7 @@ mod tests {
     impl CountingControlPlane {
         fn new(reconciliations: Arc<AtomicUsize>, fail_at: usize) -> Self {
             Self {
+                script: None,
                 reconciliations,
                 fail_at,
                 panic_at: usize::MAX,
@@ -288,6 +357,7 @@ mod tests {
 
         fn panicking_at(reconciliations: Arc<AtomicUsize>, panic_at: usize) -> Self {
             Self {
+                script: None,
                 reconciliations,
                 fail_at: usize::MAX,
                 panic_at,
@@ -331,6 +401,13 @@ mod tests {
                 Err(ControlPlaneError::Internal)
             } else {
                 Ok(ReconcileReport::empty())
+            }
+        }
+
+        fn reconcile_scheduled(&mut self) -> Result<ReconcileReport, ControlPlaneError> {
+            match self.script.as_mut() {
+                Some(script) => script(),
+                None => self.reconcile_once(),
             }
         }
 
@@ -400,8 +477,80 @@ mod tests {
             WebSocketServerOptions::default(),
             api,
             ReconcileSchedule::new(interval).unwrap(),
+            Arc::new(RecordingObserver::default()),
         )
         .unwrap()
+    }
+
+    // Reports with failed hosts in them can only be built by a real
+    // reconciler over real storage, so the tests that carry one from the
+    // registry to the sink live with the composing crate, in
+    // `chief-of-staff-daemon/tests/reconcile_reporting.rs`. Here: the wiring.
+
+    /// Serve until the scripted tick fails, and return what the observer heard.
+    fn events_from_serving(healthy_ticks: usize) -> (Vec<ReconcileEvent>, usize) {
+        events_from_failing(healthy_ticks, ControlPlaneError::Internal)
+    }
+
+    fn events_from_failing(
+        healthy_ticks: usize,
+        error: ControlPlaneError,
+    ) -> (Vec<ReconcileEvent>, usize) {
+        let operator_ticks = Arc::new(AtomicUsize::new(0));
+        // An operator tick fails at once, so a scheduler that took it would end
+        // `serve` (and fail the assertion) instead of running forever.
+        let mut control_plane = CountingControlPlane::new(Arc::clone(&operator_ticks), 1);
+        let mut count = 0;
+        control_plane.script = Some(Box::new(move || {
+            count += 1;
+            if count > healthy_ticks {
+                Err(error)
+            } else {
+                Ok(ReconcileReport::empty())
+            }
+        }));
+        let observer = Arc::new(RecordingObserver::default());
+        let sink: Arc<dyn ReconcileObserver> = observer.clone();
+        let mut runtime = ChiefDaemonRuntime::bind(
+            host_platform(),
+            BindAddress::Ip("127.0.0.1:0".parse().unwrap()),
+            WebSocketServerOptions::default(),
+            Arc::new(DaemonApi::new(control_plane, TestAuthorizer)),
+            ReconcileSchedule::new(Duration::from_millis(1)).unwrap(),
+            sink,
+        )
+        .unwrap();
+        assert!(matches!(
+            runtime.serve(),
+            Err(DaemonRuntimeError::Reconciliation(_))
+        ));
+        let events = observer.0.lock().unwrap().clone();
+        (events, operator_ticks.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_tick_that_fails_as_a_whole_is_reported_before_the_daemon_stops() {
+        let expected = [ReconcileEvent::StorageUnhealthy(StorageCause::TickFailed(
+            ControlPlaneError::Internal,
+        ))];
+        // At startup, and from the background loop.
+        for healthy_ticks in [0, 3] {
+            assert_eq!(events_from_serving(healthy_ticks).0, expected);
+        }
+    }
+
+    #[test]
+    fn a_tick_failure_that_is_not_storage_is_not_called_storage() {
+        assert_eq!(
+            events_from_failing(1, ControlPlaneError::Conflict).0,
+            [ReconcileEvent::TickFailed(ControlPlaneError::Conflict)]
+        );
+    }
+
+    #[test]
+    fn the_scheduler_never_takes_the_operators_tick() {
+        // The operator's tick forgets backoff, so the scheduler must not use it.
+        assert_eq!(events_from_serving(3).1, 0);
     }
 
     #[test]

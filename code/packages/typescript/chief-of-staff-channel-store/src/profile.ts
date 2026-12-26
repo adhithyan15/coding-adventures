@@ -67,6 +67,36 @@ export class ChannelProfileError extends Error {
   }
 }
 
+/**
+ * A one-call append failed and could not settle its own reservation (D18P,
+ * "One-call append").
+ *
+ * Two things went wrong, so both are kept: `cause` is why the commit failed
+ * and `release` is why the reservation could not then be settled. The portable
+ * `code` is the commit's, because that is what the operation failed with.
+ *
+ * The channel may still refuse appends with `pending_append`. Once storage
+ * recovers, pass this error's `sequence` to `abandonPendingAt`; it consumes
+ * that sequence and removes nothing. Never recover with the unconditional
+ * `abandonPending()`: another writer may hold a newer reservation by then, and
+ * it would be consumed instead. Whether the message was stored may be unknown,
+ * so read that sequence before publishing the same payload again.
+ */
+export class ReservationNotReleasedError extends ChannelProfileError {
+  readonly sequence: bigint;
+  readonly release: ChannelProfileError;
+
+  constructor(sequence: bigint, cause: unknown, release: ChannelProfileError) {
+    super(cause instanceof ChannelProfileError ? cause.code : "storage_error");
+    this.name = "ReservationNotReleasedError";
+    // Codes only: like every D18P error, this message carries no secret bytes.
+    this.message = `${this.code}; the reservation at sequence ${sequence} was not released: ${release.code}`;
+    this.sequence = sequence;
+    this.cause = cause;
+    this.release = release;
+  }
+}
+
 export type ChannelLifecycle = "active" | "destroyed";
 
 export interface OriginatorIdentity {

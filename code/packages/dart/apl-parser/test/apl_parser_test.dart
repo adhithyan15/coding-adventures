@@ -115,27 +115,31 @@ void main() {
     });
 
     test('nesting up to cap still parses', () {
+      // One less than the reference's 47/48: a probe that cannot
+      // match is refused at the cap here, and the refusal is fatal
+      // (#22210; see `maxRuleDepth`).
       expect(
-        tryParseApl(nestedParenSource(47)),
+        tryParseApl(nestedParenSource(46)),
         isNotNull,
-        reason: '47 levels must stay under the cap',
+        reason: '46 levels must stay under the cap',
       );
-      final ast = tryParseApl(nestedParenSource(47))!;
+      final ast = tryParseApl(nestedParenSource(46))!;
       expect(ast.ruleName, equals('program'));
       expect(
-        tryParseApl(nestedParenSource(48)),
+        tryParseApl(nestedParenSource(47)),
         isNull,
         reason: 'one nesting level past the cap must fail',
       );
     });
 
     test('flat chain up to cap still parses', () {
-      // 94 terms is the measured safe limit at cap 100 — the binding
-      // constraint the value was corrected against.
-      final ast = tryParseApl(flatChainSource(94))!;
+      // 93 terms is the measured safe limit at cap 100 — the binding
+      // constraint the value was corrected against. One less than the
+      // reference's 94/95, for the reason given at `maxRuleDepth`.
+      final ast = tryParseApl(flatChainSource(93))!;
       expect(ast.ruleName, equals('program'));
       expect(
-        tryParseApl(flatChainSource(95)),
+        tryParseApl(flatChainSource(94)),
         isNull,
         reason: 'one chain term past the cap must fail',
       );

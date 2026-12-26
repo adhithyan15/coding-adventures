@@ -1,5 +1,3 @@
-//! Home Assistant-compatible local HTTP API routes for the smart-home platform.
-//!
 //! The crate builds `web-core::WebApp` routes over runtime-owned smart-home
 //! registry snapshots. It deliberately uses the repo's own HTTP server stack;
 //! service calls are wired through runtime command authorization instead of a
@@ -24,13 +22,14 @@ use smart_home_core::{
 };
 use smart_home_dashboard_core::NativeDashboardManifest;
 use smart_home_runtime::{
-    DesiredEntityState, DesiredStateQuery, PairingSessionStatus, RuntimeAuthorizationDecisionQuery,
-    RuntimeAuthorizationDecisionSort, RuntimeCapabilityGrantQuery, RuntimeCapabilityGrantScopeKind,
-    RuntimeCapabilityGrantSort, RuntimeClearDesiredStateToolOutput,
-    RuntimeClearDesiredStateToolRequest, RuntimeCommandResultQuery, RuntimeCommandResultRecord,
-    RuntimeCommandResultSort, RuntimeCommandToolRequest, RuntimeError, RuntimeEvent,
-    RuntimeEventCheckpoint, RuntimeEventFilter, RuntimeEventLogEntry, RuntimeEventQuery,
-    RuntimeEventSort, RuntimePairingSession, RuntimePairingSessionId, RuntimePairingSessionQuery,
+    CommandDispatcher, DesiredEntityState, DesiredStateQuery, NoCommandDispatcher,
+    PairingSessionStatus, RuntimeAuthorizationDecisionQuery, RuntimeAuthorizationDecisionSort,
+    RuntimeCapabilityGrantQuery, RuntimeCapabilityGrantScopeKind, RuntimeCapabilityGrantSort,
+    RuntimeClearDesiredStateToolOutput, RuntimeClearDesiredStateToolRequest,
+    RuntimeCommandResultQuery, RuntimeCommandResultRecord, RuntimeCommandResultSort,
+    RuntimeCommandToolRequest, RuntimeError, RuntimeEvent, RuntimeEventCheckpoint,
+    RuntimeEventFilter, RuntimeEventLogEntry, RuntimeEventQuery, RuntimeEventSort,
+    RuntimePairingSession, RuntimePairingSessionId, RuntimePairingSessionQuery,
     RuntimePairingSessionSort, RuntimeReadSnapshot, RuntimeRoomQuery, RuntimeRoomSort,
     RuntimeRoomSummary, RuntimeSetDesiredStateToolOutput, RuntimeSetDesiredStateToolRequest,
     SmartHomeRuntime,
@@ -712,6 +711,7 @@ const DASHBOARD_HTML: &str = r##"<!doctype html>
               <option value="rejected">Rejected</option>
               <option value="timed_out">Timed out</option>
               <option value="failed">Failed</option>
+              <option value="not_dispatched">Not dispatched</option>
             </select>
           </label>
           <label>Command ID
@@ -1384,9 +1384,13 @@ const DASHBOARD_HTML: &str = r##"<!doctype html>
       state: stateDetailUrl({home_assistant_entity_id: entityId}),
       history: `/api/smart_home/state_history?entity_id=${encodeURIComponent(entityId)}`
     });
+    const hasUnsentCommand = (body) =>
+      (body?.results || []).some((result) => result.status === "not_dispatched");
+    const commandOutcome = (body) =>
+      hasUnsentCommand(body) ? "not dispatched" : "accepted";
     const renderActionDetail = (label, url, status, ok, body, followUp) => {
       renderDetail(label, url, status, ok, {
-        accepted: ok,
+        accepted: ok && !hasUnsentCommand(body),
         response: body,
         follow_up: followUp
       });
@@ -2080,21 +2084,21 @@ const DASHBOARD_HTML: &str = r##"<!doctype html>
             body.brightness_pct = input ? Number(input.value) : 100;
           }
           const url = `/api/services/light/${serviceButton.dataset.service}`;
-          await actionJson(url, {
+          const outcome = await actionJson(url, {
             method: "POST",
             headers: {"content-type": "application/json"},
             body: JSON.stringify(body)
           }, `light.${serviceButton.dataset.service} response`, (responseBody) =>
             commandActionFollowUp(responseBody, serviceButton.dataset.entity)
           );
-          log(`${serviceButton.dataset.service} accepted for ${serviceButton.dataset.entity}`);
+          log(`${serviceButton.dataset.service} ${commandOutcome(outcome)} for ${serviceButton.dataset.entity}`);
         } else if (sceneButton) {
-          await actionJson("/api/services/scene/turn_on", {
+          const outcome = await actionJson("/api/services/scene/turn_on", {
             method: "POST",
             headers: {"content-type": "application/json"},
             body: JSON.stringify({entity_id: sceneButton.dataset.scene})
           }, "scene.turn_on response", commandActionFollowUp);
-          log(`scene.turn_on accepted for ${sceneButton.dataset.scene}`);
+          log(`scene.turn_on ${commandOutcome(outcome)} for ${sceneButton.dataset.scene}`);
         } else if (clearDesiredButton) {
           const entityId = clearDesiredButton.dataset.clearDesired;
           const url = `/api/smart_home/desired_states/${encodeURIComponent(entityId)}`;
@@ -2283,6 +2287,7 @@ pub struct SmartHomePlatformHttpRuntime {
     clock: RuntimeClock,
     mutation_persistence: Option<RuntimeMutationPersistence>,
     automation_persistence: Option<AutomationMutationPersistence>,
+    command_dispatcher: Arc<dyn CommandDispatcher>,
 }
 
 impl SmartHomePlatformHttpRuntime {
@@ -2304,7 +2309,18 @@ impl SmartHomePlatformHttpRuntime {
             clock: RuntimeClock::infallible(|| 0),
             mutation_persistence: None,
             automation_persistence: None,
+            command_dispatcher: Arc::new(NoCommandDispatcher),
         }
+    }
+
+    /// Say which service-route commands the application will really send.
+    ///
+    /// Without this, service calls are recorded as `not_dispatched` and device
+    /// state is left alone. Automations take their own dispatcher, on the
+    /// [`SmartHomeAutomationRuntime`] itself.
+    pub fn with_command_dispatcher(mut self, dispatcher: Arc<dyn CommandDispatcher>) -> Self {
+        self.command_dispatcher = dispatcher;
+        self
     }
 
     pub fn with_event_types(
@@ -6186,7 +6202,7 @@ fn runtime_smoke_checks(
             false,
             200,
             None,
-            "Command-result audit route can confirm accepted command outcomes after the POST probe.",
+            "Command-result audit route can confirm the command outcome after the POST probe.",
         ),
         runtime_smoke_check(
             "authorization_audit",
@@ -6737,12 +6753,13 @@ fn command_result_summary_json(
     summary: &smart_home_runtime::RuntimeCommandResultSummary,
 ) -> String {
     format!(
-        "{{\"total_results\":{},\"accepted_results\":{},\"rejected_results\":{},\"timed_out_results\":{},\"failed_results\":{},\"first_sequence\":{},\"latest_sequence\":{},\"next_sequence\":{}}}",
+        "{{\"total_results\":{},\"accepted_results\":{},\"rejected_results\":{},\"timed_out_results\":{},\"failed_results\":{},\"not_dispatched_results\":{},\"first_sequence\":{},\"latest_sequence\":{},\"next_sequence\":{}}}",
         summary.total_results,
         summary.accepted_results,
         summary.rejected_results,
         summary.timed_out_results,
         summary.failed_results,
+        summary.not_dispatched_results,
         optional_u64_json(summary.first_sequence),
         optional_u64_json(summary.latest_sequence),
         summary.next_checkpoint.next_sequence(),
@@ -9547,7 +9564,12 @@ fn service_call_response(
             request = request.with_timeout_ms(timeout_ms);
         }
 
-        match runtime_guard.execute_command_tool(runtime.principal_id.clone(), request, now_ms) {
+        match runtime_guard.execute_command_tool_with(
+            runtime.command_dispatcher.as_ref(),
+            runtime.principal_id.clone(),
+            request,
+            now_ms,
+        ) {
             Ok(result) => results.push(result),
             Err(error) => {
                 *runtime_guard = previous;
@@ -10226,6 +10248,7 @@ fn command_status_label(status: CommandStatus) -> &'static str {
         CommandStatus::Rejected => "rejected",
         CommandStatus::TimedOut => "timed_out",
         CommandStatus::Failed => "failed",
+        CommandStatus::NotDispatched => "not_dispatched",
     }
 }
 
@@ -10235,6 +10258,7 @@ fn command_status_from_label(status: &str) -> Result<CommandStatus, ApiError> {
         "rejected" => Ok(CommandStatus::Rejected),
         "timed_out" => Ok(CommandStatus::TimedOut),
         "failed" => Ok(CommandStatus::Failed),
+        "not_dispatched" => Ok(CommandStatus::NotDispatched),
         other => Err(ApiError::bad_request(format!(
             "unsupported command status `{other}`"
         ))),
@@ -10677,7 +10701,10 @@ fn runtime_error_to_api_error(error: RuntimeError) -> ApiError {
         }
         RuntimeError::UnsupportedCapability { .. }
         | RuntimeError::ReadOnlyCapability { .. }
-        | RuntimeError::UnsupportedDesiredState { .. } => ApiError::bad_request(error.to_string()),
+        | RuntimeError::UnsupportedDesiredState { .. }
+        | RuntimeError::DuplicateDesiredCapability { .. } => {
+            ApiError::bad_request(error.to_string())
+        }
         _ => ApiError::new(500, error.to_string()),
     }
 }
@@ -11008,6 +11035,21 @@ mod tests {
     use web_core::WebServer;
 
     const DASHBOARD_PENDING_WRITE_BYTES: usize = 256 * 1024;
+
+    /// Stands in for an application that composes integrations for every
+    /// device, for tests about what happens to a command that *is* sent.
+    #[derive(Debug)]
+    struct DispatchesEverything;
+
+    impl CommandDispatcher for DispatchesEverything {
+        fn can_dispatch(&self, _command: &smart_home_core::DeviceCommand) -> bool {
+            true
+        }
+    }
+
+    fn dispatching_runtime() -> SmartHomePlatformHttpRuntime {
+        fixture_runtime(true).with_command_dispatcher(Arc::new(DispatchesEverything))
+    }
 
     fn temp_root(name: &str) -> PathBuf {
         let nanos = SystemTime::now()
@@ -11476,7 +11518,7 @@ mod tests {
                 .contains("const renderActionDetail = (label, url, status, ok, body, followUp)"));
             assert!(body.contains("const actionJson = async (url, options, label"));
             assert!(body.contains("follow_up: followUp"));
-            assert!(body.contains("accepted: ok"));
+            assert!(body.contains("accepted: ok && !hasUnsentCommand(body)"));
             assert!(
                 body.contains("/api/smart_home/command_results/${encodeURIComponent(commandId)}")
             );
@@ -11639,9 +11681,40 @@ mod tests {
         assert!(body.contains(r#""friendly_name":"Kitchen Light""#));
     }
 
+    /// An HTTP command with no integration composed must neither claim to
+    /// have been accepted nor turn the requested value into device state.
+    #[test]
+    fn service_call_without_a_dispatcher_is_not_dispatched() {
+        let app = home_assistant_runtime_web_app(fixture_runtime(true));
+        let state_before = response_body(
+            app.handle(request("GET", "/api/states/light.entity_light_1"))
+                .into(),
+        );
+        let response: web_core::WebResponse = app
+            .handle(request_with_body(
+                "POST",
+                "/api/services/light/turn_on",
+                r#"{"entity_id":"light.entity_light_1","brightness_pct":75}"#,
+            ))
+            .into();
+
+        let body = response_body(response.clone());
+        assert_eq!(response.status, 200);
+        assert!(body.contains(r#""status":"not_dispatched""#), "{body}");
+        assert!(!body.contains(r#""status":"accepted""#), "{body}");
+
+        let state = response_body(
+            app.handle(request("GET", "/api/states/light.entity_light_1"))
+                .into(),
+        );
+        assert!(!state.contains(r#""confidence":"optimistic""#), "{state}");
+        assert!(!state.contains(r#""light.brightness":75"#), "{state}");
+        assert_eq!(state, state_before);
+    }
+
     #[test]
     fn runtime_web_app_dispatches_authorized_light_service_calls() {
-        let app = home_assistant_runtime_web_app(fixture_runtime(true));
+        let app = home_assistant_runtime_web_app(dispatching_runtime());
         let response: web_core::WebResponse = app
             .handle(request_with_body(
                 "POST",
@@ -11707,7 +11780,7 @@ mod tests {
 
     #[test]
     fn runtime_web_app_serves_dashboard_ready_audit_routes() {
-        let app = home_assistant_runtime_web_app(fixture_runtime(true));
+        let app = home_assistant_runtime_web_app(dispatching_runtime());
 
         let snapshot = response_body(app.handle(request("GET", "/api/smart_home/runtime")).into());
         assert!(snapshot.contains(r#""registry":{"bridges":1"#));
@@ -12520,7 +12593,7 @@ mod tests {
 
     #[test]
     fn runtime_web_app_serves_dashboard_bootstrap_payload() {
-        let app = home_assistant_runtime_web_app(fixture_runtime(true));
+        let app = home_assistant_runtime_web_app(dispatching_runtime());
         let response: web_core::WebResponse = app
             .handle(request_with_body(
                 "POST",
@@ -12775,8 +12848,11 @@ mod tests {
 
     #[test]
     fn runtime_web_app_creates_previews_executes_and_audits_automation() {
-        let automations = Arc::new(Mutex::new(SmartHomeAutomationRuntime::new()));
-        let runtime = fixture_runtime(true).with_automation_runtime(Arc::clone(&automations));
+        let automations = Arc::new(Mutex::new(
+            SmartHomeAutomationRuntime::new()
+                .with_command_dispatcher(Arc::new(DispatchesEverything)),
+        ));
+        let runtime = dispatching_runtime().with_automation_runtime(Arc::clone(&automations));
         let app = home_assistant_runtime_web_app(runtime);
         let definition = serde_json::to_string(&schedule_automation_definition()).unwrap();
 
@@ -13005,7 +13081,7 @@ mod tests {
 
     #[test]
     fn runtime_web_app_serves_dashboard_ready_state_registry() {
-        let app = home_assistant_runtime_web_app(fixture_runtime(true));
+        let app = home_assistant_runtime_web_app(dispatching_runtime());
         let missing_states = response_body(
             app.handle(request(
                 "GET",
@@ -13410,7 +13486,7 @@ mod tests {
             &root,
         )));
         let persistence_store = Arc::clone(&store);
-        let runtime = fixture_runtime(true).with_mutation_persistence(move |runtime, now_ms| {
+        let runtime = dispatching_runtime().with_mutation_persistence(move |runtime, now_ms| {
             persistence_store
                 .save(runtime, &[], now_ms)
                 .map(|_| ())
@@ -13775,7 +13851,7 @@ mod tests {
 
     #[test]
     fn runtime_web_app_expands_scene_turn_on_into_commands() {
-        let app = home_assistant_runtime_web_app(fixture_runtime(true));
+        let app = home_assistant_runtime_web_app(dispatching_runtime());
         let response: web_core::WebResponse = app
             .handle(request_with_body(
                 "POST",
@@ -13793,7 +13869,7 @@ mod tests {
 
     #[test]
     fn runtime_web_app_serves_post_services_over_repo_http_server() {
-        let (port, stop) = start_server(home_assistant_runtime_web_app(fixture_runtime(true)));
+        let (port, stop) = start_server(home_assistant_runtime_web_app(dispatching_runtime()));
         let (status, body) = http_post(
             port,
             "/api/services/light/set_brightness",

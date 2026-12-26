@@ -43,6 +43,9 @@ import (
 // ehOpt are the knobs of one run.
 type ehOpt struct {
 	timing exechead.Timing
+	// afterLine observes the actual sidecar, owned by this harness invocation.
+	// It can complete a fixture only after its record has been emitted.
+	afterLine func(exechead.Line) error
 	// noOption passes the socket to strace but NOT --exec-notify-fd to the
 	// sandbox: the hand-over is lost, and strace's copy of the socket keeps it open.
 	noOption bool
@@ -54,16 +57,19 @@ type ehOpt struct {
 
 // ehRun is what a run left.
 type ehRun struct {
-	t       *testing.T
-	f       *sandboxFixture
-	res     exechead.Result
-	file    *exechead.File
-	hdr     exechead.Header
-	stdout  string
-	stderr  string
-	exit    int
-	elapsed time.Duration
-	bin     string // the probe binary in the checkout ({bin} in a script)
+	t      *testing.T
+	f      *sandboxFixture
+	res    exechead.Result
+	file   *exechead.File
+	hdr    exechead.Header
+	stdout string
+	stderr string
+	exit   int
+	// straceStderr is the tracer's own standard error (the step's is stderr):
+	// how a test tells that strace itself failed.
+	straceStderr string
+	elapsed      time.Duration
+	bin          string // the probe binary in the checkout ({bin} in a script)
 }
 
 // ehKernel is `uname -r`.
@@ -163,8 +169,14 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		}
 	}
 	sup.SetKillStrace(killGroup)
+	stopObserver, err := observeExecHeadLines(ehPath, o.afterLine, killGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopObserver()
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
+		stopObserver()
 		sup.Finish()
 		t.Fatalf("starting strace: %v", err)
 	}
@@ -190,6 +202,7 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 	deadline := time.AfterFunc(limit, killGroup)
 	defer deadline.Stop()
 	waitErr := cmd.Wait()
+	observerErr := stopObserver()
 	timedOut := time.Since(start) >= limit
 	r.res = sup.Finish()
 	<-doneOut
@@ -197,10 +210,14 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 	outR.Close()
 	errR.Close()
 	r.elapsed = time.Since(start)
+	r.straceStderr = strErr.String()
 	if ee, ok := waitErr.(*exec.ExitError); ok {
 		r.exit = ee.ExitCode()
 	}
 	t.Logf("step stdout: %q\nstep stderr: %q\nstrace stderr: %q\nexit %d, %s; supervisor: %+v", r.stdout, r.stderr, strErr.String(), r.exit, r.elapsed.Round(time.Millisecond), r.res)
+	if observerErr != nil {
+		t.Fatalf("fixture completion observer: %v", observerErr)
+	}
 	if timedOut {
 		t.Fatalf("the run hit its %s deadline", limit)
 	}

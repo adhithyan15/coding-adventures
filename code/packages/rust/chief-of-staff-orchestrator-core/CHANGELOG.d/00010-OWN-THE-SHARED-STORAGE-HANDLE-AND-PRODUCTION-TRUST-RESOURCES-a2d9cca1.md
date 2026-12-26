@@ -1,0 +1,1 @@
+- Own the shared storage handle and production trust resources so the complete core is `Send + 'static` for daemon composition.

@@ -5,7 +5,6 @@ package sandbox
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -66,7 +65,7 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 	// stdio pipes. P remains usable; Go remaps only the intended child stdio.
 	// Between this barrier and Start, supported code creates CLOEXEC FDs only.
 	if _, _, errno := syscall.RawSyscall(sysCloseRange, 3, 0xffffffff, closeRangeCloexec); errno != 0 {
-		return result, fmt.Errorf("cannot mark caller descriptors close-on-exec before native supervisor: %v", errno)
+		return result, withCause(msgCallerCloexec, errno)
 	}
 	args := []string{NativeSupervisorCommand, "--config", req.ConfigPath,
 		"--sha256", req.ConfigSHA256, "--action", req.Action, "--"}
@@ -82,7 +81,7 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 	}
 	if err := cmd.Start(); err != nil {
 		_ = fromParent.Close()
-		return result, fmt.Errorf("start native supervisor: %w", err)
+		return result, wrap(msgStartSupervisor, err)
 	}
 	result.Quiescent = false
 	frames := make(chan nativeSupervisorFrame, nativeMaxSupervisorBytes+1)
@@ -233,7 +232,7 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 	waitErr := cmd.Wait() // P reaps S on every live-parent path.
 	<-readerDone
 	if waitErr != nil {
-		retainNativeProtocolError(&protocolErr, fmt.Errorf("wait for native supervisor: %w", waitErr))
+		retainNativeProtocolError(&protocolErr, wrap(msgWaitSupervisor, waitErr))
 	}
 	if protocolErr != nil || !result.Quiescent {
 		result.Quiescent = false
@@ -247,7 +246,7 @@ func RunNativeStep(ctx context.Context, req NativeStepRequest) (NativeStepResult
 		return result, ErrNativeStepRefused
 	}
 	if result.ExitCode != 0 {
-		return result, fmt.Errorf("native sandbox step exited with status %d", result.ExitCode)
+		return result, errStepExited(result.ExitCode)
 	}
 	return result, nil
 }
@@ -267,12 +266,12 @@ func validateNativeStepRequest(req NativeStepRequest) error {
 func openNativeSupervisorPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, error) {
 	fromParent, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("open supervisor control input: %w", err)
+		return nil, nil, wrap(msgControlInput, err)
 	}
 	toParent, err := cmd.StdoutPipe()
 	if err != nil {
 		closeNativeSupervisorInput(cmd, fromParent)
-		return nil, nil, fmt.Errorf("open supervisor control output: %w", err)
+		return nil, nil, wrap(msgControlOutput, err)
 	}
 	return fromParent, toParent, nil
 }
@@ -320,7 +319,7 @@ func readNativeSupervisorFrames(r io.Reader, out chan<- nativeSupervisorFrame, d
 		case nativeFrameTerminal:
 			var payload [2]byte
 			if _, err := io.ReadFull(r, payload[:]); err != nil {
-				out <- nativeSupervisorFrame{err: fmt.Errorf("truncated terminal frame: %w", err)}
+				out <- nativeSupervisorFrame{err: wrap(msgTruncatedFrame, err)}
 				return
 			}
 			wireBytes += len(payload)
@@ -345,7 +344,7 @@ func readNativeSupervisorFrames(r io.Reader, out chan<- nativeSupervisorFrame, d
 			out <- frame
 			return
 		default:
-			out <- nativeSupervisorFrame{err: fmt.Errorf("unknown supervisor frame type %d", b[0])}
+			out <- nativeSupervisorFrame{err: errUnknownFrame(b[0])}
 			return
 		}
 		out <- frame
@@ -805,7 +804,7 @@ func spawnNativeInit(args *nativeSupervisorArgs, digest string) (*nativeInitChil
 	}()
 	warmThreads()
 	if _, _, e := syscall.RawSyscall(sysCloseRange, 3, 0xffffffff, closeRangeCloexec); e != 0 {
-		return preForkError(fmt.Errorf("cannot mark supervisor descriptors close-on-exec: %v", e))
+		return preForkError(withCause(msgSupervisorClox, e))
 	}
 	argv := []string{"kiln", NativeInitCommand,
 		"--config", args.config, "--sha256", digest, "--action", args.action,
@@ -865,7 +864,7 @@ func verifyNativePidfd(fd int) error {
 		return errors.New("atomic pidfd is not close-on-exec")
 	}
 	if err := signalNativePidfd(fd, 0); err != nil && err != syscall.ESRCH {
-		return fmt.Errorf("atomic pidfd validation failed: %w", err)
+		return wrap(msgPidfdFailed, err)
 	}
 	return nil
 }
@@ -896,7 +895,7 @@ func waitNativeInit(pid int) (uint8, error) {
 			return 0, err
 		}
 		if got != pid {
-			return 0, fmt.Errorf("Wait4 returned PID %d for init %d", got, pid)
+			return 0, errWait4PID(got, pid)
 		}
 		if status.Signaled() {
 			return uint8(128 + int(status.Signal())), nil
@@ -904,7 +903,7 @@ func waitNativeInit(pid int) (uint8, error) {
 		if status.Exited() {
 			return uint8(status.ExitStatus()), nil
 		}
-		return 0, fmt.Errorf("Wait4 returned a nonterminal status for init %d: %#x", pid, uint32(status))
+		return 0, errWait4Nonterminal(pid, uint32(status))
 	}
 }
 
@@ -925,10 +924,10 @@ func waitNativeInitGate(gateFD, readyFD int) error {
 func waitNativeInitGateFDs(gateFD, readyFD int) error {
 	ready := []byte{nativeInitReady}
 	if err := writeNativeFD(readyFD, ready); err != nil {
-		return fmt.Errorf("native init could not report ready: %w", err)
+		return wrap(msgInitNoReady, err)
 	}
 	if err := syscall.Close(readyFD); err != nil {
-		return fmt.Errorf("close native init ready descriptor: %w", err)
+		return wrap(msgCloseReady, err)
 	}
 	var gate [1]byte
 	for {
@@ -947,7 +946,7 @@ func waitNativeInitGateFDs(gateFD, readyFD int) error {
 		break
 	}
 	if err := syscall.Close(gateFD); err != nil {
-		return fmt.Errorf("close native init gate descriptor: %w", err)
+		return wrap(msgCloseGate, err)
 	}
 	return nil
 }

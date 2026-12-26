@@ -24,6 +24,26 @@ opening, and rotation remain owned by issue #141: D18P persists opaque grant
 bytes only after enforcing membership, then calls a receiver key provider only
 after the exact grant record is found.
 
+## A failed one-call append
+
+`ChannelStore.append` (and so `DurableOriginator.publish`) reserves a sequence
+and then commits it. Its caller never sees the reservation, so when the commit
+fails it settles the reservation itself before returning, as D18P "One-call
+append" specifies:
+
+- nothing stored: the reservation is abandoned (the sequence is consumed) and
+  the original error is thrown;
+- the message is stored: the append succeeds;
+- otherwise, or if settling fails: `ReservationNotReleasedError` carries the
+  `sequence`, the `cause` and the `release` failure, with the cause's portable
+  `code`. Once storage recovers, call `abandonPendingAt(error.sequence)`. It
+  returns `true` if it abandoned that reservation and `false` if that sequence
+  is no longer pending. Never recover with the unconditional `abandonPending()`:
+  it can consume another writer's newer reservation. Read that sequence before
+  publishing the same payload again.
+
+A reservation made directly with `reserveAppend` is not settled for you.
+
 ## Validation
 
 ```sh

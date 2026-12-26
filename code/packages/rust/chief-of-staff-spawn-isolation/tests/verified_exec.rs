@@ -5,11 +5,12 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
-use chief_of_staff_spawn_isolation::{VerifiedExecutable, VerifyError};
+use chief_of_staff_spawn_isolation::{ReadGate, VerifiedExecutable, VerifyError};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 const PROBE: &str = env!("CARGO_BIN_EXE_spawn-isolation-probe");
 
@@ -99,4 +100,41 @@ fn the_descriptor_handed_out_is_the_file_that_was_hashed() {
         fs::metadata(&copy).unwrap().ino()
     );
     assert!(verified.verify().is_ok());
+}
+
+/// A gate that counts the reads it is asked about, and can refuse them
+/// (issue 22659).
+#[derive(Debug, Default)]
+struct CountingGate {
+    asked: AtomicUsize,
+    refuse: std::sync::atomic::AtomicBool,
+}
+
+impl ReadGate for CountingGate {
+    fn before_read(&self, _offset: u64) -> std::io::Result<()> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other("refused by the test"));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_read_gate_is_asked_on_every_verification_and_can_only_delay_or_fail_it() {
+    let scratch = Scratch::new();
+    let copy = scratch.file("broker", &fs::read(PROBE).unwrap(), 0o755);
+    let gate = Arc::new(CountingGate::default());
+    let verified = VerifiedExecutable::open_gated(&copy, digest(&copy), gate.clone()).unwrap();
+    let first = gate.asked.load(Ordering::SeqCst);
+    assert!(first > 0);
+    assert!(verified.verify().is_ok());
+    assert_eq!(gate.asked.load(Ordering::SeqCst), 2 * first);
+    // Letting every read through does not make a wrong digest right.
+    assert_eq!(
+        VerifiedExecutable::open_gated(&copy, [0; 32], gate.clone()).unwrap_err(),
+        VerifyError::DigestMismatch
+    );
+    gate.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(verified.verify().unwrap_err(), VerifyError::Unreadable);
 }

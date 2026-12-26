@@ -12,10 +12,9 @@ Arithmetic rules in GF(256):
 Tests cover all 6 functions plus module constants.
 """
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 import gf256_native as gf
-
 
 # =========================================================================
 # Module constants tests
@@ -184,14 +183,14 @@ class TestDivide:
 
     def test_divide_by_zero_raises(self) -> None:
         # Division by zero must raise ValueError.
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.divide(1, 0)
 
     def test_divide_various_by_zero_raises(self) -> None:
         # Any numerator / 0 raises ValueError.
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.divide(255, 0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.divide(0, 0)
 
     def test_divide_inverse_of_multiply(self) -> None:
@@ -264,7 +263,7 @@ class TestInverse:
 
     def test_inverse_zero_raises(self) -> None:
         # Zero has no multiplicative inverse.
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.inverse(0)
 
     def test_inverse_satisfies_definition(self) -> None:
@@ -292,31 +291,42 @@ class TestRangeValidation:
     """Tests that out-of-range arguments raise ValueError."""
 
     def test_add_out_of_range_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.add(256, 1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.add(-1, 1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.add(1, 256)
 
     def test_multiply_out_of_range_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.multiply(256, 1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.multiply(1, -5)
 
     def test_inverse_out_of_range_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.inverse(256)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.inverse(-1)
 
     def test_power_base_out_of_range_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.power(256, 1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.power(-1, 2)
 
     def test_power_negative_exp_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             gf.power(2, -1)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "gf256-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

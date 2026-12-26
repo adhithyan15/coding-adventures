@@ -2,7 +2,6 @@ package legacy
 
 import (
 	"crypto/sha256"
-	"fmt"
 	"regexp"
 	"runtime"
 	"sort"
@@ -99,7 +98,7 @@ func envNameOK(n string) bool {
 func ParseEnvPolicy(data []byte) (*EnvPolicy, error) {
 	var f envFile
 	if err := policyDecode(data, &f); err != nil {
-		return nil, fmt.Errorf("env: %w", err)
+		return nil, wrap(msgEnv, err)
 	}
 	if err := checkSorted("env names", f.Names); err != nil {
 		return nil, err
@@ -107,14 +106,14 @@ func ParseEnvPolicy(data []byte) (*EnvPolicy, error) {
 	p := &EnvPolicy{exact: map[string]bool{}, Digest: sha256.Sum256(data)}
 	for _, n := range f.Names {
 		if strings.Contains(n, ":") {
-			return nil, fmt.Errorf("env: name %q contains ':', which is reserved for Kiln", short(n))
+			return nil, errEnvReservedName(msgEnvP, short(n))
 		}
 		stem, prefix := strings.CutSuffix(n, "*")
 		if !envNameOK(stem) {
-			return nil, fmt.Errorf("env: invalid name %q", short(n))
+			return nil, errEnvInvalidName(short(n))
 		}
 		if secretLike(stem) {
-			return nil, fmt.Errorf("env: %q is secret-like and may not be keyed", short(n))
+			return nil, errEnvSecretLike(short(n))
 		}
 		if prefix {
 			p.prefixes = append(p.prefixes, foldEnv(stem))
@@ -171,14 +170,14 @@ func (p *EnvPolicy) EnvFor(environ []string) ([]key.EnvVar, error) {
 		e := environ[i]
 		name := envscrub.EntryName(e)
 		if secretLike(name) {
-			return nil, fmt.Errorf("env: variable %q is set, matches env.json and looks like a secret; unset it or narrow env.json", short(name))
+			return nil, errEnvLooksSecret(short(name))
 		}
 		value := strings.TrimPrefix(e[len(name):], "=")
 		if !utf8.ValidString(value) {
-			return nil, fmt.Errorf("env: variable %q holds a value that is not valid UTF-8", short(name))
+			return nil, errEnvValueNotUTF8(msgEnvP, short(name))
 		}
 		if secretValue(value) {
-			return nil, fmt.Errorf("env: variable %q holds a value that looks like a credential; unset it or narrow env.json", short(name))
+			return nil, errEnvLooksCredential(short(name))
 		}
 		out = append(out, key.EnvVar{Name: name, Value: value, Origin: key.OriginEnv})
 	}
