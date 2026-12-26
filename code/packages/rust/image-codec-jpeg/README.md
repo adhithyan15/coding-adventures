@@ -50,8 +50,7 @@ Every refusal is a typed `JpegError`. A JPEG states its own size, so a tiny
 file can ask for gigabytes; the decoder checks, before allocating, that
 
 - the file is at most 64 MiB,
-- the frame has at most `4096 * 4096` pixels (the cap the GIF decoder uses),
-- the scan is long enough to hold every block of that frame.
+- the frame has at most `4096 * 4096` pixels (the cap the GIF decoder uses).
 
 Set your own caps with `DecodeLimits`:
 
@@ -62,8 +61,21 @@ let limits = DecodeLimits { max_pixels: 1920 * 1080, ..DecodeLimits::default() }
 assert!(decode_jpeg_with_limits(b"not a jpeg", &limits).is_err());
 ```
 
-A truncated or damaged file is an error, never a partly filled image.
-libjpeg-turbo instead pads missing data and warns; this decoder is stricter.
+## Damaged files
+
+Truncated and damaged files decode as libjpeg-turbo, and so a browser, decodes
+them: missing blocks are mid grey. What libjpeg refuses is still an error. Ask
+for the warnings to find out:
+
+```rust
+use image_codec_jpeg::{decode_jpeg_detailed, encode_jpeg, DecodeLimits};
+use pixel_container::PixelContainer;
+
+let file = encode_jpeg(&PixelContainer::new(64, 64));
+let cut = &file[..file.len() - 10];
+let decoded = decode_jpeg_detailed(cut, &DecodeLimits::default()).unwrap();
+assert!(decoded.warnings.truncated);
+```
 
 ## Encoding
 
@@ -96,11 +108,11 @@ Decoding reverses these steps exactly.
 ## Format support
 
 - Encoder: baseline JFIF, 4:4:4, embedded Annex K Huffman tables
-- Decoder: baseline sequential DCT (SOF0), 8-bit samples, 3 YCbCr components
-  in one interleaved scan; 4:4:4, 4:2:2, 4:4:0 and 4:2:0; restart intervals
-- Refused by name: progressive, extended, lossless and arithmetic JPEG,
-  12-bit samples, 16-bit tables, grayscale, CMYK, RGB colour space, other
-  sampling factors, multi-scan files. EXIF orientation is not applied.
+- Decoder: sequential Huffman DCT (SOF0 and SOF1), 8-bit samples, grey,
+  YCbCr or RGB, any whole sampling ratio, restart intervals
+- Refused by name: progressive, lossless, hierarchical and arithmetic JPEG,
+  12-bit samples, CMYK and YCCK, files with several scans. EXIF orientation is
+  not applied.
 
 On files written by libjpeg-turbo, every channel is within 3 levels of
 libjpeg-turbo's own decode (`tests/reference.rs`).

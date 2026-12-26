@@ -1,4 +1,4 @@
-## [Unreleased] - chroma subsampling, restart intervals, strict decoding
+## [Unreleased] - chroma subsampling, restart intervals, browser-compatible decoding
 
 ### Fixed
 
@@ -7,14 +7,14 @@
 - Restart intervals were ignored, giving garbage with `Ok` (#23225).
 - Huffman tables followed the quantization table id instead of the scan
   header (#23226).
-- A truncated or corrupt scan returned `Ok` with green areas (#23228). Every
-  such file is now an error.
+- A truncated or corrupt scan returned `Ok` with green areas (#23228). Such
+  files now decode as libjpeg-turbo decodes them, grey where data is missing,
+  and `decode_jpeg_detailed` says so.
 - The encoder panicked on a short pixel buffer, ignored a long one, and wrote
   only the low 16 bits of dimensions above 65535 (#23288).
-- Now refused: samples other than 8-bit, AC runs past the block, a missing
-  EOI or a stray marker, a second SOF0, duplicate component ids or Huffman
-  symbols, a zero quantization value, RGB colour space. Progressive and other
-  frame types are named in the error (#23231, part).
+- Refused as libjpeg-turbo refuses them: samples other than 8-bit, a second
+  frame or scan, bad tables. Progressive and other frame types are named in
+  the error (#23231, part).
 - IC04 matches the crate's errors, components and dependencies (#23289).
 
 ### Changed
@@ -31,5 +31,7 @@
 ### Added
 
 - `JpegError`, `JpegCodec::try_encode`.
+- `decode_jpeg_detailed`, `DecodedJpeg`, `JpegWarnings`.
+- Grey, RGB, SOF1, 16-bit quantization tables and every whole sampling ratio.
 - Reference fixtures from libjpeg-turbo, property and encoder fuzz tests, SAT
   proofs of the frame-size arithmetic, and `code/specs/image-codec-jpeg.warrant`.
