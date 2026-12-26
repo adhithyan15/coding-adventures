@@ -160,6 +160,7 @@ members = [
     "constraint-engine",
     "cdcl-sat",
     "drat-check",
+    "lrat-check",
     "bit-blaster",
     "constraint-instructions",
     "constraint-vm",
