@@ -22,7 +22,7 @@ merged branches are deleted only under BC32.
 | You are working on it | Follow the work-item lifecycle (§2a). Renew the claim at least every 4 hours, with a progress note. |
 | Your PR merged | Delete its leftover branches and its worktree (BC32). |
 | You stop, or hand off | Post `claim-release v1` with what you learned. |
-| You know you are about to pause for usage | Renew once, up to the reset time plus 1 hour, for at most 12 hours (BC24). |
+| You know you are about to pause for usage | Renew once, up to the stated reset time plus 1 hour (BC24). |
 | A claim expired and its session is gone | Take it over under BC21–BC23. |
 
 ## Why
@@ -69,6 +69,8 @@ BC05. **The one exception: security vulnerabilities.** It covers two cases:
 - a bug that could be exploited, in a published artifact or in `main`'s source (the repository is public, so a public issue points attackers at it before the fix lands);
 - a credential or personal data already in the repository's history.
 
+**Exploitable** means an attacker who controls input to a published package, a deployed page or the repository's CI can run code, read or write data outside their authority, obtain a secret, or bypass a capability check. A crash, hang or wrong result in a library on malformed input is a public bug.
+
 For these:
 - Do not file a public issue. Open a draft repository security advisory (`gh api -X POST repos/adhithyan15/coding-adventures/security-advisories`).
 - Tell the owner in the session, not on GitHub.
@@ -90,9 +92,9 @@ BC26. Each worker (a session, or a subagent of a backlog manager) works on one i
    - negative controls, which show that each new check fails when the fix is reverted;
    - simulator and real-machine runs;
    - the repository's conformance ledgers.
-4. **Run a full security review** (`/security-review`) at the exact head.
+4. **Have a security review cover the exact head** (`/security-review`; BC28 defines covering).
 5. **Push** the reviewed head to its branch on GitHub.
-6. **Ask for a slot** in the release queue (#23732): post a `queue-request` comment, or message the coordinator. The coordinator opens the PR when CI has room.
+6. **Ask for a slot** in the release queue (#23732): post a `queue-request` comment, or message the coordinator. Just before posting, check that `git ls-remote` still shows the reviewed SHA as the branch head; a request must never name a head that a later push replaced. The coordinator opens the PR when CI has room.
 7. **Move on** to other work. The session watches its PR once the coordinator has opened it.
 8. **Clean up** after the merge (BC32).
 
@@ -106,6 +108,8 @@ BC28. **Review findings.** If the review finds problems, fix them, validate agai
 - Low and informational findings may be fixed or filed (BC03).
 - Every pushed commit is covered by a passing review at that head. That includes merges with `main`, merge resolutions, regenerated files, changelog re-ranks and renames.
 - **What counts as covering a head:** a full review at an earlier commit, plus passing delta reviews of every commit after it up to the head. A delta review reads the whole diff from the last reviewed commit, including merge resolutions.
+- A delta review is a `/security-review` run by a reviewer sub-agent, not the author reading its own diff. Severity is the reviewer's call; the author does not downgrade it.
+- The head named in a `queue-request` has a full review of the whole change, not only a chain of deltas.
 
 BC28a. **Small, frequent reviews.** Unpushed work dies with its container, so review at each natural checkpoint and push, rather than once at the end.
 - Before going idle, before a long wait, and before a known usage pause, review and push whatever is committed, if a review can run.
@@ -118,7 +122,7 @@ BC29. **File, don't follow.** When a session finds a new bug while working on it
 
 Two exceptions:
 - **It blocks the current item.** If the current item cannot be finished or verified without fixing the new bug (its tests cannot pass, or it is the item's own root cause), the fix becomes part of the current item. The session claims the new issue too (§5), and says in both issues that they are being fixed together.
-- **It blocks other sessions.** If the bug breaks CI or builds for other sessions (for example, a test hang that fails every PR touching a crate), file it, claim it and fix it at once as its own item, on its own branch, not inside the current item's diff. Then return to the current item.
+- **It blocks other sessions.** If the bug breaks CI or builds for other sessions (for example, a test hang that fails every PR touching a crate), file it, claim it and fix it at once as its own item, on its own branch, not inside the current item's diff. Then return to the current item. Keep renewing the current item's claim meanwhile. If the blocker's fix is not under review within one lease, release the blocker's claim with notes and return.
 
 Everything else is filed and waits for triage.
 
@@ -129,7 +133,10 @@ BC30. **Triage between items.** When the session finishes an item (step 7 of BC2
 4. Pick the next item from that global ranking. It may be a new bug, or something else entirely.
 5. Record the triage in one comment on the project's tracking issue: what was filed, the priority given to each, and what was picked next and why.
 
-BC32. **Delete branches once their work is on `main`.** The owner asked for this on 2026-12-26: "once the branches are done and their work has been merged, the branches must be deleted from Github. We can't have a million branches on there". So a session **may** delete a branch under the conditions below without asking again. A session whose own instructions require asking before any irreversible action still asks; those instructions take precedence.
+BC32. **Delete branches once their work is on `main`.** The owner asked for this on 2026-12-26: "once the branches are done and their work has been merged, the branches must be deleted from Github. We can't have a million branches on there". So a session **may** delete a branch under the conditions below without asking again. The rule permits deletion; it never requires it.
+- A session whose own instructions require asking before any irreversible action still asks; those instructions take precedence.
+- An owner instruction about a specific branch overrides this rule either way.
+- Deleting a branch does not unpublish what it pushed: GitHub keeps commits reachable by SHA. Deletion is housekeeping. It is not a remedy for code pushed without review, which still needs a recorded review (BC31).
 
 The repository deletes a PR's head branch when the PR merges (`delete_branch_on_merge` is on). This rule covers the rest:
 - a superseded name: an `-rN` predecessor, an `-orig` copy, or a backup such as `warehouse/claude-<session>-*`;
@@ -138,19 +145,21 @@ The repository deletes a PR's head branch when the PR merges (`delete_branch_on_
 - any local branch and worktree for that work (CLAUDE.md, Workflow).
 
 A branch is deleted only when **every** condition holds:
-1. **It is the session's own.** The session created and pushed it. Another session's branches are never deleted, however stale.
+1. **It is the session's own.** The session created and pushed it. That is shown by the session's id in the branch name, or by the `Claude-Session` trailer of every commit the branch adds. If neither shows it, the branch is not the session's own. Another session's branches are never deleted, however stale.
 2. **Nothing depends on it.**
    - No open PR has it as head or base.
    - No live claim (BC15) names it.
    - No pending `queue-request` on #23732 names it as `branch` or `after`.
-   - No other pushed or parked branch is stacked on it: `git merge-base --is-ancestor T C` is false for every other branch `C` in `origin` and in the session's local branches. A child still built on `T` must be restacked first (CI-S19), or it loses its parent.
+   - No other pushed or parked branch is stacked on it. This applies only when `T` is **not** an ancestor of `origin/main`. Then `git merge-base --is-ancestor T C` must be false for every other branch `C` in `origin` and in the session's local branches, with two exceptions: `main`, and the session's own branches that pass all four conditions and are deleted in the same pass (delete those descendant-first). A child still built on `T` must be restacked first (CI-S19), or it loses its parent.
    - The owner has not said to keep it (for example "never delete `<branch>`").
-3. **Local and remote agree.** `git rev-parse <branch>` equals `git ls-remote origin refs/heads/<branch>`, and its worktree's `git status --porcelain` is empty. Call that commit `T`.
+3. **Local and remote agree.** If a local branch exists, `git rev-parse <branch>` equals `git ls-remote origin refs/heads/<branch>`, and its worktree's `git status --porcelain` is empty. If no local branch exists (for example, after a container was reclaimed), the remote tip stands alone. Call that commit `T`, and write it as the full SHA in every command below.
 4. **`T` is on `main`**, shown by one of these. The repository squash-merges, so a merged branch's tip is normally *not* an ancestor of `main`; these checks allow for that.
    - A PR merged **into `main`** whose head SHA is `T`, or has `T` as an ancestor (`git merge-base --is-ancestor T <head SHA>`; fetch `refs/pull/<n>/head`). Commits added after the merged head fail this check, as they should.
    - An empty `git diff --no-renames T M -- $(git diff --no-renames --name-only "$(git merge-base T M)" T)`. Here `M` is `origin/main`, or the `merge_commit_sha` of the PR that landed the work. The path list is every path the branch changed since its merge-base with `M`, not a subset. A path list that is empty, or built any other way, does not count.
 
 If no check in condition 4 passes, the branch holds unmerged work, whatever its name says. A check that could not be run is not a pass.
+
+**Superseded drafts.** An intermediate draft replaced by a squashed, reviewed successor that merged fails both checks, because its tip is not on `main` and its content differs. It may still be deleted under conditions 1–3 when a recorded review, posted on the issue or the successor's PR, compares the draft with `main` and finds nothing in it that is missing from `main` and not dropped on purpose. Otherwise, ask the owner.
 
 A branch that holds unmerged work is never deleted to save space.
 - Abandoned work is released under BC18 first.
@@ -158,7 +167,7 @@ A branch that holds unmerged work is never deleted to save space.
 
 To delete a branch:
 1. Post the branch name, `T` and the merged PR number on the issue or the merged PR, so the commit can be found again. A note inside the container does not count.
-2. Delete atomically, so a push that landed after `T` was recorded makes the delete fail: `git push --force-with-lease=refs/heads/<branch>:T origin :refs/heads/<branch>`. At most 2 refs per push; never a tag. (The lease is the only use of a force flag allowed here.) Confirm with `git ls-remote`.
+2. Delete atomically, so a push that landed after `T` was recorded makes the delete fail: `git push --force-with-lease=refs/heads/<branch>:T origin :refs/heads/<branch>`. At most 2 refs per push; never a tag. (The lease is the only use of a force flag allowed here. It cannot move a branch, only refuse a delete; CI-S19's "never force" otherwise stands.) Confirm with `git ls-remote`.
 3. If the delete is refused (for example a 403 from the session's git proxy), stop. List the branch and `T` for the owner on the issue. Never retry it another way.
 4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 4 passed; a squash merge makes `-d` refuse.
 
@@ -326,12 +335,11 @@ BC23. Start from the holder's last pushed branch head, if there is one.
 ### 6.3 Usage pauses
 
 BC24. A session that knows it is about to pause for a usage limit may post one `claim-renew v1` per claim, with:
-- `lease-until` set to the stated reset time plus 1 hour, and at most 12 hours from now;
-- `progress: paused for usage limit, resuming <time>`;
+- `lease-until` set to the usage window's stated reset time plus 1 hour. Read the reset time from the session's rate-limit information (`resetsAt`), never estimate it;
+- `progress: paused for usage limit, resets <resetsAt>, resuming <time>`;
 - its last pushed head.
 
-This is the only lease longer than 4 hours.
-- If the reset is further away than 12 hours, release the claim instead (BC18).
+This is the only lease longer than 4 hours. It may be long: the limit is shared by the account, so other sessions are paused too, and a claim held through the pause blocks no one.
 - A pause that comes without warning is a crash: the lease runs out, and BC20–BC23 apply.
 - On resume, re-read the issue before doing anything (BC21a).
 
