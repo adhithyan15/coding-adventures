@@ -146,27 +146,45 @@ impl Job {
         model: &ModelLimits,
         flaws: Flaws,
     ) -> Result<Vec<u8>, ValidationError> {
-        let out = self.encode(model, flaws)?;
+        let out = self.encode(model, LIMITS.max_total_bytes, flaws)?;
         // The defect switches apply to the bytes, not to this second reading,
         // so a mutant writer is observed as wrong bytes.
         Job::parse(&out, model)?;
         Ok(out)
     }
 
-    fn encode(&self, model: &ModelLimits, flaws: Flaws) -> Result<Vec<u8>, ValidationError> {
+    /// The length [`Job::encode`] would produce, without producing it.
+    fn encoded_len(&self) -> Option<u64> {
+        // `1B 40` once; per page the mode switch, print information, three
+        // settings and the print command; cut-every is four more; each line
+        // has a three-byte header.
+        const PREAMBLE: u64 = 2;
+        const PAGE: u64 = 4 + 13 + 4 + 4 + 5 + 1;
+        const CUT: u64 = 4;
+        const LINE_HEADER: u64 = 3;
+        let start = PREAMBLE.checked_add(u64::from(self.invalidate))?;
+        self.pages.iter().try_fold(start, |sum, page| {
+            let cut = page.cut_every.map_or(0, |_| CUT);
+            let sum = sum.checked_add(PAGE)?.checked_add(cut)?;
+            page.lines.iter().try_fold(sum, |sum, line| {
+                sum.checked_add(LINE_HEADER)?
+                    .checked_add(command_stream::widen(line.len()))
+            })
+        })
+    }
+
+    /// The bytes, unchecked; `budget` is the most there may be.
+    pub(crate) fn encode(
+        &self,
+        model: &ModelLimits,
+        budget: u64,
+        flaws: Flaws,
+    ) -> Result<Vec<u8>, ValidationError> {
         if !model.is_consistent() {
             return Err(bad_input(MODEL_RULE));
         }
         // Refuse an absurd size before allocating for it.
-        let size = self
-            .pages
-            .iter()
-            .try_fold(u64::from(self.invalidate), |sum, p| {
-                p.lines.iter().try_fold(sum, |sum, l| {
-                    sum.checked_add(command_stream::widen(l.len()))
-                })
-            });
-        if size.is_none_or(|n| n > LIMITS.max_total_bytes) {
+        if self.encoded_len().is_none_or(|n| n > budget) {
             return Err(bad_input(RuleId::PARSE));
         }
 

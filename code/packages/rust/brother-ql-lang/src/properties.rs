@@ -299,3 +299,16 @@ fn ql_p10_status_error_bits_keep_their_places() {
             .is_ok_and(|s| s.raw == reply && s.errors == u16::from_le_bytes([reply[8], reply[9]]))
     });
 }
+
+/// The writer refuses a job bigger than its byte budget before building it.
+/// The budget is exact: the job's own length passes and one byte less does not.
+#[test]
+fn the_writer_refuses_a_job_over_its_byte_budget() {
+    for seed in 0..8 {
+        let job = any_job(&mut SplitMix64::new(seed), &SMALL);
+        let len = job.write(&SMALL).unwrap().len() as u64;
+        assert!(job.encode(&SMALL, len, Flaws::default()).is_ok());
+        let error = job.encode(&SMALL, len - 1, Flaws::default()).unwrap_err();
+        assert_eq!(error.rule, RuleId::PARSE);
+    }
+}
