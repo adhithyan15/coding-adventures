@@ -882,6 +882,10 @@ mod tests {
         // deny-default does not withhold it.
         assert_eq!(claim(Category::Time, Action::Read), "ambient");
         assert_eq!(claim(Category::Time, Action::Sleep), "ambient");
+        // Nor has it one for creating a thread: `process-fork` is about
+        // processes, so threads are every agent's too (#22549).
+        assert_eq!(claim(Category::Thread, Action::Spawn), "ambient");
+        assert_eq!(claim(Category::Thread, Action::Message), "ambient");
         // What the plan does call brokered on macOS has no base allowance.
         assert!(!profile.contains("network"), "{profile}");
         assert!(!profile.contains("process-fork"), "{profile}");
