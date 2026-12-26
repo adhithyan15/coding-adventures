@@ -121,7 +121,7 @@ jobs:
             | Firefox | `bookmarks-extension-firefox.zip` | `about:debugging` → Load Temporary Add-on |
             | Safari | `bookmarks-extension-safari.zip` | Unzip, then run `xcrun safari-web-extension-converter <dir>` |
         run: >-
-          python3 code/scripts/publish_github_release.py
+          python3 -I code/scripts/publish_github_release.py
           --verify-tag
           artifacts/bookmarks-extension-chrome.zip
           artifacts/bookmarks-extension-firefox.zip

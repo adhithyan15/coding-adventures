@@ -18,6 +18,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# The publish job runs this with `python -I`, which leaves the script's own
+# directory off the import path, so add it (as journal_release.py does).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import mosaic_release_state_gate as state_gate
 
 TAG_PREFIX = "task-app-v"

@@ -119,7 +119,7 @@ jobs:
             | Firefox | `hello-world-extension-firefox.zip` | `about:debugging` → Load Temporary Add-on |
             | Safari | `hello-world-extension-safari.zip` | Unzip, then run `xcrun safari-web-extension-converter <dir>` |
         run: >-
-          python3 code/scripts/publish_github_release.py
+          python3 -I code/scripts/publish_github_release.py
           --verify-tag
           artifacts/hello-world-extension-chrome.zip
           artifacts/hello-world-extension-firefox.zip

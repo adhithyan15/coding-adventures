@@ -256,6 +256,6 @@ jobs:
             See `code/specs/LS04-vscode-extension-generator.md` for the
             architecture.
         run: >-
-          python3 code/scripts/publish_github_release.py
+          python3 -I code/scripts/publish_github_release.py
           --verify-tag
           'release-assets/*'

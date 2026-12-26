@@ -157,7 +157,7 @@ jobs:
             rendering bridges. It is not yet a claim of complete browser, HTML,
             accessibility, packaging, or platform conformance.
         run: >-
-          python3 code/scripts/publish_github_release.py
+          python3 -I code/scripts/publish_github_release.py
           --verify-tag
           --draft
           --prerelease

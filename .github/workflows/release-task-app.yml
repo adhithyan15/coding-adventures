@@ -166,7 +166,7 @@ jobs:
         working-directory: code/programs/mosaic/task-app
         run: |
           set -euo pipefail
-          digest="$(find CHANGELOG.md -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          digest="$(find ./CHANGELOG.md -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"
 
       # The publish job can write releases, so it checks out only code/scripts.
@@ -967,8 +967,11 @@ jobs:
           EXPECTED_SHA256: ${{ needs.validate.outputs.inputs_sha256 }}
         run: |
           set -euo pipefail
-          digest="$(find * -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
-          [[ "$digest" == "$EXPECTED_SHA256" ]]
+          digest="$(find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          if [[ "$digest" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::The release-notes sources differ from the validated ones (got $digest, expected $EXPECTED_SHA256)."
+            exit 1
+          fi
 
       - name: Download every verified payload
         uses: actions/download-artifact@v8
@@ -988,7 +991,7 @@ jobs:
         run: |
           set -euo pipefail
           manifest="release-assets/task-app-release-manifest-v${RELEASE_VERSION}.json"
-          python code/scripts/taskapp_release.py write-manifest \
+          python -I code/scripts/taskapp_release.py write-manifest \
             --version "$RELEASE_VERSION" \
             --tag "$RELEASE_TAG" \
             --commit "$RELEASE_COMMIT" \
@@ -1014,7 +1017,7 @@ jobs:
           if [[ -n "$previous_published" ]]; then
             notes_args+=(--since "$previous_published")
           fi
-          python code/scripts/taskapp_release.py write-notes "${notes_args[@]}"
+          python -I code/scripts/taskapp_release.py write-notes "${notes_args[@]}"
 
           (
             cd release-assets
