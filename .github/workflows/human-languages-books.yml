@@ -188,6 +188,7 @@ jobs:
               'code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md'
               'code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md'
               'code/packages/ruby/css_lexer/CHANGELOG.d/*.md'
+              'code/packages/ruby/css_parser/CHANGELOG.d/*.md'
               'code/packages/rust/css-lexer/CHANGELOG.d/*.md'
               'code/packages/rust/css-parser/CHANGELOG.d/*.md'
               'code/packages/rust/html-to-layout/CHANGELOG.d/*.md'
@@ -393,6 +394,7 @@ jobs:
             code/packages/rust/capability-os-sandbox/CHANGELOG.md \
             code/packages/rust/capability-runtime-conformance/CHANGELOG.md \
             code/packages/ruby/css_lexer/CHANGELOG.md \
+            code/packages/ruby/css_parser/CHANGELOG.md \
             code/packages/rust/css-lexer/CHANGELOG.md \
             code/packages/rust/css-parser/CHANGELOG.md \
             code/packages/rust/html-to-layout/CHANGELOG.md \

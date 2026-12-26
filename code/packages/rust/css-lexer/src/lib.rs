@@ -6,6 +6,10 @@
 //! There is deliberately no `unwrap`-style convenience wrapper: a panicking
 //! shortcut is how one stray `$` in a stylesheet used to take a page down.
 //!
+//! Size is bounded too: by default, more than [`MAX_CSS_SOURCE_BYTES`] bytes or
+//! [`MAX_CSS_TOKENS`] tokens is an error, never a truncated token list.
+//! [`CssLexerOptions`] changes the limits.
+//!
 //! ```
 //! use coding_adventures_css_lexer::{decode_css_escapes, try_tokenize_css};
 //!
@@ -24,6 +28,53 @@ use lexer::token::{LexerError, Token};
 
 mod _grammar;
 
+/// The longest source [`try_tokenize_css`] accepts, in bytes (2 MiB). Large
+/// production stylesheets are a few hundred kilobytes. This also bounds the
+/// lexer's memory, since a token is at least one byte.
+pub const MAX_CSS_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+
+/// The most tokens (not counting EOF) [`try_tokenize_css`] returns. A parser
+/// needs about 1.6 KB per token at its peak, so this is what bounds the cost
+/// of parsing one stylesheet, and the number of rules in it.
+pub const MAX_CSS_TOKENS: usize = 256 * 1024;
+
+/// The `message` of the [`LexerError`] for a source over the byte limit.
+pub const SOURCE_TOO_LARGE_MESSAGE: &str = "CSS source is larger than the supported limit";
+
+/// The `message` of the [`LexerError`] for a source over the token limit.
+pub const TOO_MANY_TOKENS_MESSAGE: &str = "CSS source has more tokens than the supported limit";
+
+/// How much input [`try_tokenize_css_with_options`] accepts. The default is
+/// [`MAX_CSS_SOURCE_BYTES`] and [`MAX_CSS_TOKENS`].
+///
+/// A consumer with larger stylesheets may raise either limit. It takes on the
+/// memory cost: a parser needs about 1.6 KB per token at its peak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CssLexerOptions {
+    /// The longest source accepted, in bytes.
+    pub max_source_bytes: usize,
+    /// The most tokens returned, not counting EOF.
+    pub max_tokens: usize,
+}
+
+impl Default for CssLexerOptions {
+    fn default() -> Self {
+        Self {
+            max_source_bytes: MAX_CSS_SOURCE_BYTES,
+            max_tokens: MAX_CSS_TOKENS,
+        }
+    }
+}
+
+/// A refusal of the whole input, so it points at its start.
+fn limit_error(message: &str) -> LexerError {
+    LexerError {
+        message: message.to_string(),
+        line: 1,
+        column: 1,
+    }
+}
+
 /// The UTF-8 byte order mark, once decoded.
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
@@ -33,6 +84,9 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 /// `String::from_utf8_lossy` keeps it. Left in place it would become part of
 /// the first identifier. Only the first one is a signature: a second is an
 /// ordinary non-ASCII code point.
+///
+/// This gives the raw lexer, which applies no size limits. Untrusted input
+/// goes through [`try_tokenize_css`].
 pub fn create_css_lexer(source: &str) -> GrammarLexer<'_> {
     let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     GrammarLexer::new(source, &grammar_for(source))
@@ -48,7 +102,7 @@ const UNIT_ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F]
 /// The token grammar, without the branches that cannot match `source`.
 ///
 /// Those branches are expensive to compile (each needs a Unicode automaton, in
-/// six patterns), and every lexer compiles its patterns anew. A `style`
+/// seven patterns), and every lexer compiles its patterns anew. A `style`
 /// attribute is lexed once per styled element, and almost all of them are plain
 /// ASCII with no backslash, where removing the branches cannot change a single
 /// token.
@@ -70,14 +124,37 @@ fn narrow_to_ascii(grammar: &mut TokenGrammar) {
     }
 }
 
-/// Tokenize `source`, ending with an EOF token.
+/// Tokenize `source`, ending with an EOF token, within the default limits.
+///
+/// # Errors
+///
+/// As [`try_tokenize_css_with_options`], with [`CssLexerOptions::default`].
+pub fn try_tokenize_css(source: &str) -> Result<Vec<Token>, LexerError> {
+    try_tokenize_css_with_options(source, &CssLexerOptions::default())
+}
+
+/// Tokenize `source`, ending with an EOF token, within the given limits.
 ///
 /// # Errors
 ///
 /// Returns the position of the first text that is not a CSS token, such as an
-/// unterminated string.
-pub fn try_tokenize_css(source: &str) -> Result<Vec<Token>, LexerError> {
-    create_css_lexer(source).tokenize()
+/// unterminated string. A source over `options.max_source_bytes` or
+/// `options.max_tokens` is an error with [`SOURCE_TOO_LARGE_MESSAGE`] or
+/// [`TOO_MANY_TOKENS_MESSAGE`], at line 1, column 1.
+pub fn try_tokenize_css_with_options(
+    source: &str,
+    options: &CssLexerOptions,
+) -> Result<Vec<Token>, LexerError> {
+    if source.len() > options.max_source_bytes {
+        return Err(limit_error(SOURCE_TOO_LARGE_MESSAGE));
+    }
+    let tokens = create_css_lexer(source).tokenize()?;
+    // The lexer always ends with EOF, which is not counted. Subtracting it
+    // cannot overflow, whatever the limit.
+    if tokens.len().saturating_sub(1) > options.max_tokens {
+        return Err(limit_error(TOO_MANY_TOKENS_MESSAGE));
+    }
+    Ok(tokens)
 }
 
 /// Replace CSS escapes in an identifier with the code points they stand for
@@ -168,7 +245,7 @@ mod tests {
             .zip(&narrow.definitions)
             .filter(|(a, b)| a.pattern != b.pattern)
             .count();
-        assert_eq!(changed, 6);
+        assert_eq!(changed, 7);
         for definition in &narrow.definitions {
             assert!(!definition.pattern.contains(r"\x7F"), "{}", definition.name);
             assert!(!definition.pattern.contains(r"(?:\r\n"), "{}", definition.name);
@@ -198,6 +275,36 @@ mod tests {
                 "{source:?}"
             );
         }
+    }
+
+    /// Exhaustive, not sampled: every source of up to two characters over one
+    /// representative of each plain-ASCII character class (no backslash, which
+    /// selects the full grammar) lexes the same under both grammars.
+    #[test]
+    fn every_short_plain_ascii_source_lexes_the_same_narrowed_or_not() {
+        let full = _grammar::token_grammar();
+        let narrow = grammar_for("");
+        let alphabet = [
+            'a', 'U', '1', '-', '_', '.', '#', '@', '(', '"', '%', '+', '/', '*', ' ', '\n', '$',
+            '\0', '\u{7f}',
+        ];
+        let sources = std::iter::once(String::new())
+            .chain(alphabet.iter().map(|a| a.to_string()))
+            .chain(
+                alphabet
+                    .iter()
+                    .flat_map(|a| alphabet.iter().map(move |b| format!("{a}{b}"))),
+            );
+        let mut checked = 0;
+        for source in sources {
+            assert_eq!(
+                GrammarLexer::new(&source, &narrow).tokenize(),
+                GrammarLexer::new(&source, &full).tokenize(),
+                "{source:?}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 1 + 19 + 19 * 19);
     }
 
     // -----------------------------------------------------------------------

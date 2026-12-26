@@ -1,8 +1,8 @@
 //! CSS parser backed by compiled parser grammar.
 
-use coding_adventures_css_lexer::try_tokenize_css;
-use lexer::token::LexerError;
-use parser::grammar_parser::GrammarParser;
+use coding_adventures_css_lexer::{try_tokenize_css_with_options, CssLexerOptions};
+use lexer::token::{LexerError, Token, TOKEN_PRECEDED_BY_SPACE};
+use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
 
 mod _grammar;
 
@@ -67,26 +67,135 @@ mod _grammar;
 /// thousands of levels/links past the cap (see this crate's tests).
 const MAX_RULE_DEPTH: usize = 170;
 
-/// Lex `source` and build a depth-capped parser over its tokens.
+// ---------------------------------------------------------------------------
+// The descendant combinator
+// ---------------------------------------------------------------------------
+//
+// In CSS the space in `.a .b` is an operator, but the lexer skips whitespace,
+// so the grammar sees the same tokens for `.a .b` and `.a.b` and builds one
+// compound selector for both:
+//
+//   source    grammar tree                      after the split
+//   ------    -------------------------------   ----------------------------
+//   .a.b      compound(.a .b)                   compound(.a .b)
+//   .a .b     compound(.a .b)                   compound(.a)  compound(.b)
+//   div .a    compound(div .a)                  compound(div) compound(.a)
+//
+// The lexer does remember the gap, as a flag on the token that follows it, so
+// after parsing we cut each compound wherever a part begins with that flag.
+// Two adjacent compounds with no combinator between them already mean
+// "descendant", so nothing else in the tree has to change.
+
+/// The first and last token under `node`, if it has any.
+fn first_token(node: &ASTNodeOrToken) -> Option<&Token> {
+    match node {
+        ASTNodeOrToken::Token(token) => Some(token),
+        ASTNodeOrToken::Node(node) => node.children.iter().find_map(first_token),
+    }
+}
+
+fn last_token(node: &ASTNodeOrToken) -> Option<&Token> {
+    match node {
+        ASTNodeOrToken::Token(token) => Some(token),
+        ASTNodeOrToken::Node(node) => node.children.iter().rev().find_map(last_token),
+    }
+}
+
+/// A `compound_selector` holding `parts`, with the positions they span.
+fn compound_of(parts: Vec<ASTNodeOrToken>) -> ASTNodeOrToken {
+    let start = parts.first().and_then(first_token);
+    let end = parts.last().and_then(last_token);
+    ASTNodeOrToken::Node(GrammarASTNode {
+        rule_name: "compound_selector".to_string(),
+        start_line: start.map(|token| token.line),
+        start_column: start.map(|token| token.column),
+        end_line: end.map(|token| token.line),
+        end_column: end.map(|token| token.column),
+        children: parts,
+    })
+}
+
+/// One `compound_selector` cut into the compounds the source wrote.
+fn split_at_gaps(compound: GrammarASTNode) -> Vec<ASTNodeOrToken> {
+    let mut compounds = Vec::new();
+    let mut parts: Vec<ASTNodeOrToken> = Vec::new();
+    for part in compound.children {
+        let spaced = first_token(&part)
+            .is_some_and(|token| token.flags.unwrap_or(0) & TOKEN_PRECEDED_BY_SPACE != 0);
+        if spaced && !parts.is_empty() {
+            compounds.push(compound_of(std::mem::take(&mut parts)));
+        }
+        parts.push(part);
+    }
+    compounds.push(compound_of(parts));
+    compounds
+}
+
+/// Apply [`split_at_gaps`] to every selector in the tree. The recursion is as
+/// deep as the tree, which [`MAX_RULE_DEPTH`] already bounds.
+fn split_descendant_compounds(mut node: GrammarASTNode) -> GrammarASTNode {
+    let mut children = Vec::with_capacity(node.children.len());
+    for child in node.children {
+        match child {
+            ASTNodeOrToken::Node(child) if child.rule_name == "compound_selector" => {
+                children.extend(split_at_gaps(child));
+            }
+            ASTNodeOrToken::Node(child) => {
+                children.push(ASTNodeOrToken::Node(split_descendant_compounds(child)));
+            }
+            token => children.push(token),
+        }
+    }
+    node.children = children;
+    node
+}
+
+/// How much input [`try_create_css_parser_with_options`] accepts: the lexer's
+/// byte and token limits, with the same defaults (2 MiB and 262144 tokens).
+///
+/// The nesting limit is not here. It protects the native stack, and no caller
+/// can make that safe by asking.
+pub type CssParserOptions = CssLexerOptions;
+
+/// Lex `source` and build a depth-capped parser over its tokens, within the
+/// default size limits.
+///
+/// The tree the parser returns has one `compound_selector` per compound the
+/// source wrote: `.a .b` has two, `.a.b` has one.
+///
+/// The last declaration of a block may omit its `;`. There is no per-rule
+/// error recovery: any grammar error rejects the whole stylesheet.
 ///
 /// There is no panicking variant: stylesheets are network input, and failing to
 /// lex is an ordinary outcome for them (CWE-248, issue #23118).
 ///
 /// # Errors
 ///
-/// Returns the lexer's error for text that is not a CSS token. Grammar errors
-/// come later, from [`GrammarParser::parse`].
+/// Returns the lexer's error for text that is not a CSS token, or for a source
+/// over a size limit. Grammar errors come later, from [`GrammarParser::parse`].
 pub fn try_create_css_parser(source: &str) -> Result<GrammarParser, LexerError> {
-    let tokens = try_tokenize_css(source)?;
+    try_create_css_parser_with_options(source, &CssParserOptions::default())
+}
+
+/// [`try_create_css_parser`] with the caller's size limits.
+///
+/// # Errors
+///
+/// As [`try_create_css_parser`], with the limits taken from `options`.
+pub fn try_create_css_parser_with_options(
+    source: &str,
+    options: &CssParserOptions,
+) -> Result<GrammarParser, LexerError> {
+    let tokens = try_tokenize_css_with_options(source, options)?;
     let grammar = _grammar::parser_grammar();
-    Ok(GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH))
+    let mut parser = GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH);
+    parser.add_post_parse(Box::new(split_descendant_compounds));
+    Ok(parser)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parser::grammar_parser::GrammarASTNode;
-
     /// A parser for input that the test knows lexes.
     fn create_css_parser(source: &str) -> GrammarParser {
         try_create_css_parser(source).expect("test CSS lexes")
@@ -107,7 +216,6 @@ mod tests {
         };
         assert_eq!((error.line, error.column), (1, 15));
     }
-    use parser::grammar_parser::ASTNodeOrToken;
 
     // -----------------------------------------------------------------------
     // Helpers

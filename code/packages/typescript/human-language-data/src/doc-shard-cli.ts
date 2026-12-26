@@ -614,6 +614,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/ruby/css_parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/css-lexer/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

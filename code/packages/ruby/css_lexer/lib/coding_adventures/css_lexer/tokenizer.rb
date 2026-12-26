@@ -51,11 +51,21 @@ module CodingAdventures
     CSS_TOKENS_PATH = File.join(GRAMMAR_DIR, "css", "css.tokens")
     COMPILED_TOKENS_PATH = File.expand_path("_grammar.rb", __dir__)
 
+    # Stylesheets are network input, so their size is bounded. The numbers
+    # match the Rust lexer (specs/16-css-parser.md, "Resource limits"). A
+    # source at a limit is accepted; one past it is refused whole. The token
+    # limit bounds what is returned, not the time taken to find out.
+    MAX_SOURCE_BYTES = 2 * 1024 * 1024
+    MAX_TOKENS = 256 * 1024
+
+    BYTE_ORDER_MARK = "\uFEFF"
+
     def self.token_grammar
       @token_grammar ||= CodingAdventures::GrammarTools.load_token_grammar(COMPILED_TOKENS_PATH)
     end
 
-    # Create a GrammarLexer configured for CSS text.
+    # Create a GrammarLexer configured for CSS text. This is the raw lexer:
+    # it checks nothing. Untrusted input goes through {tokenize}.
     #
     # Uses the pre-compiled TokenGrammar (embedded as native Ruby data
     # structures in _grammar.rb) instead of reading and parsing css.tokens
@@ -86,10 +96,51 @@ module CodingAdventures
     # - **WHITESPACE** — significant whitespace
     # - **EOF** — end of input
     #
+    # One leading byte order mark is removed. Bytes tagged as BINARY or
+    # US-ASCII are read as UTF-8; other encodings are converted.
+    #
     # @param source [String] CSS source code to tokenize
+    # @param max_bytes [Integer] the byte limit, {MAX_SOURCE_BYTES} by default
+    # @param max_tokens [Integer] the token limit, {MAX_TOKENS} by default
     # @return [Array<CodingAdventures::Lexer::Token>] the token stream
-    def self.tokenize(source)
-      create_css_lexer(source).tokenize
+    # @raise [TypeError] if source is not a String
+    # @raise [CodingAdventures::Lexer::LexerError] if source is not valid
+    #   text, is over a limit, or holds something
+    #   that is not a CSS token
+    def self.tokenize(source, max_bytes: MAX_SOURCE_BYTES, max_tokens: MAX_TOKENS)
+      tokens = create_css_lexer(validated_text(source, max_bytes)).tokenize
+      # The stream always ends with EOF, which is not counted.
+      refuse("CSS source has more tokens than the supported limit") if tokens.length > max_tokens + 1
+      tokens
     end
+
+    # The source as valid UTF-8 without its byte order mark, or an error.
+    def self.validated_text(source, max_bytes)
+      raise TypeError, "CSS source must be a String, not #{source.class}" unless source.is_a?(String)
+
+      # Checked first, so that nothing oversized is ever copied or converted.
+      refuse("CSS source is larger than the supported limit") if source.bytesize > max_bytes
+
+      text = utf8(source)
+      refuse("CSS source is not valid UTF-8") unless text.valid_encoding?
+
+      text.delete_prefix(BYTE_ORDER_MARK)
+    end
+
+    def self.utf8(source)
+      case source.encoding
+      when Encoding::UTF_8 then source
+      when Encoding::BINARY, Encoding::US_ASCII then source.dup.force_encoding(Encoding::UTF_8)
+      else source.encode(Encoding::UTF_8)
+      end
+    rescue EncodingError
+      refuse("CSS source cannot be converted to UTF-8")
+    end
+
+    # A refusal of the whole input points at its start.
+    def self.refuse(message)
+      raise CodingAdventures::Lexer::LexerError.new(message, line: 1, column: 1)
+    end
+    private_class_method :validated_text, :utf8, :refuse
   end
 end

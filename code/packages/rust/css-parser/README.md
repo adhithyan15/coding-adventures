@@ -46,3 +46,19 @@ The CSS grammar covers:
 - **selector_list** — comma-separated selectors (type, class, ID, attribute, pseudo)
 - **declaration** — property: value pairs
 - **block** — curly-brace delimited content
+
+## What is accepted
+
+The last declaration of a block may omit its `;`. `.a .b` yields two
+`compound_selector` nodes (a descendant), `.a.b` one.
+
+Any grammar error refuses the whole stylesheet: there is no per-rule recovery
+yet (#23091), and some valid CSS is still refused (#23270). The lexer's size
+limits apply, and nesting is capped.
+
+The contract is stated in
+[`css-parser.warrant`](../../../specs/css-parser.warrant).
+
+The byte and token limits are defaults (2 MiB, 262144 tokens).
+`try_create_css_parser_with_options` takes a `CssParserOptions` to change them,
+at about 1.6 KB of peak memory per token. The nesting limit is fixed.
