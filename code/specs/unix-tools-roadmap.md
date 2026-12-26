@@ -4641,8 +4641,8 @@ A file created by this run is not overwritten by a later operand.
 the first look is kept. Modes are set through the handles used to fill the
 copy, never by looking the name up again, and a new directory keeps a set-group-ID
 bit inherited from its parent. A directory `-R` has just made is used only if,
-once held, it belongs to the effective user and grants nothing to group or
-others (checked first), then is made 0700 and is empty (so a umask that takes
+once held, it is a directory that belongs to the effective user and grants
+nothing to group or others (all checked before any mode is changed), then is made 0700 and is empty (so a umask that takes
 away owner read or search does not stop the copy); its final mode is applied through that handle. `-t`, `-T`,
 `-u`, `-n`, `-d` work. Refused: `-a`, `-i`, `-l`, `-s`, `--preserve`,
 `--no-preserve`, `-R` with `-L`. Devices, FIFOs and sockets are refused.
@@ -4666,12 +4666,22 @@ mode (remove read), as in GNU. A second dash mode is refused (write
 `-x,-w`); GNU would join them. As in GNU, when such a mode leaves a permission
 that it would have removed with an empty umask, that is reported and the exit
 status is 1. Modes follow GNU's grammar, including several actions in one
-clause, copying (`g=u`) and octal after an operator (`+111`).
+clause, copying (`g=u`) and octal after an operator (`+111`), which is applied
+exactly and, being without `ugoa`, may only end its clause.
 
 A command-line link is followed, as GNU does; links met under `-R`
-are skipped. A symbolic mode with no `ugoa` respects the umask. An octal mode
-of four digits or fewer keeps a directory's set-id bits. Refused:
-`--reference`.
+are skipped. A symbolic mode with no `ugoa` respects the umask. `t` acts only
+when `ugoa` is empty or includes `o` or `a`. On a directory, a plain octal mode
+of four digits or fewer and a symbolic `=` without `s` keep the set-id bits; a
+plain mode of five or more digits (`00755`) and an operator octal (`=755`) set
+exactly what they say. Refused: `--reference`.
+
+Mode arithmetic is held to GNU chmod by a recording:
+`scripts/record-chmod-oracle.mjs` ran GNU coreutils 9.4 once over about 1700
+seeded cases (mode, start mode, file or directory, umask), and
+`tests/chmod-oracle.test.ts` replays them without running any host program.
+Exit status and resulting mode must match; the message texts are not compared.
+The one deliberate difference in the recording is the refused second dash mode.
 
 **chown.** Numeric IDs only, matched whole, below 4294967295. `-R` never
 follows a link (it changes the link's own owner); without `-R`, `-h` does the
