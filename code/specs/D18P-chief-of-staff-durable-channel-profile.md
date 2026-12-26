@@ -379,7 +379,10 @@ To complete a reservation:
 
 1. Require the supplied header's channel ID to equal the store's channel ID.
 2. Load `D18S` and require its pending header to equal every supplied header
-   byte and logical field.
+   byte and logical field. One exception: when the message key already holds
+   exactly the bytes being committed, a different pending header is success
+   (see "One-call append: finishing an earlier append whose mark was not
+   cleared").
 3. Ask the D18F implementation to encrypt/sign the plaintext using that exact
    header. A plaintext whose SHA-256 digest differs from the reserved hash is
    rejected before a record can be accepted.
@@ -551,8 +554,10 @@ backend record times are envelope data that D18P does not use. Without one,
 phases. A second concurrent writer, the only party that would need such a rule,
 is outside this profile.
 
-Rust implements the two one-call recoveries above. The Python, TypeScript, Go,
-Ruby and Elixir ports are follow-ups (#22733).
+Rust implements the two one-call recoveries above, and the phase 2 rule that an
+exact-bytes commit reports success under a different pending header. The
+Python, TypeScript, Go, Ruby and Elixir ports of all three are follow-ups
+(#22733).
 
 ---
 
@@ -692,7 +697,7 @@ compare these exact machine-readable codes, never localized messages:
 | `corrupt_record` | Stored state/message/grant/ack violates its envelope or key |
 | `pending_append` | Another reservation must be completed or abandoned first |
 | `no_pending_append` | Completion has neither matching pending state nor stored message |
-| `pending_header_mismatch` | Completion differs from the durable reservation |
+| `pending_header_mismatch` | Completion differs from the durable reservation, and its exact bytes are not already stored |
 | `conflicting_record` | Immutable message or grant key contains different bytes |
 | `concurrent_update` | Sixteen CAS attempts could not complete |
 | `invalid_receiver_id` | Receiver ID is empty or exceeds 4096 bytes |

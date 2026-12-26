@@ -547,10 +547,12 @@ impl<'a> CallbackServer<'a> {
                 Ok(CallbackReply::Reserved(header))
             }
             Callback::CommitAppend { message, .. } => {
-                // The store refuses any header but the pending one, which
-                // this daemon minted; the signature must be the
-                // definition's originator's. Refused, the reservation stays
-                // open for the broker to abandon.
+                // The signature must be the definition's originator's. The
+                // store writes only under the pending header, which this
+                // daemon minted. Without that header pending (a retry, or a
+                // commit a later append finished), it succeeds only if these
+                // exact bytes are already stored. Refused, any reservation
+                // stays open for the broker to abandon.
                 let committed = store
                     .commit_encrypted(&message, &definition.originator().public_key)
                     .map_err(store_refusal)?;
