@@ -160,6 +160,9 @@ pub struct Host {
     /// The ground truth: every job that left, with its effect id.
     pub performed: Vec<(EffectId, u32)>,
     pub notes: Vec<Note>,
+    /// What the replica driver of `properties.rs` keeps between calls.
+    pub replica_in_flight: Option<EffectId>,
+    pub replica_jumped: bool,
     /// Dies once in the first `now` after a job has left.
     pub dies_on_now: bool,
     /// Dies once before taking an event.

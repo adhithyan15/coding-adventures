@@ -11,7 +11,7 @@ use std::time::Duration;
 use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
-use effect_machine::{run_blocking, Driver, EffectId, End, Machine, Outbox};
+use effect_machine::{run_blocking, Driver, EffectId, End, Lapsed, Machine, Outbox};
 use mono_clock::Ticks;
 use support::{Host, In, Job, Jobs, Note, Reply, Run};
 
@@ -36,7 +36,13 @@ fn real(j: &mut Jobs, h: &mut Host, o: &mut Outbox<Job, Note>, first: In, max: u
     run_blocking(j, h, o, first, max)
 }
 
-// --- Mutant loops, written against the public API -------------------------
+// --- Mutant loops ----------------------------------------------------------
+//
+// A copy of the driver written against the public API, with what the real one
+// keeps in private fields kept in the host. With no flaw it passes every
+// property (`the_replica_without_a_flaw_passes`), so each mutant differs from
+// a sound loop by exactly the one flaw it names. It does not model unwinding
+// in the clock, the sink or the wait; `faults.rs` injects those.
 
 #[derive(Clone, Copy)]
 struct Flaws {
@@ -48,6 +54,10 @@ struct Flaws {
     due_first: bool,
     /// Forgets a wake-up the host returned early from.
     forgets_early: bool,
+    /// Performs queued effects whose deadline has passed.
+    skips_expired: bool,
+    /// Takes a result that came back at or after the deadline as in time.
+    accepts_late: bool,
 }
 
 const SOUND: Flaws = Flaws {
@@ -55,6 +65,8 @@ const SOUND: Flaws = Flaws {
     overruns: false,
     due_first: false,
     forgets_early: false,
+    skips_expired: false,
+    accepts_late: false,
 };
 
 fn flawed(
@@ -66,47 +78,75 @@ fn flawed(
     max: usize,
 ) -> End {
     let mut input = first;
-    let mut effect_next = false;
+    let mut reports = false;
     for step in 1..=max {
         let now = h.now();
         j.handle(input, now, o);
+        if std::mem::take(&mut reports) {
+            h.replica_in_flight = None;
+        }
         for note in o.take_events() {
             h.event(&note);
         }
         if step == max && !flaws.overruns {
-            return End::OutOfSteps;
+            let idle = o.queued_effects() == 0 && o.wake().is_none();
+            return if idle && h.replica_in_flight.is_none() {
+                End::Idle
+            } else {
+                End::OutOfSteps
+            };
         }
-        let due = o.wake().is_some_and(|at| at <= h.now());
-        let mut next = None;
-        if !due || (effect_next && !flaws.due_first) {
-            if let Some((id, job)) = o.next_effect() {
-                effect_next = false;
-                let mut reply = h.perform(id, job);
-                if flaws.retries_unknown && matches!(reply, In::Done(_, Reply::Unknown)) {
-                    reply = h.perform(id, job);
-                }
-                next = Some(reply);
+        let now = h.now();
+        let due = o.wake().is_some_and(|at| at <= now);
+        let effects_turn = !flaws.due_first && h.replica_jumped && o.queued_effects() > 0;
+        input = if let Some(id) = h.replica_in_flight {
+            reports = true;
+            In::Lapsed(Lapsed::InDoubt { id, late: None })
+        } else if due && !effects_turn {
+            h.replica_jumped = o.queued_effects() > 0;
+            let timer = h.wait_until(now);
+            o.take_wake();
+            timer
+        } else if let Some((id, _)) = (!flaws.skips_expired)
+            .then(|| o.take_expired(now))
+            .flatten()
+        {
+            h.replica_jumped = false;
+            In::Lapsed(Lapsed::NotStarted { id })
+        } else if let Some((id, job)) = o.next_effect() {
+            h.replica_jumped = false;
+            h.replica_in_flight = Some(id);
+            let mut result = h.perform(id, job);
+            if flaws.retries_unknown && matches!(result, In::Done(_, Reply::Unknown)) {
+                result = h.perform(id, job);
             }
-        }
-        input = match next {
-            Some(reply) => reply,
-            None => match o.take_wake() {
-                Some(at) => {
-                    effect_next = true;
-                    let timer = h.wait_until(at);
-                    if h.now() < at && !flaws.forgets_early {
-                        o.wake_at(at);
-                    }
-                    timer
-                }
-                None => return End::Idle,
-            },
+            reports = true;
+            if !flaws.accepts_late && h.now() >= job.deadline {
+                let late = Some(Box::new(result));
+                In::Lapsed(Lapsed::InDoubt { id, late })
+            } else {
+                result
+            }
+        } else if let Some(at) = o.wake() {
+            let timer = h.wait_until(at);
+            o.take_wake();
+            if h.now() < at && !flaws.forgets_early {
+                o.wake_at(at);
+            }
+            timer
+        } else {
+            return End::Idle;
         };
-        if step == max {
-            break;
-        }
     }
     End::OutOfSteps
+}
+
+#[test]
+fn the_replica_without_a_flaw_passes() {
+    let replica: Run = |j, h, o, i, m| flawed(SOUND, j, h, o, i, m);
+    for property in [em_p2, em_p3, em_p4, em_p5, em_p7] {
+        assert_eq!(property(replica), Verdict::Pass);
+    }
 }
 
 // --- EM-P1 ----------------------------------------------------------------
@@ -398,7 +438,15 @@ fn em_p7(run: Run) -> Verdict {
             }
             // Asked at tick 0, so `Wait::after` puts the deadline here.
             let deadline = Ticks(if within == 0 { 0 } else { within + 1 });
-            host.left_at.iter().all(|&at| at < deadline)
+            // A job that came back at or after it may only go to a person.
+            let lasts = Duration::from_micros(takes.max(1));
+            let late_ones_are_doubted =
+                host.left_at.iter().zip(&host.performed).all(|(at, sent)| {
+                    at.saturating_add(lasts) < deadline
+                        || host.notes.contains(&Note::NeedsPerson(sent.1))
+                });
+            late_ones_are_doubted
+                && host.left_at.iter().all(|&at| at < deadline)
                 && jobs.outstanding.is_empty()
                 && (0..n).all(|job| {
                     let about = |note: &&Note| {
@@ -413,9 +461,34 @@ fn em_p7(run: Run) -> Verdict {
 #[test]
 fn em_p7_deadlines_are_enforced_and_every_effect_is_reported() {
     assert_eq!(em_p7(real), Verdict::Pass);
-    // Mutant: a loop that never looks at a deadline.
+    // Mutant: queued effects are sent however late.
     assert_ne!(
-        em_p7(|j, h, o, i, m| flawed(SOUND, j, h, o, i, m)),
+        em_p7(|j, h, o, i, m| flawed(
+            Flaws {
+                skips_expired: true,
+                ..SOUND
+            },
+            j,
+            h,
+            o,
+            i,
+            m
+        )),
+        Verdict::Pass
+    );
+    // Mutant: a late result counts as in time.
+    assert_ne!(
+        em_p7(|j, h, o, i, m| flawed(
+            Flaws {
+                accepts_late: true,
+                ..SOUND
+            },
+            j,
+            h,
+            o,
+            i,
+            m
+        )),
         Verdict::Pass
     );
 }

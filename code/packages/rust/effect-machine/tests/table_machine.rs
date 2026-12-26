@@ -21,6 +21,8 @@ enum Input {
     Claim,
     Ack(u32),
     Expire,
+    /// An effect may have happened: only a person may say what next.
+    Doubt,
 }
 
 #[derive(Default)]
@@ -29,6 +31,7 @@ struct Data {
     attempts: u32,
     now: u64,
     refused: u32,
+    needs_person: bool,
 }
 
 impl TableData<Spec> for Data {
@@ -36,26 +39,35 @@ impl TableData<Spec> for Data {
     type Effect = Effect;
     type Event = State;
 
-    fn arrived(&mut self, _: &Input, now: Ticks) {
+    fn arrived(&mut self, input: &Input, now: Ticks) {
         self.now = now.0;
+        self.needs_person |= matches!(input, Input::Doubt);
     }
 
-    /// A lapsed lease effect is treated as the lease running out.
-    fn lapsed(_: Lapsed<Input>) -> Input {
-        Input::Expire
+    /// Only an effect that certainly did not happen may run the lease out. One
+    /// in doubt never does: a silent printer must not get the job a second
+    /// time.
+    fn lapsed(lapsed: Lapsed<Input>) -> Input {
+        match lapsed {
+            Lapsed::NotStarted { .. } => Input::Expire,
+            Lapsed::InDoubt { .. } => Input::Doubt,
+        }
     }
 
     fn event(input: &Input) -> Event {
         match input {
             Input::Claim => Event::Claim,
-            Input::Ack(_) => Event::Ack,
+            // The table has no doubt event: an acknowledgement without a
+            // current token moves nothing.
+            Input::Ack(_) | Input::Doubt => Event::Ack,
             Input::Expire => Event::Expire,
         }
     }
 
     fn guard(name: Guard) -> fn(&Self, &Input) -> bool {
         match name {
-            Guard::AttemptsLeft => |data, _| data.attempts < 2,
+            // Once in doubt, running out dead-letters for a person instead.
+            Guard::AttemptsLeft => |data, _| !data.needs_person && data.attempts < 2,
             Guard::TokenIsCurrent => {
                 |data, input| matches!(input, Input::Ack(token) if *token == data.token)
             }
@@ -118,12 +130,35 @@ fn guards_choose_requeue_or_dead_letter_and_resume_runs_nothing() {
     assert_eq!(out.take_events(), [State::Ready, State::DeadLettered]);
 }
 
-#[test]
-fn a_lapsed_effect_reaches_the_table_as_the_data_says() {
+/// Hands the table a lapse, then lets the lease run out, and returns what
+/// was said on the way.
+fn lapse_then_expire(lapsed: Lapsed<Input>) -> (State, bool, Vec<State>) {
     let mut machine = TableMachine::resume(State::Leased, Data::default());
-    let id = Outbox::<Effect, State>::new().effect(Effect::IssueToken);
-    let input = TableMachine::<Spec, Data>::lapsed(Lapsed::NotStarted { id });
     let mut out = Outbox::new();
+    let input = TableMachine::<Spec, Data>::lapsed(lapsed);
     machine.handle(input, Ticks(0), &mut out);
-    assert_eq!(out.take_events(), [State::Ready]);
+    machine.handle(Input::Expire, Ticks(0), &mut out);
+    (
+        machine.state(),
+        machine.data().needs_person,
+        out.take_events(),
+    )
+}
+
+#[test]
+fn an_effect_that_never_started_may_be_requeued() {
+    let id = Outbox::<Effect, State>::new().effect(Effect::IssueToken);
+    let (state, needs_person, events) = lapse_then_expire(Lapsed::NotStarted { id });
+    assert_eq!((state, needs_person), (State::Ready, false));
+    assert_eq!(events, [State::Ready]);
+}
+
+#[test]
+fn an_effect_in_doubt_goes_to_a_person_and_is_never_requeued() {
+    let id = Outbox::<Effect, State>::new().effect(Effect::IssueToken);
+    for late in [None, Some(Box::new(Input::Ack(0)))] {
+        let (state, needs_person, events) = lapse_then_expire(Lapsed::InDoubt { id, late });
+        assert_eq!((state, needs_person), (State::DeadLettered, true));
+        assert_eq!(events, [State::DeadLettered], "never `Ready`");
+    }
 }

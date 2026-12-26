@@ -456,6 +456,11 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   back at or after it, or during which the host died, is `InDoubt`, carrying
   any late result as evidence. A shell driver must do the same with
   `Outbox::take_expired` and its own in-flight effects.
+* **A caught unwind drops nothing owed, but the outbox is memory.** A report,
+  an event and a wake-up stay until handled or delivered (`Driver::event`
+  takes a reference; delivery is at least once). A process crash, abort or
+  power cut loses them: that needs the durable `Began`/`Ended` ledger of I-1,
+  a restored "sending" state mapped to in doubt, and `Outbox::starting_after`.
 * **Deadlines.** Every effect is a `PortRequest { call, deadline }`. The
   secret, journal, randomness and fact traits of §5 take no `Wait`, so the
   blocking driver ignores the deadline for them; a shell should honour it.
@@ -537,9 +542,9 @@ Where this differs from, or fills in, the text above:
   copy), not a `build.rs`.
 * **Shared vectors** are in `state-machine-source-compiler/tests/fixtures/`.
   A change there does not by itself rebuild the TypeScript test package.
-* **The effect certificate** of `effect-machine` was re-emitted; its entry
-  points do not list `TableMachine` (the analyzer's output changed only in the
-  source digest).
+* **The effect certificate** of `effect-machine` was re-emitted. It reads
+  entry points from `src/lib.rs` only, so `TableMachine` lives there and its
+  public functions are listed.
 
 #### Phase 4s: remaining
 

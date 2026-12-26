@@ -45,12 +45,22 @@ driver's clock. Every machine must say what `Lapsed` means to it:
 |---|---|
 | the deadline was reached while the effect was queued | `NotStarted`: it was not performed |
 | `perform` returned at or after the deadline | `InDoubt` with the late result |
-| the host died inside `perform` | `InDoubt` with no result, on the next run |
+| something unwound after `perform` began and the host caught it | `InDoubt` with no result, on the next run with the same `Outbox` |
 
 The blocking driver cannot interrupt a `perform` that never returns, so
 `Driver::perform` must honour the deadline itself. A clock that stalls expires
 nothing; the step budget ends the run and the queued effects stay in the
-outbox. A host that takes effects itself (`next_effect`) must call
+outbox. **This is memory, not a journal.** The last row, and every "stays owed" below,
+holds only for a caught panic with the same `Outbox`. A process crash, abort or
+power cut loses it all. Where that matters, write a durable `Began` before the
+effect and `Ended` after it (PRN32 I-1), map a restored "sending" state to in
+doubt, never back to queued, and restore ids with `Outbox::starting_after`.
+
+After a caught panic nothing owed is dropped: a result or lapse the machine had
+not finished handling is reported again, undelivered events are delivered again
+(at least once), and a wake-up stays pending.
+
+A host that takes effects itself (`next_effect`) must call
 `take_expired` and watch the ones in flight; nothing does that for it.
 
 `tests/properties.rs` and `tests/table_totality.rs` check EM-P1 to EM-P7, each
