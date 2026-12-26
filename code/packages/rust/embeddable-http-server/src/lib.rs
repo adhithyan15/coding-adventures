@@ -353,8 +353,7 @@ impl HttpConnectionState {
             Some(parsed) => parsed,
             None => {
                 // Strict framing has no use for blank lines before a request.
-                if self.policy.strict_framing
-                    && matches!(self.buffer.first(), Some(b'\r' | b'\n'))
+                if self.policy.strict_framing && matches!(self.buffer.first(), Some(b'\r' | b'\n'))
                 {
                     return Err(HttpServerError::AmbiguousHead);
                 }
@@ -1595,10 +1594,9 @@ mod tests {
             max_request_head_bytes: 256,
             ..HttpServerOptions::default()
         };
-        let server = MailboxHttpServer::bind("127.0.0.1", 0, options, 1, |_| {
-            HttpResponse::ok("never")
-        })
-        .expect("bind mailbox HTTP server");
+        let server =
+            MailboxHttpServer::bind("127.0.0.1", 0, options, 1, |_| HttpResponse::ok("never"))
+                .expect("bind mailbox HTTP server");
         let addr = server.local_addr();
         let serve_handle = {
             let server = server.clone();
@@ -1796,9 +1794,8 @@ mod policy_tests {
 
     #[test]
     fn strict_framing_takes_only_the_two_versions_as_written() {
-        let ask = |version: &str| {
-            run(strict(), &[&format!("GET / {version}\r\nHost: a\r\n\r\n")]).0
-        };
+        let ask =
+            |version: &str| run(strict(), &[&format!("GET / {version}\r\nHost: a\r\n\r\n")]).0;
         for version in ["HTTP/1.0", "HTTP/1.1"] {
             assert!(ask(version).starts_with("HTTP/1.1 200 "), "{version}");
         }

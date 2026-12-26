@@ -994,10 +994,16 @@ mod policy_tests {
         let address = server.local_addr();
         let stop = server.stop_handle();
         let thread = std::thread::spawn(move || server.serve().expect("serve"));
-        let reply = ask(address, "GET /go HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+        let reply = ask(
+            address,
+            "GET /go HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+        );
         stop.stop();
         thread.join().expect("server");
         assert!(reply.starts_with("HTTP/1.1 500 "), "{reply}");
-        assert!(!reply.contains("Set-Cookie") && !reply.contains("<html>"), "{reply}");
+        assert!(
+            !reply.contains("Set-Cookie") && !reply.contains("<html>"),
+            "{reply}"
+        );
     }
 }

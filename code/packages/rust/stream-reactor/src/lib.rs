@@ -580,7 +580,8 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                         return Err(error);
                     }
                     self.platform.set_listener_interest(self.listener, false)?;
-                    self.accept_retry_at = Some(Instant::now() + accept_pause(self.accept_failures));
+                    self.accept_retry_at =
+                        Some(Instant::now() + accept_pause(self.accept_failures));
                     return Ok(());
                 }
             };
@@ -2075,7 +2076,10 @@ mod policy_tests {
         let mut stuck = connect(address);
         stuck.write_all(b"big").expect("write");
         std::thread::sleep(Duration::from_millis(1000));
-        assert!(all(stuck).len() < 4 * 1024 * 1024, "kept for a silent reader");
+        assert!(
+            all(stuck).len() < 4 * 1024 * 1024,
+            "kept for a silent reader"
+        );
         stop.stop();
         thread.join().expect("server");
     }
