@@ -1,7 +1,6 @@
 package pilotgate
 
 import (
-	"context"
 	"errors"
 	"io"
 	"path"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/kiln/plugins/npm"
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
 )
 
 const (
@@ -244,21 +242,22 @@ func TestCWE22_AnyOtherPathUnderContractsIsRefused(t *testing.T) {
 }
 
 // judged is what validation says of the change, and then what the real pack's
-// name check says of each action that declares the contract, with the head's
-// copy to read and base's handed over as the gate hands it over.
+// name check says of unit, with the head's copy of the contract to read and the
+// head's retired names, as a run of the head's tree has them.
 func judged(t *testing.T, head, base tree) []kp.Failure {
 	t.Helper()
-	out := validate(t, head, base).Failures
+	v := validate(t, head, base)
+	out := v.Failures
 	got, err := inspect(input(nil, nil).Packs, head, "typescript/lz77")
 	if err != nil {
 		t.Fatal(err)
 	}
-	prior := basePrior(base, "typescript/lz77")[contractFile]
-	if string(prior) != base[contractFile] {
-		t.Fatal("the run is not handed base's copy")
+	marker, err := parseMarker(markerAt, []byte(head[markerAt]))
+	if err != nil {
+		t.Fatal(err)
 	}
 	verdict, err := npm.New().Judge(kp.Action{Name: "unit", Rule: got.Declared["unit"].Rule, Tests: got.Declared["unit"].Tests,
-		Inputs: []string{declaredAs}, PriorContracts: map[string][]byte{declaredAs: prior}},
+		Inputs: []string{declaredAs}, RetiredTests: marker.RetiredTests},
 		kp.TestRunResult{}, contractOnly{head}, contractOnly{head})
 	if err != nil {
 		t.Fatal(err)
@@ -286,34 +285,81 @@ func (contractOnly) Glob(string) ([]string, error) { return nil, nil }
 
 func (contractOnly) List(string) ([]kp.Entry, error) { return nil, nil }
 
-// Removing a block takes two changes: the contract, then the test.  Each
-// passes on its own, and one change doing both is refused (KILN22 section 5.1).
+// retiredName is a fixture test's declared name, as a marker retires it.
+func retiredName(name string) string { return "contract > warrant example " + name }
+
+// retire lists the fixture test of a block in the marker.
+func retire(t *testing.T, tr tree, name string) {
+	t.Helper()
+	tr.edit(t, markerAt, `"removed_actions":[]`, `"removed_actions":[],"retired_tests":["`+retiredName(name)+`"]`)
+}
+
+// unretire takes the list out again.
+func unretire(t *testing.T, tr tree, name string) {
+	t.Helper()
+	tr.edit(t, markerAt, `,"retired_tests":["`+retiredName(name)+`"]`, "")
+}
+
+// Removing a block takes two changes: the contract with the name retired, then
+// the test with the entry.  Each passes, and so does every change between them
+// (KILN22 section 5.1).
 func TestABlockIsRemovedInTwoSteps(t *testing.T) {
 	start := contracted(t, twoExamples, "one", "two")
 
-	contractOnlyChange := start.clone()
-	contractOnlyChange[contractFile] = oneExample
-	if f := judged(t, contractOnlyChange, start); len(f) != 0 {
+	step1 := start.clone()
+	step1[contractFile] = oneExample
+	// Without the entry, the leftover test stands for nothing.
+	if got := codes(judged(t, step1, start)); got != "warrant-names" {
+		t.Error("step 1 without retired_tests:", got)
+	}
+	retire(t, step1, "two")
+	if f := judged(t, step1, start); len(f) != 0 {
 		t.Fatal("step 1:", f)
 	}
-	testsAfter := contractOnlyChange.clone()
-	dropTest(t, testsAfter, "two")
-	if f := judged(t, testsAfter, contractOnlyChange); len(f) != 0 {
+	// Between the steps: step 1 is on main and a change touches neither.
+	unrelated := step1.clone()
+	unrelated[lz77+"/README.md"] += "\n"
+	if f := judged(t, unrelated, step1); len(f) != 0 {
+		t.Fatal("inside the window:", f)
+	}
+	step2 := step1.clone()
+	dropTest(t, step2, "two")
+	// The entry may outlive its test, and is reported.
+	if f := judged(t, step2, step1); len(f) != 0 {
+		t.Fatal("step 2, entry kept:", f)
+	}
+	stale := validate(t, step2, step1).Packages[0].StaleRetired
+	if len(stale) != 1 || stale[0] != retiredName("two") {
+		t.Error("stale:", stale)
+	}
+	if stale := validate(t, step1, start).Packages[0].StaleRetired; len(stale) != 0 {
+		t.Error("an entry with its test is not stale:", stale)
+	}
+	unretire(t, step2, "two")
+	if f := judged(t, step2, step1); len(f) != 0 {
 		t.Fatal("step 2:", f)
 	}
-	// Both at once: base's copy still requires the old name.
-	both := start.clone()
-	both[contractFile] = oneExample
-	dropTest(t, both, "two")
-	if got := codes(judged(t, both, start)); !strings.Contains(got, "contract-untested") {
-		t.Error("one change removed a block and its test:", got)
+	// All at once: base's copy still requires the old name, retired or not.
+	for _, keep := range []bool{true, false} {
+		both := start.clone()
+		both[contractFile] = oneExample
+		dropTest(t, both, "two")
+		if keep {
+			retire(t, both, "two")
+		}
+		if got := codes(judged(t, both, start)); got != "contract-untested" {
+			t.Error("one change removed a block and its test:", got)
+		}
 	}
-	// What the two steps cost: once step 1 is on base, neither copy names the
-	// test still there, so a change that touches neither is refused until step
-	// 2 lands.
-	if got := codes(judged(t, contractOnlyChange.clone(), contractOnlyChange)); got != "warrant-names" {
-		t.Error("between the steps:", got)
-	}
+}
+
+// Retiring a name requires nothing and excuses no block still stated.
+func TestCWE693_ARetiredNameDoesNotExcuseABlock(t *testing.T) {
+	base := contracted(t, twoExamples, "one", "two")
+	head := base.clone()
+	dropTest(t, head, "two")
+	retire(t, head, "two")
+	refused(t, validate(t, head, base), "contract-untested", "the head copy")
 }
 
 // A rename is the new block with its test, then the two-step removal of the old.
@@ -325,12 +371,14 @@ func TestABlockIsRenamedByAddingThenRemoving(t *testing.T) {
 	add := start.clone()
 	add[contractFile] = added
 	redeclare(t, add, "unit", func(value map[string]any) {
-		value["tests"] = append(value["tests"].([]any), "contract > warrant example three")
+		value["tests"] = append(value["tests"].([]any), retiredName("three"))
 	})
 	drop := add.clone()
 	drop[contractFile] = renamed
+	retire(t, drop, "two")
 	tidy := drop.clone()
 	dropTest(t, tidy, "two")
+	unretire(t, tidy, "two")
 	for i, step := range [][2]tree{{add, start}, {drop, add}, {tidy, drop}} {
 		if f := judged(t, step[0], step[1]); len(f) != 0 {
 			t.Error("step", i+1, f)
@@ -338,25 +386,14 @@ func TestABlockIsRenamedByAddingThenRemoving(t *testing.T) {
 	}
 }
 
-// The gate hands the run base's copy, not head's.
-func TestTheGateHandsTheRunBasesCopy(t *testing.T) {
-	base := contracted(t, twoExamples, "one", "two")
-	head := base.clone()
-	head[contractFile] = oneExample
-	c := config(t, head, base)
-	report, err := c.Pilot(context.Background(), "", nil, nil)
-	if err != nil {
-		t.Fatal(err)
+func TestAnInvalidRetiredListIsRefused(t *testing.T) {
+	for _, value := range []string{`null`, `"a"`, `[1]`, `[""]`, `["a","a"]`, `["a\nb"]`} {
+		head := repository(t)
+		head.edit(t, markerAt, `"removed_actions":[]`, `"removed_actions":[],"retired_tests":`+value)
+		v := validate(t, head, repository(t))
+		refused(t, v, "marker-invalid", "retired_tests is not a list of distinct test names")
 	}
-	var handed map[string][]byte
-	c.Pilot = func(_ context.Context, _ string, _ Tree, prior map[string][]byte) (pilot.Report, error) {
-		handed = prior
-		return report, nil
-	}
-	if _, err := Run(context.Background(), c); err != nil {
-		t.Fatal(err)
-	}
-	if string(handed[contractFile]) != twoExamples || len(handed) != 1 {
-		t.Fatal(handed)
-	}
+	head := repository(t)
+	head.edit(t, markerAt, `"removed_actions":[]`, `"removed_actions":[],"Retired_Tests":[]`)
+	refused(t, validate(t, head, repository(t)), "marker-invalid", "an unknown field")
 }

@@ -232,11 +232,10 @@ type Action struct {
 	// PackageWarrants are the Warrant files of the package, so that a judge
 	// can tell that an action has stopped declaring one.
 	PackageWarrants []string
-	// PriorContracts holds, by input path, another copy of a contract input:
-	// the one the judge's base commit has, where the action runs on a tree
-	// that may have changed it.  A judge may accept what that copy names; it
-	// is never what the action stages or runs.  Nil outside a gate.
-	PriorContracts map[string][]byte
+	// RetiredTests are declared test names that the package's owner file
+	// retires: a judge that holds tests to a contract accepts them though the
+	// contract no longer names them.  Accepts only; it requires nothing.
+	RetiredTests []string
 	// CoverageFile names the file the argv write in the run's private scratch
 	// directory, which argv spell "{tmp}".  The core reads it for Judge.
 	CoverageFile string

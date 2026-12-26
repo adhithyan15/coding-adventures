@@ -188,7 +188,7 @@ func config(t testing.TB, head, base tree) Config {
 		Input: input(head, base),
 		Judge: Judge{Base: baseID, BuiltFrom: baseID, BaseCheckout: baseID, Head: headID, HeadParent: baseID},
 		OS:    "linux",
-		Pilot: func(context.Context, string, Tree, map[string][]byte) (pilot.Report, error) { return report, nil },
+		Pilot: func(context.Context, string, Tree) (pilot.Report, error) { return report, nil },
 		Older: older{outcome: olderLike(t, report)},
 	}
 }

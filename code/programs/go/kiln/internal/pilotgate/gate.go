@@ -14,9 +14,8 @@ import (
 const ReportSchema = "kiln-pilot-gate-report/1"
 
 // Pilot runs one package's declared actions on a tree, with Kiln.  Nothing is
-// skipped in this slice.  prior is base's copy of the package's contract, by
-// repository path, and empty if base has none.
-type Pilot func(ctx context.Context, pkg string, files Tree, prior map[string][]byte) (pilot.Report, error)
+// skipped in this slice.
+type Pilot func(ctx context.Context, pkg string, files Tree) (pilot.Report, error)
 
 // Judge says where the running gate came from, as its adapter found it.
 type Judge struct {
@@ -127,7 +126,7 @@ func Run(ctx context.Context, c Config) (Report, error) {
 	// Every Kiln verdict first.  Only then does any BUILD line run.
 	for i := range r.Packages {
 		p := &r.Packages[i]
-		report, err := c.Pilot(ctx, p.Name, files, basePrior(c.Base, p.Name))
+		report, err := c.Pilot(ctx, p.Name, files)
 		if err != nil {
 			r.Failures = append(r.Failures, kp.Failure{Code: "kiln-run", Detail: p.Name + ": " + err.Error()})
 			continue

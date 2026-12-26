@@ -18,9 +18,9 @@ package pilotgate
 //	puts a link or a directory at the path      either copy (CWE-59)
 //	declares another file under contracts/      input-outside-judge (CWE-22)
 //
-// The other way round, a test may be named by either copy: [basePrior] hands
-// base's to the run.  So a block is removed in two changes, the contract first
-// and its test second, and never both in one.
+// So a block is never removed together with its test.  It takes two changes,
+// the first retiring the test's name in the marker so that the run accepts it
+// with no block ([pilot.ParseRetired]; KILN22 section 5.1).
 //
 // The bytes are data: the pack reads block names from them and nothing in them
 // runs.  Every diagnostic here is fixed text, apart from the package's name,
@@ -64,22 +64,6 @@ func declaresContract(got pilot.Inspection) bool {
 		}
 	}
 	return false
-}
-
-// basePrior is base's copy of the package's contract, for the run to accept the
-// names it holds.  It is empty when base tracks no file there; a copy that
-// cannot be opened has already failed [contractRules] where it matters.
-func basePrior(base Tree, pkg string) map[string][]byte {
-	file := contractPath(path.Join("code/packages", pkg))
-	tracked, err := base.Files("", nil)
-	if err != nil || !slices.Contains(tracked, file) {
-		return nil
-	}
-	data, err := read(base, file, maxFile)
-	if err != nil {
-		return nil
-	}
-	return map[string][]byte{file: data}
 }
 
 // contractRules applies when base or head declares the contract.  A package
