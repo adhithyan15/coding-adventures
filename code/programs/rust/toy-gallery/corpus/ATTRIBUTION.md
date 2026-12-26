@@ -1,7 +1,10 @@
 # Attribution and licenses of the fetched corpora
 
-Nothing listed here is stored in this repository. `corpora.tsv` pins every file
-by URL, size and SHA-256. Except for the fetch-only corpora below, a file (or a minimized piece of one)
+`corpora.tsv` pins every fetched file by URL, size and SHA-256. The only
+third-party files stored in this repository are the unchanged copies under
+`fixtures/`: PngSuite/libpng PNGs and libjpeg-turbo test images, each directory
+with its licence files, and five CC0 OpenGameArt GIFs. `fixtures/SOURCES.tsv`
+records the digest, licence and source of each. Except for the fetch-only corpora below, a file (or a minimized piece of one)
 copied into a
 codec's `tests/fixtures/` must carry its attribution and license text and say
 what was changed. No endorsement by any author is implied; all material is
