@@ -63,7 +63,7 @@ Requires Rust toolchain and Node.js:
 npm ci
 cargo build --release
 cp target/release/bitset_native_node.node .   # Windows: .dll -> .node
-npx vitest run
+npm test
 ```
 
 Or use the BUILD file with the project's build tool.
