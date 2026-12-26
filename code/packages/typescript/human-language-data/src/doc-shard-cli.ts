@@ -606,6 +606,19 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: false,
   },
 
+  {
+    // 27 `##` sections, newest first. Sharded for the #22812 IIR verifier,
+    // which adds an entry here.
+    path: "code/packages/rust/interpreter-ir/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // 49 `##` sections, newest first. Sharded with interpreter-ir (#22812).
+    path: "code/packages/rust/vm-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
