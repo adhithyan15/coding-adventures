@@ -38,12 +38,24 @@ pub enum LoadCode {
     Unresolved,
 }
 
+/// Which load-time budget ran out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadLimit {
+    /// Instructions decoded and type-state words checked.
+    Work,
+    /// Bytes the loader would keep, approximately.
+    Memory,
+}
+
 /// A refused class file. `offset` is a byte offset: into the file for format
 /// errors, into the method's code for instruction errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadError {
     Rejected { code: LoadCode, method: String, offset: usize, detail: String },
     Unmodelled { what: String, method: String, offset: usize },
+    /// The class needs more than the [`crate::LoadLimits`] allow. No verdict on
+    /// the bytes, and never a pass.
+    Limit { limit: LoadLimit, method: String, offset: usize },
 }
 
 impl fmt::Display for LoadError {
@@ -54,6 +66,9 @@ impl fmt::Display for LoadError {
             }
             LoadError::Unmodelled { what, method, offset } => {
                 write!(f, "unmodelled {what} in `{method}` at {offset}")
+            }
+            LoadError::Limit { limit, method, offset } => {
+                write!(f, "load {limit:?} limit reached in `{method}` at {offset}")
             }
         }
     }

@@ -54,15 +54,18 @@ impl Pool {
         let n = self.utf8(name);
         self.add(7, &n.to_be_bytes(), 1)
     }
+    pub fn name_and_type(&mut self, name: &str, descriptor: &str) -> u16 {
+        let n = self.utf8(name);
+        let d = self.utf8(descriptor);
+        self.add(12, &[n.to_be_bytes(), d.to_be_bytes()].concat(), 1)
+    }
     pub fn string(&mut self, s: &str) -> u16 {
         let n = self.utf8(s);
         self.add(8, &n.to_be_bytes(), 1)
     }
     fn member(&mut self, tag: u8, class: &str, name: &str, descriptor: &str) -> u16 {
         let c = self.class(class);
-        let n = self.utf8(name);
-        let d = self.utf8(descriptor);
-        let nt = self.add(12, &[n.to_be_bytes(), d.to_be_bytes()].concat(), 1);
+        let nt = self.name_and_type(name, descriptor);
         self.add(tag, &[c.to_be_bytes(), nt.to_be_bytes()].concat(), 1)
     }
     pub fn field(&mut self, class: &str, name: &str, descriptor: &str) -> u16 {

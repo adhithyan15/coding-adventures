@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use jvm_class_machine::{load, LimitKind, Limits, LoadCode, LoadError, Outcome, Value};
+use jvm_class_machine::{load, load_with_limits, LimitKind, Limits, LoadCode, LoadError, LoadLimit, LoadLimits, Outcome, Value};
 
 fn one(ret: &str, code: &[u8]) -> Vec<u8> {
     class_bytes(Pool::new(), &[], &[Method::new("t", &format!("(){ret}"), code)])
@@ -214,7 +214,127 @@ fn a_huge_frame_is_refused_within_the_verifier_budget() {
     code.push(0xb1);
     let mut method = Method::new("t", "()V", &code);
     method.max_locals = u16::MAX;
-    unmodelled(&class_bytes(Pool::new(), &[], &[method]), "too large to verify");
+    let got = load_error(&class_bytes(Pool::new(), &[], &[method]));
+    assert!(matches!(got, LoadError::Limit { limit: LoadLimit::Memory, .. }), "{got}");
+}
+
+/// Both load budgets end in a typed `Limit`, never a panic or a pass.
+#[test]
+fn every_load_budget_is_enforced() {
+    let bytes = one("V", &[0xb1]);
+    let ample = LoadLimits::DEFAULT;
+    assert!(load_with_limits(&bytes, ample).is_ok());
+    for (limits, want) in [
+        (LoadLimits { work: 0, ..ample }, LoadLimit::Work),
+        (LoadLimits { memory: 0, ..ample }, LoadLimit::Memory),
+        (LoadLimits { memory: bytes.len() * 8, ..ample }, LoadLimit::Memory),
+    ] {
+        match load_with_limits(&bytes, limits) {
+            Err(LoadError::Limit { limit, .. }) => assert_eq!(limit, want),
+            other => panic!("{limits:?}: {:?}", other.map(|_| "loaded")),
+        }
+    }
+    // Work is charged over the whole class, not per method.
+    let many = |n: usize| {
+        let names = ["a", "b", "c", "d"];
+        let methods: Vec<Method> = names[..n].iter().map(|m| Method::new(m, "()V", &[0xb1])).collect();
+        class_bytes(Pool::new(), &[], &methods)
+    };
+    let limits = LoadLimits { work: 24, ..ample };
+    assert!(load_with_limits(&many(1), limits).is_ok());
+    assert!(matches!(load_with_limits(&many(4), limits), Err(LoadError::Limit { limit: LoadLimit::Work, .. })));
+}
+
+/// §4.2.1 and §4.3: names and descriptors nothing uses are still checked.
+#[test]
+fn class_names_and_name_and_type_descriptors_are_checked() {
+    let with_class = |name: &str| {
+        let mut pool = Pool::new();
+        pool.class(name);
+        class_bytes(pool, &[], &[Method::new("t", "()V", &[0xb1])])
+    };
+    let deepest = format!("{}I", "[".repeat(255));
+    for good in ["a", "a/b/C$1", "[I", "[[Ljava/lang/String;", deepest.as_str()] {
+        assert!(load(&with_class(good)).is_ok(), "{good}");
+    }
+    let too_deep = format!("{}I", "[".repeat(256));
+    for bad in ["", "a.b", "a;", "a//b", "/a", "a/", "[", "[X", "[V", "[L;", "[La.b;", "[Ljava/lang/String", "[II", too_deep.as_str()] {
+        rejected(&with_class(bad), LoadCode::Descriptor);
+    }
+    // A `NameAndType` entry (tag 12) that no member reference uses.
+    let loose = |name: &str, descriptor: &str| {
+        let mut pool = Pool::new();
+        pool.name_and_type(name, descriptor);
+        class_bytes(pool, &[], &[Method::new("t", "()V", &[0xb1])])
+    };
+    assert!(load(&loose("x", "I")).is_ok());
+    assert!(load(&loose("<init>", "()V")).is_ok());
+    for (name, descriptor) in [("x", "Q"), ("x", "(V)V"), ("x", ""), ("a.b", "I")] {
+        rejected(&loose(name, descriptor), LoadCode::Descriptor);
+    }
+    // `checkcast` of a malformed array form.
+    let mut pool = Pool::new();
+    let bad = pool.class("[X") as u8;
+    let code = [0x01, 0xc0, 0, bad, 0x3a, 0, 0xb1];
+    rejected(&class_bytes(pool, &[], &[Method::new("t", "()V", &code)]), LoadCode::Descriptor);
+    // `anewarray` may not make a 256th dimension.
+    let mut pool = Pool::new();
+    let element = pool.class(&deepest) as u8;
+    let code = [0x03, 0xbd, 0, element, 0x3a, 0, 0xb1];
+    rejected(&class_bytes(pool, &[], &[Method::new("t", "()V", &code)]), LoadCode::Instruction);
+}
+
+/// SM11a: a name with no hierarchy row may be an interface, which HotSpot
+/// accepts anything into. The answer is "unmodelled", not a rejection or a
+/// `ClassCastException`.
+#[test]
+fn a_target_with_no_row_is_unmodelled_not_refused() {
+    // getstatic a field declared as an interface, stored from a String.
+    let mut pool = Pool::new();
+    let field = pool.field("T", "f", "Ljava/lang/CharSequence;") as u8;
+    let text = pool.string("x") as u8;
+    let store = class_bytes(
+        pool,
+        &[("f", "Ljava/lang/CharSequence;")],
+        &[Method::new("t", "()V", &[0x12, text, 0xb3, 0, field, 0xb1])],
+    );
+    unmodelled(&store, "CharSequence");
+    // checkcast is accepted at load and is unmodelled when it runs.
+    let mut pool = Pool::new();
+    let target = pool.class("java/lang/CharSequence") as u8;
+    let text = pool.string("x") as u8;
+    let cast = class_bytes(pool, &[], &[Method::new("t", "()V", &[0x12, text, 0xc0, 0, target, 0x3a, 0, 0xb1])]);
+    let got = result(&cast, &[]);
+    assert!(matches!(got, Outcome::Fault(jvm_class_machine::Fault::Unmodelled(_))), "{got:?}");
+}
+
+/// Handler scans and output are paid for, not free.
+#[test]
+fn handler_scans_and_output_are_charged() {
+    // throw, caught by the last of 1000 handlers: the first 999 cover only the
+    // `return`.
+    let mut pool = Pool::new();
+    let rte = pool.class("java/lang/RuntimeException") as u8;
+    let init = pool.method("java/lang/RuntimeException", "<init>", "(Ljava/lang/String;)V") as u8;
+    let code = [0xbb, 0, rte, 0x59, 0x01, 0xb7, 0, init, 0xbf, 0xb1];
+    let mut method = Method::new("t", "()V", &code);
+    method.handlers = vec![[9, 10, 9, 0]; 999];
+    method.handlers.push([0, 9, 9, 0]);
+    let class = must_load(&class_bytes(pool, &[], &[method]));
+    let ran = run_class(&class, "t", &[], b"", LIMITS).report;
+    assert_eq!(ran.outcome, Outcome::Returned(None));
+    assert!(ran.steps > 1000, "{}", ran.steps);
+    let short = Limits { steps: 500, ..LIMITS };
+    assert_eq!(run_class(&class, "t", &[], b"", short).report.outcome, Outcome::Limit(LimitKind::Steps));
+
+    // putchar in a loop stops at the memory ceiling.
+    let mut pool = Pool::new();
+    let putchar = pool.method("env/BFRuntime", "putchar", "(I)V") as u8;
+    let code = [0x03, 0xb8, 0, putchar, 0xa7, 0xff, 0xfc];
+    let class = must_load(&class_bytes(pool, &[], &[Method::new("t", "()V", &code)]));
+    let ran = run_class(&class, "t", &[], b"", Limits { steps: 10_000_000, memory: 4096, frames: 4 });
+    assert_eq!(ran.report.outcome, Outcome::Limit(LimitKind::Memory));
+    assert!(!ran.stdout.is_empty() && ran.stdout.len() <= 4096, "{}", ran.stdout.len());
 }
 
 /// Truncations and single-byte corruptions of a real class: never a panic.

@@ -120,10 +120,10 @@ enum Obj {
     Floats(Vec<f32>),
     Longs(Vec<i64>),
     Doubles(Vec<f64>),
-    Refs { class: String, items: Vec<Value> },
+    Refs { class: Rc<str>, element: Rc<str>, items: Vec<Value> },
     Boxed(i32),
     /// An object between `new` and `<init>`, or a thrown exception.
-    Exception { class: String, message: Option<String> },
+    Exception { class: Rc<str>, message: Option<Rc<[u16]>> },
     Out,
     Err,
 }
@@ -210,6 +210,9 @@ struct Machine<'c, 'h> {
     err: Option<Value>,
     tape: Option<Value>,
     memory: usize,
+    /// Steps left: one per instruction, plus the other work an instruction
+    /// causes (handler scans, long strings, large frames).
+    steps: u64,
 }
 
 fn zero(t: &Type) -> Value {
@@ -232,6 +235,12 @@ impl Machine<'_, '_> {
         Ok(())
     }
 
+    fn work(&mut self, steps: usize) -> Step {
+        let left = self.steps.checked_sub(steps as u64);
+        self.steps = left.map_or_else(|| Err(Stop::End(Outcome::Limit(LimitKind::Steps))), Ok)?;
+        Ok(())
+    }
+
     fn alloc(&mut self, obj: Obj, bytes: usize) -> Step<Value> {
         self.charge(bytes.saturating_add(32))?;
         self.heap.push(obj);
@@ -240,7 +249,7 @@ impl Machine<'_, '_> {
 
     /// Throw a platform exception (never a LANG83 trap kind).
     fn throw<T>(&mut self, class: &str) -> Step<T> {
-        let v = self.alloc(Obj::Exception { class: class.to_string(), message: None }, 16)?;
+        let v = self.alloc(Obj::Exception { class: class.into(), message: None }, 16)?;
         Err(Stop::Throw(v))
     }
 
@@ -267,31 +276,32 @@ impl Machine<'_, '_> {
 
     /// The runtime class of an object, for `checkcast`, `instanceof`,
     /// `aastore` and exception handlers.
-    fn class_of(&self, i: usize) -> String {
+    fn class_of(&self, i: usize) -> &str {
         match &self.heap[i] {
-            Obj::Str(_) => types::STRING.to_string(),
-            Obj::Bytes(_) => "[B".to_string(),
-            Obj::Ints(_) => "[I".to_string(),
-            Obj::Floats(_) => "[F".to_string(),
-            Obj::Longs(_) => "[J".to_string(),
-            Obj::Doubles(_) => "[D".to_string(),
-            Obj::Refs { class, .. } | Obj::Exception { class, .. } => class.clone(),
-            Obj::Boxed(_) => types::INTEGER.to_string(),
-            Obj::Out | Obj::Err => types::PRINT_STREAM.to_string(),
+            Obj::Str(_) => types::STRING,
+            Obj::Bytes(_) => "[B",
+            Obj::Ints(_) => "[I",
+            Obj::Floats(_) => "[F",
+            Obj::Longs(_) => "[J",
+            Obj::Doubles(_) => "[D",
+            Obj::Refs { class, .. } | Obj::Exception { class, .. } => class,
+            Obj::Boxed(_) => types::INTEGER,
+            Obj::Out | Obj::Err => types::PRINT_STREAM,
         }
     }
 
     fn is_instance(&mut self, i: usize, class: &str) -> Step<bool> {
-        let from = self.class_of(i);
         // A platform exception class with no row is only ever "not a subtype"
         // of the classes we model, except of `Throwable` and `Object`.
-        match types::assignable(&from, class, &self.class.name) {
+        match types::assignable(self.class_of(i), class, &self.class.name) {
             Some(answer) => Ok(answer),
             None => Err(Stop::End(Outcome::Fault(Fault::Unmodelled("subtype of an unlisted class")))),
         }
     }
 
+    /// Write program output. The host keeps it, so it is charged like heap.
     fn write(&mut self, to_err: bool, bytes: &[u8]) -> Step {
+        self.charge(bytes.len())?;
         let stream = if to_err { &mut self.host.stderr } else { &mut self.host.stdout };
         stream.write_bytes(bytes).map_err(|_| Stop::End(Outcome::Fault(Fault::Io)))
     }
@@ -376,6 +386,7 @@ impl Machine<'_, '_> {
             }
             (Shim::CompareTo, [other]) => {
                 let (a, b) = (self.string(this_value)?, self.string(*other)?);
+                self.work(a.len().min(b.len()) / 64)?;
                 let differing = a.iter().zip(b.iter()).find(|(x, y)| x != y);
                 Some(V::Int(match differing {
                     Some((x, y)) => i32::from(*x) - i32::from(*y),
@@ -389,6 +400,7 @@ impl Machine<'_, '_> {
             }
             (Shim::Equals, [other]) => {
                 let a = self.string(this_value)?;
+                self.work(a.len() / 64)?;
                 let equal = match other {
                     V::Ref(i) => matches!(self.heap.get(*i), Some(Obj::Str(b)) if *b == a),
                     _ => false,
@@ -446,7 +458,7 @@ impl Machine<'_, '_> {
             (Shim::ExceptionInit, [message]) => {
                 let text = match message {
                     V::Null => None,
-                    other => Some(String::from_utf16_lossy(&self.string(*other)?)),
+                    other => Some(self.string(*other)?),
                 };
                 let i = self.object(this_value)?;
                 let Obj::Exception { message, .. } = &mut self.heap[i] else { return internal() };
@@ -475,13 +487,10 @@ impl Machine<'_, '_> {
     fn array_store(&mut self, array: Value, index: i32, value: Value) -> Step {
         let i = self.object(array)?;
         // A reference array accepts only instances of its element class.
-        if let (Obj::Refs { class, .. }, Value::Ref(v)) = (&self.heap[i], value) {
-            let element = match class.get(1..).and_then(types::parse_field) {
-                Some(Type::Ref(e)) => e,
-                _ => return internal(),
-            };
-            let length_ok = usize::try_from(index).ok().is_some_and(|k| matches!(&self.heap[i], Obj::Refs { items, .. } if k < items.len()));
-            if length_ok && !self.is_instance(v, &element)? {
+        if let (Obj::Refs { element, items, .. }, Value::Ref(v)) = (&self.heap[i], value) {
+            let element = element.clone();
+            let in_bounds = usize::try_from(index).ok().is_some_and(|k| k < items.len());
+            if in_bounds && !self.is_instance(v, &element)? {
                 return self.throw("java/lang/ArrayStoreException");
             }
         }
@@ -498,11 +507,11 @@ impl Machine<'_, '_> {
         stored.map_or_else(|| self.throw("java/lang/ArrayIndexOutOfBoundsException"), Ok)
     }
 
-    fn new_array(&mut self, class: &str, length: i32) -> Step<Value> {
+    fn new_array(&mut self, class: &Rc<str>, element: Option<&Rc<str>>, length: i32) -> Step<Value> {
         let Ok(n) = usize::try_from(length) else {
             return self.throw("java/lang/NegativeArraySizeException");
         };
-        let width = match class {
+        let width = match &**class {
             "[B" => 1,
             "[I" | "[F" => 4,
             "[J" | "[D" => 8,
@@ -510,13 +519,16 @@ impl Machine<'_, '_> {
         };
         // Charge before allocating, so a huge length cannot exhaust the host.
         self.charge(n.saturating_mul(width))?;
-        let obj = match class {
+        let obj = match &**class {
             "[B" => Obj::Bytes(vec![0; n]),
             "[I" => Obj::Ints(vec![0; n]),
             "[F" => Obj::Floats(vec![0.0; n]),
             "[J" => Obj::Longs(vec![0; n]),
             "[D" => Obj::Doubles(vec![0.0; n]),
-            _ => Obj::Refs { class: class.to_string(), items: vec![Value::Null; n] },
+            _ => {
+                let Some(element) = element else { return internal() };
+                Obj::Refs { class: class.clone(), element: element.clone(), items: vec![Value::Null; n] }
+            }
         };
         self.alloc(obj, 0)
     }
@@ -633,9 +645,9 @@ impl Machine<'_, '_> {
                 let v = self.alloc(Obj::Exception { class: class.clone(), message: None }, 16)?;
                 frame.push(v);
             }
-            Insn::NewArray(class) => {
+            Insn::NewArray(class, element) => {
                 let length = frame.int()?;
-                let v = self.new_array(class, length)?;
+                let v = self.new_array(class, element.as_ref(), length)?;
                 frame.push(v);
             }
             Insn::ArrayLength => {
@@ -753,6 +765,8 @@ impl Machine<'_, '_> {
 
     fn frame<'c>(&mut self, method: &'c Method, args: &[Value]) -> Step<Frame<'c>> {
         self.charge((method.max_locals + method.max_stack) * 16 + 64)?;
+        // Frames are released, so zeroing them must cost steps too.
+        self.work((method.max_locals + method.max_stack) / 64)?;
         let mut locals = Vec::with_capacity(method.max_locals);
         for v in args {
             locals.push(*v);
@@ -778,6 +792,7 @@ impl Machine<'_, '_> {
         while let Some(frame) = frames.last_mut() {
             // `pc` still names the instruction that threw (or the call).
             for c in &frame.method.catches {
+                self.work(1)?;
                 if (c.start..c.end).contains(&frame.pc) && (!c.typed || self.is_instance(i, &c.class)?) {
                     frame.stack.clear();
                     frame.stack.push(thrown);
@@ -793,7 +808,10 @@ impl Machine<'_, '_> {
             }
         }
         let outcome = match &self.heap[i] {
-            Obj::Exception { class, message } => Outcome::Threw { class: class.clone(), message: message.clone() },
+            Obj::Exception { class, message } => Outcome::Threw {
+                class: class.to_string(),
+                message: message.as_ref().map(|m| String::from_utf16_lossy(m)),
+            },
             _ => Outcome::Fault(Fault::Internal),
         };
         Err(Stop::End(outcome))
@@ -838,7 +856,7 @@ impl<'c> Machine<'c, '_> {
                 return Ok(None);
             }
             Insn::Return(_) => {
-                let value = match &method.ret {
+                let value = match &method.sig.ret {
                     Some(t) => Some(frame.argument(t)?),
                     None => None,
                 };
@@ -852,7 +870,7 @@ impl<'c> Machine<'c, '_> {
                 return Ok(None);
             }
             Insn::InvokeStatic(call @ Invoke { callee: Callee::Method(i), .. }) => {
-                let args = frame.arguments(&call.params)?;
+                let args = frame.arguments(&call.sig.params)?;
                 if frames.len() >= limit {
                     return Err(Stop::End(Outcome::Limit(LimitKind::Frames)));
                 }
@@ -863,7 +881,7 @@ impl<'c> Machine<'c, '_> {
             }
             Insn::InvokeStatic(call) | Insn::InvokeVirtual(call) | Insn::InvokeSpecial(call) => {
                 let Callee::Shim(shim) = call.callee else { return internal() };
-                let args = frame.arguments(&call.params)?;
+                let args = frame.arguments(&call.sig.params)?;
                 let this = match insn {
                     Insn::InvokeStatic(_) => None,
                     _ => {
@@ -885,10 +903,10 @@ impl<'c> Machine<'c, '_> {
 
 pub(crate) fn run(class: &Class, name: &str, descriptor: &str, args: &[Value], host: Host<'_>, limits: Limits) -> Report {
     let report = |outcome, method: &str, offset, steps| Report { outcome, method: method.to_string(), offset, steps };
-    let entry = class.methods.iter().find(|m| m.name == name && m.descriptor == descriptor);
+    let entry = class.methods.iter().find(|m| &*m.name == name && &*m.descriptor == descriptor);
     let entry = entry.filter(|m| {
-        m.params.len() == args.len()
-            && m.params.iter().zip(args).all(|(p, v)| {
+        m.sig.params.len() == args.len()
+            && m.sig.params.iter().zip(args).all(|(p, v)| {
                 matches!(
                     (p, v),
                     (Type::Int(_), Value::Int(_))
@@ -911,30 +929,33 @@ pub(crate) fn run(class: &Class, name: &str, descriptor: &str, args: &[Value], h
         err: None,
         tape: None,
         memory: limits.memory,
+        steps: limits.steps,
     };
     if limits.frames == 0 {
         return report(Outcome::Limit(LimitKind::Frames), name, 0, 0);
     }
     let mut frames = match machine.frame(entry, args) {
         Ok(first) => vec![first],
-        Err(_) => return report(Outcome::Limit(LimitKind::Memory), name, 0, 0),
+        Err(Stop::End(outcome)) => return report(outcome, name, 0, 0),
+        Err(Stop::Throw(_)) => return report(Outcome::Fault(Fault::Internal), name, 0, 0),
     };
-    let mut steps = 0u64;
     loop {
         let (method, offset) = frames
             .last()
-            .map_or(("", 0), |f| (f.method.name.as_str(), f.method.offsets.get(f.pc).copied().unwrap_or(0)));
-        if steps >= limits.steps {
-            return report(Outcome::Limit(LimitKind::Steps), method, offset, steps);
+            .map_or(("", 0), |f| (&*f.method.name, f.method.offsets.get(f.pc).copied().unwrap_or(0)));
+        if machine.steps == 0 {
+            return report(Outcome::Limit(LimitKind::Steps), method, offset, limits.steps);
         }
-        steps += 1;
-        match machine.step(&mut frames, limits.frames) {
+        machine.steps -= 1;
+        let outcome = machine.step(&mut frames, limits.frames);
+        let steps = limits.steps - machine.steps;
+        match outcome {
             Ok(None) => {}
             Ok(Some(value)) => return report(Outcome::Returned(value), method, offset, steps),
             Err(Stop::End(outcome)) => return report(outcome, method, offset, steps),
             Err(Stop::Throw(thrown)) => {
                 if let Err(Stop::End(outcome)) = machine.unwind(&mut frames, thrown) {
-                    return report(outcome, method, offset, steps);
+                    return report(outcome, method, offset, limits.steps - machine.steps);
                 }
             }
         }

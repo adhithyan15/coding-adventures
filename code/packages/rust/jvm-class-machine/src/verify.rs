@@ -29,14 +29,20 @@
 //! Only reachable instructions have types, so only they are type checked (as
 //! HotSpot's old verifier does). The structural checks in [`crate::decode`]
 //! cover the rest.
+//!
+//! ## Cost
+//!
+//! A hostile class can declare 65535 locals and thousands of join points, so
+//! every word walked is charged to the load's work budget and every recorded
+//! state to its memory budget. A type is a fixed-size value: a class name in it
+//! is a shared pointer, not a copy of the text.
 
 use crate::decode::{Callee, Class, Elem, Insn, Kind, Method};
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
+use crate::intern::Names;
+use crate::limits::Budget;
 use crate::types::{self, Type};
-
-/// The most type-state words the verifier will keep or walk for one method.
-/// A hostile class can declare 65535 locals and thousands of join points.
-const WORK_LIMIT: usize = 32_000_000;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum V {
@@ -49,7 +55,7 @@ enum V {
     Double,
     Double2,
     Null,
-    Ref(String),
+    Ref(Rc<str>),
     /// Made by the `new` at this instruction, `<init>` not yet run.
     Uninit(usize),
 }
@@ -84,7 +90,7 @@ fn primitive(kind: Kind) -> Type {
         Kind::Float => Type::Float,
         Kind::Long => Type::Long,
         Kind::Double => Type::Double,
-        Kind::Ref => Type::Ref(types::OBJECT.to_string()),
+        Kind::Ref => Type::Ref(types::OBJECT.into()),
     }
 }
 
@@ -94,6 +100,8 @@ struct Frame<'a> {
     method: &'a Method,
     at: usize,
     state: State,
+    names: &'a mut Names,
+    budget: &'a mut Budget,
 }
 
 type Check<T = ()> = Result<T, LoadError>;
@@ -228,7 +236,7 @@ impl Frame<'_> {
 
     /// Pop an array reference suitable for `elem`; give the element's class for
     /// a reference array, `None` when the array is `null`.
-    fn pop_array(&mut self, elem: Elem) -> Check<Option<String>> {
+    fn pop_array(&mut self, elem: Elem) -> Check<Option<Rc<str>>> {
         let v = self.pop_initialised()?;
         let V::Ref(name) = &v else {
             return match v {
@@ -237,20 +245,20 @@ impl Frame<'_> {
             };
         };
         let ok = match elem {
-            Elem::Byte => name == "[B",
-            Elem::Int => name == "[I",
-            Elem::Float => name == "[F",
-            Elem::Long => name == "[J",
-            Elem::Double => name == "[D",
-            Elem::Ref => name.strip_prefix('[').is_some_and(|e| matches!(types::parse_field(e), Some(Type::Ref(_)))),
+            Elem::Byte => &**name == "[B",
+            Elem::Int => &**name == "[I",
+            Elem::Float => &**name == "[F",
+            Elem::Long => &**name == "[J",
+            Elem::Double => &**name == "[D",
+            Elem::Ref => types::element(name).is_some(),
         };
         if !ok {
             return self.fail(LoadCode::Type, format!("{name} is not a {elem:?} array"));
         }
-        Ok(match name.get(1..).and_then(types::parse_field) {
-            Some(Type::Ref(element)) => Some(element),
-            _ => None,
-        })
+        let (element, bytes) = self.names.element(name);
+        let offset = self.offset();
+        self.budget.charge_memory(bytes, &self.method.name, offset)?;
+        Ok(element)
     }
 
     /// Every copy of an uninitialised value becomes `to` (§4.10.2.4).
@@ -274,14 +282,15 @@ impl Frame<'_> {
     fn step(&mut self) -> Check {
         use crate::decode::BinOp::{Shl, Shr, Ushr};
         let int = Type::Int(b'I');
-        let insn = &self.method.code[self.at];
+        let method: &Method = self.method;
+        let insn = &method.code[self.at];
         match insn {
             Insn::Null => self.push_word(V::Null),
             Insn::Int(_) => self.push(&int),
             Insn::Long(_) => self.push(&Type::Long),
             Insn::Float(_) => self.push(&Type::Float),
             Insn::Double(_) => self.push(&Type::Double),
-            Insn::Str(_) => self.push_word(V::Ref(types::STRING.to_string())),
+            Insn::Str(_) => self.push_word(V::Ref(types::STRING.into())),
             Insn::Load(kind, index) => self.load(*kind, *index),
             Insn::Store(kind, index) => self.store(*kind, *index),
             Insn::ALoad(elem) => {
@@ -365,7 +374,7 @@ impl Frame<'_> {
             }
             Insn::IfNull(_) => self.pop_initialised().map(drop),
             Insn::Goto(_) => Ok(()),
-            Insn::Return(kind) => match (kind, &self.method.ret) {
+            Insn::Return(kind) => match (kind, &method.sig.ret) {
                 (None, None) => Ok(()),
                 (Some(Kind::Int), Some(t @ Type::Int(_)))
                 | (Some(Kind::Float), Some(t @ Type::Float))
@@ -377,21 +386,24 @@ impl Frame<'_> {
             Insn::GetStatic(_, ty) => self.push(ty),
             Insn::PutStatic(_, ty) => self.pop(ty),
             Insn::InvokeStatic(call) => {
-                for p in call.params.iter().rev() {
+                for p in call.sig.params.iter().rev() {
                     self.pop(p)?;
                 }
-                call.ret.as_ref().map_or(Ok(()), |t| self.push(t))
+                call.sig.ret.as_ref().map_or(Ok(()), |t| self.push(t))
             }
             Insn::InvokeVirtual(call) => {
-                for p in call.params.iter().rev() {
+                for p in call.sig.params.iter().rev() {
                     self.pop(p)?;
                 }
                 self.pop(&Type::Ref(call.owner.clone()))?;
-                call.ret.as_ref().map_or(Ok(()), |t| self.push(t))
+                call.sig.ret.as_ref().map_or(Ok(()), |t| self.push(t))
             }
             Insn::InvokeSpecial(call) => {
-                debug_assert!(matches!(call.callee, Callee::Shim(_)));
-                for p in call.params.iter().rev() {
+                // Decoding refuses this; keep the refusal typed if it ever changes.
+                if !matches!(call.callee, Callee::Shim(_)) {
+                    return self.fail(LoadCode::Instruction, "invokespecial of a method of this class");
+                }
+                for p in call.sig.params.iter().rev() {
                     self.pop(p)?;
                 }
                 let target = self.pop_reference()?;
@@ -413,7 +425,7 @@ impl Frame<'_> {
                 self.replace(&made, &V::Top);
                 self.push_word(made)
             }
-            Insn::NewArray(array) => {
+            Insn::NewArray(array, _) => {
                 self.pop(&int)?;
                 self.push_word(V::Ref(array.clone()))
             }
@@ -425,7 +437,7 @@ impl Frame<'_> {
                 }
                 self.push(&int)
             }
-            Insn::Athrow => self.pop(&Type::Ref(types::THROWABLE.to_string())),
+            Insn::Athrow => self.pop(&Type::Ref(types::THROWABLE.into())),
             Insn::CheckCast(class) => {
                 self.pop_initialised()?;
                 self.push_word(V::Ref(class.clone()))
@@ -448,11 +460,11 @@ fn successors(insn: &Insn, at: usize) -> (Option<usize>, Option<usize>) {
     }
 }
 
-fn merge_value(a: &V, b: &V, this: &str) -> Option<V> {
+fn merge_value(a: &V, b: &V, this: &str, names: &mut Names) -> Option<V> {
     Some(match (a, b) {
         _ if a == b => a.clone(),
         (V::Null, V::Ref(r)) | (V::Ref(r), V::Null) => V::Ref(r.clone()),
-        (V::Ref(x), V::Ref(y)) => V::Ref(types::merge(x, y, this)?),
+        (V::Ref(x), V::Ref(y)) => V::Ref(types::merge(x, y, this, names)?),
         _ => V::Top,
     })
 }
@@ -460,28 +472,37 @@ fn merge_value(a: &V, b: &V, this: &str) -> Option<V> {
 struct Dataflow<'a> {
     class: &'a Class,
     method: &'a Method,
+    names: &'a mut Names,
+    budget: &'a mut Budget,
     /// The state recorded on entry to each instruction reached by a branch, a
     /// handler or a fall-through from a branch.
     entry: Vec<Option<State>>,
     pending: Vec<usize>,
-    work: usize,
+    /// Which instructions are in `pending`, so membership is one lookup.
+    queued: Vec<bool>,
 }
 
 impl Dataflow<'_> {
+    fn enqueue(&mut self, to: usize) {
+        if let Some(queued) = self.queued.get_mut(to) {
+            if !*queued {
+                *queued = true;
+                self.pending.push(to);
+            }
+        }
+    }
+
     /// Merge `incoming` into the state at instruction `to`.
     fn flow(&mut self, to: usize, incoming: &State, from: usize) -> Check {
         let offset = self.method.offsets[from];
-        let name = &self.method.name;
+        let name: &str = &self.method.name;
         let Some(slot) = self.entry.get_mut(to) else {
             return reject(LoadCode::FallsOffEnd, name, offset, "control runs past the last instruction");
         };
-        self.work += incoming.locals.len() + incoming.stack.len() + 1;
-        if self.work > WORK_LIMIT {
-            return unmodelled("a method too large to verify within budget", name, offset);
-        }
+        self.budget.charge_work(incoming.locals.len() + incoming.stack.len() + 1, name, offset)?;
         let Some(old) = slot else {
             *slot = Some(incoming.clone());
-            self.pending.push(to);
+            self.enqueue(to);
             return Ok(());
         };
         if old.stack.len() != incoming.stack.len() {
@@ -493,7 +514,7 @@ impl Dataflow<'_> {
         let locals = old.locals.iter_mut().zip(&incoming.locals).map(|p| (p, false));
         let stack = old.stack.iter_mut().zip(&incoming.stack).map(|p| (p, true));
         for ((had, new), on_stack) in locals.chain(stack) {
-            let Some(merged) = merge_value(had, new, this) else {
+            let Some(merged) = merge_value(had, new, this, self.names) else {
                 return unmodelled(format!("the common superclass of {had:?} and {new:?}"), name, offset);
             };
             if on_stack && merged == V::Top {
@@ -504,58 +525,61 @@ impl Dataflow<'_> {
                 changed = true;
             }
         }
-        if changed && !self.pending.contains(&to) {
-            self.pending.push(to);
+        if changed {
+            self.enqueue(to);
         }
         Ok(())
     }
 
     /// Check from instruction `start` to the next branch or join.
     fn block(&mut self, start: usize, leaders: &[bool]) -> Check {
-        let Some(state) = self.entry[start].clone() else { return Ok(()) };
-        let mut frame = Frame { class: self.class, method: self.method, at: start, state };
+        let Some(mut state) = self.entry[start].clone() else { return Ok(()) };
+        let method = self.method;
+        let mut at = start;
         loop {
-            let at = frame.at;
             // §4.10.2.3: a handler starts with the locals of the protected
             // instruction and a stack holding only the thrown object.
-            for k in 0..self.method.catches.len() {
-                let c = &self.method.catches[k];
+            for c in &method.catches {
                 if (c.start..c.end).contains(&at) {
-                    if self.method.max_stack == 0 {
-                        return frame.fail(LoadCode::StackDepth, "a handler needs max_stack 1");
+                    if method.max_stack == 0 {
+                        return reject(LoadCode::StackDepth, &method.name, method.offsets[at], "a handler needs max_stack 1");
                     }
-                    let thrown = State { locals: frame.state.locals.clone(), stack: vec![V::Ref(c.class.clone())] };
+                    let thrown = State { locals: state.locals.clone(), stack: vec![V::Ref(c.class.clone())] };
                     self.flow(c.target, &thrown, at)?;
                 }
             }
-            self.work += (frame.state.locals.len() + self.method.catches.len()) / 16 + 1;
-            if self.work > WORK_LIMIT {
-                return unmodelled("a method too large to verify within budget", &self.method.name, frame.offset());
-            }
+            let cost = (state.locals.len() + method.catches.len()) / 16 + 1;
+            self.budget.charge_work(cost, &method.name, method.offsets[at])?;
+            let mut frame =
+                Frame { class: self.class, method, at, state, names: &mut *self.names, budget: &mut *self.budget };
             frame.step()?;
-            let (next, target) = successors(&self.method.code[at], at);
+            state = frame.state;
+            let (next, target) = successors(&method.code[at], at);
             if let Some(target) = target {
-                self.flow(target, &frame.state, at)?;
+                self.flow(target, &state, at)?;
             }
             match next {
                 None => return Ok(()),
-                Some(next) if leaders.get(next).copied().unwrap_or(true) => return self.flow(next, &frame.state, at),
-                Some(next) => frame.at = next,
+                Some(next) if leaders.get(next).copied().unwrap_or(true) => return self.flow(next, &state, at),
+                Some(next) => at = next,
             }
         }
     }
 }
 
-fn verify_method(class: &Class, method: &Method) -> Check {
-    let name = &method.name;
+/// Infer the types on entry to every block of one method, checking each
+/// instruction on the way. The states returned are all the verifier kept.
+fn infer(class: &Class, method: &Method, names: &mut Names, budget: &mut Budget) -> Check<Vec<Option<State>>> {
+    let name: &str = &method.name;
+    // Setting up the first state walks every local, even in a tiny method.
+    budget.charge_work(method.max_locals + method.code.len(), name, 0)?;
     let mut locals = Vec::new();
-    for p in &method.params {
+    for p in &method.sig.params {
         locals.extend(of(p));
     }
     if locals.len() > method.max_locals {
         return reject(LoadCode::Local, name, 0, "parameters do not fit in max_locals");
     }
-    locals.resize(method.max_locals, V::Top);
 
     // Block leaders: every place two paths could meet.
     let mut leaders = vec![false; method.code.len()];
@@ -571,25 +595,47 @@ fn verify_method(class: &Class, method: &Method) -> Check {
     for c in &method.catches {
         leaders[c.target] = true;
     }
-
-    let mut flow = Dataflow { class, method, entry: vec![None; method.code.len()], pending: vec![0], work: 0 };
-    let start = State { locals, stack: Vec::new() };
-    let Some(first) = flow.entry.first_mut() else {
+    let Some(first) = leaders.first_mut() else {
         return reject(LoadCode::FallsOffEnd, name, 0, "a method with no instructions");
     };
-    *first = Some(start);
-    leaders[0] = true;
-    // The recorded states are bounded too.
+    *first = true;
+
+    // The recorded states are kept until the method is done: charge the most
+    // they can take before making any.
     let states = leaders.iter().filter(|l| **l).count();
-    if states.saturating_mul(method.max_locals + method.max_stack) > WORK_LIMIT {
-        return unmodelled("a method too large to verify within budget", name, 0);
-    }
+    let held = states
+        .saturating_add(2)
+        .saturating_mul(method.max_locals + method.max_stack)
+        .saturating_mul(std::mem::size_of::<V>())
+        .saturating_add(method.code.len().saturating_mul(std::mem::size_of::<Option<State>>()));
+    budget.charge_memory(held, name, 0)?;
+
+    locals.resize(method.max_locals, V::Top);
+    let length = method.code.len();
+    let mut flow = Dataflow {
+        class,
+        method,
+        names,
+        budget: &mut *budget,
+        entry: vec![None; length],
+        pending: Vec::new(),
+        queued: vec![false; length],
+    };
+    flow.entry[0] = Some(State { locals, stack: Vec::new() });
+    flow.enqueue(0);
     while let Some(at) = flow.pending.pop() {
+        flow.queued[at] = false;
         flow.block(at, &leaders)?;
     }
-    Ok(())
+    let states = flow.entry;
+    budget.release_memory(held);
+    Ok(states)
 }
 
-pub(crate) fn verify(class: &Class) -> Result<(), LoadError> {
-    class.methods.iter().try_for_each(|m| verify_method(class, m))
+pub(crate) fn verify(class: &Class, names: &mut Names, budget: &mut Budget) -> Result<(), LoadError> {
+    class.methods.iter().try_for_each(|m| infer(class, m, names, budget).map(drop))
 }
+
+#[cfg(test)]
+#[path = "verify_memory_tests.rs"]
+mod memory_tests;

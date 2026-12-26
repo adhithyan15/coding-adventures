@@ -11,15 +11,17 @@
 //! was written; [`crate::decode`] gives the entries meaning.
 
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
+use crate::intern::{key, Names};
 use crate::types;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 /// One constant-pool slot. `Gap` is slot 0 and the slot after a long or double.
 #[derive(Debug, Clone)]
 pub(crate) enum Const {
     Gap,
     /// Modified UTF-8, decoded to Java's UTF-16 code units (§4.4.7).
-    Utf8(Vec<u16>),
+    Utf8(Rc<[u16]>),
     Integer(i32),
     Long(i64),
     Double(u64),
@@ -49,21 +51,24 @@ pub(crate) struct Code {
 
 #[derive(Debug)]
 pub(crate) struct Method {
-    pub name: String,
-    pub descriptor: String,
+    pub name: Rc<str>,
+    pub descriptor: Rc<str>,
     pub code: Code,
 }
 
 #[derive(Debug)]
 pub(crate) struct Field {
-    pub name: String,
-    pub descriptor: String,
+    pub name: Rc<str>,
+    pub descriptor: Rc<str>,
 }
 
 #[derive(Debug)]
 pub(crate) struct ClassFile {
     pub pool: Vec<Const>,
-    pub this_name: String,
+    /// The interned text of each `Utf8` slot, by index (`None` for other slots
+    /// and for text with a lone surrogate, which no name may have).
+    texts: Vec<Option<Rc<str>>>,
+    pub this_name: Rc<str>,
     pub fields: Vec<Field>,
     pub methods: Vec<Method>,
 }
@@ -132,7 +137,7 @@ fn modified_utf8(bytes: &[u8]) -> Option<Vec<u16>> {
 }
 
 impl ClassFile {
-    pub(crate) fn utf8(&self, index: u16) -> Result<&[u16], LoadError> {
+    pub(crate) fn utf8(&self, index: u16) -> Result<&Rc<[u16]>, LoadError> {
         match self.pool.get(usize::from(index)) {
             Some(Const::Utf8(s)) => Ok(s),
             _ => reject(LoadCode::ConstantPool, "", usize::from(index), "expected a Utf8 entry"),
@@ -140,12 +145,15 @@ impl ClassFile {
     }
 
     /// A Utf8 entry used as a name or descriptor.
-    pub(crate) fn text(&self, index: u16) -> Result<String, LoadError> {
-        String::from_utf16(self.utf8(index)?)
-            .or_else(|_| reject(LoadCode::ConstantPool, "", usize::from(index), "a name with a lone surrogate"))
+    pub(crate) fn text(&self, index: u16) -> Result<Rc<str>, LoadError> {
+        self.utf8(index)?;
+        match self.texts.get(usize::from(index)) {
+            Some(Some(text)) => Ok(text.clone()),
+            _ => reject(LoadCode::ConstantPool, "", usize::from(index), "a name with a lone surrogate"),
+        }
     }
 
-    pub(crate) fn class_name(&self, index: u16) -> Result<String, LoadError> {
+    pub(crate) fn class_name(&self, index: u16) -> Result<Rc<str>, LoadError> {
         match self.pool.get(usize::from(index)) {
             Some(Const::Class(name)) => self.text(*name),
             _ => reject(LoadCode::ConstantPool, "", usize::from(index), "expected a Class entry"),
@@ -153,37 +161,60 @@ impl ClassFile {
     }
 
     /// `(class, name, descriptor)` of a field or method reference.
-    pub(crate) fn member(&self, class: u16, name_and_type: u16) -> Result<(String, String, String), LoadError> {
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn member(&self, class: u16, name_and_type: u16) -> Result<(Rc<str>, Rc<str>, Rc<str>), LoadError> {
         match self.pool.get(usize::from(name_and_type)) {
             Some(Const::NameAndType(n, d)) => Ok((self.class_name(class)?, self.text(*n)?, self.text(*d)?)),
             _ => reject(LoadCode::ConstantPool, "", usize::from(name_and_type), "expected a NameAndType entry"),
         }
     }
 
-    /// Every cross-reference in the pool points at an entry of the right kind,
-    /// including entries no instruction uses (LANG110 SM07).
-    fn check_pool(&self) -> Result<(), LoadError> {
+    /// Every entry is well formed and every cross-reference points at an entry
+    /// of the right kind, including entries no instruction uses (LANG110 SM07).
+    fn check_pool(&self, names: &mut Names) -> Result<(), LoadError> {
+        // Many entries may name one text: check each text once.
+        let (mut classes, mut members) = (HashSet::new(), HashSet::new());
         for entry in &self.pool {
             match entry {
-                Const::Class(n) | Const::String(n) => {
+                Const::Class(n) => {
+                    let name = self.text(*n)?;
+                    // §4.4.1: a binary name, or an array descriptor.
+                    let ok = !classes.insert(key(&name))
+                        || if name.starts_with('[') {
+                            names.field(&name).is_some()
+                        } else {
+                            types::binary_name(&name)
+                        };
+                    if !ok {
+                        return reject(LoadCode::Descriptor, "", usize::from(*n), "bad class name");
+                    }
+                }
+                Const::String(n) => {
                     self.utf8(*n)?;
                 }
+                // §4.4.6: an unqualified name (or `<init>`, `<clinit>`) and a
+                // field or method descriptor.
                 Const::NameAndType(n, d) => {
-                    self.utf8(*n)?;
-                    self.utf8(*d)?;
+                    let (name, descriptor) = (self.text(*n)?, self.text(*d)?);
+                    if members.insert((key(&name), 0)) && !member_name_ok(&name, true) && !member_name_ok(&name, false) {
+                        return reject(LoadCode::Descriptor, "", usize::from(*n), "bad member name");
+                    }
+                    if names.field(&descriptor).is_none() && names.method(&descriptor).is_none() {
+                        return reject(LoadCode::Descriptor, "", usize::from(*d), "bad NameAndType descriptor");
+                    }
                 }
-                // §4.4.2: a referenced descriptor must be well formed even
+                // §4.4.2: a referenced descriptor must be of the right kind even
                 // if no instruction uses the entry. HotSpot checks this.
                 Const::Fieldref(c, nt) => {
                     let (_, _, descriptor) = self.member(*c, *nt)?;
-                    if types::parse_field(&descriptor).is_none() {
-                        return reject(LoadCode::Descriptor, "", 0, format!("field reference {descriptor}"));
+                    if names.field(&descriptor).is_none() {
+                        return reject(LoadCode::Descriptor, "", usize::from(*nt), "bad field reference descriptor");
                     }
                 }
                 Const::Methodref(c, nt) => {
                     let (_, _, descriptor) = self.member(*c, *nt)?;
-                    if types::parse_method(&descriptor).is_none() {
-                        return reject(LoadCode::Descriptor, "", 0, format!("method reference {descriptor}"));
+                    if names.method(&descriptor).is_none() {
+                        return reject(LoadCode::Descriptor, "", usize::from(*nt), "bad method reference descriptor");
                     }
                 }
                 _ => {}
@@ -202,7 +233,7 @@ fn constant_pool(r: &mut Reader<'_>) -> Result<Vec<Const>, LoadError> {
             1 => {
                 let length = usize::from(r.u2()?);
                 match modified_utf8(r.take(length)?) {
-                    Some(s) => (Const::Utf8(s), false),
+                    Some(s) => (Const::Utf8(s.into()), false),
                     None => return reject(LoadCode::ConstantPool, "", at, "bad modified UTF-8"),
                 }
             }
@@ -264,7 +295,7 @@ fn member_name_ok(name: &str, method: bool) -> bool {
     !name.is_empty() && !name.contains(['.', ';', '[', '/']) && !(method && name.contains(['<', '>']))
 }
 
-pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
+pub(crate) fn parse(bytes: &[u8]) -> Result<(ClassFile, Names), LoadError> {
     let mut r = Reader { bytes, at: 0 };
     if r.u4()? != 0xCAFE_BABE {
         return reject(LoadCode::Format, "", 0, "bad magic");
@@ -279,8 +310,16 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
         return reject(LoadCode::Format, "", 4, format!("unsupported version {major}.{minor}"));
     }
     let pool = constant_pool(&mut r)?;
-    let mut file = ClassFile { pool, this_name: String::new(), fields: Vec::new(), methods: Vec::new() };
-    file.check_pool()?;
+    let mut names = Names::default();
+    let texts = pool
+        .iter()
+        .map(|entry| match entry {
+            Const::Utf8(units) => String::from_utf16(units).ok().map(|text| names.intern(&text)),
+            _ => None,
+        })
+        .collect();
+    let mut file = ClassFile { pool, texts, this_name: names.intern(""), fields: Vec::new(), methods: Vec::new() };
+    file.check_pool(&mut names)?;
 
     let at = r.at;
     let flags = r.u2()?;
@@ -289,14 +328,17 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
     }
     file.this_name = file.class_name(r.u2()?)?;
     let super_name = file.class_name(r.u2()?)?;
-    if super_name != "java/lang/Object" {
+    if &*super_name != "java/lang/Object" {
         return unmodelled(format!("superclass {super_name}"), "", at);
     }
     if r.u2()? != 0 {
         return unmodelled("interfaces", "", at);
     }
 
-    // Sets, not scans: a hostile file may declare 65535 members.
+    // Sets, not scans: a hostile file may declare 65535 members. They hold
+    // identities, not text, and each name is checked once.
+    let mut checked = HashSet::new();
+    let mut name_ok = |name: &Rc<str>, method: bool| checked.contains(&(key(name), method)) || (member_name_ok(name, method) && checked.insert((key(name), method)));
     let mut field_keys = HashSet::new();
     let mut method_keys = HashSet::new();
     for _ in 0..r.u2()? {
@@ -310,7 +352,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
         if r.u2()? != 0 {
             return unmodelled("field attribute", &name, at);
         }
-        if !member_name_ok(&name, false) || !field_keys.insert((name.clone(), descriptor.clone())) {
+        if !name_ok(&name, false) || !field_keys.insert((key(&name), key(&descriptor))) {
             return reject(LoadCode::Structure, &name, at, "bad or duplicate field");
         }
         file.fields.push(Field { name, descriptor });
@@ -321,13 +363,13 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
         let flags = r.u2()?;
         let name = file.text(r.u2()?)?;
         let descriptor = file.text(r.u2()?)?;
-        if name == "<init>" || name == "<clinit>" {
+        if &*name == "<init>" || &*name == "<clinit>" {
             return unmodelled(format!("method {name}"), &name, at);
         }
         if flags & ACC_STATIC == 0 || flags & !(ACC_PUBLIC | ACC_PRIVATE | ACC_STATIC) != 0 {
             return unmodelled(format!("method access flags {flags:#06x}"), &name, at);
         }
-        if !member_name_ok(&name, true) || !method_keys.insert((name.clone(), descriptor.clone())) {
+        if !name_ok(&name, true) || !method_keys.insert((key(&name), key(&descriptor))) {
             return reject(LoadCode::Structure, &name, at, "bad or duplicate method");
         }
         let mut code = None;
@@ -335,7 +377,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
             let attribute = file.text(r.u2()?)?;
             let length = r.u4()? as usize;
             let body = r.take(length)?;
-            if attribute != "Code" {
+            if &*attribute != "Code" {
                 return unmodelled(format!("method attribute {attribute}"), &name, at);
             }
             if code.replace(code_attribute(body, &name)?).is_some() {
@@ -354,5 +396,5 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<ClassFile, LoadError> {
     if r.at != bytes.len() {
         return reject(LoadCode::Format, "", r.at, "trailing bytes");
     }
-    Ok(file)
+    Ok((file, names))
 }

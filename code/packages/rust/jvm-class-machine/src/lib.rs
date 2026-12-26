@@ -39,42 +39,67 @@
 
 #![forbid(unsafe_code)]
 
+// The in-crate memory tests build classes with the same writer as `tests/`.
+#[cfg(test)]
+extern crate self as jvm_class_machine;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod testing;
+
 mod classfile;
 mod decode;
 mod error;
+mod intern;
 mod interp;
+mod limits;
 mod shims;
 mod types;
 mod verify;
 
 pub use decode::FORMS;
-pub use error::{LoadCode, LoadError};
+pub use error::{LoadCode, LoadError, LoadLimit};
 pub use interp::{ByteInput, ByteOutput, Fault, Host, LimitKind, Limits, Outcome, Report, Value};
+pub use limits::LoadLimits;
 pub use shims::{shim_rows, ShimRow, ShimSource};
 
 /// A loaded and verified class. The only thing that can be run.
 #[derive(Debug)]
 pub struct Class(decode::Class);
 
-/// Parse, decode and verify a class file.
+/// Parse, decode and verify a class file within [`LoadLimits::DEFAULT`].
 ///
 /// # Errors
 ///
-/// [`LoadError::Rejected`] when a JVM should refuse the bytes, and
-/// [`LoadError::Unmodelled`] when the machine does not know a construct.
+/// As [`load_with_limits`].
 pub fn load(bytes: &[u8]) -> Result<Class, LoadError> {
-    let file = classfile::parse(bytes)?;
-    let class = decode::decode(&file)?;
-    verify::verify(&class)?;
+    load_with_limits(bytes, LoadLimits::DEFAULT)
+}
+
+/// Parse, decode and verify a class file, charging what that costs to `limits`.
+///
+/// # Errors
+///
+/// [`LoadError::Rejected`] when a JVM should refuse the bytes,
+/// [`LoadError::Unmodelled`] when the machine does not know a construct, and
+/// [`LoadError::Limit`] when the class needs more than `limits` allow.
+pub fn load_with_limits(bytes: &[u8], limits: LoadLimits) -> Result<Class, LoadError> {
+    let mut budget = limits::Budget::new(limits);
+    // Before reading anything: the constant pool, the interned names and the
+    // code copies are each at most a small multiple of the file.
+    budget.charge_memory(bytes.len().saturating_mul(limits::BYTES_PER_FILE_BYTE), "", 0)?;
+    let (file, mut names) = classfile::parse(bytes)?;
+    let class = decode::decode(&file, &mut names, &mut budget)?;
+    drop(file);
+    verify::verify(&class, &mut names, &mut budget)?;
     Ok(Class(class))
 }
 
 impl Class {
     /// The descriptor of the static method `name`, if there is exactly one.
     pub fn descriptor_of(&self, name: &str) -> Option<&str> {
-        let mut found = self.0.methods.iter().filter(|m| m.name == name);
+        let mut found = self.0.methods.iter().filter(|m| &*m.name == name);
         let first = found.next()?;
-        found.next().is_none().then_some(first.descriptor.as_str())
+        found.next().is_none().then_some(&*first.descriptor)
     }
 
     /// Run the static method `name` with `descriptor`. There is no launcher:

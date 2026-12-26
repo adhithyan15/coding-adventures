@@ -5,9 +5,14 @@
 //! JVM defines is `Unmodelled`, and anything it does not define is rejected.
 //!
 //! All instructions are decoded and resolved here, reached or not (SM07).
+//!
+//! An [`Insn`] has a fixed size: every name, string and descriptor in it is a
+//! shared pointer (see [`crate::intern`]), never a copy of constant-pool text.
 
-use crate::classfile::{ClassFile, Const};
+use crate::classfile::{self, ClassFile, Const};
 use crate::error::{reject, unmodelled, LoadCode, LoadError};
+use crate::intern::{key, Names, Sig};
+use crate::limits::Budget;
 use crate::shims::{self, Access, Shim};
 use crate::types::{self, Type};
 use std::collections::HashMap;
@@ -96,10 +101,9 @@ pub(crate) enum Callee {
 #[derive(Debug)]
 pub(crate) struct Invoke {
     pub callee: Callee,
-    pub owner: String,
-    pub name: String,
-    pub params: Vec<Type>,
-    pub ret: Option<Type>,
+    pub owner: Rc<str>,
+    pub name: Rc<str>,
+    pub sig: Rc<Sig>,
 }
 
 #[derive(Debug)]
@@ -140,13 +144,14 @@ pub(crate) enum Insn {
     InvokeStatic(Invoke),
     InvokeVirtual(Invoke),
     InvokeSpecial(Invoke),
-    New(String),
-    /// The array class made, e.g. `[J`.
-    NewArray(String),
+    New(Rc<str>),
+    /// The array class made, e.g. `[J`, and its element class if it holds
+    /// references.
+    NewArray(Rc<str>, Option<Rc<str>>),
     ArrayLength,
     Athrow,
-    CheckCast(String),
-    InstanceOf(String),
+    CheckCast(Rc<str>),
+    InstanceOf(Rc<str>),
 }
 
 #[derive(Debug)]
@@ -155,17 +160,16 @@ pub(crate) struct Catch {
     pub start: usize,
     pub end: usize,
     pub target: usize,
-    pub class: String,
+    pub class: Rc<str>,
     /// `false` for a catch-all, which catches anything.
     pub typed: bool,
 }
 
 #[derive(Debug)]
 pub(crate) struct Method {
-    pub name: String,
-    pub descriptor: String,
-    pub params: Vec<Type>,
-    pub ret: Option<Type>,
+    pub name: Rc<str>,
+    pub descriptor: Rc<str>,
+    pub sig: Rc<Sig>,
     pub max_stack: usize,
     pub max_locals: usize,
     pub code: Vec<Insn>,
@@ -176,20 +180,27 @@ pub(crate) struct Method {
 
 #[derive(Debug)]
 pub(crate) struct Class {
-    pub name: String,
-    pub fields: Vec<(String, Type)>,
+    pub name: Rc<str>,
+    pub fields: Vec<(Rc<str>, Type)>,
     pub methods: Vec<Method>,
 }
 
+/// `(name, descriptor)` identities to an index into [`Class`].
+type Members = HashMap<(usize, usize), usize>;
+
 struct Ctx<'a> {
     file: &'a ClassFile,
-    class: &'a Class,
+    this_name: &'a str,
+    fields: &'a Members,
+    methods: &'a Members,
+    names: &'a mut Names,
     method: &'a str,
 }
 
-impl Ctx<'_> {
-    fn constant(&self, index: u16, at: usize) -> Result<&Const, LoadError> {
-        self.file.pool.get(usize::from(index)).map_or_else(
+impl<'a> Ctx<'a> {
+    fn constant(&self, index: u16, at: usize) -> Result<&'a Const, LoadError> {
+        let file: &'a ClassFile = self.file;
+        file.pool.get(usize::from(index)).map_or_else(
             || reject(LoadCode::ConstantPool, self.method, at, format!("constant #{index} is out of range")),
             Ok,
         )
@@ -199,30 +210,30 @@ impl Ctx<'_> {
     fn narrow_constant(&self, index: u16, at: usize) -> Result<Insn, LoadError> {
         match self.constant(index, at)? {
             Const::Integer(v) => Ok(Insn::Int(*v)),
-            Const::String(s) => Ok(Insn::Str(self.file.utf8(*s)?.into())),
+            Const::String(s) => Ok(Insn::Str(self.file.utf8(*s)?.clone())),
             Const::Class(_) => unmodelled("ldc of a class", self.method, at),
             _ => reject(LoadCode::ConstantPool, self.method, at, "ldc needs a one-word constant"),
         }
     }
 
-    fn class_operand(&self, index: u16, at: usize) -> Result<String, LoadError> {
+    fn class_operand(&self, index: u16, at: usize) -> Result<Rc<str>, LoadError> {
         match self.constant(index, at)? {
             Const::Class(_) => self.file.class_name(index),
             _ => reject(LoadCode::ConstantPool, self.method, at, "expected a Class entry"),
         }
     }
 
-    fn field(&self, index: u16, at: usize) -> Result<(FieldTarget, Type), LoadError> {
+    fn field(&mut self, index: u16, at: usize) -> Result<(FieldTarget, Type), LoadError> {
         let Const::Fieldref(class, nt) = *self.constant(index, at)? else {
             return reject(LoadCode::ConstantPool, self.method, at, "expected a Fieldref");
         };
         let (owner, name, descriptor) = self.file.member(class, nt)?;
-        let Some(ty) = types::parse_field(&descriptor) else {
+        let Some(ty) = self.names.field(&descriptor) else {
             return reject(LoadCode::Descriptor, self.method, at, format!("bad field descriptor {descriptor}"));
         };
-        if owner == self.class.name {
-            return match self.class.fields.iter().position(|(n, t)| *n == name && *t == ty) {
-                Some(i) => Ok((FieldTarget::Module(i), ty)),
+        if *owner == *self.this_name {
+            return match self.fields.get(&(key(&name), key(&descriptor))) {
+                Some(&i) => Ok((FieldTarget::Module(i), ty)),
                 None => reject(LoadCode::Unresolved, self.method, at, format!("no field {name}:{descriptor}")),
             };
         }
@@ -232,24 +243,24 @@ impl Ctx<'_> {
         }
     }
 
-    fn invoke(&self, access: Access, index: u16, at: usize) -> Result<Invoke, LoadError> {
+    fn invoke(&mut self, access: Access, index: u16, at: usize) -> Result<Invoke, LoadError> {
         let Const::Methodref(class, nt) = *self.constant(index, at)? else {
             return reject(LoadCode::ConstantPool, self.method, at, "expected a Methodref");
         };
         let (owner, name, descriptor) = self.file.member(class, nt)?;
-        let Some((params, ret)) = types::parse_method(&descriptor) else {
+        let Some(sig) = self.names.method(&descriptor) else {
             return reject(LoadCode::Descriptor, self.method, at, format!("bad method descriptor {descriptor}"));
         };
         // §4.9.1: only invokespecial may name `<init>`, and nothing names `<clinit>`.
-        if name.starts_with('<') && !(access == Access::Special && name == "<init>" && ret.is_none()) {
+        if name.starts_with('<') && !(access == Access::Special && &*name == "<init>" && sig.ret.is_none()) {
             return reject(LoadCode::Instruction, self.method, at, format!("cannot invoke {name} this way"));
         }
-        let callee = if owner == self.class.name {
+        let callee = if *owner == *self.this_name {
             if access != Access::Static {
                 return unmodelled("instance call on the module class", self.method, at);
             }
-            match self.class.methods.iter().position(|m| m.name == name && m.descriptor == descriptor) {
-                Some(i) => Callee::Method(i),
+            match self.methods.get(&(key(&name), key(&descriptor))) {
+                Some(&i) => Callee::Method(i),
                 None => return reject(LoadCode::Unresolved, self.method, at, format!("no method {name}{descriptor}")),
             }
         } else {
@@ -258,7 +269,7 @@ impl Ctx<'_> {
                 None => return unmodelled(format!("method {owner}.{name}{descriptor}"), self.method, at),
             }
         };
-        Ok(Invoke { callee, owner, name, params, ret })
+        Ok(Invoke { callee, owner, name, sig })
     }
 }
 
@@ -284,11 +295,12 @@ const CONDS: [Cond; 6] = [Cond::Eq, Cond::Ne, Cond::Lt, Cond::Ge, Cond::Gt, Cond
 const KINDS: [Kind; 5] = [Kind::Int, Kind::Long, Kind::Float, Kind::Double, Kind::Ref];
 
 /// Decode the instruction at `at`, returning it and its length.
-fn one(ctx: &Ctx<'_>, code: &[u8], at: usize) -> Result<(Raw, usize), LoadError> {
+fn one(ctx: &mut Ctx<'_>, code: &[u8], at: usize) -> Result<(Raw, usize), LoadError> {
     use Insn as I;
+    let method = ctx.method;
     let short = || LoadError::Rejected {
         code: LoadCode::Instruction,
-        method: ctx.method.to_string(),
+        method: method.to_string(),
         offset: at,
         detail: "truncated instruction".to_string(),
     };
@@ -381,7 +393,7 @@ fn one(ctx: &Ctx<'_>, code: &[u8], at: usize) -> Result<(Raw, usize), LoadError>
         0xb6 => done(I::InvokeVirtual(ctx.invoke(Access::Virtual, u2(1)?, at)?), 3),
         0xb7 => {
             let invoke = ctx.invoke(Access::Special, u2(1)?, at)?;
-            if invoke.name != "<init>" {
+            if &*invoke.name != "<init>" {
                 return unmodelled("invokespecial of a non-constructor", ctx.method, at);
             }
             done(I::InvokeSpecial(invoke), 3)
@@ -398,11 +410,18 @@ fn one(ctx: &Ctx<'_>, code: &[u8], at: usize) -> Result<(Raw, usize), LoadError>
             done(I::New(class), 3)
         }
         0xbc => match array_type(u1(1)?) {
-            Some(array) => done(I::NewArray(array.to_string()), 2),
+            Some(array) => done(I::NewArray(ctx.names.intern(array), None), 2),
             None if matches!(code.get(at + 1), Some(4 | 5 | 9)) => unmodelled("boolean, char or short array", ctx.method, at),
             None => reject(LoadCode::Instruction, ctx.method, at, "bad newarray type code"),
         },
-        0xbd => done(I::NewArray(types::array_of(&ctx.class_operand(u2(1)?, at)?)), 3),
+        0xbd => {
+            let element = ctx.class_operand(u2(1)?, at)?;
+            // §4.9.1: the array made has at most 255 dimensions.
+            if types::dimensions(&element) >= 255 {
+                return reject(LoadCode::Instruction, ctx.method, at, "an array of more than 255 dimensions");
+            }
+            done(I::NewArray(ctx.names.array_of(&element), Some(element)), 3)
+        }
         0xbe => done(I::ArrayLength, 1),
         0xbf => done(I::Athrow, 1),
         0xc0 => done(I::CheckCast(ctx.class_operand(u2(1)?, at)?), 3),
@@ -423,14 +442,17 @@ fn one(ctx: &Ctx<'_>, code: &[u8], at: usize) -> Result<(Raw, usize), LoadError>
     }
 }
 
-fn method(file: &ClassFile, class: &Class, index: usize) -> Result<Method, LoadError> {
-    let raw = &file.methods[index];
-    let ctx = Ctx { file, class, method: &raw.name };
-    let header = &class.methods[index];
+/// The bytes one decoded instruction keeps: itself, its offset, its index entry
+/// and the raw form it was decoded into first.
+const INSN_BYTES: usize = 2 * std::mem::size_of::<Insn>() + 4 * std::mem::size_of::<usize>();
+
+fn method(ctx: &mut Ctx<'_>, raw: &classfile::Method, header: &Method, budget: &mut Budget) -> Result<Method, LoadError> {
     let code = &raw.code.bytes;
     let (mut decoded, mut offsets, mut at) = (Vec::new(), Vec::new(), 0);
     while at < code.len() {
-        let (insn, length) = one(&ctx, code, at)?;
+        budget.charge_work(1, &raw.name, at)?;
+        budget.charge_memory(INSN_BYTES, &raw.name, at)?;
+        let (insn, length) = one(ctx, code, at)?;
         offsets.push(at);
         decoded.push(insn);
         at += length;
@@ -452,6 +474,8 @@ fn method(file: &ClassFile, class: &Class, index: usize) -> Result<Method, LoadE
     }
     let mut catches = Vec::new();
     for h in &raw.code.handlers {
+        budget.charge_work(1, &raw.name, usize::from(h.start))?;
+        budget.charge_memory(std::mem::size_of::<Catch>(), &raw.name, usize::from(h.start))?;
         let start = boundary(i64::from(h.start), usize::from(h.start))?;
         // `end` is exclusive and may be the code length.
         let end = if usize::from(h.end) == code.len() { insns.len() } else { boundary(i64::from(h.end), usize::from(h.end))? };
@@ -459,8 +483,8 @@ fn method(file: &ClassFile, class: &Class, index: usize) -> Result<Method, LoadE
             return reject(LoadCode::BranchTarget, &raw.name, usize::from(h.start), "empty exception range");
         }
         let target = boundary(i64::from(h.target), usize::from(h.target))?;
-        let class_name = if h.catch == 0 { types::THROWABLE.to_string() } else { ctx.class_operand(h.catch, 0)? };
-        match types::assignable(&class_name, types::THROWABLE, &class.name) {
+        let class_name = if h.catch == 0 { ctx.names.intern(types::THROWABLE) } else { ctx.class_operand(h.catch, 0)? };
+        match types::assignable(&class_name, types::THROWABLE, ctx.this_name) {
             Some(true) => {}
             Some(false) => return reject(LoadCode::Type, &raw.name, 0, format!("catch of non-throwable {class_name}")),
             None => return unmodelled(format!("catch of {class_name}"), &raw.name, 0),
@@ -470,8 +494,7 @@ fn method(file: &ClassFile, class: &Class, index: usize) -> Result<Method, LoadE
     Ok(Method {
         name: header.name.clone(),
         descriptor: header.descriptor.clone(),
-        params: header.params.clone(),
-        ret: header.ret.clone(),
+        sig: header.sig.clone(),
         max_stack: usize::from(raw.code.max_stack),
         max_locals: usize::from(raw.code.max_locals),
         code: insns,
@@ -480,27 +503,31 @@ fn method(file: &ClassFile, class: &Class, index: usize) -> Result<Method, LoadE
     })
 }
 
-pub(crate) fn decode(file: &ClassFile) -> Result<Class, LoadError> {
+pub(crate) fn decode(file: &ClassFile, names: &mut Names, budget: &mut Budget) -> Result<Class, LoadError> {
     let mut class = Class { name: file.this_name.clone(), fields: Vec::new(), methods: Vec::new() };
-    if types::superclass(&class.name).is_some() || class.name == types::OBJECT || class.name.starts_with('[') {
-        return unmodelled(format!("a class that replaces {}", class.name), "", 0);
+    let name: &str = &class.name;
+    if types::superclass(name).is_some() || name == types::OBJECT || name.starts_with('[') {
+        return unmodelled(format!("a class that replaces {name}"), "", 0);
     }
+    let (mut fields, mut methods) = (Members::new(), Members::new());
     for f in &file.fields {
-        let Some(ty) = types::parse_field(&f.descriptor) else {
+        let Some(ty) = names.field(&f.descriptor) else {
             return reject(LoadCode::Descriptor, &f.name, 0, format!("bad field descriptor {}", f.descriptor));
         };
+        fields.insert((key(&f.name), key(&f.descriptor)), class.fields.len());
         class.fields.push((f.name.clone(), ty));
     }
     // Headers first, so a call can resolve a method declared later.
+    let mut headers = Vec::with_capacity(file.methods.len());
     for m in &file.methods {
-        let Some((params, ret)) = types::parse_method(&m.descriptor) else {
+        let Some(sig) = names.method(&m.descriptor) else {
             return reject(LoadCode::Descriptor, &m.name, 0, format!("bad method descriptor {}", m.descriptor));
         };
-        class.methods.push(Method {
+        methods.insert((key(&m.name), key(&m.descriptor)), headers.len());
+        headers.push(Method {
             name: m.name.clone(),
             descriptor: m.descriptor.clone(),
-            params,
-            ret,
+            sig,
             max_stack: 0,
             max_locals: 0,
             code: Vec::new(),
@@ -508,7 +535,11 @@ pub(crate) fn decode(file: &ClassFile) -> Result<Class, LoadError> {
             catches: Vec::new(),
         });
     }
-    let decoded: Result<Vec<Method>, LoadError> = (0..file.methods.len()).map(|i| method(file, &class, i)).collect();
-    class.methods = decoded?;
+    for (raw, header) in file.methods.iter().zip(&headers) {
+        let mut ctx =
+            Ctx { file, this_name: &class.name, fields: &fields, methods: &methods, names: &mut *names, method: &raw.name };
+        let decoded = method(&mut ctx, raw, header, budget)?;
+        class.methods.push(decoded);
+    }
     Ok(class)
 }
