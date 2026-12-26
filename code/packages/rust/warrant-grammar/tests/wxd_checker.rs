@@ -52,12 +52,14 @@ fn all_twelve() -> impl Iterator<Item = &'static str> {
     D1.iter().chain(D2.iter()).copied()
 }
 
-/// The D1 split forms the evidence generator translates (the WX-F pilot's
-/// `any_two_way_split` needs them in claim bodies); the other four D1 forms
-/// and all of D2 are still W0701 at generation.
-const D1_GENERATED: [&str; 3] = ["take", "drop", "slice"];
+/// The D1 forms the evidence generator translates: the split forms (the WX-F
+/// pilot's `any_two_way_split` needs them in claim bodies) and the builders
+/// `replicate` and `to_bytes` (a model states a limit value with them,
+/// `tests/wxd_build_regen.rs`). `range`, `to_list` and all of D2 are still
+/// W0701 at generation.
+const D1_GENERATED: [&str; 5] = ["take", "drop", "slice", "replicate", "to_bytes"];
 
-/// The nine WX-D names no in-repository v1 document may use: everything in
+/// The seven WX-D names no in-repository v1 document may use: everything in
 /// `all_twelve` except what generation implements.
 fn still_refused() -> impl Iterator<Item = &'static str> {
     D1.iter()
@@ -915,7 +917,7 @@ mod generation {
     }
 
     #[test]
-    fn d1_split_forms_generate_the_rest_is_still_w0701() {
+    fn d1_split_and_builder_forms_generate_the_rest_is_still_w0701() {
         // The control generates: the refusals below are the forms' own.
         generate(&doc("a: U8", "true")).expect("control document generates");
         // take/drop/slice translate (the WX-F pilot's split claims need
@@ -932,8 +934,15 @@ mod generation {
             let out = generate(&doc("a: U8", body)).unwrap_or_else(|e| panic!("{body}: {e:?}"));
             assert!(out.contains(want), "{name}: {out}");
         }
+        // The builders translate too (`tests/wxd_build_evidence.rs` runs them).
+        for (body, want) in [
+            ("len(replicate(a, 2)) == 2", "V::seq_replicate("),
+            ("len(to_bytes([a])) == 1", "V::seq_to_bytes("),
+        ] {
+            let out = generate(&doc("a: U8", body)).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+            assert!(out.contains(want), "{body}: {out}");
+        }
         for (name, body) in [
-            ("replicate", "len(replicate(a, 2)) == 2"),
             ("range", "len(range(3)) == 3"),
             ("to_list", "len(to_list(be_bytes(a))) == 1"),
         ] {
@@ -941,9 +950,5 @@ mod generation {
             assert_eq!(code, CgCode::W0701, "{body}: {text}");
             assert!(text.contains(name), "{body}: {text}");
         }
-        // `to_bytes` needs a List<U8>, and every List<U8> source (a literal or
-        // a D1 form) is itself refused first: still W0701.
-        let (code, text) = generate(&doc("a: U8", "len(to_bytes([a])) == 1")).unwrap_err();
-        assert_eq!(code, CgCode::W0701, "{text}");
     }
 }

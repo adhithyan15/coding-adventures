@@ -439,6 +439,60 @@ impl V {
         Self::subseq(xs, start, Self::seq_clamp(n.int(), len - start))
     }
 //@endif
+//@if seqbuild
+    /// The owned-data cost of a value (VER04k section 2.7, "Data size"), as the
+    /// ground evaluator's `dsize`.  One difference, on the safe side: an error
+    /// value keeps only its case here, so its type name is charged at the
+    /// 128-byte identifier cap.
+    fn seq_dsize(v: &V) -> u128 {
+        let items = |xs: &[V]| {
+            xs.iter()
+                .fold(0u128, |n, x| n.saturating_add(32 + Self::seq_dsize(x)))
+        };
+        match v {
+            V::Bytes(b) => b.len() as u128,
+            V::List(xs) | V::Tup(xs) => items(xs),
+            V::Con(ty, _, ctor, fields) => {
+                (ty.len() as u128 + ctor.len() as u128).saturating_add(items(fields))
+            }
+            V::Err(case) | V::Name(case) => 128 + case.len() as u128,
+            V::Ok(x) | V::Opt(Some(x)) => 32 + Self::seq_dsize(x),
+            V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) => 0,
+        }
+    }
+    /// Refuse a sequence of `len` elements owning `data` bytes BEFORE it is
+    /// allocated (VER04k 2.7: at most 65,536 elements and 64 MiB).  This bounds
+    /// each call; the cumulative meter of generated code is WX-D1 slice S2b.
+    /// A refusal is a panic, so the case that asked for it fails.
+    fn seq_admit(len: i128, data: u128) -> usize {
+        assert!(len <= 65_536, "sequence is longer than 65536 elements");
+        assert!(data <= 64 * 1024 * 1024, "sequence exceeds the data budget");
+        len.max(0) as usize
+    }
+    /// `replicate(x, n)`: `max(0, n)` copies of `x`.
+    pub fn seq_replicate(x: &V, n: &V) -> V {
+        let each = Self::seq_dsize(x).saturating_add(32);
+        let data = (n.int().max(0) as u128).saturating_mul(each);
+        let l = Self::seq_admit(n.int(), data);
+        V::List(std::iter::repeat_with(|| x.clone()).take(l).collect())
+    }
+    /// `to_bytes(xs)`: the byte string of a `List<U8>`.
+    pub fn seq_to_bytes(xs: &V) -> V {
+        let V::List(items) = xs else {
+            panic!("List<U8> operand expected");
+        };
+        Self::seq_admit(items.len() as i128, items.len() as u128);
+        V::Bytes(
+            items
+                .iter()
+                .map(|x| match x {
+                    V::Fixed(F::U8, v) => *v as u8,
+                    _ => panic!("U8 element expected"),
+                })
+                .collect(),
+        )
+    }
+//@endif
 //@if fixedn
     /// `fixed<N>(b)` (VOS-D025): `Some(b)` when `b` has exactly `n` bytes, else `None`.
     /// The result is an `Option` of the same byte string; its width lives in the

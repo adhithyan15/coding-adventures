@@ -1,0 +1,13 @@
+-- WX-D1 sequence builders in generated evidence (VER04k 2.2): `replicate` and
+-- `to_bytes`, the two forms a zero-argument limit model is written with.
+warrant wxd_build v1
+  model letters(n: Int) -> Bytes = to_bytes(replicate(65u8, n))
+  model label_at_the_limit() -> Bytes = to_bytes(replicate(65u8, 16384))
+  model pairs(n: Int) -> List<(U8, Bytes)> = replicate((7u8, b"6162"), n)
+  op fill(n: U8) -> Bytes
+  labels fill:
+    n public
+  example fill_three:
+    fill(3u8) == b"414141"
+  claim fill_matches_the_model:
+    forall n: U8. fill(n) == letters(to_int(n))

@@ -40,8 +40,8 @@ use crate::checker::{
     CheckedOp, CheckedWarrantModule, DiagnosticCode as CheckerCode, PostSlot, Type as CheckedType,
 };
 use crate::codegen::{
-    classify_claims, find_all_operations_in_expr, find_operation_in_expr, hex_decode, ClaimKind,
-    CodegenError, CodegenErrorKind, DiagnosticCode,
+    classify_claims, find_all_operations_in_expr, find_applied_operations_in_expr,
+    find_operation_in_expr, hex_decode, ClaimKind, CodegenError, CodegenErrorKind, DiagnosticCode,
 };
 use crate::driver::{validate_driver_consistency, validate_driver_record_strings, NEEDY_FAULTS};
 use crate::fixed::{self, FixedTy};
@@ -1100,10 +1100,10 @@ fn emit_v1_call(
     let arity = match name {
         "max_value" | "min_value" => 0,
         "widen" | "wrap" | "try" | "to_int" | "to_nat" | "bit_not" | "popcount" | "clz" | "ctz"
-        | "be_bytes" | "le_bytes" | "from_be" | "from_le" | "Some" | "fixed" => 1,
+        | "be_bytes" | "le_bytes" | "from_be" | "from_le" | "Some" | "fixed" | "to_bytes" => 1,
         "checked_add" | "checked_sub" | "checked_mul" | "div" | "rem" | "div_trunc"
         | "rem_trunc" | "unwrap_or" | "imin" | "imax" | "bit_and" | "bit_or" | "bit_xor"
-        | "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit" | "take" | "drop" => 2,
+        | "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit" | "take" | "drop" | "replicate" => 2,
         "slice" => 3,
         _ => return Ok(None),
     };
@@ -1154,15 +1154,35 @@ fn emit_v1_call(
         "bit" => format!("V::bit(&{}, &{})", p[0], p[1]),
         "be_bytes" => format!("V::endian_bytes(true, &{})", p[0]),
         "le_bytes" => format!("V::endian_bytes(false, &{})", p[0]),
-        // WX-D1 (VER04k 2.2) for evidence bodies: the pilot's split claims.
-        // `replicate`/`range`/`to_list`/`to_bytes` stay refused here until a
-        // document needs them (the ground evaluator already has them).
+        // WX-D1 (VER04k 2.2) for evidence bodies: the pilot's split claims, and
+        // the two builders a hostile-input model needs to state a limit value.
+        // `range`/`to_list` stay refused here until a document needs them (the
+        // ground evaluator already has them).
         "take" => format!("V::seq_take(&{}, &{})", p[0], p[1]),
         "drop" => format!("V::seq_drop(&{}, &{})", p[0], p[1]),
         "slice" => format!("V::seq_slice(&{}, &{}, &{})", p[0], p[1], p[2]),
+        "replicate" => format!("V::seq_replicate(&{}, &{})", p[0], p[1]),
+        "to_bytes" => format!("V::seq_to_bytes(&{})", p[0]),
         "from_be" => format!("V::from_endian(true, {}, &{})", t()?, p[0]),
         _ => format!("V::from_endian(false, {}, &{})", t()?, p[0]),
     }))
+}
+
+/// Does any body of this document call a form that *builds* a sequence
+/// (`replicate`, `to_bytes`)?  Their generated code uses `V::List`, which only
+/// the composite prelude declares, so such a document is composite even if no
+/// type in it says so.  Asked before anything is emitted.
+fn builds_sequences(file: &WarrantFile<'_>) -> bool {
+    let forms: HashSet<&str> = ["replicate", "to_bytes"].into_iter().collect();
+    let calls = |e| !find_applied_operations_in_expr(e, &forms).is_empty();
+    file.declarations.iter().any(|d| match d {
+        Declaration::Model(m) => m.body.as_ref().is_some_and(calls),
+        Declaration::Claim(c) => calls(&c.body),
+        Declaration::Example(x) => calls(&x.body),
+        Declaration::Ensures(e) => e.rows.iter().any(calls),
+        Declaration::Vectors(v) => calls(&v.holds),
+        _ => false,
+    })
 }
 
 /// Names of binders that flow *directly* as the count (second) argument of a
@@ -5526,6 +5546,7 @@ fn generate_evidence_harness_with_tables_checked(
     let comp = v1
         && (tables_need_comp
             || has_post
+            || builds_sequences(file)
             || uses_composites(file, &env)
             || file.declarations.iter().any(|d| {
                 matches!(d, Declaration::Op(o) if matches!(shape_of(o, v1, &env), Ok(Shape::Composite | Shape::Inout)))
@@ -7447,6 +7468,10 @@ fn generate_evidence_harness_with_tables_checked(
         || body.contains("V::seq_slice(")
     {
         features.insert("seqsplit");
+    }
+    // WX-D1 sequence builders, gated the same way.
+    if body.contains("V::seq_replicate(") || body.contains("V::seq_to_bytes(") {
+        features.insert("seqbuild");
     }
     // WX-F lengths hints: the region ships only when some binder uses it.
     if body.contains("Ty::BytesHinted(") {
