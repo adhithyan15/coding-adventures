@@ -5,6 +5,7 @@ use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::verdict::Verdict;
 use mono_clock::Wait;
 use print_raster::{collect, Raster, RasterError, RasterLimits, RasterSpec};
+use printer_model::compact::{printer, printer_word, Observed};
 use printer_model::testing::{Call, JobFault, Script, ScriptedDevice, ScriptedJob};
 use printer_model::*;
 
@@ -203,4 +204,185 @@ fn loaded_media_resolves_only_when_known() {
         .is_empty());
     support.loaded = Some(media);
     assert_eq!(support.resolve(&print_media::MediaRequest::Loaded).len(), 1);
+}
+
+/// Every way a job can end, in the order the model names them.
+fn outcomes() -> Vec<JobOutcome> {
+    let progress = device_link::Progress::Exact(0);
+    let link = device_link::LinkError::Disconnected;
+    let doubts = [
+        Doubt::Write {
+            error: link,
+            progress,
+        },
+        Doubt::Read(link),
+        Doubt::NoCompletion,
+        Doubt::BadStatus,
+        Doubt::TurnedOff,
+        Doubt::Deadline,
+        Doubt::HeldByDevice,
+        Doubt::JobSource,
+        Doubt::Encoder,
+    ];
+    let kinds = [
+        FailureKind::PreviousJobInDoubt,
+        FailureKind::DeadlinePassed,
+        FailureKind::Rejected(DialectRejection::EmptyPage),
+        FailureKind::Unreachable,
+        FailureKind::NotReady,
+        FailureKind::WrongMedia,
+        FailureKind::WrongModel,
+        FailureKind::WrongMode(DeviceMode::MassStorage),
+        FailureKind::JobSource,
+        FailureKind::ReportedByDevice,
+        FailureKind::Cancelled,
+    ];
+    let mut all = vec![JobOutcome::Printed, JobOutcome::Sent];
+    all.extend(doubts.map(JobOutcome::InDoubt));
+    all.extend(kinds.map(|k| JobOutcome::Failed(Failure::before_effect(k, None))));
+    all
+}
+
+/// Starts and finishes one job that prints.
+fn prints(d: &mut ScriptedDevice, j: &mut ScriptedJob) {
+    d.script(Script::Run(vec![(
+        Step::Finished(JobOutcome::Printed),
+        vec![],
+    )]));
+    d.start(j, &JobTicket::default(), Wait::NoWait).unwrap();
+    assert_eq!(d.step(j, Wait::NoWait), Step::Finished(JobOutcome::Printed));
+}
+
+/// Inject each outcome, see it once, and recover: only an in-doubt one needs
+/// a person first.
+#[test]
+fn device_outcome_fault_matrix() {
+    for outcome in outcomes() {
+        let mut d = device();
+        let mut j = job();
+        let ticket = JobTicket::default();
+        d.script(Script::Run(vec![(Step::Finished(outcome.clone()), vec![])]));
+        d.start(&mut j, &ticket, Wait::NoWait).unwrap();
+        assert_eq!(
+            d.step(&mut j, Wait::NoWait),
+            Step::Finished(outcome.clone())
+        );
+        assert_eq!(d.step(&mut j, Wait::NoWait), Step::Idle, "reported once");
+        let doubt = matches!(outcome, JobOutcome::InDoubt(_));
+        assert_eq!(d.needs_acknowledgement(), doubt, "{outcome:?}");
+        if doubt {
+            let refused = d.start(&mut j, &ticket, Wait::NoWait).unwrap_err();
+            assert_eq!(refused.kind, FailureKind::PreviousJobInDoubt);
+            assert!(!refused.effect_started);
+            d.acknowledge_in_doubt();
+        }
+        prints(&mut d, &mut j);
+    }
+}
+
+#[test]
+fn a_refused_start_and_every_query_error_recover() {
+    let errors = [
+        DeviceError::Busy,
+        DeviceError::Disconnected,
+        DeviceError::Timeout,
+        DeviceError::Protocol,
+        DeviceError::Unsupported,
+        DeviceError::Os(5),
+    ];
+    let tag = JobTag::new("t").unwrap();
+    for error in errors {
+        let mut d = device();
+        d.answer_status(Err(error));
+        d.answer_status(Ok(PrinterStatus::default()));
+        d.answer_reconcile(Err(error));
+        d.answer_reconcile(Ok(Reconcile::StillRunning));
+        d.answer_cancel(Err(error));
+        d.answer_cancel(Ok(CancelOutcome::Cancelled));
+        assert_eq!(d.status(Wait::NoWait), Err(error));
+        assert_eq!(d.status(Wait::NoWait), Ok(PrinterStatus::default()));
+        assert_eq!(d.reconcile(&tag, Wait::NoWait), Err(error));
+        assert_eq!(d.reconcile(&tag, Wait::NoWait), Ok(Reconcile::StillRunning));
+        assert_eq!(d.cancel(), Err(error));
+        d.script(Script::Run(vec![]));
+        let mut j = job();
+        d.start(&mut j, &JobTicket::default(), Wait::NoWait)
+            .unwrap();
+        assert_eq!(d.cancel(), Ok(CancelOutcome::Cancelled));
+        assert_eq!(d.step(&mut j, Wait::NoWait), Step::Idle);
+        prints(&mut d, &mut j);
+    }
+}
+
+/// A page source that fails under a running device: before the first page it
+/// is a failure with no effect, after it the job is in doubt.
+#[test]
+fn a_page_that_will_not_open_fails_or_leaves_doubt() {
+    let done = |page| DeviceSignal::PageDone { page, copy: 0 };
+    let ticket = JobTicket::default();
+    for (opens_before, want) in [
+        (
+            0,
+            JobOutcome::Failed(Failure::before_effect(FailureKind::JobSource, None)),
+        ),
+        (1, JobOutcome::InDoubt(Doubt::JobSource)),
+    ] {
+        let mut d = device();
+        let mut j = ScriptedJob::new(JobTag::new("t").unwrap(), vec![page(), page()]);
+        j.fail_opening(opens_before, JobFault::OpenFails);
+        d.script(Script::Run(vec![
+            (Step::Working, vec![done(0)]),
+            (Step::Finished(JobOutcome::Printed), vec![done(1)]),
+        ]));
+        d.start(&mut j, &ticket, Wait::NoWait).unwrap();
+        let mut last = d.step(&mut j, Wait::NoWait);
+        if last == Step::Working {
+            last = d.step(&mut j, Wait::NoWait);
+        }
+        assert_eq!(last, Step::Finished(want));
+        assert!(d.calls().contains(&Call::PageOpened {
+            page: opens_before,
+            ok: false
+        }));
+        let mut signals = 0;
+        d.drain_events(&mut |_| signals += 1);
+        assert_eq!(signals, opens_before, "no page is reported done twice");
+        d.acknowledge_in_doubt();
+        prints(&mut d, &mut j);
+    }
+}
+
+/// DIO09: every reason the fake can report sets a bit of the word, a query
+/// that fails leaves the printer stale, and a good status clears both.
+#[test]
+fn injected_status_reaches_the_word_and_clears() {
+    let word = |status: Option<&PrinterStatus>| {
+        printer_word(&Observed {
+            connected: true,
+            status,
+            ..Observed::default()
+        })
+    };
+    let good = PrinterStatus {
+        state: DeviceState::Idle,
+        ..PrinterStatus::default()
+    };
+    let mut d = device();
+    for kind in ReasonKind::ALL {
+        let mut bad = good.clone();
+        bad.reasons.insert(Reason {
+            kind,
+            severity: Severity::Error,
+        });
+        d.answer_status(Ok(bad));
+        d.answer_status(Err(DeviceError::Timeout));
+        d.answer_status(Ok(good.clone()));
+        let faulted = word(d.status(Wait::NoWait).ok().as_ref());
+        assert_ne!(faulted & printer::FAULTS, 0, "{kind:?}");
+        assert_eq!(faulted & printer::READY, 0, "{kind:?}");
+        let silent = word(d.status(Wait::NoWait).ok().as_ref());
+        assert_eq!(silent, printer::CONNECTED | printer::STALE);
+        let again = word(d.status(Wait::NoWait).ok().as_ref());
+        assert_eq!(again, printer::CONNECTED | printer::READY);
+    }
 }

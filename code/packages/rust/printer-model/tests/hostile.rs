@@ -1,12 +1,16 @@
 //! Inputs chosen to break things, and every boundary of the small fields.
 
+use print_raster::{PixelLayout, Resolution};
 use printer_model::compact::{
     age_units, printer, printer_word, system, Entry, Frame, FrameError, Observed, MAX_PRINTERS,
 };
-use printer_model::media::{standard, MediaError, MediaRequest};
+use printer_model::media::{standard, Colorants, Hmm, MediaError, MediaRequest};
 use printer_model::{
-    diff_status, DeviceState, JobTag, JobTagError, JobTicket, LabelId, LabelIdError, PrinterStatus,
-    Reason, ReasonKind, ReasonList, Severity, TicketError, VendorOptions, VendorStatus,
+    diff_status, merge, CapabilityReport, Completion, CustomRange, CutSupport, DeviceKey,
+    DeviceKeyError, DeviceState, DocumentFormat, FeatureSet, InputForm, JobTag, JobTagError,
+    JobTicket, LabelId, LabelIdError, MediaSupport, PageFlow, PrinterCapabilities, PrinterStatus,
+    RasterAccept, Reason, ReasonKind, ReasonList, Severity, StatusModel, TicketError,
+    VendorOptions, VendorStatus, MAX_DEVICE_KEY,
 };
 
 fn entry(slot: u8) -> Entry {
@@ -314,4 +318,124 @@ fn each_reason_sets_its_bit_and_recovery_clears_it() {
     let mut processing = healthy.clone();
     processing.state = DeviceState::Processing;
     assert_eq!(word(&processing), CONNECTED | PRINTING);
+}
+
+/// A report that asks for more than the model has, or that is nonsense, can
+/// only take things away.
+#[test]
+fn a_hostile_capability_report_only_narrows() {
+    let every = RasterAccept {
+        layouts: vec![PixelLayout::Mono1, PixelLayout::Rgb8],
+        resolutions: vec![Resolution {
+            x_dpi: u16::MAX,
+            y_dpi: 0,
+        }],
+        max_width_px: u32::MAX,
+        max_length_px: None,
+    };
+    let fixed = PrinterCapabilities {
+        inputs: vec![InputForm::Raster(RasterAccept {
+            layouts: vec![PixelLayout::Mono1],
+            resolutions: vec![Resolution {
+                x_dpi: 300,
+                y_dpi: 300,
+            }],
+            max_width_px: 720,
+            max_length_px: Some(1_000),
+        })],
+        media: MediaSupport {
+            supported: vec![standard::iso_a4()],
+            ..MediaSupport::default()
+        },
+        features: features(CutSupport::EveryPage, 1),
+        status_model: StatusModel {
+            unsolicited: false,
+            poll_idle: true,
+            poll_busy: false,
+            completion: Completion::None,
+            page_flow: PageFlow::Stream,
+        },
+    };
+    let mut broken = standard::iso_a4();
+    broken.width = Hmm(u32::MAX);
+    let greedy = CapabilityReport {
+        inputs: Some(vec![
+            InputForm::Raster(every),
+            InputForm::Document(DocumentFormat::Pdf),
+        ]),
+        supported: Some(vec![standard::na_letter(), broken.clone()]),
+        loaded: Some(broken.clone()),
+        features: Some(features(CutSupport::Both, u16::MAX)),
+    };
+    let out = merge(&fixed, None, Some(&greedy));
+    assert!(out.inputs.is_empty(), "no resolution in common");
+    assert!(out.media.supported.is_empty());
+    assert_eq!(out.media.loaded, None);
+    assert_eq!(out.features.cut, CutSupport::EveryPage);
+    assert_eq!(out.features.native_copies, 1);
+    assert!(!out.can_print_media(&broken));
+    assert!(!out.can_print_media(&standard::iso_a4()));
+    // Recovery: the next report is read against the fixed table again.
+    let honest = CapabilityReport {
+        loaded: Some(standard::iso_a4()),
+        ..CapabilityReport::default()
+    };
+    let out = merge(&fixed, None, Some(&honest));
+    assert_eq!(out.inputs, fixed.inputs);
+    assert!(out.can_print_media(&standard::iso_a4()));
+    assert_eq!(out.media.loaded, Some(standard::iso_a4()));
+}
+
+#[test]
+fn custom_sizes_stay_inside_the_range() {
+    let mut caps = PrinterCapabilities {
+        inputs: vec![],
+        media: MediaSupport::default(),
+        features: features(CutSupport::None, 1),
+        status_model: StatusModel {
+            unsolicited: false,
+            poll_idle: false,
+            poll_busy: false,
+            completion: Completion::None,
+            page_flow: PageFlow::Stream,
+        },
+    };
+    let a4 = standard::iso_a4();
+    assert!(!caps.can_print_media(&a4));
+    caps.media.custom = Some(CustomRange {
+        min_width: a4.width,
+        max_width: a4.width,
+        min_length: Hmm(1),
+        max_length: Hmm(u32::MAX),
+    });
+    assert!(caps.can_print_media(&a4));
+    assert!(!caps.can_print_media(&standard::na_letter()));
+    let mut red = a4.clone();
+    red.colorants = Colorants::BlackRed;
+    assert!(!caps.can_print_media(&red));
+    let roll = standard::continuous_roll(a4.width, Hmm(1_000), Hmm(50_000));
+    assert!(caps.can_print_media(&roll));
+}
+
+#[test]
+fn device_keys_are_bounded_and_not_shown() {
+    assert_eq!(DeviceKey::new(b""), Err(DeviceKeyError));
+    assert_eq!(
+        DeviceKey::new(&[7; MAX_DEVICE_KEY + 1]),
+        Err(DeviceKeyError)
+    );
+    let key = DeviceKey::new(&[b'a'; MAX_DEVICE_KEY]).unwrap();
+    assert_eq!(key.as_bytes().len(), MAX_DEVICE_KEY);
+    assert_eq!(format!("{key:?}"), "<device>");
+}
+
+fn features(cut: CutSupport, native_copies: u16) -> FeatureSet {
+    FeatureSet {
+        cut,
+        duplex: false,
+        native_copies,
+        colors: vec![],
+        qualities: vec![],
+        cancel_while_printing: false,
+    }
 }

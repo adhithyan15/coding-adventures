@@ -7,7 +7,7 @@ use coding_adventures_test_bootstrap::counting_alloc::measure;
 use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
 use printer_model::compact::Frame;
 use printer_model::media::{standard, MediaRequest};
-use printer_model::{JobTicket, LabelId};
+use printer_model::{DeviceKey, DocumentFormat, JobTag, JobTicket, LabelId};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -125,4 +125,34 @@ fn frame_decode() {
             Err(e) => edge(2 + e as usize),
         },
     );
+}
+
+/// The seam's text constructors, which take strings from a device or a store:
+/// a MIME type, a job tag, a device key.
+#[test]
+fn seam_text() {
+    let seeds: [Vec<u8>; 4] = [
+        b"application/pdf".to_vec(),
+        b"image/urf".to_vec(),
+        b"job-1".to_vec(),
+        vec![b'x'; 49],
+    ];
+    campaign("seam", 0x9207_00E4, 160, &seeds, |input, edge| {
+        let _ = DeviceKey::new(input).map(|k| {
+            assert_eq!(k.as_bytes(), input);
+            edge(1);
+        });
+        let Ok(text) = std::str::from_utf8(input) else {
+            return edge(2);
+        };
+        if let Some(format) = DocumentFormat::from_mime(text) {
+            assert_eq!(format.mime(), text);
+            assert_eq!(DocumentFormat::from_mime(format.mime()), Some(format));
+            edge(3);
+        }
+        if let Ok(tag) = JobTag::new(text) {
+            assert_eq!(tag.as_str(), text);
+            edge(4);
+        }
+    });
 }

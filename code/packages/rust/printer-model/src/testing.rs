@@ -16,9 +16,9 @@ use print_raster::testing::{RowEffect, RowOp, ScriptedRows};
 use print_raster::{Raster, RasterSpec};
 
 use crate::{
-    CancelOutcome, DeviceError, DeviceIdentity, DeviceJob, DeviceSignal, FailureKind,
-    JobSourceError, JobTag, JobTicket, PageData, PrintDevice, PrinterCapabilities, PrinterStatus,
-    Reconcile, StartError, Step,
+    CancelOutcome, DeviceError, DeviceIdentity, DeviceJob, DeviceSignal, Doubt, FailureKind,
+    JobOutcome, JobSourceError, JobTag, JobTicket, PageData, PrintDevice, PrinterCapabilities,
+    PrinterStatus, Reconcile, StartError, Step,
 };
 
 /// The one operation of a job source.
@@ -121,20 +121,34 @@ pub enum Script {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Call {
     Status,
-    Start { pages: u32 },
+    Start {
+        pages: u32,
+    },
     Step,
+    /// A page was opened from the job; `ok` says whether that worked.
+    PageOpened {
+        page: u32,
+        ok: bool,
+    },
     Reconcile,
     Cancel,
     Acknowledge,
 }
 
 /// A printer that follows a script, and keeps the in-doubt latch.
+///
+/// Like a driver it pulls its pages from the job: before a step reports
+/// [`DeviceSignal::PageDone`] the page is opened. If that fails, the job ends
+/// with `FailureKind::JobSource` when no page had been done, and in
+/// [`Doubt::JobSource`] when one had.
 pub struct ScriptedDevice {
     identity: DeviceIdentity,
     capabilities: PrinterCapabilities,
     scripts: VecDeque<Script>,
     statuses: VecDeque<Result<PrinterStatus, DeviceError>>,
     reconciles: VecDeque<Result<Reconcile, DeviceError>>,
+    cancels: VecDeque<Result<CancelOutcome, DeviceError>>,
+    pages_done: u32,
     running: Option<VecDeque<(Step, Vec<DeviceSignal>)>>,
     signals: Vec<DeviceSignal>,
     calls: Vec<Call>,
@@ -149,6 +163,8 @@ impl ScriptedDevice {
             scripts: VecDeque::new(),
             statuses: VecDeque::new(),
             reconciles: VecDeque::new(),
+            cancels: VecDeque::new(),
+            pages_done: 0,
             running: None,
             signals: Vec::new(),
             calls: vec![],
@@ -166,6 +182,12 @@ impl ScriptedDevice {
 
     pub fn answer_reconcile(&mut self, answer: Result<Reconcile, DeviceError>) {
         self.reconciles.push_back(answer);
+    }
+
+    /// The next `cancel` answers this. `Ok(Cancelled)` also ends the job;
+    /// `Ok(Requested)` leaves it to the script.
+    pub fn answer_cancel(&mut self, answer: Result<CancelOutcome, DeviceError>) {
+        self.cancels.push_back(answer);
     }
 
     pub fn calls(&self) -> &[Call] {
@@ -210,6 +232,7 @@ impl PrintDevice for ScriptedDevice {
         match self.scripts.pop_front() {
             Some(Script::Run(steps)) => {
                 self.running = Some(steps.into());
+                self.pages_done = 0;
                 Ok(())
             }
             Some(Script::Refuse(error)) => Err(error),
@@ -217,17 +240,35 @@ impl PrintDevice for ScriptedDevice {
         }
     }
 
-    fn step(&mut self, _job: &mut dyn DeviceJob, _wait: Wait) -> Step {
+    fn step(&mut self, job: &mut dyn DeviceJob, _wait: Wait) -> Step {
         self.calls.push(Call::Step);
         let Some(steps) = &mut self.running else {
             return Step::Idle;
         };
-        let Some((step, signals)) = steps.pop_front() else {
+        let Some((mut step, mut signals)) = steps.pop_front() else {
             return Step::Working;
         };
+        for signal in &signals {
+            let DeviceSignal::PageDone { page, .. } = *signal else {
+                continue;
+            };
+            let ok = job.open_page(page).is_ok();
+            self.calls.push(Call::PageOpened { page, ok });
+            if !ok {
+                // The script's success for this step never happened.
+                step = Step::Finished(if self.pages_done == 0 {
+                    JobOutcome::Failed(StartError::before_effect(FailureKind::JobSource, None))
+                } else {
+                    JobOutcome::InDoubt(Doubt::JobSource)
+                });
+                signals.clear();
+                break;
+            }
+            self.pages_done += 1;
+        }
         self.signals.extend(signals);
         if let Step::Finished(outcome) = &step {
-            self.in_doubt = matches!(outcome, crate::JobOutcome::InDoubt(_));
+            self.in_doubt = matches!(outcome, JobOutcome::InDoubt(_));
             self.running = None;
         }
         step
@@ -246,10 +287,14 @@ impl PrintDevice for ScriptedDevice {
 
     fn cancel(&mut self) -> Result<CancelOutcome, DeviceError> {
         self.calls.push(Call::Cancel);
-        Ok(match self.running {
+        let answer = self.cancels.pop_front().unwrap_or(Ok(match self.running {
             Some(_) => CancelOutcome::TooLate,
             None => CancelOutcome::NoJob,
-        })
+        }));
+        if answer == Ok(CancelOutcome::Cancelled) {
+            self.running = None;
+        }
+        answer
     }
 
     fn needs_acknowledgement(&self) -> bool {
