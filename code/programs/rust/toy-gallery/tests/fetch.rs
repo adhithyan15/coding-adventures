@@ -53,7 +53,10 @@ fn stage(case: usize, effective: &str) -> PathBuf {
     .unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
     let digest = sha256_hex(BYTES.as_bytes());
-    let row = format!("oga\ta.zip\t{}\t-\t{digest}\t-\tCC0-1.0\t{URL}\n", BYTES.len());
+    let row = format!(
+        "oga\ta.zip\t{}\t-\t{digest}\t-\tCC0-1.0\t{URL}\n",
+        BYTES.len()
+    );
     std::fs::write(dir.join("corpora.tsv"), row).unwrap();
     dir
 }

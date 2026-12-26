@@ -436,17 +436,26 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     // The same file, named absolutely, does run.
     let output = run_script(&runner_for(&planted)).unwrap();
     assert!(output.stdout.starts_with(b"usage:"));
-    // Bare names, on a search path the test controls: the child finds "djpeg"
-    // on PATH and in its working directory, and runs neither.
+    // Bare names too, where a script can serve as bait.
+    #[cfg(unix)]
+    a_bare_name_is_not_looked_up(&dir);
+}
+
+/// On a search path the test controls, the child finds "djpeg" bait on `PATH`
+/// and in its working directory, and runs neither. Unix only: the bait is a
+/// shell script, which Windows would not start whatever the runner did, so
+/// there the absent marker would prove nothing.
+#[cfg(unix)]
+fn a_bare_name_is_not_looked_up(dir: &std::path::Path) {
     let marker = dir.join("marker");
-    let bait = script(&dir, "bait-djpeg", &format!(": > {}", marker.display()));
+    let bait = script(dir, "bait-djpeg", &format!(": > {}", marker.display()));
     assert!(std::path::Path::new(&bait).is_file());
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_toy-gallery"))
         .args(["check", "--corpus"])
         .arg(corpus_dir())
         .args(["--djpeg", "bait-djpeg", "--prefix-step", "1000000"])
-        .env("PATH", &dir)
-        .current_dir(&dir)
+        .env("PATH", dir)
+        .current_dir(dir)
         .output()
         .unwrap();
     assert_eq!(status.status.code(), Some(1));
@@ -454,33 +463,54 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
 }
 
 /// A "decoder" that prints its environment: the program to run, the arguments
-/// to give it, and the variables that program creates for itself.
+/// to give it, and what that program creates for itself.
 struct Printer {
     program: String,
     args: &'static [&'static str],
-    own: &'static [&'static str],
+    /// Whether a printed line (`NAME=value`) is the program's own work.
+    own: fn(&str) -> bool,
+    /// The start of a line the program always prints, so that no output at all
+    /// cannot pass for an empty environment.
+    always: &'static str,
 }
 
-/// A shell script running `env`. The shell sets the three names itself.
+/// A shell script running `env`. The shell sets these three names itself, and
+/// unix names are case sensitive: `pwd=` would be somebody else's.
 #[cfg(unix)]
 fn environment_printer(dir: &std::path::Path) -> Printer {
     Printer {
         program: script(dir, "env", "exec /usr/bin/env"),
         args: Tool::Djpeg.args(),
-        own: &["PWD", "SHLVL", "_"],
+        own: |line| {
+            let name = line.split('=').next().unwrap_or_default();
+            ["PWD", "SHLVL", "_"].contains(&name)
+        },
+        always: "PWD=",
     }
 }
 
-/// `cmd.exe /C set`, found through our own `SystemRoot` and named absolutely.
-/// Given an empty environment, `cmd` sets the three names itself.
+/// `cmd.exe /D /C set`, found through our own `SystemRoot` and named
+/// absolutely; `/D` keeps a registry `AutoRun` command out of it. Given an
+/// empty environment, `cmd` sets three variables itself. Their **values** are
+/// checked too: an inherited `PATHEXT` (which a machine sets to a longer list)
+/// or `PROMPT` has a name `cmd` also uses.
 #[cfg(not(unix))]
 fn environment_printer(_: &std::path::Path) -> Printer {
     let root = std::env::var_os("SystemRoot").unwrap();
     let cmd = std::path::Path::new(&root).join("System32").join("cmd.exe");
     Printer {
         program: cmd.to_string_lossy().into_owned(),
-        args: &["/C", "set"],
-        own: &["COMSPEC", "PATHEXT", "PROMPT"],
+        args: &["/D", "/C", "set"],
+        own: |line| {
+            let (name, value) = line.split_once('=').unwrap_or_default();
+            match name.to_ascii_uppercase().as_str() {
+                "COMSPEC" => value.to_ascii_lowercase().ends_with("\\cmd.exe"),
+                "PATHEXT" => value == ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC",
+                "PROMPT" => value == "$P$G",
+                _ => false,
+            }
+        },
+        always: "PROMPT=$P$G",
     }
 }
 
@@ -501,13 +531,11 @@ fn cwe_426_a_tool_inherits_none_of_our_environment() {
     // It ran to the end, so an empty list below means an empty environment.
     assert_eq!(output.status, Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
-    let inherited: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            let name = line.split('=').next().unwrap_or_default();
-            !printer.own.iter().any(|own| name.eq_ignore_ascii_case(own))
-        })
-        .collect();
+    assert!(
+        text.lines().any(|line| line.starts_with(printer.always)),
+        "{text:?}"
+    );
+    let inherited: Vec<&str> = text.lines().filter(|line| !(printer.own)(line)).collect();
     assert!(inherited.is_empty(), "{inherited:?}");
 }
 
@@ -523,6 +551,9 @@ fn cwe_78_shell_syntax_in_a_tool_path_is_not_interpreted() {
     let literal = program(&dir, "tool; touch injected");
     let output = run_script(&runner_for(&literal)).unwrap();
     assert!(output.stdout.starts_with(b"usage:"));
+    // The runner sets no working directory for a decoder, so a shell that split
+    // that name would have run `touch injected` in ours.
+    assert!(!std::path::Path::new("injected").exists());
     assert!(!dir.join("injected").exists());
 }
 
