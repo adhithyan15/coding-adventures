@@ -1,6 +1,8 @@
 //! A small machine run against all six ports through their effect twins: what
 //! a shell would see, performed by the blocking driver.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use effect_machine::{EffectId, End, Lapsed, Machine, Outbox};
@@ -374,4 +376,67 @@ fn a_late_call_is_in_doubt_once_and_the_next_one_works() {
     assert_eq!(end, End::Idle);
     assert_eq!(seen, ["in doubt, late", "done"]);
     assert_eq!(host.journal.durable(), b"ab", "each was written once");
+}
+
+/// Connecting again closes the link it replaces, and so does `CloseLink`.
+#[test]
+fn a_replaced_link_is_closed_not_forgotten() {
+    struct Counted(MemoryLink, Rc<Cell<u32>>);
+    impl ByteLink for Counted {
+        fn write(&mut self, data: &[u8], wait: Wait) -> Result<(), WriteError> {
+            self.0.write(data, wait)
+        }
+        fn read(&mut self, buf: &mut [u8], wait: Wait) -> Result<usize, LinkError> {
+            self.0.read(buf, wait)
+        }
+        fn properties(&self) -> LinkProperties {
+            self.0.properties()
+        }
+        fn close(&mut self) -> Result<(), LinkError> {
+            self.1.set(self.1.get() + 1);
+            self.0.close()
+        }
+    }
+    struct Counting(SimClock, Rc<Cell<u32>>);
+    impl Connector for Counting {
+        type Link = Counted;
+        fn connect(&mut self, _: Wait) -> Result<Counted, ConnectError> {
+            let properties = LinkProperties {
+                direction: Direction::Bidirectional,
+                duplex: Duplex::Full,
+                delivery: device_link::Delivery::Acked,
+                epoch: 1,
+            };
+            let link = MemoryLink::new(self.0.clone(), properties, Default::default());
+            Ok(Counted(link, self.1.clone()))
+        }
+    }
+    let mut host = Host::new();
+    let closed = Rc::new(Cell::new(0));
+    let mut connector = Counting(host.sim.clone(), closed.clone());
+    let mut pacer = host.sim.clone();
+    let mut ports = Ports {
+        connector: &mut connector,
+        http: &mut host.http,
+        secrets: &mut host.secrets,
+        journal: &mut host.journal,
+        clock: &host.sim,
+        pacer: &mut pacer,
+        wall: &host.wall,
+        entropy: &mut host.entropy,
+        facts: &mut host.facts,
+        link: None,
+    };
+    let perform = |ports: &mut Ports<'_, Counting>, call| {
+        ports.perform(PortRequest {
+            call,
+            deadline: Ticks(u64::MAX),
+        })
+    };
+    perform(&mut ports, PortCall::Connect);
+    assert_eq!(closed.get(), 0);
+    perform(&mut ports, PortCall::Connect);
+    assert_eq!(closed.get(), 1, "the old link");
+    perform(&mut ports, PortCall::CloseLink);
+    assert_eq!(closed.get(), 2);
 }
