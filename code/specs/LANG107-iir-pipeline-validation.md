@@ -74,7 +74,7 @@ pub fn verify_with(module: &IIRModule, options: &VerifyOptions)
 
 pub struct VerifyOptions<'a> {
     /// Which stage to check (§2.11).
-    pub stage: StageId,             // Portable | Lowered(ColumnId)
+    pub stage: StageId,             // Portable | Core | Lowered(ColumnId)
     /// Opcodes a consumer will register itself (`VMCore::register_opcode`).
     /// Empty by default.
     pub extension_ops: &'a [ExtensionOp],
@@ -194,6 +194,8 @@ Each `OpSpec` (`op_registry.rs:258`) gains:
 | `lifecycle` | `experimental`, `stable` or `deprecated` |
 | `lowered_only` | `true` if a `Portable` module MUST NOT hold the op (LANG108 §6.5) |
 | `can_trap`, `has_effect` | read by optimizer passes (LANG108 §7.4, §11.3) |
+| `tier` | `core`, `host`, `rich` or the transitional `legacy` (LANG83 A3) |
+| `capability` | the host capability a `host` or `legacy` row needs, if any (LANG108 §17 DE12) |
 
 The registry gains `REGISTRY_VERSION`.
 
@@ -474,13 +476,15 @@ MUST NOT hold independent copies.
 panics through `.expect` on a `register_count` or instruction count above `u32::MAX`
 (`serialise.rs:323-329`). It MUST return a typed error (P1, #22856).
 
-### 2.11 Two stages, `VerifiedModule`, and who MUST call `verify`
+### 2.11 Three stages, `VerifiedModule`, and who MUST call `verify`
 
-There are two stages. [LANG108](LANG108-iir-universal-target.md) §17 adds a third, `Core`, which engines and column lowerings are to consume.
+There are three stages. [LANG108](LANG108-iir-universal-target.md) §17 defines `Core` and the shared
+lowering layer that produces it.
 
 | Stage | Where | Checks |
 |---|---|---|
-| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every pass | V01 to V28 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9) |
+| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every portable pass | V01 to V28 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9), and so is any use of a `__prelude_` name |
+| `Core` | on the output of the shared lowering layer and of every core pass, before anything runs or lowers the module | the `Portable` rules as amended by LANG108 §17 DE08: no `rich` row, shipped prelude code byte for byte, `legacy` rows allowed |
 | `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V28 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
 
 A consumer MUST verify before its first effect: before running, compiling, emitting or writing
@@ -490,13 +494,21 @@ generic over the stage:
 ```rust
 pub trait Stage: sealed::Sealed {}
 pub struct Portable;                             // impl Stage
+pub struct Core;                                 // impl Stage
 pub struct Lowered { column: ColumnId }          // impl Stage; private field
 
 pub struct VerifiedModule<S: Stage> { module: IIRModule, stage: S }   // private fields
 
-// The only two constructors.
+// The only constructors.
 pub fn verify_portable(module: IIRModule)
     -> Result<VerifiedModule<Portable>, VerifyError>;
+/// For the shared lowering layer's output: no function outside the prelude
+/// touches a `__prelude_` global.
+pub fn verify_core(module: IIRModule)
+    -> Result<VerifiedModule<Core>, VerifyError>;
+/// For a core pass, which may have inlined prelude code into its callers.
+pub fn verify_core_pass(input: &VerifiedModule<Core>, output: IIRModule)
+    -> Result<VerifiedModule<Core>, VerifyError>;
 pub fn lower_verify(…, column: ColumnId)         // …: the column-lowered module and its options
     -> Result<VerifiedModule<Lowered>, VerifyError>;
 
@@ -504,6 +516,11 @@ impl<S: Stage> VerifiedModule<S> {
     pub fn module(&self) -> &IIRModule;
     pub fn into_module(self) -> IIRModule;       // gives up the proof
     pub fn profile_slots_mut(&mut self) -> ProfileSlots<'_>;  // profiler fields only
+}
+
+impl VerifiedModule<Core> {
+    /// Derived from the host ops and `legacy` rows present (LANG108 §17 DE12).
+    pub fn required_capabilities(&self) -> CapabilitySet;
 }
 
 impl VerifiedModule<Lowered> {
@@ -525,7 +542,7 @@ O(module) per call: `VMCore::execute` takes `&mut IIRModule` (`core.rs:448`) and
 repeatedly. The `&mut` exists for profiler feedback, which `profile_slots_mut` provides without
 letting a caller change instructions.
 
-**Engines take `Portable`.** `IirEngine::run` takes `&VerifiedModule<Portable>` (§3.2). An engine
+**Engines take `Core`.** `IirEngine::run` takes `&VerifiedModule<Core>` (§3.2). An engine
 that needs column IIR lowers privately and calls `lower_verify` for its own column. `vm-core`'s own
 entry point, for example, requires a `VerifiedModule<Lowered>` whose `column()` is the VM. Such
 internal APIs are not part of the engine interface.
@@ -533,18 +550,20 @@ internal APIs are not part of the engine interface.
 | Entry point | Location | Requires or builds |
 |---|---|---|
 | every front end's exit | `*-iir-compiler` | builds `Portable`; the builder or driver calls `verify_portable`, because a front end does not depend on `interpreter-ir` (LANG108 FI04) |
-| `IirEngine::run` | `interpreter-ir` (new) | requires `Portable` |
+| the shared lowering layer | `iir-builtin-lowering` | takes `Portable`; builds `Core` with `verify_core` |
+| `IirEngine::run` | `interpreter-ir` (new) | requires `Core` |
 | `VMCore::execute`, `execute_traced` | `vm-core/src/core.rs:448`, `:557` | engine-internal: requires `Lowered` (VM), built with its `extra_opcodes` as `extension_ops`; keeps the register-budget check |
 | `JITCore::execute_with_jit`, `compile`, `execute` | `jit-core/src/core.rs:200`, `:246`, `:266` | engine-internal: requires `Lowered` (JIT) |
 | `AOTCore::compile` | `aot-core/src/core.rs:130` | requires `Lowered` (its column) |
-| every `lang_aot::compile_*` that takes or builds a module | `lang-aot/src/lib.rs:1139-3240` | starts from `Portable`; calls `lower_verify` after the column's lowering passes |
+| every `lang_aot::compile_*` that takes or builds a module | `lang-aot/src/lib.rs:1139-3240` | starts from `Portable`; runs the shared lowering to `Core`; calls `lower_verify` after the column's lowering passes |
 | `twig-aot` `compile_module_to_*` | called from `lang-aot` | requires `Lowered` (its column) |
 | `lower_iir_to_llvm` / `_wasm` / `_jvm` / `_cil` / `_beam` | `iir-to-*/src` | require `Lowered` (their column), as do their `validate_for_*` functions |
 | `iir_linker::link` | `iir-linker` | checks inputs without V19 for imports, then builds `Portable` from the merged output |
 | `serialise::deserialise` | `interpreter-ir/src/serialise.rs:482` | decode, then `verify_portable`; a second name, `deserialise_unverified`, is for tools and fuzzers only |
 
 **Rewriting passes.** A pass (`IirPass`, LANG108 §7.1) takes a `VerifiedModule<Portable>` and
-returns a `VerifiedModule<Portable>`. It re-verifies with `verify_portable` before it returns. A
+returns a `VerifiedModule<Portable>`. It re-verifies with `verify_portable` before it returns. A core
+pass (LANG108 §17 CL08) does the same over `Core`, with `verify_core_pass`. A
 rewrite function inside a pass MAY return a plain `IIRModule`; that value does not leave the pass.
 A pass that cannot handle a module returns a typed `PassError` and leaves the input unchanged. The
 input is borrowed, so an error cannot damage it.
@@ -584,9 +603,9 @@ This applies to every layer of the pipeline, not only `verify`.
 | E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. Codes that cross `IirEngine` use the engine-neutral letter `E` (E8). A test checks that codes are unique and that every variant has a message. |
 | E5 | `fn trap_kind(&self) -> Option<TrapKind>`. Only program faults map to trap kinds. Budget, depth, host and internal-invariant errors return `None` and are their own variants: `StepBudgetExceeded`, `CallDepthExceeded`, `OutOfMemory`, `Host(..)`, `Internal(InvariantId)`. These are layer variants; at the `IirEngine` boundary a budget is an `Ending` (§3.2) and an internal failure is neutral (E8). |
 | E6 | A shrink-only ratchet counts stringly variants per crate. |
-| E7 | **Cross-column surface.** The trap **kind** is mandatory in every column. Through `IirEngine` it is **only** in `Outcome` (`Ending::Trapped`, §3.2): an engine MUST NOT write a `trap:` line, or any other report of a trap, to the `Host`. The **driver** (the composition root) prints the human line `trap: <kind>` to stderr from `Outcome`. A compiled artifact has no driver, so it reports through its column's LANG83 channel: it prints its own stderr line `trap: <kind>` through its runtime's output interface (§6.2), or uses the JVM/CLR exception message, the BEAM atom or the Wasm `__trap` id. The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
+| E7 | **Cross-column surface.** The trap **kind** is mandatory in every column. Through `IirEngine` it is **only** in `Outcome` (`Ending::Trapped`, §3.2): an engine MUST NOT write a `trap:` line, or any other report of a trap, to an output interface. The **driver** (the composition root) prints the human line `trap: <kind>` to stderr from `Outcome`. A compiled artifact has no driver, so it reports through its column's LANG83 channel: it prints its own stderr line `trap: <kind>` through its runtime's output interface (§6.2), or uses the JVM/CLR exception message, the BEAM atom or the Wasm `__trap` id. The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
 | E8 | **Engine-neutral boundary.** `EngineError`, `Outcome` and their codes come from one engine-neutral table in `interpreter-ir`. A layer-specific error or code (`VmError`, `JitError`, `Internal`) never crosses `IirEngine`: the engine maps it to a neutral one. The `Location` and value fields of an error are **diagnostics**: they are unspecified, and they change under optimization. Nothing compares them across engines. |
-| E9 | **Diagnostics stay at the root.** The diagnostics interface is readable only by composition roots and per-engine tests. No test under the swap drill (LANG108 §8.4) asserts on it, and an engine MAY return nothing. No `Host` builtin and no diagnostic exposes an engine's identity to a program. |
+| E9 | **Diagnostics stay at the root.** The diagnostics interface is readable only by composition roots and per-engine tests. No test under the swap drill (LANG108 §8.4) asserts on it, and an engine MAY return nothing. No host call and no diagnostic exposes an engine's identity to a program. |
 
 The ledger compares `(ending, kind, stdout, stderr)` only (§4), never exit codes, which differ across
 abort, JVM and CLR. For an engine column the harness compares `Outcome.trap` (the kind in
@@ -608,21 +627,25 @@ The oracle's scope is set by the registry and the normative sources of §3.9, **
 
 In scope:
 
-- every non-experimental, portable `STANDARD_OPS` entry that has a normative source (§3.9),
+- every non-experimental, portable `core` and `host` `STANDARD_OPS` entry that has a normative source (§3.9),
   including control flow and `call`;
 - **closures and cells** (`alloc_closure`, `call_closure`, and the heap cell ops). The Twig lane
   depends on them, so they are covered before the pause lifts (§9);
 - every LANG83 trap kind;
 - ordered output.
 
-Not in the first version: the reserved ops (`throw`, `catch`, `landingpad`, concurrency, §2.4) and
-any op with no normative source. For these the oracle returns `SemError::Unsupported`. The harness
+The oracle runs `Core` modules, so a `rich` form reaches it as its core prelude function.
+
+Not in the first version: the reserved ops (`throw`, `catch`, `landingpad`, concurrency, §2.4),
+`legacy` rows (LANG108 §17.5) and any op with no normative source. For these the oracle returns `SemError::Unsupported`. The harness
 lists such programs as a coverage gap. It never counts them as passing.
 
 ### 3.2 Interface
 
 ```rust
-pub fn run(module: &VerifiedModule<Portable>, entry: &str, args: &[Value], host: &mut dyn Host,
+pub fn run(module: &VerifiedModule<Core>, entry: &str, args: &[Value],
+           input: Option<&mut dyn ByteInput>, stdout: Option<&mut dyn ByteOutput>,
+           stderr: Option<&mut dyn ByteOutput>, ports: Option<&mut dyn Ports>,
            limits: Limits) -> Result<Outcome, SemError>;
 
 pub struct Limits { pub fuel: u64, pub max_call_depth: u32, pub max_heap_bytes: u64 }
@@ -642,29 +665,41 @@ pub enum SemError {
     Internal(InvariantId),
 }
 
-pub trait Host {
-    fn write_stdout(&mut self, bytes: &[u8]) -> Result<(), HostError>;
-    fn write_stderr(&mut self, bytes: &[u8]) -> Result<(), HostError>;
-    fn read_input(&mut self, request: InputRequest) -> Result<Value, HostError>;
+/// The program's input, as bytes. A host opens it in binary mode.
+pub trait ByteInput {
+    /// `Ok(None)` is end of input. The engine does not call again after it.
+    fn read_byte(&mut self) -> Result<Option<u8>, HostError>;
+}
+/// One output stream. `stdout` and `stderr` are two separate injections.
+pub trait ByteOutput {
+    /// Writes all of `bytes`, in order, or fails.
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), HostError>;
+    fn flush(&mut self) -> Result<(), HostError>;
+}
+pub trait Ports {
     fn io_in(&mut self, port: i64) -> Result<Value, HostError>;
     fn io_out(&mut self, port: i64, value: &Value) -> Result<(), HostError>;
 }
+pub enum HostError { ReadFailed, WriteFailed, Denied }   // LANG83 A3
 ```
 
-`Host` is the narrow interface for output, input and ports. It has no method for unregistered
-builtins, because portable IIR has none (§2.4). It has two output
-methods, `write_stdout` and `write_stderr`. The bytes of each stream, in order, are part of the
-observable contract (LANG108 §8.2). The two streams are compared separately: how they interleave, and
-how writes are chunked, are unspecified. Only program output goes through them. An engine never
-writes a `trap:` line to the `Host`; the trap kind is in `Outcome` only (§2.13 E7). The oracle has no
-default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
+`ByteInput`, `ByteOutput` and `Ports` are the narrow interfaces for input, output and ports. There is
+no single `Host` object (PI05): each is injected on its own, and `None` means not granted. LANG108
+§17 DE11 to DE13 fix the grants, the capability manifest and the flush rules. None has a method for
+unregistered builtins. `read_byte` replaces the earlier `read_input(InputRequest)`: parsing lines and
+numbers is IIR in the core prelude, not a host's job. The bytes of each output stream, in order, are
+part of the observable contract (LANG108 §8.2). The two streams are compared separately: how they
+interleave, and how writes are chunked, are unspecified. Only program output goes through them. An
+engine never writes a `trap:` line to them; the trap kind is in `Outcome` only (§2.13 E7). The oracle
+has no default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
 
-`Host`, `Limits`, `Outcome`, `Ending`, `EngineError` and the contract `Value` they use live in
+`ByteInput`, `ByteOutput`, `Ports`, `HostError`, `Limits`, `Outcome`, `Ending`, `EngineError` and the
+contract `Value` they use live in
 `interpreter-ir`, so that every engine can use them. The oracle's internal representation of the
 values of §3.3 is private and does not cross the boundary. `run` is the oracle's own API. The harness
 and every driver reach the oracle, `vm-core` and `jit-core` only through `IirEngine` (#22859 HL-1,
 LANG108 §8.1). The trait lives in `interpreter-ir`, and `IirEngine::run` takes
-`&VerifiedModule<Portable>`. Any lowering an engine needs is private to it (§2.11).
+`&VerifiedModule<Core>`. Any lowering an engine needs is private to it (§2.11).
 
 **Limits and endings.** Exceeding `fuel`, `max_call_depth` or `max_heap_bytes` is a typed budget
 outcome: `OutOfFuel`, `CallDepthExceeded` or `HeapLimitExceeded`. Where a limit is hit is not
@@ -673,8 +708,8 @@ within the budget". A column passes with any typed budget outcome and a prefix o
 stream. The step number is never compared.
 
 `Refused { reason }` is a typed refusal at the engine boundary. It is allowed **only** for
-`experimental` features and published limits: an engine in the swap set MUST accept every module that
-uses only `stable` features (LANG108 HL16).
+`experimental` features, published limits and the transitional `legacy` rows: an engine in the swap
+set MUST accept every module that uses only other `stable` rows (LANG108 HL16, §17.5).
 
 **Errors at the boundary.** `EngineError` covers what is not an outcome of the program: a host
 failure, an internal failure of the engine, and, for the oracle, a `SemError::Unsupported` or
@@ -832,7 +867,7 @@ for the data ops above, and is a lift condition (§9). Where `vm-core` differs f
 
 ### 4.1 Harness
 
-`lang-aot/tests/iir_conformance/`, generalised from `lang-aot/tests/nib_conformance/`. Runners take a `VerifiedModule<Portable>`. Engine columns run through `IirEngine`. Compiled
+`lang-aot/tests/iir_conformance/`, generalised from `lang-aot/tests/nib_conformance/`. Runners take a `VerifiedModule<Portable>` and lower it to `Core` (§2.11). Engine columns run through `IirEngine`. Compiled
 columns lower it and call `lower_verify`. The corpus is the `op_conformance` cases plus the IIR that front ends emit for
 `lang_matrix` rows, and later the generator of #22816.
 
