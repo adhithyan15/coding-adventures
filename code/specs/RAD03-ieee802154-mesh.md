@@ -211,8 +211,20 @@ Thread and Zigbee see only these two interfaces.
   by `ieee802154-security`, so nonces and counters have one owner.
 - The minimum level has no default. Levels without integrity are refused where
   security is required. Application data is never accepted unsecured.
-- Leave and factory reset never drop ceilings; only attested retirement of the
-  key does. A replaced key's window and ceiling are kept until then.
+- Leave and factory reset never drop ceilings. A key is retired by operator
+  attestation, or when the key sequence has moved past it so that it is no
+  longer accepted. Before its ceilings are dropped, the retirement is committed
+  to the ceiling store, which reset never touches, and a retired key is never
+  installed again. A window is identified by source, key identifier and key
+  generation, so a new key under a reused identifier starts a new window.
+- Thread: the ceiling store holds a floor on the full key sequence; a key below
+  the floor is refused. That enforces "never installed again".
+- Zigbee: the key sequence number wraps, so the ceiling store keeps a bounded
+  list (at most 8) of check values of retired keys, one-way values that do not
+  reveal the key. A Transport-Key that matches one is refused, also after a
+  factory reset, so a replayed old Transport-Key cannot reinstall a retired key.
+  Residual: a key that has fallen off the list can be reinstalled by such a
+  replay, and frames captured under it can then be accepted again.
 
 ### 5.5 The counter store
 
@@ -237,6 +249,9 @@ This spec adds the policy:
   attestation. An empty record yields no counter until provisioned. Provisioning
   after first manufacture needs the same attestation or new address as a lost
   record.
+- The re-provisioning operation, the mapping of raise and reserve onto the
+  store, and the ceiling table as one record are RAD02 §6.4 (re-provisioning;
+  replay-ceiling profile; counter profile).
 - The reservation block defaults to 1,024, trading flash wear against values
   skipped per restart.
 
@@ -458,7 +473,8 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-S9 | a stale older slot with an unreadable newest slot; a failed scrub; chip erase or reflash | every open raises by one block and reserves by one before use; an erased region reads `Unformatted` and nothing secured is sent | sends above every earlier value; after erase: new address or attestation |
 | M-S10 | a captured Zigbee frame from a source never heard; factory reset, then a replay | the first authenticated frame creates window and ceiling (may be accepted once: stated residual); entries survive factory reset, so the replay is refused | genuine later frames delivered |
 | M-S11 | ceiling store corrupt, unreadable or unexpectedly blank | nothing secured accepted | freshness proven, or keys replaced |
-| M-S12 | ceiling store or table full | a new source is refused; a ceiling that cannot be persisted means no delivery; nothing evicted | room after attested retirement of a key |
+| M-S12 | ceiling store or table full | a new source is refused; a ceiling that cannot be persisted means no delivery; nothing evicted | room after a key is retired: operator attestation, or the key sequence moving past it |
+| M-S13 | three key rotations with no operator | each key passed by is committed as retired before its ceilings are dropped; the table does not fill | the node keeps hearing secured traffic |
 
 ### 11.3 6LoWPAN
 
@@ -542,7 +558,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P32 | a key handle of one purpose cannot seal or open for another | one handle type for all purposes |
 | MS-P33 | after leader loss the remaining connected nodes have one leader within a stated bound | no new election after timeout |
 | MS-P34 | every open raises the counter record by one block before use, whatever it reports | the raise skipped on a clean report |
-| MS-P35 | Zigbee replay entries last as long as their key is accepted, across factory reset | entries cleared by factory reset |
+| MS-P35 | Zigbee replay entries last as long as their key is accepted, across factory reset; they are dropped only after the retirement is committed, and a retired key on the list is never installed again | entries cleared by factory reset; dropped before the commit; an old Transport-Key reinstalls a retired key |
 | MS-P36 | a corrupt, unreadable or unexpectedly blank ceiling store accepts nothing secured | read as no ceilings |
 | MS-P37 | the initial Transport-Key is accepted only under the install-code link key and only while no network key is held | accepted again while a key is held |
 
@@ -600,6 +616,7 @@ labelled so. Passing is not certification.
 | V19 | 2015 enhanced acknowledgements | IEEE 802.15.4 |
 | V20 | the licence of any reference implementation, before any use | the implementation's licence text |
 | V21 | every statement in sections 5 to 9 about what a standard does: unsecured frame kinds, trust-centre commands and protection, Zigbee's lack of a freshness handshake, polls, commissioner role | the standard's text and vectors |
+| V22 | whether a peer restarts its outgoing frame counter on key rotation | Thread specification; Zigbee specification |
 
 **Access and terms.** The RFCs are public. The terms for obtaining and using the
 IEEE, Thread and Zigbee documents are to be confirmed by the owner before the
