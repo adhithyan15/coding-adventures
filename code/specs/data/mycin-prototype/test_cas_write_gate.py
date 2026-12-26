@@ -112,6 +112,15 @@ for twice in (CLAUSE + CLAUSE, 'prior 0.1 for x\n source "unterminated\n'):
         continue
     raise AssertionError(twice)
 
+# a bare key is not the sugar: the next keyword must not become the tier
+for tail in ("@er::trust trust inferred", '@er::trust source "s"', '@ trust source "s"',
+             '@er::trust cites "a" locator "b"', "@er :: trust source \"s\""):
+    try:
+        gate.tiers_in("prior 0.1 for x " + tail + "\n")
+    except ValueError:
+        continue
+    raise AssertionError(tail)
+
 # every clause of the shipped rulebook has a label
 tiers = gate.parse_declared_tiers()
 assert "unattributed" not in tiers.values(), tiers

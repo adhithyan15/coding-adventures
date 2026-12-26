@@ -39,7 +39,7 @@ decided about yet. A file cannot be given both.
 
 ``--skip PATH`` leaves a file or directory alone. It must exist and must exclude
 at least one file, or the run is refused. Symlinked files are never rewritten;
-each one is reported.
+each one not covered by ``--skip`` is reported.
 
 Usage::
 

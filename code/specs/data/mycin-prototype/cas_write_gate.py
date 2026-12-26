@@ -59,6 +59,10 @@ def declared_tier(body):
     # Strings go (one spelled "true" is kept, as an annotation value) with comments.
     code = re.sub(r'"(?:[^"\\]|\\.)*"|%[^\n]*',
                   lambda m: m.group() if m.group() == '"true"' else " ", body)
+    # A bare `@trust` or `@ns::trust` is a key with no value. Its last word looks
+    # like the sugar, which would take the next annotation's keyword as the tier.
+    if re.search(r"(?:@|::)\s*trust(?!\w)(?!\s*\()", code):
+        raise ValueError("unreadable trust annotation in a clause")
     if re.search(r"(?<![\w$])trust(?!\w)", _TIER_RE.sub(" ", code)):
         raise ValueError("unreadable trust annotation in a clause")
     found = [m.group(1) or m.group(2) for m in _TIER_RE.finditer(code)]
