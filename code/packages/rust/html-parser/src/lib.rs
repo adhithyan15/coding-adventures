@@ -12070,11 +12070,7 @@ fn drain_parser_tokens(
         let has_new_cdata_diagnostic = matches!(
             &positioned_token.token,
             Token::Comment(comment) if comment.starts_with("[CDATA[")
-        ) && lexer
-            .diagnostics()
-            .iter()
-            .filter(|diagnostic| diagnostic.code == "cdata-in-html-content")
-            .count()
+        ) && lexer.diagnostic_count("cdata-in-html-content")
             > parser.cdata_diagnostic_permissions.len();
         let entered_cdata_section = parser.process_lexer_token(
             positioned_token,
