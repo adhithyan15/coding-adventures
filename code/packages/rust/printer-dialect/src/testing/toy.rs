@@ -416,14 +416,15 @@ impl StreamDialect for ToyDialect {
     fn expectations(
         &self,
         header: &JobHeader<'_>,
-        media: &ResolvedMedia,
+        _media: &ResolvedMedia,
         ticket: &JobTicket,
     ) -> Expectations {
         let lines: u64 = header.page_specs.iter().map(|s| u64::from(s.height)).sum();
         Expectations {
             pages: header.page_count.saturating_mul(u32::from(ticket.copies)),
             raster_lines: Some(lines.saturating_mul(u64::from(ticket.copies))),
-            loaded_width_mm: u8::try_from(media.media.width.0 / 100).ok(),
+            // The engine's to fill in, from the device's report.
+            loaded_width_mm: None,
         }
     }
 }

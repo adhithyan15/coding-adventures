@@ -366,6 +366,11 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             "expected pages are not pages times copies",
         )?;
 
+        ensure(
+            expect.loaded_width_mm.is_none(),
+            Check::Gate,
+            "the dialect says what is loaded, which only the device may",
+        )?;
         // The second opinion accepts exactly this job.
         let judge = |job: &[u8]| {
             let mut v = self.gate.for_job(&expect).ok()?;
@@ -377,7 +382,8 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             summary.pages == expect.pages
                 && expect
                     .raster_lines
-                    .is_none_or(|n| n == summary.raster_lines),
+                    .is_none_or(|n| n == summary.raster_lines)
+                && !summary.media_checked,
             Check::Gate,
             "the gate counts something else",
         )?;

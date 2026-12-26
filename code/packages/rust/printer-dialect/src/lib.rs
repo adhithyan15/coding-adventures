@@ -191,7 +191,11 @@ pub struct Expectations {
     pub pages: u32,
     /// Raster lines over all pages, if the language counts them.
     pub raster_lines: Option<u64>,
-    /// What the device says is loaded, if it could be asked.
+    /// What the device says is loaded, if it could be asked. Only the
+    /// device's report may set it: a dialect returns `None` from
+    /// [`StreamDialect::expectations`] and the engine fills it in. The chosen
+    /// medium's width is not a report, and would let the gate claim a media
+    /// check (`media_checked`) that nobody made.
     pub loaded_width_mm: Option<u8>,
 }
 

@@ -105,7 +105,7 @@ pub trait StreamDialect {
 pub struct Expectations {
     pub pages: u32,                      // page_count x copies
     pub raster_lines: Option<u64>,       // all pages and copies, if the language counts them
-    pub loaded_width_mm: Option<u8>,     // loaded or chosen medium's width, if known
+    pub loaded_width_mm: Option<u8>,     // from the device's report only; a dialect says None
 }
 pub trait ValidatorFactory {
     type Validator: JobValidator;

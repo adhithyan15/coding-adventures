@@ -155,6 +155,7 @@ const FINISHES_THE_JOB_THEN_FAILS: u8 = 33;
 const CHANGES_ITS_ERROR: u8 = 34;
 const READS_THE_WHOLE_JOB_FIRST: u8 = 35;
 const CLAIMS_COMPLETION_UNREPORTED: u8 = 36;
+const CLAIMS_LOADED_WIDTH: u8 = 37;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -555,6 +556,9 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
         if FLAW == MISCOUNTS_COPIES {
             expect.pages = header.page_count;
         }
+        if FLAW == CLAIMS_LOADED_WIDTH {
+            expect.loaded_width_mm = Some(TOY_WIDTH_MM);
+        }
         expect
     }
 }
@@ -730,4 +734,39 @@ fn a_gate_that_miscounts_is_rejected() {
         Completion::Reported,
     ));
     assert_eq!(got.unwrap_err().check, Check::Gate);
+}
+
+/// Only the device's own report says what is loaded. A dialect that fills the
+/// width in from the chosen medium makes the gate claim a check nobody made.
+#[test]
+fn a_dialect_or_gate_that_claims_an_unmade_media_check_is_rejected() {
+    let f = fixture(broken::<CLAIMS_LOADED_WIDTH>, ToyGate, Completion::Reported);
+    assert_eq!(check_dialect(&f).expect_err("passed").check, Check::Gate);
+    let f = fixture(ToyDialect::default, SaysChecked, Completion::Reported);
+    assert_eq!(check_dialect(&f).expect_err("passed").check, Check::Gate);
+}
+
+struct SaysChecked;
+struct Checked(<ToyGate as ValidatorFactory>::Validator);
+
+impl JobValidator for Checked {
+    fn push(&mut self, bytes: &[u8]) -> Result<(), ValidationError> {
+        self.0.push(bytes)
+    }
+    fn finish(&mut self) -> Result<JobSummary, ValidationError> {
+        self.0.finish().map(|s| JobSummary {
+            media_checked: true,
+            ..s
+        })
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
+impl ValidatorFactory for SaysChecked {
+    type Validator = Checked;
+    fn for_job(&self, expect: &Expectations) -> Result<Checked, ValidationError> {
+        ToyGate.for_job(expect).map(Checked)
+    }
 }

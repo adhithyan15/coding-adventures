@@ -380,3 +380,17 @@ fn without_reported_completion_nothing_is_ever_done() {
         }
     }
 }
+
+/// Only the device's report may say what is loaded (the engine fills it in),
+/// so the dialect's own expectations never claim a media check.
+#[test]
+fn the_dialect_never_says_what_is_loaded() {
+    let mut d = ToyDialect::default();
+    let mut j = job();
+    let (mut e, expect) = begin(&mut d, &j, &JobTicket::default()).unwrap();
+    assert_eq!(expect.loaded_width_mm, None);
+    let bytes = drain_encoder(&mut e, &mut j, &[512]).unwrap();
+    let mut v = ToyGate.for_job(&expect).unwrap();
+    v.push(&bytes).unwrap();
+    assert!(!v.finish().unwrap().media_checked);
+}
