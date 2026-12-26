@@ -9,6 +9,11 @@
 //! * `Math.sin`, `cos`, `tan`, `atan`, `exp`, `log`, `pow`: Java allows these a
 //!   unit in the last place of error, so the host's `libm` is not evidence.
 //! * `env/BasicRuntime` input (`readLine`, `readLong`, `inputMore`).
+//!
+//! **Line endings.** The `println` helper calls `System.out.println`, which ends
+//! a line with the platform separator: `\r\n` on Windows. The shim models the
+//! Unix `\n` only, as the conformance columns' expected bytes do. What the
+//! real `java` column would print on Windows is out of scope for this machine.
 
 use crate::types::{PRINT_STREAM, RUNTIME_EXCEPTION, STRING};
 
@@ -116,7 +121,7 @@ rows! {
     FloorMod Static "java/lang/Math", "floorMod" "(JJ)J" JDK: "remainder with the divisor's sign; ArithmeticException on 0";
     RawLongBits Static "java/lang/Double", "doubleToRawLongBits" "(D)J" JDK: "the IEEE bits, NaN payload kept";
     ExceptionInit Special RUNTIME_EXCEPTION, "<init>" "(Ljava/lang/String;)V" JDK: "stores the message";
-    Println Static "env/BasicRuntime", "println" "(J)V" BASIC: "signed decimal then one 0x0A byte";
+    Println Static "env/BasicRuntime", "println" "(J)V" BASIC: "signed decimal then one 0x0A byte (Unix println)";
     Putchar Static "env/BFRuntime", "putchar" "(I)V" BF: "the low byte of the argument";
     Getchar Static "env/BFRuntime", "getchar" "()I" BF: "the next input byte 0..255, or 0 at end of input or on a read error";
 }

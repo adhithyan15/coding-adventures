@@ -179,6 +179,7 @@ fn sim_jvm(src: &str) -> Sim {
         Ok(p) => p,
         Err(e @ LoadError::Unmodelled { .. }) => return Sim::Unmodelled(e.to_string()),
         Err(LoadError::Rejected { code, .. }) => return Sim::LoadRejected(format!("{code:?}")),
+        Err(e @ LoadError::Limit { .. }) => return Sim::NoVerdict(e.to_string()),
     };
     let Some(descriptor) = program.descriptor_of("main").map(str::to_string) else {
         return Sim::Refused("stage jvm-emit");
@@ -265,6 +266,10 @@ const SIM_JVM_LAUNCHER_DEFECT: &[&str] = &[
     "spec-n11-results-04",
 ];
 
+/// Run rows where `sim/jvm` agrees with the ledger by class, and how many of
+/// those are passes. Changes only with the corpus or the ledger.
+const SIM_JVM_AGREE_AND_PASS: (usize, usize) = (418, 393);
+
 /// `sim/jvm` reaches the verdict class the committed ledger records for real
 /// `java`, on every run row.  It needs no toolchain.  It is not yet a ledger
 /// column.
@@ -311,7 +316,8 @@ fn sim_jvm_reaches_the_recorded_jvm_verdict_on_every_run_row() {
     rejected.sort();
     let rejected: Vec<(&str, &str)> = rejected.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     assert_eq!(rejected, SIM_JVM_LOAD_REJECTED);
-    assert!(passes > 0);
+    // Exact counts: a row that stops being run or compared must be noticed.
+    assert_eq!((agree, passes), SIM_JVM_AGREE_AND_PASS);
 }
 
 /// Negative controls for the comparison itself.

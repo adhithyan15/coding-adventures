@@ -35,6 +35,11 @@ let report = class.run(
 `LoadError::Unmodelled` (the machine does not know a construct). `run` ends with
 `Returned`, `Threw`, `Limit` or `Fault`.
 
+Loading is bounded too. A class file can name 64 KB of text from three bytes of
+code and declare 65535 locals, so names are interned (one copy, shared) and
+`load_with_limits` takes `LoadLimits { work, memory }`; `load` uses
+`LoadLimits::DEFAULT`. A class that needs more ends in `LoadError::Limit`.
+
 ## What is covered
 
 - Forms: the committed table `FORMS`. It is every opcode the back end's own
@@ -47,6 +52,10 @@ let report = class.run(
 A pass means our reading of the JVM specification and Java API computes the
 expected answer. Real `java` checks that reading (LANG110 §1.4).
 
+- The `println` helper is modelled as writing `\n`. Real `System.out.println`
+  writes `\r\n` on Windows, which is out of scope.
+- A class outside the hierarchy table used as a target type may be an
+  interface, so the answer is `Unmodelled`.
 - Unreachable code gets the structural checks but no type check, as HotSpot's
   old verifier does.
 - There is no garbage collector: exceeding the memory budget is a `Limit`.

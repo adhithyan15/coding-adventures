@@ -13,6 +13,16 @@
 
 - `op_conformance` and `lang_matrix` compile the `env.*` helpers from
   `jvm-class-machine/helpers/`, the files the machine's shim rows pin.
+- That changes the source `op_conformance` compiles, not only its home. Its
+  inline `BasicRuntime` had `println` alone; the shared file also has the input
+  methods. Its inline `BFRuntime.getchar` was `return 0`; the shared one reads
+  `System.in`. The cases behave the same only because `Command::output()` gives
+  the child a null standard input, so every read is end of input, which is 0.
+- The `sim/jvm` tests assert their exact counts (115 passing cases; 418 nib rows
+  agreeing, 393 of them passes) instead of only printing them.
+- `jvm_class_machine_differential` checks that every opcode the back end can
+  emit is in the machine's `FORMS`, and has a negative control for the skip
+  line: a reporter using `eprintln!` is hidden by test capture.
 
 ### Found
 

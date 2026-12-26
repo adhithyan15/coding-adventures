@@ -320,23 +320,106 @@ fn machine_and_java_agree_on_emitted_brainfuck() {
     }
 }
 
-/// Run only by the test below, as a child process.
+/// Run only by the tests below, as a child process.
 #[test]
 #[ignore = "a child process of a_skip_is_visible_under_test_capture"]
 fn reports_a_tool_that_does_not_exist() {
     report_not_run("no-such-tool", "reports_a_tool_that_does_not_exist");
 }
 
+/// The sabotaged reporter: the same line through `eprintln!`, which libtest
+/// captures. Run only by the negative control below.
+#[test]
+#[ignore = "a child process of a_skip_reported_with_eprintln_would_be_hidden"]
+fn reports_through_eprintln() {
+    eprintln!("not-run (tool missing: no-such-tool): reports_through_eprintln");
+}
+
+/// Run the ignored test `child` with capture on, and say whether its `not-run`
+/// line reached the child's standard error.
+fn not_run_line_escapes_capture(child: &str) -> bool {
+    let out = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", child, "--ignored"])
+        .output()
+        .expect("child");
+    assert!(out.status.success(), "{out:?}");
+    // The child must have run its test, or an absent line would prove nothing.
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{out:?}");
+    let line = format!("not-run (tool missing: no-such-tool): {child}\n");
+    String::from_utf8_lossy(&out.stderr).contains(&line)
+}
+
 /// LANG110 SM41a: with libtest capturing output, a passing test's `not-run`
 /// line still reaches standard error.
 #[test]
 fn a_skip_is_visible_under_test_capture() {
-    let child = Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", "reports_a_tool_that_does_not_exist", "--ignored"])
-        .output()
-        .expect("child");
-    assert!(child.status.success(), "{child:?}");
-    let stderr = String::from_utf8_lossy(&child.stderr);
-    let line = "not-run (tool missing: no-such-tool): reports_a_tool_that_does_not_exist\n";
-    assert!(stderr.contains(line), "{stderr:?}");
+    assert!(not_run_line_escapes_capture("reports_a_tool_that_does_not_exist"));
+}
+
+/// The negative control: the check above does fail for a reporter that uses
+/// `eprintln!`. (It would pass vacuously if the harness stopped capturing.)
+#[test]
+fn a_skip_reported_with_eprintln_would_be_hidden() {
+    assert!(!not_run_line_escapes_capture("reports_through_eprintln"));
+}
+
+// ---------------------------------------------------------------------------
+// The machine's form table against the back end's opcode list (SM20)
+// ---------------------------------------------------------------------------
+
+/// Opcodes the back end can emit that the machine does not model. Exact: it is
+/// empty, and a new back-end opcode must go here or into `FORMS`.
+const EMITTABLE_UNMODELLED: &[&str] = &[];
+
+/// Every opcode the back end can emit, read from its source.
+///
+/// Every method it builds is passed to `compute_max_stack`, which refuses an
+/// opcode `decode_stack_effect` has no arm for, so the constants named in that
+/// function are the whole list. The machine itself must not depend on the back
+/// end; only this test reads both.
+fn back_end_opcodes() -> Vec<(u8, String)> {
+    const SOURCE: &str = include_str!("../../iir-to-jvm-class-file/src/lower.rs");
+    let constants: std::collections::HashMap<&str, u8> = SOURCE
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.strip_prefix("const ")?.split_once(": u8 = 0x")?;
+            let hex = rest.split_once(';')?.0;
+            Some((name, u8::from_str_radix(hex, 16).ok()?))
+        })
+        .collect();
+    let start = SOURCE.find("fn decode_stack_effect(").expect("decode_stack_effect");
+    let end = start + SOURCE[start..].find("fn compute_max_stack(").expect("compute_max_stack");
+    let code = SOURCE[start..end]
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut found = std::collections::BTreeMap::new();
+    for word in code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        let shouted = word.len() > 2 && word.starts_with(|c: char| c.is_ascii_uppercase()) && !word.contains(|c: char| c.is_ascii_lowercase());
+        if shouted {
+            let op = *constants.get(word).unwrap_or_else(|| panic!("no `const {word}: u8` in the back end"));
+            found.insert(op, word.to_string());
+        }
+    }
+    found.into_iter().collect()
+}
+
+#[test]
+fn every_opcode_the_back_end_can_emit_is_modelled_or_listed() {
+    let emittable = back_end_opcodes();
+    // A parse that silently found little must not pass.
+    assert!(emittable.len() >= 100, "only {} opcodes found", emittable.len());
+    let missing: Vec<&str> = emittable
+        .iter()
+        .filter(|(op, _)| !jvm_class_machine::FORMS.iter().any(|(form, _)| form == op))
+        .map(|(_, name)| name.as_str())
+        .collect();
+    assert_eq!(missing, EMITTABLE_UNMODELLED);
+    // The names agree too, so a mistyped constant cannot hide a form.
+    for (op, name) in &emittable {
+        if let Some((_, form)) = jvm_class_machine::FORMS.iter().find(|(f, _)| f == op) {
+            assert_eq!(name.to_lowercase(), *form, "opcode {op:#04x}");
+        }
+    }
 }

@@ -2654,6 +2654,9 @@ const SIM_JVM_UNMODELLED: &[&str] = &[
     "f64_pow",
 ];
 
+/// How many cases `sim/jvm` passes today. It grows with the case table.
+const SIM_JVM_PASSES: usize = 115;
+
 /// The `sim/jvm` column (LANG110 SM03): the class bytes that ship to `java`,
 /// loaded, verified and interpreted by `jvm-class-machine`, which invokes the
 /// entry method itself (no launcher, SM42).  `Err` is an `unmodelled` cell.  A
@@ -2711,7 +2714,8 @@ fn the_sim_jvm_column_runs_every_lowered_case() {
     eprintln!("sim/jvm: {passed} pass, {} unmodelled: {unmodelled:#?}", unmodelled.len());
     let names: Vec<&str> = unmodelled.iter().map(|u| u.0).collect();
     assert_eq!(names, SIM_JVM_UNMODELLED);
-    assert!(passed > 0);
+    // Exact: a case that stops being lowered on the JVM must be noticed.
+    assert_eq!(passed, SIM_JVM_PASSES);
 }
 
 fn run_process(mut cmd: Command) -> RunResult {
