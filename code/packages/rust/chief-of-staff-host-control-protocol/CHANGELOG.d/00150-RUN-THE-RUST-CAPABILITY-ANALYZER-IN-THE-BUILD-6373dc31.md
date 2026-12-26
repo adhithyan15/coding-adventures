@@ -1,0 +1,1 @@
+- `BUILD` runs the Rust capability analyzer (`ca-capability-analyzer`, VER08a), so a source change that needs a capability `required_capabilities.json` does not declare now fails the build (#22142).
