@@ -320,9 +320,13 @@ pub enum HttpClientError {
 * `Location` headers that differ are `MultipleLocation`, on any response. An
   empty `Location` is not a redirect. In a followed `Location`, each byte from
   0x80 up is percent-encoded.
-* The host to connect to, and the `Host` value, are visible ASCII without `%`;
-  anything else is refused before connecting, so
-  `Location: http://a.test /x` never reaches a resolver.
+* The host to connect to, and the `Host` value, are visible ASCII without `%`,
+  with a colon only inside an IPv6 literal's brackets (so a port that is not a
+  number is not passed on as part of the host); anything else is refused before
+  connecting, so
+  `Location: http://a.test /x` never reaches a resolver. The check sees the
+  host as `url-parser` returns it, which lowercases Unicode first: a caller URL
+  with U+212A (Kelvin sign) in the host connects to `k` (#21899).
 * This client does not decode chunked bodies, and so refuses what it cannot
   frame: `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`,
   a chunked body is `UnsupportedBodyFraming`, and any other coding on a body
@@ -342,6 +346,7 @@ Compared with the Chromium source, `main` at
 | Behaviour | Chromium (file, function) | This client |
 |---|---|---|
 | End of head: LF, optional CR, LF | `http_util.cc`, `LocateEndOfHeadersHelper` | same |
+| `205 Reset Content` has no body | `http_stream_parser.cc`, `CalculateResponseBodySize` | same |
 | Bare CR ends a header line and the status line | `http_util.cc`, `AssembleRawHeaders` (tokenizes on CR and LF), `FindStatusLineEnd` | same |
 | Obsolete fold joined with one SP | `http_util.cc`, `AssembleRawHeaders`, `IsLineSegmentContinuable` | same |
 | Line without colon, empty name, non-token name skipped; SP and HTAB trimmed around name and value | `http_util.cc`, `HttpUtil::HeadersIterator::GetNext` | same |
@@ -360,7 +365,12 @@ Compared with the Chromium source, `main` at
 | Non-ASCII `Location` | `IsRedirect`, `base::EscapeNonASCII` | same; a non-ASCII host is refused, where Chromium applies IDNA |
 | Redirect statuses | `IsRedirectResponseCode`: 301, 302, 303, 307, 308 | **differs:** 301 and 302; the others are returned to the caller |
 | Head cut off by close | `http_stream_parser.cc`: parsed as far as it goes over `http:` | `IncompleteResponseHead` (stricter) |
+| Body of a redirect | the redirect is taken from the head | **stricter:** read first, so a short or over-long one is an error |
 | Head limit | `http_stream_parser.cc`, `kMaxHeaderBufSize` | 64 KiB by default, at most 1 MiB |
+
+`tests/chromium_oracle.rs` restates the Chromium functions above and compares
+the two readings of generated heads. A difference passes only if it has a name
+there (`Stricter`), so a new one is a test failure until it is tracked here.
 
 ## Limits
 
