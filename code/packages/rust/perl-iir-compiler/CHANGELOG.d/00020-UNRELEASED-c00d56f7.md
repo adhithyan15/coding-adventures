@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - LANG84 phase 4c: release profiles and the release sweep.
@@ -104,6 +102,3 @@
 - Bound every directly supplied AST text field and the module name before
   traversing or lowering the tree.
 
-## 0.1.0
-
-- Initial native Perl source-to-IIR-to-vm-core arithmetic and print pilot.

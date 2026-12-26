@@ -123,6 +123,48 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/python-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/ruby-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/perl-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/javascript-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/flow-matic-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/x86-simulator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // This Go package changelog is a compact Unreleased bullet list. Register
     // it for package format policy, not as a contention-ranking claim.
     path: "code/packages/go/storage-leveldb-read-write/CHANGELOG.md",
