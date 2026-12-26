@@ -143,6 +143,14 @@ Nor is one whose `label`, `jmp` or `jmp_if_*` names its label with anything but
 a variable operand (`MalformedLabel`): to the interpreter a string there defines
 no label, and a branch on it is an error.
 
+Nor is one with an operand of a kind the interpreter does not read in that
+position (`OperandKindMismatch { op, index }`). CIR spells a string and a
+variable the same way, so a string where vm-core reads a value, a variable where
+it reads a string name (`trap`, `global_load`, `global_store`, `str_const`), or
+anything but a variable where it reads a name (`call`, `call_builtin`, the type
+of `cast` / `type_assert`) stays interpreted. An op the table does not list
+(`src/operand_kinds.rs`) takes no string.
+
 `GenericCirJit` applies no backward-jump cap by default, as the interpreter
 applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,
 and hitting it is an `Err` that the report shows as

@@ -304,6 +304,17 @@ The Rust `jit-core` differs from the sketch above in two ways.
   interpreter such a `label` is a no-op and such a branch an error. The lift
   to CIR never turns a string there into a name, so `GenericCirJit` agrees
   when driven directly.
+- **Operand kinds.** An operand must be of the kind the interpreter reads in
+  its position, because CIR spells a string and a variable alike. Where vm-core
+  reads a value (`resolve_operand`), a string is a string value, so it is not
+  compiled. Where it reads a variable name (`call` and `call_builtin`
+  `srcs[0]`, the type of `cast` and `type_assert`, a label), only a variable is
+  compiled. Where it reads a string name or literal (`trap`, `global_load`,
+  `global_store` `srcs[0]`, `str_const`), only a string is. A position vm-core
+  does not read, and every position of an op it does not list, takes no string.
+  The refusal is `OperandKindMismatch { op, index }`; a branch or label is
+  still `MalformedLabel`. The check is made by `JITCore`; `GenericCirJit`
+  driven directly does not make it.
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can

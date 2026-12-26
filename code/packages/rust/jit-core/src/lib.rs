@@ -75,6 +75,7 @@ pub mod errors;
 pub mod generic_jit;
 /// LANG83: which standard operations `GenericCirJit` compiles (see the module docs).
 pub mod op_support;
+mod operand_kinds;
 pub mod optimizer;
 pub mod report;
 pub mod specialise;

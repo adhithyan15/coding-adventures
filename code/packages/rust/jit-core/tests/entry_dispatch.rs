@@ -11,7 +11,10 @@
 
 use interpreter_ir::function::FunctionTypeStatus;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
-use jit_core::backend::Backend;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use jit_core::backend::{Backend, FunctionContext};
 use jit_core::core::JITCore;
 use jit_core::specialise::specialise;
 use jit_core::{ExecutionTier, GenericCirJit, RefusalReason, TierLimit};
@@ -668,6 +671,106 @@ fn a_string_conditional_target_is_not_compiled() {
     }
 }
 
+/// Run `f` both ways: the same ending, and the typed refusal naming the
+/// operand.
+fn assert_operand_mismatch(
+    f: IIRFunction,
+    args: &[Value],
+    (op, index): (&str, usize),
+    expected: &str,
+) {
+    let (interpreted, compiled, report) = both(VMCore::new, f, args);
+    assert_eq!(interpreted, expected, "{op}");
+    assert_eq!(compiled, interpreted, "{op}");
+    assert_eq!(
+        report.function("main").unwrap().refusal,
+        Some(RefusalReason::OperandKindMismatch { op: op.into(), index }),
+    );
+    assert_eq!(report.tier(), ExecutionTier::Interpreted, "{op}");
+}
+
+/// `Str("c")` as a condition is the non-empty string, not the register `c`.
+#[test]
+fn a_string_condition_is_a_value_not_a_register() {
+    let f = string_label(ins("jmp_if_true", None, vec![text("c"), v("L")], "void"), None);
+    assert_operand_mismatch(f, &[Value::Bool(false)], ("jmp_if_true", 0), "Ok(Some(Int(2)))");
+}
+
+#[test]
+fn a_string_in_a_value_operand_is_not_compiled() {
+    let mut f = IIRFunction::new(
+        "main",
+        vec![("x".into(), "i64".into()), ("y".into(), "i64".into())],
+        "bool",
+        vec![
+            ins("cmp_eq", Some("r"), vec![v("x"), text("y")], "i64"),
+            ins("ret", None, vec![v("r")], "bool"),
+        ],
+    );
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    let args = [Value::Int(3), Value::Int(3)];
+    assert_operand_mismatch(f, &args, ("cmp_eq", 1), "Ok(Some(Bool(false)))");
+}
+
+/// The interpreter finds no builtin name in a string; compiled code did, and
+/// called it.
+#[test]
+fn a_string_builtin_name_calls_nothing() {
+    let mut f = IIRFunction::new(
+        "main",
+        vec![],
+        "void",
+        vec![
+            ins("call_builtin", None, vec![text("note")], "void"),
+            ins("ret_void", None, vec![], "void"),
+        ],
+    );
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    let mut module = module_of(vec![f]);
+    let want = ending(VMCore::new().execute(&mut module.clone(), "main", &[]));
+    assert_eq!(want, "Err(Custom(\"call_builtin missing name\"))");
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let backend = GenericCirJit::new();
+    backend.register_builtin("note", move |_| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        Value::Null
+    });
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(backend));
+    assert_eq!(ending(jit.execute_with_jit(&mut vm, &mut module, "main", &[])), want);
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "the builtin ran");
+    let report = jit.report();
+    assert_eq!(
+        report.function("main").unwrap().refusal,
+        Some(RefusalReason::OperandKindMismatch { op: "call_builtin".into(), index: 0 }),
+    );
+}
+
+/// A `trap` kind is a string; a variable there is a malformed trap, not one.
+#[test]
+fn a_variable_trap_kind_is_not_a_trap() {
+    let trap = |kind: Operand| {
+        let mut f = IIRFunction::new(
+            "main",
+            vec![],
+            "void",
+            vec![ins("trap", None, vec![kind], "void")],
+        );
+        f.type_status = FunctionTypeStatus::FullyTyped;
+        f
+    };
+    let expected = "Err(Custom(\"trap: srcs[0] must be a registered trap kind \
+                    (Operand::Str), got Some(Var(\\\"Trap.Bounds\\\"))\"))";
+    assert_operand_mismatch(trap(v("Trap.Bounds")), &[], ("trap", 0), expected);
+
+    // The well-formed spelling still runs compiled.
+    let (interpreted, compiled, report) = both(VMCore::new, trap(text("Trap.Bounds")), &[]);
+    assert_eq!(compiled, interpreted);
+    assert_eq!(report.tier(), ExecutionTier::Compiled);
+}
+
 /// Behind the refusal: the lowering does not turn a string into a label name,
 /// so the backend on its own agrees too.
 #[test]
@@ -685,9 +788,38 @@ fn the_backend_alone_takes_no_label_name_from_a_string() {
         ins("jmp_if_true", None, vec![v("c"), text("L")], "void"),
         ins("jmp_if_false", None, vec![v("c"), text("L")], "void"),
     ] {
-        let cir = specialise(&string_label(branch, None), 5);
-        assert!(backend.compile(&cir).is_none(), "{cir:?}");
+        assert_backend_refuses_as_malformed(&backend, string_label(branch, None));
     }
+
+    // Nor from a number or a boolean.
+    for name in [Operand::Int(0), Operand::Bool(true)] {
+        for branch in [
+            ins("jmp", None, vec![name.clone()], "void"),
+            ins("jmp_if_true", None, vec![v("c"), name.clone()], "void"),
+            ins("jmp_if_false", None, vec![v("c"), name.clone()], "void"),
+        ] {
+            assert_backend_refuses_as_malformed(&backend, string_label(branch, None));
+        }
+        // A `label` of one is a no-op, as a string one is.
+        let decoy = string_label(
+            ins("jmp", None, vec![v("L")], "void"),
+            Some(ins("label", None, vec![name], "void")),
+        );
+        let binary = backend.compile(&specialise(&decoy, 5)).expect("compiles");
+        assert_eq!(backend.run(&binary, &[]), Value::Int(2));
+    }
+}
+
+/// The backend's own typed refusal of a branch with no label name.
+fn assert_backend_refuses_as_malformed(backend: &GenericCirJit, f: IIRFunction) {
+    let cir = specialise(&f, 5);
+    let ctx = FunctionContext { name: &f.name, params: &f.params, return_type: &f.return_type };
+    let branch = &f.instructions[0].op;
+    assert_eq!(
+        backend.try_compile_function(&ctx, &cir).err(),
+        Some(RefusalReason::MalformedInstruction { op: branch.clone() }),
+        "{cir:?}"
+    );
 }
 
 #[test]
