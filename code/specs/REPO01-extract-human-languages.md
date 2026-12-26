@@ -217,6 +217,41 @@ Evidence:
   guard (negative control), and a PR that touches no curriculum path still
   runs the guard.
 
+**Found at 1a-i.** The old-vs-new comparison ran against the pre-move CLI
+built from `human-language-data` at `1e4dc8a153`, placed at the same depth so
+it found the same repository root. All 195 cases matched in exit code,
+standard output and error message (stack frames differ only in file paths and
+line numbers):
+
+- `--check` of everything and of each of the 171 documents, an unregistered
+  path, a `../` path, no arguments and an unknown flag.
+- `--unshard` of each document: the same 171 files, byte for byte.
+- `--shard` of each rendered document: the same outcome and the same
+  resulting `.d/` tree (by a digest over names and bytes) for all 171.
+- `--backlog-id` for five subjects, including an empty one and a non-ASCII
+  one.
+- Twelve faults injected into the checkout: a stale rendered view, a
+  malformed name, a wrong digest, a second section in one shard, a
+  symbolically linked shard, a `.d/` that is itself a link, a missing
+  `_meta.md`, an empty shard, a non-Markdown file, a wrong backlog id, a
+  repeated rank and a subdirectory.
+
+What it showed beyond equality, all of it true of the old code too:
+
+- `--unshard` then `--shard` is not the identity for 90 of the 171
+  documents. A fresh shard numbers entries in steps of ten, so hand-picked
+  ranks are renamed. No shard body changes, and every one of the 90 renders
+  back to the same bytes. 78 are an exact identity, and the 3 with
+  grandfathered legacy fragments refuse to reshard, by design.
+- A subdirectory inside a `.d/` is ignored silently; `--check` exits 0. A
+  stray non-Markdown file is reported. 1b decides whether a subdirectory
+  should be refused too.
+- A repeated rank passes, and should: two branches may add the same rank,
+  and the slug and digest keep the names distinct.
+- Malformed shards are reported by an uncaught exception, with Node's source
+  excerpt and stack, not a one-line message. The exit code (1) is right. 1b
+  should make the CLI print the message alone.
+
 ### 1b. Validate exhaustively, then publish through the release gate
 
 Candidates, in dependency order: `test-bootstrap` (development dependency
@@ -274,7 +309,8 @@ writes files:
 
 - *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (171 at 1a),
   sharding then rendering reproduces the document byte for byte, and
-  `--unshard` then `--shard` is the identity.
+  `--unshard` then `--shard` keeps every shard body and renders back to the
+  same bytes (it may rename hand-picked ranks; see "Found at 1a-i").
 - *Differential.* The old in-package copy is deleted at 1a-i, so this is the
   one-time comparison made there on every registered document, repeated for
   the generated inputs below against the pre-move commit's code.
@@ -289,7 +325,7 @@ writes files:
   space, and must never exceed the file-name length limit. Two headings must
   never map to names that collide on a case-insensitive file system.
 - *Negative controls* for every check the CLI makes: a deleted shard, a
-  repeated rank, a re-tracked aggregate, a stale aggregate, a wrong heading
+  malformed or misdigested name, a re-tracked aggregate, a stale aggregate, a wrong heading
   level, and a shard that does not start with its declared heading. Each
   must fail, and the test proves it does.
 - *Capabilities* (CLAUDE.md rules 17-19). The library takes file access as an
