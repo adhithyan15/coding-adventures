@@ -6,4 +6,6 @@ npm ci --silent
 npx vitest run tests/operands.test.ts
 # A shell glob over many files must keep parsing (src/unix-parser.ts).
 npx vitest run tests/unix-parser.test.ts
+# Archives are untrusted input: extraction must stay in its output directory.
+npx vitest run tests/tar.test.ts tests/tar-security.test.ts
 npx tsx src/pwd.ts
