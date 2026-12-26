@@ -583,10 +583,10 @@ This applies to every layer of the pipeline, not only `verify`.
 | ID | Rule |
 |---|---|
 | E1 | One closed enum per layer: `DecodeError`, `VerifyError`, `LinkError`, `PassError`, `LowerError` (one per back end), `VmError`, `JitError`, `AotError`, `SemError`,
-`EngineError` (the `IirEngine` boundary; engine-neutral, see E8). No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
+`EngineError` (the `IirEngine` boundary; engine-neutral, see E8). The native JIT tier (LANG109) adds `SealError`, `CodeMemoryError`, `EntryError` and `TierRefusal`; its lowering errors are the back ends' `LowerError`, not `JitError`. No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
 | E2 | Every variant carries `at: Location { function, index, op }`, optional only for module-level errors, and the offending values as typed fields, not pre-formatted text. |
 | E3 | `Display` is two sentences: what happened, with the values, then the likely cause. Example: "add overflowed i8: 100 + 100 = 200 is outside -128..=127. Use int_add_wrap if wrapping is intended." |
-| E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. Codes that cross `IirEngine` use the engine-neutral letter `E` (E8). A test checks that codes are unique and that every variant has a message. |
+| E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. The native tier's letters are `L` for every back end's `LowerError` variant (one number space), `Z` for `SealError`, `C` for `CodeMemoryError`, `N` for `EntryError` and `R` for `TierRefusal`. Codes that cross `IirEngine` use the engine-neutral letter `E` (E8). A test checks that codes are unique and that every variant has a message. |
 | E5 | `fn trap_kind(&self) -> Option<TrapKind>`. Only program faults map to trap kinds. Budget, depth, host and internal-invariant errors return `None` and are their own variants: `StepBudgetExceeded`, `CallDepthExceeded`, `OutOfMemory`, `Host(..)`, `Internal(InvariantId)`. These are layer variants; at the `IirEngine` boundary a budget is an `Ending` (§3.2) and an internal failure is neutral (E8). |
 | E6 | A shrink-only ratchet counts stringly variants per crate. It runs as G01 says. |
 | E7 | **Cross-column surface.** The trap **kind** is mandatory in every column. Through `IirEngine` it is **only** in `Outcome` (`Ending::Trapped`, §3.2): an engine MUST NOT write a `trap:` line, or any other report of a trap, to the `Host`. The **driver** (the composition root) prints the human line `trap: <kind>` to stderr from `Outcome`. A compiled artifact has no driver, so it reports through its column's LANG83 channel: it prints its own stderr line `trap: <kind>` through its runtime's output interface (§6.2), or uses the JVM/CLR exception message, the BEAM atom or the Wasm `__trap` id. The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
@@ -901,6 +901,12 @@ The tool is `interpreter-ir::canon` (new): `canonicalise(&IIRModule) -> IIRModul
 - Values carry a type prefix (`i64:`, `f64:` with the bit pattern, `bool:`, `str:` in hex).
 - `detail` is a **closed, normalised vocabulary** defined by the harness (for example `host-panic`,
   `signal`, `timeout`, `unparsed-trap`). Free panic text would break byte determinism.
+- **Native columns (LANG109 NJ44).** Simulated native results are columns named
+  `native-jit/<target>` and `native-aot/<target>`, where `<target>` is `x86_64-sysv`, `x86_64-ms`,
+  `aarch64-linux` or `aarch64-macos`. A cell of these columns also has `evidence`: `sim-checked` or
+  `sim-unchecked`. It comes from the committed table of targets (LANG109 NJ22), not from the host,
+  so the ledger bytes do not depend on where it was regenerated. Hardware results go in the
+  main-only job's report, not in the committed ledger.
 - **Bool rule.** `Bool(b)` equals `Int(b)` only for the `dest` of `cmp_*`, `str_eq` and `is_null`.
 
 ### 4.3 Full-width observation
@@ -931,6 +937,7 @@ Reused from `nib_conformance/ledger.rs`:
 | `refused-wrong-reason` | refused, but for another reason |
 | `accepted-but-should-refuse` | a column accepted a module it must refuse |
 | `not-run (tool missing: X)` | the host lacks the toolchain |
+| `not-reached` | (native columns, LANG109) the simulator could not model the run, or the diagnostics do not show that native code ran. It is never a pass, and like any failing cell it carries an issue (§4.5) |
 
 A cell compares `(ending, kind, stdout, stderr)` only, never exit codes. `stdout` and `stderr` are
 compared separately; their interleaving and write chunking are unspecified. A returned value is
@@ -1030,7 +1037,7 @@ dedicated platform layer behind an interface.
 | PI09 | Supporting a new OS or CPU means adding one implementation per interface and wiring it at the boundary. A change to core logic is a defect in the interface. |
 | PI10 | A shrink-only ratchet counts PI01 and PI02 violations per crate. A change that lowers a count lowers the recorded number. No count may rise. The count is lexical, so it is a **no-growth ratchet, not proof of absence**. It runs as G01 says. |
 | PI11 | No interface takes a path (VER00 §8.6.4, VER38 §4.2). Resources are handles. For toolchains the interface is `NativeLinker::link(LinkRequest) -> bytes`, not a generic tool runner. |
-| PI12 | `BlockSource`, `CodeMemory` and `StackBounds` are `unsafe trait`s. A fault fake may only fail or delegate (for example `FailNth<B>`). |
+| PI12 | `BlockSource`, `CodeMemory` and `StackBounds` are `unsafe trait`s, and so are the native tier's `NativeEntry`, `SlotTable`, `NativeStackMemory` and per-OS raw-call traits (LANG109 §6). A fault fake may only fail or delegate (for example `FailNth<B>`). A scripted or simulated implementation, which returns results of its own, is not a fail-or-delegate fault fake. |
 
 Choosing a *code generation target* is data, not a `cfg`. Emitting x86-64 bytes on an ARM host needs
 no interface.
@@ -1044,7 +1051,7 @@ Scope includes `twig-aot`: its linker, runtime and in-process-exec surfaces.
 | native linking (`ld`, `xcrun`, `cc`, Windows linkers) | `NativeLinker` (#22848) | `twig-aot/src/lib.rs:1058`, `:1096`, `:2443`, `:2569-2663`. clang, java, dotnet and erl are spawned by tests only |
 | artifacts and sources | path-free `FileStore` / artifact sink over handles (#22849) | `lang-aot/src/lib.rs` `compile_file_to_*` |
 | clocks and timers | `MonotonicClock` (#22853) | `jit-core/src/core.rs:424`; `aot-core/src/core.rs:131` |
-| **executable memory** (its own capability category, not `ffi`): mmap/mprotect, `VirtualAlloc`, instruction-cache flush | `CodeMemory` (#22850) | `jit-loader-macos/src/lib.rs:95`, `:111`, `:208`; `twig-aot/src/lib.rs:745-829`, which has no icache flush (#22843) |
+| **executable memory** (its own capability category, not `ffi`): mmap/mprotect, `VirtualAlloc`, instruction-cache flush; it also covers the native tier's **native stacks** (LANG109 NJ08), under one byte quota | `CodeMemory` (#22850), `NativeStackMemory` | `jit-loader-macos/src/lib.rs:95`, `:111`, `:208`; `twig-aot/src/lib.rs:745-829`, which has no icache flush (#22843) |
 | raw heap memory | `BlockSource` (#22845) | `gc-core/src/flat_heap.rs:71` (`std::alloc`) |
 | stack bounds | `StackBounds` (#22852) | `gc-core-capi` |
 | signals and exceptions | `FaultSignals` | native trap paths in the linked runtimes |
@@ -1102,7 +1109,7 @@ back ends, `iir-semantics`, the harnesses and the `*-iir-compiler` front ends.
 | UI03 | An unsafe crate exposes a narrow interface (one trait per facility, PI05). Methods are safe where possible, and a safe function is sound for **every** input: it never runs unchecked bytes and never relies on who produced a value (a front end, a pass). An `unsafe trait` is used only where the obligation sits with the implementor, as for `BlockSource`, `CodeMemory` and `StackBounds` (PI12). |
 | UI04 | Safety contracts are written down: `# Safety` on each `unsafe fn` and `unsafe trait`, `// SAFETY:` on each block and `impl`. `unsafe_op_in_unsafe_fn` is denied, so no operation hides in an `unsafe fn` body. |
 | UI05 | Consumers receive the interface by injection, with **no default** (PI03, PI04). |
-| UI06 | Each interface ships with its fault-injecting fake, and consumers are tested against it from their first version. The fake may only fail or delegate (`FailNth<B>`, PI08, PI12), so it needs no unsound behaviour to inject a fault. An interface without a fake, or a consumer without fault tests, is not done. |
+| UI06 | Each interface ships with its fault-injecting fake, and consumers are tested against it from their first version. The fake may only fail or delegate (`FailNth<B>`, PI08, PI12), so it needs no unsound behaviour to inject a fault. The fault fake is this fail-or-delegate one. Other test implementations, such as scripted or simulated ones, MAY sit beside it, but they do not replace it. An interface without a fake, or a consumer without fault tests, is not done. |
 | UI07 | Every fault becomes a typed error (§2.13) or a reported fallback (§7.1): never a panic, a hang or UB. Every fallible operation on the interface is a fault-plan point with a `SeamId` (§7.3), a ledger cell (§7.6) and a negative control (§7.7). |
 | UI08 | Every unsafe crate runs under Miri, through `code/scripts/iir-miri.sh` and the main-only job (G01). Additions such as `gc-core` go there, **not** into the every-PR `miri-blocking` job (G05). OS-facing parts sit behind a small internal interface with a mock OS layer, so the logic above the system call runs under Miri. What Miri cannot run (inline assembly, real system calls, foreign code) is listed per crate and reported as not covered, never as passed. |
 | UI09 | Every change to an allowlisted crate gets its own security review. Each such crate has a recorded line-coverage floor of at least 95%, which may rise and never falls. |
@@ -1118,7 +1125,9 @@ The interfaces of §6.2 are the first of these seams:
 | Unsafe facility | Interface | Fault seam |
 |---|---|---|
 | raw heap blocks | `BlockSource` | F01 |
-| executable memory and native entry | `CodeMemory` | F05 |
+| executable memory | `CodeMemory` | F05 |
+| native entry (LANG109) | `NativeEntry`, `SlotTable` | F05; F04 inside native code |
+| native stack (LANG109) | `NativeStackMemory` | F05 |
 | stack bounds and stack scan | `StackBounds` | F01, F02 |
 
 A facility gets one interface (§6.3). Where unsafe code has no row here (FFI shims, tagged-pointer
@@ -1157,7 +1166,7 @@ output is not re-run in the interpreter.
 | F02 | GC schedule | a `GcSchedule` policy | collect at every safepoint; force moving collection; finalizer fails or resurrects | masked: same result as the oracle |
 | F03 | host capabilities used by builtins | `ProgramOutput`, `FileStore`, `Environment` | write error, short write, short read, EOF, interrupted | typed error; EOF as the builtin documents it |
 | F04 | clock and step budget | `MonotonicClock`, a `StepBudget` | expire at instruction N, inside a call, inside a protected region; clock jumps | typed budget error; frames unwound |
-| F05 | JIT compile and deopt | the `jit-core` backend trait; `CodeMemory` | refuse, fail part-way, fail to map or protect memory, fail every guard | reported fallback with a reason; or typed error |
+| F05 | JIT compile and deopt | the `jit-core` backend trait; `CodeMemory`; for the native tier also sealing, `NativeStackMemory` and `NativeEntry` (LANG109) | refuse, fail part-way, fail to map or protect memory or a native stack, fail to publish or enter, fail every guard | reported fallback with a reason; or typed error |
 | F06 | AOT toolchains | `NativeLinker`, `FileStore` | tool missing, crashes, non-zero exit, killed, times out, partial or empty output, linker failure | typed error naming the tool and stage; no artifact left that looks complete |
 | F07 | reading module bytes | `FileStore` | read errors and short reads before decode (truncation and bit flips are H02 and H03, §5) | typed read or decode error |
 | F08 | `vm-concurrency` | `TaskExecutor`, the scheduler's choice function, `MonotonicClock` | task trap or typed error, cancel at every suspension point, starvation, reordered wake-ups | typed error in the joining task; siblings and channels consistent; no lost wake-up |
@@ -1192,8 +1201,10 @@ pub struct Fault { pub seam: SeamId, pub at: u64, pub effect: Effect }
 ```
 
 `SeamId` is a closed enum with one value per injected operation (for example `BlockAlloc`,
-`OutputWrite`, `CodeInstall`, `Link`). `Effect` is a closed enum of the failures a seam's contract
-can return (for example `Fail(ErrorCode)`, `Short(n)`, `Expire`). **v1 fault plans inject a single
+`OutputWrite`, `CodeReserve`, `CodeCommit`, `CodeRelease`, `CodeSeal`, `NativeStackMap`,
+`NativePublish`, `NativeEnter`, `Link`). The seven code and native names replace the single
+`CodeInstall` seam (LANG109 §13). `Effect` is a closed enum of the failures a seam's contract can
+return (for example `Fail(ErrorCode)`, `Short(n)`, `Expire`). **v1 fault plans inject a single
 fault.**
 
 The runner (#22820) does this for each corpus program:
