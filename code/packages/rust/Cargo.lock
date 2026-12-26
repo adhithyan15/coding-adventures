@@ -10651,6 +10651,14 @@ name = "modbus-protocol"
 version = "0.1.0"
 
 [[package]]
+name = "mono-clock"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mono-clock",
+]
+
+[[package]]
 name = "mos6502-backend"
 version = "0.1.1"
 dependencies = [
