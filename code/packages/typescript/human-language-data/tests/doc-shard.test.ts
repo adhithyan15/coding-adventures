@@ -212,6 +212,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 6,
   "code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md": 5,
   "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
+  "code/packages/rust/clr-simulator/CHANGELOG.md": 15,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,
