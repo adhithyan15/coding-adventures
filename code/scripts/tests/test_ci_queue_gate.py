@@ -157,6 +157,35 @@ class FailClosedTest(unittest.TestCase):
         self.assert_closed([], lambda path: None)
         self.assert_closed([], lambda path: {"total_count": 1, "workflow_runs": [{}]})
 
+    def test_wrong_shaped_listings(self):
+        def listing(total, runs):
+            return {"total_count": total, "workflow_runs": runs}
+
+        good = run(1)
+        for body in (
+            listing(0, {}),
+            listing(0, ""),
+            listing(0, None),
+            listing(-1, []),
+            listing("0", []),
+            listing(0.0, []),
+            listing(False, []),
+            {"workflow_runs": []},
+            [],
+            listing(1, ["run"]),
+            listing(1, [good | {"created_at": 5}]),
+            listing(1, [good | {"head_branch": ["claude/a"]}]),
+            listing(1, [good | {"run_started_at": 0}]),
+            listing(1, [good | {"created_at": "yesterday"}]),
+        ):
+            with self.subTest(body=body):
+                self.assert_closed([], lambda path, body=body: body)
+
+    def test_paging_stops_only_on_a_short_page(self):
+        # A total that understates the listing must not hide later pages.
+        api = FakeApi(busy(150), busy(), totals={"queued": 1})
+        self.assertEqual(evaluate(api).queued, 150)
+
     def test_a_second_listing_that_fails(self):
         def half(path):
             if "in_progress" in path:

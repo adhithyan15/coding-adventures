@@ -122,6 +122,32 @@ def _age(run: dict, now: float) -> float:
     return now - datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
 
+def _read_run(run: object, now: float) -> Run:
+    """Check one run's shape. GitHub sends a null branch for some runs."""
+    if not isinstance(run, dict):
+        raise GateError("a run is not an object")
+    branch, started = run.get("head_branch"), run.get("run_started_at")
+    if not (
+        isinstance(run.get("created_at"), str)
+        and (branch is None or isinstance(branch, str))
+        and (started is None or isinstance(started, str))
+    ):
+        raise GateError("a run has a field of the wrong type")
+    return Run(_age(run, now), branch or "")
+
+
+def _read_page(body: object, now: float) -> tuple[list[Run], int]:
+    """Check one listing page. Anything unexpected must close the gate."""
+    if not isinstance(body, dict):
+        raise GateError("the listing is not an object")
+    total, batch = body.get("total_count"), body.get("workflow_runs")
+    if type(total) is not int or total < 0:  # bool is an int, and is refused
+        raise GateError("total_count is not a non-negative integer")
+    if not isinstance(batch, list):
+        raise GateError("workflow_runs is not a list")
+    return [_read_run(run, now) for run in batch], total
+
+
 def list_runs(
     api: Api, repository: str, status: str, now: float
 ) -> tuple[list[Run], int]:
@@ -138,15 +164,15 @@ def list_runs(
             f"?status={status}&per_page={PAGE_SIZE}&page={page}"
         )
         try:
-            body = api(path)
-            total = int(body["total_count"])
-            batch = body["workflow_runs"]
-            runs += [Run(_age(r, now), str(r.get("head_branch") or "")) for r in batch]
+            batch, page_total = _read_page(api(path), now)
         except GateError:
             raise
         except Exception as error:  # any surprise at all means "closed"
             raise GateError(f"bad {status} listing: {type(error).__name__}") from error
-        if len(batch) < PAGE_SIZE or len(runs) >= total:
+        runs += batch
+        total = max(total, page_total)
+        # Only a well-formed short page ends the listing.
+        if len(batch) < PAGE_SIZE:
             break
     return runs, total
 
