@@ -45,23 +45,31 @@ class LiveRepositoryTests(unittest.TestCase):
 
     def test_release_write_jobs_do_not_persist_checkout_credentials(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
-        for name in (
-            "release-bookmarks-extension.yml",
-            "release-engram.yml",
-            "release-hello-world-extension.yml",
-            "release-twig-vscode.yml",
-            "release-venture.yml",
-            "human-languages-books.yml",
-        ):
-            document = workflows[name]
-            for job_name, job in document["jobs"].items():
-                permissions = job.get("permissions", document.get("permissions"))
-                if not policy.grants_publishing(permissions):
-                    continue
-                for step in job["steps"]:
-                    if str(step.get("uses", "")).startswith("actions/checkout@"):
-                        with self.subTest(workflow=name, job=job_name):
-                            self.assertIs(step["with"]["persist-credentials"], False)
+        for name, job_name, job in policy.release_write_jobs(workflows):
+            for step in job.get("steps") or []:
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    with self.subTest(workflow=name, job=job_name):
+                        self.assertIs(step["with"]["persist-credentials"], False)
+
+    def test_live_release_write_jobs_build_nothing(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        found = {name for name, _, _ in policy.release_write_jobs(workflows)}
+        # Guard against a rule that passes because it matched nothing.
+        self.assertLessEqual(
+            {
+                "human-languages-books.yml",
+                "release-bookmarks-extension.yml",
+                "release-engram.yml",
+                "release-hello-world-extension.yml",
+                "release-journal.yml",
+                "release-task-app.yml",
+                "release-twig-vscode.yml",
+                "release-venture.yml",
+                "release-visicalc.yml",
+            },
+            found,
+        )
+        self.assertEqual(policy.release_write_problems(workflows), [])
 
     def test_release_scripts_never_receive_expressions_inline(self) -> None:
         # `${{ }}` in run: text is shell source; release values go through env.
@@ -73,6 +81,99 @@ class LiveRepositoryTests(unittest.TestCase):
                     if "publish_github_release.py" in run or "gh release" in run:
                         with self.subTest(workflow=name, step=step.get("name")):
                             self.assertNotIn("${{", run)
+
+
+def write_job(*steps: dict, permissions: object = None) -> dict:
+    return {
+        "permissions": {"contents": "read"},
+        "jobs": {
+            "publish": {
+                "permissions": permissions or {"contents": "write"},
+                "steps": list(steps),
+            }
+        },
+    }
+
+
+def checkout(**options: object) -> dict:
+    base = {"persist-credentials": False, "sparse-checkout": "code/scripts"}
+    changed = {key.replace("_", "-"): value for key, value in options.items()}
+    return {"uses": "actions/checkout@v7", "with": base | changed}
+
+
+class ReleaseWriteJobTests(unittest.TestCase):
+    def problems(self, *steps: dict, name: str = "release-x.yml") -> list[str]:
+        return policy.release_write_problems({name: write_job(*steps)})
+
+    def test_the_publish_shape_passes(self) -> None:
+        download = {"uses": "actions/download-artifact@v8", "with": {"path": "out"}}
+        run = {
+            "run": "set -euo pipefail\n(cd out && sha256sum * > SHA256SUMS)\n"
+            "python3 code/scripts/publish_github_release.py 'out/*'\n"
+            'git ls-remote --tags origin "$TAG"\n'
+            "echo 'we make a production build of npm packages'"
+        }
+        self.assertEqual(self.problems(checkout(), download, run), [])
+
+    def test_package_managers_and_builds_are_refused(self) -> None:
+        for script in (
+            "npm ci",
+            "npm install --silent",
+            "yarn build",
+            "pnpm i",
+            "npx tsc -p .",
+            "cd app && npm run build",
+            "(cd app; NODE_ENV=production yarn)",
+            "echo ok\n  make dist",
+            "if true; then cargo build; fi",
+            'x="$(node build.js)"',
+            "./gradlew assemble",
+            "go build ./...",
+            "python3 -I -m pip install x",
+            "python -m build .",
+            "git clone https://example.invalid/r",
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_only_a_sparse_credential_free_checkout_of_scripts(self) -> None:
+        for step in (
+            {"uses": "actions/checkout@v7"},
+            checkout(persist_credentials=True),
+            checkout(sparse_checkout="code"),
+            checkout(sparse_checkout="code/scripts\ncode/programs"),
+            checkout(sparse_checkout_cone_mode=False),
+            checkout(repository="other/repo"),
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(self.problems(step))
+
+    def test_artifacts_cannot_overwrite_the_checkout(self) -> None:
+        for path in (None, ".", "./", "code/scripts", "../x", "/tmp/x", "${{ a }}"):
+            options = {} if path is None else {"path": path}
+            step = {"uses": "actions/download-artifact@v8", "with": options}
+            with self.subTest(path=path):
+                self.assertTrue(self.problems(step))
+
+    def test_other_actions_and_reusable_workflows_are_refused(self) -> None:
+        self.assertTrue(self.problems({"uses": "actions/setup-node@v7"}))
+        called = write_job()
+        called["jobs"]["publish"]["uses"] = "./.github/workflows/h.yml"
+        self.assertTrue(policy.release_write_problems({"release-x.yml": called}))
+
+    def test_which_jobs_the_rule_covers(self) -> None:
+        build = {"run": "npm ci"}
+        self.assertEqual(self.problems(build, name="nightly.yml"), [])
+        releases = {"run": "gh release create v1"}
+        self.assertTrue(self.problems(build, releases, name="nightly.yml"))
+        reader = write_job(build, permissions={"contents": "read"})
+        self.assertEqual(policy.release_write_problems({"release-x.yml": reader}), [])
+        inherited = write_job(build)
+        del inherited["permissions"], inherited["jobs"]["publish"]["permissions"]
+        for workflow in (write_job(build, permissions="write-all"), inherited):
+            self.assertTrue(policy.release_write_problems({"release-x.yml": workflow}))
+        with self.assertRaisesRegex(policy.PolicyError, "must not run 'npm'"):
+            policy.check({"release-x.yml": write_job(build)}, EMPTY)
 
 
 class PolicyTests(unittest.TestCase):

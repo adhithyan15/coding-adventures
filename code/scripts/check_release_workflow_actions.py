@@ -29,6 +29,24 @@ The list only shrinks in practice: an entry (or a workflow inside an entry)
 that is no longer used fails the check, so removing an action removes its
 permission to come back.
 
+Release write jobs build nothing
+================================
+
+In a release workflow (``release`` in its file name or ``name:``, or a job
+that creates, edits or uploads to a release), a job that may write repository
+contents holds a token that can replace what users download. Installing
+dependencies or building there hands that token to every lifecycle script and
+build plugin. So such a job:
+
+* calls no reusable workflow, and uses only ``WRITE_JOB_ACTIONS``;
+* checks out only ``code/scripts``, without persisting credentials;
+* downloads artifacts into a directory of their own, never over the checkout;
+* runs no package manager or build tool, and fetches no other source.
+
+Build in a ``contents: read`` job and hand the files over as artifacts. The
+command patterns are a tripwire for review, not a shell parser: a determined
+author can get around them.
+
 A workflow counts as publishing when any of these hold (all case-insensitive):
 
 * its file name or ``name:`` contains ``release``, ``deploy`` or ``publish``;
@@ -69,6 +87,34 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 #: ``secrets`` used in an expression, with the name when it is a plain ``.NAME``.
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
 LOCAL_WORKFLOW = "./.github/workflows/"
+
+#: The only actions a release write job may use. None of them runs repo code.
+WRITE_JOB_ACTIONS = {
+    "actions/checkout",
+    "actions/download-artifact",
+    "actions/setup-python",
+    # Pushes already-built files; still subject to the third-party list above.
+    "peaceiris/actions-gh-pages",
+}
+#: ``with:`` keys a checkout in a release write job may set.
+WRITE_JOB_CHECKOUT = {"ref", "persist-credentials", "sparse-checkout"}
+MAKES_RELEASE = re.compile(
+    r"\bgh\s+release\s+(?:create|edit|upload)\b|publish_github_release"
+)
+#: A tool name where the shell expects a command (fails closed on look-alikes).
+BUILD_COMMAND = re.compile(
+    r"(?:^|[;&|({`]|\b(?:then|do|else|exec|sudo|env|time|xargs)[ \t])[ \t]*"
+    r"(?:\w+=[^\s;]*[ \t]+)*(?:[\w./~-]*/)?"
+    r"(npm|npx|yarn|pnpm|bun|bunx|corepack|node|deno|tsc|vite|make|cmake|ninja|"
+    r"cargo|rustc|gradle|gradlew|mvn|flutter|dart|swift|xcodebuild|dotnet|msbuild|"
+    r"pip|pip3|pipx|uv|poetry|bundle|gem|rake|mix|"
+    r"go[ \t]+(?:build|run|test|install|generate)|"
+    r"python[\d.]*(?:[ \t]+-[A-Za-z]+)*[ \t]+-m[ \t]*(?:pip|build)|"
+    r"git[ \t]+(?:clone|fetch|pull|checkout|sparse-checkout|submodule)|"
+    r"gh[ \t]+repo[ \t]+clone)"
+    r"(?=$|[\s;&|)}`])",
+    re.MULTILINE,
+)
 
 
 class PolicyError(Exception):
@@ -120,6 +166,83 @@ def is_publishing(name: str, workflow: dict) -> bool:
     if "permissions" not in workflow and any("permissions" not in job for job in jobs):
         return True
     return reads_other_secret(workflow)
+
+
+def may_write_contents(workflow: dict, job: dict) -> bool:
+    """With no permissions block the repository default applies: assume write."""
+    permissions = job.get("permissions", workflow.get("permissions"))
+    if permissions is None:
+        return True
+    if isinstance(permissions, str):
+        return permissions.lower() == "write-all"
+    return any(
+        str(scope).lower() == "contents" and str(level).lower() == "write"
+        for scope, level in permissions.items()
+    )
+
+
+def is_release(name: str, workflow: dict) -> bool:
+    if "release" in f"{name}\n{workflow.get('name', '')}".lower():
+        return True
+    return any(
+        MAKES_RELEASE.search(str(step.get("run", "")))
+        for job in (workflow.get("jobs") or {}).values()
+        for step in job.get("steps") or []
+    )
+
+
+def release_write_jobs(
+    workflows: Mapping[str, dict],
+) -> Iterator[tuple[str, str, dict]]:
+    """Every job of a release workflow that may write repository contents."""
+    for name, workflow in sorted(workflows.items()):
+        if not is_release(name, workflow):
+            continue
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            if may_write_contents(workflow, job):
+                yield name, job_name, job
+
+
+def safe_download_path(path: object) -> bool:
+    """A literal relative directory that cannot land on the checked-out code."""
+    if not isinstance(path, str) or "$" in path or path.startswith(("/", "~")):
+        return False
+    parts = [part for part in path.split("/") if part not in ("", ".")]
+    return bool(parts) and ".." not in parts and parts[0].lower() != "code"
+
+
+def step_problems(step: dict) -> Iterator[str]:
+    """What one step of a release write job does that it must not."""
+    if "uses" not in step:
+        script = str(step.get("run", "")).replace("\\\n", " ")
+        for match in BUILD_COMMAND.finditer(script):
+            yield f"must not run {match[1]!r}"
+        return
+    action = str(step["uses"]).partition("@")[0].lower()
+    options = step.get("with") or {}
+    if action not in WRITE_JOB_ACTIONS:
+        yield f"must not use {action}"
+    elif action == "actions/checkout":
+        if options.get("persist-credentials") is not False:
+            yield "checkout must set persist-credentials: false"
+        if str(options.get("sparse-checkout", "")).split() != ["code/scripts"]:
+            yield "checkout must be sparse-checkout: code/scripts only"
+        for key in sorted(set(options) - WRITE_JOB_CHECKOUT):
+            yield f"checkout must not set {key}"
+    elif action == "actions/download-artifact":
+        if not safe_download_path(options.get("path")):
+            yield "download-artifact needs its own directory as path"
+
+
+def release_write_problems(workflows: Mapping[str, dict]) -> list[str]:
+    problems = []
+    for name, job_name, job in release_write_jobs(workflows):
+        where = f"{name}: release write job {job_name!r}"
+        if "uses" in job:
+            problems.append(f"{where} must not call a reusable workflow")
+        for step in job.get("steps") or []:
+            problems += [f"{where} {problem}" for problem in step_problems(step)]
+    return problems
 
 
 def uses_of(workflow: dict) -> Iterator[str]:
@@ -235,6 +358,7 @@ def check(workflows: Mapping[str, dict], document: object) -> int:
             if name not in allowed_images.get(match[1], set()):
                 problems.append(f"{name}: image not allowed: {match[1]}")
     problems += stale(allowed, used) + stale(allowed_images, used_images)
+    problems += release_write_problems(workflows)
     if problems:
         raise PolicyError("\n".join(problems))
     return len(found)
