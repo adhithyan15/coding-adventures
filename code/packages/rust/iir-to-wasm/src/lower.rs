@@ -4015,7 +4015,8 @@ fn emit_instr(
         // widened back to i64 with `i64.extend_i32_u` to match the i64 cell
         // register `dest`.  This is the wasm twin of the LLVM
         // `getelementptr i8 + load i8 + zext` lowering — "byte width only at the
-        // tape boundary."
+        // tape boundary."  The index is checked against the buffer's length
+        // first (`emit_byte_bounds_check`).
         "load_byte" => {
             let dest = instr.dest.as_deref().ok_or_else(|| IIRWasmError::InvalidOperand {
                 function: fn_name.to_string(),
@@ -4038,6 +4039,11 @@ fn emit_instr(
             };
             let base_slot = get_reg(base_var)?;
             let idx_slot = get_reg(idx_var)?;
+            emit_byte_bounds_check(
+                code, lang83,
+                ByteAccess { base_slot, idx_slot, slot_is_i64: &slot_is_i64 },
+                fn_name,
+            )?;
             // addr = wrap(base) + wrap(idx) + 8
             code.extend(encode_local_get(base_slot));
             if slot_is_i64(base_slot) {
@@ -4102,6 +4108,11 @@ fn emit_instr(
             let base_slot = get_reg(base_var)?;
             let idx_slot = get_reg(idx_var)?;
             let val_slot = get_reg(val_var)?;
+            emit_byte_bounds_check(
+                code, lang83,
+                ByteAccess { base_slot, idx_slot, slot_is_i64: &slot_is_i64 },
+                fn_name,
+            )?;
             // addr = wrap(base) + wrap(idx) + 8 — pushed first (store8 wants [addr, val]).
             code.extend(encode_local_get(base_slot));
             if slot_is_i64(base_slot) {
@@ -4690,6 +4701,48 @@ fn emit_bump_alloc(
     code.extend_from_slice(&size);
     code.push(I64_ADD);
     code.extend(encode_global_set(bump));
+    Ok(())
+}
+
+/// The two locals a `load_byte` / `store_byte` addresses memory with.
+struct ByteAccess<'a> {
+    base_slot: u32,
+    idx_slot: u32,
+    /// Whether a local is declared `i64` (otherwise `i32`).
+    slot_is_i64: &'a dyn Fn(u32) -> bool,
+}
+
+/// Trap `Trap.Bounds` unless `0 <= idx < len`, where `len` is the `i64` header
+/// of the byte buffer at `base` (#23049):
+///
+/// ```text
+///   if idx >=u i64.load(wrap(base)) { Trap.Bounds }
+/// ```
+///
+/// The comparison is unsigned, so a negative index is huge and fails it, and it
+/// uses the WHOLE 64-bit index: the address is formed with `i32.wrap_i64`
+/// only afterwards, so `2^32 + k` cannot pose as `k`.
+fn emit_byte_bounds_check(
+    code: &mut Vec<u8>,
+    lang83: Lang83Imports,
+    access: ByteAccess<'_>,
+    fn_name: &str,
+) -> Result<(), IIRWasmError> {
+    let ByteAccess { base_slot, idx_slot, slot_is_i64 } = access;
+    code.extend(encode_local_get(idx_slot));
+    if !slot_is_i64(idx_slot) {
+        code.push(WASM_I64_EXTEND_I32_S);
+    }
+    code.extend(encode_local_get(base_slot));
+    if slot_is_i64(base_slot) {
+        code.extend(encode_i32_wrap_i64());
+    }
+    code.extend(encode_i64_load(0)); // length header
+    code.push(I64_GE_U);
+    code.push(IF);
+    code.push(BLOCK_EMPTY);
+    emit_str_trap(code, lang83, TRAP_BOUNDS, fn_name)?;
+    code.push(END);
     Ok(())
 }
 
@@ -6373,8 +6426,9 @@ pub fn lower_iir_to_wasm(
                     // `env.__trap`; see the lesson on typed WASM traps.)
                     | "str_index" | "str_slice" | "str_concat"
                     // #23007, #23049: a negative array count or byte-buffer
-                    // size traps Trap.Bounds.
-                    | "alloc_array" | "alloc_bytes"
+                    // size traps Trap.Bounds, as does a byte index outside
+                    // its buffer.
+                    | "alloc_array" | "alloc_bytes" | "load_byte" | "store_byte"
             )
         });
     let mut lang83 = Lang83Imports { str_ceiling: module.str_ceiling(), ..Lang83Imports::default() };

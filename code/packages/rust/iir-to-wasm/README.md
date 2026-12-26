@@ -71,7 +71,11 @@ block taken from the same bump pointer as arrays and runtime strings, so no two
 of them overlap (#23049). The size is checked like an `alloc_array` count with a
 1-byte element: negative traps `Trap.Bounds`; above `i64::MAX - 8`, or more than
 memory can grow to, ends `HeapLimitExceeded`. A module that uses `alloc_bytes`
-imports `env.__trap` and `env.__heap_limit_exceeded`. The raw `load_mem` /
+imports `env.__trap` and `env.__heap_limit_exceeded`.
+
+`load_byte` / `store_byte` check the whole 64-bit index against the buffer's
+length before narrowing it to an address: outside `0 <= idx < length` (so also
+`2^32 + k`) traps `Trap.Bounds`. The raw `load_mem` /
 `store_mem` ops take absolute addresses and are not allocated or checked here.
 
 ## Features

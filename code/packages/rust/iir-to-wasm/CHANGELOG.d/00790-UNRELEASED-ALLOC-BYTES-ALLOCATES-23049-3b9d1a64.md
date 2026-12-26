@@ -8,7 +8,11 @@
   `Trap.Bounds`; a size above `i64::MAX - 8`, or memory that cannot grow that
   far, ends `HeapLimitExceeded`.
 - `load_byte` / `store_byte` address the bytes after the 8-byte header.
+- `load_byte` / `store_byte` had no bounds check, and narrowed the index to
+  `i32` first, so `2^32 + k` reached byte `k`. An index outside the buffer now
+  traps `Trap.Bounds`. A Brainfuck pointer past the 30,000-cell tape now traps.
 - **Host change:** a module with `alloc_bytes` (every Brainfuck program) now
-  imports `env.__trap` and `env.__heap_limit_exceeded`, so
+  imports `env.__trap` and `env.__heap_limit_exceeded` (a module with only
+  `load_byte`/`store_byte` imports `env.__trap`), so
   `WasmRuntime::new()` can no longer load it.
 - New `tests/byte_buffer_alloc.rs`.

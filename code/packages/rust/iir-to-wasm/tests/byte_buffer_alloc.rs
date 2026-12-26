@@ -21,6 +21,13 @@
 //! |------|---------|-----------------------|
 //! | negative | `Trap.Bounds` | `trap: Trap.Bounds` |
 //! | too large to allocate | heap limit (not a trap) | `ending: HeapLimitExceeded` |
+//!
+//! `load_byte`/`store_byte` check the index against that length:
+//!
+//! | index | outcome |
+//! |-------|---------|
+//! | `0 <= idx < len` | the byte |
+//! | anything else, including `2^32 + k` | `trap: Trap.Bounds` |
 
 mod common;
 
@@ -239,4 +246,63 @@ fn the_emitted_size_check_uses_the_exact_threshold() {
     // SLEB128 of 2^63 - 9.
     let expected = [0x42, 0xF7, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x56];
     assert!(code.windows(expected.len()).any(|w| w == expected), "{code:02x?}");
+}
+
+/// Indices outside a buffer of 4 bytes. `2^32 + k` is in range once narrowed to
+/// an `i32` address, so the check must see all 64 bits.
+const OUT_OF_RANGE: [i64; 8] =
+    [4, 5, -1, i64::MIN, 1 << 32, (1 << 32) + 3, -(1 << 32), i64::MAX];
+
+/// Run one byte access at each bad index; each must trap and do nothing more.
+/// A second buffer follows the first, so an unchecked access has somewhere
+/// to land without leaving memory.
+fn assert_every_index_traps(access: impl Fn() -> IIRInstr) {
+    let failures: Vec<String> = OUT_OF_RANGE
+        .iter()
+        .filter_map(|&idx| {
+            let (result, lines) = run(vec![
+                int("n", 4),
+                bytes("a", "n"),
+                bytes("b", "n"),
+                int("i", idx),
+                int("v", 9),
+                access(),
+                int("r", 7),
+                ret("r"),
+            ]);
+            (result.is_some() || lines != [BOUNDS])
+                .then(|| format!("index {idx}: result {result:?}, reports {lines:?}"))
+        })
+        .collect();
+    assert!(failures.is_empty(), "expected `{BOUNDS}`:\n{}", failures.join("\n"));
+}
+
+#[test]
+fn an_out_of_range_load_traps_bounds() {
+    assert_every_index_traps(|| load("x", "a", "i"));
+}
+
+#[test]
+fn an_out_of_range_store_traps_bounds() {
+    assert_every_index_traps(|| store("a", "i", "v"));
+}
+
+#[test]
+fn an_empty_buffer_has_no_byte_zero() {
+    let (result, lines) =
+        run(vec![int("n", 0), bytes("a", "n"), int("i", 0), load("r", "a", "i"), ret("r")]);
+    assert_eq!((result, lines), (None, vec![BOUNDS.to_string()]));
+}
+
+/// An `i32` index local is sign-extended before the check.
+#[test]
+fn a_negative_i32_index_traps_bounds() {
+    let (result, lines) = run(vec![
+        int("n", 4),
+        bytes("a", "n"),
+        IIRInstr::new("const", Some("i".into()), vec![Operand::Int(-1)], "i32"),
+        load("r", "a", "i"),
+        ret("r"),
+    ]);
+    assert_eq!((result, lines), (None, vec![BOUNDS.to_string()]));
 }
