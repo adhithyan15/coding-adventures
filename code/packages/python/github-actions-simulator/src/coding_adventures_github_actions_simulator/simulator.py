@@ -26,6 +26,7 @@ from .fakes import (
     CANCEL_RUN,
     FAILURE,
     HANG,
+    JOB_TIMEOUT,
     MAX_RERUNS,
     RERUN_WINDOW_MINUTES,
     RUN_LIMIT_MINUTES,
@@ -106,13 +107,38 @@ class Trace:
 
 
 def path_matches(pattern: str, path: str) -> bool:
-    """GitHub path filters: ``**`` crosses ``/``; ``*`` and ``?`` do not."""
-    if pattern.count("*") > 8 or len(pattern) > 500:  # bound backtracking
-        raise Unresolved("path pattern is too complex")
-    regex = ""
-    for piece in re.split(r"(\*\*|\*|\?)", pattern):
-        regex += {"**": ".*", "*": "[^/]*", "?": "[^/]"}.get(piece, re.escape(piece))
-    return re.fullmatch(regex, path) is not None
+    """GitHub path filters: ``**`` crosses ``/``; ``*`` and ``?`` do not.
+
+    No regular expression and no backtracking: we keep the *set* of places in
+    the pattern that the path read so far could have reached, so the work is at
+    most ``len(path) * len(pattern)`` (CWE-1333).
+    """
+    if len(pattern) > 500:
+        raise Unresolved("path pattern is too long")
+    tokens = re.findall(r"\*\*|\*|\?|[^*?]", pattern, re.DOTALL)
+    end = len(tokens)
+
+    def closure(places: set[int]) -> set[int]:
+        # A star may match nothing, so the place after it is reachable too.
+        for place in list(places):
+            while place < end and tokens[place] in ("*", "**"):
+                place += 1
+                places.add(place)
+        return places
+
+    places = closure({0})
+    for character in path:
+        following: set[int] = set()
+        for place in places:
+            if place == end:
+                continue
+            token = tokens[place]
+            if token == "**" or (token == "*" and character != "/"):
+                following.add(place)
+            elif token == character or (token == "?" and character != "/"):
+                following.add(place + 1)
+        places = closure(following)
+    return end in places
 
 
 def triggers(workflow: Workflow, request: RunRequest) -> bool:
@@ -537,6 +563,8 @@ class Simulator:
         remaining = 5.0 if state.timed_out else max(deadline - self.clock.now, 0.0)
         limit = min(remaining, step.timeout or remaining)
         minutes = float("inf") if answer.status == HANG else answer.minutes
+        if answer.status == JOB_TIMEOUT:
+            minutes, limit = float("inf"), remaining
         signal = yield min(minutes, limit)
         outcome, why = SUCCESS, ""
         if signal == "cancel":

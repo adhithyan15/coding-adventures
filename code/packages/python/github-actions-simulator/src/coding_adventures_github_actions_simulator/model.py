@@ -79,6 +79,48 @@ _ACTIONS = {
 }
 
 
+# The build and the output check are recognised only in the exact shapes the
+# deploy checker requires: `|| true` or an `echo` that merely names the check
+# must not count.
+_APP = r"code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*)"
+_BUILD_LINE = re.compile(rf"\(cd {_APP} && npm run build\)")
+_CHECK_APP = re.compile(rf"cd {_APP}")
+_CHECK_LINE = (
+    "node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"
+)
+# An install step: installs, and builds of shared *packages*, never of the app.
+_INSTALL_LINE = re.compile(
+    r"\(cd code/(?:(?:packages|programs)/typescript/[a-z0-9][a-z0-9-]*"
+    r" && npm ci(?: --omit=dev)? --ignore-scripts"
+    r"|packages/typescript/[a-z0-9][a-z0-9-]* && npm run build)\)"
+)
+
+
+def built_app(script: str) -> str:
+    """The app this script builds, or ``""`` if it is not exactly that."""
+    lines = script.splitlines()
+    match = _BUILD_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
+    return match["app"] if match else ""
+
+
+def checked_app(script: str) -> str:
+    """The app whose output this script checks, or ``""``."""
+    lines = script.splitlines()
+    if len(lines) != 2 or lines[1] != _CHECK_LINE:
+        return ""
+    match = _CHECK_APP.fullmatch(lines[0])
+    return match["app"] if match else ""
+
+
+def unrecognised_build_or_check(script: str) -> bool:
+    """It mentions a build or the check, but in no shape we understand."""
+    if "npm run build" not in script and "check-dist" not in script:
+        return False
+    if built_app(script) or checked_app(script):
+        return False
+    return not all(_INSTALL_LINE.fullmatch(line) for line in script.splitlines())
+
+
 # Guard scripts are recognised by shape, not interpreted.  An `echo` may hold
 # a plain or double-quoted message with nothing the shell would expand.
 _ECHO = r'echo(?: "[^"`$\\]*"| [^;&|<>`$"\'\\()]*)?'
@@ -148,6 +190,7 @@ class Step:
     condition: Condition | None
     continue_on_error: bool
     timeout: float | None
+    custom_shell: bool = False  # then the script's meaning is unknown
 
     def input(self, key: str, default: str = "") -> str:
         return dict(self.inputs).get(key, default)
@@ -159,7 +202,7 @@ class Step:
 
     @property
     def builds(self) -> bool:
-        return "npm run build" in self.run
+        return built_app(self.run) != ""
 
     @property
     def always_fails(self) -> bool:
@@ -168,11 +211,11 @@ class Step:
         Guard steps are written this way, so the simulator must not let the
         fake executor's default "success" stand for them.
         """
-        return only_exits_non_zero(self.run)
+        return not self.custom_shell and only_exits_non_zero(self.run)
 
     @property
     def fails_on_rerun(self) -> bool:
-        return exits_on_rerun(self.run)
+        return not self.custom_shell and exits_on_rerun(self.run)
 
     @property
     def is_guard(self) -> bool:
@@ -181,7 +224,7 @@ class Step:
 
     @property
     def checks_dist(self) -> bool:
-        return "check-dist" in self.run
+        return not self.custom_shell and checked_app(self.run) != ""
 
     @property
     def labels(self) -> frozenset[str]:
@@ -321,7 +364,15 @@ def _condition(mapping: dict, what: str, notes: list[str]) -> Condition | None:
         return Condition(None, str(problem))
 
 
-def _step(raw: object, index: int, job_id: str, notes: list[str]) -> Step:
+def _changes_scripts(defaults: object) -> bool:
+    """Whether ``defaults.run`` changes how every script is run."""
+    run = defaults.get("run") if isinstance(defaults, dict) else None
+    return isinstance(run, dict) and bool({"shell", "working-directory"} & set(run))
+
+
+def _step(
+    raw: object, index: int, job_id: str, notes: list[str], inherited: bool
+) -> Step:
     what = f"{job_id}[{index}]"
     mapping = _mapping(raw, f"step {what}")
     for key in sorted(set(map(str, mapping)) - _STEP_KEYS):
@@ -352,6 +403,13 @@ def _step(raw: object, index: int, job_id: str, notes: list[str]) -> Step:
     recognised = only_exits_non_zero(run) or exits_on_rerun(run)
     if "run_attempt" in run.lower() and not recognised:
         notes.append(f"{what}: what a script does with run_attempt")
+    custom_shell = bool(run) and (inherited or "shell" in mapping)
+    if custom_shell:
+        notes.append(f"{what}: what a script does under a custom shell or defaults")
+    if unrecognised_build_or_check(run):
+        notes.append(f"{what}: a build or check in a shape that is not recognised")
+    elif (built_app(run) or checked_app(run)) and "working-directory" in mapping:
+        notes.append(f"{what}: a build or check with `working-directory`")
     return Step(
         index=index,
         name=str(mapping.get("name") or uses or f"step {index}"),
@@ -362,10 +420,11 @@ def _step(raw: object, index: int, job_id: str, notes: list[str]) -> Step:
         condition=_condition(mapping, what, notes),
         continue_on_error=_flag(mapping.get("continue-on-error"), what, notes),
         timeout=_minutes(mapping.get("timeout-minutes"), what, notes),
+        custom_shell=custom_shell,
     )
 
 
-def _job(job_id: str, raw: object, notes: list[str]) -> Job:
+def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     mapping = _mapping(raw, f"job {job_id}")
     for key in sorted(set(map(str, mapping)) - _JOB_KEYS):
         notes.append(f"{job_id}: job key `{key}` is not modelled")
@@ -375,12 +434,19 @@ def _job(job_id: str, raw: object, notes: list[str]) -> Job:
     needs = _strings(mapping.get("needs"), f"{job_id} `needs`")
     if len(needs) > MAX_JOBS:
         raise WorkflowError(f"{job_id}: too many `needs`")
+    inherited = inherited or _changes_scripts(mapping.get("defaults"))
+    parsed = tuple(
+        _step(s, i, job_id, notes, inherited) for i, s in enumerate(steps)
+    )
+    builds = {built_app(step.run) for step in parsed} - {""}
+    if builds and {checked_app(step.run) for step in parsed} - {""} - builds:
+        notes.append(f"{job_id}: it checks a different app from the one it builds")
     return Job(
         id=job_id,
         needs=needs,
         condition=_condition(mapping, job_id, notes),
         permissions=_permissions(mapping.get("permissions"), f"{job_id} permissions"),
-        steps=tuple(_step(s, i, job_id, notes) for i, s in enumerate(steps)),
+        steps=parsed,
         timeout=_minutes(mapping.get("timeout-minutes"), job_id, notes),
         continue_on_error=_flag(mapping.get("continue-on-error"), job_id, notes),
         concurrency=_concurrency(mapping.get("concurrency"), notes),
@@ -464,7 +530,15 @@ def load_workflow(text: str) -> Workflow:
         raise
     except yaml.YAMLError as error:
         raise WorkflowError(f"not valid YAML: {type(error).__name__}") from error
-    except (RecursionError, ValueError, TypeError, OverflowError, KeyError) as error:
+    except (
+        AttributeError,
+        IndexError,
+        KeyError,
+        OverflowError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ) as error:
         # PyYAML raises plain ValueError for some scalars (dates such as
         # 2026-99-99) and TypeError for unhashable keys.
         raise WorkflowError(f"unloadable workflow: {type(error).__name__}") from error
@@ -483,7 +557,8 @@ def _build(document: object) -> Workflow:
     raw_jobs = _mapping(mapping.get("jobs"), "`jobs`")
     if not raw_jobs or len(raw_jobs) > MAX_JOBS:
         raise WorkflowError(f"`jobs` must have between 1 and {MAX_JOBS} entries")
-    jobs = _ordered([_job(str(k), v, notes) for k, v in raw_jobs.items()])
+    inherited = _changes_scripts(mapping.get("defaults"))
+    jobs = _ordered([_job(str(k), v, notes, inherited) for k, v in raw_jobs.items()])
     permissions = _permissions(mapping.get("permissions"), "permissions")
     for job in jobs:
         if job.permissions is None and permissions is None:

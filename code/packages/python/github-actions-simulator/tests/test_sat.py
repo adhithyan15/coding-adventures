@@ -29,7 +29,8 @@ SOLVER = BruteForceSolver()
 @pytest.mark.parametrize("invariant", PROVABLE)
 def test_the_good_workflow_is_proved(invariant):
     proof = prove(load_workflow(GOOD), invariant, SOLVER)
-    assert proof.status == "proved" and proof.note == ""
+    assert proof.status == "proved"
+    assert proof.note.startswith("static" if invariant == "I4" else "covers one run")
 
 
 @pytest.mark.parametrize("invariant", PROVABLE)
@@ -136,7 +137,7 @@ jobs:
   a: {steps: [{run: a}]}
   b: {steps: [{run: b}]}
 """
-    assert "not encoded" in prove(load_workflow(text), "I5", SOLVER).note
+    assert "not encoded here" in prove(load_workflow(text), "I5", SOLVER).note
     conditional = text.replace("{run: b}", "{run: b, if: always()}")
     assert prove(load_workflow(conditional), "I5", SOLVER).status == "unresolved"
 
@@ -150,9 +151,14 @@ def test_enumeration_is_bounded():
 
 # ── random graphs ───────────────────────────────────────────────────────
 
+BUILD = "(cd code/programs/typescript/app && npm run build)"
+CHECK = (
+    '"cd code/programs/typescript/app\\n'
+    'node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"'
+)
 STEPS = (
-    ["run: npm run build"],
-    ["run: node check-dist-cli.mjs dist"],
+    [f"run: {BUILD}"],
+    [f"run: {CHECK}"],
     ["run: work"],
     ["uses: actions/upload-artifact@v7", "with: {name: site, path: dist}"],
     ["uses: actions/download-artifact@v8", "with: {name: site, path: site}"],
@@ -233,7 +239,10 @@ def test_solver_and_enumeration_agree_on_random_graphs():
     wanted = {
         (name, status) for name in PROVABLE for status in ("proved", "counterexample")
     }
-    assert seen >= wanted - {("I7", "counterexample")}, sorted(seen)
+    # "proved" for I1 and I7 needs a publish that can happen, which the
+    # single-job test below is also left to reach.
+    rare = {("I7", "counterexample"), ("I7", "proved"), ("I1", "proved")}
+    assert seen >= wanted - rare, sorted(seen)
 
 
 def test_single_job_pipelines_agree_too():
@@ -260,4 +269,6 @@ def test_single_job_pipelines_agree_too():
         seed=7,
     )
     assert result.passed, result
-    assert ("I7", "counterexample") in seen, sorted(seen)
+    assert {("I7", "counterexample"), ("I7", "proved"), ("I1", "proved")} <= seen, (
+        sorted(seen)
+    )

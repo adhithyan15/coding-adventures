@@ -283,7 +283,11 @@ class ProofCoverageTests(unittest.TestCase):
                 inputs = encode(workflow, "I1").inputs
                 self.assertTrue(any(n.startswith("cancel ") for n, _ in inputs))
                 for invariant in PROVABLE:
-                    self.assertEqual(proof_of(name, invariant).note, "")
+                    note = proof_of(name, invariant).note
+                    if invariant == "I4":
+                        self.assertTrue(note.startswith("static"), note)
+                    else:
+                        self.assertIn("or the run be cancelled during it", note)
 
 
 class GuardControlTests(unittest.TestCase):

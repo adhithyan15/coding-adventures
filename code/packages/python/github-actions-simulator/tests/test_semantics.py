@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from conftest import GOOD
+from conftest import CHECK_STEP, GOOD
 
 from coding_adventures_github_actions_simulator import (
     ArtifactStore,
@@ -229,7 +229,7 @@ def test_artifact_and_publish_mistakes_fail_the_run(old, new, conclusion):
     rules = [fail("build", "success", empty_output=True)] if "warn" in new else []
     text = (
         GOOD.replace(
-            "      - name: Check\n        run: node check-dist-cli.mjs dist\n", ""
+            CHECK_STEP, ""
         )
         if "warn" in new
         else GOOD

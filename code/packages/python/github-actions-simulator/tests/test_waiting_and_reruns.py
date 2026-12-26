@@ -166,7 +166,7 @@ def test_a_contradictory_circuit_is_not_a_proof():
 def test_a_guard_job_does_not_make_the_graph_parallel():
     workflow = load_workflow(GUARDED)
     assert any(n.startswith("cancel ") for n, _ in encode(workflow, "I5").inputs)
-    assert prove(workflow, "I5", CdclSolver(Solver)).note == ""
+    assert "cancelled during it" in prove(workflow, "I5", CdclSolver(Solver)).note
 
 
 # ── expressions and guards ──────────────────────────────────────────────

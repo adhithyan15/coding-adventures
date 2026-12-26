@@ -44,9 +44,11 @@ prove(workflow, "I1", solver)   # proved | counterexample | unresolved
 ```
 
 `solver` is anything with `solve(cnf) -> Sat | Unsat | Unknown`; use
-`cdcl.CdclSolver(Solver)` from `coding-adventures-sat-solver`. A proof covers
-every combination of step failures and cancellations in one run; time,
-concurrency and remote faults are covered by simulation only.
+`cdcl.CdclSolver(Solver)` from `coding-adventures-sat-solver`. A proof says what
+it covers in `Proof.note`: for I1, I5 and I7 one first-attempt run in which any
+step may fail, lose its runner, hit the job time limit or be cancelled; for I4
+the permissions of every job. Concurrency, remote and artifact faults are
+covered by simulation only.
 
 An answer of `unresolved` means the workflow uses something the model does not
 cover. It is never a pass.

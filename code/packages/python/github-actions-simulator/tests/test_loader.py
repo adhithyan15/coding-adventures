@@ -208,4 +208,4 @@ def test_path_filters(pattern, path, expected):
 
 def test_a_pathological_path_pattern_is_unresolved():
     with pytest.raises(Unresolved):
-        path_matches("*" * 9, "x")
+        path_matches("*" * 501, "x")

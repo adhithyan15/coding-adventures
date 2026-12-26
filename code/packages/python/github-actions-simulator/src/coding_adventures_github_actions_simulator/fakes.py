@@ -16,7 +16,8 @@ FAILURE = "failure"
 HANG = "hang"  # never returns; only a timeout ends it
 RUNNER_LOST = "runner_lost"  # the machine disappears mid-step
 CANCEL_RUN = "cancel_run"  # someone presses "Cancel workflow" during the step
-STATUSES = (SUCCESS, FAILURE, HANG, RUNNER_LOST, CANCEL_RUN)
+JOB_TIMEOUT = "job_timeout"  # the job's time runs out during this step
+STATUSES = (SUCCESS, FAILURE, HANG, RUNNER_LOST, CANCEL_RUN, JOB_TIMEOUT)
 
 # Documented: "Up to 100 jobs or workflow runs can be `pending` in the
 # concurrency group" when `queue: max` is set.
