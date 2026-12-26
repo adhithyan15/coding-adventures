@@ -309,7 +309,7 @@ impl AgentClock for Flapping {
     fn now_millis(&mut self) -> Result<u64, ClockFault> {
         let reads = self.0.get() + 1;
         self.0.set(reads);
-        if reads % 2 == 0 {
+        if reads.is_multiple_of(2) {
             Err(ClockFault)
         } else {
             Ok(0)
