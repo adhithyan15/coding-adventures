@@ -176,12 +176,6 @@ impl RegAlloc {
 //
 // | Mnemonic       | C signature                                   | Returns |
 // |---------------|-----------------------------------------------|---------|
-// | `print_i64`   | `void __twig_print_i64(int64_t)`              | no      |
-// | `putchar`     | `void __twig_putchar(int32_t c)`              | no      |
-// | `getchar`     | `int32_t __twig_getchar(void)`                | yes     |
-// | `print_string`| `void __twig_print_string(const char*, int64_t)` | no      |
-// | `input_i64`   | `int64_t __twig_input_i64(void)`              | yes     |
-// | `input_str`   | `int64_t __twig_input_str(void)` (E4-dyn str handle) | yes |
 // | `exit`        | `void __twig_exit(int32_t)` (noreturn)        | no      |
 // | `alloc_bytes` | `int64_t __twig_alloc_bytes(int64_t n)`       | yes     |
 // | `dyn_pair_new`   | `uint64_t __dyn_pair_new(uint64_t, uint64_t)` | yes |
@@ -200,24 +194,10 @@ struct BuiltinSig {
 }
 
 const V1_BUILTINS: &[BuiltinSig] = &[
-    BuiltinSig { name: "print_i64",    n_args: 1, returns: false },
-    // LANG83 PR1b — decimal, no newline (`__twig_write_i64`, same stdout FILE*).
-    BuiltinSig { name: "write_i64",    n_args: 1, returns: false },
-    // No float writer: LANG83 PR6a's `write_f64_py` / `write_f64_js` were
-    // removed in PR7e (a compiler lays a float out itself over the PR7b
-    // `__twig_f64_digits` / `__twig_f64_exp10` calls below), so a
-    // `call_builtin "write_f64_py"` is now an unknown builtin, refused.
-    BuiltinSig { name: "putchar",      n_args: 1, returns: false },
-    BuiltinSig { name: "getchar",      n_args: 0, returns: true  },
-    BuiltinSig { name: "print_string", n_args: 2, returns: false },
-    BuiltinSig { name: "input_i64",    n_args: 0, returns: true  },
-    // FLOW-MATIC EOF peek preserves the next input field.
-    BuiltinSig { name: "input_more",   n_args: 0, returns: true  },
-    // E4-dyn: BASIC string `INPUT A$` — reads a whole line as a runtime string.
-    // Same 0-arg / returns-i64 shape as `input_i64`; the returned i64 is the
-    // handle (base address) of a `[i64 len][bytes]` heap block, carried in x0
-    // like any other pointer-as-i64 (`alloc_bytes`/`str_eq`), so no new lowering.
-    BuiltinSig { name: "input_str",    n_args: 0, returns: true  },
+    // No I/O helper is listed (LANG108): `print_i64`, `putchar`, `getchar`,
+    // `input_str` and the rest are rich forms that `lower_core_io` rewrites
+    // onto `host_read_byte` / `host_write_byte` before this back end runs, so
+    // an unlowered one is an unknown helper and is refused.
     BuiltinSig { name: "exit",         n_args: 1, returns: false },
     // LANG76 — heap allocator.  Returns a pointer (treated as i64).
     BuiltinSig { name: "alloc_bytes",  n_args: 1, returns: true  },
@@ -1470,12 +1450,12 @@ fn emit_instr(
     // AAPCS64, emit `BL __twig_<name>` (placeholder; linker patches).
     // If the helper returns, store x0 into the dest slot.
     //
-    // `io_out v` is sugar for `call_builtin "print_i64", v` and stays
-    // in the dispatch above for backwards compatibility with frontends
-    // and existing tests that emit `io_out` directly.
+    // There is no I/O helper in the table (LANG108): the rich I/O forms are
+    // lowered onto `host_read_byte` / `host_write_byte` before this back end
+    // runs.  `io_out` (above) is a port op, not one of those forms.
     //
-    // Unknown helper names → `BackendError::MalformedInstr` — the spec's
-    // "BackendRefused" (soft refusal, not a panic).
+    // Unknown helper names → `BackendError::UnsupportedOp`: a typed refusal
+    // before any byte of the program runs, never a panic or a no-op.
     if op == "call_builtin" {
         let name = match instr.srcs.first() {
             Some(CIROperand::Var(s)) => s.as_str(),
@@ -1484,7 +1464,7 @@ fn emit_instr(
             )),
         };
         let sig = lookup_builtin(name).ok_or_else(|| {
-            BackendError::MalformedInstr(format!(
+            BackendError::UnsupportedOp(format!(
                 "call_builtin: unknown helper '{name}' (V1 table: {})",
                 v1_builtin_names().join(", "),
             ))
@@ -3952,21 +3932,6 @@ mod tests {
         assert!(compile(&ctx("t", &params, "void"), &bad).is_err());
     }
 
-    #[test]
-    fn write_i64_calls_the_runtime_helper() {
-        let cir = vec![
-            CIRInstr { op: "const_i64".into(), dest: Some("n".into()), srcs: vec![CIROperand::Int(-5)],
-                       ty: "i64".into(), deopt_to: None },
-            CIRInstr { op: "call_builtin".into(), dest: None,
-                       srcs: vec![CIROperand::Var("write_i64".into()), CIROperand::Var("n".into())],
-                       ty: "void".into(), deopt_to: None },
-            CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![], ty: "void".into(), deopt_to: None },
-        ];
-        let params: [(String, String); 0] = [];
-        let (_bytes, relocs) = compile_with_relocs(&ctx("w", &params, "void"), &cir).unwrap();
-        assert_eq!(relocs.iter().map(|r| r.symbol.as_str()).collect::<Vec<_>>(), ["__twig_write_i64"]);
-    }
-
     // ---- LANG40/LANG41: io_out handler (BL __twig_print_i64 external reloc) ----
 
     #[test]
@@ -4014,75 +3979,6 @@ mod tests {
     // ── LANG75 — call_builtin lowering ────────────────────────────────────────
 
     #[test]
-    fn call_builtin_putchar_emits_bl_reloc() {
-        // CIR:
-        //   const_i32 v0 = 65
-        //   call_builtin "putchar", v0
-        //   ret_void
-        let cir = vec![
-            CIRInstr { op: "const_i32".into(), dest: Some("v0".into()),
-                       srcs: vec![CIROperand::Int(65)],
-                       ty: "i32".into(), deopt_to: None },
-            CIRInstr { op: "call_builtin".into(), dest: None,
-                       srcs: vec![CIROperand::Var("putchar".into()),
-                                  CIROperand::Var("v0".into())],
-                       ty: "void".into(), deopt_to: None },
-            CIRInstr { op: "ret_void".into(), dest: None,
-                       srcs: vec![], ty: "void".into(), deopt_to: None },
-        ];
-        let (_bytes, ext_relocs, _) = compile_with_globals(
-            &ctx("emit_A", &[], "void"), &cir, &HashMap::new()
-        ).expect("call_builtin should compile");
-        // Exactly one BL placeholder to __twig_putchar.
-        let putc_relocs: Vec<_> = ext_relocs.iter()
-            .filter(|r| r.symbol == "__twig_putchar").collect();
-        assert_eq!(putc_relocs.len(), 1,
-                   "expected exactly one __twig_putchar BL placeholder");
-    }
-
-    #[test]
-    fn call_builtin_getchar_stores_x0_to_dest() {
-        // CIR: call_builtin "getchar" → r; ret_i32 r
-        let cir = vec![
-            CIRInstr { op: "call_builtin".into(), dest: Some("r".into()),
-                       srcs: vec![CIROperand::Var("getchar".into())],
-                       ty: "i32".into(), deopt_to: None },
-            CIRInstr { op: "ret_i32".into(), dest: None,
-                       srcs: vec![CIROperand::Var("r".into())],
-                       ty: "i32".into(), deopt_to: None },
-        ];
-        let (_bytes, ext_relocs, _) = compile_with_globals(
-            &ctx("read_one", &[], "i32"), &cir, &HashMap::new()
-        ).expect("call_builtin should compile");
-        // One BL placeholder to __twig_getchar.
-        assert_eq!(ext_relocs.iter().filter(|r| r.symbol == "__twig_getchar").count(), 1);
-    }
-
-    #[test]
-    fn call_builtin_print_string_records_two_arg_loads() {
-        // CIR: const_i64 p=0; const_i64 n=0; call_builtin "print_string", p, n
-        let cir = vec![
-            CIRInstr { op: "const_i64".into(), dest: Some("p".into()),
-                       srcs: vec![CIROperand::Int(0)],
-                       ty: "i64".into(), deopt_to: None },
-            CIRInstr { op: "const_i64".into(), dest: Some("n".into()),
-                       srcs: vec![CIROperand::Int(0)],
-                       ty: "i64".into(), deopt_to: None },
-            CIRInstr { op: "call_builtin".into(), dest: None,
-                       srcs: vec![CIROperand::Var("print_string".into()),
-                                  CIROperand::Var("p".into()),
-                                  CIROperand::Var("n".into())],
-                       ty: "void".into(), deopt_to: None },
-            CIRInstr { op: "ret_void".into(), dest: None,
-                       srcs: vec![], ty: "void".into(), deopt_to: None },
-        ];
-        let (_bytes, ext_relocs, _) = compile_with_globals(
-            &ctx("emit_str", &[], "void"), &cir, &HashMap::new()
-        ).expect("call_builtin should compile");
-        assert_eq!(ext_relocs.iter().filter(|r| r.symbol == "__twig_print_string").count(), 1);
-    }
-
-    #[test]
     fn call_builtin_unknown_name_refuses() {
         let cir = vec![
             CIRInstr { op: "call_builtin".into(), dest: None,
@@ -4117,18 +4013,35 @@ mod tests {
 
     #[test]
     fn call_builtin_wrong_arity_refuses() {
-        // putchar expects 1 arg; supplying 0 should be rejected.
+        // alloc_bytes expects 1 arg; supplying 0 should be rejected.
         let cir = vec![
-            CIRInstr { op: "call_builtin".into(), dest: None,
-                       srcs: vec![CIROperand::Var("putchar".into())],
-                       ty: "void".into(), deopt_to: None },
+            CIRInstr { op: "call_builtin".into(), dest: Some("r".into()),
+                       srcs: vec![CIROperand::Var("alloc_bytes".into())],
+                       ty: "i64".into(), deopt_to: None },
             CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
                        ty: "void".into(), deopt_to: None },
         ];
-        let result = compile_with_globals(
-            &ctx("bad_arity", &[], "void"), &cir, &HashMap::new()
-        );
+        let result = compile_with_globals(&ctx("bad_arity", &[], "void"), &cir, &HashMap::new());
         assert!(result.is_err(), "wrong arity should error");
+    }
+
+    /// LANG108: the I/O builtins are not this back end's.  One that was not
+    /// lowered onto the host byte ops is refused by name, as unsupported.
+    #[test]
+    fn an_unlowered_io_builtin_is_a_typed_refusal() {
+        for name in ["print_i64", "write_i64", "putchar", "getchar", "print_str", "print_string",
+                     "input_str", "input_i64", "input_more"] {
+            let cir = vec![
+                CIRInstr { op: "call_builtin".into(), dest: None,
+                           srcs: vec![CIROperand::Var(name.into())],
+                           ty: "void".into(), deopt_to: None },
+                CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
+                           ty: "void".into(), deopt_to: None },
+            ];
+            let err = compile_with_globals(&ctx("f", &[], "void"), &cir, &HashMap::new())
+                .expect_err(name);
+            assert!(err.contains("UnsupportedOp") && err.contains(name), "{err}");
+        }
     }
 
     // ── LANG76 — byte memory ops + heap allocation ────────────────────────────
@@ -4234,26 +4147,6 @@ mod tests {
                        ty: "void".into(), deopt_to: None },
         ];
         assert!(compile(&ctx("bad", &[], "void"), &cir).is_err());
-    }
-
-    #[test]
-    fn call_builtin_print_i64_matches_io_out() {
-        // call_builtin "print_i64", v should produce the same BL target.
-        let cir = vec![
-            CIRInstr { op: "const_i64".into(), dest: Some("v0".into()),
-                       srcs: vec![CIROperand::Int(42)],
-                       ty: "i64".into(), deopt_to: None },
-            CIRInstr { op: "call_builtin".into(), dest: None,
-                       srcs: vec![CIROperand::Var("print_i64".into()),
-                                  CIROperand::Var("v0".into())],
-                       ty: "void".into(), deopt_to: None },
-            CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
-                       ty: "void".into(), deopt_to: None },
-        ];
-        let (_bytes, ext_relocs, _) = compile_with_globals(
-            &ctx("p", &[], "void"), &cir, &HashMap::new()
-        ).expect("call_builtin should compile");
-        assert_eq!(ext_relocs.iter().filter(|r| r.symbol == "__twig_print_i64").count(), 1);
     }
 
     // =======================================================================

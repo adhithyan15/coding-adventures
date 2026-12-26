@@ -405,8 +405,8 @@ use interpreter_ir::source_loc::SourceLoc;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
 use iir_builtin_lowering::{
-    intern_symbols, lower_box_unbox_to_runtime_calls, lower_closures_to_heap, lower_dyn_repr,
-    lower_dynamic_arith, lower_global_io, lower_heap_builtins_runtime, PASS_GENERATED_DYN_HELPERS,
+    intern_symbols, lower_box_unbox_to_runtime_calls, lower_closures_to_heap, lower_core_io,
+    lower_dyn_repr, lower_dynamic_arith, lower_global_io, lower_heap_builtins_runtime, PASS_GENERATED_DYN_HELPERS,
 };
 use iir_refinement_pass::{check_module as check_refinements, RefinementMode};
 use jit_core::backend::FunctionContext;
@@ -419,6 +419,9 @@ use jit_core::backend::FunctionContext;
 #[derive(Debug)]
 #[allow(dead_code)] // diagnostic carried via Debug formatting
 pub enum AotError {
+    /// The rich I/O forms could not be lowered onto the core prelude
+    /// (LANG108 §17.3), e.g. a module that uses a `__prelude_` name itself.
+    CoreIo(iir_builtin_lowering::CoreIoError),
     /// `twig-ir-compiler` failed to parse / compile the source.
     Compile(String),
     /// The ARM64 backend rejected one of the functions (untyped or
@@ -480,6 +483,7 @@ pub enum AotError {
 impl std::fmt::Display for AotError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            AotError::CoreIo(e)             => write!(f, "core I/O lowering: {e}"),
             AotError::Compile(s)            => write!(f, "twig compile: {s}"),
             AotError::BackendRefused { function } =>
                 write!(f, "backend refused function '{function}' (untyped or unsupported op)"),
@@ -674,6 +678,8 @@ pub fn compile_typed_module_to_arm64_bytes(
     // string-ceiling check itself (#18800).
     check_str_ceiling(module)?;
     let mut module = module.clone();
+    // Like `prepare_module_for_aot`: no engine serves a rich I/O form.
+    lower_core_io(&mut module).map_err(AotError::CoreIo)?;
     for func in &mut module.functions {
         pre_lower_aot_builtins(func);
         // Params still marked "any" or "polymorphic" are *read* as "i64" — by
@@ -1589,8 +1595,7 @@ pub fn check_program_function_names(module: &IIRModule) -> Result<(), AotError> 
 
 /// The register prefix this crate's string lowering owns
 /// (`push_aot_string_literal`'s `__aot_str{n}_len` / `_tlen` / `_buf` /
-/// `_off{i}` / `_byte{i}`, and `print_str`'s `__aot_ps{n}_off` / `_dat` /
-/// `_len`).
+/// `_off{i}` / `_byte{i}`).
 const AOT_REGISTER_PREFIX: &str = "__aot_";
 
 /// Refuse a module that already uses a register in the `__aot_` namespace,
@@ -1599,25 +1604,17 @@ const AOT_REGISTER_PREFIX: &str = "__aot_";
 /// The string lowering names its registers by counter, and later code finds
 /// them by name: `strip_dead_aot_string_allocs` deletes every instruction
 /// whose destination starts with a dead buffer's `__aot_str{n}_` prefix, and
-/// `print_str` hands `__aot_str{n}_len` to the runtime as the byte count. A
-/// program register with such a name would therefore be one register with
-/// the generated one:
+/// the string's length header is written from `__aot_str{n}_len`. A program
+/// register with such a name would be one register with the generated one:
 ///
 /// ```text
 /// (let ((s "hi")) (let ((__aot_str0_len 100000)) (print s)))
 ///
-///   const        __aot_str0_len = 2        ; the lowering: the literal's length
-///   mov          __aot_str0_len = 100000   ; the program's binding
-///   print_string __aot_str0_dat, __aot_str0_len
-///   ⇒ the byte count is the program's: a backend that reads the register
-///     at run time prints 100000 bytes from a 10-byte block (a heap
-///     over-read)
+///   const  __aot_str0_len = 2        ; the lowering: the literal's length
+///   mov    __aot_str0_len = 100000   ; the program's binding
+///   ⇒ the length the string is built with is whichever value wins,
+///     and which one wins is up to each backend
 /// ```
-///
-/// (With the check disabled, the x86-64 executable for that module printed
-/// the same output as the module without the collision, so this backend's
-/// register model happened to keep the literal's length. The name collision
-/// is the bug either way: which value wins is up to each backend.)
 ///
 /// Twig cannot spell the name (`twig-ir-compiler` reserves every `__` name),
 /// but this crate compiles IIR from every frontend, and a Python or
@@ -1784,7 +1781,6 @@ fn is_machine_scalar(ty: &str) -> bool {
 /// | `alloc_bytes`  | `__twig_alloc_bytes`                  | `__gc_alloc_kind(n, blob_kind)`        |
 /// | `str_concat`   | `__twig_str_concat`                   | `__twig_alloc_bytes(total + 8)`        |
 /// | `str_slice`    | `__twig_str_slice`                    | `__twig_alloc_bytes(n + 8)`            |
-/// | `input_str`    | `__twig_input_str`                    | `__twig_alloc_bytes(8 + len)`          |
 /// | `dyn_pair_new` | `__dyn_pair_new` (`dynval_runtime.c`) | `__gc_alloc_kind(16, cons_kind)`, tagged |
 ///
 /// `str_index`, `str_len`, `str_eq` and `str_cmp` return integers and are not
@@ -1796,7 +1792,7 @@ fn is_machine_scalar(ty: &str) -> bool {
 /// helpers above are called by lowerings that type a live handle `i64` only
 /// because the byte ops around it treat it as an address.
 const GC_ALLOCATING_BUILTINS: &[&str] =
-    &["alloc_bytes", "str_concat", "str_slice", "input_str", "dyn_pair_new"];
+    &["alloc_bytes", "str_concat", "str_slice", "dyn_pair_new"];
 
 /// Does `instr` produce a fresh GC block? The `alloc_bytes` / `alloc_array` /
 /// `alloc_ref_array` ops (lowered to `__twig_alloc_bytes` or, for an array of
@@ -4176,66 +4172,6 @@ fn lower_string_literals_for_aot(func: &mut IIRFunction, ceiling: u32) {
             continue;
         }
 
-        if instr.op == "print_str" {
-            let Some(Operand::Var(src)) = instr.srcs.first() else {
-                lowered.push(instr);
-                continue;
-            };
-            // Data starts at buf + 8 (LANG-STR-RT: first 8 bytes = i64 length).
-            // Whether the string came from a literal (tracked in `strings`) or
-            // a runtime parameter, both use the same buffer layout, so the
-            // same add-8 + call_builtin sequence works for both paths.
-            let ps_idx = next;
-            next += 1;
-            let off_var  = format!("__aot_ps{ps_idx}_off");
-            let data_var = format!("__aot_ps{ps_idx}_dat");
-            lowered.push(IIRInstr::new(
-                "const",
-                Some(off_var.clone()),
-                vec![Operand::Int(8)],
-                "i64",
-            ));
-            lowered.push(IIRInstr::new(
-                "add",
-                Some(data_var.clone()),
-                vec![Operand::Var(src.clone()), Operand::Var(off_var)],
-                "i64",
-            ));
-            if let Some((_, len_var, _)) = strings.get(src).cloned() {
-                // Length is statically known; avoid a runtime load.
-                lowered.push(IIRInstr::new(
-                    "call_builtin",
-                    None,
-                    vec![
-                        Operand::Var("print_string".into()),
-                        Operand::Var(data_var),
-                        Operand::Var(len_var),
-                    ],
-                    "void",
-                ));
-            } else {
-                // Runtime string: read the length header (field index 0).
-                let len_var = format!("__aot_ps{ps_idx}_len");
-                lowered.push(IIRInstr::new(
-                    "field_load",
-                    Some(len_var.clone()),
-                    vec![Operand::Var(src.clone()), Operand::Int(0)],
-                    "i64",
-                ));
-                lowered.push(IIRInstr::new(
-                    "call_builtin",
-                    None,
-                    vec![
-                        Operand::Var("print_string".into()),
-                        Operand::Var(data_var),
-                        Operand::Var(len_var),
-                    ],
-                    "void",
-                ));
-            }
-            continue;
-        }
-
         lowered.push(instr);
     }
 
@@ -4314,6 +4250,13 @@ fn prepare_module_for_aot(module: &mut IIRModule) -> Result<(), AotError> {
     // lowering below turns every `str_const` into `alloc_bytes` +
     // `store_byte`, after which a literal is no longer visible as one.
     check_str_ceiling(module)?;
+
+    // The rich I/O forms (`print_i64`, `print_str`, `input_str`, …) become
+    // calls of core prelude functions over the host byte ops (LANG108 §17).
+    // The backends and the C runtime implement no I/O builtin, so this is what
+    // makes a hand-built or Twig module with such a form compile at all.
+    // Idempotent: a module `lang-aot` already prepared is returned as it was.
+    lower_core_io(module).map_err(AotError::CoreIo)?;
 
     // Before anything adds registers of its own: the string lowering below
     // names its registers `__aot_…`, so the module may not already use one.
@@ -5696,9 +5639,13 @@ mod tests {
         assert_eq!(filetype, 1, "MH_OBJECT");
     }
 
+    /// `print_str` is a rich form (LANG108): preparation turns it into a call
+    /// of the core prelude, and the literal it prints becomes an ordinary
+    /// `[i64 len][bytes]` heap buffer.  No print helper is called.
     #[test]
-    fn string_literal_print_lowers_to_heap_byte_io() {
-        let mut f = IIRFunction::new(
+    fn string_literal_print_goes_through_the_core_prelude() {
+        let mut module = IIRModule::new("native_string_print", "lang");
+        module.add_or_replace(IIRFunction::new(
             "main",
             vec![],
             "i64",
@@ -5708,30 +5655,27 @@ mod tests {
                 IIRInstr::new("const", Some("r".into()), vec![Operand::Int(0)], "i64"),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
-        );
+        ));
+        module.entry_point = Some("main".into());
+        prepare_module_for_aot(&mut module).unwrap();
 
-        lower_string_literals_for_aot(&mut f, interpreter_ir::STR_MAX_BYTES);
-
+        let f = module.functions.iter().find(|f| f.name == "main").unwrap();
         assert!(
             f.instructions.iter().all(|i| i.op != "str_const" && i.op != "print_str"),
-            "native lowering should remove literal string ops: {:?}",
+            "{:?}",
+            f.instructions
+        );
+        assert_eq!(f.instructions.iter().filter(|i| i.op == "store_byte").count(), 5);
+        assert!(
+            f.instructions.iter().any(|i| i.op == "call"
+                && matches!(i.srcs.first(), Some(Operand::Var(n)) if n == "__prelude_print_str")),
+            "{:?}",
             f.instructions
         );
         assert!(
-            f.instructions.iter().any(|i| i.op == "alloc_bytes"),
-            "string literal should allocate a byte buffer"
-        );
-        assert_eq!(
-            f.instructions.iter().filter(|i| i.op == "store_byte").count(),
-            5,
-            "HELLO should lower to five byte stores"
-        );
-        assert!(
-            f.instructions.iter().any(|i| {
-                i.op == "call_builtin"
-                    && matches!(i.srcs.first(), Some(Operand::Var(name)) if name == "print_string")
-            }),
-            "print_str should lower to call_builtin print_string"
+            module.functions.iter().flat_map(|f| &f.instructions).all(|i| !(i.op == "call_builtin"
+                && matches!(i.srcs.first(), Some(Operand::Var(n)) if n.starts_with("print")))),
+            "no runtime print helper is left"
         );
     }
 
@@ -7031,7 +6975,7 @@ mod tests {
     // ── E4-dyn (E4d-4): runtime (branch-selected) strings ────────────────────
 
     /// A string variable assigned by `str_const` in two different basic blocks
-    /// is chosen by control flow, so `print_str` on it must read the length from
+    /// is chosen by control flow, so `str_len` on it must read the length from
     /// the buffer header at run time (`field_load` index 0) rather than folding a
     /// single branch's static length. The two branches here differ in length
     /// ("LONGER" = 6 vs "HI" = 2), so a static-length fold would be observably
@@ -7042,7 +6986,7 @@ mod tests {
         // cond = 1; if !cond goto Lelse
         // Lthen: A = "LONGER"; goto Ldone
         // Lelse: A = "HI"
-        // Ldone: print_str A; ret 0
+        // Ldone: str_len A; ret 0
         let mut f = IIRFunction::new(
             "main",
             vec![],
@@ -7057,7 +7001,7 @@ mod tests {
                 IIRInstr::new("label", None, vec![Operand::Var("Lelse".into())], "void"),
                 IIRInstr::new("str_const", Some("A".into()), vec![Operand::Str("HI".into())], "str"),
                 IIRInstr::new("label", None, vec![Operand::Var("Ldone".into())], "void"),
-                IIRInstr::new("print_str", None, vec![Operand::Var("A".into())], "void"),
+                IIRInstr::new("str_len", Some("alen".into()), vec![Operand::Var("A".into())], "i64"),
                 IIRInstr::new("const", Some("r".into()), vec![Operand::Int(0)], "i64"),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
@@ -7079,17 +7023,8 @@ mod tests {
                     && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "A")
                     && matches!(i.srcs.get(1), Some(Operand::Int(0)))
             }),
-            "print_str of a branch-selected string must read the length header at \
+            "str_len of a branch-selected string must read the length header at \
              run time (field_load A[0]), not fold a static length: {:?}",
-            f.instructions
-        );
-        // And it still calls the print runtime.
-        assert!(
-            f.instructions.iter().any(|i| {
-                i.op == "call_builtin"
-                    && matches!(i.srcs.first(), Some(Operand::Var(name)) if name == "print_string")
-            }),
-            "print_str should still lower to call_builtin print_string: {:?}",
             f.instructions
         );
     }
@@ -7193,7 +7128,7 @@ mod tests {
 
     /// A string reassigned twice *straight-line* (one basic block) is not in the
     /// branch-selected set, but it is multiply defined, so no literal is registered
-    /// for it and `print_str` reads the length at run time. (It used to keep the
+    /// for it and `str_len` reads the length at run time. (It used to keep the
     /// static-length fast path; linear tracking happened to be right in one block, but
     /// the same unguarded registration let a parameter overwritten in one branch keep
     /// a literal whose length register exists only on that branch. One rule for
@@ -7207,7 +7142,7 @@ mod tests {
             vec![
                 IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("OK".into())], "str"),
                 IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("NO".into())], "str"),
-                IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+                IIRInstr::new("str_len", Some("n".into()), vec![Operand::Var("s".into())], "i64"),
                 IIRInstr::new("const", Some("r".into()), vec![Operand::Int(0)], "i64"),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
@@ -7237,7 +7172,7 @@ mod tests {
                     vec![Operand::Var("c".into()), Operand::Var("Ldone".into())], "void"),
                 IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("hello".into())], "str"),
                 IIRInstr::new("label", None, vec![Operand::Var("Ldone".into())], "void"),
-                IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+                IIRInstr::new("str_len", Some("m".into()), vec![Operand::Var("s".into())], "i64"),
                 IIRInstr::new("str_len", Some("n".into()), vec![Operand::Var("s".into())], "i64"),
                 IIRInstr::new("ret", None, vec![Operand::Var("n".into())], "i64"),
             ],
@@ -7251,7 +7186,7 @@ mod tests {
                 i.op == "field_load" && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "s")
             })
             .count();
-        assert_eq!(loads, 2, "print_str and str_len both read s's header: {:?}", f.instructions);
+        assert_eq!(loads, 2, "both str_len reads read s's header: {:?}", f.instructions);
     }
 
     /// Regression: a branch-selected string (E4d-4 promoted var) has ONE alias
@@ -7907,7 +7842,6 @@ mod gc_global_and_buffer_root_tests {
             cir("alloc_array", Some("arr"), &["n"], "i64"),
             cir("call_builtin", Some("cat"), &["str_concat", "s", "s"], "i64"),
             cir("call_builtin", Some("sub"), &["str_slice", "s", "n", "n"], "i64"),
-            cir("call_builtin", Some("line"), &["input_str"], "u64"),
             cir("call_builtin", Some("raw"), &["alloc_bytes", "n"], "i64"),
             cir("call_builtin", Some("p"), &["dyn_pair_new", "n", "n"], "i64"),
             cir("call_builtin", Some("blk"), &["gc_alloc", "n"], "i64"), //    the look-alike
@@ -7917,7 +7851,7 @@ mod gc_global_and_buffer_root_tests {
         ];
         let ops_before: Vec<String> = code.iter().map(|i| i.op.clone()).collect();
         root_heap_word_copies(&[], &mut code);
-        for v in ["buf", "s", "arr", "cat", "sub", "line", "raw", "p", "c"] {
+        for v in ["buf", "s", "arr", "cat", "sub", "raw", "p", "c"] {
             assert_eq!(ty_of(&code, v), ["any"], "{v} holds a GC block");
         }
         for v in ["n", "len", "eq", "blk"] {
