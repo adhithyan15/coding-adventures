@@ -178,7 +178,7 @@ func FuzzLineDiff(f *testing.F) {
 // FuzzParseDiff: whole traces.  Every Parse call is cross-checked by the hook
 // (crosscheck_init_test.go), so a disagreement panics.
 func FuzzParseDiff(f *testing.F) {
-	for _, n := range []string{"build.strace", "cwd.strace", "paths.strace", "net.strace"} {
+	for _, n := range []string{"build.strace", "cwd.strace", "paths.strace", "net.strace", "phantom-resume.strace", "phantom-whole.strace"} {
 		b, err := os.ReadFile("testdata/" + n)
 		if err != nil {
 			f.Fatal(err)
@@ -189,6 +189,9 @@ func FuzzParseDiff(f *testing.F) {
 		f.Add(s)
 	}
 	for _, s := range phantomExecSeeds {
+		f.Add(s)
+	}
+	for _, s := range phantomResumeSeeds {
 		f.Add(s)
 	}
 	for _, s := range signalSeeds {

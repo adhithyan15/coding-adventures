@@ -142,8 +142,11 @@
 //! decides. It runs the file with every symlink resolved, and refuses a git
 //! inside the repository being built: a checked-in or planted `git` would
 //! otherwise answer questions about its own repository. A refused git is not
-//! skipped for a later one. The inside check has four layers, and any one
-//! saying "inside" refuses:
+//! skipped for a later one. "The repository" is every enclosing work tree of
+//! the root, not the root alone ([`repositories_above`]): a submodule, a
+//! nested worktree or a `--root` subdirectory leaves no part of the outer
+//! checkout trusted. The inside check has four layers, and any one saying
+//! "inside" refuses:
 //!
 //! 1. Spellings, case ignored ([`inside_dir`]): the program as found and as
 //!    resolved, and the found file's directory resolved, against the root as
@@ -155,7 +158,11 @@
 //!    directory above them are compared with the root by device and inode,
 //!    which sees through case-insensitive file systems, Unicode
 //!    normalisation and bind mounts. Stable Rust exposes no file identity on
-//!    Windows, so there this layer compares canonical paths.
+//!    Windows (`MetadataExt::file_index` is unstable), so there this layer
+//!    compares canonical paths. It therefore does not recognise an alias
+//!    that canonicalising keeps, such as a `PATH` entry written as a UNC
+//!    admin share (`\\localhost\C$\...`) into a `C:\` checkout. Only the
+//!    operator's own `PATH` can name one; nothing in the checkout can.
 //! 4. The walk ([`walks_outside`]): the found path is resolved one name and
 //!    one symlink hop at a time, and every directory a name is read from
 //!    must be outside, so a chain through the repository that ends outside
@@ -507,28 +514,89 @@ pub fn resolve_git(repo_root: &Path, path_value: &OsStr) -> Option<PathBuf> {
     // symlink out again, is still a file in the checkout.
     let home = real_path(&entry)?;
     // Both spellings of the root: as given (made absolute, so "." still
-    // compares) and resolved.
+    // compares) and resolved. Each names every enclosing work tree; the
+    // resolved ones are compared by identity too.
     let given = normalized(&std::path::absolute(repo_root).ok()?);
-    let root = real_path(repo_root)?;
-    let spelled_inside = |path: &Path| inside_dir(path, &given) || inside_dir(path, &root);
-    if [&found, &program, &home]
-        .into_iter()
-        .any(|path| spelled_inside(path))
-    {
-        return None;
-    }
-    if shares_dir_with(&program, &root).ok()? || shares_dir_with(&home, &root).ok()? {
+    let trees = repositories_above(&real_path(repo_root)?);
+    let mut spellings = repositories_above(&given);
+    spellings.extend(trees.iter().cloned());
+    let spelled_inside = |path: &Path| spellings.iter().any(|tree| inside_dir(path, tree));
+    let same_as_inside = |path: &Path| -> io::Result<bool> {
+        for tree in &trees {
+            if shares_dir_with(path, tree)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    if !ends_outside(&found, &program, &home, &spelled_inside, &same_as_inside) {
         return None;
     }
     // Every directory the lookup reads a name from, one hop at a time: a
     // chain through the repository that ends outside was still chosen by
     // the repository.
-    let inside_root = |dir: &Path| Ok(spelled_inside(dir) || shares_dir_with(dir, &root)?);
+    let inside_root = |dir: &Path| Ok(spelled_inside(dir) || same_as_inside(dir)?);
     if !walks_outside(&found, &inside_root) {
         return None;
     }
     // The resolved path, so the file checked is the file started.
     Some(program)
+}
+
+/// Every work tree holding `start` (absolute), innermost first: each
+/// directory with a `.git` entry (a directory, or the file a submodule or
+/// linked worktree has), or `start` alone when none has one. The repository
+/// being built can be nested (a submodule, a worktree inside another
+/// checkout, a `--root` subdirectory), and a build step there can write the
+/// outer checkout too. The same walk as the TypeScript tool's
+/// `repositoriesAbove`.
+///
+/// ```text
+/// /work/outer/.git, /work/outer/sub/.git    (start /work/outer/sub)
+/// -> ["/work/outer/sub", "/work/outer"]
+/// /work/plain                               (no .git above it)
+/// -> ["/work/plain"]
+/// ```
+pub(crate) fn repositories_above(start: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = start
+        .ancestors()
+        // metadata follows symlinks, so a dangling .git link marks nothing.
+        .filter(|dir| fs::metadata(dir.join(".git")).is_ok())
+        .map(Path::to_path_buf)
+        .collect();
+    if found.is_empty() {
+        found.push(start.to_path_buf());
+    }
+    found
+}
+
+/// Layers 1 to 3, on the three paths the lookup ends at: the file as
+/// `found` on `PATH`, the `program` it resolves to, and `home`, the found
+/// file's directory resolved.
+///
+/// ```text
+/// spelled_inside(found | program | home)     -> false  (layer 1 and 2)
+/// same_as_inside(program | home), or Err     -> false  (layer 3)
+/// otherwise                                  -> true
+/// ```
+///
+/// The two questions are passed in so a test can make exactly one of them
+/// say "inside" for exactly one path. Against a real file system the walk
+/// (layer 4) asks them again at the file it reaches, so a test through
+/// [`resolve_git`] alone could not tell whether this check still ran.
+pub(crate) fn ends_outside(
+    found: &Path,
+    program: &Path,
+    home: &Path,
+    spelled_inside: &dyn Fn(&Path) -> bool,
+    same_as_inside: &dyn Fn(&Path) -> io::Result<bool>,
+) -> bool {
+    if [found, program, home].into_iter().any(spelled_inside) {
+        return false;
+    }
+    [program, home]
+        .into_iter()
+        .all(|path| matches!(same_as_inside(path), Ok(false)))
 }
 
 /// Whether `path` is a regular file (following symlinks) with an execute

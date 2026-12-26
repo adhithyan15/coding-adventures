@@ -49,7 +49,7 @@ func hostUse(t *testing.T, name string, src any) []string {
 
 func TestCoreUsesNoHostService(t *testing.T) {
 	// The core, the interface and the pack.
-	for _, dir := range []string{".", "../../../../../packages/go/kiln-plugin", "../../../../../kiln/plugins/npm"} {
+	for _, dir := range []string{".", "../../../../../packages/go/kiln-plugin", "../../../../../kiln/plugins/npm", "../pilotgate"} {
 		files, err := filepath.Glob(dir + "/*.go")
 		if err != nil {
 			t.Fatal(err)
