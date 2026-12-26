@@ -64,7 +64,11 @@ pub struct Limits {
     /// Levels, the root being 1.
     pub max_depth: u32,
     /// Bytes of name, description and value text across all live nodes.
+    /// Sensitive values are not counted: anyone who can change some other
+    /// text could otherwise find a secret's length by probing the budget.
     pub max_text_bytes: usize,
+    /// Bytes of each sensitive value, capped on its own.
+    pub max_secret_bytes: usize,
     /// Targets of one relation on one node.
     pub max_relations: usize,
 }
@@ -76,6 +80,7 @@ impl Default for Limits {
             // The resolver's component depth cap.
             max_depth: 64,
             max_text_bytes: 8 * 1024 * 1024,
+            max_secret_bytes: 4096,
             max_relations: 64,
         }
     }
@@ -136,6 +141,11 @@ pub enum TreeError {
     LabelTargetUnnamed,
     /// A node with no name was given an action, a value or a secret.
     UnnamedActionable,
+    /// A sensitive value is longer than its own cap.
+    SecretTooLong {
+        /// The limit, in bytes.
+        limit: usize,
+    },
     /// The slot has no generation left to give a replacement. Remove the node,
     /// which retires the slot, and insert a new one.
     GenerationsExhausted,
@@ -155,6 +165,9 @@ impl fmt::Display for TreeError {
             TreeError::LabelTargetUnnamed => f.write_str("the label node has no text name"),
             TreeError::GenerationsExhausted => f.write_str("no generation is left for this slot"),
             TreeError::UnnamedActionable => f.write_str("a node without a name cannot be operated"),
+            TreeError::SecretTooLong { limit } => {
+                write!(f, "a sensitive value is longer than {limit} bytes")
+            }
         }
     }
 }
@@ -228,7 +241,7 @@ impl SemanticTree {
         self.live == 0
     }
 
-    /// Bytes of text currently held.
+    /// Bytes of text currently held, sensitive values excepted.
     pub fn text_bytes(&self) -> usize {
         self.text_bytes
     }
@@ -372,6 +385,15 @@ impl SemanticTree {
         }
     }
 
+    /// A sensitive value has its own cap, outside the shared budget.
+    fn check_secret(&self, sensitive: bool, value: Option<&Value>) -> Result<(), TreeError> {
+        let limit = self.limits.max_secret_bytes;
+        if sensitive && value.map_or(0, Value::text_bytes) > limit {
+            return Err(TreeError::SecretTooLong { limit });
+        }
+        Ok(())
+    }
+
     /// The text total after swapping `old` bytes for `new`, if within budget.
     fn budget(&self, old: usize, new: usize) -> Result<usize, TreeError> {
         (self.text_bytes - old)
@@ -410,6 +432,7 @@ impl SemanticTree {
             return Err(too_many);
         }
         self.check_name(&node, None)?;
+        self.check_secret(node.is_sensitive(), node.value())?;
         let total = self.budget(0, node.text_bytes())?;
 
         let slot = match self.free.pop() {
@@ -459,6 +482,7 @@ impl SemanticTree {
         }
         let old_bytes = old.text_bytes();
         self.check_name(&node, Some(id))?;
+        self.check_secret(node.is_sensitive(), node.value())?;
         let total = self.budget(old_bytes, node.text_bytes())?;
 
         let slot = &mut self.slots[id.slot as usize];
@@ -515,8 +539,10 @@ impl SemanticTree {
         if value.is_some() && node.name().is_none() {
             return Err(TreeError::UnnamedActionable);
         }
-        let old = node.value().map_or(0, Value::text_bytes);
-        let total = self.budget(old, value.as_ref().map_or(0, Value::text_bytes))?;
+        let sensitive = node.is_sensitive();
+        self.check_secret(sensitive, value.as_ref())?;
+        let shared = |v: Option<&Value>| v.filter(|_| !sensitive).map_or(0, Value::text_bytes);
+        let total = self.budget(shared(node.value()), shared(value.as_ref()))?;
         self.entry_mut(id)?.node.set_value(value);
         self.text_bytes = total;
         Ok(())
@@ -630,6 +656,7 @@ mod tests {
             TreeError::LabelTargetUnnamed,
             TreeError::GenerationsExhausted,
             TreeError::UnnamedActionable,
+            TreeError::SecretTooLong { limit: 1 },
         ] {
             assert!(!error.to_string().is_empty());
         }

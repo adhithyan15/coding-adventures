@@ -387,3 +387,47 @@ fn a_nameless_element_cannot_be_made_actionable() {
         assert!(tree.set_value(plain, None).is_ok());
     }
 }
+
+/// M1: the shared text budget is something anyone can probe, so a secret's
+/// length must not count towards it.
+#[test]
+fn a_secrets_length_does_not_move_the_shared_budget() {
+    let observe = |secret_len: usize| {
+        let mut tree = SemanticTree::new(Limits {
+            max_text_bytes: 200,
+            ..Limits::default()
+        });
+        let root = tree.insert(None, group()).unwrap();
+        let value = |len| Value::Text(Text::untrusted(&"x".repeat(len), Origin::User).unwrap());
+        let field = Node::named(Role::TextField, authored_name!("PIN"))
+            .with_value(value(secret_len))
+            .sensitive();
+        let secret = tree.insert(Some(root), field).unwrap();
+        tree.set_value(secret, Some(value(secret_len))).unwrap();
+        let other = tree.insert(Some(root), button()).unwrap();
+        let probes: Vec<bool> = (0..=200)
+            .map(|len| tree.set_value(other, Some(value(len))).is_ok())
+            .collect();
+        (probes, tree.text_bytes())
+    };
+    assert_eq!(observe(1), observe(100));
+}
+
+#[test]
+fn a_secret_has_its_own_cap() {
+    let mut tree = SemanticTree::new(Limits {
+        max_secret_bytes: 4,
+        ..Limits::default()
+    });
+    let text = |s| Value::Text(Text::untrusted(s, Origin::User).unwrap());
+    let field = || Node::named(Role::TextField, authored_name!("PIN")).sensitive();
+    let too_long = TreeError::SecretTooLong { limit: 4 };
+    let big = field().with_value(text("12345"));
+    assert_eq!(tree.insert(None, big.clone()), Err(too_long));
+    let id = tree.insert(None, field().with_value(text("1234"))).unwrap();
+    assert_eq!(tree.set_value(id, Some(text("12345"))), Err(too_long));
+    assert_eq!(tree.replace(id, big), Err(too_long));
+    // A replacement inherits the secrecy, and with it the cap.
+    let plain = Node::named(Role::TextField, authored_name!("PIN")).with_value(text("12345"));
+    assert_eq!(tree.replace(id, plain), Err(too_long));
+}
