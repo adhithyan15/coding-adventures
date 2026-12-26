@@ -13,7 +13,9 @@
   second such read it asks the handle again and refuses a file with a second
   name, no name, or a moved change time, which catches a file linked in again
   between the looks. On Linux the read is one `getdents64` on the handle
-  already held, into a buffer on the stack.
+  already held, into a buffer on the stack. The buffer (8192 bytes) holds an
+  entry with a name of up to 4095 bytes; a longer one is refused, and keeps
+  being refused on the root's handle, which fails closed.
 - **Measured** (isolated release runs, 30,000 loads each, two writers: one
   renames over the name, one unlinks and links it again):
 

@@ -162,10 +162,14 @@ impl Root {
 fn settle(directory: &OwnedFd) -> Result<(), LoadError> {
     use rustix::fs::RawDir;
     use std::mem::MaybeUninit;
-    // Room for one entry of any file system known: the longest names are
-    // about 1000 bytes (255 on ext4). The bound is the file system's; an
-    // entry that does not fit is an error, and so a refusal, not a pass.
-    let mut room = [MaybeUninit::<u8>::uninit(); 4096];
+    // Room for one entry with a name of up to 4095 bytes, the longest a path
+    // segment can be on Linux (ext4 allows 255): an entry is 19 bytes, the
+    // name and a NUL, rounded up to 8, and up to 7 bytes of the buffer are
+    // lost to alignment. The bound is the file system's. An entry that does
+    // not fit is an error, and so a refusal, not a pass; and it stays one,
+    // because the read does not move past the entry: on the root's handle,
+    // which is kept, every later load is then refused too (it fails closed).
+    let mut room = [MaybeUninit::<u8>::uninit(); 8192];
     match RawDir::new(directory, &mut room).next() {
         Some(Err(error)) => Err(refused(error)),
         _ => Ok(()),
@@ -500,17 +504,21 @@ mod tests {
         let directory = open(&path, flags, Mode::empty()).expect("opens");
         // Again and again on one handle, as the root's is used: read to its
         // end it still answers.
-        for name in ["a", "b", "c"] {
+        // The longest name ext4 takes is among the entries.
+        let long = "n".repeat(255);
+        for name in ["a", "b", "c", long.as_str()] {
             std::fs::write(path.join(name), "").expect("written");
         }
         for _ in 0..5 {
             assert_eq!(settle(&directory), Ok(()));
+            assert_eq!(Host.settle(&directory), Ok(()));
         }
         std::fs::remove_dir_all(&path).expect("removed");
-        std::fs::create_dir(&path).expect("a fresh directory");
-        std::fs::remove_dir(&path).expect("removed");
         let plain: OwnedFd = file("plain", 1).into();
         assert!(matches!(settle(&plain), Err(LoadError::Refused(_))));
+        // The loader's own `settle` is this read and not a stand-in: one that
+        // did nothing would pass a handle that is no directory.
+        assert!(matches!(Host.settle(&plain), Err(LoadError::Refused(_))));
     }
 
     /// A file that was already too large when asked is not read at all.
