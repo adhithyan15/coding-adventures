@@ -3,7 +3,7 @@
 **Status:** Draft, 2026-12-25. Spec only. No code has landed for it.
 **Tracks:** #22951 (native JIT; this spec is its slice NJ-0), #22954 (unsafe isolation), #22890
 (performance evidence), #22957 (the main-only reconciliation job), parent #22579.
-**Depends on:** [LANG83](LANG83-iir-standard-operation-registry.md) (amendment A1),
+**Depends on:** [LANG83](LANG83-iir-standard-operation-registry.md) (amendments A1 and A2),
 [LANG107](LANG107-iir-pipeline-validation.md) (verify stages, typed errors, platform interfaces,
 unsafe isolation, fault model), [LANG108](LANG108-iir-universal-target.md) (`IirEngine`, the HL, OP,
 CK and PE rules).
@@ -102,7 +102,7 @@ plus a **JIT ABI** on top.
 | context | a pointer to `NativeCtx` in a reserved register (x19; r14) |
 | fuel | a reserved register (x20; r13), written back to the context at every exit and call-out, and **reloaded from it after every call-out**, because the callee spends fuel too |
 | reserved registers | x19 and x20, or r14 and r13, are global across all JIT-compiled functions. No compiled function saves, restores or reuses them. Only the trampoline saves and restores them, for its Rust caller. Function bodies never write the context register |
-| arguments | integers and bools as 64-bit words in the ABI argument registers; narrow values in canonical form (the A2 range invariant) |
+| arguments | integers and bools as 64-bit words in the ABI argument registers; a narrow value is zero- or sign-extended to 64 bits. The callee does not assume it is in range: it checks it unless that is proved (§4, A2 NR2) |
 | limits | more parameters than the ABI has argument registers is `TierRefusal::Limit(Params)`; a frame above the published frame limit is `TierRefusal::Limit(Frame)` |
 | return | x0 / rax |
 
@@ -147,7 +147,8 @@ stack pointer saved by the *innermost* trampoline and returns through it.
 
 ## 4. Integer semantics in native code
 
-The tier implements LANG83 A1 from its first version. It never emits the legacy wrapping `add`.
+The tier implements LANG83 A1, and A2's narrow-range invariant, from its first version. It never
+emits the legacy wrapping `add`.
 
 | Op | Lowering |
 |---|---|
@@ -155,9 +156,11 @@ The tier implements LANG83 A1 from its first version. It never emits the legacy 
 | `mul` at `i64` | arm64: `mul` + `smulh`, compare with the sign; x86-64: `imul` + `jo` |
 | checked ops at N < 64 | compute in 64 bits; trap on 64-bit overflow **or** a result outside `T` |
 | `div` | explicit zero test → `Trap.DivZero`; explicit `MIN / -1` and range test → `Trap.Overflow`. The hardware divide never sees a faulting input, so no `SIGFPE` can occur. |
-| `mod` | zero test → `Trap.DivZero`; divisor −1 yields 0 without dividing |
-| `shl shr int_shl_wrap` | one unsigned compare `amt >u N-1` → `Trap.Overflow`; `shl` also checks the result |
+| `mod` | zero test → `Trap.DivZero`; divisor −1 yields 0 without dividing; at N < 64, a result outside `T` → `Trap.Overflow` (A2 NR3) |
+| `shl shr int_shl_wrap` | one unsigned compare `amt >u N-1` → `Trap.Overflow`; `shl` also checks the result; at N < 64, a `shr` result outside `T` → `Trap.Overflow` (A2 NR3) |
 | `int_*_wrap` | the plain instruction, then mask (unsigned) or sign-extend (signed) to N |
+| `and or xor not` at N < 64 | the plain instruction, then mask or sign-extend to N (A2 NR2) |
+| `mov`, a parameter (entry arguments included) or a `call` result under a narrow type; `ret` in a function with a narrow return type (A2 NR2) | check the value: a non-integer → `Trap.Type`, an integer outside `T` → `Trap.Overflow`. The check is omitted only when the value is proved in range, such as a `mov` from a register type within `T`, or a `call` result whose callee return type equals `T` (checked at `ret`) |
 | `i64_*_overflows` | the same detection, stored as a `bool` |
 
 Both backends already have the `i64_*_ovf` and `i64_div_floor` shapes. They call `__twig_trap`
@@ -171,6 +174,9 @@ before the trap already went through `Host` in a call-out, so the prefix rule (I
 table maps the return address to an IIR `Location`, for diagnostics only (E8).
 
 ## 5. GC: a staged path
+
+The stages G0 to G2 below are this spec's GC stages. They are unrelated to LANG107's rules G01 to
+G05 and to LANG108's G1 to G15.
 
 | Stage | Native code may | Rule |
 |---|---|---|
@@ -337,7 +343,7 @@ and GC stack maps. That is wider than T1, which refuses `call`, `mod`, logic and
 | Gap | Work |
 |---|---|
 | calls are relocations (`bl_external`, `call_rel32`) left for a system linker; #22944 returns them unpatched | a `CallMode` parameter: `Reloc` (AOT, unchanged) or `Table` (JIT, §3). Runtime symbols resolve through the stub table. Nothing is left to patch, and `native-code-seal` refuses any remainder. |
-| plain ops wrap and mask (legacy) | A1 checked lowering in both backends (§4); AOT gains it too |
+| plain ops wrap and mask (legacy) | A1 checked lowering and A2's narrow-range checks in both backends (§4); AOT gains them too |
 | AArch64 and x86-64 output cannot all be run on the simulators | the simulator slices of §14 land first (§9) |
 | no context, fuel or depth | reserved registers, prologue checks, block-end charges, cold stubs, trampolines (NJ37) |
 | no lowering policy | a `LoweringPolicy` trait. The one sound implementation lives in the back end, and `native-compile` uses only it. Sabotaged implementations live only in `sim-os-testkit` (NJ33, LANG107 §7.5) |
@@ -470,10 +476,10 @@ The native tier is one more configuration of the `jit-core` engine behind `IirEn
 |---|---|
 | NJ43 | **Reach is checked outside the swap drill.** No test under the swap drill asserts on diagnostics (HL05b). "Native code ran" is a separate per-engine check in `code/scripts/iir-sim-verify.sh`: a native cell counts only if diagnostics show native code ran; otherwise it is `not-reached`. Its negative control is a tier that never compiles. |
 
-**Comparing under a fuel limit.** `F` is the limit. The **reference run** is the oracle with limit
-`F × (1 + L)`, where `L` is the largest portable instruction count of any function in the module.
+**Comparing under a fuel limit.** `B` is the limit. The **reference run** is the oracle with limit
+`B × (1 + L)`, where `L` is the largest portable instruction count of any function in the module.
 
-| Oracle at `F` | Native MUST |
+| Oracle at `B` | Native MUST |
 |---|---|
 | finishes | have the same ending and streams |
 | `OutOfFuel`, reference run finishes | either end `OutOfFuel` with a prefix of each reference stream, or equal the reference run |
@@ -620,6 +626,8 @@ layer letters chosen for E4 are `L` (`LowerError`), `Z` (`SealError`), `C` (`Cod
 
 ## 14. Slices
 
+The slice IDs NJ-0 to NJ-15 (with a hyphen) are not the rule IDs NJ00 to NJ45.
+
 In order. All sit under #22951; "to be filed" marks a slice with no issue of its own. This table
 replaces the slice list in #22951.
 
@@ -634,7 +642,7 @@ replaces the slice list in #22951.
 | 6 | S6 | GE-225: the back end emits opcodes the simulator executes; execution test | #22984 | S5 |
 | 7 | NJ-1a | `jit-loader-macos`: the real system calls behind S1's macOS raw-call trait; the manifest test, run from a script | #22850 | S1, #22843 |
 | 8 | NJ-1b | `code-memory-linux` (x86-64, arm64): the real system calls behind the Linux raw-call trait | to be filed | NJ-1a, S4 |
-| 9 | NJ-2 | back ends: typed `LowerError`; A1 checked lowering | to be filed (uses #22944) | #22812 |
+| 9 | NJ-2 | back ends: typed `LowerError`; A1 checked lowering with A2's narrow-range checks | to be filed (uses #22944) | #22812 |
 | 10 | NJ-3 | back ends: JIT ABI (`CallMode::Table`, reserved registers, depth, fuel, stubs, tables, `LoweringPolicy`); trampolines and stubs as encoder bytes; `native-code-seal` and `native-compile`; the simulated `NativeEntry` in `sim-os-testkit`, NJ31 and the JIT-ABI controls; verified on the simulators | to be filed | NJ-2, S2, S3, S4 |
 | 11 | NJ-4 | the safe tier in `jit-core`, built and tested against `ScriptedEntry`, `FailNth` and the simulated OS only; nesting bound, and proof that T1 uses no machine stack per guest call (NJ38) | to be filed | NJ-3, #22950, #22839 |
 | 12 | NJ-5 | `native-entry-*` crates; first real native execution; security review of every unsafe crate | to be filed | NJ-1b, NJ-4 |
