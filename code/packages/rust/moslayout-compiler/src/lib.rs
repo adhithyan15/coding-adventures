@@ -857,11 +857,12 @@ pub fn validate(
         &mut errors,
     );
 
-    // UI29 §3.4 — every bare name must be bound. Like `UnknownSlot`, this
-    // needs the interface: without one the slots are unknown, and any bare
-    // name might be one, so the check is skipped rather than guessed.
+    // UI29 §3.4 — every name must be bound, bare or inside an expression.
+    // Like `UnknownSlot`, this needs the interface: without one the slots are
+    // unknown, and any name might be one, so the check is skipped rather than
+    // guessed.
     if has_interface {
-        check_bare_names(def, &known_slots, &mut errors);
+        check_names(def, &known_slots, &known_emits, &mut errors);
     }
 
     if errors.is_empty() {
@@ -1331,9 +1332,36 @@ fn validate_for_node(
 // of the callee's declared values sits in the callee's primitives as an
 // ordinary bare name of the consumer's scope.
 //
-// Expressions (`If ( when: ( hint > 0 ) )`) are opaque text here, as they
-// are to every other check in this validator; their free names are the
-// resolver's business for packages and are not yet checked for apps.
+// ===========================================================================
+// UI29 §3.4 — every identifier in an expression resolves (#23011)
+// ===========================================================================
+//
+// An expression reaches this pass as text: the analyzer joins its tokens
+// with spaces (`( bodies [ i ] )`), and the package inliner rewrites that
+// text before the builder validates the inlined tree. So the check reads the
+// text, not the parse tree, and so sees exactly what an emitter will see.
+//
+// Expressions are checked on EVERY node, `For`, `If` and component call
+// sites included: unlike a bare value, an expression can never be a callee's
+// enum value, only a read in the scope of the layout that wrote it.
+//
+//   written               must be
+//   ────────────────────  ───────────────────────────────────────────────
+//   name                  `true` / `false`, a `For` binding in scope, or
+//                         a slot
+//   slot: name            a slot
+//   emit: name            an emit
+//   .name                 nothing — no slot shape has members
+//   "text" inside [ … ]   nothing — a member read spelt as an index
+//
+// `true` and `false` are the only built-ins. The grammar has no calls, and no
+// emitter defines a global that an expression may read.
+//
+// A slot is matched by exactly its declared spelling or its camelCase form.
+// (The bare-value rule above also camelCases the *written* word, which would
+// let `selected-Index` through here.) A loop binding is matched as written,
+// and a kebab-case one also camelCased, because the inliner writes a bound
+// `note-type` into a callee expression as `noteType`.
 
 /// At most this many `UnboundName` errors are reported for one layout; the
 /// rest are counted in one summary error. A layout can hold an unbound name
@@ -1358,34 +1386,41 @@ fn echo(text: &str) -> String {
     }
 }
 
-/// Report every bare NAME in a name-reference position of `def` that no
-/// enclosing `For` binds and that names none of `known_slots`.
-fn check_bare_names(
+/// Every name in `names`, in its declared spelling and its camelCase form.
+fn both_spellings(names: &HashSet<String>) -> HashSet<String> {
+    let mut out = HashSet::with_capacity(names.len() * 2);
+    for name in names {
+        out.insert(name.clone());
+        out.insert(to_camel_case_first_lower(name));
+    }
+    out
+}
+
+/// Report every name in `def` that resolves to nothing: a bare NAME in a
+/// name-reference position, or any identifier inside an expression.
+fn check_names(
     def: &LayoutDef,
     known_slots: &HashSet<String>,
+    known_emits: &HashSet<String>,
     errors: &mut Vec<CompileError>,
 ) {
-    // Both spellings of every slot, built once, as the resolver does.
-    let mut slot_names = HashSet::with_capacity(known_slots.len() * 2);
-    for slot in known_slots {
-        slot_names.insert(slot.clone());
-        slot_names.insert(to_camel_case_first_lower(slot));
-    }
-    let mut walk = BareNameCheck {
+    let mut walk = NameCheck {
         component: &def.component_name,
-        slot_names,
+        // Both spellings of every slot and emit, built once.
+        slot_names: both_spellings(known_slots),
+        emit_names: both_spellings(known_emits),
         path: Vec::new(),
         reported: 0,
         omitted: 0,
         errors,
     };
-    walk.visit(&def.root, None, &mut HashSet::new());
+    walk.visit(&def.root, None, &mut Scope::default());
     if walk.omitted > 0 {
         let component = echo(&def.component_name);
         walk.errors.push(CompileError {
             kind: ErrorKind::UnboundName,
             message: format!(
-                "`{component}` layout: {} more unbound bare names omitted \
+                "`{component}` layout: {} more unbound names omitted \
                  (only the first {MAX_UNBOUND_REPORTS} are reported)",
                 walk.omitted
             ),
@@ -1393,10 +1428,70 @@ fn check_bare_names(
     }
 }
 
-struct BareNameCheck<'a> {
+/// The `For` bindings in scope. One value for the whole walk, changed in
+/// place: a `For` adds what it binds and is not bound yet, and takes exactly
+/// that out after its children. Copying it at every `For` cost
+/// O(depth × loops × scope) (#22424 review).
+#[derive(Default)]
+struct Scope {
+    /// Binder names as written: what a bare value may read.
+    written: HashSet<String>,
+    /// Binder names as written and camelCased: what an expression may read.
+    in_expressions: HashSet<String>,
+}
+
+/// What one [`Scope::bind`] added, so that it can be taken out again.
+#[derive(Default)]
+struct Bound {
+    written: Vec<String>,
+    in_expressions: Vec<String>,
+}
+
+impl Scope {
+    /// Bring `node`'s `as:` and `index:` into scope, if it is a `For`.
+    fn bind(&mut self, node: &LayoutNode) -> Bound {
+        let mut added = Bound::default();
+        if node.tag != "For" {
+            return added;
+        }
+        for prop in &node.props {
+            let ("as" | "index", LayoutPropValue::Keyword(name)) =
+                (prop.name.as_str(), &prop.value)
+            else {
+                continue;
+            };
+            if self.written.insert(name.clone()) {
+                added.written.push(name.clone());
+            }
+            // Only a kebab-case name has a second spelling. Camel-casing
+            // `I` as well would give `i`, and a misspelt binder would then
+            // still bind the uses of the right one.
+            let camel = name.contains('-').then(|| to_camel_case_first_lower(name));
+            for spelling in std::iter::once(name.clone()).chain(camel) {
+                if self.in_expressions.insert(spelling.clone()) {
+                    added.in_expressions.push(spelling);
+                }
+            }
+        }
+        added
+    }
+
+    fn unbind(&mut self, added: Bound) {
+        for name in added.written {
+            self.written.remove(&name);
+        }
+        for name in added.in_expressions {
+            self.in_expressions.remove(&name);
+        }
+    }
+}
+
+struct NameCheck<'a> {
     component: &'a str,
     /// Every slot, kebab-case and camelCase.
     slot_names: HashSet<String>,
+    /// Every emit, kebab-case and camelCase.
+    emit_names: HashSet<String>,
     /// `Tag[part]` / `Tag#n` segments from the root to the node visited,
     /// the call-site path format of the resolver's `SlotBindingMissing`.
     path: Vec<String>,
@@ -1407,15 +1502,15 @@ struct BareNameCheck<'a> {
     errors: &'a mut Vec<CompileError>,
 }
 
-impl BareNameCheck<'_> {
+impl NameCheck<'_> {
     /// Whether `word` names a slot: as written, or in camelCase.
     fn is_slot(&self, word: &str) -> bool {
         self.slot_names.contains(word) || self.slot_names.contains(&to_camel_case_first_lower(word))
     }
 
     /// Visit `node`, the `position`-th child of its parent (`None` for the
-    /// root), with `loops` the `For` bindings in scope.
-    fn visit(&mut self, node: &LayoutNode, position: Option<usize>, loops: &mut HashSet<String>) {
+    /// root), with `scope` holding the `For` bindings in scope.
+    fn visit(&mut self, node: &LayoutNode, position: Option<usize>, scope: &mut Scope) {
         let tag = echo(&node.tag);
         self.path.push(match (&node.part_name, position) {
             (Some(part), _) => format!("{tag}[{}]", echo(part)),
@@ -1425,68 +1520,297 @@ impl BareNameCheck<'_> {
 
         let control_flow = matches!(node.tag.as_str(), "For" | "If" | "Else");
         let call_site = !is_primitive(&node.tag) || node.is_child_slot_mount();
-        if !control_flow && !call_site {
-            for prop in &node.props {
-                let LayoutPropValue::Keyword(word) = &prop.value else {
-                    continue;
-                };
-                if is_keyword_literal(&node.tag, &prop.name, word)
-                    || loops.contains(word)
-                    || self.is_slot(word)
-                {
-                    continue;
+        for prop in &node.props {
+            match &prop.value {
+                LayoutPropValue::Keyword(word) if !control_flow && !call_site => {
+                    if is_keyword_literal(&node.tag, &prop.name, word)
+                        || scope.written.contains(word)
+                        || self.is_slot(word)
+                    {
+                        continue;
+                    }
+                    self.unbound(&node.tag, &prop.name, word, scope);
                 }
-                self.unbound(&node.tag, &prop.name, word);
+                LayoutPropValue::Expr(text) => {
+                    self.expression(&node.tag, &prop.name, text, scope);
+                }
+                _ => {}
             }
         }
 
         // A `For`'s own props are evaluated outside it; only its children
-        // see its `as:` and `index:`. The scope is one set for the whole
-        // walk, changed in place: a `For` adds the names it binds that are
-        // not bound yet, and takes them out after its children. Copying it
-        // at every `For` cost O(depth × loops × scope); with 20,000 repeated
-        // `as:` over 20,000 nested loops, 18 s (#22424 review).
-        let mut added = Vec::new();
-        if node.tag == "For" {
-            for prop in &node.props {
-                if let ("as" | "index", LayoutPropValue::Keyword(name)) =
-                    (prop.name.as_str(), &prop.value)
-                {
-                    if !loops.contains(name) {
-                        loops.insert(name.clone());
-                        added.push(name.clone());
-                    }
-                }
-            }
-        }
+        // see its `as:` and `index:`.
+        let added = scope.bind(node);
         for (index, child) in node.children.iter().enumerate() {
-            self.visit(child, Some(index), loops);
+            self.visit(child, Some(index), scope);
         }
-        for name in added {
-            loops.remove(&name);
-        }
+        scope.unbind(added);
         self.path.pop();
     }
 
-    fn unbound(&mut self, tag: &str, prop: &str, word: &str) {
+    /// Resolve every identifier of the expression `text`, the value of
+    /// `prop` on a node tagged `tag`.
+    fn expression(&mut self, tag: &str, prop: &str, text: &str, scope: &Scope) {
+        let tokens = expression_tokens(text);
+        let at = |i: usize| tokens.get(i).copied();
+        // How many `[` are open. A string anywhere inside one is a member
+        // read spelt as an index, however it is reached (`[0 || "x"]`): the
+        // grammar has no array literals to make it anything else.
+        let mut open = 0usize;
+        let mut i = 0;
+        while let Some(token) = at(i) {
+            i += 1;
+            match token {
+                ExprToken::Punct('[') => open += 1,
+                ExprToken::Punct(']') => open = open.saturating_sub(1),
+                ExprToken::Str if open > 0 => self.report(ErrorKind::UnboundName, |check| {
+                    format!(
+                        "{} indexes with a string literal, which reads a member — no slot or \
+                         `For` binding has members",
+                        check.site(tag, prop, text, "an index")
+                    )
+                }),
+                ExprToken::Punct('.') => {
+                    if let Some(ExprToken::Name(member)) = at(i) {
+                        i += 1;
+                        self.report(ErrorKind::UnboundName, |check| {
+                            format!(
+                                "{} cannot be resolved — no slot or `For` binding has members",
+                                check.site(tag, prop, text, &format!("member `.{}`", echo(member)))
+                            )
+                        });
+                    }
+                }
+                ExprToken::Name(word) => match (at(i), at(i + 1)) {
+                    // `slot: x`, `emit: x`: a declared name of that kind.
+                    (Some(ExprToken::Punct(':')), Some(ExprToken::Name(name))) => {
+                        i += 2;
+                        self.reference(tag, prop, text, (word, name));
+                    }
+                    _ => {
+                        if !matches!(word, "true" | "false")
+                            && !scope.in_expressions.contains(word)
+                            && !self.slot_names.contains(word)
+                        {
+                            self.report(ErrorKind::UnboundName, |check| {
+                                let shown = echo(word);
+                                let candidates =
+                                    check.slot_names.iter().chain(&scope.in_expressions);
+                                format!(
+                                    "{} is not bound — no enclosing `For` binds it and \
+                                     {}.mil declares no slot `{shown}`{}",
+                                    check.site(tag, prop, text, &format!("name `{shown}`")),
+                                    echo(check.component),
+                                    did_you_mean(word, candidates),
+                                )
+                            });
+                        }
+                    }
+                },
+                ExprToken::Str | ExprToken::Number | ExprToken::Punct(_) => {}
+            }
+        }
+    }
+
+    /// The operand `keyword: name` inside an expression.
+    fn reference(&mut self, tag: &str, prop: &str, text: &str, (keyword, name): (&str, &str)) {
+        let (kind, declared, noun) = match keyword {
+            "slot" => (ErrorKind::UnknownSlot, &self.slot_names, "slot"),
+            "emit" => (ErrorKind::UnknownEmit, &self.emit_names, "emit"),
+            // `layout:` and `pkg:` are keywords, not bindings.
+            _ => {
+                return self.report(ErrorKind::UnboundName, |check| {
+                    format!(
+                        "{} is not bound — only `slot:` and `emit:` take a name",
+                        check.site(tag, prop, text, &format!("name `{}`", echo(keyword)))
+                    )
+                });
+            }
+        };
+        if declared.contains(name) {
+            return;
+        }
+        self.report(kind, |check| {
+            let declared = if keyword == "slot" {
+                &check.slot_names
+            } else {
+                &check.emit_names
+            };
+            let shown = echo(name);
+            format!(
+                "{} is not declared — {}.mil declares no {noun} `{shown}`{}",
+                check.site(tag, prop, text, &format!("`{keyword}: {shown}`")),
+                echo(check.component),
+                did_you_mean(name, declared),
+            )
+        });
+    }
+
+    /// Where a finding about an expression is: `` `C` layout: <what> in the
+    /// expression `…` of `Tag ( prop: … )` at Path ``.
+    fn site(&self, tag: &str, prop: &str, text: &str, what: &str) -> String {
+        format!(
+            "`{}` layout: {what} in the expression `{}` of `{} ( {}: … )` at {}",
+            echo(self.component),
+            printable(&echo(text)),
+            echo(tag),
+            echo(prop),
+            self.path.join(" > "),
+        )
+    }
+
+    /// Push one finding, or only count it once the cap is reached: the
+    /// message is not even built then.
+    fn report(&mut self, kind: ErrorKind, message: impl FnOnce(&Self) -> String) {
         if self.reported >= MAX_UNBOUND_REPORTS {
             self.omitted += 1;
             return;
         }
         self.reported += 1;
-        let component = echo(self.component);
-        let (tag, prop, word) = (echo(tag), echo(prop), echo(word));
-        self.errors.push(CompileError {
-            kind: ErrorKind::UnboundName,
-            message: format!(
+        let message = message(self);
+        self.errors.push(CompileError { kind, message });
+    }
+
+    fn unbound(&mut self, tag: &str, prop: &str, word: &str, scope: &Scope) {
+        self.report(ErrorKind::UnboundName, |check| {
+            let suggestion = did_you_mean(word, check.slot_names.iter().chain(&scope.written));
+            let component = echo(check.component);
+            let (tag, prop, word) = (echo(tag), echo(prop), echo(word));
+            format!(
                 "`{component}` layout: bare name `{word}` in `{tag} ( {prop}: {word} )` at {path} \
                  is not bound — no enclosing `For` binds it and {component}.mil declares no slot \
                  `{word}`. Declare `slot {word} : …` in {component}.mil, bind it with \
-                 `For ( …, as: {word} )`, or quote it as a string literal \"{word}\"",
-                path = self.path.join(" > "),
-            ),
+                 `For ( …, as: {word} )`, or quote it as a string literal \"{word}\"{suggestion}",
+                path = check.path.join(" > "),
+            )
         });
     }
+}
+
+/// `text` with unprintable characters escaped, control and bidirectional
+/// formatting ones alike: an expression holds string literals, which may
+/// carry any character but a newline, and a diagnostic must stay one line
+/// that cannot drive or reorder a terminal (CWE-117). Quotes and
+/// backslashes are left as written.
+fn printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '"' | '\'' | '\\') {
+            out.push(c);
+        } else {
+            out.extend(c.escape_debug());
+        }
+    }
+    out
+}
+
+/// One token of expression text, as far as name resolution needs it.
+#[derive(Clone, Copy)]
+enum ExprToken<'a> {
+    Name(&'a str),
+    Number,
+    Str,
+    Punct(char),
+}
+
+/// Split expression text into tokens, dropping whitespace.
+///
+/// This mirrors `moslayout.tokens`: a NAME is letters and digits with `-`
+/// joining two parts (`selected-index`; there is no subtraction), and a
+/// NUMBER owns its decimal point, so `1.5` is not a member read. It does not
+/// call [`tokenize`], because the inliner can write text the lexer refuses (a
+/// negative number bound into a callee expression). Any input is read; an
+/// unterminated string runs to the end.
+fn expression_tokens(text: &str) -> Vec<ExprToken<'_>> {
+    let bytes = text.as_bytes();
+    let part = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        let start = i;
+        i += c.len_utf8();
+        if c == '"' {
+            let mut escaped = false;
+            while let Some(c) = text[i..].chars().next() {
+                i += c.len_utf8();
+                match c {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    '"' => break,
+                    _ => {}
+                }
+            }
+            out.push(ExprToken::Str);
+        } else if c.is_ascii_alphabetic() || c == '_' {
+            while i < bytes.len()
+                && (part(bytes[i])
+                    || (bytes[i] == b'-'
+                        && bytes.get(i + 1).is_some_and(|b| b.is_ascii_alphabetic())))
+            {
+                i += 1;
+            }
+            out.push(ExprToken::Name(&text[start..i]));
+        } else if c.is_ascii_digit() {
+            while i < bytes.len()
+                && (bytes[i].is_ascii_digit()
+                    || (bytes[i] == b'.' && bytes.get(i + 1).is_some_and(u8::is_ascii_digit)))
+            {
+                i += 1;
+            }
+            out.push(ExprToken::Number);
+        } else if !c.is_whitespace() {
+            out.push(ExprToken::Punct(c));
+        }
+    }
+    out
+}
+
+/// Longest word, and most candidates, a suggestion is sought for: the
+/// distance table is quadratic in text a layout's author chose.
+const MAX_SUGGESTED_FROM: usize = 64;
+const MAX_CANDIDATES: usize = 200;
+
+/// `; did you mean `x`?` for the candidate within `max(1, length / 3)` edits
+/// of `word`, or nothing. Ties go to the first in string order, so the
+/// message does not depend on hash order.
+///
+/// No crate this one already depends on offers an edit distance, so it is
+/// here: optimal string alignment, in which a swap of neighbours (`titel`)
+/// is one edit.
+fn did_you_mean<'a>(word: &str, candidates: impl IntoIterator<Item = &'a String>) -> String {
+    let written: Vec<char> = word.chars().take(MAX_SUGGESTED_FROM + 1).collect();
+    let candidates: Vec<&String> = candidates.into_iter().take(MAX_CANDIDATES + 1).collect();
+    if written.len() > MAX_SUGGESTED_FROM || candidates.len() > MAX_CANDIDATES {
+        return String::new();
+    }
+    let allowed = (written.len() / 3).max(1);
+    candidates
+        .into_iter()
+        .filter(|c| c.len() <= MAX_SUGGESTED_FROM && c.as_str() != word)
+        .map(|c| (edit_distance(&written, c), c))
+        .filter(|(edits, _)| *edits <= allowed)
+        .min()
+        .map(|(_, c)| format!("; did you mean `{c}`?"))
+        .unwrap_or_default()
+}
+
+/// Optimal string alignment distance, keeping three rows of the usual table.
+fn edit_distance(a: &[char], b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut before_last = vec![0; b.len() + 1];
+    let mut last: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let substitute = last[j - 1] + usize::from(a[i - 1] != b[j - 1]);
+            row[j] = substitute.min(last[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(before_last[j - 2] + 1);
+            }
+        }
+        before_last = std::mem::replace(&mut last, row);
+    }
+    last[b.len()]
 }
 
 /// `display-name` → `displayName`: the camelCase form the emitters give a
@@ -4676,7 +5000,7 @@ mod bare_name_tests {
         );
         let summary = &unbound[MAX_UNBOUND_REPORTS].message;
         assert!(
-            summary.contains("7 more unbound bare names omitted"),
+            summary.contains("7 more unbound names omitted"),
             "{summary}"
         );
         let first = &unbound[0].message;
@@ -4804,7 +5128,7 @@ mod bare_name_tests {
                 },
             };
             let mut errors = Vec::new();
-            check_bare_names(&def, &HashSet::new(), &mut errors);
+            check_names(&def, &HashSet::new(), &HashSet::new(), &mut errors);
             assert!(errors.is_empty(), "{tag} {prop}: {errors:?}");
         }
         check(

@@ -506,7 +506,7 @@ type system.
 
   | written | must be | else |
   |---|---|---|
-  | `name` | `true` / `false`; an `as:`/`index:` binding of an enclosing `For` (as written, or its camelCase form); or a slot (declared spelling or its camelCase form) | `UnboundName` |
+  | `name` | `true` / `false`; an `as:`/`index:` binding of an enclosing `For` (as written, or the camelCase form of a kebab-case one); or a slot (declared spelling or its camelCase form) | `UnboundName` |
   | `slot: name` | a slot, either spelling | `UnknownSlot` |
   | `emit: name` | a declared emit, either spelling | `UnknownEmit` |
   | `layout: name`, `pkg: name` | nothing | `UnboundName` |
@@ -524,9 +524,15 @@ type system.
   grammar has no calls, and no emitter defines a global an expression
   may read.
 
-  The loop-binding camelCase form is accepted because the package
-  inliner writes it: a consumer's `note-type` passed into a callee
+  A loop binding's camelCase form is its second spelling only when the
+  name is kebab-case (`index: I` does not bind `i`). It is accepted
+  because the package inliner writes it: a consumer's `note-type` passed into a callee
   expression arrives as `noteType`.
+
+  For a package component the resolver looks for the free names first
+  (between `analyze` and `validate`), so they are still reported as
+  `UndeclaredExpressionIdentifier` with the package and component; the
+  validator then refuses the rest.
 
   The diagnostic names the identifier, the expression, the prop and the
   node path, and, when a declared slot or binding in scope is within

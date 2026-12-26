@@ -2396,25 +2396,45 @@ impl LayoutPackageResolver {
         let mll_src = read_component_source(pkg, comp, &mll_path)?;
         self.charge_read(mll_src.len(), &[(pkg.to_string(), comp.to_string())])?;
         let slots = &model.interface.slots;
-        let mut layout_out = moslayout_compiler::compile(&mll_src, Some(&model.descriptor_json))
-            .map_err(|errs| LayoutResolveError::NestedCompileError {
+        // `moslayout_compiler::compile`, taken in its three steps so that the
+        // free names of an expression can be looked for between them. The
+        // validator refuses those too (#23011), but only the resolver can say
+        // which package and component wrote one, once per name, so it goes
+        // first. The validator still runs on everything after it.
+        let nested_error =
+            |errs: Vec<moslayout_compiler::CompileError>| LayoutResolveError::NestedCompileError {
                 package: pkg.to_string(),
                 component: comp.to_string(),
                 detail: bounded_detail(format!("{errs:?}")),
+            };
+        let mut def = moslayout_compiler::parse_layout(&mll_src)
+            .map_err(|message| {
+                nested_error(vec![moslayout_compiler::CompileError {
+                    kind: moslayout_compiler::ErrorKind::InternalError,
+                    message,
+                }])
+            })
+            .and_then(|ast| {
+                moslayout_compiler::analyze(&ast).map_err(|error| nested_error(vec![error]))
             })?;
+        let child_mount = find_child_mount(&def.root);
+        let (errors, omitted) =
+            check_callee_expressions(pkg, comp, &def.root, slots, child_mount.as_deref());
+        if let Some(error) = combine_errors(errors, omitted) {
+            return Err(error);
+        }
+        moslayout_compiler::validate(&def, Some(&model.descriptor_json)).map_err(nested_error)?;
 
-        // The layout validator treats an expression as opaque text, skips the
-        // bare NAMEs at call sites (it cannot see the mounted component's
-        // `one-of` values; outside call sites it rejects an unbound one as
-        // `UnboundName`), and allows a mount slot to be read anywhere, so all
-        // three are checked here, once per component, before the layout is
-        // ever inlined.
-        let child_mount = find_child_mount(&layout_out.def.root);
-        let nested = self.nested_interfaces(pkg, comp, &layout_out.def.root)?;
+        // The layout validator skips the bare NAMEs at call sites (it cannot
+        // see the mounted component's `one-of` values; outside call sites it
+        // rejects an unbound one as `UnboundName`), and allows a mount slot to
+        // be read anywhere, so both are checked here, once per component,
+        // before the layout is ever inlined.
+        let nested = self.nested_interfaces(pkg, comp, &def.root)?;
         let (scope_errors, omitted) = check_callee_scope(
             pkg,
             comp,
-            &mut layout_out.def.root,
+            &mut def.root,
             slots,
             child_mount.as_deref(),
             &nested,
@@ -2423,10 +2443,10 @@ impl LayoutPackageResolver {
             return Err(error);
         }
 
-        let bytes = tree_bytes(&layout_out.def.root);
+        let bytes = tree_bytes(&def.root);
         let required = required_slot_names(slots, child_mount.as_deref());
         let mut mentioned = HashSet::new();
-        mentioned_names(&layout_out.def.root, &mut mentioned);
+        mentioned_names(&def.root, &mut mentioned);
         let default_bindings = build_default_binding_map(slots, &mentioned);
         let bindable = slots
             .iter()
@@ -2436,7 +2456,7 @@ impl LayoutPackageResolver {
         let resolved = ResolvedComponent {
             bytes,
             required,
-            layout: layout_out.def,
+            layout: def,
             default_bindings,
             interface: Arc::clone(&model.interface),
             bindable,
@@ -4976,24 +4996,42 @@ fn check_callee_scope(
     child_mount: Option<&str>,
     nested: &NestedInterfaces,
 ) -> (Vec<LayoutResolveError>, usize) {
-    // Both spellings of every slot, built once: lookups are per name, and a
-    // layout can hold thousands of names.
-    let mut by_name = HashMap::with_capacity(slots.len() * 2);
-    for slot in slots {
-        by_name.insert(slot.name.clone(), slot.name.clone());
-        by_name.insert(to_camel_case_first_lower(&slot.name), slot.name.clone());
-    }
-    let mut scope = CalleeScope {
-        pkg,
-        comp,
-        by_name,
-        child_mount,
-        nested,
-        errors: Vec::new(),
-        omitted: 0,
-        reported: HashSet::new(),
-    };
+    let mut scope = CalleeScope::new(pkg, comp, slots, child_mount, nested);
     scope.visit(root, &mut HashSet::new());
+    (scope.errors, scope.omitted)
+}
+
+/// The part of [`check_callee_scope`] that needs only the component's own
+/// interface: every name inside an expression. It changes nothing and loads
+/// nothing, so it can run before the layout is validated.
+fn check_callee_expressions(
+    pkg: &str,
+    comp: &str,
+    root: &LayoutNode,
+    slots: &[mosmodel_compiler::SlotDecl],
+    child_mount: Option<&str>,
+) -> (Vec<LayoutResolveError>, usize) {
+    fn walk(scope: &mut CalleeScope<'_>, node: &LayoutNode, loops: &mut HashSet<String>) {
+        for prop in &node.props {
+            if let LayoutPropValue::Expr(text) = &prop.value {
+                scope.visit_expression(text, loops);
+            }
+        }
+        let added = bind_loop(node, loops);
+        for child in &node.children {
+            walk(scope, child, loops);
+        }
+        unbind_loop(loops, added);
+    }
+    // Expressions never ask what a call site mounts.
+    let nested = NestedInterfaces {
+        pkg: pkg.to_string(),
+        exports: Exports::default(),
+        slots: HashMap::new(),
+        mounted: Vec::new(),
+    };
+    let mut scope = CalleeScope::new(pkg, comp, slots, child_mount, &nested);
+    walk(&mut scope, root, &mut HashSet::new());
     (scope.errors, scope.omitted)
 }
 
@@ -5022,7 +5060,33 @@ fn quote_expression(text: &str) -> String {
     }
 }
 
-impl CalleeScope<'_> {
+impl<'a> CalleeScope<'a> {
+    fn new(
+        pkg: &'a str,
+        comp: &'a str,
+        slots: &[mosmodel_compiler::SlotDecl],
+        child_mount: Option<&'a str>,
+        nested: &'a NestedInterfaces,
+    ) -> Self {
+        // Both spellings of every slot, built once: lookups are per name, and
+        // a layout can hold thousands of names.
+        let mut by_name = HashMap::with_capacity(slots.len() * 2);
+        for slot in slots {
+            by_name.insert(slot.name.clone(), slot.name.clone());
+            by_name.insert(to_camel_case_first_lower(&slot.name), slot.name.clone());
+        }
+        Self {
+            pkg,
+            comp,
+            by_name,
+            child_mount,
+            nested,
+            errors: Vec::new(),
+            omitted: 0,
+            reported: HashSet::new(),
+        }
+    }
+
     /// The declared slot `name` refers to, matching the kebab-case name or
     /// its camelCase form (`selected-index` or `selectedIndex`).
     fn slot_named(&self, name: &str) -> Option<String> {
@@ -7098,6 +7162,30 @@ version = "1"
         ));
     }
 
+    /// #23011: the resolver looks only for free names itself; everything else
+    /// the layout validator refuses in an expression still stops the load.
+    #[test]
+    fn a_member_read_in_a_package_expression_is_refused_by_the_validator() {
+        for expr in ["title.length", "title[\"length\"]"] {
+            let (_tmp, resolver) = card_package(
+                "component Card { slot title : text ; }",
+                &format!("layout Card {{ If ( when: ( {expr} ) ) {{ Text ( content: \"y\" ) }} }}"),
+            );
+            let mut layout =
+                consumer_layout("layout ProbeApp { pkg::mosaic-pkg-lib::Card ( title: \"x\" ) }");
+
+            let error = only(resolver.resolve(&mut layout).expect_err(expr));
+            assert!(
+                matches!(
+                    &error,
+                    LayoutResolveError::NestedCompileError { detail, .. }
+                        if detail.contains("has members") || detail.contains("have members")
+                ),
+                "{expr}: {error:?}"
+            );
+        }
+    }
+
     /// Finding 3: a call-site prop that names no callee slot is not a
     /// binding. Before, `row: slot: x` turned the loop's `row.title` into
     /// `x.title`.
@@ -7107,7 +7195,7 @@ version = "1"
             "component Card { slot rows : list<list<text>> ; }",
             r#"layout Card { Column [ card ] {
   For ( each: slot: rows , as: row ) {
-    If ( when: ( row.title ) ) { Text ( content: "t" ) }
+    If ( when: ( row[0] ) ) { Text ( content: "t" ) }
   }
 } }"#,
         );
@@ -7119,7 +7207,7 @@ version = "1"
         let if_node = &layout.root.children[0].children[0];
         assert_eq!(
             if_node.props[0].value,
-            LayoutPropValue::Expr("( row . title )".to_string())
+            LayoutPropValue::Expr("( row [ 0 ] )".to_string())
         );
     }
 

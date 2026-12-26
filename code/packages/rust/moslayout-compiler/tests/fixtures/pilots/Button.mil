@@ -1,0 +1,26 @@
+// Button.mil — interface for the toolkit's Button component.
+//
+// Wraps the kernel `HostButton` with a Bootstrap-shaped variant system
+// (primary / secondary / success / danger / warning / info / light /
+// dark) and size system (sm / md / lg). The actual variant colors live
+// in Button.{theme}.msl part definitions; this .mil just declares the
+// surface.
+
+component Button {
+  // Visible label text. Required.
+  slot label : text ;
+
+  // Variant keyword. The base style is primary when the host omits
+  // this slot; the closed type rejects unknown values.
+  slot variant : one-of primary secondary success danger warning info light dark ;
+
+  // Size keyword. The base style is md when the host omits this slot.
+  slot size : one-of sm md lg ;
+
+  // Disabled state. When true, the button paints disabled and stops
+  // firing onClick.
+  slot disabled : bool ;
+
+  // Click event. Forwarded from the underlying HostButton.
+  emit onClick ;
+}

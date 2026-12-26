@@ -1,0 +1,60 @@
+// SegmentedControl.mil — interface for the toolkit's SegmentedControl.
+//
+// A row of mutually exclusive options, exactly one of which is selected.
+// iOS's `UISegmentedControl`, macOS's `NSSegmentedControl`, Material's
+// segmented button, WinUI's `Segmented`. It is the most generic widget
+// both shipping Mosaic apps own: Engram switches Decks / Study / Browse /
+// Add / Stats / Options with one, and TaskApp switches List / Board /
+// Sheet / Calendar / Notes / Timeline with another (#14016, #14063).
+//
+// How it differs from its neighbours
+// ----------------------------------
+//
+//   ButtonGroup       a row of buttons, no selection       (actions)
+//   Tabs              a row of headers + one body panel    (navigation + content)
+//   SegmentedControl  a row of options, one selected       (a choice, no body)
+//
+// Tabs owns a body; a segmented control does not. The host decides what
+// the selection changes, which may be a whole screen.
+//
+// How the selected option reaches a screen reader
+// ------------------------------------------------
+//
+// Through the platform's own selected state: every option is a
+// `HostButton ( selected : … )` (UI86), which lowers to `aria-pressed`,
+// `.isSelected`, `Semantics(selected:)`, `semantics { selected }`,
+// `Accessible.checked`, or a SelectionItem automation peer on WinUI.
+//
+// Until 0.15 each option was a `[label, accessible-name]` pair and the
+// host wrote the state into the name ("Board, selected"), because the
+// kernel had no selected state and the layout language cannot concatenate
+// strings. That stand-in is gone: `options` is a plain list of labels,
+// and the label is the accessible name.
+
+component SegmentedControl {
+  // The option labels, in order. Each label is also the option's
+  // accessible name; the selected state is announced separately.
+  slot options : list<text> ;
+
+  // Index of the selected option, or -1 for none. Host-owned: the
+  // component never changes it, it only reports activations.
+  slot selected-index : number ;
+
+  // Stack the options vertically instead of in a row. For narrow
+  // layouts: Engram's touch shell stacks its screen switcher because six
+  // options side by side overflow a phone-width screen (#15432).
+  //
+  // A bool, not `one-of horizontal vertical`: a layout `If` on a bool slot
+  // is the form every backend already lowers (Engram's show-*-screen
+  // flags), whereas no layout anywhere compares a one-of slot to a string.
+  slot vertical : bool ;
+
+  // Disables every option at once. A partly-disabled segmented control
+  // is a different widget (a toolbar), so there is no per-option flag.
+  slot disabled : bool ;
+
+  // Fired when the user activates an option. Payload is its index.
+  // Activating the already-selected option still fires; whether that
+  // means anything is the host's decision, not the component's.
+  emit onSelect ( index : number ) ;
+}
