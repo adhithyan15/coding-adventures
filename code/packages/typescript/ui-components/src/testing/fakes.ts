@@ -70,7 +70,8 @@ export interface Drawing {
  */
 export function fakeCanvas(
   options: { ratio?: number; failOn?: string; style?: Record<string, unknown> } = {},
-): CanvasHost & Drawing & { readonly observeResize: ReturnType<typeof fakeResize> } {
+): CanvasHost &
+  Drawing & { readonly observeResize: ReturnType<typeof fakeResize>; readonly frames: ReturnType<typeof fakeFrames> } {
   const calls: [string, unknown[]][] = [];
   const context = new Proxy<Record<string, unknown>>(
     {},
@@ -89,6 +90,7 @@ export function fakeCanvas(
     calls,
     ...fakeTableHost(options.style),
     observeResize: fakeResize(),
+    frames: fakeFrames(),
     canvas: {
       context: () => context as unknown as CanvasRenderingContext2D,
       pixelRatio: () => options.ratio ?? 1,

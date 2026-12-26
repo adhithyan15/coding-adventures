@@ -66,6 +66,7 @@ const host = {
   dragTarget: document,
   computedStyle,
   observeResize,
+  frames,
   canvas: { context: (c: HTMLCanvasElement) => c.getContext("2d"), pixelRatio: () => window.devicePixelRatio },
 };
 const now = () => new Date(); // CalendarView's `now`
@@ -73,8 +74,8 @@ const now = () => new Date(); // CalendarView's `now`
 
 The tables read the computed properties `direction`, `--panel-bg`,
 `--body-text`, `--panel-header`, `--tab-active-text`, `--panel-border` and
-`--sans`, and no other. A resize report is only remembered; the next draw uses
-it.
+`--sans`, and no other. A canvas table redraws after its container is resized,
+at most once per animation frame.
 
 ### TabList
 

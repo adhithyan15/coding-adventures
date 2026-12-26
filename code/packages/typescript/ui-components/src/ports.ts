@@ -15,7 +15,7 @@
  * | `computedStyle` | tables, `useCanvasTheme` | `window.getComputedStyle` |
  * | `observeResize` | canvas tables | `ResizeObserver` |
  * | `canvas` | canvas tables | `getContext("2d")`, `devicePixelRatio` |
- * | `frames` | the animation hooks | `performance.now`, `requestAnimationFrame` |
+ * | `frames` | canvas tables, the animation hooks | `performance.now`, `requestAnimationFrame` |
  * | `matchMedia` | `useReducedMotion` | `window.matchMedia` |
  * | `now` | `CalendarView` | `() => new Date()` |
  *
@@ -68,9 +68,9 @@ export type ComputedStyle = (element: Element) => ComputedStyleValues;
  * changes, until the returned function is called. That function may be called
  * more than once.
  *
- * A host may report as often as it likes: `CanvasTable` only remembers the
- * last width, and uses it the next time it draws, so a storm of reports
- * renders nothing (CWE-400).
+ * A host may report as often as it likes: `CanvasTable` keeps the last width
+ * and redraws at most once per animation frame, so a storm of reports costs
+ * one redraw a frame (CWE-400).
  *
  * Browser, at the app boundary:
  *
@@ -114,11 +114,13 @@ export interface TableHost {
  * What a canvas table needs.
  *
  * Browser, at the app boundary:
- * `const host = { dragTarget: document, computedStyle, canvas, observeResize };`
+ * `const host = { dragTarget: document, computedStyle, canvas, observeResize, frames };`
  */
 export interface CanvasHost extends TableHost {
   readonly canvas: CanvasSurface;
   readonly observeResize: ObserveResize;
+  /** Paces the redraws that follow a resize. */
+  readonly frames: FrameScheduler;
 }
 
 /**

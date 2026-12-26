@@ -272,14 +272,68 @@ describe("observeResize faults", () => {
     expect([safeCanvasWidth(0, 7), safeCanvasWidth(-1, 7)]).toEqual([0, 7]);
   });
 
-  it("CWE-400: a storm of reports draws nothing until something else changes", () => {
+  const draws = (host: ReturnType<typeof fakeCanvas>): number =>
+    host.calls.filter(([name]) => name === "setTransform").length;
+  const flexible = [{ id: "n", header: "N", accessor: "name" as const }];
+
+  it("one resize redraws once, at the new width, when the frame runs", () => {
     const host = fakeCanvas();
-    render(<CanvasTable host={host} columns={columns} data={data} />);
-    const drawn = host.calls.length;
+    const { container } = render(<CanvasTable host={host} columns={flexible} data={data} />);
+    const before = draws(host);
+    act(() => host.observeResize.report(640));
+    expect([draws(host) - before, host.frames.pending()]).toEqual([0, 1]);
+    act(() => host.frames.step(16));
+    expect([draws(host) - before, host.frames.pending()]).toEqual([1, 0]);
+    expect(container.querySelector("canvas")!.style.width).toBe("640px");
+  });
+
+  it("CWE-400: a storm of 100,000 reports in one frame redraws once, clamped", () => {
+    const host = fakeCanvas();
+    const { container } = render(<CanvasTable host={host} columns={flexible} data={data} />);
+    const before = draws(host);
     act(() => {
       for (let width = 0; width < 100_000; width++) host.observeResize.report(width);
     });
-    expect(host.calls.length).toBe(drawn);
+    expect(host.frames.pending()).toBe(1);
+    act(() => host.frames.step(16));
+    expect(draws(host) - before).toBe(1);
+    expect(container.querySelector("canvas")!.style.width).toBe(`${MAX_CANVAS_WIDTH}px`);
+    act(() => host.observeResize.report(500));
+    act(() => host.frames.step(16));
+    expect(draws(host) - before).toBe(2);
+  });
+
+  it("CWE-20: a report that changes nothing, or is not a width, asks for no frame", () => {
+    const host = fakeCanvas();
+    render(<CanvasTable host={host} columns={flexible} data={data} />);
+    act(() => {
+      for (const width of [800, -1, Number.NaN, Infinity]) host.observeResize.report(width);
+    });
+    expect(host.frames.pending()).toBe(0);
+  });
+
+  it("CWE-404, CWE-672: unmounting withdraws the frame, and one that runs anyway does nothing", () => {
+    for (const honoured of [true, false]) {
+      const host = fakeCanvas();
+      const frames = honoured ? host.frames : { ...host.frames, cancel: () => {} };
+      const { unmount } = render(<CanvasTable host={{ ...host, frames }} columns={flexible} data={data} />);
+      act(() => host.observeResize.report(640));
+      const before = draws(host);
+      unmount();
+      expect(host.frames.pending()).toBe(honoured ? 0 : 1);
+      act(() => host.frames.step(16));
+      expect(draws(host)).toBe(before);
+    }
+  });
+
+  it("CWE-755: a frame that cannot be had is reported, and the next resize asks again", () => {
+    const host = fakeCanvas();
+    let requests = 0;
+    const request = (callback: (time: number) => void): number => (++requests === 1 ? lost() : host.frames.request(callback));
+    render(<CanvasTable host={{ ...host, frames: { ...host.frames, request } }} columns={flexible} data={data} />);
+    expect(() => host.observeResize.report(640)).toThrow("surface lost");
+    act(() => host.observeResize.report(500));
+    expect(host.frames.pending()).toBe(1);
   });
 
   it("CWE-404, CWE-672: one subscription, stopped once, and a late report or second stop is harmless", () => {

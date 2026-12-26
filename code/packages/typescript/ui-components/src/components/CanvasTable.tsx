@@ -491,17 +491,38 @@ export function CanvasTable<T>({
 
   const widthRef = useRef(800);
 
-  // The container's width, followed. Only remembered: the next draw uses it,
-  // so however often the host reports, nothing renders (CWE-400).
+  // Counts the redraws that resizing has asked for.
+  const [resized, setResized] = useState(0);
+
+  // The container's width, followed. A report only stores it and asks for one
+  // frame; reports until that frame runs ask for nothing more, so there is at
+  // most one redraw a frame however often the host reports (CWE-400).
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     widthRef.current = container.clientWidth || 800;
 
-    return hostRef.current.observeResize(container, (width) => {
-      widthRef.current = safeCanvasWidth(width, widthRef.current);
+    const { frames, observeResize } = hostRef.current;
+    let pending: number | null = null;
+    let stopped = false;
+    const redraw = () => {
+      pending = null;
+      // A frame that could not be withdrawn may still arrive.
+      if (!stopped) setResized((count) => count + 1);
+    };
+    const stopObserving = observeResize(container, (width) => {
+      const next = safeCanvasWidth(width, widthRef.current);
+      if (stopped || next === widthRef.current) return;
+      widthRef.current = next;
+      if (pending === null) pending = frames.request(redraw);
     });
+
+    return () => {
+      stopped = true;
+      stopObserving();
+      if (pending !== null) frames.cancel(pending);
+    };
   }, []);
 
   // ---------------------------------------------------------------------------
@@ -547,7 +568,7 @@ export function CanvasTable<T>({
     // Build the scene and dispatch it through the paint VM.
     const scene = buildTableScene(columns, data, layouts, logicalW, theme);
     canvasPaintVM.execute(scene, ctx);
-  }, [columns, data, theme, getColumnWidth, resizable, host.canvas]);
+  }, [columns, data, theme, getColumnWidth, resizable, host.canvas, resized]);
 
   useEffect(() => {
     draw();

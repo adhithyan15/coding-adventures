@@ -1202,14 +1202,16 @@ Known gaps the pilot's tests did not need:
 - **`ui-components`** takes two more ports, required like the others:
   `computedStyle(element)`, read only for `direction` and six `--` theme
   properties, and `observeResize(element, onWidth)`, which returns its own
-  stop. A resize report only stores a width, so a storm renders nothing. A
-  resize alone still does not redraw the canvas, as before.
+  stop. `CanvasHost` also takes `frames`: a resized canvas redraws at most once
+  per animation frame, however many reports arrive. Before, a resize alone did
+  not redraw it.
 - **Consumers.** No app uses a table or `useCanvasTheme`, so no app boundary
   gained an implementation; `src/ports.ts` gives the browser lines.
 - **`dom-env`** gained `getBoundingClientRect` (zeros), which made canvas
-  header hit-testing testable. Nothing else was needed: style reads are
-  injected, so CSSOM value normalisation and `cssText` (D-BR05-s8) are still
-  not built.
+  header hit-testing testable. Nothing else was needed, since style reads are
+  injected.
+- **D-BR05-s8 is superseded on style values.** CSSOM specified-value
+  normalisation and `cssText` are deferred until a consumer needs them.
 - **§8 oracle.** jsdom is not a dependency of `dom-env`, since a manifest may
   not newly declare it. Its answers are a checked-in golden with the script
   that writes it, so the test is a regression test, not a live comparison.
