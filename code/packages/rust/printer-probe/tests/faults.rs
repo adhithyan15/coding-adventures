@@ -183,22 +183,25 @@ fn drain_fault(mut port: FakeStatusPort) {
 
 #[test]
 fn input_that_never_goes_quiet_is_refused() {
-    let mut port = FakeStatusPort::default();
-    port.chatter = Some(clean());
-    drain_fault(port);
+    drain_fault(FakeStatusPort {
+        chatter: Some(clean()),
+        ..FakeStatusPort::default()
+    });
     // More waiting than the limit.
-    let mut port = FakeStatusPort::default();
-    port.stale = std::iter::repeat_with(clean)
-        .take(DRAIN_LIMIT.max_bytes / 32 + 1)
-        .collect();
-    drain_fault(port);
+    drain_fault(FakeStatusPort {
+        stale: std::iter::repeat_with(clean)
+            .take(DRAIN_LIMIT.max_bytes / 32 + 1)
+            .collect(),
+        ..FakeStatusPort::default()
+    });
 }
 
 #[test]
 fn a_drain_that_fails_is_refused() {
-    let mut port = FakeStatusPort::default();
-    port.drain_error = Some(QueryError::Disconnected);
-    drain_fault(port);
+    drain_fault(FakeStatusPort {
+        drain_error: Some(QueryError::Disconnected),
+        ..FakeStatusPort::default()
+    });
 }
 
 /// A port that says it is quiet but threw away more than it was allowed.
