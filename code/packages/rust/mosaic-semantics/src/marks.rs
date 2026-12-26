@@ -1,8 +1,8 @@
 //! GENERATED: do not edit by hand. Unicode 17.0.0 General_Category = Mark.
 //!
 //! Copied from the `MARK` table of the in-repo `unicode-normalize` crate
-//! (`src/tables.rs`), so that this crate takes no dependency edge. Ranges are
-//! inclusive and sorted.
+//! (`src/tables.rs`), so that this crate takes no run-time dependency. A test
+//! compares the two on every scalar value. Ranges are inclusive and sorted.
 
 pub(crate) const MARK: &[(u32, u32)] = &[
     (0x0300, 0x036F),

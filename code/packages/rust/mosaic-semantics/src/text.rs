@@ -484,6 +484,20 @@ mod tests {
         }
     }
 
+    /// `marks.rs` is a copy. This fails if it and `unicode-normalize` ever
+    /// disagree about any scalar value.
+    #[test]
+    fn the_mark_table_agrees_with_unicode_normalize() {
+        for c in (0..=0x10_FFFF).filter_map(char::from_u32) {
+            assert_eq!(
+                is_mark(u32::from(c)),
+                unicode_normalize::char::is_combining_mark(c),
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
+    }
+
     /// Exhaustive: every Unicode scalar value, after a visible letter and on
     /// its own. The byte-level `const` decoder must agree with `char`.
     #[test]

@@ -4,7 +4,7 @@ The one semantic tree behind Mosaic accessibility and agent control
 ([UI96](../../../specs/UI96-fake-platforms-and-host-ports.md) section 5.1,
 brick 6). Drawing, platform accessibility and the agent surface read this
 tree. It is a pure in-memory library: no host service, no global, no `unsafe`,
-no dependency.
+no run-time dependency.
 
 ## Where it fits
 
@@ -93,8 +93,8 @@ Each negative control was run: the check was removed and the named test failed.
 
 Residuals: the name rule does not know which code points are unassigned, nor
 every glyph a font may draw blank, so a name of only those is accepted. The
-mark table (`src/marks.rs`) is a copy of `unicode-normalize`'s, with no check
-that the two still agree.
+mark table (`src/marks.rs`) is a copy of `unicode-normalize`'s; a test compares
+the two on every scalar value.
 
 Not applicable: 22 and 59 (no path type and no filesystem use; the capability
 manifest is empty); 79 and 94 (nothing is emitted as markup or code); 362 and
