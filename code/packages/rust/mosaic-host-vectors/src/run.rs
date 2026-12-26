@@ -24,11 +24,12 @@
 //! | `agent` | the agent surface                       | act, back, advance, lifecycle|
 //!
 //! `core` is not input and not an agent. It says the app's logic is right and
-//! nothing about whether a person or an agent can reach it. A step a mode
-//! cannot apply makes that mode `NotLive` without calling its driver.
+//! nothing about whether a person or an agent can reach it.
 //!
 //! Which modes a vector needs follows from its [`Class`]: a core vector needs
-//! `core` only, a UI vector needs input and agent (or what `drive` says). Rank
+//! `core` only, a UI vector needs input and agent (or what `drive` says). A
+//! vector built in code that mixes the two kinds of step is
+//! `NotLive(MixedClasses)` and no driver is called. Rank
 //! results with [`Report::standing`] and count them with [`Summary`].
 //!
 //! A missing driver, an unsupported fixture or a profile the vector does not
@@ -211,8 +212,10 @@ pub enum NotLive {
     Unavailable,
     /// The driver answered [`DriveError::Unsupported`].
     Unsupported,
-    /// A step of the vector cannot be applied in this mode.
-    StepNotInMode,
+    /// The vector mixes `event` steps with `act` or `back` steps, so no mode
+    /// can run it. The parser refuses such a file; this is for one built in
+    /// code.
+    MixedClasses,
 }
 
 /// What was wrong. Closed; carries no text from the vector or the driver.
@@ -394,17 +397,19 @@ pub fn run(
     limits: RunLimits,
 ) -> Report {
     let applies = vector.profiles.includes(profile);
+    let mixed = vector.mixed_at().is_some();
     // Only the two user-facing runs are compared with each other.
     let mut seen: Vec<Observation> = Vec::new();
     let mut run_mode = |mode: DriveMode, driver: Option<&mut dyn Driver>| {
         if !vector.requires(mode) {
             return None;
         }
+        // Before the profile: a malformed vector is reported everywhere.
+        if mixed {
+            return Some(Status::NotLive(NotLive::MixedClasses));
+        }
         if !applies {
             return Some(Status::NotLive(NotLive::ProfileNotListed));
-        }
-        if !vector.steps.iter().all(|step| applies_in(step, mode)) {
-            return Some(Status::NotLive(NotLive::StepNotInMode));
         }
         let Some(driver) = driver else {
             return Some(Status::NotLive(NotLive::NoDriver));
@@ -447,14 +452,6 @@ pub fn run(
         agent,
         status,
     }
-}
-
-/// Whether `mode` can apply `step` at all.
-///
-/// Only events need a rule here. A vector with an `act` or `back` step is a UI
-/// vector, so `core` is never asked to run it in the first place.
-fn applies_in(step: &Step, mode: DriveMode) -> bool {
-    !step.needs_core() || mode == DriveMode::Core
 }
 
 /// One mode's run of one vector.
