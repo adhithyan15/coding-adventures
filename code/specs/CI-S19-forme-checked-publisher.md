@@ -103,12 +103,13 @@ on anonymous fetches is UNVERIFIED.
 This also replaces the products `deploy:check-plan` step: the site table
 enforces the same three prefixes (PF-011).
 
-**The products pull request snapshot** (`gh pr list`) needs a token, so it
-leaves `deploy-products.yml`, together with `pull-requests: read`. It moves to
-the read-only pull request workflow (section 4) or is deleted. The visible cost:
-the published page no longer lists open pull requests. The step is
-`continue-on-error` today, so the build is expected to cope without the file;
-check that in migration step 4.
+**Known product change: the open pull request list.** The products deploy takes
+a snapshot with `gh pr list`, which needs a token. That step is dropped from
+`deploy-products.yml`, together with `pull-requests: read`, so **the published
+page no longer lists open pull requests**. The step is `continue-on-error`
+today, so the build is expected to cope without the file; check that in
+migration step 4. **Follow-up, not yet filed:** restore the list from a source
+that needs no token.
 
 **The deploy input** is what `forme build --deploy-input` already writes, so no
 new manifest format is introduced:
@@ -180,16 +181,18 @@ token appears in one step.
 The rule this shape satisfies (invariant I4, section 5):
 
 > Every step in a job with any write permission is either (a) an inline guard
-> from the fixed allowlist, or (b) a `uses:` at a 40-hex commit that is an
-> ancestor of `main` and differs from `github.sha`. The job has no checkout and
-> no `run` that executes workspace or artifact content.
+> from the fixed allowlist, or (b) a `uses:` that is either (i) a local action of
+> this repository at a 40-hex commit that is an ancestor of `main` and differs
+> from `github.sha`, or (ii) a third-party action at a 40-hex SHA on the
+> checker's exact reviewed allowlist. The job has no checkout and no `run` that
+> executes workspace or artifact content.
 
-For an action in this repository, `main` is this repository's `main`, and the
-checker tests the ancestry. A third-party action such as `download-artifact` is
-not a commit of this repository: for it, the checker's exact list of reviewed
-SHAs stands, and ancestry in its own repository is UNVERIFIED. A pinned commit
-of this repository always differs from `github.sha`, because the workflow at
-`github.sha` contains the pin and no commit can contain its own id.
+"A local action of this repository" means one whose code lives in this
+repository, called as `owner/repo/path@<sha>`; a `./` path is not one, since it
+runs the checkout's own files. `forme-publish` falls under (i), and
+`download-artifact` under (ii). A commit under (i) always differs from
+`github.sha`, because the workflow at `github.sha` contains the pin and no commit
+can contain its own id.
 
 ## 2. The publisher action
 
@@ -536,7 +539,7 @@ Invariants, to be proved by SAT as for the split sites:
 | | statement for this shape |
 |---|---|
 | I1 | publish only if `build` and its verification succeeded in the same run for the same commit |
-| I4 | every step in a job with any write permission is either (a) an inline guard from the fixed allowlist, or (b) a `uses:` at a 40-hex commit that is an ancestor of `main` and differs from `github.sha`; the job has no checkout and no `run` that executes workspace or artifact content |
+| I4 | every step in a job with any write permission is either (a) an inline guard from the fixed allowlist, or (b) a `uses:` that is either (i) a local action of this repository at a 40-hex commit that is an ancestor of `main` and differs from `github.sha`, or (ii) a third-party action at a 40-hex SHA on the checker's exact reviewed allowlist; the job has no checkout and no `run` that executes workspace or artifact content |
 | I5 | every injected failure ends non-success; a re-run neither publishes nor ends green |
 | I7 | only `main` content is published |
 
