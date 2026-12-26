@@ -586,3 +586,58 @@ fn absent_assertions_alone_expect_nothing() {
     );
     assert!(parse(only(&format!("{absent},{present}")).as_bytes()).is_ok());
 }
+
+#[test]
+fn an_accessible_name_can_be_seen_and_cannot_reorder_text() {
+    // As the action target's name, written raw (not as JSON escapes).
+    let named = |name: &str| {
+        full(
+            "\"name\": \"Save\", \"action\"",
+            &format!("\"name\": \"{name}\", \"action\""),
+        )
+    };
+    let path = "$.steps[1].act.name";
+    for bad in [
+        // Every bidi and zero-width control, and other format characters.
+        "Save\u{202e}evil",
+        "a\u{202a}",
+        "a\u{202c}",
+        "a\u{2066}",
+        "a\u{2069}",
+        "a\u{206f}",
+        "a\u{061c}",
+        "a\u{200b}",
+        "a\u{200d}",
+        "a\u{200e}",
+        "a\u{200f}",
+        "a\u{00ad}",
+        "a\u{2060}",
+        "a\u{feff}",
+        "a\u{0600}",
+        "a\u{e0041}",
+        // Line separators, C1 controls and noncharacters.
+        "a\u{2028}",
+        "a\u{0085}",
+        "a\u{fdd0}",
+        "a\u{ffff}",
+        // Nothing to see: blanks, fillers, private use, a bare mark.
+        "\u{3000}",
+        "\u{3164}",
+        "\u{2800}",
+        "\u{fe0f}",
+        "\u{e000}",
+        "\u{0301}",
+    ] {
+        refused(&named(bad), ErrorKind::BadName, path);
+    }
+    for good in [
+        "Save",
+        "+",
+        "保存",
+        "e\u{0301}",
+        "Save \u{1f4be}",
+        "a\u{00a0}b",
+    ] {
+        assert!(parse(named(good).as_bytes()).is_ok(), "{good}");
+    }
+}

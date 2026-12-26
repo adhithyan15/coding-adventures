@@ -1306,6 +1306,11 @@ above leaves open, made narrowly:
 - A required mode that did not run makes the whole vector `not-live`. Every
   dispatched event must carry the actor of the mode that drove it.
 
+**Names.** A target's or node's name has no control, format or bidirectional
+character and at least one visible one. The semantic tree (brick 6) has its
+own rule; the two must converge, and until then this one is the stricter (it
+refuses the zero-width joiner too).
+
 **The actor is not yet evidence.** In brick 1 the driver reports the actor, so
 checking it detects a mis-wired or mislabelled driver and nothing more. In
 brick 8 the actor comes from the host under test's own dispatch or audit

@@ -28,6 +28,7 @@ use std::fmt;
 
 use coding_adventures_bounded_json::{parse_with_depth_limit, JsonErrorKind};
 
+use crate::names::accessible_name;
 use crate::schema::*;
 use crate::{JsonNumber, JsonValue};
 
@@ -309,12 +310,6 @@ fn identifier(text: &str) -> bool {
         |b| b.is_ascii_alphabetic(),
         |b| b.is_ascii_alphanumeric() || b"-_.".contains(&b),
     )
-}
-
-/// An accessible name: something a person or a screen reader could say. It may
-/// be any text, but not blank and without control characters.
-fn accessible_name(text: &str) -> bool {
-    !text.trim().is_empty() && !text.chars().any(char::is_control)
 }
 
 // --- The schema ---------------------------------------------------------------
