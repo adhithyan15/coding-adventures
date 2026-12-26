@@ -52,6 +52,10 @@ exception, which means a check is missing), `Limit`, `Unmodelled`.
 - It models x86-64 CoreCLR on Linux: `\n` newlines and the x86-64 default NaN.
 - Non-ASCII console input is modelled only after `InputEncoding` is Latin-1.
 - `Math` transcendentals use the host libm.
+- An `F` value keeps the width it was made with. Where a JIT would widen a
+  `float32` at a control-flow join, the machine does not; the back end leaves
+  no float on the stack across a branch.
+- `CompareOrdinal`'s undocumented magnitude is modelled for .NET 9 on x86-64.
 - No exception handlers, instance fields, user classes or short branches
   (`br.s`): the back end writes none.
 - No garbage collector: allocations count against the memory ceiling.
