@@ -115,6 +115,10 @@ keeps the packet.
 | Event | `0x04` | 2 | 1 byte at offset 1 | 257 |
 | ISO data | `0x05` | 4 | low 14 bits at offset 2 | 4,096 |
 
+Offsets count from the start of the packet, after the indicator. Two-byte
+lengths are little-endian. Limits reported by a controller are clamped to these
+ceilings before `limits()` returns them or a buffer is sized from them.
+
 `hci-h4` is a sans-I/O framer; `H4Port<L: ByteLink>` wraps it as an `HciPort`.
 
 - The declared length is checked against the ceiling and the configured limit
@@ -124,7 +128,9 @@ keeps the packet.
   `Disconnected`). It never scans forward for something that looks like a
   packet.
 - Recovery: reopen, discard pending input, send the controller reset command and
-  accept only its completion, with a deadline.
+  accept only its completion, with a deadline. Discarding is bounded, before and
+  after the command: at most 8,192 bytes and 1 s in all. Past either bound the
+  open fails.
 - A serial transport without hardware flow control reports that fact; an
   overrun is a framing error like any other.
 
@@ -140,6 +146,13 @@ because a lost event corrupts command and data credits.
 pub enum Security { Open, Wpa2Personal, Wpa3Personal }  // ordered, weakest first
 pub enum Negotiated { Known { security: Security, protected_management: bool }, Unknown }
 
+pub struct NetworkId { pub ssid: Ssid,      // 1 to 32 bytes
+                       pub hidden: bool }   // probe for it by name
+pub enum JoinFailure { NetworkNotFound, WrongCredentials, SecurityModeUnsupported,
+                       ApRejected, ApCapacity, WeakSignal, LinkLost, RadioFault,
+                       Timeout }
+pub enum Confidence { Reported, Inferred }
+
 pub trait WifiStation {
     fn scan(&mut self, filter: &ScanFilter, wait: Wait) -> Result<(), PortError>;
     fn join(&mut self, network: &NetworkId, secret: &Secret, minimum: Security,
@@ -147,18 +160,21 @@ pub trait WifiStation {
     fn leave(&mut self, wait: Wait) -> Result<(), PortError>;
     fn next_event(&mut self, buf: &mut [u8], wait: Wait)
         -> Result<Option<StationEvent>, PortError>;
-        // ScanEntry, ScanDone, Joined{negotiated}, JoinFailed{reason, confidence}, Left{reason}
+        // ScanEntry, ScanDone, Joined{negotiated},
+        // JoinFailed{reason: JoinFailure, confidence: Confidence}, Left{reason}, Overflow{dropped}
 }
 pub trait WifiAccessPoint {
     fn start(&mut self, config: &AccessPointConfig, wait: Wait) -> Result<(), PortError>;
     fn stop(&mut self, wait: Wait) -> Result<(), PortError>;
     fn next_event(&mut self, wait: Wait) -> Result<Option<AccessPointEvent>, PortError>;
-        // Started{channel}, ClientJoined, ClientLeft, ChannelChanged, Stopped{reason}
+        // Started{channel}, ClientJoined, ClientLeft, ChannelChanged, Stopped{reason},
+        // Overflow{dropped}
 }
 pub trait NetDevice {
     fn send(&mut self, frame: &[u8], wait: Wait) -> Result<(), PortError>;
     fn recv(&mut self, buf: &mut [u8], wait: Wait) -> Result<Option<usize>, PortError>;
     fn link_up(&self) -> bool;
+    fn dropped(&self) -> u32;                             // frames lost, saturating
     fn mac_address(&self) -> MacAddress;                 // redacted in Debug
 }
 ```
@@ -179,6 +195,10 @@ pub trait NetDevice {
   The handles are fed by bounded driver-owned queues and share one epoch. No
   read holds anything another handle needs, so a blocking station read cannot
   stall IP, and the holder of the frame handle has no join authority.
+- The hidden flag is PRV00's (its `SetCredentials` message and store). The
+  failure reasons carry PRV00's network error names, plus `RadioFault` and
+  `Timeout`; `WrongCredentials` inferred from a timeout is `Inferred`. A refusal
+  on security grounds is `SecurityModeUnsupported`.
 - `join` returning `Ok` means the request was accepted. The result is exactly
   one of `Joined` or `JoinFailed`.
 - A join never uses security below `minimum` (RAD-F5). The adapter refuses
@@ -510,11 +530,12 @@ it clears. A scripted fault that never fires fails the test.
 | CP-X3 | event or receive queue overflow | counted `Overflow` or drop counter, or epoch ends where state would be corrupted; completion events kept | draining or reopening restores traffic |
 | CP-X4 | call returns (timeout or error) with DMA or a callback still pending; callback from an old epoch; oversize callback length | DMA stopped and confirmed; caller's buffer never touched after return; old callback feeds nothing; length checked before copy | next call, or new epoch, gets only its own data |
 | CP-H1 | H4 garbage, unknown or wrong-direction indicator | epoch ends; nothing delivered | reopen and reset the controller |
-| CP-H2 | length above the ceiling | refused before buffering | as CP-H1 |
+| CP-H2 | length above the ceiling; controller reports limits above it | refused before buffering; limits clamped | as CP-H1 |
 | CP-H3 | truncated packet, stalled body, byte-by-byte delivery | complete packet or timeout; never partial | next packet decodes |
 | CP-H4 | controller stops accepting; serial overrun | `Busy` then deadline; overrun is a framing error | resumes or reopens |
 | CP-H5 | USB length mismatch; full virtual-HCI ring | `Protocol`; epoch ends | reopen |
 | CP-H6 | header length differs from `packet.len()`; write fails part way | mismatch refused before writing; partial write ends the epoch | a correct packet sends; reopen after a partial write |
+| CP-H7 | endless or slow input during the reset after reopen | open fails at the byte or time bound | a quiet, healthy controller opens |
 | CP-W1 | join timeout, wrong secret, network absent | exactly one `JoinFailed` with a reason | correct join works |
 | CP-W2 | access point offers weaker or unknown security, or WPA3 without protected management frames | refused before credentials where possible, else left; `JoinFailed`; link never up, no frame passes | a matching network joins |
 | CP-W3 | disconnection, forged deauthentication, channel move | `Left`, link down, `send` is `NotReady` | rejoin works |
@@ -630,6 +651,11 @@ nRF52840 flash, clock and entropy adapters have no issue yet.
    "empty". Section 6.4 rotates at least three slots, formats the store first
    and reports blank as `Unformatted`. PRV00 section 10 must use the same
    wording; where they differ, section 6.4 governs.
+
+**Follow-up for RAD00.** Its port sketches need the signatures settled here:
+`transmit` returns a `TxId` and takes a deadline in `TxOptions`; calls that can
+block, including `set_filter`, take `Wait`; `WifiFullMacPort` becomes the split
+of section 4. This file does not edit RAD00.
 
 | Question | Default until decided |
 |---|---|
