@@ -241,6 +241,36 @@ mod tests {
         }
     }
 
+    /// Exhaustive, not sampled: every source of up to two characters over one
+    /// representative of each plain-ASCII character class (no backslash, which
+    /// selects the full grammar) lexes the same under both grammars.
+    #[test]
+    fn every_short_plain_ascii_source_lexes_the_same_narrowed_or_not() {
+        let full = _grammar::token_grammar();
+        let narrow = grammar_for("");
+        let alphabet = [
+            'a', 'U', '1', '-', '_', '.', '#', '@', '(', '"', '%', '+', '/', '*', ' ', '\n', '$',
+            '\0', '\u{7f}',
+        ];
+        let sources = std::iter::once(String::new())
+            .chain(alphabet.iter().map(|a| a.to_string()))
+            .chain(
+                alphabet
+                    .iter()
+                    .flat_map(|a| alphabet.iter().map(move |b| format!("{a}{b}"))),
+            );
+        let mut checked = 0;
+        for source in sources {
+            assert_eq!(
+                GrammarLexer::new(&source, &narrow).tokenize(),
+                GrammarLexer::new(&source, &full).tokenize(),
+                "{source:?}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 1 + 19 + 19 * 19);
+    }
+
     // -----------------------------------------------------------------------
     // Helper: collect token (type_, value) pairs excluding EOF.
     // -----------------------------------------------------------------------
