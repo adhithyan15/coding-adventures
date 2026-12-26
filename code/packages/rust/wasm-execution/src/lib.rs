@@ -566,7 +566,10 @@ impl std::error::Error for TrapError {}
 
 impl From<TrapError> for VMError {
     fn from(e: TrapError) -> Self {
-        if e.is_exception {
+        // A resource limit is never catchable, whatever else the error says:
+        // a host function could set both `is_exception` and `limit`, and a
+        // `catch_all` would then resume a program whose meter is spent.
+        if e.is_exception && e.limit.is_none() {
             // `VMError` (`virtual-machine`, a generic cross-language-
             // frontend shared type) has no room for a real struct payload,
             // so both `is_exception` AND (W-next) the exception's real,
@@ -16415,6 +16418,19 @@ mod tests {
     fn test_trap_error_exception_constructor_sets_is_exception_true_new_sets_false() {
         assert!(TrapError::exception("boom").is_exception);
         assert!(!TrapError::new("boom").is_exception);
+    }
+
+    #[test]
+    fn test_a_limit_never_becomes_a_catchable_exception() {
+        let limit = Limit::StepBudget { budget: 7 };
+        let mut both = TrapError::exception_with_payload("boom", 1, 0, 0, vec![]);
+        both.limit = Some(limit);
+        let crossed = vm_error_to_trap_error(VMError::from(both));
+        assert!(!crossed.is_exception);
+        assert!(crossed.exception.is_none());
+        // Control: without the limit it crosses as the exception it is.
+        let plain = TrapError::exception_with_payload("boom", 1, 0, 0, vec![]);
+        assert!(vm_error_to_trap_error(VMError::from(plain)).is_exception);
     }
 
     #[test]
