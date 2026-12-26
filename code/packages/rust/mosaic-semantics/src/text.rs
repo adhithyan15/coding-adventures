@@ -368,6 +368,21 @@ pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
     }
 }
 
+/// Whether `text` may be an accessible name, without building one.
+///
+/// This is the single name rule. Other crates that must judge a name (the
+/// vector parser, for one) call this and keep no copy of their own, so the
+/// rules cannot drift apart.
+///
+/// ```
+/// use mosaic_semantics::{check_accessible_name, TextError};
+/// assert_eq!(check_accessible_name("Save"), Ok(()));
+/// assert_eq!(check_accessible_name(""), Err(TextError::Empty));
+/// ```
+pub fn check_accessible_name(text: &str) -> Result<(), TextError> {
+    check_name(text)
+}
+
 /// A [`Name`] from a literal, checked while compiling: an empty or invisible
 /// literal is a build error. Only a literal is taken:
 ///

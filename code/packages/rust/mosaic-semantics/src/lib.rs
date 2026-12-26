@@ -275,7 +275,8 @@ pub use node::{
 pub use role::{ActionKind, ContainerRole, RiskClass, Role, UnknownAction, UnknownRole};
 pub use roster::{NameSource, Primitive, SemanticsTable, StateKind};
 pub use text::{
-    Name, NameSlot, Origin, Provenance, Text, TextError, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+    check_accessible_name, Name, NameSlot, Origin, Provenance, Text, TextError, NAME_MAX_BYTES,
+    TEXT_MAX_BYTES,
 };
 pub use tree::{Limits, NodeId, Reference, Relation, Renamed, SemanticTree, TreeError};
 pub use view::{AgentNode, TextClasses, ViewText, ViewValue};
