@@ -144,8 +144,10 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * lower floor it must still clear. An explicit per-path entry, not a lowered
  * global floor, so a document that is simply too small still fails by default.
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
+ * CLAUDE.md rule 12 requires Mosaic packages to be sharded whatever their size.
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  "code/packages/rust/mosaic-analyzer/CHANGELOG.md": 0,
   // Four measured version sections; preserve this per-path history floor.
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
   "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
