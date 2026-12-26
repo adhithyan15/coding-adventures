@@ -3,9 +3,10 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out = std::io::stdout().lock();
-    match ingot4_warrant::cli::run(&args, &mut out) {
+    let done = ingot4_warrant::cli::utf8(std::env::args_os().skip(1))
+        .and_then(|args| ingot4_warrant::cli::run(&args, &mut out));
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("ingot4-warrant: {e}");

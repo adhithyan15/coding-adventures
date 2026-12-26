@@ -180,7 +180,9 @@ refuses to fetch past 4 KiB, which is the oracle not voting, not a disagreement.
 
 The same ISA is also written as a Warrant machine
 (`code/programs/rust/ingot4-warrant`, #22229 slice 1). Its `step` equals this model's
-on every input at `W = 12`, rung `checked`. The refinement claims still name the Rust
+on every input at `W = 12`, rung `checked`, under the stated trust base (lowering,
+wiring reader, Tseitin encoding and checkers trusted; `init` and `inv` only tested;
+netlist not bound). The refinement claims still name the Rust
 model, so the first id is not discharged.
 
 ## 6. Acceptance (issue #20805)

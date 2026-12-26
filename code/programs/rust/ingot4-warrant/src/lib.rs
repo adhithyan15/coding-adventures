@@ -34,6 +34,11 @@
 //! Rust-model-to-AIG encoding, Tseitin and the certificate checkers are right, no input makes
 //! the two differ. It says **nothing about the netlist** (the whole-CPU refinement still names
 //! the Rust model), nothing about PF46, and `init`/`inv` are only tested.
+//!
+//! The trust base also holds third-party code. The direct dependencies are all in this
+//! repository, but `warrant-grammar` uses `grammar-tools`, which uses `regex` and
+//! `serde_json`, so the parser and checker of the document link the crates of
+//! [`THIRD_PARTY_LINKED`]. Removing them is #22231.
 
 #![forbid(unsafe_code)]
 
@@ -43,6 +48,30 @@ pub mod miter;
 pub mod receipt;
 pub mod replay;
 pub mod wiring;
+
+/// Third-party crates compiled into this program, all through
+/// `warrant-grammar -> grammar-tools` (`regex`, `serde_json`), pending #22231.
+pub const THIRD_PARTY_LINKED: [&str; 9] = [
+    "aho-corasick",
+    "itoa",
+    "memchr",
+    "regex",
+    "regex-automata",
+    "regex-syntax",
+    "serde_core",
+    "serde_json",
+    "zmij",
+];
+
+/// Named in `Cargo.lock` as optional parts of those crates, and not compiled.
+pub const THIRD_PARTY_LOCKED_ONLY: [&str; 6] = [
+    "proc-macro2",
+    "quote",
+    "serde",
+    "serde_derive",
+    "syn",
+    "unicode-ident",
+];
 
 /// Why a run produced no result. Every one is fail closed: there is no "probably".
 #[derive(Debug)]

@@ -8,5 +8,6 @@ cargo test --locked --release -q
 # The unit and hostile-input tests also run with overflow checks on.
 cargo test --locked -q --lib --test evidence
 cargo run --locked --release -q -- check
-# Narrow capability declaration (one receipt file), re-checked every build.
+# Capability declaration (the binary reads and writes receipts/isa-equiv.txt only), re-checked every build.
+# The analyzer does not analyze the dependencies, third-party ones included (see src/lib.rs).
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_capability_analyzer -- --dir .

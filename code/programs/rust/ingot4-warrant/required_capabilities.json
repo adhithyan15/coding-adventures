@@ -6,38 +6,44 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "*",
-      "justification": "check reads the one receipt the caller names (default receipts/isa-equiv.txt): a regular file, never a symlink, at most 64 KiB, no .. in the path."
+      "target": "receipts/isa-equiv.txt",
+      "justification": "check reads the receipt of the program directory: one open, a regular file, not a symlink, at most 64 KiB. No argument names a file."
     },
     {
       "category": "fs",
       "action": "list",
-      "target": "*",
-      "justification": "The analyzer reports symlink_metadata as list; check calls it on the receipt before opening it. Nothing is enumerated."
+      "target": "receipts*",
+      "justification": "symlink_metadata of the receipts directory (gen and check) and of the receipt (check). Nothing is enumerated."
     },
     {
       "category": "fs",
       "action": "create",
-      "target": "*",
+      "target": "receipts/isa-equiv.txt.tmp*",
       "justification": "gen creates a new temporary file (create_new) beside the receipt."
     },
     {
       "category": "fs",
       "action": "write",
-      "target": "*",
-      "justification": "gen writes the temporary file and renames it over the receipt. check writes nothing."
+      "target": "receipts/isa-equiv.txt.tmp*",
+      "justification": "gen writes the temporary file."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "receipts/isa-equiv.txt",
+      "justification": "gen renames the temporary file over the receipt. check writes nothing."
     },
     {
       "category": "fs",
       "action": "delete",
-      "target": "*",
+      "target": "receipts/isa-equiv.txt.tmp*",
       "justification": "gen removes only its own temporary file when the write or the rename fails."
     },
     {
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (the verb and --receipt); no environment variable is read."
+      "justification": "Reads the command-line arguments (the verb, gen or check); no environment variable is read at run time."
     },
     {
       "category": "stdout",
@@ -52,5 +58,5 @@
       "justification": "Reported by the analyzer for std::process::ExitCode and std::process::id (the temporary file name); the program spawns no process."
     }
   ],
-  "justification": "A host gen/check program: it parses the Warrant document compiled into it, solves and checks certificates in memory, and reads or writes one receipt. No network, no subprocess."
+  "justification": "A host gen/check program: it parses the Warrant document compiled into it, solves and checks certificates in memory, and reads or writes its one receipt. No network, no subprocess. The declaration covers this program's own source: the analyzer does not analyze its dependencies, which include third-party crates (regex, serde_json and theirs) inherited through warrant-grammar and grammar-tools, pending #22231."
 }

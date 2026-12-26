@@ -28,6 +28,9 @@ cargo run --release -- check   # solve every row, check every certificate, compa
 cargo run --release -- gen     # the same, and write the receipt
 ```
 
+The binary takes no file argument: it reads and writes only `receipts/isa-equiv.txt` of the program it was built
+from.
+
 About one second. A `check` fails on any changed byte: the receipt holds the SHA-256 of the `.warrant` text and,
 per row, the SHA-256 of the CNF and DRAT together.
 
@@ -86,6 +89,11 @@ found and replay.
 * `W = 8` is not covered.
 * Assumed: the Warrant lowering and the wiring reader (`tcb.warrant.lowering-agrees`), the AIG and Tseitin
   encoding (`tcb.bitblast.encoding-correct`), the certificate checkers (`tcb.drat.checker-correct`).
+* Third-party code is in the trust base. The direct dependencies are all in this repository, but
+  `warrant-grammar` depends on `grammar-tools`, which depends on `regex` and `serde_json`. So the program links
+  `aho-corasick`, `itoa`, `memchr`, `regex`, `regex-automata`, `regex-syntax`, `serde_core`, `serde_json` and
+  `zmij`, until [#22231](https://github.com/adhithyan15/coding-adventures/issues/22231) removes them. The
+  receipt lists them.
 
 ## Layout
 

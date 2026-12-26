@@ -2,11 +2,12 @@
 
 use hw_proof::labels::forbidden_word_in;
 use hw_proof::Limits;
-use ingot4_warrant::cli::{parse, read, run, write, DEFAULT_RECEIPT, MAX_RECEIPT};
+use ingot4_warrant::cli::{parse, read, receipt_path, run_in, utf8, write, MAX_RECEIPT, RECEIPT};
 use ingot4_warrant::doc::{edit, SOURCE};
 use ingot4_warrant::miter::classes;
 use ingot4_warrant::receipt::{committed, control, render, Sabotage, SABOTAGE};
-use ingot4_warrant::Error;
+use ingot4_warrant::{Error, THIRD_PARTY_LINKED, THIRD_PARTY_LOCKED_ONLY};
+use std::path::PathBuf;
 
 const COMMITTED: &str = include_str!("../receipts/isa-equiv.txt");
 
@@ -70,42 +71,60 @@ fn an_exhausted_conflict_budget_is_no_verdict() {
 }
 
 #[test]
-fn the_command_line_is_small_and_refuses_the_rest() {
-    assert!(parse(&args(&["gen"])).unwrap().0);
-    let (generate, path) = parse(&args(&["check", "--receipt", "x.txt"])).unwrap();
-    assert!(!generate);
-    assert_eq!(path.to_str(), Some("x.txt"));
-    assert_eq!(
-        parse(&args(&["check"])).unwrap().1.to_str(),
-        Some(DEFAULT_RECEIPT)
-    );
+fn the_command_line_is_a_verb_and_nothing_else() {
+    assert!(parse(&args(&["gen"])).unwrap());
+    assert!(!parse(&args(&["check"])).unwrap());
     for bad in [
         &[][..],
         &["prove"],
-        &["gen", "--out", "x"],
-        &["gen", "--receipt"],
-        &["gen", "--receipt", "../x"],
+        &["gen", "--receipt", "x"],
+        &["check", "x"],
     ] {
         assert!(parse(&args(bad)).is_err(), "{bad:?}");
     }
+    let ok = utf8([std::ffi::OsString::from("gen")].into_iter()).unwrap();
+    assert_eq!(ok, ["gen"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = std::ffi::OsString::from_vec(vec![0xff]);
+        let e = utf8([bad].into_iter()).unwrap_err();
+        assert!(e.to_string().contains("usage"), "{e}");
+    }
+}
+
+/// A directory nobody else can have made: `create_dir` fails if it exists.
+fn fresh_dir(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("{tag}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    dir
 }
 
 #[test]
 fn gen_then_check_round_trips_and_any_changed_byte_is_refused() {
-    let dir = std::env::temp_dir().join(format!("ingot4-warrant-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("receipt.txt");
-    let p = path.to_str().unwrap();
+    let dir = fresh_dir("receipt");
+    // No receipts/ directory yet: nothing is created for the caller.
+    assert!(run_in(&dir, &args(&["gen"]), &mut Vec::new()).is_err());
+    std::fs::create_dir(dir.join("receipts")).unwrap();
+    let path = dir.join(RECEIPT);
+    assert_eq!(receipt_path(&dir).unwrap(), path);
     let mut out = Vec::new();
-    run(&args(&["gen", "--receipt", p]), &mut out).unwrap();
+    run_in(&dir, &args(&["gen"]), &mut out).unwrap();
     assert_eq!(out, COMMITTED.as_bytes());
-    run(&args(&["check", "--receipt", p]), &mut Vec::new()).unwrap();
+    run_in(&dir, &args(&["check"]), &mut Vec::new()).unwrap();
     write(&path, &COMMITTED.replacen("checked", "Checked", 1)).unwrap();
-    let e = run(&args(&["check", "--receipt", p]), &mut Vec::new()).unwrap_err();
+    let e = run_in(&dir, &args(&["check"]), &mut Vec::new()).unwrap_err();
     assert!(matches!(e, Error::Refuted(_)), "{e}");
 
-    // Not a regular file, too large, absent, or in no directory.
+    // Not a regular file, too large (the cap itself is accepted), or absent.
     assert!(read(&dir).is_err());
+    write(&path, &"x".repeat(MAX_RECEIPT as usize)).unwrap();
+    assert_eq!(read(&path).unwrap().len() as u64, MAX_RECEIPT);
     write(&path, &"x".repeat(MAX_RECEIPT as usize + 1)).unwrap();
     assert!(read(&path).is_err());
     assert!(read(&dir.join("absent")).is_err());
@@ -125,13 +144,39 @@ fn gen_then_check_round_trips_and_any_changed_byte_is_refused() {
             Ok(())
         }
     }
-    let other = dir.join("again.txt");
-    assert!(run(
-        &args(&["gen", "--receipt", other.to_str().unwrap()]),
-        &mut Closed
-    )
-    .is_err());
+    assert!(run_in(&dir, &args(&["gen"]), &mut Closed).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_is_neither_read_nor_followed_as_the_receipts_directory() {
+    use std::os::unix::fs::symlink;
+    let dir = fresh_dir("link");
+    std::fs::write(dir.join("real"), "x").unwrap();
+    symlink(dir.join("real"), dir.join("link")).unwrap();
+    assert!(read(&dir.join("link")).is_err());
+    std::fs::create_dir(dir.join("elsewhere")).unwrap();
+    symlink(dir.join("elsewhere"), dir.join("receipts")).unwrap();
+    assert!(receipt_path(&dir).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every registry package of the lock file is named in the stated trust base.
+#[test]
+fn the_third_party_crates_listed_are_the_ones_locked() {
+    let mut locked: Vec<&str> = include_str!("../Cargo.lock")
+        .split("[[package]]")
+        .filter(|block| block.contains("\nsource = "))
+        .filter_map(|block| block.split('"').nth(1))
+        .collect();
+    let mut listed: Vec<&str> = THIRD_PARTY_LINKED
+        .into_iter()
+        .chain(THIRD_PARTY_LOCKED_ONLY)
+        .collect();
+    locked.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(locked, listed);
 }
 
 #[test]

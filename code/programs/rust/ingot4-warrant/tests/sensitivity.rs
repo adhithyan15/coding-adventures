@@ -91,4 +91,14 @@ fn the_binary_reports_failure_with_a_status() {
     let bad = run(&["prove"]);
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stderr).contains("usage"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let raw = std::process::Command::new(bin)
+            .arg(std::ffi::OsString::from_vec(vec![0xff]))
+            .output()
+            .unwrap();
+        assert_eq!(raw.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&raw.stderr).contains("usage"));
+    }
 }

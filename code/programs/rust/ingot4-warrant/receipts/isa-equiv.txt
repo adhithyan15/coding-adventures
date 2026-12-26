@@ -1,6 +1,9 @@
 ingot4-warrant-receipt v1
 document-sha256 e8b7bbc9da6cfc1fd9217c7b3f7425522ead579c2e0119d79b4b778a752bdd87
 width 12
+trusted warrant-parser-checker,warrant-lowering,wiring-reader,rust-model-encoding,tseitin,drat-check,lrat-check
+trusted-third-party aho-corasick,itoa,memchr,regex,regex-automata,regex-syntax,serde_core,serde_json,zmij via=warrant-grammar/grammar-tools pending=#22231
+not-covered init,inv=tested-only netlist=not-bound
 row step/ALL rung=checked vars=2847 clauses=8130 conflicts=1205 check-work=5797498 certificate=66de1ff0443b9493349de9ca1ffb6c94eb133ffb24b5e18c9a42574474d55cf0
 row step/NOP rung=checked vars=2851 clauses=8144 conflicts=174 check-work=2054688 certificate=b848108f555ba9415b1ef2da792c49fc1544c1fc2c9b89e2bce789d07f7138c5
 row step/HLT rung=checked vars=2846 clauses=8129 conflicts=174 check-work=2015545 certificate=26da23b60530cd4da92b2808e329c203ce4d084b0d11eda003d1c4044f3db2ed

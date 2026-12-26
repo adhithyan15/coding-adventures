@@ -7,6 +7,9 @@
 //!   ingot4-warrant-receipt v1
 //!   document-sha256 <hex>            the .warrant text the rows are about
 //!   width 12
+//!   trusted <what the rows assume>
+//!   trusted-third-party <crates> via=warrant-grammar/grammar-tools pending=#22231
+//!   not-covered init,inv=tested-only netlist=not-bound
 //!   row step/ADD rung=checked vars=.. clauses=.. conflicts=.. check-work=.. certificate=<hex>
 //!   control add-ignores-carry result=sat replayed=evaluator+rust differs=acc,cy
 //!   end rows=24 controls=6
@@ -19,7 +22,7 @@
 use crate::doc::{edit, with_doc, SOURCE};
 use crate::miter::{classes, Miter, Outcome, WIDTH};
 use crate::replay::{case_of, differences, rust, warrant};
-use crate::Error;
+use crate::{Error, THIRD_PARTY_LINKED};
 use coding_adventures_sha256::sha256_hex;
 use hw_proof::Limits;
 use std::fmt::Write;
@@ -100,6 +103,16 @@ pub fn render(source: &str, sabotage: &[Sabotage], limits: &Limits) -> Result<St
     // `writeln!` to a String cannot fail.
     let _ = writeln!(text, "document-sha256 {}", sha256_hex(source.as_bytes()));
     let _ = writeln!(text, "width {WIDTH}");
+    let _ = writeln!(
+        text,
+        "trusted warrant-parser-checker,warrant-lowering,wiring-reader,rust-model-encoding,tseitin,drat-check,lrat-check"
+    );
+    let _ = writeln!(
+        text,
+        "trusted-third-party {} via=warrant-grammar/grammar-tools pending=#22231",
+        THIRD_PARTY_LINKED.join(",")
+    );
+    let _ = writeln!(text, "not-covered init,inv=tested-only netlist=not-bound");
     let rows = classes();
     with_doc(source, |file, checked| {
         for class in &rows {

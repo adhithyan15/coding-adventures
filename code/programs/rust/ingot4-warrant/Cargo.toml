@@ -15,8 +15,11 @@ path = "src/lib.rs"
 name = "ingot4-warrant"
 path = "src/main.rs"
 
-# A standalone cargo root, like the other programs under code/programs/rust: every
-# dependency is an in-repository path crate, no third-party crate.
+# A standalone cargo root, like the other programs under code/programs/rust. Every DIRECT
+# dependency is an in-repository path crate, but the program inherits third-party crates
+# (regex, serde_json and their own dependencies) through
+# coding_adventures_warrant_grammar -> grammar-tools, pending #22231. They are listed in
+# src/lib.rs (THIRD_PARTY_LINKED) and in the receipt.
 [workspace]
 
 [dependencies]
