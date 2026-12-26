@@ -32,11 +32,31 @@ the manifest's top level has no table `[dependancies]`; did you mean `[dependenc
 `[components]` has no key `license`; its keys are `exports`
 ```
 
+The `backend` of a `[[host_assets.*]]` or `[[host_effects.*]]` entry is
+closed too:
+
+```text
+`[[host_assets.files]]` has no backend `reakt`; did you mean `react`?
+```
+
+It is one of `BACKENDS` (`react`, `electron`, `swiftui`, `qt`,
+`webcomponent`, `html`, `xaml`, `flutter`, `compose`). `host_effects` also
+takes `compose-android`, and `host_assets.files` also takes `*`. The list is
+in `src/backends.rs`; tests pin it to UI29 §4.2.1 and, in the artifact
+builder, to `Backend::ALL`.
+
 A suggestion is offered within edit distance `max(1, len/3)` (a swap of two
 neighbours counts as one). A table written as an array (`kernel = ["1"]`) is
 refused, nesting (brackets, braces and the dots of dotted keys together) is
 limited to 16 and a dotted key to 4 parts, and no error message is longer
-than 1024 bytes or carries raw control characters.
+than 1024 bytes, as `Display` or as `Debug`. Neither carries a control,
+format, line-separator or paragraph-separator character raw (a TOML syntax
+error keeps its newlines and tabs), and every value quoted in a message has
+its backticks escaped.
+
+`parse_path` reads at most `MAX_MANIFEST_BYTES` (256 KiB; the largest real
+manifest is about 6 KB) and one byte, then refuses with `FileTooLarge`.
+`parse` takes text the caller already holds and has no such limit.
 
 The key list and the rule are in `src/schema.rs`, apart from the TOML reader,
 and a test compares the list with the spec's table. To add a key: add it to
@@ -95,6 +115,7 @@ assert_eq!(pkg.kernel.version, "1");
 | `styles.token_palette`    | optional portable package-relative path ending in `.json`      |
 | `app.initial-window-*`    | optional paired integers from 1 through 2,147,483,647 logical pixels |
 | `host_assets.files[]`    | optional `{ backend, source, target }` strings                 |
+| `host_*[].backend`       | a name from the closed roster above                           |
 | `kernel.version`         | exactly `"1"` (kernel ABI v1)                                 |
 
 ## Version requirements
@@ -132,11 +153,13 @@ cannot fail.
 
 ```rust
 pub enum ManifestError {
+    FileTooLarge { limit: usize },
     TomlSyntax(String),
     TooDeeplyNested { limit: usize },
     DottedKeyTooLong { limit: usize },
     UnknownKey { table: String, key: String, suggestion: Option<String> },
     NotATable { table: String, array: bool },
+    UnknownBackend { table: String, backend: String, suggestion: Option<String> },
     MissingField { section: String, field: String },
     InvalidPackageName(String),
     InvalidComponentName(String),
