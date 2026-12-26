@@ -223,6 +223,11 @@ where
         &self.link
     }
 
+    #[cfg(test)]
+    pub(crate) fn core_mut(&mut self) -> &mut SessionCore<D, V> {
+        &mut self.core
+    }
+
     /// The defects' tests reach into the printer between steps.
     #[cfg(test)]
     pub(crate) fn link_mut(&mut self) -> &mut L {

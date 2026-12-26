@@ -54,7 +54,16 @@ const SOURCES: [(&str, Allowed); 5] = [
     ("run.rs", &[]),
     (
         "session.rs",
-        &[("#[cfg(test)]", "pub(crate) fn link_mut(&mut self) -> &mut L {")],
+        &[
+            (
+                "#[cfg(test)]",
+                "pub(crate) fn core_mut(&mut self) -> &mut SessionCore<D, V> {",
+            ),
+            (
+                "#[cfg(test)]",
+                "pub(crate) fn link_mut(&mut self) -> &mut L {",
+            ),
+        ],
     ),
 ];
 /// Read only by the crate's own unit tests.

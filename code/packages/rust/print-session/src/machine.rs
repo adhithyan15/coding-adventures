@@ -388,7 +388,10 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         self.idle();
         let run = self.run.take()?;
         // What the driver gave up on may have happened.
-        let outcome = JobOutcome::InDoubt(Doubt::Deadline);
+        let outcome = match flawed!(abandoned_unsent_is_clean) {
+            true => self.broken(&run, FailureKind::DeadlinePassed, Doubt::Deadline),
+            false => JobOutcome::InDoubt(Doubt::Deadline),
+        };
         self.settle(&run, &outcome);
         Some(outcome)
     }

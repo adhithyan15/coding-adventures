@@ -21,7 +21,8 @@ The logic does no I/O (spec PRN32 section 6). Two forms of one machine:
 
 ```rust,ignore
 let mut session = Session::new(
-    Ql800::default(), link, identity, clock, pacer, QlGate, SessionConfig::default(),
+    Ql800::new(ModelLimits::QL_800), link, identity, clock, pacer,
+    QlGate { model: ModelLimits::QL_800 }, SessionConfig::default(),
 )?;
 session.start(&mut job, &JobTicket::default(), Wait::NoWait)?; // no job byte yet
 let outcome = loop {
@@ -37,7 +38,7 @@ against a scripted QL-800.)
 The engine is driven by two languages in tests: the QL and `ToyDialect`
 (PRN03). Two of its rules come from the QL and apply to all: a printer heard
 printing and not heard to stop is not written to, and `Hold` ends the job in
-doubt because waiting for it to clear is not built (PRN05, "Known coupling").
+doubt because waiting for it to clear is not built (PRN05, "Divergence").
 
 ## Rules it keeps
 
@@ -47,6 +48,27 @@ the printer reported after a byte had gone, neither `start` nor `status` does
 any I/O until `acknowledge_in_doubt`; a printer heard printing and not heard to
 stop is only listened to; a disconnect is never resumed. A caller treats
 `Failed` with `effect_started` as in doubt.
+
+## When an effect lapses
+
+Every `PortRequest` has a deadline, and a driver reports one that passed, or
+whose result was lost, to the machine. Nothing is asked for again. While a job
+runs, any such report ends it `InDoubt` and latched; a step that unwound or was
+cancelled, or a command that was lost, latches even with no job. The one thing
+that is not a lapse is a read that came back at its deadline empty: a waiting
+link does that. A host should give a link less time than the effect's
+deadline, or a reply arriving at the last moment costs a person's look.
+
+A `SessionMachine` host that runs `host_ports::effect::run_blocking` against a
+clock that has stopped may see `OutOfSteps` after the answer was delivered: the
+answer, not that return value, says the command is done.
+
+## Not built, and fail closed
+
+Waiting out a `Hold`, inferring completion from idleness, polling a busy
+printer and streaming pages are not built (PRN05, "Divergence"). A held job is
+`InDoubt` at once; idleness is at best `Sent`; no query is written during a
+job; each reported page is awaited.
 
 ## Behaviour decisions
 
@@ -75,21 +97,10 @@ its report before the next is sent; a reported error mid-job latches.
 
 ## Properties
 
-| ID | Property | Mutant it rejects | Evidence |
-|---|---|---|---|
-| PS-P1 | each job byte at most once | retries a failed write | tested (E3, fault matrix) |
-| PS-P2 | a refused start sends no job byte | sends before checking | tested (E3) |
-| PS-P3 | `Printed` only after a report for every page and copy | accepted bytes count as printed | tested (E3, simulation) |
-| PS-P4 | link failure after a write is `InDoubt` | maps it to `Failed` | tested (E3) |
-| PS-P5 | no I/O while in doubt | latch cleared | tested (E3, simulation) |
-| PS-P6 | ends in bounded steps with a frozen clock | bounded by deadline only | tested (E3) |
-| PS-P7 | one query before the job, none during it | polls while printing | tested (E3) |
-| PS-P8 | a write-only link never yields `Printed` | ignores direction | tested (E3) |
-| PS-P9 | hold and resume | — | **not built** |
-
-Mutants are wrappers around the real parts (`tests/properties.rs`), not edits
-of the engine, so they show the property can fail rather than that one line is
-load-bearing. Nothing is proved.
+PS-P1 to PS-P21 are listed in PRN05. Each is checked by random cases in
+`src/property_tests.rs` and each is falsified by switching on one `cfg(test)`
+defect (`src/flaws.rs`) that no feature or dependent build can reach
+(`tests/no_test_hooks.rs`). Nothing is proved.
 
 ## Fault matrix
 
@@ -112,10 +123,12 @@ successful print on a new link and session.
 | connection | disconnect mid-job, re-enumeration with a new epoch | `InDoubt`, latch, new session prints | `tests/protocol.rs` |
 | job source, at each opening | open fails, row fails, ends early, shape changes | `JobSource` before the line, `InDoubt` after | `tests/protocol.rs` |
 | encoder, at each call | error, changed page, flipped bit, dropped byte | refused at the dry run; else stopped at the gate | `tests/protocol.rs` |
+| the writing pass only | encoder empty, overlong or source failure; gate refuses a chunk, the end, or a validator; miscounts | stopped before the byte, or `InDoubt(Encoder)` at the end | `tests/edges.rs` |
+| the dialect | oversized query, replies never consumed, an error only in the status | refused at preflight, or `Failed` | `tests/edges.rs` |
+| the driver | each lapse of each job effect, a torn or unwound step | `InDoubt`, latched | `src/property_tests.rs` |
 | everything at once | 2,000 seeded runs, random link and printer faults | invariants SIM-1..7 | `tests/sim.rs` |
 
-Not injected: `close` and connect faults (covered in `device-link`), and a
-validator that itself fails.
+Not injected: `close` and connect faults (covered in `device-link`).
 
 ## Weakness matrix
 
@@ -155,7 +168,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 326 | Inadequate Encryption Strength | excluded | no cryptography, keys or random numbers in the crate |
 | 362 | Concurrent Execution Race Condition | excluded | no threads; `&mut` gives one user at a time |
 | 367 | Time-of-check Time-of-use (TOCTOU) Race Condition | **gap** | the printer is asked how it is and then written to: a cover opened or a roll swapped in between is only seen if the printer reports it |
-| 502 | Deserialization of Untrusted Data | tested | reply bytes go to the dialect parser; 3,000 cases of arbitrary replies in `tests/fuzz_targets.rs` |
+| 502 | Deserialization of Untrusted Data | tested | reply bytes go to the dialect parser; 10,000 cases of arbitrary replies each for the QL and five status models in `tests/fuzz_targets.rs` |
 | 1321 | Prototype Pollution | excluded | Rust has no prototype chain |
 | 20 | Improper Input Validation | tested | ticket, media, page count and every page shape are checked before the first byte |
 | 843 | Access of Resource Using Incompatible Type (Type Confusion) | excluded | static types, no `unsafe`, `transmute` or downcasting |
@@ -176,7 +189,8 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 ## Tests
 
 `tests/protocol.rs`, `tests/faults.rs`, `tests/device_faults.rs`,
-`tests/model.rs` (differential, against a reference model over the toy printer),
-`tests/properties.rs`, `tests/sim.rs`, `tests/fuzz_targets.rs`,
-`tests/kept.rs`, `tests/machine.rs`. Coverage is below the 95% line bar. Never yet run against
-a real printer.
+`tests/hostile.rs`, `tests/edges.rs`, `tests/model.rs` (against a reference
+model over the toy printer), `tests/differential.rs` (beside a second
+implementation of the protocol), `tests/sim.rs`, `tests/fuzz_targets.rs`,
+`tests/kept.rs`, `tests/machine.rs`, `tests/no_test_hooks.rs` and
+`src/property_tests.rs`. Never yet run against a real printer.

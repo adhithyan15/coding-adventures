@@ -28,6 +28,7 @@ pub(crate) struct Flaws {
     pub other_model_accepted: bool,
     pub stale_completion_counted: bool,
     pub busy_latch_ignored: bool,
+    pub abandoned_unsent_is_clean: bool,
 }
 
 std::thread_local! {

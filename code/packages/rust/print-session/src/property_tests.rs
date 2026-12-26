@@ -939,3 +939,24 @@ fn ps_p21_a_printing_printer_is_only_listened_to() {
         on(|f| f.busy_latch_ignored = true),
     );
 }
+
+/// A driver that gives up leaves the job in doubt, sent or not.
+#[test]
+fn ps_p22_an_abandoned_job_is_in_doubt_and_latched() {
+    fn prop(&steps: &u32) -> bool {
+        let clock = SimClock::new();
+        let mut s = session(&clock, printer(&clock, Completion::Reported));
+        let mut work = job(2);
+        if s.start(&mut work, &plain(), Wait::NoWait).is_err() {
+            return false;
+        }
+        for _ in 0..steps {
+            s.step(&mut work, Wait::NoWait);
+        }
+        let outcome = s.core_mut().abandon();
+        outcome == Some(JobOutcome::InDoubt(Doubt::Deadline))
+            && s.needs_acknowledgement()
+            && s.core_mut().abandon().is_none()
+    }
+    holds_and_kills(small, prop, on(|f| f.abandoned_unsent_is_clean = true));
+}

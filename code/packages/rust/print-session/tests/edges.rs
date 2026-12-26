@@ -9,11 +9,13 @@ use std::time::Duration;
 
 use command_stream::validate::{JobSummary, JobValidator, RuleId, ValidationError};
 use device_link::{ByteLink, Direction, LinkError, LinkProperties, WriteError};
-use effect_machine::{EffectId, Outbox};
+use effect_machine::{EffectId, Lapsed, Machine, Outbox};
 use host_ports::effect::{PortCall, PortInput, PortRequest, PortResult};
 use mono_clock::{MonoClock, Pacer, SimClock, Ticks, Wait};
 use print_media::ResolvedMedia;
-use print_session::{Command, Event, Input, Lapse, Session, SessionConfig, SessionCore};
+use print_session::{
+    Command, Event, Input, Lapse, Session, SessionConfig, SessionCore, SessionMachine,
+};
 use printer_dialect::testing::toy::*;
 use printer_dialect::*;
 use printer_model::*;
@@ -35,6 +37,8 @@ enum Quirk {
     QuietError,
     /// Connect bytes to send.
     Hello,
+    /// Always one more query to ask.
+    Chatty,
 }
 
 /// How the second encoder (the one that writes) differs from the first.
@@ -101,6 +105,9 @@ impl StreamDialect for Odd {
         phase: JobPhase,
         out: &mut [u8],
     ) -> Option<usize> {
+        if self.quirk == Quirk::Chatty {
+            self.inner.reset_framing();
+        }
         let len = self.inner.status_request(id, phase, out)?;
         match self.quirk {
             Quirk::LongQuery => Some(out.len() + 1),
@@ -353,7 +360,11 @@ fn a_dialect_that_misbehaves_is_refused_at_preflight() {
         let clock = SimClock::new();
         let mut link = Link::new(&clock);
         // Enough to overflow the reply buffer of a dialect that keeps it all.
-        link.printer.link.push_incoming(&[0x33; 6000]);
+        if quirk == Quirk::Never {
+            link.flood = vec![vec![0x33; 512]];
+        } else {
+            link.printer.link.push_incoming(&[0x33; 600]);
+        }
         let mut s = session(&clock, link, odd(quirk, Writer::Honest), Gate::Sound);
         let got = run(&mut s, 1, 1);
         assert!(got.is_err(), "{quirk:?} {got:?}");
@@ -693,4 +704,243 @@ fn the_session_says_who_it_is() {
     let s = plain(&clock);
     assert_eq!(s.identity(), &identity());
     assert!(!s.capabilities().media.supported.is_empty());
+}
+
+/// Performs the machine's effects on a toy printer until `stop` says one is
+/// the one wanted, which is returned unperformed.
+fn until(
+    core: &mut Core,
+    printer: &mut ToyPrinter,
+    work: &mut dyn DeviceJob,
+    out: &mut Out,
+    stop: &dyn Fn(&Core, &PortCall) -> bool,
+) -> Option<(EffectId, PortCall)> {
+    let mut now = Ticks(0);
+    for _ in 0..2_000 {
+        let input = if let Some((id, request)) = out.take_effects().pop() {
+            if stop(core, &request.call) {
+                return Some((id, request.call));
+            }
+            let result = match request.call {
+                PortCall::Write { bytes } => PortResult::Wrote(printer.write(&bytes, Wait::NoWait)),
+                _ => {
+                    let mut buf = vec![0; 512];
+                    let read = printer.read(&mut buf, Wait::NoWait);
+                    PortResult::Read(read.map(|n| buf[..n].to_vec()))
+                }
+            };
+            Input::Port(PortInput::Done(id, result))
+        } else if let Some(wake) = out.take_wake() {
+            now = now.max(wake);
+            Input::Port(PortInput::Timer)
+        } else {
+            Input::Command(Command::Step)
+        };
+        core.handle(input, now, Some(&mut *work), out);
+    }
+    None
+}
+
+fn toy_printer() -> ToyPrinter {
+    ToyPrinter::new(
+        &SimClock::new(),
+        Direction::Bidirectional,
+        Completion::Reported,
+    )
+}
+
+/// A write that failed, and then no word on why: the write is the doubt.
+#[test]
+fn a_lapse_while_hearing_why_a_write_failed() {
+    let (mut core, mut printer) = (core(Quirk::None, Direction::Bidirectional), toy_printer());
+    let (mut work, mut out) = (job(1), Out::new());
+    give(
+        &mut core,
+        Some(&mut work),
+        start(JobTicket::default()),
+        &mut out,
+    );
+    let is_write =
+        |_: &Core, c: &PortCall| matches!(c, PortCall::Write { bytes } if bytes.len() > 8);
+    let (id, _) = until(&mut core, &mut printer, &mut work, &mut out, &is_write).unwrap();
+    let error = WriteError::nothing_sent(LinkError::Busy);
+    let input = Input::Port(PortInput::Done(id, PortResult::Wrote(Err(error))));
+    give(&mut core, Some(&mut work), input, &mut out);
+    let (id, call) = only(&mut out);
+    assert!(matches!(call, PortCall::Read { .. }));
+    give(
+        &mut core,
+        Some(&mut work),
+        Input::Lapsed(Lapse::NotStarted(id)),
+        &mut out,
+    );
+    let want = Doubt::Write {
+        error: LinkError::Busy,
+        progress: error.progress,
+    };
+    assert_eq!(
+        out.take_events().last(),
+        Some(&Event::Stepped(Step::Finished(JobOutcome::InDoubt(want))))
+    );
+}
+
+#[test]
+fn a_read_answered_as_a_write_is_a_failed_read() {
+    let mut core = core(Quirk::None, Direction::Bidirectional);
+    let mut out = Out::new();
+    give(&mut core, None, Input::Command(Command::Status), &mut out);
+    let mut now = Ticks(0);
+    for _ in 0..200 {
+        if let Some((id, _)) = out.take_effects().pop() {
+            let input = Input::Port(PortInput::Done(id, PortResult::Wrote(Ok(()))));
+            core.handle(input, now, None, &mut out);
+        } else if let Some(wake) = out.take_wake() {
+            now = wake;
+            core.handle(Input::Port(PortInput::Timer), now, None, &mut out);
+        }
+    }
+    let events = out.take_events();
+    assert!(matches!(&events[..], [Event::Status(Err(_))]), "{events:?}");
+    // A timer nobody asked for does nothing.
+    give(&mut core, None, Input::Port(PortInput::Timer), &mut out);
+    assert!(out.take_events().is_empty() && out.take_effects().is_empty());
+}
+
+#[test]
+fn a_status_query_on_a_dead_link_says_so() {
+    let clock = SimClock::new();
+    let link = Link::new(&clock);
+    let unplugged = link.unplugged.clone();
+    let mut s = session(&clock, link, odd(Quirk::None, Writer::Honest), Gate::Sound);
+    unplugged.set(true);
+    assert_eq!(s.status(Wait::NoWait), Err(DeviceError::Disconnected));
+}
+
+/// A dialect with more to ask gets eight queries, and replies that came
+/// together are used one a round.
+#[test]
+fn query_rounds_are_bounded() {
+    let clock = SimClock::new();
+    let mut link = Link::new(&clock);
+    let two = [frame(event::CONTINUE, 0), frame(event::CONTINUE, COOLING)].concat();
+    link.after_writes = vec![(0, two)];
+    let mut s = session(
+        &clock,
+        link,
+        odd(Quirk::Chatty, Writer::Honest),
+        Gate::Sound,
+    );
+    assert!(s.status(Wait::NoWait).is_ok());
+    assert_eq!(s.link().writes, 8);
+}
+
+#[test]
+fn a_job_taken_away_during_the_query_is_refused() {
+    let mut core = core(Quirk::None, Direction::Bidirectional);
+    let (mut work, mut out) = (job(1), Out::new());
+    give(
+        &mut core,
+        Some(&mut work),
+        start(JobTicket::default()),
+        &mut out,
+    );
+    let mut printer = toy_printer();
+    let mut now = Ticks(0);
+    for _ in 0..100 {
+        if let Some((id, request)) = out.take_effects().pop() {
+            let result = match request.call {
+                PortCall::Write { bytes } => PortResult::Wrote(printer.write(&bytes, Wait::NoWait)),
+                _ => {
+                    let mut buf = vec![0; 512];
+                    let read = printer.read(&mut buf, Wait::NoWait);
+                    PortResult::Read(read.map(|n| buf[..n].to_vec()))
+                }
+            };
+            core.handle(
+                Input::Port(PortInput::Done(id, result)),
+                now,
+                None,
+                &mut out,
+            );
+        } else if let Some(wake) = out.take_wake() {
+            now = wake;
+            core.handle(Input::Port(PortInput::Timer), now, None, &mut out);
+        }
+    }
+    let events = out.take_events();
+    assert!(
+        matches!(&events[..], [Event::Started(Err(f))] if f.kind == FailureKind::JobSource),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_page_that_is_already_encoded_is_refused() {
+    struct Encoded(JobTag);
+    impl DeviceJob for Encoded {
+        fn tag(&self) -> &JobTag {
+            &self.0
+        }
+        fn page_count(&self) -> u32 {
+            1
+        }
+        fn open_page(&mut self, _: u32) -> Result<PageData, JobSourceError> {
+            Ok(PageData::Encoded {
+                format: DocumentFormat::Pdf,
+                bytes: Box::new(Nothing),
+            })
+        }
+    }
+    struct Nothing;
+    impl ByteSource for Nothing {
+        fn read(&mut self, _: &mut [u8]) -> Result<usize, JobSourceError> {
+            Ok(0)
+        }
+    }
+    let clock = SimClock::new();
+    let mut s = plain(&clock);
+    let mut work = Encoded(JobTag::new("encoded").unwrap());
+    let e = s
+        .start(&mut work, &JobTicket::default(), Wait::NoWait)
+        .unwrap_err();
+    assert_eq!(
+        e.kind,
+        FailureKind::Rejected(DialectRejection::UnsupportedInput)
+    );
+}
+
+#[test]
+fn every_lapse_becomes_an_input_and_the_machine_gives_back_its_parts() {
+    type Whole = SessionMachine<Odd, OddGate, printer_model::testing::ScriptedJob>;
+    let id = EffectId(3);
+    let done = Input::Port(PortInput::Done(id, PortResult::Read(Ok(Vec::new()))));
+    for (lapsed, want) in [
+        (Lapsed::NotStarted { id }, Lapse::NotStarted(id)),
+        (Lapsed::Abandoned { id }, Lapse::Abandoned(id)),
+        (Lapsed::Cancelled { id }, Lapse::Cancelled(id)),
+        (Lapsed::CommandLost, Lapse::CommandLost),
+        (
+            Lapsed::InDoubt {
+                id,
+                late: Some(Box::new(done)),
+            },
+            Lapse::InDoubt {
+                id,
+                late: Some(PortResult::Read(Ok(Vec::new()))),
+            },
+        ),
+        (
+            Lapsed::InDoubt {
+                id,
+                late: Some(Box::new(Input::Port(PortInput::Timer))),
+            },
+            Lapse::InDoubt { id, late: None },
+        ),
+    ] {
+        assert_eq!(Whole::lapsed(lapsed), Input::Lapsed(want));
+    }
+    let machine = Whole::new(core(Quirk::None, Direction::WriteOnly), job(1));
+    let (core, work) = machine.into_parts();
+    assert!(!core.needs_acknowledgement());
+    assert_eq!(work.page_count(), 1);
 }
