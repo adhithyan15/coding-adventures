@@ -64,6 +64,7 @@
 //! | Variant                 | Triggered by                                          |
 //! |-------------------------|--------------------------------------------------------|
 //! | `TomlSyntax`            | `toml::de::Error` — file is not even valid TOML       |
+//! | `FileTooLarge`          | a manifest file longer than 256 KiB (`parse_path`)    |
 //! | `TooDeeplyNested`       | brackets, braces and key dots nesting past 16         |
 //! | `DottedKeyTooLong`      | a dotted key or header of more than 4 parts           |
 //! | `UnknownKey`            | a table or key the schema does not list (UI29 §4.2.1) |
@@ -117,6 +118,7 @@ pub use version::{PreReleaseId, Version, VersionReq, VersionReqError};
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -337,6 +339,9 @@ pub struct KernelSection {
 /// in the crate-level docs for the full mapping.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManifestError {
+    /// The file [`parse_path`] was given is longer than `limit` bytes
+    /// ([`MAX_MANIFEST_BYTES`]).
+    FileTooLarge { limit: usize },
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
     TomlSyntax(String),
     /// Tables and arrays nested past `limit`, counting brackets, braces and
@@ -648,6 +653,9 @@ impl std::fmt::Display for Unbounded<'_> {
                 backend,
                 suggestion.as_deref(),
             )),
+            ManifestError::FileTooLarge { limit } => {
+                write!(f, "the manifest is larger than {limit} bytes")
+            }
             ManifestError::TomlSyntax(e) => write!(f, "TOML syntax error: {e}"),
             ManifestError::MissingField { section, field } => {
                 write!(f, "missing required field [{section}].{field}")
@@ -1272,15 +1280,49 @@ fn validate_styles(raw: Option<RawStyles>) -> Result<StylesSection, ManifestErro
     })
 }
 
+/// The largest manifest file [`parse_path`] reads, in bytes (UI29 §4.2.1).
+///
+/// The largest real one is about 6 KB (Engram's), so this is some forty
+/// times that. Without a limit, a dependency could ship a file of any size,
+/// or a manifest could be a link to an endless device, and loading it would
+/// take memory until there was none.
+pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+
 /// Read a manifest file from disk and parse it.
 ///
 /// IO errors are surfaced as `TomlSyntax(io error: …)` for a uniform error
 /// model — the caller doesn't generally care whether the manifest was
-/// unreadable or unparseable, only that it could not be loaded.
+/// unreadable or unparseable, only that it could not be loaded. A file past
+/// [`MAX_MANIFEST_BYTES`] is [`ManifestError::FileTooLarge`].
 pub fn parse_path(path: &Path) -> Result<MosaicPackage, ManifestError> {
-    let source = fs::read_to_string(path)
-        .map_err(|e| ManifestError::TomlSyntax(format!("io error reading manifest: {e}")))?;
-    parse(&source)
+    let file = fs::File::open(path).map_err(io_error)?;
+    parse(&read_bounded(file)?)
+}
+
+fn io_error(error: std::io::Error) -> ManifestError {
+    ManifestError::TomlSyntax(format!("io error reading manifest: {error}"))
+}
+
+/// All of `reader` as text, taking at most [`MAX_MANIFEST_BYTES`] + 1 bytes
+/// from it. The one extra byte is how "too large" is told from "exactly at
+/// the limit".
+///
+/// The limit is applied while reading, not by asking the file its size first:
+/// a device or a pipe reports no useful size, and a file can grow between the
+/// question and the read.
+fn read_bounded(reader: impl Read) -> Result<String, ManifestError> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_MANIFEST_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(ManifestError::FileTooLarge {
+            limit: MAX_MANIFEST_BYTES,
+        });
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| io_error(std::io::Error::new(ErrorKind::InvalidData, error)))
 }
 
 // ---------------------------------------------------------------------------
@@ -3271,6 +3313,76 @@ version = "1"
         assert!(
             !manifest_pattern_matches(&checked, "test-rule", "!", MANIFEST_MATCH_LIMITS)
                 .expect("completed non-match is not an error")
+        );
+    }
+}
+
+/// Faults in the reader itself, with no files: the input is a value.
+#[cfg(test)]
+mod read_bounded_tests {
+    use super::*;
+
+    /// Far more input than the limit, counting how many bytes were taken.
+    /// It does end, at four limits, so that a reader with no cap fails this
+    /// test instead of filling memory.
+    struct Endless<'a>(&'a mut usize);
+
+    impl Read for Endless<'_> {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            let length = into.len().min(4 * MAX_MANIFEST_BYTES - *self.0);
+            into[..length].fill(b' ');
+            *self.0 += length;
+            Ok(length)
+        }
+    }
+
+    #[test]
+    fn an_endless_source_is_cut_off_one_byte_past_the_limit() {
+        let mut taken = 0;
+        assert_eq!(
+            read_bounded(Endless(&mut taken)),
+            Err(ManifestError::FileTooLarge {
+                limit: MAX_MANIFEST_BYTES
+            })
+        );
+        assert_eq!(taken, MAX_MANIFEST_BYTES + 1);
+    }
+
+    /// Yields its steps in turn, then end of input.
+    struct Scripted(Vec<std::io::Result<&'static [u8]>>);
+
+    impl Read for Scripted {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            if self.0.is_empty() {
+                return Ok(0);
+            }
+            let step = self.0.remove(0)?;
+            into[..step.len()].copy_from_slice(step);
+            Ok(step.len())
+        }
+    }
+
+    #[test]
+    fn short_and_interrupted_reads_are_put_back_together() {
+        let steps = vec![
+            Ok(&b"ab"[..]),
+            Err(std::io::Error::from(ErrorKind::Interrupted)),
+            Ok(&b"c"[..]),
+        ];
+        assert_eq!(read_bounded(Scripted(steps)), Ok("abc".to_string()));
+    }
+
+    #[test]
+    fn an_error_part_way_is_reported_and_nothing_is_parsed() {
+        let steps = vec![
+            Ok(&b"[package]"[..]),
+            Err(std::io::Error::other("disk gone")),
+        ];
+        assert_eq!(
+            read_bounded(Scripted(steps)),
+            Err(ManifestError::TomlSyntax(
+                "io error reading manifest: disk gone".into()
+            ))
         );
     }
 }
