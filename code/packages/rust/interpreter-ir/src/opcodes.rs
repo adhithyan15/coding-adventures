@@ -91,7 +91,8 @@ pub const EXCEPTION_TYPE: &str = "exception";
 /// Language frontends may use additional type strings; these are the ones
 /// that all backends (WASM, JVM, Intel 4004, …) agree on.
 pub const CONCRETE_TYPES: &[&str] = &[
-    "u8", "u16", "u32", "u64",
+    // `u4` is the Nib nibble width; vm-core masks it (#22835).
+    "u4", "u8", "u16", "u32", "u64",
     "i8", "i16", "i32", "i64",
     "f32", "f64",
     "bool", STR_TYPE,
@@ -1096,6 +1097,10 @@ pub fn is_known_op(op: &str) -> bool {
         // LANG83: every registry entry of kind Op (this includes `trap`, the
         // PR1b arithmetic ops and the long-emitted `f64_*` math ops).
         || crate::op_registry::is_standard_op_mnemonic(op)
+        // LANG107 (#22834): the structural table also covers `mov`,
+        // `alloc_bytes`, `load_byte`, `store_byte` and the `gc_*` ops that
+        // vm-core runs but the category predicates above do not list.
+        || crate::op_registry::lookup_structural(op).is_some()
 }
 
 /// Return `true` if `type_hint` is a concrete (non-dynamic) type.

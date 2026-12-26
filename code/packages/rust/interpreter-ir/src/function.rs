@@ -47,6 +47,13 @@ use crate::instr::IIRInstr;
 use crate::opcodes::is_concrete_type;
 use crate::source_loc::SourceLoc;
 
+/// The most registers one frame, and therefore one function, may name: 2^16.
+///
+/// This is the single definition of the limit (LANG107 §2.10). `vm-core`'s
+/// `VMFrame`, the deserialiser's pre-allocation cap and the verifier all read
+/// it from here, so they cannot drift apart.
+pub const MAX_FRAME_REGISTERS: usize = 1 << 16;
+
 // ---------------------------------------------------------------------------
 // FunctionTypeStatus
 // ---------------------------------------------------------------------------
