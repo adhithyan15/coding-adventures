@@ -20,6 +20,11 @@ pub enum GifEncodeError {
     DimensionTooLarge { width: u32, height: u32 },
     /// `data` is not `width * height * 4` bytes long (the fields are public).
     DataLength { expected: u64, actual: usize },
+    /// The allocator refused a working or output buffer of this many bytes.
+    OutOfMemory { bytes: usize },
+    /// A check this crate relies on did not hold: a bug here, not in the
+    /// input. Reported so that it cannot pass as wrong pixels.
+    Internal { invariant: &'static str },
 }
 
 impl fmt::Display for GifEncodeError {
@@ -36,6 +41,10 @@ impl fmt::Display for GifEncodeError {
                 f,
                 "GIF: pixel buffer holds {actual} bytes, the dimensions need {expected}"
             ),
+            Self::OutOfMemory { bytes } => write!(f, "GIF: cannot allocate {bytes} bytes"),
+            Self::Internal { invariant } => {
+                write!(f, "GIF: internal invariant broken: {invariant}")
+            }
         }
     }
 }
@@ -59,6 +68,8 @@ pub enum LzwError {
     OutputTooLarge,
     /// The allocator refused to hold this many decoded bytes.
     OutOfMemory { bytes: usize },
+    /// A decoder invariant did not hold: a bug here, not in the input.
+    Internal { invariant: &'static str },
 }
 
 impl fmt::Display for LzwError {
@@ -80,6 +91,7 @@ impl fmt::Display for LzwError {
             }
             Self::OutputTooLarge => f.write_str("decompressed output exceeds declared image size"),
             Self::OutOfMemory { bytes } => write!(f, "cannot allocate {bytes} bytes"),
+            Self::Internal { invariant } => write!(f, "internal invariant broken: {invariant}"),
         }
     }
 }
@@ -93,6 +105,8 @@ pub enum GifDecodeError {
     InputTooLarge { len: usize, limit: usize },
     /// The allocator refused a buffer of this many bytes.
     OutOfMemory { bytes: usize },
+    /// A decoder invariant did not hold: a bug here, not in the input.
+    Internal { invariant: &'static str },
     /// Fewer than 6 bytes.
     TooShort,
     /// The signature is not `GIF`.
@@ -130,12 +144,13 @@ impl fmt::Display for GifDecodeError {
                 write!(f, "file of {len} bytes exceeds the {limit} byte input limit")
             }
             Self::OutOfMemory { bytes } => write!(f, "cannot allocate {bytes} bytes"),
+            Self::Internal { invariant } => write!(f, "internal invariant broken: {invariant}"),
             Self::TooShort => f.write_str("file too short to be a GIF"),
             Self::NotGif => f.write_str("not a GIF file"),
             Self::UnknownVersion(v) => write!(
                 f,
                 "unknown version '{}' (expected 87a or 89a)",
-                String::from_utf8_lossy(&v)
+                v.escape_ascii()
             ),
             Self::TruncatedHeader => f.write_str("truncated header (LSD missing)"),
             Self::UnexpectedEnd => f.write_str("unexpected end of data: a block runs past end of data"),

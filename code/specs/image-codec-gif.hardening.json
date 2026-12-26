@@ -11,7 +11,7 @@
     { "id": 130, "status": "discharged", "control": "reference-succeeds" },
     { "id": 131, "status": "discharged", "control": "none",
       "control_reason": "the attack is every small interlaced size and offset; there is no single guard to remove" },
-    { "id": 172, "status": "excluded", "reason": "reviewed: GIF pixels are palette indices and the codec decodes no text in any character set" },
+    { "id": 172, "status": "discharged", "control": "unguarded-twin" },
     { "id": 190, "status": "discharged", "control": "unguarded-twin" },
     { "id": 197, "status": "discharged", "control": "unguarded-twin" },
     { "id": 209, "status": "discharged", "control": "reference-succeeds" },

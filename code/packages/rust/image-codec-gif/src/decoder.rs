@@ -292,6 +292,7 @@ impl<'a> Parser<'a> {
         let (indices, codes) =
             lzw::decode(min_code_size, &compressed, pixel_count).map_err(|error| match error {
                 LzwError::OutOfMemory { bytes } => Error::OutOfMemory { bytes },
+                LzwError::Internal { invariant } => Error::Internal { invariant },
                 other => Error::Lzw(other),
             })?;
         self.codes = codes;
@@ -319,7 +320,12 @@ impl<'a> Parser<'a> {
                 .saturating_mul(stride)
                 .saturating_add(usize::try_from(left).unwrap_or(usize::MAX))
                 .saturating_mul(4);
-            let target = canvas.get_mut(start..).unwrap_or_default();
+            // The canvas holds the whole frame, so every row has its place.
+            let target = canvas
+                .get_mut(start..start.saturating_add(row.len().saturating_mul(4)))
+                .ok_or(Error::Internal {
+                    invariant: "a frame row lies inside the canvas",
+                })?;
             let (target, _) = target.as_chunks_mut::<4>();
             for (pixel, &index) in target.iter_mut().zip(row) {
                 // An index the table does not have (including every index

@@ -222,7 +222,7 @@ fn assert_tight(name: &str, trace: &Trace) {
 // ── Tests against independent implementations ────────────────────────────────
 
 #[test]
-fn cwe_436_matches_independent_decoders() {
+fn decodes_streams_from_independent_encoders() {
     let mut failures = Vec::new();
     for f in fixtures() {
         match try_decode_gif(f.independent) {

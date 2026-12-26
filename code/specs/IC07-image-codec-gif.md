@@ -472,6 +472,21 @@ pub struct GifCodec;
   past the fourth; Pillow 13.0.0 and giflib 5.2.2 accept a 5-byte block, and
   giflib a 3-byte one. We follow Chromium.
 
+Files that two decoders could read differently (CWE-436), checked against
+Wuffs `std/gif/decode_gif.wuffs`, which Chromium decodes GIF with:
+
+| In the file | This decoder | Wuffs |
+|-------------|--------------|-------|
+| bytes after the trailer | ignored | ignored |
+| two Graphic Controls before the image | the later one counts | the same |
+| Graphic Control, Plain Text, image | the control applies to the image | the same |
+| local color table shorter than the global one | missing slots are opaque black | the same |
+| a second image | `Animated` (§10) | animates it |
+| an introducer other than `0x21`, `0x2C`, `0x3B` | `UnknownBlock` | ends the file |
+
+The last two differ on purpose: this decoder refuses, and never shows a
+different picture.
+
 ### 11.1 Encoder algorithm (Phase 1)
 
 For the encoder, a simple palette quantization is acceptable in Phase 1:
@@ -497,11 +512,19 @@ For the encoder, a simple palette quantization is acceptable in Phase 1:
 | `ZeroDimension` | width or height is 0 |
 | `DimensionTooLarge` | width or height over 65535 |
 | `DataLength` | `data.len() != width * height * 4` (compared as `u64`) |
+| `OutOfMemory` | a working or output buffer is refused |
+| `Internal` | an invariant of the encoder did not hold |
 
 The encoder refuses only what GIF cannot hold. `MAX_PIXELS` is the decoder's
 budget against hostile files and is not applied: the caller already holds the
 pixels, and older callers of `encode_gif` rely on large images being written.
 So the encoder can produce a valid GIF that `try_decode_gif` declines.
+
+`OutOfMemory` and `Internal` come after these: the allocator refused a buffer
+whose size follows the image (`try_reserve`; only the palette and the code
+tables, whose bounds are fixed, are allocated infallibly), or a check inside
+the encoder did not hold, which is a bug in it. The decoder has `Internal`
+with the same meaning.
 
 **Encoder memory.** Peak working heap, output included, is at most
 `3 * data.len() + 256 KiB` (`tests/cwe_heap_encode.rs` measures it).
@@ -512,6 +535,7 @@ So the encoder can produce a valid GIF that `try_decode_gif` declines.
 |------------------|-----------|
 | `InputTooLarge` | longer than `max_input_bytes`, checked first |
 | `OutOfMemory` | the allocator refused a buffer (`try_reserve`); no abort |
+| `Internal` | an invariant of the decoder did not hold (a bug, not the input) |
 | `TooShort` | fewer than 6 bytes |
 | `NotGif` / `UnknownVersion` | bad signature or version |
 | `TruncatedHeader` | Logical Screen Descriptor cut off |

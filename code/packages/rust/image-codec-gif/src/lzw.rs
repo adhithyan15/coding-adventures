@@ -89,6 +89,8 @@ trait CodeSink {
 /// byte 0, spilling into byte 1 if needed, etc.
 struct BitWriter {
     buf: Vec<u8>,
+    /// Set to the size refused once the buffer can no longer grow.
+    refused: Option<usize>,
     /// Accumulator for the current byte-in-progress.
     acc: u32,
     /// Number of valid bits in `acc` (0..32).
@@ -99,17 +101,37 @@ impl BitWriter {
     fn new() -> Self {
         BitWriter {
             buf: Vec::new(),
+            refused: None,
             acc: 0,
             bits: 0,
         }
     }
 
     /// Flush any remaining bits (padding with zeros) and return the byte stream.
-    fn finish(mut self) -> Vec<u8> {
+    ///
+    /// # Errors
+    ///
+    /// The number of bytes the allocator refused to hold.
+    fn finish(mut self) -> Result<Vec<u8>, usize> {
         if self.bits > 0 {
-            self.buf.push(low_byte(self.acc));
+            self.push(low_byte(self.acc));
         }
-        self.buf
+        match self.refused {
+            Some(bytes) => Err(bytes),
+            None => Ok(self.buf),
+        }
+    }
+
+    /// Append one byte, growing fallibly (CWE-789).
+    fn push(&mut self, byte: u8) {
+        if self.refused.is_some() {
+            return;
+        }
+        if self.buf.try_reserve(1).is_ok() {
+            self.buf.push(byte);
+        } else {
+            self.refused = Some(self.buf.len().saturating_add(1));
+        }
     }
 }
 
@@ -121,7 +143,7 @@ impl CodeSink for BitWriter {
         self.bits = self.bits.saturating_add(width);
         // Flush complete bytes.
         while self.bits >= 8 {
-            self.buf.push(low_byte(self.acc));
+            self.push(low_byte(self.acc));
             self.acc >>= 8;
             self.bits = self.bits.saturating_sub(8);
         }
@@ -170,6 +192,7 @@ impl<'a> BitReader<'a> {
             self.pos = self.pos.saturating_add(1);
         }
         // Widths are at most 12, so the masked value fits.
+        debug_assert!(width <= MAX_CODE_SIZE);
         let mask = 1u32.wrapping_shl(u32::from(width)).wrapping_sub(1);
         let val = u16::try_from(self.acc & mask).unwrap_or(u16::MAX);
         self.acc >>= width;
@@ -184,14 +207,24 @@ impl<'a> BitReader<'a> {
 ///
 /// Each sub-block is prefixed by its 1-byte length. A terminator block (length
 /// 0x00) follows at the end.
-fn to_sub_blocks(data: &[u8]) -> Vec<u8> {
+///
+/// `head` is written first.
+fn to_sub_blocks(head: u8, data: &[u8]) -> Result<Vec<u8>, usize> {
+    // `head`, the data, one length byte per 255 of it and the terminator.
+    let size = data
+        .len()
+        .saturating_add(data.len().div_ceil(255))
+        .saturating_add(2);
     let mut out = Vec::new();
+    out.try_reserve_exact(size).map_err(|_| size)?;
+    out.push(head);
     for chunk in data.chunks(255) {
+        debug_assert!(chunk.len() <= 255);
         out.push(u8::try_from(chunk.len()).unwrap_or(u8::MAX));
         out.extend_from_slice(chunk);
     }
     out.push(0x00); // terminator
-    out
+    Ok(out)
 }
 
 /// Encode `pixels` (palette indices) using GIF-variant LZW.
@@ -202,13 +235,18 @@ fn to_sub_blocks(data: &[u8]) -> Vec<u8> {
 /// # Arguments
 /// - `pixels`: flat slice of palette indices (row-major)
 /// - `min_code_size`: `lzw_minimum_code_size` (2–8)
-pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
+///
+/// The code table is bounded at 4096 entries; the buffers that follow the
+/// image's size grow fallibly.
+///
+/// # Errors
+///
+/// The number of bytes the allocator refused to hold.
+pub fn encode(pixels: &[u8], min_code_size: u8) -> Result<Vec<u8>, usize> {
     let mut bw = BitWriter::new();
     encode_codes(pixels, min_code_size, &mut bw);
-    let raw = bw.finish();
-    let mut out = vec![min_code_size];
-    out.extend(to_sub_blocks(&raw));
-    out
+    let raw = bw.finish()?;
+    to_sub_blocks(min_code_size, &raw)
 }
 
 /// The LZW half of [`encode`]: turn `pixels` into codes and their widths.
@@ -317,9 +355,13 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<(Vec<u
             length: 1,
         };
     }
-    // `code` is below 4096 wherever this is called.
+    // Every code looked up is a literal or was added since the last CLEAR.
     let entry = |table: &[Entry], code: u16| {
-        table.get(usize::from(code)).copied().unwrap_or_default()
+        let found = table.get(usize::from(code)).copied();
+        debug_assert!(found.is_some_and(|e| e.length > 0), "no string for {code}");
+        found.ok_or(LzwError::Internal {
+            invariant: "a looked-up code is inside the table",
+        })
     };
 
     let mut next_code = first_dynamic;
@@ -379,11 +421,11 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<(Vec<u
         let pending = previous.filter(|_| code == next_code);
         let (mut walk, length, first_of_entry) = match pending {
             Some(prev) => {
-                let e = entry(&table, prev);
+                let e = entry(&table, prev)?;
                 (prev, e.length.saturating_add(1), e.first)
             }
             None => {
-                let e = entry(&table, code);
+                let e = entry(&table, code)?;
                 (code, e.length, e.first)
             }
         };
@@ -398,14 +440,20 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<(Vec<u
             .try_reserve(length)
             .map_err(|_| LzwError::OutOfMemory { bytes: end })?;
         output.resize(end, 0);
-        let mut slots = output.get_mut(start..).unwrap_or_default().iter_mut().rev();
+        let mut slots = output
+            .get_mut(start..)
+            .ok_or(LzwError::Internal {
+                invariant: "the output was just extended",
+            })?
+            .iter_mut()
+            .rev();
         if pending.is_some() {
             if let Some(last) = slots.next() {
                 *last = first_of_entry;
             }
         }
         for slot in slots {
-            let e = entry(&table, walk);
+            let e = entry(&table, walk)?;
             *slot = e.suffix;
             walk = e.parent;
         }
@@ -413,7 +461,7 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<(Vec<u
         // Add new entry to the table: string(previous) + first_byte(current).
         // When the table is full we stop adding but keep decoding.
         if let Some(prev) = previous {
-            let e = entry(&table, prev);
+            let e = entry(&table, prev)?;
             if let Some(free) = table.get_mut(usize::from(next_code)) {
                 *free = Entry {
                     parent: prev,
@@ -454,7 +502,7 @@ mod tests {
     }
 
     fn round_trip(pixels: &[u8], min_code_size: u8) {
-        let encoded = encode(pixels, min_code_size);
+        let encoded = encode(pixels, min_code_size).unwrap();
         // usize::MAX used in tests — test data is not adversarial.
         let decoded = decode_section(&encoded, usize::MAX).expect("decode failed");
         assert_eq!(
@@ -518,7 +566,7 @@ mod tests {
 
     #[test]
     fn encoded_starts_with_min_code_size() {
-        let encoded = encode(&[0, 1, 0], 4);
+        let encoded = encode(&[0, 1, 0], 4).unwrap();
         assert_eq!(encoded[0], 4, "first byte must be lzw_minimum_code_size");
     }
 
@@ -526,7 +574,7 @@ mod tests {
     fn sub_block_framing_max_255() {
         // Each sub-block must be at most 255 bytes.
         let pixels = vec![0u8; 10000];
-        let encoded = encode(&pixels, 8);
+        let encoded = encode(&pixels, 8).unwrap();
         let mut pos = 1; // skip min_code_size byte
         while pos < encoded.len() {
             let len = encoded[pos] as usize;
@@ -564,7 +612,7 @@ mod tests {
     fn decode_rejects_output_beyond_limit() {
         // Encode a long RLE sequence then try to decode with a tiny limit.
         let pixels = vec![0u8; 512];
-        let encoded = encode(&pixels, 8);
+        let encoded = encode(&pixels, 8).unwrap();
         // Limit of 10 is well below 512 — must fail.
         assert!(decode_section(&encoded, 10).is_err());
         // Limit of 512 must succeed.
@@ -574,7 +622,9 @@ mod tests {
     #[test]
     fn sub_blocks_are_length_prefixed_and_terminated() {
         let data: Vec<u8> = (0..300u32).map(|i| i as u8).collect();
-        let blocks = to_sub_blocks(&data);
+        let blocks = to_sub_blocks(255, &data).unwrap();
+        assert_eq!(blocks[0], 255);
+        let blocks = &blocks[1..];
         assert_eq!(blocks[0], 255);
         assert_eq!(&blocks[1..256], &data[..255]);
         assert_eq!(blocks[256], 45);

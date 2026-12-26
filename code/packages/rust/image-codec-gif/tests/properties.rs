@@ -156,6 +156,7 @@ fn cwe_20_encoder_fuzz_over_arbitrary_containers() {
                 assert_eq!((expected, actual), (exact, len));
                 assert_ne!(expected, actual as u64);
             }
+            Err(other) => panic!("seeded case: {other}"),
         }
     }
 }

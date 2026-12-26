@@ -138,9 +138,14 @@ fn cwe_248_seeded_mutations_and_code_streams_return() {
 /// Sizes and offsets at the top of their fields. The products pass 2^32.
 #[test]
 fn cwe_190_largest_sides_do_not_overflow() {
-    // Control: the canvas below has 2^32 pixels, which wraps to none in u32.
-    assert_eq!(65536u32.wrapping_mul(65536), 0);
     let far = file((1, 1), (65535, 65535), (1, 1), &[4, 1, 5]);
+    // Control: the decoder's canvas arithmetic done in u32 without its checks
+    // wraps to no pixels at all and lets this file through.
+    let unguarded_fits = |left: u32, top: u32, width: u32, height: u32| {
+        let canvas = left.wrapping_add(width).wrapping_mul(top.wrapping_add(height));
+        canvas as usize <= MAX_PIXELS
+    };
+    assert!(unguarded_fits(65535, 65535, 1, 1));
     assert_eq!(error(&far), too_many(65536, 65536));
     let widest = file((65535, 65535), (65535, 65535), (65535, 65535), &[4, 5]);
     assert_eq!(error(&widest), too_many(65535, 65535));
@@ -182,8 +187,16 @@ fn cwe_197_encoder_refuses_a_side_over_65535() {
 /// table size field.
 #[test]
 fn cwe_1335_shift_counts_from_the_file_are_bounded() {
-    // Control: a u16 cannot be shifted this far.
-    assert_eq!(1u16.checked_shl(16), None);
+    // Control: the clear code computed without the range check. A size of 18
+    // gives the same clear code as 2, so an unguarded decoder would read this
+    // file as the honest one below it.
+    let unguarded_clear = |min_code_size: u8| 1u16.wrapping_shl(u32::from(min_code_size));
+    assert_eq!(unguarded_clear(18), unguarded_clear(2));
+    let stream = codes(&[4, 1, 5]);
+    assert!(try_decode_gif(&gif(1, 1, 2, &stream)).is_ok());
+    let refused = GifDecodeError::Lzw(LzwError::MinimumCodeSize(18));
+    assert_eq!(error(&gif(1, 1, 18, &stream)), refused);
+
     for min_code_size in 0..=u8::MAX {
         let got = try_decode_gif(&gif(1, 1, min_code_size, &[0]));
         if (2..=8).contains(&min_code_size) {
@@ -482,21 +495,43 @@ fn cwe_789_a_declared_size_with_no_data_is_refused() {
     assert_eq!(error(&gif(4096, 4096, 2, &codes(&[4, 1, 5]))), short(1, 4096 * 4096));
 }
 
-/// Data that expands past the declared image stops at the limit.
+/// Data that expands past the declared image stops at the limit, which is the
+/// declared pixel count: one under, on and over what the data holds.
 #[test]
 fn cwe_409_an_lzw_bomb_stops_at_the_output_limit() {
+    const HELD: usize = 1024 * 1024;
     let packed = try_encode_gif(&solid(1024, 1024)).unwrap();
     // Control: about a thousand pixels per byte, and legal at its true size.
     assert!(packed.len() < 4096);
-    assert!(try_decode_gif(&packed).is_ok());
-    // The same data declared one pixel smaller.
-    let mut bomb = packed.clone();
-    let descriptor = 13 + 6 + 5; // header and LSD, table, descriptor position
-    bomb[descriptor..descriptor + 4].copy_from_slice(&[0x01, 0x00, 0x01, 0x00]);
-    assert_eq!(error(&bomb), GifDecodeError::Lzw(LzwError::OutputTooLarge));
+    let declared = |width: u16, height: u16| {
+        let mut file = packed.clone();
+        // Header and screen descriptor, color table, then the descriptor's
+        // width and height after its separator, left and top.
+        let at = 13 + 6 + 5;
+        file[at..at + 2].copy_from_slice(&width.to_le_bytes());
+        file[at + 2..at + 4].copy_from_slice(&height.to_le_bytes());
+        try_decode_gif(&file)
+    };
+    let too_large = GifDecodeError::Lzw(LzwError::OutputTooLarge);
+    // 1023 x 1025 is one pixel under what the data holds.
+    assert_eq!(1023 * 1025, HELD - 1);
+    assert_eq!(declared(1023, 1025).unwrap_err(), too_large);
+    assert!(declared(1024, 1024).is_ok());
+    // 61681 x 17 is one pixel over, so the data runs out.
+    assert_eq!(61681 * 17, HELD + 1);
+    // The canvas stays the 1024 x 1024 screen, grown to hold the frame.
+    let limits = DecodeLimits {
+        max_pixels: 61681 * 1024,
+        ..DecodeLimits::default()
+    };
+    let mut over = packed.clone();
+    over[24..28].copy_from_slice(&[0xF1, 0xF0, 17, 0]);
+    let got = try_decode_gif_with_limits(&over, &limits).unwrap_err();
+    assert_eq!(got, short(HELD, HELD + 1));
+    // Declared as one pixel.
+    assert_eq!(declared(1, 1).unwrap_err(), too_large);
     for list in [&[4, 1, 1, 1][..], &[4, 1, 6], &[4, 1, 1, 4, 1]] {
-        let refused = GifDecodeError::Lzw(LzwError::OutputTooLarge);
-        assert_eq!(error(&gif(2, 1, 2, &codes(list))), refused);
+        assert_eq!(error(&gif(2, 1, 2, &codes(list))), too_large);
     }
 }
 
@@ -583,24 +618,177 @@ fn cwe_674_the_longest_string_chain_decodes_on_a_small_stack() {
     assert!(work < 4400, "{work}");
 }
 
+/// A median cut that rescans every pixel for each split, the shape the
+/// encoder's quantizer must not have. Returns the pixels it looked at.
+fn rescanning_quantizer_visits(pixels: &[[u8; 3]], colors: usize) -> u64 {
+    let mut bucket_of = vec![0; pixels.len()];
+    let mut visits = 0;
+    for new_bucket in 1..colors {
+        // Every bucket's channel ranges, from all pixels, each time.
+        let mut ranges = vec![([u8::MAX; 3], [0u8; 3]); new_bucket];
+        for (pixel, &bucket) in pixels.iter().zip(&bucket_of) {
+            visits += 1;
+            let (low, high) = &mut ranges[bucket];
+            for axis in 0..3 {
+                low[axis] = low[axis].min(pixel[axis]);
+                high[axis] = high[axis].max(pixel[axis]);
+            }
+        }
+        let spread = |b: &usize, axis: usize| ranges[*b].1[axis].saturating_sub(ranges[*b].0[axis]);
+        let total = |b: &usize| (0..3).map(|axis| u32::from(spread(b, axis))).sum::<u32>();
+        let widest = (0..new_bucket).max_by_key(total).unwrap();
+        let axis = (0..3).max_by_key(|&axis| spread(&widest, axis)).unwrap();
+        // And all pixels again to find the chosen bucket's members.
+        let mut members: Vec<usize> = (0..pixels.len())
+            .inspect(|_| visits += 1)
+            .filter(|&i| bucket_of[i] == widest)
+            .collect();
+        members.sort_unstable_by_key(|&i| pixels[i][axis]);
+        for &i in &members[members.len() / 2..] {
+            bucket_of[i] = new_bucket;
+        }
+    }
+    visits
+}
+
 /// Doubling the input at most about doubles the work: LZW codes for the
-/// decoder, pixel visits for the quantizer.
+/// decoder, pixels looked at for the encoder.
 #[test]
 fn cwe_407_work_grows_linearly_with_the_input() {
-    let work = |width: u32| {
+    let noisy = |width: u32| {
         let mut rng = Rng::new(9);
-        let mut noisy = solid(width, 256);
-        noisy.data.iter_mut().for_each(|b| *b = rng.below(256) as u8 | 0x80);
-        let (bytes, visits) = try_encode_gif_counting(&noisy).unwrap();
+        let mut image = solid(width, 256);
+        image.data.iter_mut().for_each(|b| *b = rng.below(256) as u8 | 0x80);
+        image
+    };
+    let work = |width: u32| {
+        let (bytes, visits) = try_encode_gif_counting(&noisy(width)).unwrap();
         let (_, codes) = try_decode_gif_counting(&bytes, &DecodeLimits::default()).unwrap();
         (visits, codes)
     };
     let (small, large) = (work(128), work(256));
     assert!(large.0 * 2 <= small.0 * 5, "{small:?} {large:?}");
     assert!(large.1 * 2 <= small.1 * 5, "{small:?} {large:?}");
-    // Control: a quantizer that rescanned every pixel for each of its 255
-    // splits would make 255 visits per pixel; this one makes at most 9.
-    assert!(small.0 > 0 && small.0 <= 9 * 128 * 256, "{small:?}");
+    // At most 32 looks per pixel: median splits halve a bucket, so 255 of them
+    // sort and scan no more than 8 full passes each, plus a few single passes.
+    let bound = 32 * 128 * 256;
+    assert!(small.0 <= bound, "{small:?}");
+    // Control: the rescanning quantizer is far past that bound.
+    let pixels: Vec<[u8; 3]> = noisy(128)
+        .data
+        .chunks(4)
+        .map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let rescanning = rescanning_quantizer_visits(&pixels, 256);
+    assert!(rescanning > 4 * bound, "{rescanning}");
+}
+
+// ── CWE-172 ──────────────────────────────────────────────────────────────────
+
+/// The three version bytes are the only file bytes a message shows. A terminal
+/// escape or a line break among them must arrive as text.
+#[test]
+fn cwe_172_version_bytes_cannot_put_control_characters_in_a_message() {
+    let attacks: [[u8; 3]; 4] = [*b"\x1b[2", *b"\r\n!", [0, 7, 8], [0xC2, 0x9B, 0x7F]];
+    // Control: decoding the bytes as text passes the escape through.
+    assert!(String::from_utf8_lossy(&attacks[0]).contains('\x1b'));
+    for version in attacks {
+        let bytes = [&b"GIF"[..], &version, &[0; 7]].concat();
+        let refused = error(&bytes);
+        assert_eq!(refused, GifDecodeError::UnknownVersion(version));
+        let text = refused.to_string();
+        assert!(text.chars().all(|c| c == ' ' || c.is_ascii_graphic()), "{text:?}");
+    }
+}
+
+// ── CWE-436: files that two decoders might read differently ───────────────────
+//
+// Chromium decodes GIF with Wuffs (std/gif/decode_gif.wuffs). Each test names
+// what Wuffs does with the file and holds us to the reading IC07 §11.0
+// documents.
+
+/// A 1x1 image of palette index `index`, with a two-entry table: black (0) and
+/// (1, 1, 1). `before` goes between the screen and the image.
+fn one_pixel_after(before: &[u8], index: u16) -> Vec<u8> {
+    let mut bytes = screen(1, 1, 0);
+    bytes.extend(before);
+    bytes.extend(image(1, 1, 0, 2, &codes(&[4, index, 5])));
+    bytes.push(0x3B);
+    bytes
+}
+
+/// A Graphic Control Extension making `index` transparent, if `flag` is set.
+fn control(flag: u8, index: u8) -> [u8; 8] {
+    [0x21, 0xF9, 4, flag, 0, 0, index, 0]
+}
+
+/// Wuffs and every other decoder stop at the trailer.
+#[test]
+fn cwe_436_bytes_after_the_trailer_change_nothing() {
+    let honest = one_pixel_after(&[], 1);
+    let second = image(1, 1, 0, 2, &codes(&[4, 0, 5]));
+    for tail in [&b"<script>"[..], &second, &[0x3B, 0x21]] {
+        let got = try_decode_gif(&[&honest[..], tail].concat()).unwrap();
+        assert_eq!(got.data, try_decode_gif(&honest).unwrap().data);
+    }
+}
+
+/// Wuffs overwrites its graphic control state each time: the last one counts.
+#[test]
+fn cwe_436_of_two_graphic_controls_the_last_counts() {
+    for (first, last, alpha) in [
+        (control(1, 1), control(0, 1), 255),
+        (control(0, 1), control(1, 1), 0),
+        (control(1, 1), control(1, 0), 255),
+    ] {
+        let file = one_pixel_after(&[first, last].concat(), 1);
+        assert_eq!(try_decode_gif(&file).unwrap().pixel_at(0, 0).3, alpha);
+    }
+}
+
+/// GIF89a gives a control to the next graphic block, which could be a Plain
+/// Text Extension. Wuffs skips that block and keeps the control, so do we.
+#[test]
+fn cwe_436_a_control_survives_a_plain_text_extension() {
+    let mut before = control(1, 1).to_vec();
+    before.extend([0x21, 0x01, 12, 0, 0, 0, 0, 1, 0, 1, 0, 8, 8, 1, 0, 1, b'x', 0]);
+    let got = try_decode_gif(&one_pixel_after(&before, 1)).unwrap();
+    assert_eq!(got.pixel_at(0, 0).3, 0);
+}
+
+/// A local table replaces the global one whole. Wuffs fills the slots it does
+/// not define with opaque black; they do not fall back to the global colors.
+#[test]
+fn cwe_436_a_short_local_table_does_not_fall_back_to_the_global_one() {
+    let mut bytes = screen(1, 1, 1); // four global grays
+    bytes[13..25].copy_from_slice(&[9; 12]);
+    let mut frame = image(1, 1, 0x80, 2, &codes(&[4, 2, 5]));
+    frame.splice(10..10, [7, 7, 7, 8, 8, 8]);
+    bytes.extend(frame);
+    bytes.push(0x3B);
+    assert_eq!(try_decode_gif(&bytes).unwrap().pixel_at(0, 0), (0, 0, 0, 255));
+}
+
+/// Chromium animates a second image; this decoder refuses it rather than
+/// showing only the first (IC07 §10).
+#[test]
+fn cwe_436_a_second_image_is_refused_not_dropped() {
+    let second = image(1, 1, 0, 2, &codes(&[4, 0, 5]));
+    let file = one_pixel_after(&second, 1);
+    assert_eq!(error(&file), GifDecodeError::Animated);
+}
+
+/// Wuffs treats any other introducer as the end of the file. This decoder is
+/// stricter: the file is refused, never read differently.
+#[test]
+fn cwe_436_an_unknown_introducer_is_not_taken_for_the_trailer() {
+    let mut file = one_pixel_after(&[], 1);
+    *file.last_mut().unwrap() = 0x00;
+    let refused = GifDecodeError::UnknownBlock {
+        introducer: 0,
+        offset: file.len() - 1,
+    };
+    assert_eq!(error(&file), refused);
 }
 
 // ── CWE-209, 1104 ────────────────────────────────────────────────────────────

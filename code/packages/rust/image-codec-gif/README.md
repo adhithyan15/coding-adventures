@@ -38,6 +38,10 @@ CWE classes and exploit tests:
 
 ## Limits and refusals
 
+Both directions answer a refused allocation with `OutOfMemory`; `Internal`
+would mean a bug in this crate. Bytes quoted from a file in a message are
+escaped.
+
 `try_encode_gif` returns `Result<Vec<u8>, GifEncodeError>` and
 `try_decode_gif` returns `Result<PixelContainer, GifDecodeError>`. Use these.
 `encode_gif` and `decode_gif` keep the older signatures for existing callers

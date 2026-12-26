@@ -18,8 +18,12 @@
 
 ### Changed
 
-- Size-derived allocations are fallible; LZW strings are rebuilt in place
-  without per-code allocation, and de-interlacing no longer copies.
+- In decoder and encoder alike, buffers whose size follows the input or image
+  are allocated fallibly (`OutOfMemory`); only the palette and code tables,
+  with fixed bounds, are not. A broken internal invariant is a typed
+  `Internal` error instead of silently wrong pixels. LZW strings are rebuilt
+  in place without per-code allocation, and de-interlacing no longer copies.
+- An unknown version's bytes are escaped in the error message.
 - Files over 64 MiB are refused by default.
 
 - The decoded image is the canvas: the frame is placed at its offset on the
