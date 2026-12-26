@@ -101,7 +101,7 @@ refused (20 is what the smallest Bluetooth LE attribute MTU leaves).
 |---|---|---|
 | serial | each datagram, followed by its CRC-32 (IEEE 802.3 polynomial), is COBS encoded and ended by `0x00`; at most 512 payload bytes | bytes that do not decode (boot logs, noise) are discarded up to the next `0x00`; the receive buffer is fixed; a bad CRC drops the datagram and counts it |
 | BLE GATT | installer writes a request characteristic; device notifies a response characteristic; one datagram per write or notification | runs over the RAD00 GATT server and central, or an OS backend; no pairing required; a notify before subscribe is lost and recovered by retransmission |
-| SoftAP HTTP | `POST /prv/v1`, `application/octet-stream`; the request body is one datagram (at most 1,400 bytes); the response body is zero or one datagram | no other path, no redirects, no forms; an empty body polls for more response datagrams; one link per accepted client, identified by a token in a request header. The **device** issues the token (at least 128 bits from `Entropy`) in the response to the first request that has none. The token is not a security control: it only separates links, and the record layer protects the content |
+| SoftAP HTTP | `POST /prv/v1`, `application/octet-stream`; the request body is one datagram (at most 1,400 bytes); the response body is zero or one datagram | no other path, no redirects, no forms; a request with an `Origin` header, and any `OPTIONS` request, is refused, and no CORS header is ever sent; an empty body polls for more response datagrams; a link is lost after 30 s without a poll; one link per accepted client, identified by a token in a request header. The **device** issues the token (at least 128 bits from `Entropy`) in the response to the first request that has none. The token is not a security control: it only separates links, and the record layer protects the content |
 
 The temporary access point may be open. If it has a passphrase, that passphrase
 is **not** the setup secret: link privacy is extra, never relied on.
@@ -386,7 +386,13 @@ factory reset clears the count.
 
 The installer also limits itself: after 3 failed confirmations with one device it
 stops until the person acts, so a fake device gets at most one guess per attempt
-and not many of them.
+and not many of them. A failure on a **different** device (two can show the same
+discriminator) does not count toward those 3. Across all devices, one code gets
+at most 9 failed confirmations before the person must act, so a fake that changes
+its address gains little.
+
+A button press that arms is an **edge**: the button must have been seen released
+first. A stuck or held button arms nothing further.
 
 Residual: an attacker in range can spend attempts and delay the owner. The button
 and the physical reset remain.
@@ -459,6 +465,9 @@ and ask. The attempt limits of section 7 still apply.
 
 `Idle → Connecting → Negotiating → Authenticating → Ready ⇄ Scanning →
 Sending → Trying → ReadyToCommit → Committing → Done`.
+
+The installer takes each txn id from `Entropy`. If that fails it sends nothing:
+`Failed(EntropyFailed)`.
 
 The caller drives `set_credentials`, `apply`, `commit`, `abort` and `cancel`; the
 machine never commits by itself. Every operation ends in **exactly one**
@@ -623,6 +632,10 @@ All characters fit the QR alphanumeric mode. The discriminator is random and onl
 helps pick the right device from an advertisement; it proves nothing. A decoder
 rejects a wrong prefix, version, length, pad bit or check.
 
+A static discriminator sent in advertisements is a **tracking identifier** while
+the device is armed: anyone in range can recognise the same device again. It is
+advertised only while armed.
+
 A label or QR is a secret: anyone who photographs it can set the device up
 during a window. It cannot open a window.
 
@@ -677,6 +690,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-T9 | serial garbage, missing delimiter, endless frame | discarded to next delimiter; fixed buffer | next frame decodes |
 | PF-T10 | SoftAP client drops while the device joins | join continues; report kept | client returns, handshakes, `GetStatus` |
 | PF-T11 | notify before subscribe; stale or second central | lost datagram retransmitted; once a session is taken, the second gets `Busy` | first unaffected |
+| PF-T12 | SoftAP request with an `Origin` header, or `OPTIONS`; a client that stops polling | refused, with no CORS header and no state change; link lost after 30 s | a native client's requests work; reconnect and handshake |
 
 ### 14.2 Records and encoding
 
@@ -695,7 +709,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
 | PF-K1 | wrong code | `AuthFailed`; attempt stays charged | right code works; count returns to 0 |
-| PF-K2 | 3 aborts after receiving `ShareV` | window closes; each was charged | button, delay, right code works |
+| PF-K2 | 3 aborts after receiving `ShareV` | window closes; each was charged | a button press arms; the delay of section 7 runs; the right code then works within the window |
 | PF-K3 | power cut just before, during and after the attempt write | `ShareV` never leaves unless the charge is durable | restart; delay applies; then works |
 | PF-K4 | off-curve, identity, wrong-length or `M`/`N` share | abort, nothing derived | fresh handshake works |
 | PF-K5 | reflected share or confirmation | abort | fresh handshake works |
@@ -705,6 +719,10 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-K9 | handshake abandoned at each step | ends at 30 s, keys zeroized | next handshake works |
 | PF-K10 | forged `Refuse`, forged `HelloReply` | handshake fails; installer offers nothing weaker | real exchange works |
 | PF-K11 | handshake while not armed; arming requests over a transport | `NotArmed` | button opens the window |
+| PF-K12 | two devices with the same discriminator; the code tried on the wrong one | `AuthFailed` there; it does not count toward the installer's 3 for the right device | the right device accepts the code |
+| PF-K13 | button stuck or held, also from power-on | arms at most once, only after a release was seen | release and press arms |
+| PF-K14 | the refund write (`failed = 0`) fails | session opens; the charge stays counted | a later successful handshake clears it |
+| PF-K15 | `HelloReply` with a code class other than the code's | installer refuses before deriving anything | the matching device works |
 
 ### 14.4 Machines
 
@@ -752,9 +770,11 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | one of the two newest valid records always survives | boots and joins; the next write uses a third slot |
 | PF-S8 | erasing an old slot fails after the new record verified | the write is committed and the fault reported | a later write erases before programming |
 | PF-S9 | a commit fails and the erase or the check of the old record fails too | phase `Unknown`, `StorageCorrupt`; installer `InDoubt` | physical reset, then provisioning works |
+| PF-S10 | an older flash image of the store is restored | not detected by this brick; anti-rollback reported `not-live` | factory reset; a platform with a rollback counter may report it live |
 | PF-C1 | clock jumps forward at every wait | early expiry, rollback, window closed | new run works |
 | PF-C2 | clock stops | after 1,000 polls `ClockFault`: window closed, trial rolled back, handshakes refused; every retry loop also ends by count | clock resumes, arm again, works |
 | PF-C3 | entropy fails or repeats | no session id, share or code is produced; `EntropyFailed` | healthy source after reopen works |
+| PF-C4 | installer entropy fails for the txn id | nothing is sent; `Failed(EntropyFailed)` | healthy source: a new run works |
 
 ### 14.8 Setup payload
 
@@ -832,6 +852,13 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 | [#23392](https://github.com/adhithyan15/coding-adventures/issues/23392) | `provision-softap` | 4 (SoftAP); PF-T10, N6 | mapping `[]`; adapter: `net:listen` on the one address and port, and the radio |
 | [#23393](https://github.com/adhithyan15/coding-adventures/issues/23393) | `setup-payload` | 11; P32, P33 | `[]` |
 | [#23394](https://github.com/adhithyan15/coding-adventures/issues/23394) | `provision-sim` | 14, 15 (P34), all layers together | `[]`, test builds only |
+
+**Primitives that already exist** under `code/packages/rust/`:
+`chacha20-poly1305`, `hkdf`, `hmac`, `pbkdf2`, `sha256`, `zeroize`, `ct-compare`
+and `tls-p256-field`. None of them declares `#![no_std]` today, and
+`tls-p256-field` disclaims constant-time execution. A `no_std` build and a
+constant-time check of what each brick uses are preconditions of #23384, #23385
+and #23386. **COBS** and **CRC-32** have no brick yet; #23390 needs both.
 
 Composition roots add `rand:read` for the entropy adapter and `time:read` and
 `time:sleep` for the clock adapter. Fakes declare `[]`.
