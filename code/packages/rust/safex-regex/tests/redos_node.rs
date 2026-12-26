@@ -65,6 +65,9 @@ const PATIENCE: Duration = Duration::from_millis(1_000);
 /// machine cannot measure, and going on would take hours to say nothing.
 const MOST_TIMEOUTS: u32 = 20;
 
+/// A running oracle. Dropping it stops the process, on every way out: the
+/// give-up below is a panic, and an oracle left behind keeps the test run's
+/// output open, which the build tool reports as a failed command.
 struct Worker {
     child: Child,
     input: ChildStdin,
@@ -89,16 +92,20 @@ impl Worker {
                 }
             }
         });
-        let ready = answers.recv_timeout(Duration::from_secs(60));
-        assert_eq!(ready.as_deref(), Ok("ready"));
-        Worker {
+        // Owned before the first thing that can panic.
+        let worker = Worker {
             child,
             input,
             answers,
-        }
+        };
+        let ready = worker.answers.recv_timeout(Duration::from_secs(60));
+        assert_eq!(ready.as_deref(), Ok("ready"));
+        worker
     }
+}
 
-    fn stop(mut self) {
+impl Drop for Worker {
+    fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -111,7 +118,11 @@ fn node() -> Command {
 }
 
 /// The patterns the oracle is slow on, and how many it refuses.
-fn ask(oracle: fn() -> Command, patience: Duration, patterns: &[String]) -> (Vec<usize>, usize) {
+fn ask(
+    oracle: impl Fn() -> Command,
+    patience: Duration,
+    patterns: &[String],
+) -> (Vec<usize>, usize) {
     let (mut slow, mut bad, mut unanswered) = (Vec::new(), 0, 0);
     let mut worker = Worker::start(oracle());
     for (i, pattern) in patterns.iter().enumerate() {
@@ -129,8 +140,8 @@ fn ask(oracle: fn() -> Command, patience: Duration, patterns: &[String]) -> (Vec
             Err(RecvTimeoutError::Timeout) => {
                 slow.push(i);
                 unanswered += 1;
-                let dead = std::mem::replace(&mut worker, Worker::start(oracle()));
-                dead.stop();
+                // The stuck one is dropped, and so stopped.
+                worker = Worker::start(oracle());
                 assert!(
                     unanswered < MOST_TIMEOUTS,
                     "{MOST_TIMEOUTS} oracle timeouts in a row"
@@ -139,7 +150,6 @@ fn ask(oracle: fn() -> Command, patience: Duration, patterns: &[String]) -> (Vec
             Err(RecvTimeoutError::Disconnected) => panic!("node ended"),
         }
     }
-    worker.stop();
     (slow, bad)
 }
 
@@ -361,19 +371,55 @@ fn how_often_an_ordinary_pattern_is_decided() {
     }
 }
 
+/// Says it is ready, then nothing.
+#[cfg(unix)]
+fn hung() -> Command {
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "echo ready; exec sleep 30"]);
+    shell
+}
+
 /// An oracle that says it is ready and then nothing is not waited on for
 /// every pattern of the run.
 #[test]
 #[cfg(unix)]
 #[should_panic(expected = "oracle timeouts in a row")]
 fn a_hung_oracle_is_given_up_on() {
-    fn hung() -> Command {
-        let mut shell = Command::new("sh");
-        shell.args(["-c", "echo ready; exec sleep 30"]);
-        shell
-    }
     let patterns = vec!["a".to_owned(); 1_000];
     ask(hung, Duration::from_millis(20), &patterns);
+}
+
+/// Giving up stops every oracle it started. Each is handed one pipe as its
+/// standard error, which therefore ends only once they are all gone.
+#[test]
+#[cfg(unix)]
+fn giving_up_leaves_no_oracle_running() {
+    use std::io::Read;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    let (mut output, input) = std::io::pipe().expect("a pipe");
+    let piped = move || {
+        let mut oracle = hung();
+        oracle.stderr(input.try_clone().expect("the pipe can be shared"));
+        oracle
+    };
+    let patterns = vec!["a".to_owned(); 1_000];
+    let gave_up = catch_unwind(AssertUnwindSafe(|| {
+        ask(&piped, Duration::from_millis(20), &patterns)
+    }));
+    let why = gave_up.expect_err("a hung oracle is given up on");
+    let why = why.downcast_ref::<String>().expect("a formatted message");
+    assert!(why.contains("oracle timeouts in a row"), "{why}");
+    // Our own end of the pipe.
+    drop(piped);
+    let (send, ended) = channel();
+    std::thread::spawn(move || send.send(output.read_to_end(&mut Vec::new())));
+    // Stopped oracles end it at once; one left running holds it for the 30 s
+    // it sleeps.
+    ended
+        .recv_timeout(Duration::from_secs(10))
+        .expect("an oracle was left running")
+        .expect("the pipe can be read");
 }
 
 /// ECMAScript's shorthands are not widened: the analysis of an ECMAScript
