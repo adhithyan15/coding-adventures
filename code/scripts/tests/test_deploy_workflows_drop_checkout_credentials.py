@@ -25,7 +25,8 @@ Some go further and keep the write token out of the building job altogether:
     publish (contents: write)  download -> peaceiris        (nothing else)
 
 and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only
-and only on a run's first attempt. Both jobs have time limits and the workflow
+and only on a run's first attempt; a third job, ``refuse-rerun``, fails a
+re-run so that it does not look like a deploy. Both jobs have time limits and the workflow
 queues behind the other ``gh-pages`` writers.
 
 Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
@@ -113,8 +114,22 @@ TOKEN = "${{ secrets.GITHUB_TOKEN }}"
 # GitHub still requires `needs` to have succeeded.
 PUBLISH_IF = "github.ref == 'refs/heads/main' && github.run_attempt == 1"
 # Minutes. Without a limit a hung job holds the shared Pages queue for hours.
-TIMEOUTS = {"build": 30, "publish": 10}
+TIMEOUTS = {"build": 30, "publish": 10, "refuse-rerun": 1}
 OTHER_JOB_TIMEOUT = 10
+# `publish` skips a re-run, which alone would finish green having published
+# nothing. This job, exactly, turns that into a failure with a reason.
+REFUSE_RERUN = {
+    "if": "github.run_attempt != 1",
+    "runs-on": "ubuntu-latest",
+    "timeout-minutes": 1,
+    "permissions": {},
+    "steps": [
+        {
+            "run": 'echo "::error::Deploy re-runs never publish. Start a new '
+            'workflow_dispatch from main instead." && exit 1'
+        }
+    ],
+}
 # Every writer of gh-pages takes turns.
 CONCURRENCY = {"group": "gh-pages-deployment", "cancel-in-progress": False, "queue": "max"}
 
@@ -358,6 +373,8 @@ def split_problems(text: str) -> list[str]:
     build = jobs.get("build") or {}
     problems += build_problems(build)
     problems += publish_problems(jobs.get("publish") or {})
+    if jobs.get("refuse-rerun") != REFUSE_RERUN:
+        problems.append("`refuse-rerun` must be present, exactly as REFUSE_RERUN")
     if publish_steps_are_flow(text):
         problems.append("`publish` must be written in block style")
 
@@ -365,8 +382,9 @@ def split_problems(text: str) -> list[str]:
     # it could replace the artifact that `publish` downloads.
     needs = build.get("needs") or []
     needs = {needs} if isinstance(needs, str) else set(needs)
-    if needs != set(jobs) - {"build", "publish"}:
-        problems.append("every job besides `build` and `publish` must be needed by `build`")
+    # `refuse-rerun` is skipped on a first attempt, so `build` must not need it.
+    if needs != set(jobs) - {"build", "publish", "refuse-rerun"}:
+        problems.append("`build` must need every other job but `publish` and `refuse-rerun`")
 
     for name, job in jobs.items():
         for step in [job, *(job.get("steps") or [])]:
@@ -672,6 +690,36 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assert_reported("`concurrency` must be exactly", block, new)
 
+    def test_reports_a_missing_or_altered_rerun_refusal(self) -> None:
+        good = publishing_workflows()[CODE39]
+        head, _, tail = good.partition("  refuse-rerun:\n")
+        job, _, rest = tail.partition("\n  build:\n")
+        without = head + "  build:\n" + rest
+        self.assertIn("`refuse-rerun` must be present", " ".join(split_problems(without)))
+        self.assertIn("exit 1", job)
+        for label, old, new in (
+            ("another if", "if: github.run_attempt != 1", "if: github.run_attempt > 2"),
+            ("no exit 1", " && exit 1\n", "\n"),
+            ("swallowed", " && exit 1\n", " && exit 1 || true\n"),
+            ("permissions", "permissions: {}", "permissions: {contents: read}"),
+            ("write", "permissions: {}", "permissions: write-all"),
+            ("longer", "timeout-minutes: 1\n", "timeout-minutes: 5\n"),
+            (
+                "an action",
+                "    steps:\n",
+                "    steps:\n      - uses: actions/checkout@v7\n",
+            ),
+            ("may fail", "    steps:\n", "    continue-on-error: true\n    steps:\n"),
+        ):
+            with self.subTest(case=label):
+                self.assert_reported("`refuse-rerun` must be present", old, new)
+        # Needing it would skip `build`, and so the deploy, on a first attempt.
+        self.assert_reported(
+            "`build` must need every other job",
+            "  build:\n",
+            "  build:\n    needs: refuse-rerun\n",
+        )
+
     def test_reports_any_other_install_flag(self) -> None:
         for command in ("npm ci --omit=optional --ignore-scripts", "npm ci"):
             with self.subTest(command=command):
@@ -763,7 +811,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
 
     def test_reports_a_job_that_could_run_beside_build(self) -> None:
         self.assert_reported(
-            "needed by `build`",
+            "`build` must need every other job",
             "  publish:\n",
             "  extra:\n    runs-on: ubuntu-latest\n    steps: []\n  publish:\n",
         )

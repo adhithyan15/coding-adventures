@@ -33,7 +33,7 @@ Creates a browser-first Vite + React app with:
 
 The generated deploy publishes only on the first attempt of a run on `main`.
 To recover from a failed deploy, run the workflow by hand from `main` rather
-than re-running the old run: a re-run skips the publish job.
+than re-running the old run: a re-run fails and publishes nothing.
 
 ### `electron-wrapper`
 

@@ -519,9 +519,9 @@ bash BUILD
 ## If a deploy fails
 
 Only the first attempt of a run on \`main\` publishes, so re-running an old run
-can never put stale output back on the site. To recover, start the deploy
+can never put stale output back on the site; it fails instead. To recover, start the deploy
 workflow by hand (\`workflow_dispatch\`) from \`main\`; it builds the newest
-commit. A re-run skips the publish job and can still show as successful.
+commit.
 `;
 }
 
@@ -573,6 +573,16 @@ concurrency:
   queue: max
 
 jobs:
+  # A re-run never publishes (see \`publish\`), so it fails here rather than
+  # finish green. A first attempt skips this job.
+  refuse-rerun:
+    if: github.run_attempt != 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead." && exit 1
+
   # Runs the dependency tree, so it holds no write access.
   build:
     runs-on: ubuntu-latest
