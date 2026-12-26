@@ -9,13 +9,15 @@
  *
  * | reported | when |
  * |---|---|
- * | sibling links followed | an indexed read of `childNodes` |
+ * | sibling links followed, and children copied to a snapshot | an indexed read of `childNodes` |
  * | subtree nodes visited | measuring the depth of a moved subtree |
  * | characters split | parsing a `class` value |
  *
  * `step` is called before the operation changes anything, so a meter that
- * throws stops it and leaves the tree as it was. It is a counter: it must not
- * change the tree it is called from.
+ * throws stops it and leaves the tree as it was. It is a counter, and that is
+ * enforced: while it runs, every change to a tree, a text or an attribute of
+ * its environment throws `DomRefusedError`. Reads it makes are not reported
+ * back to it.
  *
  * Each environment reports only to its own meter; there is no shared count.
  */

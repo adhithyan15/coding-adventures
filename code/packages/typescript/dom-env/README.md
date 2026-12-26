@@ -41,7 +41,8 @@ createDomEnvironment({ window: {}, budget: { maxDepth: 64 } });
 A meter can be injected to hear the work done inside: sibling links followed,
 subtree nodes measured and `class` characters split. Each environment reports
 only to its own, and by default nothing listens. A meter that throws stops the
-operation before the tree changes.
+operation before the tree changes, and a meter that tries to change the tree
+gets `DomRefusedError`.
 
 ```ts
 let steps = 0;

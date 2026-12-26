@@ -116,7 +116,9 @@ The refusal is in the **parser**, where a string would become structure.
 hears the work done inside one environment (sibling links followed, subtree
 nodes measured, `class` characters split). The default does nothing. It is how
 tests hold a cost linear without timing it, and a meter that throws stops the
-operation before the tree changes.
+operation before the tree changes. A meter cannot change anything, and this
+is enforced: while it runs, every change to a tree, a text or an attribute of
+its environment throws.
 
 The limits are about `dom-env` only. Test code runs in Node with Node's full
 authority. `dom-env` is not a sandbox. Components must take `fetch` and

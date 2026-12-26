@@ -121,8 +121,10 @@ export class AttributeStore {
   remove(name: string): void {
     const found = this.find(name);
     if (found === null) return;
-    this.#byName.delete(found.name);
+    // Charged first, like every change: the charge is also where a change
+    // made from inside the meter is refused.
     this.#charge(-this.#size(found.name) - this.#size(found.value));
+    this.#byName.delete(found.name);
     this.#array = null;
     this.#changed(found.name);
   }

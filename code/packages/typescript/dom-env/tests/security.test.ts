@@ -301,6 +301,30 @@ describe("CWE-400 and CWE-770 wide trees, attribute floods and huge strings", ()
     );
   });
 
+  it("keeps far-apart indexed reads of an unchanged list linear (CWE-407)", () => {
+    const { document, meter } = metered();
+    const list = document.createElement("ul");
+    const items: Node[] = [];
+    for (let i = 0; i < 40_000; i++) items.push(list.appendChild(document.createElement("li")));
+    const nodes = list.childNodes;
+    const before = meter.total;
+    meter.fuel = before + 3 * items.length;
+    let wrong = 0;
+    for (let i = 0; i < 20_000; i++) {
+      if (nodes[i] !== items[i] || nodes[i + 20_000] !== items[i + 20_000]) wrong++;
+    }
+    expect(wrong).toBe(0);
+    expect(meter.total - before).toBeLessThanOrEqual(3 * items.length);
+    // A change drops the snapshot: the next reads see the new list.
+    list.removeChild(items[0]);
+    meter.fuel = Infinity;
+    expect([nodes[0] === items[1], nodes[20_000] === items[20_001], nodes[39_998] === items[39_999]]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
   it("measures a wide subtree once, however often it moves (CWE-407)", () => {
     const { document, meter } = metered();
     const wide = document.createElement("ul");
@@ -558,6 +582,18 @@ describe("CWE-693: an instance cannot talk its way past a limit", () => {
     expect(limit(() => body.appendChild(extra))).toBe("maxTreeBytes");
     expect(body.textContent).toBe("1234512345");
 
+    // The setter that replaces children asks for the root too. Once from a
+    // detached element, once with only the node limit to stop it.
+    const holder = body.appendChild(document.createElement("div"));
+    shadow(holder, "getRootNode", () => holder);
+    expect(limit(() => (holder.textContent = "x"))).toBe("maxTreeBytes");
+    expect(holder.childNodes.length).toBe(0);
+    const small = env({ maxNodes: 5 }).document;
+    const last = small.body!.appendChild(small.createElement("div"));
+    shadow(last, "getRootNode", () => last);
+    expect(limit(() => (last.textContent = "x"))).toBe("maxNodes");
+    body.removeChild(holder);
+
     shadow(document, "firstElementChild", null);
     expect(limit(() => document.appendChild(fake))).toBe("HierarchyRequestError");
     expect(document.childNodes.length).toBe(1);
@@ -590,6 +626,60 @@ describe("the injected meter (BR05 §3)", () => {
     meter.fuel = meter.total;
     expect(() => body.appendChild(wide)).toThrow("out of fuel");
     expect([wide.parentNode, body.childNodes.length]).toEqual([null, 0]);
+  });
+
+  it("refuses every change made from inside the meter, and keeps the tree whole", () => {
+    let meddle: (() => void) | null = null;
+    const made = createDomEnvironment({ window: {}, budget: { maxDepth: 8 }, meter: { step: () => meddle?.() } });
+    const { document } = made;
+    const body = document.body!;
+    const outer = body.appendChild(document.createElement("div"));
+    const text = outer.appendChild(document.createTextNode("t"));
+    outer.setAttribute("class", "a b");
+    const wide = document.createElement("ul");
+    for (let i = 0; i < 20; i++) wide.appendChild(document.createElement("li"));
+    const picture = outline(document.documentElement!);
+    const changes: (() => unknown)[] = [
+      () => wide.appendChild(outer), // would make a cycle with the move below
+      () => body.removeChild(outer),
+      () => (outer.textContent = "gone"),
+      () => (text.data = "gone"),
+      () => outer.setAttribute("title", "x"),
+      () => outer.removeAttribute("class"),
+      () => outer.classList.add("c"),
+      () => document.createTextNode("x"),
+    ];
+    for (const change of changes) {
+      meddle = change;
+      // Measuring the wide list runs the meter in the middle of the move.
+      const moved = document.createElement("ul");
+      for (let i = 0; i < 20; i++) moved.appendChild(document.createElement("li"));
+      expect(() => outer.appendChild(moved)).toThrow("dom-env refuses a change made from inside the meter");
+      expect(moved.parentNode).toBeNull();
+    }
+    meddle = null;
+    expect(outline(document.documentElement!)).toBe(picture);
+    expect([outer.className, outer.getAttribute("title")]).toEqual(["a b", null]);
+    // The flag is lowered again after a throw.
+    expect(limit(() => outer.appendChild(wide))).toBe("nothing thrown");
+  });
+
+  it("does not report the meter's own reads back to it", () => {
+    let calls = 0;
+    let read: (() => void) | null = null;
+    const meter = {
+      step: (): void => {
+        calls++;
+        read?.();
+      },
+    };
+    const { document } = createDomEnvironment({ window: {}, meter });
+    const body = document.body!;
+    read = () => void body.childNodes[0];
+    calls = 0;
+    body.className = "a";
+    expect(body.classList.length).toBe(1);
+    expect(calls).toBe(1);
   });
 
   it("must have a step method", () => {

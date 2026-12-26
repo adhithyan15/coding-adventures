@@ -38,6 +38,11 @@
  * elsewhere cannot be placed relative to the cursor without a walk, so the
  * cursor is dropped.
  *
+ * A cursor cannot help code that jumps between distant places (`[i]`, then
+ * `[i + n/2]`). So once the walking since the last change has cost more than
+ * the list is long, an array of the children is built and serves every read
+ * until the next change drops it.
+ *
  * ## Bounded, atomic, and without recursion
  *
  * Every change is checked first and made second, so a refused change leaves
@@ -45,7 +50,7 @@
  * budget, or a hostile budget far above it, cannot overflow the stack
  * (CWE-674).
  */
-import { DomBudgetError, DomError } from "./errors.js";
+import { DomBudgetError, DomError, DomRefusedError } from "./errors.js";
 import { reserve } from "./later.js";
 import { NO_STEP } from "./meter.js";
 import type { DomEnvBudget } from "./budget.js";
@@ -115,10 +120,16 @@ export class Node extends EventTarget {
   /** The child last read by index, and that index. */
   #cursor: Node | null = null;
   #cursorIndex = 0;
+  /** Sibling links walked for indexed reads since the children last changed. */
+  #walked = 0;
+  /** The children as an array, once walking has cost more than building it. */
+  #snapshot: Node[] | null = null;
   /** Levels in this subtree when last measured; 0 once anything below changes. */
   #height = 0;
   /** The environment's meter; read from the document node only. */
   readonly #step: Step;
+  /** True while that meter runs; kept on the document node only. */
+  #metering = false;
   #list: NodeList | null = null;
 
   static {
@@ -130,8 +141,19 @@ export class Node extends EventTarget {
       return null;
     };
     budgetOf = (node) => node.#budget;
-    work = (node, amount) => node.#document.#step(amount);
+    work = (node, amount) => {
+      const document = node.#document;
+      // Reads made by the meter itself are not reported back to it.
+      if (document.#metering) return;
+      document.#metering = true;
+      try {
+        document.#step(amount);
+      } finally {
+        document.#metering = false;
+      }
+    };
     charge = (node, delta) => {
+      node.#refuseWhileMetering();
       const { maxTreeBytes } = node.#budget;
       if (delta > 0 && Node.#rootOf(node).#bytes + delta > maxTreeBytes) {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
@@ -210,22 +232,34 @@ export class Node extends EventTarget {
 
   /** The child at `index`, which the caller has checked is in range. */
   #seek(index: number): Node {
-    let node = this.#first!;
-    let at = 0;
-    if (this.#count - 1 - index < index) {
-      node = this.#last!;
-      at = this.#count - 1;
+    let node: Node;
+    let cost = 0;
+    if (this.#snapshot !== null) {
+      node = this.#snapshot[index];
+    } else {
+      let at = 0;
+      node = this.#first!;
+      if (this.#count - 1 - index < index) {
+        node = this.#last!;
+        at = this.#count - 1;
+      }
+      if (this.#cursor !== null && Math.abs(this.#cursorIndex - index) < Math.abs(at - index)) {
+        node = this.#cursor;
+        at = this.#cursorIndex;
+      }
+      cost = Math.abs(index - at);
+      this.#walked += cost;
+      for (; at < index; at++) node = node.#next!;
+      for (; at > index; at--) node = node.#previous!;
+      if (this.#walked > this.#count) {
+        this.#snapshot = [];
+        for (let child = this.#first; child !== null; child = child.#next) this.#snapshot.push(child);
+        cost += this.#count;
+      }
     }
-    if (this.#cursor !== null && Math.abs(this.#cursorIndex - index) < Math.abs(at - index)) {
-      node = this.#cursor;
-      at = this.#cursorIndex;
-    }
-    const distance = Math.abs(index - at);
-    for (; at < index; at++) node = node.#next!;
-    for (; at > index; at--) node = node.#previous!;
     this.#cursor = node;
     this.#cursorIndex = index;
-    work(this, distance);
+    work(this, cost);
     return node;
   }
 
@@ -309,6 +343,7 @@ export class Node extends EventTarget {
    * | a result deeper than `maxDepth` or larger than `maxNodes` | BR05 §3 |
    */
   #insert(child: Node, before: Node | null, operation: string): void {
+    this.#refuseWhileMetering();
     if (before !== null && before.#parent !== this) throw new DomError("NotFoundError", operation);
     if (this.#type === TEXT || child.#type === DOCUMENT) throw new DomError("HierarchyRequestError", operation);
     if (child.#document !== this.#document) throw new DomError("WrongDocumentError", operation);
@@ -417,7 +452,17 @@ export class Node extends EventTarget {
     }
   }
 
+  /**
+   * The meter is the caller's code, run in the middle of an operation whose
+   * checks have been made. A change from inside it could undo them and leave a
+   * cycle, so every change is refused while it runs (CWE-367, CWE-835).
+   */
+  #refuseWhileMetering(): void {
+    if (this.#document.#metering) throw new DomRefusedError("a change made from inside the meter");
+  }
+
   #detach(child: Node): void {
+    this.#refuseWhileMetering();
     this.#shiftCursorForRemove(child);
     if (child.#previous === null) this.#first = child.#next;
     else child.#previous.#next = child.#next;
@@ -429,6 +474,8 @@ export class Node extends EventTarget {
 
   #changed(children: number, nodes: number, bytes: number): void {
     this.#count += children;
+    this.#walked = 0;
+    this.#snapshot = null;
     for (let node: Node | null = this; node !== null; node = node.#parent) {
       node.#height = 0;
       node.#size += nodes;
@@ -480,7 +527,7 @@ export class Node extends EventTarget {
       let depth = 1;
       for (let node: Node | null = this; node !== null; node = node.#parent) depth++;
       if (depth > this.#budget.maxDepth) throw new DomBudgetError("maxDepth", this.#budget.maxDepth);
-      const root = this.getRootNode();
+      const root = Node.#rootOf(this);
       if (root.#size - this.#size + 2 > this.#budget.maxNodes) {
         throw new DomBudgetError("maxNodes", this.#budget.maxNodes);
       }
