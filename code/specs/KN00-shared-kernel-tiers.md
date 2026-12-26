@@ -1,11 +1,10 @@
 # KN00 — Shared kernel tiers (safe base, SIMD opt-in)
 
 **Status:** draft. Nothing in this document is implemented. The owner-side
-decisions are recorded in §12. The SafeX-facing traits (§10) await review by
-SafeX before this is relied on by that adapter.
-**Parents:** `BR11` §4A (not yet merged; on branch
-`claude/venture-br11-perf-parity`, which says "the kernel design follows in its
-own specification"); `BR10` §3.5 and §3.9
+decisions are recorded in §12. SafeX has reviewed the SafeX-facing traits and
+accepted them; its required changes and answers are in §2, §3, §6 and §10.
+**Parents:** `BR11` §4A (not yet merged; PR #23616, which says "the kernel
+design follows in its own specification"); `BR10` §3.5 and §3.9
 (not yet merged; PR #23615); `SAFEX21` "The scan
 behind the skip" (not yet merged; branch `feat/safex-v1`); `HFI00` §13.1; B06; VER07; `CLAUDE.md` rules 16–20.
 **Consumers:** Venture packages; SafeX through its own adapter crate.
@@ -47,8 +46,9 @@ still to be built.
    input the contract admits.
 5. **Admission bar.** A SIMD kernel is admitted only if, against the best
    portable version, it is at least 1.5x faster on the kernel **and** at least
-   10% faster end to end on a named BR11 benchmark. Both must hold. Otherwise
-   there is no `unsafe` to own.
+   10% faster end to end on a named benchmark of the consuming package (BR11
+   for Venture, `safex-bench` for SafeX). Both must hold. Otherwise there is no
+   `unsafe` to own.
 
 ## 2. Crates
 
@@ -62,7 +62,7 @@ Two kernel families (bytes and pixels), plus the CPU pair.
 | `kernel-pixels-simd` | opt-in | SIMD only | same trait |
 | `kernel-cpu` | opt-in | tokens | `CpuReport`, `CpuProbe`, feature tokens, pure tier selection |
 | `kernel-cpu-host` | host | `cpuid`, `xgetbv` | the only production `CpuProbe` |
-| `safex-simd-optin` (SafeX's) | adapter | forbid | `StartScan` over `kernel-bytes(-simd)` |
+| `safex-simd-optin` (SafeX's) | adapter | forbid | `StartScan` over any `K: ByteKernels` |
 
 DCT and filters start as modules of `kernel-pixels`. Each extra crate pair costs
 a BUILD, a Miri job and a review lane; split only when a consumer needs one
@@ -75,10 +75,14 @@ image-codec-jpeg, http1, css-lexer ...  ->  kernel-bytes / kernel-pixels
 kernel-*-simd    ->  kernel-* (base), kernel-cpu
 kernel-cpu-host  ->  kernel-cpu
 application      ->  consumers + kernel-*-simd + kernel-cpu-host
-safex-simd-optin ->  safex-vm, kernel-bytes, kernel-bytes-simd
+safex-simd-optin ->  safex-vm, kernel-bytes (dev: kernel-bytes-simd)
 safex-vm         ->  nothing
 Venture          ->  never a safex-* crate
 ```
+
+The adapter is a library, so it is generic over `K: ByteKernels` and links no
+SIMD code (rule 3). Its tests use `kernel-bytes-simd`; the application links
+that crate and passes the kernel in.
 
 ## 3. Trait shape
 
@@ -86,14 +90,22 @@ Venture          ->  never a safex-* crate
 // kernel-bytes, forbid(unsafe_code)
 
 /// 256-bit set with the two nibble tables a shuffle-based scan needs.
-/// `const fn`, so fixed classes (tchar, field-value) cost nothing at run time.
-pub struct ByteSet { bits: [u64; 4], lo: [u8; 16], hi: [u8; 16] }
+/// `bits` is the set. The tables only propose candidates unless `exact`.
+pub struct ByteSet { bits: [u64; 4], lo: [u8; 16], hi: [u8; 16], exact: bool }
+
+impl ByteSet {
+    /// Any 256 bits, continuation bytes included. `const fn`, so fixed
+    /// classes (tchar, field-value) cost nothing at run time.
+    pub const fn from_bits(bits: [u64; 4]) -> Self;
+}
 
 pub trait ByteKernels: core::fmt::Debug + Sync {
     /// First index whose byte is in `set`. Exact, not merely "no later than".
     fn find_in(&self, hay: &[u8], set: &ByteSet) -> Option<usize> {
         portable::find_in(hay, set)
     }
+    /// First index holding one of 1 to 3 bytes. Compares only, no tables.
+    fn find_any_of(&self, hay: &[u8], needles: &[u8]) -> Option<usize> { /* portable */ }
     fn find_not_in(&self, hay: &[u8], set: &ByteSet) -> Option<usize> { /* portable */ }
     fn count_scalars(&self, hay: &[u8]) -> usize { /* non-continuation bytes */ }
     fn append_normalised(&self, src: &[u8], out: &mut Vec<u8>) { /* CRLF, CR -> LF */ }
@@ -118,6 +130,19 @@ pub trait PixelKernels: core::fmt::Debug + Sync {
     // every method has a portable default body
 }
 ```
+
+**A nibble-table hit is a candidate, not a member.** A shuffle classification
+with 8-bit bucket masks represents a 256-bit set exactly only when the set has
+at most 8 distinct row patterns (a row is the 16 membership bits of one high
+nibble). SafeX lead sets span up to 12 high nibbles. A SIMD `find_in` must
+therefore either confirm each flagged lane against `bits` before returning it,
+or fall back to the portable code when `from_bits` found the set not exactly
+representable. The tables must never miss a member.
+
+**Cost of building a set.** `from_bits` is a `const fn` with a measured cost
+bound written in this spec. No implementation exists, so there is no figure
+yet: the change that adds `kernel-bytes` measures it and records the bound here,
+and does not merge without it.
 
 Why a trait with default bodies, not a struct of `fn` pointers: an accelerated
 type overrides only what it speeds up, and fn items with `#[target_feature]` do
@@ -254,11 +279,14 @@ inside the suite is the oracle, so portable chunked code is checked too.
 | alignment | every sub-slice start 0..32 of an exact-size allocation |
 | page edges | exact-size heap buffers under Miri and ASan, where one byte over is an error |
 | sets, text, IDCT blocks, filters | seeded random, repo-style `tests/fuzz_targets.rs` (no cargo-fuzz) |
+| sets the nibble tables cannot represent exactly | a seeded family with 9 to 16 distinct row patterns, with near misses in the text |
+| scan start | non-zero `from`, in every adapter suite |
 | IDCT extremes | every coefficient at `i16::MIN/MAX`, quant `u16::MAX`, all-zero AC |
 
 **Negative controls** (SafeX's "liar" pattern): test-only kernels that find one
 byte late, skip the tail, miscount continuation bytes, saturate where the
-reference wraps, or swap two lanes. The suite must reject each.
+reference wraps, swap two lanes, or return a table candidate without confirming
+it (the analogue of SafeX's `Fault::ChunkStart`). The suite must reject each.
 
 **Miri** (blocking on the opt-in crates), in this order:
 
@@ -398,18 +426,25 @@ Line references are from reading the source; percentages are the 2026-12-26
 baseline (JPEG branch, 4:2:0 photograph; 490M instructions against libjpeg-turbo
 44.5M). No kernel here has been benchmarked in isolation.
 
-## 10. SafeX-facing traits (for the SafeX coordinator's review)
+## 10. SafeX-facing traits
+
+Reviewed by SafeX: the traits are accepted.
 
 ```rust
-// safex-simd-optin: owned by SafeX, forbid(unsafe_code)
+// safex-simd-optin: owned by SafeX, forbid(unsafe_code), links no SIMD code
 #[derive(Debug)]
 pub struct KernelScan<K: ByteKernels + 'static>(&'static K);
 
+const HEAD: usize = 9; // matches SafeX's built-in scan
+
 impl<K: ByteKernels + RefUnwindSafe> StartScan for KernelScan<K> {
     fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned {
-        // window = hay[from..min(from+max_bytes, len)]
-        // hit    = K.find_in(window, &ByteSet::from_bits(set.bits()))
-        // none: step back to a scalar boundary, as `skip_scan::scan_with` does
+        // end    = min(from + max_bytes (saturating), hay.len()); window = hay[from..end]
+        // the first HEAD bytes of the window: one at a time, against `set`
+        // then, for the rest of the window:
+        //   set.few() is 1 to 3 bytes -> K.find_any_of(rest, few)   // no tables
+        //   otherwise                 -> K.find_in(rest, &ByteSet::from_bits(set.bits()))
+        // no hit: if end < hay.len(), back up to a scalar boundary; else land at end
         // scalars = K.count_scalars(&hay[from..landing])
     }
 }
@@ -419,29 +454,40 @@ What SafeX needs from the kernels:
 
 | need | method | contract |
 |---|---|---|
-| first byte in 1–3 bytes, ranges, or 256 bits | `find_in` | exact first hit (stronger than "never late") |
+| first byte of a set of 1 to 3 | `find_any_of` | exact first hit; builds no tables |
+| first byte in a larger set (ranges, or 256 bits) | `find_in` | exact first hit (stronger than "never late") |
 | scalar count | `count_scalars` | exact |
 | later: first byte outside an ASCII set | `find_not_in` | exact |
 
 `safex-vm` keeps its own contract (early stop allowed, late stop not, count
-exact) and its own `conformance::check_start_scan`, which the adapter runs in
-addition to §6. `safex-vm` gains no dependency.
+exact) and its own `conformance::check_start_scan`. The adapter's tests run it,
+and the §6 suite, at every tier of `kernel-bytes-simd`. `safex-vm` gains no
+dependency.
 
-Points for review:
+Settled in review:
 
-1. **Set preparation per call.** `scan` is `&self`, stateless, and called with a
-   growing window that starts at 64 bytes, so building nibble tables each time
-   may dominate. `ByteSet::from_bits` must be cheap (measure), or `LeadSet`
-   should carry a prepared form, or the adapter should branch on `set.few()`.
-2. **The recount.** `scan_injected` counts the passed bytes again with the safe
-   `count` on both routes. That second pass caps the speed-up of the trusted
-   route. Is it required there? If the count may be trusted, the clause list the
-   implementation is relied on for grows by one.
-3. **`&'static`.** The adapter must be a static. A zero-sized kernel type can be
-   leaked without allocating; is a borrowed lifetime wanted instead?
-4. Is `ByteSet` allowed to be built from `[u64; 4]` with continuation bits
-   assumed clear, as `LeadSet` guarantees?
-5. Crate name `safex-simd-optin`: unchanged, SafeX's.
+1. **Set preparation.** The adapter branches on `set.few()`: 1 to 3 bytes use
+   the compare kernel and build no tables. It scans the first 9 bytes one at a
+   time before using any kernel (§3, short inputs). `ByteSet::from_bits` is a
+   `const fn` with a measured cost bound (§3). If table building still
+   dominates, the fix is a future SafeX-side prepare-once hook in `StartScan`,
+   which is out of KN00's scope.
+2. **The count.** The safe recount stays on both routes: `scalars` is SafeX's
+   budget meter, and `Usage` must be bit-identical with the skip on or off. A
+   trusted scanner waives only the "never late" re-read. The adapter must still
+   return an exact `scalars`, through `K::count_scalars`. If the recount is the
+   bottleneck, the fix is a faster safe count inside `safex-vm`.
+3. **Lifetimes.** `&'static` stays, matching the current API
+   (`with_start_scan(&'static dyn StartScan)` and `with_trusted_start_scan`).
+   For a kernel selected at run time, the application calls `Box::leak` once at
+   its boundary. The kernel types hold only zero-sized tokens, so this
+   allocates nothing.
+4. **Set input.** `ByteSet::from_bits` takes `LeadSet::bits()` directly. It is
+   generic, so it does not assume continuation-byte bits are clear; SafeX
+   rejects such landings itself. With no hit, the adapter backs up to a scalar
+   boundary only when the window ends inside `hay`. The window starts at
+   `from`, which may be non-zero.
+5. **Name.** The adapter crate is `safex-simd-optin`.
 
 ## 11. Migration, ordered by measured payoff
 
@@ -460,7 +506,7 @@ of the whole pipeline. Each step records base and SIMD ratios first.
 
 | # | question | decision |
 |---|---|---|
-| 1 | admission bar | at least 1.5x on the kernel **and** at least 10% end to end on a BR11 benchmark |
+| 1 | admission bar | at least 1.5x on the kernel **and** at least 10% end to end on a named benchmark of the consuming package (BR11 for Venture, `safex-bench` for SafeX) |
 | 2 | JPEG arithmetic | integer, libjpeg `islow`-compatible; separate change after #23315 (#23604) |
 | 3 | CPU detection | a `cpu:read` capability category, not an exception (#23603) |
 | 4 | crate split | two kernel families now: bytes and pixels |
