@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- For the pilot gate (KILN22 slice 2): the `Comparer` interface, and
+  `Description.TestPrefix`, `TestSuffix`, `JudgeSources` and `GatePaths`, and
+  the `LocalDependent` interface.
 - For a judge that reads raw coverage: `Action.LastEnv`, `Action.RangeDir` and
   `Action.BuiltFiles`; `TestRunResult.Ranges`, `Built` and `WorkDir`; and
   `Coverage.Range`.

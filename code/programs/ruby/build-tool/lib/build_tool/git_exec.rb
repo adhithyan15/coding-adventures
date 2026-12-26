@@ -135,7 +135,10 @@
 # only as git.exe on Windows (a .bat or .cmd would run through cmd.exe). It
 # runs the file with every symlink resolved, and refuses a git inside the
 # repository being built: a checked-in or planted "git" would otherwise
-# answer questions about its own repository. Three checks, any one refuses:
+# answer questions about its own repository. "The repository" is every
+# enclosing work tree, not the root alone (repositories_above): a submodule,
+# a nested worktree or a --root subdirectory leaves no part of the outer
+# checkout trusted. Three checks, any one refuses:
 #
 #   1. spellings, case ignored, on whole path components: the program as
 #      found and as resolved, against the root as given and as resolved;
@@ -304,11 +307,32 @@ module BuildTool
       end
     end
 
-    # resolve_git -- the git to run for repo_root, symlinks resolved, or nil.
+    # repositories_above -- every work tree holding start (absolute),
+    # innermost first: each directory with a .git entry (a directory, or the
+    # file a submodule or linked worktree has), or start alone when none has
+    # one. The repository being built can be nested (a submodule, a worktree
+    # inside another checkout, a --root subdirectory), and a build step there
+    # can write the outer checkout too. The same walk as the TypeScript
+    # tool's repositoriesAbove.
     #
-    #   PATH has /usr/bin/git, repo is /work/repo        => "/usr/bin/git"
-    #   PATH has /work/repo/tools (holds git)            => nil
-    #   /opt/bin/git is a symlink to /work/repo/git      => nil
+    #   /work/outer/.git, /work/outer/sub/.git   (start /work/outer/sub)
+    #     => ["/work/outer/sub", "/work/outer"]
+    #   /work/plain                              (no .git above it)
+    #     => ["/work/plain"]
+    def repositories_above(start)
+      found = []
+      directory = start
+      loop do
+        # exist? follows symlinks and answers false on an error, so a
+        # dangling .git link marks nothing.
+        found << directory if File.exist?(File.join(directory, ".git"))
+        parent = File.dirname(directory)
+        break if parent == directory
+        directory = parent
+      end
+      found.empty? ? [start] : found
+    end
+
     # MAX_SYMLINK_HOPS bounds walks_outside?, as the kernel bounds a lookup
     # (Linux allows 40).
     MAX_SYMLINK_HOPS = 40
@@ -375,6 +399,13 @@ module BuildTool
       windows? ? (path[/\A[A-Za-z]:/] || "") : ""
     end
 
+    # resolve_git -- the git to run for repo_root, symlinks resolved, or nil.
+    #
+    #   PATH has /usr/bin/git, repo is /work/repo        => "/usr/bin/git"
+    #   PATH has /work/repo/tools (holds git)            => nil
+    #   /opt/bin/git is a symlink to /work/repo/git      => nil
+    #   repo is /work/repo/sub (a submodule),
+    #   PATH has /work/repo/tools (holds git)            => nil
     def resolve_git(repo_root, path_value = nil)
       found = look_path(path_value)
       return nil if found.nil?
@@ -386,16 +417,19 @@ module BuildTool
       home = File.realpath(File.dirname(spelled))
       given_root = File.expand_path(repo_root.to_s)
       root = File.realpath(given_root)
-      [spelled, program, home].each do |p|
-        [given_root, root].each { |d| return nil if inside?(p, d) }
-      end
-      return nil if shares_dir_with?(program, root) || shares_dir_with?(home, root)
+      # Every enclosing work tree, found from the resolved root (compared by
+      # spelling and identity) and from the root as given (spelling only: a
+      # PATH entry written through the same alias is inside).
+      roots = repositories_above(root)
+      spellings = roots + repositories_above(given_root)
+      spelled_inside = ->(path) { spellings.any? { |d| inside?(path, d) } }
+      same_as_inside = ->(path) { roots.any? { |r| shares_dir_with?(path, r) } }
+      return nil if [spelled, program, home].any?(&spelled_inside)
+      return nil if same_as_inside.call(program) || same_as_inside.call(home)
       # Every directory the lookup reads a name from, one hop at a time: a
       # chain through the repository that ends outside was still chosen by
       # the repository.
-      inside_root = lambda do |dir|
-        inside?(dir, given_root) || inside?(dir, root) || shares_dir_with?(dir, root)
-      end
+      inside_root = ->(dir) { spelled_inside.call(dir) || same_as_inside.call(dir) }
       return nil unless walks_outside?(spelled, inside_root)
       # A git.exe symlink can resolve to a file of another name; Windows
       # would run a .cmd through cmd.exe.
