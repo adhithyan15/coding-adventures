@@ -1248,9 +1248,12 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
 **As built (B6, #21582): both.** Time-dependent bricks (2.10): part 1 is the receipt's rows; part
 2 runs the spec machine alone against a closed form; part 3 simulates the netlist from reset at
 the pins against a second written model (`TimerOracle`, `DivOracle`) over pseudo-random input
-streams (`tested`). No new assumption id: `gate.sequential.ideal-dff`,
-`gate.reset.async-controls-state-independent`, `gate.reset.single-clock`. All inputs are assumed
-synchronous to `clk`; an asynchronous `en` goes through `input-sync` first.
+streams (`tested`). No new assumption id: `gate.sequential.ideal-dff` (signed),
+`gate.reset.async-controls-state-independent` (proposed), `gate.reset.single-clock` (proposed) and
+`gate.reset.recovery-removal-met` (proposed, as for `reset-sync`). All inputs are assumed
+synchronous to `clk`; an asynchronous `en` goes through `input-sync` first. As for `reset-sync`,
+a module already defined under a name a brick defines or instantiates is reused only if its body
+is the brick's own; otherwise the builder records `ModuleExists`.
 
 **`edge-detect`.** *Params:* `edge` (`rising`, `falling`, `both`). *Interface:*
 `clk rst d` -> `pulse`. One flop, exhaustive. *Sabotage:* wrong edge; pulse held
