@@ -7,6 +7,10 @@ Baseline JPEG (JFIF SOF0) encoder and decoder in pure Rust. IC04 implementation.
 Encodes a `PixelContainer` (RGBA8 pixel buffer) into a complete JFIF/JPEG byte
 stream, and decodes JFIF/JPEG bytes back into a `PixelContainer`.
 
+The contract (limits, error cases, supported modes) is stated in the Warrant
+document [`code/specs/image-codec-jpeg.warrant`](../../../specs/image-codec-jpeg.warrant)
+and the prose spec [IC04](../../../specs/IC04-image-codec-jpeg.md).
+
 ## How it fits in the stack
 
 ```
@@ -42,17 +46,31 @@ println!("{}×{}", decoded.width, decoded.height);
 
 ## Decoding untrusted bytes
 
-A JPEG states its own size, so a tiny file can ask for gigabytes. The decoder
-rejects a frame of more than `4096 * 4096` pixels (the cap the GIF decoder
-uses) before allocating anything from the header. Set your own cap with
-`DecodeLimits`:
+Every refusal is a typed `JpegError`. A JPEG states its own size, so a tiny
+file can ask for gigabytes; the decoder checks, before allocating, that
+
+- the file is at most 64 MiB,
+- the frame has at most `4096 * 4096` pixels (the cap the GIF decoder uses),
+- the scan is long enough to hold every block of that frame.
+
+Set your own caps with `DecodeLimits`:
 
 ```rust
 use image_codec_jpeg::{decode_jpeg_with_limits, DecodeLimits};
 
-let limits = DecodeLimits { max_pixels: 1920 * 1080 };
+let limits = DecodeLimits { max_pixels: 1920 * 1080, ..DecodeLimits::default() };
 assert!(decode_jpeg_with_limits(b"not a jpeg", &limits).is_err());
 ```
+
+A truncated or damaged file is an error, never a partly filled image.
+libjpeg-turbo instead pads missing data and warns; this decoder is stricter.
+
+## Encoding
+
+`encode_jpeg_inner` and `JpegCodec::try_encode` return
+`Result<Vec<u8>, JpegError>`: dimensions must be 1 to 65535 and the buffer
+exactly `width * height * 4` bytes. `ImageCodec::encode` and `encode_jpeg`
+cannot report an error, so for such an image they return no bytes.
 
 ## JPEG basics
 
@@ -77,17 +95,20 @@ Decoding reverses these steps exactly.
 
 ## Format support
 
-- Encoder: always produces JFIF 1.1 with embedded Annex K Huffman tables
-- Decoder: baseline sequential DCT (SOF0), 8-bit samples, 3 components, 4:4:4
-- Does NOT support: progressive JPEG, arithmetic coding, 12-bit, CMYK, EXIF
+- Encoder: baseline JFIF, 4:4:4, embedded Annex K Huffman tables
+- Decoder: baseline sequential DCT (SOF0), 8-bit samples, 3 YCbCr components
+  in one interleaved scan; 4:4:4, 4:2:2, 4:4:0 and 4:2:0; restart intervals
+- Refused by name: progressive, extended, lossless and arithmetic JPEG,
+  12-bit samples, 16-bit tables, grayscale, CMYK, RGB colour space, other
+  sampling factors, multi-scan files. EXIF orientation is not applied.
+
+On files written by libjpeg-turbo, every channel is within 3 levels of
+libjpeg-turbo's own decode (`tests/reference.rs`).
 
 ## Round-trip accuracy
 
-| Quality | Tolerance per channel |
+| Input | Tolerance per channel |
 |---------|----------------------|
-| 75      | ±5                   |
-| 100     | ±2–3                 |
-
-Solid-colour images round-trip with minimal error. Gradient or textured images
-may show larger per-pixel differences due to the block DCT approximation, but
-the overall image quality is visually indistinguishable at quality ≥ 75.
+| any image, quality 100 | ±4 |
+| flat colour, quality 75+ | ±3 |
+| smooth gradient, quality 75+ | ±8 |
