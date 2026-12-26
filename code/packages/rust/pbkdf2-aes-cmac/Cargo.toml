@@ -1,0 +1,15 @@
+[package]
+name = "coding_adventures_pbkdf2_aes_cmac"
+version = "0.1.0"
+edition = "2021"
+description = "PBKDF2 (RFC 8018) over AES-CMAC-PRF-128 (RFC 4615), with bounded parameters"
+license = "MIT"
+
+[dependencies]
+coding_adventures_aes_cmac = { path = "../aes-cmac" }
+coding_adventures_zeroize = { path = "../zeroize" }
+
+[dev-dependencies]
+# With default features, for the table-based block the fuzz reference uses.
+coding_adventures_aes = { path = "../aes" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

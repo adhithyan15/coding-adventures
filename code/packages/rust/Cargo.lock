@@ -5136,6 +5136,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_pbkdf2_aes_cmac"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_aes",
+ "coding_adventures_aes_cmac",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_zeroize",
+]
+
+[[package]]
 name = "coding_adventures_pif_grammar"
 version = "0.1.0"
 dependencies = [

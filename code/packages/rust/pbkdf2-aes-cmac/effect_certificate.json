@@ -1,0 +1,17 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/pbkdf2-aes-cmac",
+  "source_digest": "51d54ec8ca1cecec674a1ebaf5289c9da62623c068dd655a3cad59ce119821ee",
+  "manifest_digest": "554ae3f767ac8881b28baf6dde1fa06a2e56999080fe0c9b284213ef9d3e30d6",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "derive",
+      "signature": "pub fn derive( password: &[u8], salt: &[u8], iterations: u32, out: &mut [u8], ) -> Result<(), Pbkdf2Error>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
