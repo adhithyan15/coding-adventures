@@ -64,11 +64,13 @@ pub struct LoadLimits {
     /// Body lines in the whole module.
     pub instructions: usize,
     pub functions: usize,
+    /// Steps of the dominator computation, over the whole module.
+    pub dominator_work: u64,
 }
 
 impl Default for LoadLimits {
     fn default() -> Self {
-        LoadLimits { text: 4 << 20, instructions: 1 << 17, functions: 4096 }
+        LoadLimits { text: 4 << 20, instructions: 1 << 17, functions: 4096, dominator_work: 1 << 26 }
     }
 }
 
@@ -140,7 +142,7 @@ pub fn load(text: &str) -> Result<Loaded, LoadError> {
 /// Parse and check the whole module.
 pub fn load_with_limits(text: &str, limits: LoadLimits) -> Result<Loaded, LoadError> {
     let module = parse::parse(text, &limits)?;
-    verify::verify(&module)?;
+    verify::verify(&module, limits.dominator_work)?;
     Ok(Loaded { module })
 }
 

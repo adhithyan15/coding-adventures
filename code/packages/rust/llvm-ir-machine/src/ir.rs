@@ -15,6 +15,8 @@ pub struct Module {
 #[derive(Debug)]
 pub struct Global {
     pub size: u64,
+    /// The type's alignment, or the larger one written.
+    pub align: u64,
     /// Empty means all zero, `size` long. Nothing is materialised until the
     /// run charges it to the memory budget.
     pub init: Vec<u8>,

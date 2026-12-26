@@ -7,6 +7,10 @@
 //!              └──────────┘     └──────┘     └────────
 //! ```
 //!
+//! An object sits at **exactly** its alignment: a multiple of it and not of
+//! twice it, so a `[N x i8]` starts at an odd address and an `i64` access to
+//! it is caught as misaligned rather than working by luck of placement.
+//!
 //! Every object is one *allocation* with its own bytes and one mark per byte:
 //! written, never written, or poison. An address is never handed out twice, so
 //! a pointer into a returned-from frame is caught for ever.
@@ -15,6 +19,10 @@
 //! walking off one object into the next is out of bounds even though the
 //! address is mapped. A pointer made from an integer has no provenance and is
 //! resolved by address when used, which is weaker than LLVM (§4).
+//!
+//! Provenance survives a trip through memory: a `store ptr` notes the base
+//! beside the eight bytes, a `load ptr` of the same place reads it back, and
+//! any other write over those bytes forgets it.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +32,10 @@ use crate::error::{Poison, UbKind};
 const FIRST: u64 = 0x1000_0000;
 /// Charged for every allocation ever made, live or dead: its record stays.
 const RECORD: u64 = 96;
+/// Charged for each remembered pointer provenance.
+const PROVENANCE: u64 = 48;
+/// The gap after an object, so one past its end is nobody else's start.
+const GAP: u64 = 16;
 /// Addresses below this are the null page.
 const NULL_PAGE: u64 = 0x1000;
 
@@ -48,6 +60,8 @@ struct Alloc {
     len: u64,
     live: bool,
     constant: bool,
+    /// Offset of a stored pointer to the base it was derived from.
+    pointers: BTreeMap<u64, u64>,
 }
 
 /// Why an allocation was refused.
@@ -81,21 +95,36 @@ impl Memory {
         self.used = self.used.saturating_sub(bytes);
     }
 
-    /// A new object of `len` bytes. `init` fills its start; the rest is zero
-    /// when `zeroed`, else unwritten. Nothing is reserved until the budget has
-    /// paid for it.
-    pub fn alloc(&mut self, len: u64, init: &[u8], zeroed: bool, constant: bool) -> Result<u64, OutOfMemory> {
+    /// A new object of `len` bytes aligned to exactly `align`. `init` fills
+    /// its start; the rest is zero when `zeroed`, else unwritten. Nothing is
+    /// reserved until the budget has paid for it, and a size the host cannot
+    /// provide is refused, never a panic.
+    pub fn alloc(
+        &mut self,
+        len: u64,
+        align: u64,
+        init: &[u8],
+        zeroed: bool,
+        constant: bool,
+    ) -> Result<u64, OutOfMemory> {
         // A data byte and a mark byte each, plus the record.
         let cost = len.checked_mul(2).and_then(|n| n.checked_add(RECORD)).ok_or(OutOfMemory)?;
+        let align = align.max(1);
+        // The first odd multiple of `align` not yet handed out.
+        let mut base = self.next.checked_next_multiple_of(align).ok_or(OutOfMemory)?;
+        if (base / align).is_multiple_of(2) {
+            base = base.checked_add(align).ok_or(OutOfMemory)?;
+        }
+        let next = base.checked_add(len).and_then(|end| end.checked_add(GAP)).ok_or(OutOfMemory)?;
         self.charge(cost)?;
         let size = usize::try_from(len).map_err(|_| OutOfMemory)?;
-        let mut data = vec![0u8; size];
-        data[..init.len().min(size)].copy_from_slice(&init[..init.len().min(size)]);
         let fill = if zeroed { WRITTEN } else { mark_of(Poison::Uninitialised) };
-        let base = self.next;
-        // 16-aligned, with a gap so one-past-the-end is nobody else's start.
-        self.next = base + (len + 16).next_multiple_of(16);
-        self.objects.insert(base, Alloc { data, mark: vec![fill; size], len, live: true, constant });
+        let mut data = filled(size, 0)?;
+        let start = init.len().min(size);
+        data[..start].copy_from_slice(&init[..start]);
+        let mark = filled(size, fill)?;
+        self.next = next;
+        self.objects.insert(base, Alloc { data, mark, len, live: true, constant, pointers: BTreeMap::new() });
         Ok(base)
     }
 
@@ -103,10 +132,57 @@ impl Memory {
     pub fn kill(&mut self, base: u64) {
         if let Some(a) = self.objects.get_mut(&base) {
             a.live = false;
-            self.used = self.used.saturating_sub(a.len * 2);
+            let held = a.len.saturating_mul(2).saturating_add(PROVENANCE.saturating_mul(a.pointers.len() as u64));
+            self.used = self.used.saturating_sub(held);
             a.data = Vec::new();
             a.mark = Vec::new();
+            a.pointers = BTreeMap::new();
         }
+    }
+
+    /// The provenance noted for a pointer stored at `p`, or 0.
+    pub fn pointer_base(&self, p: Pointer) -> u64 {
+        let Some((base, _, _)) = self.object_of(p) else {
+            return 0;
+        };
+        let off = p.addr.checked_sub(base);
+        off.and_then(|off| self.objects.get(&base)?.pointers.get(&off).copied()).unwrap_or(0)
+    }
+
+    /// Note that the eight bytes just written at `p` hold a pointer derived
+    /// from the object at `provenance` (0: none, so nothing to note).
+    pub fn keep_pointer(&mut self, p: Pointer, provenance: u64) -> Result<(), OutOfMemory> {
+        let Some((base, _, _)) = self.object_of(p) else {
+            return Ok(());
+        };
+        let Some(off) = p.addr.checked_sub(base) else {
+            return Ok(());
+        };
+        if provenance != 0 {
+            // The write that came first removed any note here.
+            self.charge(PROVENANCE)?;
+            if let Some(a) = self.objects.get_mut(&base) {
+                a.pointers.insert(off, provenance);
+            }
+        }
+        Ok(())
+    }
+
+    /// Drop every note about a pointer that a write of `size` bytes at `off`
+    /// of the object at `base` overlaps.
+    fn forget_pointers(&mut self, base: u64, off: u64, size: u64) {
+        let Some(a) = self.objects.get_mut(&base) else {
+            return;
+        };
+        if size == 0 {
+            return;
+        }
+        let range = off.saturating_sub(7)..off.saturating_add(size);
+        let gone: Vec<u64> = a.pointers.range(range).map(|(at, _)| *at).collect();
+        for at in &gone {
+            a.pointers.remove(at);
+        }
+        self.used = self.used.saturating_sub(PROVENANCE.saturating_mul(gone.len() as u64));
     }
 
     /// The `(base, len, live)` of the object `p` belongs to.
@@ -119,8 +195,8 @@ impl Memory {
         entry.map(|(b, a)| (*b, a.len, a.live))
     }
 
-    /// Check an access of `size` bytes; returns the object and offset.
-    fn locate(&mut self, p: Pointer, size: u64, align: u64, write: bool) -> Result<(&mut Alloc, usize), UbKind> {
+    /// Check an access of `size` bytes; returns the object's base and offset.
+    fn locate(&self, p: Pointer, size: u64, align: u64, write: bool) -> Result<(u64, u64), UbKind> {
         if p.addr < NULL_PAGE {
             return Err(UbKind::NullAccess);
         }
@@ -135,33 +211,49 @@ impl Memory {
         if !p.addr.is_multiple_of(align.max(1)) {
             return Err(UbKind::Misaligned);
         }
-        let alloc = self.objects.get_mut(&base).ok_or(UbKind::OutOfBounds)?;
+        let alloc = self.objects.get(&base).ok_or(UbKind::OutOfBounds)?;
         if write && alloc.constant {
             return Err(UbKind::StoreToConstant);
         }
-        Ok((alloc, off as usize))
+        Ok((base, off))
     }
 
     /// The `size` bytes at `p`. The second value is the poison of the first
     /// unwritten or poisoned byte, if any: the caller decides what that means.
     pub fn read(&mut self, p: Pointer, size: u64, align: u64) -> Result<(&[u8], Option<Poison>), UbKind> {
-        let (a, off) = self.locate(p, size, align, false)?;
-        let range = off..off + size as usize;
+        let (base, off) = self.locate(p, size, align, false)?;
+        let a = self.objects.get(&base).ok_or(UbKind::OutOfBounds)?;
+        // `locate` proved `off + size <= len`, and `len` fits a `usize`.
+        let range = off as usize..off as usize + size as usize;
         let bad = a.mark[range.clone()].iter().find(|m| **m != WRITTEN).map(|m| POISONED[usize::from(*m - 1)]);
         Ok((&a.data[range], bad))
     }
 
     pub fn write(&mut self, p: Pointer, bytes: &[u8], align: u64) -> Result<(), UbKind> {
-        let (a, off) = self.locate(p, bytes.len() as u64, align, true)?;
-        a.data[off..off + bytes.len()].copy_from_slice(bytes);
-        a.mark[off..off + bytes.len()].fill(WRITTEN);
+        let size = bytes.len() as u64;
+        let (base, off) = self.locate(p, size, align, true)?;
+        self.forget_pointers(base, off, size);
+        let a = self.objects.get_mut(&base).ok_or(UbKind::OutOfBounds)?;
+        let range = off as usize..off as usize + bytes.len();
+        a.data[range.clone()].copy_from_slice(bytes);
+        a.mark[range].fill(WRITTEN);
         Ok(())
     }
 
     /// Store poison: the bytes are marked, and whoever observes them faults.
     pub fn write_poison(&mut self, p: Pointer, size: u64, align: u64, why: Poison) -> Result<(), UbKind> {
-        let (a, off) = self.locate(p, size, align, true)?;
-        a.mark[off..off + size as usize].fill(mark_of(why));
+        let (base, off) = self.locate(p, size, align, true)?;
+        self.forget_pointers(base, off, size);
+        let a = self.objects.get_mut(&base).ok_or(UbKind::OutOfBounds)?;
+        a.mark[off as usize..off as usize + size as usize].fill(mark_of(why));
         Ok(())
     }
+}
+
+/// `size` copies of `byte`, or `OutOfMemory` when the host has no room.
+fn filled(size: usize, byte: u8) -> Result<Vec<u8>, OutOfMemory> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(size).map_err(|_| OutOfMemory)?;
+    v.resize(size, byte);
+    Ok(v)
 }

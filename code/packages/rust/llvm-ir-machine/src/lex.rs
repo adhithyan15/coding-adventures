@@ -54,8 +54,24 @@ fn quoted(line: &[u8], at: usize) -> Result<(Vec<u8>, usize), &'static str> {
     Err("unterminated string")
 }
 
-/// Tokens of `line`, comment removed.
-pub fn tokenize(line: &str) -> Result<Vec<Tok<'_>>, &'static str> {
+/// Why a line has no tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LexError {
+    /// Not in the grammar.
+    Bad(&'static str),
+    /// More tokens than the caller's bound.
+    TooMany,
+}
+
+impl From<&'static str> for LexError {
+    fn from(why: &'static str) -> Self {
+        LexError::Bad(why)
+    }
+}
+
+/// At most `max` tokens of `line`, comment removed. The bound is checked as
+/// they are made, so a hostile line never builds a longer list.
+pub fn tokenize(line: &str, max: usize) -> Result<Vec<Tok<'_>>, LexError> {
     let bytes = line.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -66,19 +82,22 @@ pub fn tokenize(line: &str) -> Result<Vec<Tok<'_>>, &'static str> {
         k
     };
     while let Some(&c) = bytes.get(i) {
+        if out.len() > max {
+            return Err(LexError::TooMany);
+        }
         match c {
             b' ' | b'\t' | b'\r' => i += 1,
             b';' => break,
             b'%' | b'@' => {
                 let (name, next) = if bytes.get(i + 1) == Some(&b'"') {
                     let (raw, next) = quoted(bytes, i + 1)?;
-                    (String::from_utf8(raw).map_err(|_| "name is not UTF-8")?, next)
+                    (String::from_utf8(raw).map_err(|_| LexError::Bad("name is not UTF-8"))?, next)
                 } else {
                     let end = word_end(i + 1);
                     (line[i + 1..end].to_string(), end)
                 };
                 if name.is_empty() {
-                    return Err("empty name");
+                    return Err("empty name".into());
                 }
                 out.push(if c == b'%' { Tok::Local(name) } else { Tok::Global(name) });
                 i = next;
@@ -106,8 +125,11 @@ pub fn tokenize(line: &str) -> Result<Vec<Tok<'_>>, &'static str> {
                 out.push(Tok::Word(&line[i..end]));
                 i = end;
             }
-            _ => return Err("unexpected character"),
+            _ => return Err("unexpected character".into()),
         }
+    }
+    if out.len() > max {
+        return Err(LexError::TooMany);
     }
     Ok(out)
 }

@@ -132,6 +132,74 @@ fn what_the_back_end_does_not_emit_is_unmodelled() {
     unmodelled(&module("attributes #0 = { nounwind }\n"));
 }
 
+/// LLVM the back end does not write is `Unmodelled`; `Rejected` is kept for
+/// text LLVM itself would refuse.
+#[test]
+fn valid_llvm_outside_the_subset_is_not_rejected() {
+    let slot = "  %p = alloca [2 x i64]\n";
+    for line in [
+        "%x = icmp eq ptr %p, null",
+        "%x = bitcast ptr %p to ptr",
+        "%x = bitcast i64 1 to i64",
+        "%x = load [2 x i64], ptr %p",
+        "%x = getelementptr [2 x i64], ptr %p, i64 0",
+        "%x = getelementptr i64, ptr %p, i8 0",
+    ] {
+        unmodelled(&body(&format!("{slot}  {line}\n  ret i64 0")));
+    }
+    let pair = "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)";
+    let make = "  %a = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 1, i64 1)\n";
+    for lines in [
+        "%m = alloca { i64, i1 }\n  store { i64, i1 } %a, ptr %m",
+        "%x = select i1 1, { i64, i1 } %a, { i64, i1 } %a",
+        "br label %n\nn:\n  %x = phi { i64, i1 } [ %a, %e ]",
+    ] {
+        let text = format!("e:\n{make}  {lines}\n  ret i64 0");
+        unmodelled(&main_with(pair, &text));
+    }
+    // Ill-typed in LLVM too.
+    for line in [
+        "%x = icmp eq double 1.0e0, 1.0e0",
+        "%x = bitcast ptr %p to i64",
+        "%x = bitcast i64 1 to i32",
+        "%x = load void, ptr %p",
+        "%x = getelementptr i64, ptr %p, double 0.0e0",
+    ] {
+        rejects(&body(&format!("{slot}  {line}\n  ret i64 0")), LoadCode::Type);
+    }
+}
+
+#[test]
+fn spellings_llvm_does_not_have() {
+    rejects(&module("@g = internal global [2 x void] 0\n"), LoadCode::Type);
+    rejects(&body("  %p = alloca { i64, void }\n  ret i64 0"), LoadCode::Type);
+    rejects(&body("  %x = add i64 +5, 1\n  ret i64 %x"), LoadCode::Syntax);
+    rejects(&module("@g = internal global i64 +5\n"), LoadCode::Type);
+    rejects(&body("  %p = alloca [+2 x i64]\n  ret i64 0"), LoadCode::Syntax);
+    let printf = "declare i32 @printf(ptr, ...)\n@f = private constant [5 x i8] c\"%lld\\00\"";
+    for ty in ["(ptr ...)", "(ptr, ...,)", "(ptr,)"] {
+        rejects(
+            &main_with(printf, &format!("  %r = call i32 {ty} @printf(ptr @f, i64 1)\n  ret i64 0")),
+            LoadCode::Syntax,
+        );
+    }
+}
+
+#[test]
+fn dominator_work_is_bounded() {
+    let text = body("  br label %a\na:\n  ret i64 0");
+    let none = LoadLimits { dominator_work: 1, ..LoadLimits::default() };
+    assert!(matches!(load_with_limits(&text, none), Err(LoadError::Limit { what: "dominator work", .. })));
+    assert!(load(&text).is_ok());
+}
+
+/// The token bound stops the tokeniser, not only what comes after it.
+#[test]
+fn a_line_of_many_tokens_is_a_limit() {
+    let text = module(&format!("{}\n", ",".repeat(100_000)));
+    assert!(matches!(load(&text), Err(LoadError::Limit { what: "tokens in a line", .. })));
+}
+
 #[test]
 fn the_loader_is_bounded() {
     let small = LoadLimits { text: 10, ..LoadLimits::default() };

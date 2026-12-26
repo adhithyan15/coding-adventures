@@ -99,9 +99,53 @@ fn tagged_words() {
     let ran = run(&main_with(top, body));
     assert_eq!(ran.report.outcome, Outcome::Returned(3));
     assert_eq!(ran.stdout, b"7\n-7\n");
-    // `car` of a non-pair fails closed.
-    let bad = outcome(top, "  %x = call i64 @__dyn_pair_first(i64 8)\n  ret i64 %x");
-    assert_eq!(bad, Outcome::Aborted);
+}
+
+/// `car` and `cdr` of a non-pair fail closed, in the words of
+/// `dynval_runtime.c`'s `lispy_not_a_pair`.
+#[test]
+fn a_non_pair_is_refused_in_the_runtimes_words() {
+    for (op, word, says) in [
+        ("first", 8, "tag 0 (int)"),
+        ("rest", 1, "tag 1 (nil)"),
+        ("first", 2, "tag 2 (symbol)"),
+        ("rest", 3, "tag 3 (#f)"),
+        ("first", 5, "tag 5 (#t)"),
+        ("rest", 4, "tag 4 (unused tag)"),
+        ("first", 6, "tag 6 (unused tag)"),
+    ] {
+        let top = format!("declare i64 @__dyn_pair_{op}(i64)");
+        let ran = run(&main_with(&top, &format!("  %x = call i64 @__dyn_pair_{op}(i64 {word})\n  ret i64 %x")));
+        assert_eq!(ran.report.outcome, Outcome::Aborted, "{op} {word}");
+        let want = format!("dyn_pair_{op}: argument with {says} is not a pair\n");
+        assert_eq!(String::from_utf8_lossy(&ran.stderr), want);
+    }
+}
+
+/// Filling a frame's registers is charged, so a call into a function with many
+/// values costs more than one step.
+#[test]
+fn a_large_frame_is_charged_by_its_size() {
+    let body: String = (0..6400).map(|i| format!("  %v{i} = add i64 1, 1\n")).collect();
+    let big = format!("define void @f() {{\n  ret void\ndead:\n{body}  ret void\n}}");
+    let ran = run(&main_with(&big, "  call void @f()\n  ret i64 0"));
+    assert_eq!(ran.report.outcome, Outcome::Returned(0));
+    // The call, the callee's `ret`, `main`'s `ret`, and 6400 / 64.
+    assert_eq!(ran.report.steps, 103);
+}
+
+/// Only an integer or a double is an exit word.
+#[test]
+fn an_entry_returning_an_address_or_an_aggregate_is_unmodelled() {
+    for text in [
+        module("define ptr @main() {\n  %p = alloca i64\n  ret ptr %p\n}\n"),
+        module(
+            "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)\ndefine { i64, i1 } @main() {\n  \
+             %p = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 1, i64 1)\n  ret { i64, i1 } %p\n}\n",
+        ),
+    ] {
+        assert!(matches!(run(&text).report.outcome, Outcome::Unmodelled(_)), "{text}");
+    }
 }
 
 #[test]
