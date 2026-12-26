@@ -129,12 +129,19 @@
 -- href), written in ascending order of the DOT name.  The start marker is
 -- the node "", which no name can equal.
 --
--- DOT and the ASCII table also write the zero-width characters (U+200B..U+200F, U+FEFF) and the
--- bidirectional controls (U+202A..U+202E, U+2066..U+2069) as `\uXXXX`, so that a diagram cannot
--- read differently from what it says.  Section 3 accepts them in names.
+-- DOT and the ASCII table also write the invisible and text-reordering characters as escapes,
+-- so that a diagram cannot read differently from what it says: U+00AD, U+034F, U+061C, U+180E,
+-- U+200B..U+200F, U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF as `\uXXXX` (four
+-- lowercase hex digits), and the tag characters U+E0000..U+E007F as `\u{XXXXX}`.  The variation
+-- selectors are written as they are.  Section 3 accepts all of these in names.
+--
+-- DOT's graph name and attribute values are well-formed text of at most 4096 UTF-8 bytes;
+-- anything else is INVALID_OPTION.
 --
 -- One arrow is drawn per (src, dst) pair.  A labeled pair's labels, in canonical order, are
--- joined with ", " into that arrow's one label, which is then escaped as below.
+-- joined with ", " into that arrow's one label, which is then escaped as below.  The budget is
+-- checked as each label is escaped, so refusing never costs more than the budget's worth of
+-- escaping, however many labels a pair has (CWE-400).
 --
 -- Mermaid: nodes are named n0, n1, .. in canonical order and the real name is only ever a quoted
 -- label.  Inside a label every code point outside [A-Za-z0-9 _.-] is written `#<decimal>;`.

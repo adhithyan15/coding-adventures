@@ -142,6 +142,113 @@ const MODELS: Record<string, (...a: Value[]) => Value> = {
 };
 
 // ---------------------------------------------------------------------------
+// Probes: the same questions, asked of the PACKAGE
+// ---------------------------------------------------------------------------
+//
+// A model is the contract's own answer, so an example that only calls a
+// model would check this file against itself. Each model below therefore has
+// a probe that asks the package the same question; `evaluate` runs both and
+// fails the example if they disagree. (`std`, `tiny` and `one_weight` are
+// constants, not questions.)
+
+/** `Ok(true)` if `run` returns, `Err(code)` if it throws a package error. */
+function resultOf(run: () => unknown): Value {
+  try {
+    run();
+    return ctor("Ok", true);
+  } catch (error) {
+    return ctor("Err", ctor(`GraphError.${codeName(error)}`));
+  }
+}
+
+/** Fills `holders` with properties totalling exactly `bytes`, each property
+ * at most `maxName + maxValue` bytes and at most `maxProperties` per holder.
+ * Returns the bytes it could not place. */
+function fillBytes(bytes: number, l: GraphLimits, holders: ((k: string, v: string | null) => void)[]): number {
+  let left = bytes;
+  for (const put of holders) {
+    for (let i = 0; i < l.maxProperties && left > 0; i++) {
+      // Distinct keys: `i` in base 36, padded with "_" as long as allowed.
+      const id = i.toString(36);
+      const key = id + "_".repeat(Math.max(0, Math.min(left, l.maxNameBytes) - id.length));
+      left -= key.length;
+      const value = Math.min(left, l.maxValueBytes);
+      put(key, value === 0 ? null : "v".repeat(value));
+      left -= value;
+    }
+  }
+  return left;
+}
+
+/** The bytes the graph's properties hold, counted from what it reads back. */
+function storedBytes(g: Graph): number {
+  const size = (v: GraphPropertyValue): number =>
+    v === null ? 0 : typeof v === "boolean" ? 1 : typeof v === "number" ? 8 : Buffer.byteLength(v, "utf8");
+  const listBytes = (xs: readonly (readonly [string, GraphPropertyValue])[]): number =>
+    xs.reduce((sum, [k, v]) => sum + Buffer.byteLength(k, "utf8") + size(v), 0);
+  return listBytes(g.graphPropertyList()) +
+    g.nodes().reduce((sum, n) => sum + listBytes(g.nodePropertyList(n)), 0) +
+    g.edges().reduce((sum, [a, b]) => sum + listBytes(g.edgePropertyList(a, b).filter(([k]) => k !== "weight")), 0);
+}
+
+/**
+ * `admit_edge`, asked of the package: build a graph whose state realises the
+ * flags and the "after" counts, then add the edge. When a count is beyond
+ * what the limits let a graph hold before the call, the graph is filled to
+ * the limit instead, so the call still crosses it.
+ */
+function probeAdmitEdge(
+  namesOk: boolean, weightOk: boolean, propsOk: boolean, loopRefused: boolean,
+  nodesAfter: number, edgesAfter: number, bytesAfter: number, l: GraphLimits,
+): Value {
+  const g = new Graph({ allowSelfLoops: !loopRefused, limits: l });
+  const src = namesOk ? "a" : "";
+  const dst = loopRefused ? src : "b";
+  const fillers = Math.max(0, Math.min(nodesAfter - (loopRefused ? 1 : 2), l.maxNodes));
+  for (let i = 0; i < fillers; i++) g.addNode(`f${i}`);
+  // Filler edges: self-loops when allowed, else f_i -> f_j.
+  const pairs: [string, string][] = [];
+  for (let i = 0; i < fillers; i++) {
+    for (let j = 0; j < fillers; j++) if (i !== j || !loopRefused) pairs.push([`f${i}`, `f${j}`]);
+  }
+  const edges = Math.max(0, Math.min(edgesAfter - 1, l.maxEdges));
+  if (edges > pairs.length) throw new Error("admit_edge probe: these counts cannot be realised");
+  for (const [a, b] of pairs.slice(0, edges)) g.addEdge(a, b);
+  // Property bytes: the new edge carries what it can; the rest is stored first.
+  const edgeProps: [string, GraphPropertyValue][] = [];
+  const target = Math.min(bytesAfter, l.maxPropertyBytes + 1);
+  const edgeShare = target > l.maxPropertyBytes ? Math.min(target, l.maxNameBytes + l.maxValueBytes) : 0;
+  const unplaced = fillBytes(edgeShare, l, [(k, v) => edgeProps.push([k, v])]);
+  const before = Math.min(target - (edgeShare - unplaced), l.maxPropertyBytes);
+  const holders = [(k: string, v: string | null) => g.setGraphProperty(k, v)];
+  for (let i = 0; i < fillers; i++) holders.push((k, v) => g.setNodeProperty(`f${i}`, k, v));
+  const left = fillBytes(before, l, holders);
+  fillBytes(left, l, [(k, v) => edgeProps.push([k, v])]);
+  if (!propsOk) edgeProps.splice(0, edgeProps.length, ["weight", 1]);
+  const result = resultOf(() => g.addEdge(src, dst, weightOk ? 1 : Number.NaN, edgeProps));
+  // When the edge went in, the counts must be the ones the example names.
+  if (isCtor(result, "Ok")) {
+    const got = [g.nodes().length, g.edgeCount, storedBytes(g)];
+    if (JSON.stringify(got) !== JSON.stringify([nodesAfter, edgesAfter, bytesAfter])) {
+      throw new Error(`admit_edge probe realised ${JSON.stringify(got)}`);
+    }
+  }
+  return result;
+}
+
+const PROBES: Record<string, (...a: Value[]) => Value> = {
+  finite: (w) => !isCtor(resultOf(() => new Graph().addEdge("a", "b", weightOf(w))), "Err"),
+  control_byte: (b) => isCtor(resultOf(() => new Graph().addNode(String.fromCharCode(nat(b)))), "Err"),
+  length_ok: (n, max) =>
+    isCtor(resultOf(() => new Graph({ limits: { maxNameBytes: nat(max) } }).addNode("x".repeat(nat(n)))), "Ok"),
+  admit_limits: (l) => resultOf(() => new Graph({ limits: limitsOf(l) })),
+  admit_edge: (...a) => probeAdmitEdge(
+    a[0] as boolean, a[1] as boolean, a[2] as boolean, a[3] as boolean, nat(a[4]), nat(a[5]), nat(a[6]), limitsOf(a[7]),
+  ),
+};
+const CONSTANTS = new Set(["std", "tiny", "one_weight"]);
+
+// ---------------------------------------------------------------------------
 // Adapter: contract values to the package and back
 // ---------------------------------------------------------------------------
 
@@ -371,9 +478,25 @@ function evaluate(ast: Ast): Value {
     case "call": {
       const args = (ast.args ?? []).map(evaluate);
       const model = MODELS[ast.name];
-      if (model !== undefined) return model(...args);
+      if (model !== undefined) {
+        const expected = model(...args);
+        if (CONSTANTS.has(ast.name)) return expected;
+        const probe = PROBES[ast.name];
+        if (probe === undefined) throw new Error(`model ${ast.name} has no probe of the package`);
+        const actual = probe(...args);
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+          throw new Error(`the package answers ${ast.name} with ${JSON.stringify(actual)}, the model with ${JSON.stringify(expected)}`);
+        }
+        return expected;
+      }
       const op = OPS[ast.name];
       if (op === undefined) return ctor(ast.name, ...args);
+      // Build every input graph OUTSIDE the try below: a graph that fails to
+      // build is a broken example, not the operation's `Err(code)`.
+      for (const arg of args) {
+        if (isCtor(arg, "Graph")) graphOf(arg);
+        if (isCtor(arg, "LabeledGraph")) labeledOf(arg);
+      }
       if (!op.result) return op.run(...args);
       try {
         return ctor("Ok", op.run(...args));
@@ -420,6 +543,36 @@ describe("the example runner itself", () => {
   it("fails an example whose two sides differ", () => {
     const { left, right } = parse('nodes(Graph(false, std(), [], [Node(b"61", [])], [])) == [b"62"]');
     expect(JSON.stringify(evaluate(left)) === JSON.stringify(evaluate(right))).toBe(false);
+  });
+
+  it("fails an example when the package and the model disagree", () => {
+    // finite(+inf) is false in the model; the package agrees, so flipping the
+    // model's answer must break the example.
+    const real = MODELS.finite;
+    let caught: unknown;
+    try {
+      MODELS.finite = () => true;
+      evaluate(parse('finite(b"7ff0000000000000") == true').left);
+    } catch (error) {
+      caught = error;
+    } finally {
+      MODELS.finite = real;
+    }
+    expect(String(caught)).toContain("the package answers finite");
+  });
+
+  it("refuses a model with no probe, and an input graph that fails to build", () => {
+    expect(() => evaluate(parse("length_ok(1, 4) == true").left)).not.toThrow();
+    const missing = (): Value => evaluate({ k: "call", name: "no_such_model", args: [] } as Ast);
+    MODELS.no_such_model = () => true;
+    try {
+      expect(missing).toThrow("has no probe");
+    } finally {
+      delete MODELS.no_such_model;
+    }
+    // An edge to a node with an empty name cannot be built.
+    expect(() => evaluate(parse('has_node(Graph(false, std(), [], [], [Edge(b"", b"61", one_weight(), [])]), b"61") == false').left))
+      .toThrow();
   });
 
   it("refuses text it cannot parse, instead of skipping it", () => {

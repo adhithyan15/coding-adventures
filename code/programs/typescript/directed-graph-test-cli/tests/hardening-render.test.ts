@@ -8,6 +8,7 @@
  * line that fits no shape.
  */
 
+import { inspect } from "node:util";
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
@@ -352,7 +353,8 @@ describe("security review: an unknown initial is not echoed (CWE-209/117)", () =
       expect(error.code).toBe("DG-008");
       expect(error.message).not.toContain("forged");
       expect(error.stack ?? "").not.toContain("forged");
-      expect(JSON.stringify(Object.values(error))).not.toContain("forged");
+      expect(inspect(error, { showHidden: true, depth: 5 })).not.toContain("forged");
+      expect(error.cause).toBe(undefined);
     });
   }
 });
@@ -362,9 +364,14 @@ describe("security review: invisible and bidi characters are shown", () => {
   const codes = [
     0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d,
     0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff,
+    // Found in a later review: the Arabic letter mark (a Bidi_Control), the
+    // soft hyphen, the grapheme joiner, the Mongolian vowel separator, the
+    // word joiner and invisible operators, and the tag characters.
+    0x061c, 0x00ad, 0x034f, 0x180e, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064,
+    0xe0000, 0xe0041, 0xe007f,
   ];
-  const name = `a${String.fromCharCode(...codes)}z`;
-  const shown = `a${codes.map((c) => `\\u${c.toString(16)}`).join("")}z`;
+  const name = `a${String.fromCodePoint(...codes)}z`;
+  const shown = `a${codes.map((c) => (c > 0xffff ? `\\u{${c.toString(16)}}` : `\\u${c.toString(16).padStart(4, "0")}`)).join("")}z`;
 
   it("in DOT and in the ASCII table", () => {
     const g = new Graph();
@@ -372,7 +379,13 @@ describe("security review: invisible and bidi characters are shown", () => {
     expect(toDot(g)).toContain(`"${shown}";`);
     expect(toAsciiTable(g)).toContain(shown);
     for (const text of [toDot(g), toAsciiTable(g), toMermaid(g)]) {
-      expect(codes.filter((c) => text.includes(String.fromCharCode(c)))).toEqual([]);
+      expect(codes.filter((c) => text.includes(String.fromCodePoint(c)))).toEqual([]);
     }
+  });
+
+  it("but not the variation selectors, which only choose how an emoji looks", () => {
+    const g = new Graph();
+    g.addNode("\u2764\ufe0f");
+    expect(toDot(g)).toContain('"\u2764\ufe0f"');
   });
 });

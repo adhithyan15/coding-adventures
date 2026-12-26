@@ -229,8 +229,12 @@ toMermaid(g);
 | `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node; `maxOutputBytes` defaults to 16 MiB |
 | `toAsciiTable` | `\`, `\|`, `,`, a lone `-` and control characters are escaped; `maxOutputBytes` defaults to 16 MiB |
 
-Control, zero-width and bidirectional characters are shown as `\uXXXX` in DOT
-and the table. A `node:coverage` comment in `src/` fails the test program.
+Control, zero-width, bidirectional and other invisible characters (the soft
+hyphen, word joiner, Arabic letter mark, ...) are shown as `\uXXXX` in DOT and
+the table, and tag characters as `\u{XXXXX}`; emoji variation selectors are
+kept. DOT's graph `name` and attribute values must be well-formed text of at
+most 4096 bytes. A pair's labels are escaped one at a time against the budget,
+so refusing a huge label set is cheap. A `node:coverage` comment in `src/` fails the test program.
 
 Escaping makes text safe as DOT, Mermaid or a table only. HTML-encode it before
 putting it in a page, and run Mermaid with `securityLevel: "strict"`.

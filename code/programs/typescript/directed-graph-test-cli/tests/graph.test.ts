@@ -29,6 +29,7 @@
  * behavior.
  */
 
+import { inspect } from "node:util";
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
@@ -472,7 +473,9 @@ describe("Error Conditions", () => {
     const error = caught as NodeNotFoundError;
     expect(error.code).toBe("DG-008");
     expect(error.message.includes("secret")).toBe(false);
-    expect(JSON.stringify(Object.values(error)).includes("secret")).toBe(false);
+    // Hidden fields too: `inspect` with showHidden shows what a logger would.
+    expect(inspect(error, { showHidden: true, depth: 5 }).includes("secret")).toBe(false);
+    expect(error.cause).toBe(undefined);
   });
 
   it("remove nonexistent edge throws EdgeNotFoundError", () => {

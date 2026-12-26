@@ -216,6 +216,18 @@ export class DFA {
     accepting: Set<string>,
     actions?: Map<string, Action>,
   ) {
+    // --- Copy first, then validate the copies ---
+    //
+    // The caller's collections are read exactly once, here. Everything below
+    // -- validation, the stored fields and the graph -- uses these copies, so
+    // a Set or Map subclass whose iterator answers differently each time
+    // cannot slip an unchecked state or transition past validation (CWE-367).
+    states = new Set(states);
+    alphabet = new Set(alphabet);
+    transitions = new Map(transitions);
+    accepting = new Set(accepting);
+    actions = actions === undefined ? undefined : new Map(actions);
+
     // --- Validate states ---
     if (states.size === 0) {
       throw new StateMachineError(
@@ -306,11 +318,11 @@ export class DFA {
     }
 
     // --- Store the 5-tuple + extras ---
-    this._states = new Set(states);
-    this._alphabet = new Set(alphabet);
-    this._transitions = new Map(transitions);
+    this._states = states;
+    this._alphabet = alphabet;
+    this._transitions = transitions;
     this._initial = initial;
-    this._accepting = new Set(accepting);
+    this._accepting = accepting;
     this._actions = new Map(
       [...(actions ?? [])].map(([key, run]) => {
         // Read the name once: a function's name can be redefined later.

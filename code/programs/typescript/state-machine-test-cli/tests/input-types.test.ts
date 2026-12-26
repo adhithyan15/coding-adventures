@@ -105,3 +105,38 @@ describe("a rule is checked as it will be stored", () => {
     expect(pda.stack).toEqual(["$"]);
   });
 });
+
+describe("a DFA reads its collections once", () => {
+  // A Map subclass whose iterator yields an extra, never-validated transition
+  // from its third pass on. The constructor used to validate one pass and
+  // build its graph from a later one, so the ghost reached the graph library
+  // and surfaced as one of ITS errors, not a StateMachineError (CWE-367).
+  class Sneaky extends Map<string, string> {
+    private passes = 0;
+    override *[Symbol.iterator](): MapIterator<[string, string]> {
+      this.passes += 1;
+      yield* super.entries();
+      if (this.passes >= 2) yield [transitionKey("ghost", "a"), "x"];
+    }
+    override entries(): MapIterator<[string, string]> {
+      return this[Symbol.iterator]();
+    }
+  }
+
+  it("validates and stores one copy, so a later pass cannot add a transition", () => {
+    const dfa = new DFA(new Set(["x"]), new Set(["a"]), new Sneaky([[transitionKey("x", "a"), "x"]]), "x", new Set());
+    expect([...dfa.transitions.keys()]).toEqual([transitionKey("x", "a")]);
+    expect([...dfa.reachableStates()]).toEqual(["x"]);
+  });
+
+  it("checks the copy it stores (the ghost on the first pass is refused)", () => {
+    class Ghostly extends Map<string, string> {
+      override *[Symbol.iterator](): MapIterator<[string, string]> {
+        yield* super.entries();
+        yield [transitionKey("ghost", "a"), "x"];
+      }
+    }
+    expect(() => new DFA(new Set(["x"]), new Set(["a"]), new Ghostly([[transitionKey("x", "a"), "x"]]), "x", new Set()))
+      .toThrow("Transition source is not in the states set");
+  });
+});

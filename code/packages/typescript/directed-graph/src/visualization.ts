@@ -68,7 +68,7 @@ import {
   OutputLimitExceededError,
 } from "./errors.js";
 import { guarded, readFields, safeMeter } from "./input.js";
-import { sortedText, utf8Length } from "./text.js";
+import { isWellFormed, sortedText, utf8Length } from "./text.js";
 
 export { InvalidOptionError, OutputLimitExceededError } from "./errors.js";
 import { isLabeledGraph, LabeledDirectedGraph } from "./labeled-graph.js";
@@ -188,6 +188,11 @@ class Lines {
     this.lines.push(line);
   }
 
+  /** The bytes the next line may still take. */
+  room(): number {
+    return this.max - this.bytes - 1;
+  }
+
   join(): string {
     return this.lines.join("\n");
   }
@@ -201,7 +206,7 @@ class Lines {
 // arrow carries all the labels of that pair, joined with ", ".
 
 /** One arrow: its ends, and its combined label if it has one. */
-type Arrow = readonly [from: string, to: string, label: string | undefined];
+type Arrow = readonly [from: string, to: string, labels: readonly string[] | undefined];
 
 /**
  * The arrows of a graph, sorted by (from, to) so that the output does not
@@ -225,7 +230,47 @@ function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
       grouped.push({ from, to, labels: [label] });
     }
   }
-  return grouped.map(({ from, to, labels }) => [from, to, labels.join(", ")]);
+  // The labels stay a list: joining them first would build one string as long
+  // as every label of the pair together, before the budget is consulted.
+  return grouped.map(({ from, to, labels }) => [from, to, labels]);
+}
+
+// ---------------------------------------------------------------------------
+// Helper: escaping within the budget
+// ---------------------------------------------------------------------------
+//
+// Escaping never makes text shorter. So a piece whose RAW size already passes
+// the room left is refused before it is escaped, and the pieces of a long
+// label are escaped one at a time against a running count. No string longer
+// than the budget is ever escaped or joined, however many labels a pair has:
+// a quarter of a million labels made only of quotes used to be joined and
+// escaped in one call, which aborted the whole process (CWE-400).
+//
+//   pieces ["a", "b\"c"], sep ", ", room 8
+//     "a"     raw 1 <= 8   escaped "a"      used 1
+//     ", "                                  used 3
+//     "b\"c"  raw 3 <= 5   escaped "b\\\"c"   used 7  -> "a, b\\\"c"
+
+/** Escapes each piece and joins them with `separator`, refusing with
+ * OutputLimitExceededError the moment the result would pass `room` bytes. */
+function escapeWithin(
+  pieces: readonly string[],
+  separator: string,
+  escape: (text: string) => string,
+  room: number,
+): string {
+  const out: string[] = [];
+  let used = 0;
+  const sepBytes = utf8Length(separator);
+  for (const piece of pieces) {
+    if (out.length > 0) used += sepBytes;
+    if (used + utf8Length(piece) > room) throw new OutputLimitExceededError();
+    const escaped = escape(piece);
+    used += utf8Length(escaped);
+    if (used > room) throw new OutputLimitExceededError();
+    out.push(escaped);
+  }
+  return out.join(separator);
 }
 
 // ---------------------------------------------------------------------------
@@ -234,21 +279,36 @@ function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
 //
 // A newline inside a name would start a new line of output. All C0 and C1
 // controls, and Unicode's two line separators, are written as visible escapes.
-// So are the characters that are invisible or reorder the text around them --
-// zero-width characters (U+200B-U+200F, U+FEFF) and the bidirectional
-// embeddings, overrides and isolates (U+202A-U+202E, U+2066-U+2069) -- which
-// could otherwise make a diagram or table read differently from what it says.
+// So are the characters that are invisible or reorder the text around them,
+// which could otherwise make a diagram or table read differently from what it
+// says (the "Trojan Source" attack):
+//
+//   U+00AD             soft hyphen (invisible unless a line breaks there)
+//   U+034F             combining grapheme joiner
+//   U+061C             Arabic letter mark (one of Unicode's Bidi_Control)
+//   U+180E             Mongolian vowel separator
+//   U+200B..U+200F     zero-width space, joiners, LRM, RLM
+//   U+202A..U+202E     bidirectional embeddings and overrides
+//   U+2060..U+2064     word joiner and the invisible operators
+//   U+2066..U+2069     bidirectional isolates
+//   U+FEFF             zero-width no-break space
+//   U+E0000..U+E007F   tag characters, which can spell hidden ASCII text
+//
+// A BMP character is written `\uXXXX`, a tag character `\u{XXXXX}`. The
+// variation selectors (U+FE00..U+FE0F) are left alone: they choose how an
+// emoji looks, and escaping them would mangle ordinary names like "❤️".
 // Callers must already have doubled any backslash, so that a real newline
 // (`\n`) cannot be confused with a backslash followed by "n" (`\\n`).
 
 const CONTROL_CHARACTERS =
-  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+  /[\u{0}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{34f}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{feff}\u{e0000}-\u{e007f}]/gu;
 
 function escapeControls(text: string): string {
   return text.replace(CONTROL_CHARACTERS, (ch) => {
     if (ch === "\n") return "\\n";
     if (ch === "\r") return "\\r";
-    return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    const code = ch.codePointAt(0) as number;
+    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
   });
 }
 
@@ -270,7 +330,12 @@ function escapeControls(text: string): string {
 //   C:\new               "C:\\new"
 
 function dotQuote(text: string): string {
-  return `"${escapeControls(text.replace(/[\\"]/g, "\\$&"))}"`;
+  return `"${dotInner(text)}"`;
+}
+
+/** What goes between the quotes. */
+function dotInner(text: string): string {
+  return escapeControls(text.replace(/[\\"]/g, "\\$&"));
 }
 
 /** The DOT attributes a caller may set. No `URL`, `href` or `image`. */
@@ -320,17 +385,26 @@ function copyDotAttrs(nodeAttrs: unknown): Map<unknown, DotAttrs> {
       const keys = Object.keys(attrs);
       // At most one of each allowed key; more cannot all be allowed.
       if (keys.length > DOT_ATTRIBUTES.size) throw refuse();
-      const pairs: [string, string][] = [];
+      const values = new Map<string, string>();
       for (const key of keys) {
         const value: unknown = (attrs as Record<string, unknown>)[key];
-        if (!DOT_ATTRIBUTES.has(key) || typeof value !== "string") throw refuse();
-        pairs.push([key, value]);
+        if (!DOT_ATTRIBUTES.has(key) || !isOptionText(value)) throw refuse();
+        values.set(key, value);
       }
-      const order = sortedText(pairs.map(([key]) => key));
-      copy.set(node, order.map((key) => pairs.find(([k]) => k === key) as [string, string]));
+      copy.set(node, sortedText(values.keys()).map((key) => [key, values.get(key) as string] as const));
     }
     return copy;
   }, refuse);
+}
+
+/** The most bytes a graph name or attribute value may hold. */
+const MAX_OPTION_TEXT_BYTES = 4096;
+
+/** A graph name or attribute value: well-formed text (a lone surrogate
+ * would be written as a 3-byte U+FFFD, past what the budget counted) of at
+ * most 4096 UTF-8 bytes, so that no option alone is long enough to matter. */
+function isOptionText(value: unknown): value is string {
+  return typeof value === "string" && isWellFormed(value) && utf8Length(value) <= MAX_OPTION_TEXT_BYTES;
 }
 
 /** Refuses anything that `new Graph` or `new LabeledDirectedGraph` did not
@@ -404,7 +478,7 @@ export function toDot(
   // Section 5: options first, then unknown nodes, then the budget.
   // `rankdir` is written bare, so an untyped caller must not choose its text.
   if (rankdir !== "LR" && rankdir !== "TB") throw new InvalidOptionError();
-  if (typeof name !== "string") throw new InvalidOptionError();
+  if (!isOptionText(name)) throw new InvalidOptionError();
   const nodeAttrs = copyDotAttrs(o?.nodeAttrs ?? new Map());
   const max = budgetOf(o?.maxOutputBytes as number | undefined);
   // `initial` must name a node, or the arrow would silently create one; and
@@ -437,9 +511,12 @@ export function toDot(
   }
 
   // Emit edges (sorted for deterministic output).
-  for (const [from, to, label] of arrows(graph)) {
-    const suffix = label ? ` [label=${dotQuote(label)}]` : "";
-    lines.push(`    ${dotQuote(from)} -> ${dotQuote(to)}${suffix};`);
+  for (const [from, to, labels] of arrows(graph)) {
+    const head = `    ${dotQuote(from)} -> ${dotQuote(to)}`;
+    const suffix = labels === undefined
+      ? ""
+      : ` [label="${escapeWithin(labels, ", ", dotInner, lines.room() - utf8Length(head))}"]`;
+    lines.push(`${head}${suffix};`);
   }
 
   lines.push("}");
@@ -478,11 +555,12 @@ export function toDot(
 
 /** A quoted Mermaid label: `a|b` becomes `"a#124;b"`. */
 function mermaidQuote(text: string): string {
-  const encoded = text.replace(
-    /[^A-Za-z0-9 _.\-]/gu,
-    (ch) => `#${ch.codePointAt(0)};`
-  );
-  return `"${encoded}"`;
+  return `"${mermaidInner(text)}"`;
+}
+
+/** What goes between the quotes. */
+function mermaidInner(text: string): string {
+  return text.replace(/[^A-Za-z0-9 _.\-]/gu, (ch) => `#${ch.codePointAt(0)};`);
 }
 
 /**
@@ -534,8 +612,11 @@ export function toMermaid(
     lines.push(`    ${ids.get(node)}[${mermaidQuote(node)}]`);
   }
 
-  for (const [from, to, label] of arrows(graph)) {
-    const text = label ? `|${mermaidQuote(label)}|` : "";
+  for (const [from, to, labels] of arrows(graph)) {
+    // ", " is written "#44; " inside a Mermaid label.
+    const text = labels === undefined
+      ? ""
+      : `|"${escapeWithin(labels, "#44; ", mermaidInner, lines.room())}"|`;
     lines.push(`    ${ids.get(from)} -->${text} ${ids.get(to)}`);
   }
 

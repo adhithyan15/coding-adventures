@@ -9,3 +9,9 @@
   hold. `reachableStates()` returns states in the order they were given.
 - The NFA and modal machine no longer build a labeled graph: nothing read
   it, and the empty-string epsilon label is no longer a valid graph label.
+- The DFA constructor copies its states, alphabet, transitions, accepting
+  states and actions once, first, and validates and stores those copies. It
+  used to validate one pass over the caller's collections and build its graph
+  from another, so a Map subclass that yielded an extra transition later got
+  an unchecked one through, surfacing as a graph-library error instead of a
+  StateMachineError (CWE-367).

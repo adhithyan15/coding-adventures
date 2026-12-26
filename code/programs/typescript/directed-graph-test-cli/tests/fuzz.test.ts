@@ -63,7 +63,7 @@ const HOSTILE_NAMES = [
   "\u001b[2Jclear",
   "\ud800",
   "rtl\u202eetirw",
-  "zero\u200bwidth",
+  "zero\u200bwidth", "arabic\u061cmark", "tag\u{e0041}text", "word\u2060joiner",
   "__proto__",
   "constructor",
   "quote\"back\\slash",
@@ -99,7 +99,8 @@ function documented(error: unknown): boolean {
  * line feed that joins lines (checked by counting lines instead). Escaped
  * forms such as `\n`, `#10;` or `\u001b` are ordinary printable text. */
 // eslint-disable-next-line no-control-regex
-const RAW_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+const RAW_CONTROL =
+  /[\u{0}-\u{9}\u{b}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{34f}\u{61c}\u{180e}\u{200b}-\u{200f}\u{2028}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{feff}\u{e0000}-\u{e007f}]/u;
 
 /** The safe twin of a hostile name: distinct names stay distinct, so the
  * twin graph has exactly the same shape. */
@@ -275,7 +276,7 @@ describe("the fuzz target catches what it claims to", () => {
   const unchecked = { recordEdge(): void {} } as unknown as CoverageBitmap;
 
   it("flags every class of raw character the package promises to escape", () => {
-    for (const ch of ["\u0000", "\u001b", "\r", "\u007f", "\u0085", "\u200b", "\u2028", "\u202e", "\u2066", "\ufeff"]) {
+    for (const ch of ["\u0000", "\u001b", "\r", "\u007f", "\u0085", "\u200b", "\u2028", "\u202e", "\u2066", "\ufeff", "\u061c", "\u{e0041}"]) {
       expect(inspectRendered(`a${ch}b`, "ab")).toBe("wrote a raw control character");
     }
     expect(inspectRendered("a\\u202eb #8238; \\n", "x")).toBe(null);

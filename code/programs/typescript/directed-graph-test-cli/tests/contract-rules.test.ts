@@ -315,6 +315,11 @@ describe("errors are bare codes (S4, S5)", () => {
       // Its own fields are the code, the code's name and the class name:
       // fixed text, never anything the caller passed in.
       expect(Object.keys(caught as object).sort()).toEqual(["code", "codeName", "name"]);
+      // Non-enumerable fields count too: `message` and `stack` only, and no
+      // `cause` that could carry the caller's value.
+      expect(Reflect.ownKeys(caught as object).map(String).sort())
+        .toEqual(["code", "codeName", "message", "name", "stack"]);
+      expect((caught as Error).cause).toBe(undefined);
       expect((caught as DirectedGraphError).codeName in GraphErrorCode).toBe(true);
     }
   });

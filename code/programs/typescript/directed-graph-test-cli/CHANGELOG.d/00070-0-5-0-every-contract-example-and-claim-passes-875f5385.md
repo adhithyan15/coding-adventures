@@ -37,3 +37,19 @@
   unchanged when it throws, and reads each value once. Against the package
   before the fix, 13 of its 21 checks failed and the sparse array crashed the
   process; all pass now.
+- `tests/complexity-guard.test.ts` checks the work without the package's
+  help. The step-meter tests count only what the package reports, and a
+  review showed a quadratic traversal (`queue.shift()`, `seen.includes`) and
+  per-cell text measuring both passing them. A source guard now bans
+  whole-array scans in every source file and text measuring outside the
+  table's memoised `size()`, each with a negative control. A timing check
+  shows refusing a 20,000-label pair costs under half of rendering it.
+- The 13 contract examples that called only a `model` now also ask the
+  package the same question (`PROBES`) and fail if the two disagree;
+  `admit_edge` builds a graph that realises the example's counts. Input
+  graphs are built outside the `try`, so a graph that cannot be built fails
+  the example instead of passing as the operation's `Err`. Reordering
+  `addEdge`'s checks, or an off-by-one edge limit, now fails examples.
+- Error checks look at hidden fields too: `Reflect.ownKeys` is exactly
+  code, codeName, message, name and stack; there is no `cause`; and
+  `util.inspect` with `showHidden` shows no caller text.

@@ -69,6 +69,20 @@ are closed.
   `Object.create(Graph.prototype)`), and read `nodeAttrs` through
   `Map.prototype.entries`, so a Map subclass cannot answer differently.
 - A step `meter` that throws is ignored.
+- Rendering a labeled pair no longer joins and escapes all of its labels
+  before the budget is consulted. With a quarter of a million labels made of
+  quotes, that one escape aborted the whole process, uncatchably, even at a
+  1 KiB budget; Mermaid took 10.8 s to refuse. Labels are now escaped one at a
+  time against the room left, and a piece whose raw size already exceeds it
+  is refused unescaped (escaping never shrinks text). Refusing costs the
+  canonical sort of the edges and little more.
+- DOT's graph `name` and attribute values must be well-formed text of at most
+  4096 bytes (`InvalidOptionError`): a 60-million-quote name also aborted the
+  process, and a lone surrogate made the output 3 bytes longer per character
+  than the budget had counted.
+- The escape set now also covers U+00AD, U+034F, U+061C (the Arabic letter
+  mark, a Bidi_Control), U+180E, U+2060..U+2064 and the tag characters
+  U+E0000..U+E007F (written `\u{XXXXX}`). Variation selectors are kept.
 
 ### Migration
 
