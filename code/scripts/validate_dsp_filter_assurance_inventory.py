@@ -23,6 +23,12 @@ MIGRATION_BASE_COMMIT = "c79cf8564c91836c271be3c3846229631006c1f3"
 MIGRATION_HARNESS_PATH = "code/scripts/validate_dsp_filter_assurance_inventory.py"
 MIGRATION_HARNESS_BASE_BLOB = "d209f13418af5fb17b582b7c78989dc5416a84f9"
 EXPECTED_SOURCE_MIGRATIONS = {
+    "code/packages/rust/test-bootstrap/src/fuzz.rs": (
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "3064693111b983e7c2cb9d5a15dde8d2753768ed",
+        "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing",
+    ),
     "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/fuzz.py": (
         "bacba911ed01d142cb992138e6aaee1e22139f47",
         "bacba911ed01d142cb992138e6aaee1e22139f47",
@@ -110,8 +116,8 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/typescript/test-bootstrap/tests/fuzz.test.ts": (
         "63d4b83469ea5d75556078af37de0f05bf0223b2",
         "63d4b83469ea5d75556078af37de0f05bf0223b2",
-        "1ae38bf583109c6cba312f037a5604e6db07f785",
-        "AF-04c1 bootstrap fuzz outcome and limit tests",
+        "315bb86ef7c539a022987baf119abc74a37da816",
+        "AF-04c1 bootstrap fuzz outcome and limit tests; read the fuzz-v1 corpus at module load so a missing fixture fails the run",
     ),
     "code/packages/typescript/test-bootstrap/src/pbt.ts": (
         "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",

@@ -418,6 +418,22 @@ fn a_restored_pairing_vault_snapshot_is_refused_after_a_restart() {
 
 #[cfg(unix)]
 #[test]
+fn an_unsafe_credential_directory_is_explained_to_the_operator() {
+    use chief_of_staff_daemon_credential::{CredentialFileError, UnsafeDirectoryReason};
+    let cause = CredentialFileError::UnsafeParentDirectory(UnsafeDirectoryReason::ParentWritable);
+    assert_eq!(
+        ChiefDaemonError::Credential(cause).to_string(),
+        format!("chief daemon: operator credential failed: {cause}")
+    );
+    // Every other credential failure keeps its short line.
+    assert_eq!(
+        ChiefDaemonError::Credential(CredentialFileError::AccessFailed).to_string(),
+        "chief daemon: operator credential failed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_vault_kek_in_a_directory_others_can_use_is_refused() {
     // The anchor is kept next to the KEK. Whoever can write that directory
     // can rename the anchor away and put their own there (VLT01 F11).
@@ -1035,6 +1051,7 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
         ),
         clock.clone(),
         trusted_keyring(),
+        crate::tool_execution::tests::workers(),
     );
     let agent = SignedAgent::with_every_smart_home_tool();
     let binding = agent.binding("home-host");
@@ -1106,6 +1123,7 @@ fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
         production_smart_home_bridge(controller),
         Arc::new(TestUnixTimeClock::new(1_500)),
         trusted_keyring(),
+        crate::tool_execution::tests::workers(),
     );
     let agent = SignedAgent::with_every_smart_home_tool();
     let binding = agent.binding("home-host");
@@ -1142,6 +1160,43 @@ fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
     }
 }
 
+/// D18S P2.6d-4: smart-home calls run on the bounded pool too, so a full pool
+/// refuses them before the controller is touched.
+#[test]
+fn production_model_tools_run_on_the_bounded_tool_workers() {
+    let controller = controller_granting_everything();
+    let tools = D18dSmartHomeModelTools::new(
+        production_smart_home_bridge(controller.clone()),
+        Arc::new(TestUnixTimeClock::new(1_500)),
+        trusted_keyring(),
+        Arc::new(crate::tool_execution::tests::NoWorkers),
+    );
+    let agent = SignedAgent::listing_devices();
+    let result = tools
+        .execute(
+            &agent.binding("home-host"),
+            &ModelToolCall {
+                call_id: "call-1".to_string(),
+                name: SMART_HOME_LIST_DEVICES_TOOL_ID.to_string(),
+                arguments: serde_json::json!({}),
+            },
+        )
+        .unwrap();
+    assert!(result.is_error);
+    assert_eq!(result.output["kind"], "ToolConflict");
+    assert_eq!(result.output["details"]["reason"], "tool_workers_busy");
+    assert_eq!(
+        controller
+            .runtime_handle()
+            .lock()
+            .unwrap()
+            .registry()
+            .counts()
+            .authorization_decisions,
+        0
+    );
+}
+
 #[test]
 fn production_model_tools_fail_closed_when_unix_time_is_unavailable() {
     let controller =
@@ -1154,6 +1209,7 @@ fn production_model_tools_fail_closed_when_unix_time_is_unavailable() {
         ),
         Arc::new(UnavailableUnixTimeClock),
         trusted_keyring(),
+        crate::tool_execution::tests::workers(),
     );
     let agent = SignedAgent::listing_devices();
     let binding = agent.binding("home-host");
@@ -1208,6 +1264,7 @@ fn smart_home_tools_over(
         production_smart_home_bridge(controller),
         Arc::new(TestUnixTimeClock::new(1_500)),
         trusted_keyring(),
+        crate::tool_execution::tests::workers(),
     )
 }
 
@@ -2973,6 +3030,7 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
         ),
         clock.clone(),
         trusted_keyring(),
+        crate::tool_execution::tests::workers(),
     );
     let agent = SignedAgent::listing_devices();
     let call = ModelToolCall {
@@ -3039,6 +3097,7 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
         ),
         clock,
         trusted_keyring(),
+        crate::tool_execution::tests::workers(),
     );
     assert!(
         revoked_tools
