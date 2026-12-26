@@ -96,8 +96,8 @@ fn the_core_is_the_committed_hnl_verilog_golden() {
 
 #[test]
 fn the_wrapper_has_the_template_port_list_and_the_pin_map() {
-    let w = text("src/tt_um_ingot4.v");
-    assert!(w.contains("module tt_um_ingot4 ("));
+    let w = text("src/tt_um_adhithyan15_ingot4.v");
+    assert!(w.contains("module tt_um_adhithyan15_ingot4 ("));
     for p in [
         "input  wire [7:0] ui_in",
         "output wire [7:0] uo_out",
@@ -129,7 +129,11 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
     let y = text("info.yaml");
     assert!(y.contains("yaml_version: 6"));
     assert!(y.contains("language: \"Verilog\""));
-    assert!(y.contains("top_module: \"tt_um_ingot4\""));
+    assert!(y.contains("top_module: \"tt_um_adhithyan15_ingot4\""));
+    assert_eq!(
+        ingot4_tt_package::wrapper::TOP_MODULE,
+        "tt_um_adhithyan15_ingot4"
+    );
     assert!(y.contains("tiles: \"1x1\""));
     assert!(y.contains("clock_hz: 1000"));
     for bank in ["ui", "uo", "uio"] {
@@ -138,7 +142,7 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
         }
     }
     let files = package(&default_golden()).unwrap();
-    for src in ["ingot4_top_w8.v", "tt_um_ingot4.v"] {
+    for src in ["ingot4_top_w8.v", "tt_um_adhithyan15_ingot4.v"] {
         assert!(y.contains(&format!("- \"{src}\"")));
         assert!(files.iter().any(|(n, _)| *n == format!("src/{src}")));
     }
@@ -148,16 +152,59 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
     }
 }
 
+const AUTHOR_LINE: &str = "  author: \"Adhithya Rajasekaran\"";
+const COPYRIGHT_LINE: &str = "Copyright (c) 2026 Adhithya Rajasekaran";
+
+/// True when the owner's name occurs only on the exact author line, the exact
+/// copyright line and inside the top module's name (the GitHub username).
+fn names_the_owner_only_where_allowed(t: &str) -> bool {
+    let rest = t
+        .lines()
+        .filter(|l| *l != AUTHOR_LINE && *l != COPYRIGHT_LINE)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(ingot4_tt_package::wrapper::TOP_MODULE, "")
+        .to_lowercase();
+    !rest.contains("adhithya") && !rest.contains("rajasekaran")
+}
+
 #[test]
-fn no_person_is_named_and_the_owner_fields_are_placeholders() {
+fn the_owner_is_named_only_as_author_and_copyright_holder() {
     for (n, b) in package(&default_golden()).unwrap() {
         let t = String::from_utf8(b).unwrap();
         assert!(!t.contains("@users.noreply"), "{n}");
-        assert!(!t.to_lowercase().contains("adhithya"), "{n}");
+        assert!(names_the_owner_only_where_allowed(&t), "{n}");
     }
-    assert!(text("info.yaml").contains("OWNER-TODO: author name"));
-    assert!(text("LICENSE").contains("OWNER-TODO"));
+    for n in ["info.yaml", "LICENSE"] {
+        assert_eq!(text(n).matches("Adhithya Rajasekaran").count(), 1, "{n}");
+    }
+    let y = text("info.yaml");
+    assert!(y.contains(&format!("\n{AUTHOR_LINE}\n")));
+    assert!(y.contains("\n  discord: \"\"\n"));
     assert!(text("LICENSE").starts_with("MIT License"));
+    assert!(text("LICENSE").contains(&format!("\n{COPYRIGHT_LINE}\n")));
+}
+
+#[test]
+fn a_stray_copy_of_the_owners_name_is_rejected() {
+    let y = text("info.yaml");
+    assert!(names_the_owner_only_where_allowed(&y));
+    let tampered = format!("{y}# Adhithya Rajasekaran\n");
+    assert!(!names_the_owner_only_where_allowed(&tampered));
+}
+
+#[test]
+fn no_placeholder_remains_for_author_discord_or_copyright_holder() {
+    let y = text("info.yaml");
+    for field in ["author:", "discord:"] {
+        let lines: Vec<_> = y
+            .lines()
+            .filter(|l| l.trim_start().starts_with(field))
+            .collect();
+        assert_eq!(lines.len(), 1, "{field}");
+        assert!(!lines[0].contains("OWNER-TODO"), "{field}");
+    }
+    assert!(!text("LICENSE").contains("OWNER-TODO"));
 }
 
 /// The gate-level action installs cocotb when `test/requirements.txt` exists
