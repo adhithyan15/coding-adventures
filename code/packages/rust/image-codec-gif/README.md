@@ -31,22 +31,61 @@ static-image subset of the format.
 | Animated GIF decode | ✗ (error on second frame) |
 | Animated GIF encode | ✗ |
 
+The formal contract is
+[`code/specs/image-codec-gif.warrant`](../../../specs/image-codec-gif.warrant).
+CWE classes and exploit tests:
+[`image-codec-gif.hardening.json`](../../../specs/image-codec-gif.hardening.json).
+
+## Limits and refusals
+
+Both directions answer a refused allocation with `OutOfMemory`; `Internal`
+would mean a bug in this crate. Bytes quoted from a file in a message are
+escaped.
+
+`try_encode_gif` returns `Result<Vec<u8>, GifEncodeError>` and
+`try_decode_gif` returns `Result<PixelContainer, GifDecodeError>`. Use these.
+`encode_gif` and `decode_gif` keep the older signatures for existing callers
+and delegate to them.
+
+| Limit | Value |
+|-------|-------|
+| `MAX_PIXELS` (decoder only: frame and canvas) | 4096 x 4096 |
+| `MAX_DIMENSION` (encoder) | 65535 |
+| `MAX_INPUT_BYTES` (decoder) | 64 MiB |
+
+`try_decode_gif_with_limits` takes a `DecodeLimits` to lower or raise the two
+decoder limits. A buffer the machine will not give is `OutOfMemory`, not an
+abort.
+
+Also refused: images with no pixels, a buffer whose length does not match its
+dimensions, codes cut off mid-way and malformed Graphic Control Extensions. A
+frame smaller than the logical screen is placed on a transparent canvas. A
+color index the table does not have is opaque black, as in Chromium. See
+IC07 §5.3 and §11.
+
+The encoder refuses only what GIF cannot hold (no pixels, a side over 65535,
+a wrong buffer length), so it can write an image larger than this decoder
+reads. Its peak heap is under three times the pixel buffer plus 256 KiB.
+
+`encode_gif` and `ImageCodec::encode` cannot report a refusal: they return an
+empty `Vec` and the reason is lost (#23333 tracks the trait).
+
 ---
 
 ## Quick start
 
 ```rust
-use image_codec_gif::{encode_gif, decode_gif};
+use image_codec_gif::{try_encode_gif, try_decode_gif};
 use pixel_container::PixelContainer;
 
 // Encode a 2×2 red image.
 let mut px = PixelContainer::new(2, 2);
 px.fill(255, 0, 0, 255);
-let bytes = encode_gif(&px);
+let bytes = try_encode_gif(&px).unwrap();
 assert!(bytes.starts_with(b"GIF"));
 
 // Decode it back.
-let recovered = decode_gif(&bytes).unwrap();
+let recovered = try_decode_gif(&bytes).unwrap();
 assert_eq!(recovered.width, 2);
 assert_eq!(recovered.height, 2);
 ```
@@ -93,8 +132,9 @@ GIF uses a configurable-width LZW variant:
   at 8.
 - **Special codes**: `CLEAR = 2^mcs` and `EOI = CLEAR + 1`.  Dynamic codes
   start at `EOI + 1`.
-- **Code growth**: code width grows by 1 bit each time `next_code` exceeds
-  `2^current_width`, up to 12 bits.
+- **Code growth**: the decoder widens by 1 bit when its `next_code` reaches
+  `2^current_width`, up to 12 bits (IC07 §7.4).  The encoder is one table
+  entry ahead, so it widens when its own `next_code` exceeds that value.
 - **Sub-block framing**: the raw bit stream is wrapped in blocks of ≤ 255 bytes,
   each prefixed by its 1-byte length.  A zero-length block terminates the data.
 - **Bit packing**: LSB-first within each byte.
@@ -122,9 +162,20 @@ to the nearest bucket centroid using squared Euclidean distance.
 image-codec-gif/
   src/
     lib.rs      — Public API, GifCodec struct, integration tests
+    error.rs    — typed rejections
     encoder.rs  — GIF87a/89a encoder; palette building; median-cut
     decoder.rs  — GIF87a/89a parser; de-interlacing
     lzw.rs      — GIF-variant LZW encoder + decoder; BitWriter/BitReader
+  tests/
+    interop.rs  — fixtures from, and verified by, independent codecs
+    property.rs — every stream that follows the width rule decodes
+    hostile.rs  — malformed and mutated inputs, seeded decoder fuzz
+    validation.rs — every error variant and limit
+    cwe_decoder.rs — one exploit test per declared CWE class
+    cwe_heap_*.rs, cwe_refusal.rs — peak memory and refused allocations
+    properties.rs — round trips, prefixes, seeded encoder fuzz
+    proofs.rs   — SAT proofs of the width rule and size arithmetic
+    fixtures/   — see fixtures/README.md for provenance
 ```
 
 ---
@@ -156,4 +207,4 @@ pixel-container  (RGBA8 buffer)
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md).
+See [CHANGELOG.d/](CHANGELOG.d/_meta.md); a higher ordinal is a newer entry.

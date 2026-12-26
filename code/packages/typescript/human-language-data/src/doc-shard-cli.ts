@@ -559,6 +559,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Two `##` version sections, newest first; see SMALL_DOCUMENT_FLOORS.
+    path: "code/packages/rust/image-codec-gif/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert
     // a `###` entry at line 5. 17 touches.
     path: "code/programs/mosaic/engram-app/CHANGELOG.md",
