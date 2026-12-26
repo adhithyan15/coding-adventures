@@ -120,6 +120,30 @@ export class ExportNotSupportedError extends Error {
 }
 
 /**
+ * How deep containers (group, layer, clip) may nest inside one scene.
+ *
+ * Containers dispatch their children recursively, so without a limit a scene
+ * nested a hundred thousand levels deep -- or one that contains itself, which
+ * a deserialized or hand-built object graph can -- ends in the engine's own
+ * "Maximum call stack size exceeded". That is a crash, not a refusal: it says
+ * nothing about the scene and can leave a half-written context behind. A real
+ * scene is a few levels deep; 256 leaves room for generated ones while staying
+ * far inside the stack of every JavaScript engine this runs on.
+ */
+export const MAX_NESTING_DEPTH = 256;
+
+/**
+ * Thrown when a scene nests containers deeper than `MAX_NESTING_DEPTH`, or
+ * contains itself (which is infinitely deep).
+ */
+export class NestingTooDeepError extends Error {
+  constructor(limit: number) {
+    super(`scene nests containers more than ${limit} levels deep (or contains itself)`);
+    this.name = "NestingTooDeepError";
+  }
+}
+
+/**
  * Thrown when execute() or patch() is called with a null/undefined context.
  */
 export class NullContextError extends Error {
@@ -200,6 +224,12 @@ export class PaintVM<TContext> {
   // The dispatch table: kind string → handler function.
   // Populated by register(). Queried by dispatch().
   private readonly table: Map<string, PaintHandler<TContext>> = new Map();
+
+  // How many dispatch() calls are on the stack right now. A container
+  // handler re-enters dispatch() for each child, so this is the nesting depth
+  // of the instruction being drawn. Reset by the `finally` below even when a
+  // handler throws, so one refused scene cannot poison the next render.
+  private depth = 0;
 
   // The backend's clear function: wipe the surface to the background colour.
   // Called by execute() before dispatching any instructions.
@@ -285,7 +315,13 @@ export class PaintVM<TContext> {
     if (!handler) {
       throw new UnknownInstructionError(instruction.kind);
     }
-    handler(instruction, context, this);
+    if (this.depth >= MAX_NESTING_DEPTH) throw new NestingTooDeepError(MAX_NESTING_DEPTH);
+    this.depth++;
+    try {
+      handler(instruction, context, this);
+    } finally {
+      this.depth--;
+    }
   }
 
   /**
@@ -481,7 +517,21 @@ export class PaintVM<TContext> {
  * PixelContainer, it is considered a changed instruction.
  */
 export function deepEqual(a: unknown, b: unknown): boolean {
+  return deepEqualAt(a, b, 0);
+}
+
+/**
+ * Each instruction level of a scene is two levels of JavaScript value (the
+ * instruction object, then its `children` array), plus a few for fields such
+ * as a path's command list. Comparing deeper than this is a scene the VM
+ * would refuse to draw anyway, or a cycle: both are refused instead of
+ * overflowing the stack.
+ */
+const DEEP_EQUAL_MAX_DEPTH = MAX_NESTING_DEPTH * 2 + 16;
+
+function deepEqualAt(a: unknown, b: unknown, depth: number): boolean {
   if (a === b) return true;
+  if (depth > DEEP_EQUAL_MAX_DEPTH) throw new NestingTooDeepError(MAX_NESTING_DEPTH);
   if (a == null || b == null) return false;
   if (typeof a !== typeof b) return false;
 
@@ -493,7 +543,7 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-      if (!deepEqual(a[i], b[i])) return false;
+      if (!deepEqualAt(a[i], b[i], depth + 1)) return false;
     }
     return true;
   }
@@ -506,7 +556,7 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
     if (!Object.prototype.hasOwnProperty.call(bObj, key)) return false;
-    if (!deepEqual(aObj[key], bObj[key])) return false;
+    if (!deepEqualAt(aObj[key], bObj[key], depth + 1)) return false;
   }
   return true;
 }

@@ -105,50 +105,90 @@ export function createSvgContext(): SvgContext {
 // ============================================================================
 
 /**
- * Escape a string for safe inclusion in an XML attribute value.
+ * Characters no XML 1.0 document may contain, written or escaped.
  *
- * SVG attributes are quoted with double quotes. The characters that must be
- * escaped inside a double-quoted XML attribute are:
- *   &  →  &amp;
- *   "  →  &quot;
- *   <  →  &lt;   (defensive — not strictly required in attributes)
- *   >  →  &gt;   (defensive)
+ * XML's `Char` production allows tab, newline, carriage return, and
+ * everything from U+0020 up EXCEPT the surrogate block and U+FFFE/U+FFFF.
+ * A NUL, an ESC or a lone surrogate cannot be written raw, and cannot be
+ * written as `&#0;` either: a character reference must name a `Char` too.
+ * There is no way to put one in an SVG at all, so a value holding one is
+ * refused, by field and code point, rather than silently altered.
+ *
+ * The surrogate alternatives match only UNPAIRED halves: a correctly paired
+ * astral character (an emoji, U+1D11E) is a single legal code point.
  */
-function escAttr(value: string): string {
+const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+function assertXmlText(value: string, field: string): void {
+  const bad = NOT_XML.exec(value);
+  if (bad !== null) {
+    const code = bad[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, "0");
+    throw new RangeError(`PaintVM SVG: ${field} contains U+${code}, which XML cannot represent`);
+  }
+}
+
+/**
+ * Escape a string for safe inclusion in a double-quoted XML attribute value,
+ * so that a conforming parser reads back EXACTLY `value`.
+ *
+ * | character    | written as             | why                                        |
+ * |--------------|------------------------|--------------------------------------------|
+ * | `&`          | `&amp;`                | starts a reference                         |
+ * | `"`          | `&quot;`               | would end the value                        |
+ * | `<`          | `&lt;`                 | forbidden in attribute values              |
+ * | `>`          | `&gt;`                 | defensive; harmless                         |
+ * | tab, LF, CR  | `&#9;` `&#10;` `&#13;` | a parser turns a LITERAL one into a space (attribute-value normalization, XML 1.0 section 3.3.3); only a reference survives |
+ *
+ * `field` names the value in the refusal when it holds a character XML
+ * cannot carry at all (see `NOT_XML`).
+ */
+function escAttr(value: string, field: string): string {
+  assertXmlText(value, field);
   return value
     .replace(/&/g, "&amp;")
     .replace(/"/g, "&quot;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/>/g, "&gt;")
+    .replace(/\t/g, "&#9;")
+    .replace(/\n/g, "&#10;")
+    .replace(/\r/g, "&#13;");
 }
 
 /**
- * Escape a string for safe inclusion in an XML text node.
+ * Escape a string for safe inclusion in an XML text node, so that a
+ * conforming parser reads back exactly `value`.
+ *
+ * `&`, `<` and `>` as for attributes (`>` also keeps `]]>` out of character
+ * data). Tab and newline are kept literally, where they survive. A carriage
+ * return does not: parsers turn `\r\n` and a lone `\r` into `\n` (XML 1.0
+ * section 2.11), so it is written `&#13;`.
  */
-function escText(value: string): string {
+function escText(value: string, field: string): string {
+  assertXmlText(value, field);
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/>/g, "&gt;")
+    .replace(/\r/g, "&#13;");
 }
 
 /**
  * Collect common stroke/fill attributes shared by rect, ellipse, path, line.
  */
-function strokeFillAttrs(opts: {
+function strokeFillAttrs(kind: string, opts: {
   fill?: string;
   stroke?: string;
   stroke_width?: number;
   opacity?: number;
 }): string {
   const parts: string[] = [];
-  parts.push(`fill="${escAttr(opts.fill ?? "none")}"`);
+  parts.push(`fill="${escAttr(opts.fill ?? "none", `${kind}.fill`)}"`);
   if (opts.stroke) {
-    parts.push(`stroke="${escAttr(opts.stroke)}"`);
-    parts.push(`stroke-width="${safeNum(opts.stroke_width ?? 1, "stroke_width")}"`);
+    parts.push(`stroke="${escAttr(opts.stroke, `${kind}.stroke`)}"`);
+    parts.push(`stroke-width="${safeNum(opts.stroke_width ?? 1, `${kind}.stroke_width`)}"`);
   }
   if (opts.opacity !== undefined && opts.opacity !== 1.0) {
-    parts.push(`opacity="${safeNum(opts.opacity, "opacity")}"`);
+    parts.push(`opacity="${safeNum(opts.opacity, `${kind}.opacity`)}"`);
   }
   return parts.join(" ");
 }
@@ -156,8 +196,8 @@ function strokeFillAttrs(opts: {
 /**
  * Common id attribute — only emitted when the instruction has an id.
  */
-function idAttr(id?: string): string {
-  return id ? ` id="${escAttr(id)}"` : "";
+function idAttr(kind: string, id?: string): string {
+  return id ? ` id="${escAttr(id, `${kind}.id`)}"` : "";
 }
 
 // ============================================================================
@@ -177,8 +217,14 @@ function idAttr(id?: string): string {
  *
  * Numbers are rounded to 4 decimal places to keep output readable.
  */
-function commandsToPathData(commands: PathCommand[]): string {
-  const n = (v: number) => +v.toFixed(4);
+function commandsToPathData(commands: PathCommand[], field: string): string {
+  // Every coordinate must be finite, exactly as for attributes: `NaN` or
+  // `Infinity` in path data is not a number SVG can draw. Rounding happens
+  // after the check, on a value known to be finite.
+  const n = (v: number) => {
+    safeNum(v, field);
+    return +v.toFixed(4);
+  };
   return commands
     .map((cmd) => {
       switch (cmd.kind) {
@@ -194,6 +240,10 @@ function commandsToPathData(commands: PathCommand[]): string {
           return `A ${n(cmd.rx)} ${n(cmd.ry)} ${n(cmd.x_rotation)} ${cmd.large_arc ? 1 : 0} ${cmd.sweep ? 1 : 0} ${n(cmd.x)} ${n(cmd.y)}`;
         case "close":
           return "Z";
+        default:
+          // The union is closed, but a deserialized scene is not: an unknown
+          // command would otherwise be written as the word "undefined".
+          throw new RangeError(`PaintVM SVG: ${field} has an unknown command kind`);
       }
     })
     .join(" ");
@@ -265,7 +315,7 @@ function buildSvgFilter(
         break;
       case "drop_shadow":
         prims.push(
-          `<feDropShadow dx="${safeNum(f.dx, "drop_shadow.dx")}" dy="${safeNum(f.dy, "drop_shadow.dy")}" stdDeviation="${safeNum(f.blur, "drop_shadow.blur")}" flood-color="${escAttr(f.color)}" result="${result}"/>`,
+          `<feDropShadow dx="${safeNum(f.dx, "drop_shadow.dx")}" dy="${safeNum(f.dy, "drop_shadow.dy")}" stdDeviation="${safeNum(f.blur, "drop_shadow.blur")}" flood-color="${escAttr(f.color, "drop_shadow.color")}" result="${result}"/>`,
         );
         break;
       case "color_matrix": {
@@ -341,7 +391,7 @@ function buildSvgFilter(
     prev = result;
   }
 
-  return `<filter id="${escAttr(filterId)}">${prims.join("")}</filter>`;
+  return `<filter id="${escAttr(filterId, "layer.id")}">${prims.join("")}</filter>`;
 }
 
 // ============================================================================
@@ -376,20 +426,20 @@ function blendModeToSvg(mode: string): string {
 // ============================================================================
 
 function handleRect(instr: PaintRect, ctx: SvgContext): void {
-  const attrs = strokeFillAttrs(instr);
+  const attrs = strokeFillAttrs(instr.kind, instr);
   const rx =
     instr.corner_radius !== undefined
       ? ` rx="${safeNum(instr.corner_radius, "rect.corner_radius")}"`
       : "";
   ctx.elements.push(
-    `<rect${idAttr(instr.id)} x="${safeNum(instr.x, "rect.x")}" y="${safeNum(instr.y, "rect.y")}" width="${safeNum(instr.width, "rect.width")}" height="${safeNum(instr.height, "rect.height")}"${rx} ${attrs}/>`,
+    `<rect${idAttr(instr.kind, instr.id)} x="${safeNum(instr.x, "rect.x")}" y="${safeNum(instr.y, "rect.y")}" width="${safeNum(instr.width, "rect.width")}" height="${safeNum(instr.height, "rect.height")}"${rx} ${attrs}/>`,
   );
 }
 
 function handleEllipse(instr: PaintEllipse, ctx: SvgContext): void {
-  const attrs = strokeFillAttrs(instr);
+  const attrs = strokeFillAttrs(instr.kind, instr);
   ctx.elements.push(
-    `<ellipse${idAttr(instr.id)} cx="${safeNum(instr.cx, "ellipse.cx")}" cy="${safeNum(instr.cy, "ellipse.cy")}" rx="${safeNum(instr.rx, "ellipse.rx")}" ry="${safeNum(instr.ry, "ellipse.ry")}" ${attrs}/>`,
+    `<ellipse${idAttr(instr.kind, instr.id)} cx="${safeNum(instr.cx, "ellipse.cx")}" cy="${safeNum(instr.cy, "ellipse.cy")}" rx="${safeNum(instr.rx, "ellipse.rx")}" ry="${safeNum(instr.ry, "ellipse.ry")}" ${attrs}/>`,
   );
 }
 
@@ -401,7 +451,7 @@ const STROKE_CAP_ALLOWLIST = new Set(["butt", "round", "square"]);
 const STROKE_JOIN_ALLOWLIST = new Set(["miter", "round", "bevel"]);
 
 function handlePath(instr: PaintPath, ctx: SvgContext): void {
-  const d = commandsToPathData(instr.commands);
+  const d = commandsToPathData(instr.commands, "path.commands");
   // Security: fill_rule, stroke_cap, stroke_join are interpolated into SVG attributes.
   // Validate against runtime allowlists to prevent attribute injection.
   const safeFillRule =
@@ -418,9 +468,9 @@ function handlePath(instr: PaintPath, ctx: SvgContext): void {
     instr.stroke_join && STROKE_JOIN_ALLOWLIST.has(instr.stroke_join)
       ? ` stroke-linejoin="${instr.stroke_join}"`
       : "";
-  const attrs = strokeFillAttrs(instr);
+  const attrs = strokeFillAttrs(instr.kind, instr);
   ctx.elements.push(
-    `<path${idAttr(instr.id)} d="${escAttr(d)}"${fillRule}${cap}${join} ${attrs}/>`,
+    `<path${idAttr(instr.kind, instr.id)} d="${escAttr(d, "path.commands")}"${fillRule}${cap}${join} ${attrs}/>`,
   );
 }
 
@@ -435,12 +485,18 @@ function handleGlyphRun(instr: PaintGlyphRun, ctx: SvgContext): void {
     // before interpolation. Non-integer or out-of-range values are replaced with
     // the replacement character U+FFFD to prevent injection.
     const id = g.glyph_id;
-    const safeId =
-      Number.isInteger(id) && id >= 0 && id <= 0x10ffff ? id : 0xfffd;
+    // In range is not enough: `&#0;`, a surrogate such as `&#55296;`, or
+    // `&#65534;` names a code point XML forbids and makes the whole document
+    // malformed. Only an XML `Char` is written.
+    const isXmlChar =
+      Number.isInteger(id) &&
+      (id === 0x9 || id === 0xa || id === 0xd ||
+        (id >= 0x20 && id <= 0xd7ff) || (id >= 0xe000 && id <= 0xfffd) || (id >= 0x10000 && id <= 0x10ffff));
+    const safeId = isXmlChar ? id : 0xfffd;
     return `<tspan x="${safeNum(g.x, "glyph.x")}" y="${safeNum(g.y, "glyph.y")}">&#${safeId};</tspan>`;
   });
   ctx.elements.push(
-    `<text${idAttr(instr.id)} font-size="${safeNum(instr.font_size, "glyph_run.font_size")}" fill="${escAttr(fill)}">${parts.join("")}</text>`,
+    `<text${idAttr(instr.kind, instr.id)} font-size="${safeNum(instr.font_size, "glyph_run.font_size")}" fill="${escAttr(fill, "glyph_run.fill")}">${parts.join("")}</text>`,
   );
 }
 
@@ -578,14 +634,14 @@ function handleText(instr: PaintText, ctx: SvgContext): void {
   // font-family and font-size are always emitted. font-weight is omitted when
   // it equals the default (400 / normal). font-style is omitted when empty.
   const fontAttrs: string[] = [
-    `font-family="${escAttr(family)}"`,
+    `font-family="${escAttr(family, "text.font_ref")}"`,
     `font-size="${safeNum(instr.font_size, "text.font_size")}"`,
   ];
   if (weight !== "400" && weight !== "normal") {
-    fontAttrs.push(`font-weight="${escAttr(weight)}"`);
+    fontAttrs.push(`font-weight="${escAttr(weight, "text.font_ref")}"`);
   }
   if (style) {
-    fontAttrs.push(`font-style="${escAttr(style)}"`);
+    fontAttrs.push(`font-style="${escAttr(style, "text.font_ref")}"`);
   }
 
   // text-anchor is only emitted when it differs from the SVG default ("start").
@@ -595,7 +651,7 @@ function handleText(instr: PaintText, ctx: SvgContext): void {
   }
 
   ctx.elements.push(
-    `<text${idAttr(instr.id)} x="${safeNum(instr.x, "text.x")}" y="${safeNum(instr.y, "text.y")}" ${fontAttrs.join(" ")} fill="${escAttr(instr.fill)}">${escText(instr.text)}</text>`,
+    `<text${idAttr(instr.kind, instr.id)} x="${safeNum(instr.x, "text.x")}" y="${safeNum(instr.y, "text.y")}" ${fontAttrs.join(" ")} fill="${escAttr(instr.fill, "text.fill")}">${escText(instr.text, "text.text")}</text>`,
   );
 }
 
@@ -609,7 +665,7 @@ function handleGroup(
     instr.opacity !== undefined && instr.opacity !== 1.0
       ? ` opacity="${safeNum(instr.opacity, "group.opacity")}"`
       : "";
-  ctx.elements.push(`<g${idAttr(instr.id)}${transform}${opacity}>`);
+  ctx.elements.push(`<g${idAttr(instr.kind, instr.id)}${transform}${opacity}>`);
   for (const child of instr.children) {
     vm.dispatch(child, ctx);
   }
@@ -628,7 +684,7 @@ function handleLayer(
   const filterStr = buildSvgFilter(filterId, instr.filters);
   if (filterStr) ctx.defs.push(filterStr);
 
-  const filterAttr = filterStr ? ` filter="url(#${escAttr(filterId)})"` : "";
+  const filterAttr = filterStr ? ` filter="url(#${escAttr(filterId, "layer.id")})"` : "";
   const blendAttr = instr.blend_mode && instr.blend_mode !== "normal"
     ? ` style="mix-blend-mode:${blendModeToSvg(instr.blend_mode)}"`
     : "";
@@ -639,7 +695,7 @@ function handleLayer(
       : "";
 
   ctx.elements.push(
-    `<g${idAttr(instr.id)}${transform}${opacity}${filterAttr}${blendAttr}>`,
+    `<g${idAttr(instr.kind, instr.id)}${transform}${opacity}${filterAttr}${blendAttr}>`,
   );
   for (const child of instr.children) {
     vm.dispatch(child, ctx);
@@ -654,7 +710,7 @@ function handleLine(instr: PaintLine, ctx: SvgContext): void {
       : "";
   const width = safeNum(instr.stroke_width ?? 1, "line.stroke_width");
   ctx.elements.push(
-    `<line${idAttr(instr.id)} x1="${safeNum(instr.x1, "line.x1")}" y1="${safeNum(instr.y1, "line.y1")}" x2="${safeNum(instr.x2, "line.x2")}" y2="${safeNum(instr.y2, "line.y2")}" stroke="${escAttr(instr.stroke)}" stroke-width="${width}"${cap} fill="none"/>`,
+    `<line${idAttr(instr.kind, instr.id)} x1="${safeNum(instr.x1, "line.x1")}" y1="${safeNum(instr.y1, "line.y1")}" x2="${safeNum(instr.x2, "line.x2")}" y2="${safeNum(instr.y2, "line.y2")}" stroke="${escAttr(instr.stroke, "line.stroke")}" stroke-width="${width}"${cap} fill="none"/>`,
   );
 }
 
@@ -665,14 +721,14 @@ function handleClip(
 ): void {
   const clipId = instr.id ? `clip-${instr.id}` : `clip-${ctx.clipCounter++}`;
   const shape = instr.path
-    ? `<path d="${escAttr(commandsToPathData(instr.path))}"/>`
+    ? `<path d="${escAttr(commandsToPathData(instr.path, "clip.path"), "clip.path")}"/>`
     : `<rect x="${safeNum(instr.x, "clip.x")}" y="${safeNum(instr.y, "clip.y")}" width="${safeNum(instr.width, "clip.width")}" height="${safeNum(instr.height, "clip.height")}"/>`;
   ctx.defs.push(
-    `<clipPath id="${escAttr(clipId)}">` +
+    `<clipPath id="${escAttr(clipId, "clip.id")}">` +
       shape +
       `</clipPath>`,
   );
-  ctx.elements.push(`<g clip-path="url(#${escAttr(clipId)})">`);
+  ctx.elements.push(`<g clip-path="url(#${escAttr(clipId, "clip.id")})">`);
   for (const child of instr.children) {
     vm.dispatch(child, ctx);
   }
@@ -687,19 +743,19 @@ function handleGradient(instr: PaintGradient, ctx: SvgContext): void {
     .map((s, i) => {
       // Security: validate stop offset is a finite number in [0, 1]
       const off = safeNum(s.offset, `gradient.stops[${i}].offset`);
-      return `<stop offset="${off}" stop-color="${escAttr(s.color)}"/>`;
+      return `<stop offset="${off}" stop-color="${escAttr(s.color, `gradient.stops[${i}].color`)}"/>`;
     })
     .join("");
 
   let gradElem: string;
   if (instr.gradient_kind === "linear") {
     gradElem =
-      `<linearGradient id="${escAttr(instr.id)}" x1="${safeNum(instr.x1 ?? 0, "gradient.x1")}" y1="${safeNum(instr.y1 ?? 0, "gradient.y1")}" x2="${safeNum(instr.x2 ?? 0, "gradient.x2")}" y2="${safeNum(instr.y2 ?? 0, "gradient.y2")}" gradientUnits="userSpaceOnUse">` +
+      `<linearGradient id="${escAttr(instr.id, "gradient.id")}" x1="${safeNum(instr.x1 ?? 0, "gradient.x1")}" y1="${safeNum(instr.y1 ?? 0, "gradient.y1")}" x2="${safeNum(instr.x2 ?? 0, "gradient.x2")}" y2="${safeNum(instr.y2 ?? 0, "gradient.y2")}" gradientUnits="userSpaceOnUse">` +
       stops +
       `</linearGradient>`;
   } else {
     gradElem =
-      `<radialGradient id="${escAttr(instr.id)}" cx="${safeNum(instr.cx ?? 0, "gradient.cx")}" cy="${safeNum(instr.cy ?? 0, "gradient.cy")}" r="${safeNum(instr.r ?? 0, "gradient.r")}" gradientUnits="userSpaceOnUse">` +
+      `<radialGradient id="${escAttr(instr.id, "gradient.id")}" cx="${safeNum(instr.cx ?? 0, "gradient.cx")}" cy="${safeNum(instr.cy ?? 0, "gradient.cy")}" r="${safeNum(instr.r ?? 0, "gradient.r")}" gradientUnits="userSpaceOnUse">` +
       stops +
       `</radialGradient>`;
   }
@@ -762,7 +818,7 @@ function handleImage(instr: PaintImage, ctx: SvgContext): void {
       ? ` opacity="${safeNum(instr.opacity, "image.opacity")}"`
       : "";
   ctx.elements.push(
-    `<image${idAttr(instr.id)} x="${safeNum(instr.x, "image.x")}" y="${safeNum(instr.y, "image.y")}" width="${safeNum(instr.width, "image.width")}" height="${safeNum(instr.height, "image.height")}" href="${escAttr(href)}"${opacity}/>`,
+    `<image${idAttr(instr.kind, instr.id)} x="${safeNum(instr.x, "image.x")}" y="${safeNum(instr.y, "image.y")}" width="${safeNum(instr.width, "image.width")}" height="${safeNum(instr.height, "image.height")}" href="${escAttr(href, "image.src")}"${opacity}/>`,
   );
 }
 
@@ -881,7 +937,7 @@ export function assembleSvg(scene: PaintScene, ctx: SvgContext, accessibility: S
   // then scales the entire scene instead of cropping fixed-size coordinates.
   // SVG forbids negative viewBox dimensions; zero is a valid empty viewport.
   if (scene.width < 0 || scene.height < 0) {
-    throw new RangeError("SVG scene dimensions must be non-negative");
+    throw new RangeError("PaintVM SVG: scene dimensions must be non-negative");
   }
 
   const parts: string[] = [];
@@ -892,10 +948,10 @@ export function assembleSvg(scene: PaintScene, ctx: SvgContext, accessibility: S
   // Keep native <title>/<desc> text inside the SVG root. No ID references are
   // needed, so independent SVGs can also be embedded inline without colliding.
   if (accessibility.title !== undefined && accessibility.title.trim() !== "") {
-    parts.push(`<title>${escText(accessibility.title)}</title>`);
+    parts.push(`<title>${escText(accessibility.title, "accessibility.title")}</title>`);
   }
   if (accessibility.description !== undefined && accessibility.description.trim() !== "") {
-    parts.push(`<desc>${escText(accessibility.description)}</desc>`);
+    parts.push(`<desc>${escText(accessibility.description, "accessibility.description")}</desc>`);
   }
 
   if (ctx.defs.length > 0) {
@@ -904,7 +960,7 @@ export function assembleSvg(scene: PaintScene, ctx: SvgContext, accessibility: S
 
   if (scene.background !== "transparent" && scene.background !== "none") {
     parts.push(
-      `<rect width="${w}" height="${h}" fill="${escAttr(scene.background)}"/>`,
+      `<rect width="${w}" height="${h}" fill="${escAttr(scene.background, "scene.background")}"/>`,
     );
   }
 

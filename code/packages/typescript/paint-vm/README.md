@@ -60,8 +60,17 @@ vm.execute(scene, canvas.getContext("2d")!);
 | `DuplicateHandlerError` | `register()` called twice for the same kind |
 | `ExportNotSupportedError` | `export()` called on a backend with no pixel readback |
 | `NullContextError` | `execute()` or `patch()` called with null context |
+| `NestingTooDeepError` | containers nest more than `MAX_NESTING_DEPTH` (256) levels deep, or a scene contains itself |
 
 All errors indicate programming bugs, not runtime data errors. Do not catch and ignore them.
+
+`NestingTooDeepError` exists because containers draw their children through
+recursive `dispatch()` calls. Without a limit, a scene nested a hundred
+thousand levels deep, or one whose group lists itself as a child, ended in the
+engine's own "Maximum call stack size exceeded". `dispatch()` now counts its
+depth and refuses past the limit, and restores the count even when a handler
+throws, so one refused scene never affects the next. `deepEqual()`, which
+`patch()` uses, is bounded the same way.
 
 ## Opt-in graceful degradation
 

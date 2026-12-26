@@ -155,12 +155,34 @@ server-side headless renderers. It applies the following security controls:
 - **Attribute allowlists** — `fill_rule`, `stroke_cap`, `stroke_join`, and
   `blend_mode` are checked against runtime allowlists. Unknown values fall back
   to safe defaults.
-- **Glyph ID safety** — `glyph_id` values are range-validated to the Unicode
-  codepoint range `[0, 0x10FFFF]`. Out-of-range values are replaced with
-  U+FFFD (the replacement character).
-- **Image URI validation** — `PaintImage.src` URIs are validated to allow
-  only `data:`, `https:`, and `http:` schemes. `javascript:`, `file:`, and
-  other dangerous schemes are replaced with a safe empty placeholder.
+- **Exact escaping** — every string a caller supplies (text, ids, colours,
+  font names, the accessibility title and description) is escaped so that a
+  conforming XML parser reads back exactly that string. That includes tab,
+  newline and carriage return, which are written as character references
+  where a parser would otherwise turn them into spaces or newlines.
+- **Characters XML cannot carry are refused** — a NUL, another C0 control
+  character other than tab, newline and carriage return, a lone surrogate, or
+  U+FFFE/U+FFFF cannot appear in any XML document, raw or escaped. A value
+  holding one throws a `RangeError` naming the field and the code point, for
+  example `PaintVM SVG: text.text contains U+0000, which XML cannot represent`.
+- **Glyph ID safety** — a `glyph_id` is written as a character reference
+  only if it names a character XML allows. Anything else, including a
+  surrogate, U+0000 or a non-integer, is written as U+FFFD (the replacement
+  character).
+- **Path data** — every path coordinate must be finite, like every other
+  number, and an unknown path command kind is refused.
+- **Image URI validation** — `PaintImage.src` URIs are allowed only with the
+  `data:` and `https:` schemes. `http:`, `javascript:`, `file:` and every other
+  scheme is replaced with a 1-pixel transparent GIF.
+- **Bounded nesting** — the VM refuses containers nested past
+  `MAX_NESTING_DEPTH`, or a scene that contains itself, with
+  `NestingTooDeepError` (from `@coding-adventures/paint-vm`).
+
+Every guarantee above is checked by property and fuzz tests
+(`tests/properties.test.ts`) against an independent strict XML 1.0 parser
+(`tests/xml.ts`): 3,000 generated scenes must each render well-formed or be
+refused deliberately; 3,000 corrupted scenes must never yield malformed
+output; and 3,000 caller strings must round-trip exactly.
 
 ## API
 
