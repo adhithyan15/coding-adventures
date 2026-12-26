@@ -1798,3 +1798,38 @@ fn a_function_too_large_to_check_for_undefined_reads_is_not_compiled() {
     assert_eq!(want, "Ok(Some(Int(1)))");
     assert_eq!(jit_accepts(f), (false, Some(RefusalReason::RegisterLimit)));
 }
+
+/// A message already in the shared slot, pre-filled by the embedder or left
+/// by a direct `run`, is not this run's failure.
+#[test]
+fn a_stale_error_message_does_not_fail_the_next_run() {
+    let mut module = module_of(vec![sum_loop(100)]);
+    let backend = GenericCirJit::new();
+    let slot = backend.error_handle();
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(backend));
+
+    for run in 0..2 {
+        *slot.lock().unwrap() = Some("left over".to_string());
+        let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+        assert_eq!(result.unwrap(), Some(Value::Int(4950)), "run {run}");
+    }
+    *slot.lock().unwrap() = Some("left over".to_string());
+    assert_eq!(jit.execute(&mut vm, &mut module, "main", &[]).unwrap(), Some(Value::Int(4950)));
+    assert_eq!(jit.report().tier(), ExecutionTier::Compiled);
+}
+
+/// The negative control: without `begin_run` the leftover is still there to
+/// be taken, and `begin_run` is what removes it.
+#[test]
+fn begin_run_is_what_clears_a_stale_error() {
+    let backend = GenericCirJit::new();
+    let slot = backend.error_handle();
+
+    *slot.lock().unwrap() = Some("left over".to_string());
+    assert!(backend.take_error().is_some(), "nothing but begin_run discards it");
+
+    *slot.lock().unwrap() = Some("left over".to_string());
+    backend.begin_run();
+    assert!(backend.take_error().is_none());
+}
