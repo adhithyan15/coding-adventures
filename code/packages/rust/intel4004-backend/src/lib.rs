@@ -25,6 +25,9 @@
 //! the only code that runs is the entry function at ROM address 0, and its
 //! return ends the program.  Every `ret` is therefore `HLT`, the halt of the
 //! repository's simulators (the real 4004 has none; see `intel4004-encoder`).
+//! **This is a halt only on the simulators.**  `0x01` is undefined on a real
+//! 4004, so hardware would not stop there: it would need a self-loop instead.
+//!
 //! It used to be `JUN 0x000`, which restarted the program and repeated its
 //! RAM writes (#23041).  Once `JMS` calls are lowered, a non-entry function's
 //! `ret` must become `BBL`.

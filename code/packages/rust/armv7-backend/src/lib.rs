@@ -39,6 +39,11 @@
 //! the result.  Once calls are lowered, a non-entry function's `ret` must be
 //! `BX LR` again.
 //!
+//! **This is a halt only on the simulator.**  On real hardware (or qemu)
+//! `SWI 0` is a supervisor call: it traps through the SWI vector, which with
+//! vectors at 0 is address `0x08`, inside or just past this image.  Such a
+//! target needs its own SWI handler, or a self-loop in place of the `SWI`.
+//!
 //! ## Why is `Backend::run` not implemented?
 //!
 //! Emit-only target per the migration spec.  Bytes go to

@@ -41,6 +41,11 @@
 //! (#23041), so a return is `SYSCALL`, the simulator's halt.  Once calls are
 //! lowered, a non-entry function's `ret` must be `JR $ra` again.
 //!
+//! **This is a halt only on the simulator.**  On real hardware (or qemu)
+//! `SYSCALL` traps to an exception handler that this image does not provide.
+//! Such a target needs its own handler, or a self-loop in place of the
+//! `SYSCALL`.
+//!
 //! ## Why is `Backend::run` not implemented?
 //!
 //! Emit-only target per the migration spec.  Bytes go to
@@ -52,8 +57,9 @@ use mips_r2000_encoder::{encode_addiu, V0, ZERO};
 use std::fmt;
 use vm_core::value::Value;
 
-/// `SYSCALL`, which `mips-r2000-simulator` treats as halt.
-const HALT_WORD: u32 = 0x0000_000C;
+/// `SYSCALL`, which `mips-r2000-simulator` treats as halt.  It ends every
+/// lowered function, and `lang-aot` emits it for a module with no code.
+pub const HALT_WORD: u32 = 0x0000_000C;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MipsR2000Backend;

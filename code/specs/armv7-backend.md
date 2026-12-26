@@ -13,6 +13,10 @@ Covers the AAPCS32-conforming trivial-ROM case (`const_*` immediate + `ret_*` �
 at byte 0 with `LR` = 0 and no caller, so that restarted the program.  `call`
 is not lowered; once it is, a non-entry `ret` must be `BX LR` again.
 
+`SWI 0` is a halt only as the simulator defines it.  On hardware or qemu it is
+a supervisor call through the SWI vector (`0x08` with vectors at 0), so such an
+image needs a handler or a self-loop.
+
 | CIR family | Status |
 |------------|--------|
 | `const_*` (8-bit immediate) | ✓ → `MOV r0, #imm` |
