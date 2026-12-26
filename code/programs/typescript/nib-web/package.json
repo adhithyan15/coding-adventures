@@ -8,8 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "vite build -c vite.test.config.ts --logLevel warn && node --enable-source-maps --import @coding-adventures/test-bootstrap/dom --test dist-test/suite.js",
+    "test:coverage": "vite build -c vite.test.config.ts --logLevel warn && node --enable-source-maps --import @coding-adventures/test-bootstrap/dom --experimental-test-coverage --test-coverage-lines=78 --test-coverage-branches=62 --test-coverage-functions=83 \"--test-coverage-include=dist-test/**\" \"--test-coverage-include=src/**\" \"--test-coverage-exclude=**/*.test.tsx\" \"--test-coverage-exclude=**/packages/**\" --test dist-test/suite.js"
   },
   "dependencies": {
     "@coding-adventures/compiler-ir": "file:../../../packages/typescript/compiler-ir",
@@ -37,12 +37,11 @@
     "@types/react-dom": "^19.0.0",
     "@coding-adventures/vite-plugin-lattice": "file:../../../packages/typescript/vite-plugin-lattice",
     "@vitejs/plugin-react": "^6.0.0",
-    "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^31.1.0",
     "typescript": "~5.7.0",
     "vite": "^8.4.4",
-    "vitest": "^4.1.11",
-    "@types/node": "^22.20.1"
+    "@types/node": "^22.20.1",
+    "@coding-adventures/dom-env": "file:../../../packages/typescript/dom-env",
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT"

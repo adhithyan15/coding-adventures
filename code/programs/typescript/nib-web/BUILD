@@ -13,6 +13,8 @@ cd ../../../packages/typescript/lattice-transpiler && npm ci --quiet
 cd ../../../packages/typescript/vite-plugin-lattice && npm ci --quiet
 npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
 npm run build --prefix ../../../packages/typescript/test-bootstrap
+npm ci --prefix ../../../packages/typescript/dom-env --silent
+npm run build --prefix ../../../packages/typescript/dom-env
 cd ../../../packages/typescript/compiler-ir && npm ci --quiet
 cd ../../../packages/typescript/compiler-source-map && npm ci --quiet
 cd ../../../packages/typescript/nib-parser && npm ci --quiet
@@ -25,4 +27,4 @@ cd ../../../packages/typescript/intel-4004-assembler && npm ci --quiet
 cd ../../../packages/typescript/intel-4004-packager && npm ci --quiet
 cd ../../../packages/typescript/simulator-protocol && npm ci --quiet
 cd ../../../packages/typescript/intel4004-simulator && npm ci --quiet
-cd ../../../programs/typescript/nib-web && npm ci --quiet && npm run build && npm test
+cd ../../../programs/typescript/nib-web && npm ci --quiet && npm run build && npm run test:coverage

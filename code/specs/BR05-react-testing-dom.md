@@ -1173,3 +1173,23 @@ Known gaps the pilot's tests did not need:
 
 - No selection (`selectionStart`, `setSelectionRange`), constraint validation,
   `cloneNode`, `append`, `dataset` or element-sibling accessors.
+
+## Amendments from slice 9
+
+- **Targets.** `ui-components`, then `nib-web`. `code39-visualizer` and
+  `cryptography-visualizer` are not migrated: FM10 replaces them.
+- **`ui-components`** takes its host through `src/ports.ts` (canvas and pixel
+  ratio, drag target, frames, media query, clock), all required. A library has
+  no default. The three apps that use a changed component pass the browser's
+  implementations; they are not yet migrated, so theirs are imported, not
+  injected. `getComputedStyle` and `ResizeObserver` in the two tables are still
+  read from the browser: no test needs to replace them.
+- **`nib-web`** takes no host capability: it uses no clipboard, canvas or pixel
+  ratio, so there was nothing to inject.
+- **§7.6 for an app.** Workspace sources import types without saying `type`,
+  which Node's type stripping refuses, so `nib-web` builds its tests with its
+  own Vite and aliases, then runs the bundle. React, Testing Library and the
+  harness stay outside it.
+- **§7.5.** `createExpect` is built.
+- **`dom-env`.** Neither target needed a change to it: no style normalisation,
+  `cssText` or conformance work was done.
