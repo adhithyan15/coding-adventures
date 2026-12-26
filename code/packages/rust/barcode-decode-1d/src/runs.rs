@@ -102,6 +102,20 @@ fn filtered(line: &[u8], filter: Filter) -> Vec<u8> {
 /// two blocks, so its extreme is the extreme of one block suffix and one block
 /// prefix, both computed once.
 fn sliding(line: &[u8], radius: usize, pick: fn(u8, u8) -> u8) -> Vec<u8> {
+    sliding_with(line, radius, pick, Clipped::Exact)
+}
+
+/// What to do with a window that lies inside one block. Production has one
+/// answer; the tests can ask for the old, wrong one to show they notice it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Clipped {
+    Exact,
+    /// Combine suffix and prefix anyway, taking in samples left of the window.
+    #[cfg(test)]
+    SpillsLeft,
+}
+
+fn sliding_with(line: &[u8], radius: usize, pick: fn(u8, u8) -> u8, clipped: Clipped) -> Vec<u8> {
     let n = line.len();
     let block = 2 * radius + 1;
     let mut prefix = line.to_vec();
@@ -120,9 +134,20 @@ fn sliding(line: &[u8], radius: usize, pick: fn(u8, u8) -> u8) -> Vec<u8> {
         .map(|i| {
             let low = i.saturating_sub(radius);
             let high = (i + radius).min(n - 1);
-            // At the start of the line the window is clipped and lies inside
-            // block 0, where only the prefix covers exactly that range.
-            if low == 0 && high < block {
+            // A window inside a single block is either that whole block or
+            // one clipped by an end of the line. Combining the two halves
+            // would then reach outside it:
+            //
+            //   block  |. . . . . . .|      prefix[high]: block start..=high
+            //   left   [=====]              starts the block: prefix is exact
+            //   right          [====] end   ends the line: suffix is exact
+            if low / block == high / block && clipped == Clipped::Exact {
+                if low % block == 0 {
+                    prefix[high]
+                } else {
+                    suffix[low]
+                }
+            } else if low == 0 && high < block {
                 prefix[high]
             } else {
                 pick(suffix[low], prefix[high])
@@ -190,17 +215,54 @@ pub(crate) fn extract(line: &[u8], filter: Filter, radius: usize) -> Runs {
 mod tests {
     use super::*;
 
-    #[test]
-    fn sliding_matches_brute_force() {
-        let line: Vec<u8> = (0..97u32).map(|i| (i * 37 % 251) as u8).collect();
-        for radius in [1, 3, 8, 50, 200] {
-            let fast = sliding(&line, radius, u8::max);
-            for (i, got) in fast.iter().enumerate() {
-                let low = i.saturating_sub(radius);
-                let high = (i + radius).min(line.len() - 1);
-                assert_eq!(got, line[low..=high].iter().max().unwrap());
+    /// Every window of many random lines, against a plain search of it. For
+    /// windows cut off by the right end, the sample just left of the window is
+    /// made more extreme than anything inside it.
+    fn first_wrong_window(clipped: Clipped) -> Option<(usize, usize, usize)> {
+        let mut state = 0x9E37_79B9_u32;
+        let mut random = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            20 + ((state >> 16) % 200) as u8
+        };
+        type Pick = fn(u8, u8) -> u8;
+        let picks: [(Pick, u8); 2] = [(u8::max, 255), (u8::min, 0)];
+        for n in [1usize, 2, 7, 16, 17, 33, 64, 97, 250] {
+            for radius in [0usize, 1, 2, 3, 8, 16, 50, 200] {
+                let line: Vec<u8> = (0..n).map(|_| random()).collect();
+                for (pick, extreme) in picks {
+                    let check = |line: &[u8]| {
+                        let fast = sliding_with(line, radius, pick, clipped);
+                        (0..n).find(|&i| {
+                            let low = i.saturating_sub(radius);
+                            let high = (i + radius).min(n - 1);
+                            let slow = line[low..=high].iter().copied().reduce(pick);
+                            Some(fast[i]) != slow
+                        })
+                    };
+                    if let Some(i) = check(&line) {
+                        return Some((n, radius, i));
+                    }
+                    for first_in_window in 1..n {
+                        let mut spiked = line.clone();
+                        spiked[first_in_window - 1] = extreme;
+                        if let Some(i) = check(&spiked) {
+                            return Some((n, radius, i));
+                        }
+                    }
+                }
             }
         }
+        None
+    }
+
+    #[test]
+    fn sliding_matches_brute_force() {
+        assert_eq!(first_wrong_window(Clipped::Exact), None);
+    }
+
+    #[test]
+    fn the_brute_force_check_catches_a_spill_past_the_left_of_a_window() {
+        assert!(first_wrong_window(Clipped::SpillsLeft).is_some());
     }
 
     #[test]

@@ -133,6 +133,10 @@ scanline is dropped.
   exactly such a point reads as a shorter number. Callers whose labels carry a
   check digit should set `require_itf_check_digit`; callers that know their
   length should check it.
+- Damage that spans **every scanline** can make ITF, like Code 39, return
+  wrong digits of the **same length**, which a length check cannot catch.
+  Fuzzing saw this in about 1% of heavily damaged symbols. The mitigation is
+  `require_itf_check_digit`, for labels that carry a check digit.
 - Code 39 and Codabar have no checksum; a damaged character can in principle
   become a different valid one on two scanlines that cross the same damage.
 - Skew beyond a few degrees needs the bars to be tall enough that one row still

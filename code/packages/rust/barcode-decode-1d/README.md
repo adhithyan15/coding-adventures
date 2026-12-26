@@ -79,6 +79,11 @@ can tell. If your labels end in a GS1 check digit (ITF-14 does), set
 `require_itf_check_digit`; if you know the length, check it. For the same
 reason short reads are ignored by default (`min_itf_digits = 6`).
 
+Damage that spans **every scanline** can also turn an ITF symbol, like a Code
+39 one, into wrong digits of the **same length**, so a length check does not
+catch it: fuzzing saw this in about 1% of heavily damaged symbols. The
+mitigation is `require_itf_check_digit`, for labels that carry a check digit.
+
 Code 39 and Codabar have no checksum either; they rely on their framing
 characters, quiet zones and scanline agreement.
 

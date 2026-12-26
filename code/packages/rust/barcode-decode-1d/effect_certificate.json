@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/barcode-decode-1d",
-  "source_digest": "f0361230deef779a331703a8a45ca90dd577602c4fb22452d8a8ec62f86110b4",
+  "source_digest": "7aaef1c9490aaa28be016f3a49a011bf908bb823585c2e7f63aa043bcbf3eae2",
   "manifest_digest": "23047b8af0a7b54b16b5cfdea32e2f01b0f5174f7af827bf978cd45bfed390ad",
   "declared_effects": [],
   "entry_points": [
