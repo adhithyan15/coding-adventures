@@ -74,7 +74,7 @@ Future<void> main(List<String> args) async {
         (ValueType.nullExternref, 'nullExternref', 0x72, [0x72]),
         (ValueType.nullExnref, 'nullExnref', 0x74, [0x74]),
         (ValueType.nullRef, 'nullRef', 0x71, [0x71]),
-        (ValueType.nonNullArrayAny, 'nonNullArrayAny', null, [0x64, 0x66]),
+        (ValueType.nonNullArrayAny, 'nonNullArrayAny', null, [0x64, 0x6a]),
         (ValueType.nonNullAnyref, 'nonNullAnyref', null, [0x64, 0x6e]),
         (const ValueTypeStructRef(300), 'structRef', null, [0x63, 0xac, 0x02]),
         (
@@ -120,6 +120,24 @@ Future<void> main(List<String> args) async {
       expect(() => ValueType.fromCode(0x63)).toThrow(ArgumentError);
       expect(() => ValueType.fromCode(0x64)).toThrow(ArgumentError);
       expect(() => ValueType.fromCode(0x00)).toThrow(ArgumentError);
+
+      return const Pass();
+    })
+    ..add('wasm_types/concrete_type_index_is_an_s33', (_) {
+      // Expected bytes written from the specification's signed LEB128.
+      for (final (index, bytes) in <(int, List<int>)>[
+        (0, [0x63, 0x00]),
+        (63, [0x63, 0x3f]),
+        (64, [0x63, 0xc0, 0x00]),
+        (127, [0x63, 0xff, 0x00]),
+        (128, [0x63, 0x80, 0x01]),
+        (0xffffffff, [0x63, 0xff, 0xff, 0xff, 0xff, 0x0f]),
+      ]) {
+        expect(ValueTypeStructRef(index).encode()).toEqual(bytes);
+      }
+      expect(() => const ValueTypeArrayRef(-1).encode()).toThrow(RangeError);
+      expect(() => const ValueTypeArrayRef(0x100000000).encode())
+          .toThrow(RangeError);
 
       return const Pass();
     })
