@@ -33,6 +33,9 @@ import type { Task, Priority } from "../types.js";
 import type { CalendarViewConfig } from "../views.js";
 import { applyTaskFilter, isTaskInDateRange, resolveDateRange } from "../views.js";
 
+/** The clock the calendar reads today from. */
+const now = (): Date => new Date();
+
 // ── Priority chip color classes ────────────────────────────────────────────
 
 const PRIORITY_CHIP_CLASS: Record<Priority, string> = {
@@ -98,6 +101,7 @@ export function CalendarViewWrapper({ config }: CalendarViewWrapperProps) {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <CalendarView<CalendarTask>
+      now={now}
       items={calendarTasks}
       granularity={config.granularity}
       weekStartsOn={weekStartsOn}

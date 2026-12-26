@@ -7,6 +7,7 @@ import {
   useAnimatedNumber,
   useAnimationFrame,
 } from "@coding-adventures/ui-components";
+import { frames } from "./host.js";
 
 interface PlotPoint {
   x: number;
@@ -62,6 +63,7 @@ function useAnimatedTime(active: boolean): number {
   }, [active]);
 
   useAnimationFrame(
+    frames,
     (deltaMs) => {
       setTimeSeconds((current) => current + (deltaMs / 1000) * AC_TIMEBASE_SCALE);
     },
@@ -84,7 +86,7 @@ function ScopePlot({
   yAxisLabel: string;
   colorClass: string;
 }) {
-  const animatedScale = useAnimatedNumber(yScaleMax, 280);
+  const animatedScale = useAnimatedNumber(frames, yScaleMax, 280);
   const [isScalePulsing, setIsScalePulsing] = useState(false);
   const tickValues = [
     animatedScale,

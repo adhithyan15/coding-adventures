@@ -34,6 +34,9 @@ import { store } from "../state.js";
 import { t } from "../strings.js";
 import type { Task } from "../types.js";
 
+/** The clock the calendar reads today from. */
+const now = (): Date => new Date();
+
 // ── Priority colour mapping ──────────────────────────────────────────────────
 //
 // Each chip gets a CSS modifier class that sets its background and text
@@ -74,6 +77,7 @@ export function TaskCalendar({ onNavigate: _onNavigate }: TaskCalendarProps) {
 
       {/* Generic calendar — items are Tasks, renderItem draws chips */}
       <CalendarView<Task>
+        now={now}
         items={state.tasks}
         ariaLabel={t("calendar.heading")}
         renderItem={(task) => (

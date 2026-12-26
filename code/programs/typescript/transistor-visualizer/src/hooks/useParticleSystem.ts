@@ -20,6 +20,7 @@ import {
   useAnimationFrame,
   useReducedMotion,
 } from "@coding-adventures/ui-components";
+import { frames, matchMedia } from "../host.js";
 import {
   createParticleSystem,
   type ParticleConfig,
@@ -33,7 +34,7 @@ import {
  * @returns particles array, reduced motion flag, and config updater.
  */
 export function useParticleSystem(config: ParticleConfig) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotion(matchMedia);
 
   // Hold the particle system in a ref so it persists across renders
   // without triggering re-renders when its internal state changes.
@@ -45,7 +46,7 @@ export function useParticleSystem(config: ParticleConfig) {
   // The second argument controls whether the loop is active:
   //   - Stop when user prefers reduced motion
   //   - Stop when spawnRate is 0 (no current flowing)
-  useAnimationFrame(() => {
+  useAnimationFrame(frames, () => {
     const system = systemRef.current;
     system.tick();
     setParticles(system.getParticles());
