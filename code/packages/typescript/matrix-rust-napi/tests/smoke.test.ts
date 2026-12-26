@@ -32,6 +32,8 @@
  * * Malformed JSON to `Graph` constructor.
  */
 
+import { join, resolve } from "node:path";
+
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
@@ -385,16 +387,20 @@ describe("createAddonLoader", () => {
 });
 
 describe("addon search path", () => {
-  const installed = "/app/node_modules/@coding-adventures/matrix-rust-napi";
+  // `addonCandidates` answers in the host's own path format (drive letter and
+  // backslashes on Windows), so build the fixtures with `node:path` too.
+  const installed = resolve("/app/node_modules/@coding-adventures/matrix-rust-napi");
 
   it("CWE-427: probes only inside its own package", () => {
-    expect(addonCandidates(`${installed}/src`)).toEqual([`${installed}/matrix_rust_napi.node`]);
+    expect(addonCandidates(join(installed, "src"))).toEqual([
+      join(installed, "matrix_rust_napi.node"),
+    ]);
   });
 
   it("CWE-427: never loads an addon planted by a package named `rust`", () => {
-    const planted = "/app/node_modules/rust/matrix-rust-napi/matrix_rust_napi.node";
+    const planted = resolve("/app/node_modules/rust/matrix-rust-napi/matrix_rust_napi.node");
     const fake = fakeHost([planted]);
-    const load = createAddonLoader(fake.host, addonCandidates(`${installed}/src`));
+    const load = createAddonLoader(fake.host, addonCandidates(join(installed, "src")));
 
     expect(load).toThrow("not found");
     expect(fake.probed.includes(planted)).toBe(false);
