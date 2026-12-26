@@ -227,6 +227,11 @@ impl<S: RecordStore> Queue<S> {
         // have accepted the messages it holds is refused, not "applied" by
         // dead-lettering them.
         queue.check_topics()?;
+        // The empty-queue rules above say nothing about what is held. A queue
+        // that could not compact would fail later, part way through a change.
+        if !queue.snapshot_fits(None) {
+            return Err(QueueError::NoRoom);
+        }
         // A torn tail or a salvage means records are gone, so what looks
         // unsettled may have been delivered or withdrawn. This goes first:
         // the log stops reporting the loss once anything is appended.
@@ -446,11 +451,32 @@ impl<S: RecordStore> Queue<S> {
         Ok(())
     }
 
-    /// Whether the snapshot would still fit with one more message.
-    fn has_space(&self, key: &Key, meta: usize, payload: usize) -> bool {
-        let subs = usize::from(self.config.max_subscriptions);
+    /// Whether the snapshot of what is held now, with one more message
+    /// (`key`, `meta` and `payload` lengths) if given, fits the reserve.
+    ///
+    /// Every limit is taken as the larger of the configuration and what the
+    /// log really holds: a configuration may have been lowered since.
+    fn snapshot_fits(&self, more: Option<(usize, usize, usize)>) -> bool {
+        let state = &self.state;
+        let mut config = self.config;
+        let most = |limit: u16, held: usize| limit.max(u16::try_from(held).unwrap_or(u16::MAX));
+        let deliveries = state.messages.values().map(|m| m.deliveries.len()).max();
+        let names = state.subscribers.values().map(BTreeSet::len).max();
+        let actual = u8::try_from(deliveries.max(names).unwrap_or(0)).unwrap_or(u8::MAX);
+        config.max_subscriptions = config.max_subscriptions.max(actual);
+        config.max_topics = most(config.max_topics, state.subscribers.len());
+        let metas = state
+            .messages
+            .values()
+            .map(|m| m.env.meta.len())
+            .chain(state.history.iter().map(|s| s.meta.len()));
+        config.max_meta = most(config.max_meta, metas.max().unwrap_or(0));
+        let held = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        config.max_compact_keys = config.max_compact_keys.max(held(state.latest.len()));
+        config.retention.max_entries = config.retention.max_entries.max(held(state.keys.len()));
+        let subs = usize::from(config.max_subscriptions);
         let mut packer = Packer::new(self.geometry);
-        for m in self.state.messages.values() {
+        for m in state.messages.values() {
             let e = &m.env;
             packer.add(worst_message(
                 e.key.as_bytes().len(),
@@ -459,8 +485,10 @@ impl<S: RecordStore> Queue<S> {
                 m.payload_len,
             ));
         }
-        packer.add(worst_message(key.as_bytes().len(), meta, subs, payload));
-        packer.finish(&self.config) <= u64::from(self.reserve)
+        if let Some((key, meta, payload)) = more {
+            packer.add(worst_message(key, meta, subs, payload));
+        }
+        packer.finish(&config) <= u64::from(self.reserve)
     }
 
     // ── Owner ───────────────────────────────────────────────────────────────
@@ -579,7 +607,8 @@ impl<S: RecordStore> Queue<S> {
             .keys
             .check(&begin)
             .map_err(|_| QueueError::KeyTableFull)?;
-        if !self.has_space(&env.key, env.meta.len(), payload.len()) {
+        let more = (env.key.as_bytes().len(), env.meta.len(), payload.len());
+        if !self.snapshot_fits(Some(more)) {
             return Err(QueueError::Full);
         }
         let at = self.wall_secs();

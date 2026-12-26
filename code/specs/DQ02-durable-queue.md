@@ -179,7 +179,12 @@ the bound is `Full`. Subscriptions cannot be removed.
 
 As in revision 1: a publish is refused (`Full`) unless the worst-case snapshot
 with it still fits the reserve; `open` refuses a configuration that cannot
-keep that promise (`BadConfig`); validation errors change nothing; a log error
+keep that promise (`BadConfig`), and after replay, one whose reserve cannot
+snapshot **what the log actually holds** (`NoRoom`, nothing written), with
+every limit taken as the larger of the configuration and the contents. The log
+exposes no free-segment count, so segments a salvage consumed are not checked:
+size `reserve_segments` one larger where salvage must be followed by
+compaction (DQ00). Validation errors change nothing; a log error
 poisons the queue until reopen; every method validates fully before appending.
 **Topic settings** come from outside the log, so `open` checks them against what
 the log holds before writing anything: for every topic with a message,

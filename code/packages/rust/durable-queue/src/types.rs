@@ -413,4 +413,7 @@ pub enum QueueError<E> {
     BadRecord,
     /// The queue belongs to someone else (or was used without an owner).
     OtherOwner,
+    /// What the log already holds could not be compacted within the space now
+    /// configured. `open` wrote nothing; open with the space it had.
+    NoRoom,
 }

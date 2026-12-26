@@ -16,7 +16,7 @@ use crate::record::{worst_history, META, WORST_KEY, WORST_LATEST, WORST_SUBSCRIB
 use crate::types::QueueConfig;
 
 /// Header size and record overhead of the `record-log` format (DQ00).
-const HEADER: u64 = 32;
+const HEADER: u64 = 40;
 const OVERHEAD: u64 = 24;
 
 /// Fills segments one record after another.
@@ -85,5 +85,27 @@ impl Packer {
         self.add_many(WORST_KEY, u64::from(config.retention.max_entries));
         self.add(0);
         self.segments
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A record that would fit after a 32-byte header does not fit after the
+    /// real 40-byte one, so the packer must not promise it.
+    #[test]
+    fn the_segment_header_is_counted_at_its_full_length() {
+        let geometry = Geometry {
+            segments: 4,
+            segment_bytes: 1024,
+            erased: 0xFF,
+            write_unit: 1,
+        };
+        for (len, fits) in [(1024 - 40 - 24, true), (1024 - 40 - 24 + 1, false)] {
+            let mut packer = Packer::new(geometry);
+            packer.add(len);
+            assert_eq!(packer.segments != u64::MAX, fits, "{len}");
+        }
     }
 }

@@ -37,6 +37,10 @@ The crate documentation in `src/lib.rs` has a runnable example.
 - A lease is over at its deadline, on the monotonic clock: `ack` then is
   `StaleClaim` and the message will come again.
 - One writer per medium.
+- `open` answers `NoRoom` and writes nothing when what the log holds no longer
+  fits the reserve (a smaller geometry, or larger limits than it was written
+  with). Keep `reserve_segments` one above the need if salvage must still be
+  able to compact.
 
 ## Weaknesses
 
