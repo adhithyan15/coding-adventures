@@ -46,6 +46,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Iterable, Mapping
 
 import yaml
@@ -425,7 +426,17 @@ def _commits_to_publish(commit: str, cwd: str | None = None) -> list[str]:
     return [line for line in _git("rev-list", commit, "--not", "--remotes=origin", cwd=cwd).split("\n") if line]
 
 
-_PATCH = ("--root", "-m", "--first-parent", "-r", "--no-commit-id", "--no-renames", "--no-ext-diff", "--no-textconv")
+_PATCH = ("--text", "--no-renames", "--no-ext-diff", "--no-textconv")
+
+#: The empty tree, which a root commit is diffed against.
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def _against(parent: str, commit: str, cwd: str | None) -> tuple[Counter[str], Counter[str]]:
+    """The lines ``commit`` adds and the paths it changes, relative to ``parent``."""
+    patch = _git("diff", "-p", *_PATCH, parent, commit, "--", cwd=cwd)
+    names = _git("diff", "--name-only", "-z", *_PATCH, parent, commit, "--", cwd=cwd).split("\0")
+    return Counter(added_lines_from_patch(patch)), Counter(name for name in names if name)
 
 
 def _commit_content(commit: str, cwd: str | None = None) -> tuple[list[str], list[str], str]:
@@ -433,16 +444,31 @@ def _commit_content(commit: str, cwd: str | None = None) -> tuple[list[str], lis
 
     ``--text`` makes git print binary and ``-diff`` files as text, so neither a
     NUL byte nor a ``.gitattributes`` line can hide a file from the scan.
-    ``--first-parent -m`` diffs a merge against its first parent, which
-    includes whatever its resolution introduced.
+
+    A merge is diffed against EVERY parent, and only what it adds relative to
+    all of them counts: the lines its resolution introduced. A line that one
+    parent already has is that parent's content, and each parent is either
+    already on origin (public) or in the same push, where it is scanned as a
+    commit of its own. Diffing a merge of main against the branch parent alone
+    would count all of main as new and refuse every refresh, since main itself
+    carries test fixtures that look like credentials.
+
+    This used ``diff-tree -m --first-parent`` until git 2.43 was found to
+    ignore ``--first-parent`` there and diff against every parent separately,
+    which is the over-refusal described above.
     """
-    patch = _git("diff-tree", "-p", "--text", *_PATCH, commit, cwd=cwd)
-    names = [name for name in _git("diff-tree", "--name-only", "-z", *_PATCH, commit, cwd=cwd).split("\0") if name]
+    parents = _git("rev-list", "--parents", "-n", "1", commit, cwd=cwd).split()[1:] or [_EMPTY_TREE]
+    lines, names = _against(parents[0], commit, cwd)
+    for parent in parents[1:]:
+        other_lines, other_names = _against(parent, commit, cwd)
+        lines &= other_lines
+        names &= other_names
+    added = list(lines.elements())
     # The raw commit object: every header (author and committer names and
     # addresses, any extra header) and the message, as the bytes the push
     # sends, not re-encoded by i18n.logOutputEncoding.
     message = _git("cat-file", "commit", commit, cwd=cwd)
-    return added_lines_from_patch(patch), names, message
+    return added, sorted(names), message
 
 
 #: Every C0 and C1 control character, replaced before a report line is

@@ -298,6 +298,53 @@ class WhatAPushPublishes(unittest.TestCase):
         self.repo.commit(f"oops {TOKEN}")
         self.assertTrue(any("its header or message" in problem for problem in self.repo.check()))
 
+    def _main_gains(self, name: str, content: str) -> None:
+        """Commit ``content`` on main and publish it, then return to the shelf."""
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write(name, content)
+        self.repo.commit("main moves on")
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("checkout", "-q", "shelf")
+
+    def test_merging_main_does_not_republish_what_main_already_published(self) -> None:
+        self.repo.write("mine.md", "my work\n")
+        self.repo.commit("work")
+        self._main_gains("fixture.rs", f"const FAKE: &str = \"{TOKEN}\";\n")
+        self.repo.git("merge", "-q", "--no-edit", "origin/main")
+        self.assertEqual(self.repo.check(), [])
+        # Either parent order: the same tree with main as the first parent.
+        self.repo.git("checkout", "-q", "-b", "other", "origin/main")
+        self.repo.git("merge", "-q", "--no-edit", "shelf")
+        self.assertEqual(self.repo.check(), [])
+
+    def test_a_secret_added_by_a_merge_resolution_is_refused(self) -> None:
+        self.repo.write("a.md", "mine\n")
+        self.repo.commit("work")
+        self._main_gains("a.md", "theirs\n")
+        subprocess.run(["git", "-C", self.repo.path, "merge", "-q", "origin/main"], capture_output=True, check=False)
+        self.repo.write("a.md", f"resolved {TOKEN}\n")
+        self.repo.commit("resolve")
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
+
+    def test_a_secret_on_an_unpublished_second_parent_is_refused(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "side", "main")
+        self.repo.write("side.md", f"{TOKEN}\n")
+        self.repo.commit("side")
+        self.repo.git("checkout", "-q", "shelf")
+        self.repo.write("mine.md", "my work\n")
+        self.repo.commit("work")
+        self.repo.git("merge", "-q", "--no-edit", "side")
+        self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
+
+    def test_a_secret_named_file_added_by_a_merge_is_refused(self) -> None:
+        self.repo.write("mine.md", "my work\n")
+        self.repo.commit("work")
+        self._main_gains("theirs.md", "x\n")
+        self.repo.git("merge", "-q", "--no-commit", "origin/main")
+        self.repo.write("keys.p12", "x\n")
+        self.repo.commit("merge with a key store")
+        self.assertTrue(any("keys.p12" in problem for problem in self.repo.check()))
+
     def test_a_key_store_file_is_refused(self) -> None:
         self.repo.write("deploy/signing.p12", b"\x30\x82\x01")
         self.repo.commit("keystore")
