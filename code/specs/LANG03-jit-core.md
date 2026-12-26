@@ -298,7 +298,12 @@ The Rust `jit-core` differs from the sketch above in two ways.
   backend answers `honours_u8_wrap` (`VmModeNotSupportedByTier`). A function
   that repeats a label name is not compiled (`DuplicateLabel`): the
   interpreter jumps to the first, and `GenericCirJit` does the same when
-  driven directly.
+  driven directly. A label name is a variable operand. A function whose
+  `label`, `jmp`, `jmp_if_true` or `jmp_if_false` carries anything else in
+  that position, reachable or not, is not compiled (`MalformedLabel`): to the
+  interpreter such a `label` is a no-op and such a branch an error. The lift
+  to CIR never turns a string there into a name, so `GenericCirJit` agrees
+  when driven directly.
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can

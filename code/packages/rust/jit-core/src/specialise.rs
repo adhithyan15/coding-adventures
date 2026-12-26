@@ -76,6 +76,16 @@ fn is_unary_op(op: &str) -> bool {
     matches!(op, "neg" | "not")
 }
 
+/// Which source operand of `op` names a label, if `op` has one. The positions
+/// are those vm-core's dispatch reads: `label L`, `jmp L`, `jmp_if_* c, L`.
+pub(crate) fn label_operand(op: &str) -> Option<usize> {
+    match op {
+        "label" | "jmp" => Some(0),
+        "jmp_if_true" | "jmp_if_false" => Some(1),
+        _ => None,
+    }
+}
+
 /// Ops whose CIR form is identical to the IIR form — no specialisation needed.
 fn is_passthrough_op(op: &str) -> bool {
     matches!(
@@ -133,7 +143,23 @@ fn is_passthrough_op(op: &str) -> bool {
 pub fn specialise(fn_: &IIRFunction, min_observations: u32) -> Vec<CIRInstr> {
     let mut result = Vec::new();
     for instr in &fn_.instructions {
-        result.extend(translate(instr, min_observations));
+        // A label name is an `Operand::Var`, as in the interpreter. The lift
+        // to CIR would turn a `Str` (or raw bytes) into one, so it is dealt
+        // with here, before the lift.
+        match label_operand(&instr.op).filter(|&at| {
+            instr.srcs.get(at).is_some_and(|operand| operand.as_var().is_none())
+        }) {
+            // Such a `label` defines nothing and does nothing.
+            Some(_) if instr.op == "label" => {}
+            // Such a branch fails when the interpreter reaches it. Keep it,
+            // with an operand no backend can read as a name.
+            Some(at) => {
+                let mut nameless = instr.clone();
+                nameless.srcs[at] = Operand::Int(0);
+                result.extend(translate(&nameless, min_observations));
+            }
+            None => result.extend(translate(instr, min_observations)),
+        }
     }
     result
 }

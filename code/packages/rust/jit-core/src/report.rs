@@ -67,6 +67,11 @@ pub enum RefusalReason {
     RegisterLimit,
     /// The compiled code would exceed the backend's size limit.
     CodeSizeLimit,
+    /// A `label`, `jmp`, `jmp_if_true` or `jmp_if_false` whose label operand
+    /// is not a variable name. The interpreter defines no label for it and
+    /// fails a branch on it; the lift to CIR would turn a string into a name,
+    /// so the function stays on the interpreter.
+    MalformedLabel { op: String },
     /// Two `label`s share a name. The interpreter jumps to the first; a
     /// backend that keeps one position per name need not agree, so the
     /// function stays on the interpreter.
