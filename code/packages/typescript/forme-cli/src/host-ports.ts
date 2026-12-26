@@ -21,7 +21,7 @@ export interface HostPorts {
   fetch: typeof globalThis.fetch;
 }
 
-/** The real process.  Used when the application supplies nothing else. */
+/** The real process.  Only the application boundary (cli.ts, runtime.ts) wires it. */
 export const processHostPorts: HostPorts = Object.freeze({
   readEnv: (name: string) => process.env[name],
   fetch: ((input, init) => globalThis.fetch(input, init)) as typeof globalThis.fetch,

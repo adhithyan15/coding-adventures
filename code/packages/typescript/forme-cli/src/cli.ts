@@ -32,6 +32,7 @@ import {
 import { type CancellationToken } from "@coding-adventures/forme-stage";
 import { createWindowsInstallAclVerifier } from "@coding-adventures/forme-sandbox-windows";
 import { watchProject } from "./project-watcher.js";
+import { processHostPorts } from "./host-ports.js";
 import { executeDeploy, materializeDeployInput, type DeployInvocation } from "./deploy.js";
 import {
   executePluginInstall,
@@ -286,7 +287,7 @@ export async function run(
       if (args.dryRun && typeof parsed.flags["report"] === "string") {
         throw new Error("--dry-run cannot be combined with --report because dry-run performs zero writes");
       }
-      const report = await executeDeploy(args);
+      const report = await executeDeploy(args, processHostPorts);
       const reportPath = parsed.flags["report"];
       if (typeof reportPath === "string") {
         await io.writeFile(isAbsolute(reportPath) ? reportPath : resolve(originalCwd, reportPath), report);

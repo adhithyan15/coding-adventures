@@ -37,7 +37,7 @@ const nodeFilesystem = createNodeFilesystemPort();
 
 const BUNDLE_MAGIC = Buffer.from("FORME-CONTENT-BUNDLE-V1\n", "ascii");
 const MAX_CONFIG_BYTES = 1024 * 1024;
-import { processHostPorts, type HostPorts } from "./host-ports.js";
+import type { HostPorts } from "./host-ports.js";
 
 // The inline bundle is one JSON object whose values are base64 (4/3 inflation)
 // of every unique file in the site, so it must hold a whole site deploy. 384 MiB
@@ -143,11 +143,11 @@ export async function materializeDeployInput(
 
 /**
  * Run one deploy.  `host` supplies the two ambient services a GitHub Pages
- * deploy needs, the token and the network; it defaults to the real process.
+ * deploy needs, the token and the network.  The application wires them in.
  */
 export async function executeDeploy(
   invocation: DeployInvocation,
-  host: HostPorts = processHostPorts,
+  host: HostPorts,
 ): Promise<string> {
   if (!Number.isSafeInteger(invocation.retryLimit) || invocation.retryLimit < 0 || invocation.retryLimit > 10) {
     throw new TypeError("--retry must be an integer from 0 through 10");

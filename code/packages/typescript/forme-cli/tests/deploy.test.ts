@@ -14,6 +14,12 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
+/** A filesystem deploy needs neither the token nor the network. */
+const offline: HostPorts = {
+  readEnv: () => { throw new Error("a filesystem deploy must not read the environment"); },
+  fetch: async () => { throw new Error("a filesystem deploy must not reach the network"); },
+};
+
 async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "forme-cli-deploy-"));
   roots.push(root);
@@ -86,11 +92,11 @@ describe("executeDeploy", () => {
       retryLimit: 0,
     };
 
-    const dry = JSON.parse(await executeDeploy({ ...base, dryRun: true })) as { summary: { created: number } };
+    const dry = JSON.parse(await executeDeploy({ ...base, dryRun: true }, offline)) as { summary: { created: number } };
     expect(dry.summary.created).toBe(1);
     await expect(access(target)).rejects.toThrow();
 
-    const published = JSON.parse(await executeDeploy({ ...base, dryRun: false })) as {
+    const published = JSON.parse(await executeDeploy({ ...base, dryRun: false }, offline)) as {
       summary: { totalBytesWritten: number };
     };
     expect(published.summary.totalBytesWritten).toBe(4);
@@ -198,7 +204,7 @@ describe("executeDeploy", () => {
       targetConfigPath: targetConfig,
       retryLimit: 0,
       dryRun: true,
-    })).rejects.toThrow(/exactly match/);
+    }, offline)).rejects.toThrow(/exactly match/);
   });
 
   it("accepts an exact canonical bundle and rejects trailing data", async () => {
@@ -229,9 +235,9 @@ describe("executeDeploy", () => {
       retryLimit: 0,
       dryRun: true,
     };
-    await expect(executeDeploy(invocation)).resolves.toContain('"status": "success"');
+    await expect(executeDeploy(invocation, offline)).resolves.toContain('"status": "success"');
     await writeFile(bundle, Buffer.concat([bundleBytes, Buffer.from("extra")]));
-    await expect(executeDeploy(invocation)).rejects.toThrow(/trailing/);
+    await expect(executeDeploy(invocation, offline)).rejects.toThrow(/trailing/);
   });
 
   it("reads a manifest-exact canonical-base64 map from an explicit descriptor", async () => {
@@ -257,7 +263,7 @@ describe("executeDeploy", () => {
         targetConfigPath: targetConfig,
         retryLimit: 0,
         dryRun: true,
-      })).resolves.toContain('"status": "success"');
+      }, offline)).resolves.toContain('"status": "success"');
     } finally { await handle.close(); }
   });
 
@@ -279,7 +285,7 @@ describe("executeDeploy", () => {
       targetConfigPath: targetConfig,
       retryLimit: 0,
       dryRun: true,
-    });
+    }, offline);
     try {
       await expect(pending).rejects.toThrow(/regular file/);
       await expect(handle.stat()).resolves.toBeDefined();
@@ -303,7 +309,7 @@ describe("executeDeploy", () => {
       targetConfigPath: targetConfig,
       retryLimit: 0,
       dryRun: true,
-    })).rejects.toThrow(/duplicate key/);
+    }, offline)).rejects.toThrow(/duplicate key/);
   });
 
   it("rejects multiply linked configuration files", async () => {
@@ -323,6 +329,6 @@ describe("executeDeploy", () => {
       targetConfigPath: targetConfig,
       retryLimit: 0,
       dryRun: true,
-    })).rejects.toThrow(/unlinked regular file/);
+    }, offline)).rejects.toThrow(/unlinked regular file/);
   });
 });

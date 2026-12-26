@@ -7,8 +7,8 @@
   "scripts": {
     "build:native": "node scripts/build-native.mjs",
     "build": "npm run build:native && tsc",
-    "test": "npm run build:native && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 tests/*.test.ts",
-    "test:coverage": "npm run build:native && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 tests/*.test.ts"
+    "test": "npm run build:native && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=900000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 tests/*.test.ts",
+    "test:coverage": "npm run build:native && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=900000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",

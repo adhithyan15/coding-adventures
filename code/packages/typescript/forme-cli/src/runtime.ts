@@ -22,6 +22,7 @@ import {
 } from "@coding-adventures/forme-sandbox-windows";
 import { silentLogger, type StageContext } from "@coding-adventures/forme-stage";
 import { createProductCapabilityApis } from "./capability-apis.js";
+import { processHostPorts } from "./host-ports.js";
 
 type ConfigurableRuntime = "node" | "deno" | "bun" | "python";
 
@@ -75,7 +76,8 @@ const defaultDependencies: ProductRuntimeDependencies = {
     }
     return `${stat.dev}:${stat.ino}`;
   },
-  createCapabilityApis: createProductCapabilityApis,
+  createCapabilityApis: (storageRoot, reservedRoots) =>
+    createProductCapabilityApis(storageRoot, reservedRoots, processHostPorts),
 };
 
 /** Compose the installed-plugin boundary only when the pipeline references it. */

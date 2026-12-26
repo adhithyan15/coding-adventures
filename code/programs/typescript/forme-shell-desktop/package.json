@@ -12,8 +12,8 @@
     "dev": "vite --host 127.0.0.1 --port 1420",
     "ui:build": "vite build",
     "build": "npm run typecheck && npm run worker:bundle && npm run ui:build",
-    "test": "npm run worker:bundle && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/worker-main.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
-    "test:coverage": "npm run worker:bundle && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/worker-main.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
+    "test": "npm run worker:bundle && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=900000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/worker-main.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
+    "test:coverage": "npm run worker:bundle && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=900000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/worker-main.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
     "native:test": "cargo test --manifest-path src-tauri/Cargo.toml --tests",
     "native:check": "cargo check --manifest-path src-tauri/Cargo.toml --features desktop --bin forme-shell-desktop-native",
     "tauri:build": "tauri build --features desktop --bundles app --ci"

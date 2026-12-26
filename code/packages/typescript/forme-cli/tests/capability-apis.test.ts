@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createProductCapabilityApis, createProjectStorage } from "../src/capability-apis.js";
+import { processHostPorts } from "../src/host-ports.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -136,7 +137,7 @@ describe("product capability APIs", () => {
     const plugin = join(pluginRoot, "example");
     await mkdir(plugin, { recursive: true });
     await writeFile(join(plugin, "grants.toml"), "grant");
-    const apis = createProductCapabilityApis(root, [pluginRoot]);
+    const apis = createProductCapabilityApis(root, [pluginRoot], processHostPorts);
     const storage = apis.storage!;
 
     await expect(storage.read("forme-plugins/example/grants.toml")).rejects.toThrow(/host-reserved/);
@@ -206,7 +207,7 @@ describe("product capability APIs", () => {
 
   it("wires the real process environment and fetch when no host is supplied", async () => {
     // Reads only: the test never changes the process environment.
-    const apis = createProductCapabilityApis(await temporaryRoot("forme-capabilities-real-"));
+    const apis = createProductCapabilityApis(await temporaryRoot("forme-capabilities-real-"), [], processHostPorts);
     expect(await apis.env!.get("PATH")).toBe(process.env.PATH);
     const response = await apis.network!.fetch("data:text/plain,hello");
     expect(await response.text()).toBe("hello");

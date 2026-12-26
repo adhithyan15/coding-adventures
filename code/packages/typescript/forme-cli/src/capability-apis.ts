@@ -15,7 +15,7 @@ import type {
   StorageChange,
   StorageStat,
 } from "@coding-adventures/forme-stage";
-import { processHostPorts, type HostPorts } from "./host-ports.js";
+import type { HostPorts } from "./host-ports.js";
 
 const MAX_WATCH_EVENTS = 256;
 
@@ -27,8 +27,8 @@ type ProductCapabilityApis = Partial<Pick<
 /** Trusted product backends; the plugin host still authorizes every call. */
 export function createProductCapabilityApis(
   storageRoot: string,
-  reservedRoots: readonly string[] = [],
-  host: HostPorts = processHostPorts,
+  reservedRoots: readonly string[],
+  host: HostPorts,
 ): ProductCapabilityApis {
   return Object.freeze({
     storage: createProjectStorage(storageRoot, reservedRoots),
