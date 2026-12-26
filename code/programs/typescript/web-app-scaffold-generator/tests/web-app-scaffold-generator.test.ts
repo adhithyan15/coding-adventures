@@ -191,6 +191,9 @@ describe("generated app styles", () => {
       "file:../../../packages/typescript/vite-plugin-lattice",
     );
     expect(Object.keys(pkg.dependencies).filter((name) => name.includes("lattice"))).toEqual([]);
+    // The same toolchain ranges as the apps already in the repository.
+    expect(pkg.devDependencies.vite).toBe("^8.4.4");
+    expect(pkg.devDependencies["@vitejs/plugin-react"]).toBe("^6.0.0");
 
     // The build installs the plugin and its compiler leaf to root, each once.
     const installed = [...read("BUILD").matchAll(/^cd \.\.\/\.\.\/\.\.\/packages\/typescript\/(\S+) &&/gm)]

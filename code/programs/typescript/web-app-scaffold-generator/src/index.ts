@@ -252,9 +252,9 @@ function rendererPackageJson(name: string, description: string, packageDeps: str
     "@coding-adventures/vite-plugin-lattice": "file:../../../packages/typescript/vite-plugin-lattice",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^4.3.0",
+    "@vitejs/plugin-react": "^6.0.0",
     "typescript": "~5.7.0",
-    "vite": "^6.0.0"
+    "vite": "^8.4.4"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT"
