@@ -17,7 +17,8 @@ fn every_error_has_its_own_message() {
             mic_len: 4,
         },
         SecurityError::UnknownKeyIdentifier,
-        SecurityError::FrameEncodingFailed("x".into()),
+        SecurityError::MalformedFrame("x".into()),
+        SecurityError::ReservedBitsSet,
         SecurityError::InvalidMicLength {
             expected: 4,
             actual: 1,
@@ -28,6 +29,8 @@ fn every_error_has_its_own_message() {
         SecurityError::AuthenticationFailed,
         SecurityError::UnauthenticatedSecurityLevel,
         SecurityError::ReplayedFrame,
+        SecurityError::LevelRequiresVerification,
+        SecurityError::SecurityLevelBelowMinimum,
         SecurityError::OutgoingFrameCounterExhausted,
         SecurityError::FrameCounterUnprovisioned,
         SecurityError::FrameCounterAlreadyProvisioned,

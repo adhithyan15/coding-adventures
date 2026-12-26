@@ -6,10 +6,10 @@
 //! is a single operation, and the window itself is private:
 //!
 //! ```text
-//! open_frame:  authenticate ──► newer than the window? ──► advance, release
-//!                  │ fail               │ no
-//!                  ▼                    ▼
-//!            window untouched     window untouched
+//! open_frame:  strong enough? ──► authentic? ──► newer? ──► advance, release
+//!                    │ no              │ no          │ no
+//!                    ▼                 ▼             ▼
+//!              window untouched (all three)
 //! ```
 //!
 //! The windows live in memory. After a reset they are empty, so frames captured
@@ -21,7 +21,7 @@ use crate::{
     Aes128Key, NormalizedKeyIdentifier, SecuredFrameParts, SecurityError,
     MAX_OUTGOING_FRAME_COUNTER,
 };
-use ieee802154_core::MacFrame;
+use ieee802154_core::SecurityLevel;
 use std::collections::BTreeMap;
 
 /// The highest authenticated frame counter per (source, key identifier).
@@ -38,20 +38,31 @@ impl IncomingReplayGuard {
         Self::default()
     }
 
-    /// Authenticate `frame` under `key`, require its counter to be newer than
+    /// Authenticate the frame in `received` (without FCS) under `key`, require its counter to be newer than
     /// everything accepted before, and only then record it and return the MAC
     /// payload.
     ///
-    /// Security levels without a MIC are refused: nothing about such a frame,
-    /// its counter included, is authentic.
+    /// `minimum_level` is the receiver's policy and has no default. A level
+    /// meets it only if it encrypts whenever the minimum does *and* its MIC is
+    /// at least as long, so `Mic128` does not satisfy `EncMic32`. Security
+    /// levels without a MIC are refused whatever the policy: nothing about
+    /// such a frame, its counter included, is authentic. An unsecured frame
+    /// has no level and is refused too.
     pub fn open_frame(
         &mut self,
-        frame: &MacFrame,
+        received: &[u8],
         key: &Aes128Key,
+        minimum_level: SecurityLevel,
     ) -> Result<Vec<u8>, SecurityError> {
-        let parts = SecuredFrameParts::from_frame(frame)?;
-        if parts.context.security_level.mic_len() == 0 {
+        let parts = SecuredFrameParts::parse(received)?;
+        let level = parts.context.security_level;
+        if level.mic_len() == 0 {
             return Err(SecurityError::UnauthenticatedSecurityLevel);
+        }
+        if level.mic_len() < minimum_level.mic_len()
+            || (minimum_level.encrypts() && !level.encrypts())
+        {
+            return Err(SecurityError::SecurityLevelBelowMinimum);
         }
         let payload = parts.decrypt_and_verify(key)?;
 

@@ -165,12 +165,22 @@ pub struct SecuredFrameParts {
 }
 
 impl SecuredFrameParts {
-    pub fn from_frame(frame: &MacFrame) -> Result<Self, SecurityError> {
+    /// Cut up a frame exactly as it was received, without its FCS.
+    ///
+    /// The bytes themselves are authenticated, never a re-encoding of the
+    /// parsed frame: whatever a parser does not model, an encoder cannot put
+    /// back, and those bits could then be altered in flight unnoticed.
+    pub fn parse(received: &[u8]) -> Result<Self, SecurityError> {
+        let frame = MacFrame::parse_without_fcs(received)
+            .map_err(|error| SecurityError::MalformedFrame(error.to_string()))?;
+        // The payload is everything after the header.
+        let header_bytes = &received[..received.len() - frame.payload.len()];
         let source = frame.source.ok_or(SecurityError::SourceAddressRequired)?;
         let header = frame
             .auxiliary_security_header
             .as_ref()
             .ok_or(SecurityError::AuxiliarySecurityHeaderRequired)?;
+        reject_reserved_bits(&frame, header, header_bytes)?;
         let context = security_context_from_parts(source, header)?;
         let mic_len = context.security_level.mic_len();
 
@@ -183,9 +193,9 @@ impl SecuredFrameParts {
 
         let encrypted_len = frame.payload.len() - mic_len;
         let (body, mic) = frame.payload.split_at(encrypted_len);
-        let open_len = open_payload_len(frame, context.security_level, body)?;
+        let open_len = open_payload_len(&frame, context.security_level, body)?;
         let (open_payload, encrypted_payload) = body.split_at(open_len);
-        let mut authenticated_data = authenticated_data_without_payload(frame)?;
+        let mut authenticated_data = header_bytes.to_vec();
         authenticated_data.extend_from_slice(open_payload);
         let (open_payload, encrypted_payload, mic) = (
             open_payload.to_vec(),
@@ -210,7 +220,27 @@ impl SecuredFrameParts {
 
     /// Authenticate and return the whole MAC payload (open part, then the
     /// decrypted private part). This says nothing about freshness.
+    ///
+    /// Levels `None` and `Enc` carry no MIC, so there is nothing to verify and
+    /// they are refused with [`SecurityError::UnauthenticatedSecurityLevel`].
     pub fn decrypt_and_verify(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
+        if self.context.security_level.mic_len() == 0 {
+            return Err(SecurityError::UnauthenticatedSecurityLevel);
+        }
+        self.run_ccm_star(key)
+    }
+
+    /// Decrypt a frame at level `None` or `Enc`. **Nothing is authenticated:**
+    /// header and payload may have been forged or altered by anyone. Meant for
+    /// diagnostics and conformance vectors, never for application data.
+    pub fn decrypt_unauthenticated(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
+        if self.context.security_level.mic_len() != 0 {
+            return Err(SecurityError::LevelRequiresVerification);
+        }
+        self.run_ccm_star(key)
+    }
+
+    fn run_ccm_star(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
         let private = ccm_star_decrypt(
             key,
             self.nonce,
@@ -433,7 +463,9 @@ pub enum SecurityError {
         mic_len: usize,
     },
     UnknownKeyIdentifier,
-    FrameEncodingFailed(String),
+    MalformedFrame(String),
+    /// A bit that must be zero is set, or the frame version is reserved.
+    ReservedBitsSet,
     InvalidMicLength {
         expected: usize,
         actual: usize,
@@ -446,8 +478,12 @@ pub enum SecurityError {
         len: usize,
     },
     AuthenticationFailed,
-    /// A level with no MIC cannot be checked for freshness.
+    /// A level with no MIC authenticates nothing.
     UnauthenticatedSecurityLevel,
+    /// A frame with a MIC was handed to the unauthenticated-only call.
+    LevelRequiresVerification,
+    /// Weaker than the receiver's policy allows.
+    SecurityLevelBelowMinimum,
     /// Authentic, but not newer than a frame already accepted.
     ReplayedFrame,
     OutgoingFrameCounterExhausted,
@@ -490,7 +526,8 @@ impl fmt::Display for SecurityError {
                 "payload is shorter than required MIC: payload {payload_len} bytes, MIC {mic_len} bytes"
             ),
             Self::UnknownKeyIdentifier => write!(f, "unknown key identifier"),
-            Self::FrameEncodingFailed(message) => write!(f, "frame encoding failed: {message}"),
+            Self::MalformedFrame(message) => write!(f, "malformed frame: {message}"),
+            Self::ReservedBitsSet => write!(f, "a reserved bit is set"),
             Self::InvalidMicLength { expected, actual } => {
                 write!(f, "invalid MIC length: expected {expected}, got {actual}")
             }
@@ -502,6 +539,12 @@ impl fmt::Display for SecurityError {
             Self::AuthenticationFailed => write!(f, "authentication failed"),
             Self::UnauthenticatedSecurityLevel => {
                 write!(f, "security level carries no message integrity code")
+            }
+            Self::LevelRequiresVerification => {
+                write!(f, "this security level must be verified")
+            }
+            Self::SecurityLevelBelowMinimum => {
+                write!(f, "security level is below the required minimum")
             }
             Self::ReplayedFrame => write!(f, "frame counter was already used"),
             Self::OutgoingFrameCounterExhausted => {
@@ -589,13 +632,43 @@ fn open_payload_len(
     }
 }
 
-fn authenticated_data_without_payload(frame: &MacFrame) -> Result<Vec<u8>, SecurityError> {
-    let mut clone = frame.clone();
-    clone.payload.clear();
-    clone.fcs = None;
-    clone
-        .encode()
-        .map_err(|err| SecurityError::FrameEncodingFailed(err.to_string()))
+/// Refuse bits the standard requires to be zero. Ignoring one would let two
+/// different frames mean the same thing.
+///
+/// ```text
+/// frame control      bit 7        always reserved
+///                    bits 8, 9    reserved before 802.15.4-2015
+/// security control   bit 7        always reserved
+///                    bits 5, 6    reserved before 802.15.4-2015
+/// ```
+fn reject_reserved_bits(
+    frame: &MacFrame,
+    security_header: &AuxiliarySecurityHeader,
+    header_bytes: &[u8],
+) -> Result<(), SecurityError> {
+    let (frame_reserved, security_reserved) = match frame.frame_control.frame_version {
+        FrameVersion::Ieee8021542003 | FrameVersion::Ieee8021542006 => (0x0380, 0xe0),
+        FrameVersion::Ieee8021542015 => (0x0080, 0x80),
+        FrameVersion::Reserved => return Err(SecurityError::ReservedBitsSet),
+    };
+    // The auxiliary security header is the last thing in the header.
+    let counter_len = match security_header.frame_counter {
+        Some(FrameCounter::Counter32(_)) => 4,
+        Some(FrameCounter::Counter40(_)) => 5,
+        None => 0,
+    };
+    let key_identifier_len = match security_header.key_identifier {
+        KeyIdentifier::Implicit => 0,
+        KeyIdentifier::KeyIndex(_) => 1,
+        KeyIdentifier::KeySource4 { .. } => 5,
+        KeyIdentifier::KeySource8 { .. } => 9,
+    };
+    let frame_control = u16::from_le_bytes([header_bytes[0], header_bytes[1]]);
+    let security_control = header_bytes[header_bytes.len() - 1 - counter_len - key_identifier_len];
+    if frame_control & frame_reserved != 0 || security_control & security_reserved != 0 {
+        return Err(SecurityError::ReservedBitsSet);
+    }
+    Ok(())
 }
 
 /// The one door from this crate into AES. It takes the fixed-work entry point
@@ -931,10 +1004,10 @@ mod tests {
             source: Some(Address::Extended(0x8877_6655_4433_2211)),
             auxiliary_security_header: Some(secured_header()),
             payload: vec![0xaa, 0xbb, 0xcc, 0xdd, 0x10, 0x11, 0x12, 0x13],
-            fcs: Some(0xbeef),
+            fcs: None,
         };
 
-        let parts = SecuredFrameParts::from_frame(&frame).unwrap();
+        let parts = SecuredFrameParts::parse(&frame.encode().unwrap()).unwrap();
 
         assert!(parts.has_encrypted_payload());
         assert_eq!(parts.context.source_address, 0x8877_6655_4433_2211);
@@ -986,7 +1059,7 @@ mod tests {
             fcs: None,
         };
 
-        let parts = SecuredFrameParts::from_frame(&frame).unwrap();
+        let parts = SecuredFrameParts::parse(&frame.encode().unwrap()).unwrap();
 
         assert!(!parts.has_encrypted_payload());
         assert!(parts.encrypted_payload.is_empty());
@@ -1025,7 +1098,7 @@ mod tests {
             .security_level = SecurityLevel::EncMic32;
 
         assert_eq!(
-            SecuredFrameParts::from_frame(&frame),
+            SecuredFrameParts::parse(&frame.encode().unwrap()),
             Err(SecurityError::PayloadShorterThanMic {
                 payload_len: 3,
                 mic_len: 4,

@@ -13,7 +13,7 @@
 //! The field order matches `zbee_sec_make_nonce` in Wireshark's
 //! `epan/dissectors/packet-zbee-security.c`.
 
-use ieee802154_core::{MacFrame, SecurityLevel};
+use ieee802154_core::SecurityLevel;
 use ieee802154_security::{
     build_ccm_star_nonce, ccm_star_decrypt, ccm_star_encrypt, Aes128Key, NonceLayout,
     SecuredFrameParts, SecurityError,
@@ -82,11 +82,11 @@ fn ieee802154_nonce_matches_annex_c() {
     }
 }
 
+/// The beacon and command frames carry a MIC and are verified.
 #[test]
-fn annex_c_frames_unsecure() {
-    for vector in &ANNEX_FRAMES {
-        let frame = MacFrame::parse_without_fcs(&hex(vector.secured)).unwrap();
-        let parts = SecuredFrameParts::from_frame(&frame).unwrap();
+fn annex_c_authenticated_frames_verify() {
+    for vector in [&ANNEX_FRAMES[0], &ANNEX_FRAMES[2]] {
+        let parts = SecuredFrameParts::parse(&hex(vector.secured)).unwrap();
         assert_eq!(parts.nonce.as_bytes().to_vec(), hex(vector.nonce));
         assert_eq!(
             parts.decrypt_and_verify(&annex_key()).unwrap(),
@@ -95,12 +95,27 @@ fn annex_c_frames_unsecure() {
     }
 }
 
+/// The data frame is encryption only: it can be decrypted, not verified.
+#[test]
+fn annex_c_data_frame_decrypts_only_without_authentication() {
+    let vector = &ANNEX_FRAMES[1];
+    let parts = SecuredFrameParts::parse(&hex(vector.secured)).unwrap();
+    assert_eq!(parts.nonce.as_bytes().to_vec(), hex(vector.nonce));
+    assert_eq!(
+        parts.decrypt_and_verify(&annex_key()),
+        Err(SecurityError::UnauthenticatedSecurityLevel)
+    );
+    assert_eq!(
+        parts.decrypt_unauthenticated(&annex_key()).unwrap(),
+        hex(vector.payload)
+    );
+}
+
 #[test]
 fn annex_c_frames_secure() {
     for vector in &ANNEX_FRAMES {
         let secured = hex(vector.secured);
-        let parts =
-            SecuredFrameParts::from_frame(&MacFrame::parse_without_fcs(&secured).unwrap()).unwrap();
+        let parts = SecuredFrameParts::parse(&secured).unwrap();
         // What an authentication-only sender hands over is the whole payload;
         // otherwise only the private part.
         let message = if parts.has_encrypted_payload() {
@@ -195,9 +210,8 @@ fn encrypted_frames_with_an_unknown_open_payload_are_refused() {
     command_2015[1] = (command_2015[1] & !0x30) | 0x20;
 
     for bytes in [beacon, command_2015] {
-        let frame = MacFrame::parse_without_fcs(&bytes).unwrap();
         assert_eq!(
-            SecuredFrameParts::from_frame(&frame),
+            SecuredFrameParts::parse(&bytes),
             Err(SecurityError::UnsupportedOpenPayload)
         );
     }
@@ -223,4 +237,41 @@ fn oversized_messages_are_refused_in_both_directions() {
         ccm_star_decrypt(&annex_key(), nonce, &[], &long, &[], SecurityLevel::Enc),
         Err(expected)
     );
+}
+
+/// Every header bit is covered: a flipped bit is refused, never ignored.
+#[test]
+fn a_flipped_header_bit_never_authenticates() {
+    for vector in [&ANNEX_FRAMES[0], &ANNEX_FRAMES[2]] {
+        let secured = hex(vector.secured);
+        let parts = SecuredFrameParts::parse(&secured).unwrap();
+        let header_len = parts.authenticated_data.len() - parts.open_payload.len();
+        // What is authenticated is what arrived.
+        assert_eq!(
+            parts.authenticated_data[..],
+            secured[..parts.authenticated_data.len()]
+        );
+        for bit in 0..header_len * 8 {
+            let mut flipped = secured.clone();
+            flipped[bit / 8] ^= 1 << (bit % 8);
+            let outcome = SecuredFrameParts::parse(&flipped)
+                .and_then(|parts| parts.decrypt_and_verify(&annex_key()));
+            assert!(outcome.is_err(), "bit {bit}");
+        }
+    }
+}
+
+#[test]
+fn reserved_bits_are_refused_by_name() {
+    let beacon = hex(ANNEX_FRAMES[0].secured);
+    // Frame control bits 7, 8 and 9; security control (byte 13) bit 7.
+    for (byte, mask) in [(0, 0x80), (1, 0x02), (13, 0x80)] {
+        let mut flipped = beacon.clone();
+        flipped[byte] ^= mask;
+        assert_eq!(
+            SecuredFrameParts::parse(&flipped),
+            Err(SecurityError::ReservedBitsSet),
+            "byte {byte} mask {mask:#x}"
+        );
+    }
 }
