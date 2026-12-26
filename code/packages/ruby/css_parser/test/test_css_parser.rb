@@ -14,6 +14,18 @@ class TestCssParser < Minitest::Test
     results
   end
 
+  # code/grammars/css/css.grammar: the final ";" of a block is optional and a
+  # lone ";" is an empty declaration (#23091).
+  def test_the_final_semicolon_is_optional
+    ["p{color:red}", "p{color:red;;}", "p{;color:red}", "a{& b{color:red}}"].each do |source|
+      assert_equal 1, find_nodes(parse(source), "declaration").size, source
+    end
+  end
+
+  def test_declarations_still_need_a_separator
+    assert_raises(StandardError) { parse("a{b:c d:e}") }
+  end
+
   def test_version_exists
     refute_nil CodingAdventures::CssParser::VERSION
   end

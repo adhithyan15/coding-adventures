@@ -15,3 +15,11 @@ Tokenizes CSS source code using the grammar-driven lexer engine
 # Run tests
 bash BUILD
 ```
+
+## Input rules
+
+`CodingAdventures::CssLexer.tokenize` raises `TypeError` for a non-String and
+`CodingAdventures::Lexer::LexerError` for invalid text or a source over
+`MAX_SOURCE_BYTES` (2 MiB) or `MAX_TOKENS` (262144). These mirror
+[`css-lexer.warrant`](../../../specs/css-lexer.warrant). The token limit bounds
+the result, not the time: the Ruby lexer engine is quadratic (#22201).

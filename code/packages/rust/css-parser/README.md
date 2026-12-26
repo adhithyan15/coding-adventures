@@ -46,3 +46,15 @@ The CSS grammar covers:
 - **selector_list** — comma-separated selectors (type, class, ID, attribute, pseudo)
 - **declaration** — property: value pairs
 - **block** — curly-brace delimited content
+
+## What is accepted
+
+The last declaration of a block may omit its `;`. `.a .b` yields two
+`compound_selector` nodes (a descendant), `.a.b` one.
+
+Any grammar error refuses the whole stylesheet: there is no per-rule recovery
+yet (#23091), and some valid CSS is still refused (#23270). The lexer's size
+limits apply, and nesting is capped.
+
+The contract is stated in
+[`css-parser.warrant`](../../../specs/css-parser.warrant).

@@ -63,3 +63,12 @@ The CSS lexer produces these token categories:
 - **PERCENTAGE** — percentage values like `50%`
 - **Delimiters** — `{`, `}`, `(`, `)`, `[`, `]`, `:`, `;`, `,`
 - **EOF** — end of file
+
+## Limits and contract
+
+`try_tokenize_css` accepts at most `MAX_CSS_SOURCE_BYTES` (2 MiB) and
+`MAX_CSS_TOKENS` (262144); past either is a `LexerError`, never a truncated
+list. `create_css_lexer` is the raw lexer and applies no limits.
+
+The contract is stated in
+[`css-lexer.warrant`](../../../specs/css-lexer.warrant).
