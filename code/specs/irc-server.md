@@ -233,10 +233,10 @@ class IRCServer:
 | `PART` | `<channel>[,<channel>] [:<message>]` | Leave channel(s). Sends PART to all members. Destroys channel if empty. |
 | `NAMES` | `[<channel>]` | List nicks in a channel (or all channels if no arg). 353 + 366. |
 | `LIST` | `[<channel>]` | List channels with member counts and topics. 321 + 322 rows + 323. |
-| `TOPIC` | `<channel> [:<topic>]` | Get or set channel topic. Get: 332 (topic) or 331 (no topic). Set: requires operator if +t mode. |
+| `TOPIC` | `<channel> [:<topic>]` | Get or set channel topic. Get: 332 (topic) or 331 (no topic). Set: requires operator if +t mode. See [MODE and TOPIC](#mode-and-topic-detail). |
 | `INVITE` | `<nick> <channel>` | Invite nick to channel. See [INVITE](#invite-detail). |
 | `KICK` | `<channel> <nick> [:<reason>]` | Remove nick from channel. Requires operator status. Sends KICK to all. |
-| `MODE` | `<target> [<modestring> [params]]` | Get or set channel/user modes. See mode table below. |
+| `MODE` | `<target> [<modestring> [params]]` | Get or set channel/user modes. See mode table below and [MODE and TOPIC](#mode-and-topic-detail). |
 
 ### Server Commands
 
@@ -358,15 +358,62 @@ records nothing.
 - An invitation is recorded only when the inviter is an operator of the
   channel. A member who is not can still send `INVITE` on a channel that is not
   `+i`, but that must not let the target in if an operator sets `+i` later.
-- A recorded nick may `JOIN` the channel while it is `+i`. Joining uses the
-  invitation up.
+- A recorded nick may `JOIN` the channel while it is `+i`. Any other `JOIN` to
+  a `+i` channel is refused with `473 ERR_INVITEONLYCHAN`.
+- A successful `JOIN` uses the invitation up, whether or not the channel is
+  `+i` at the time.
 - An invitation belongs to the client that received it. It is dropped when
-  that client disconnects or changes to a different nick, so that whoever takes
-  the nick next cannot use it. It is also dropped with the channel.
+  that client quits, disconnects or changes to a different nick (a change of
+  letter case is the same nick), so that whoever takes the nick next cannot use
+  it. It is also dropped with the channel.
 - A channel holds at most 50 invitations (CWE-770). When it is full a new one
   is refused with `478` and nothing is sent to the target. No entry is evicted.
   Inviting a nick already on the list succeeds. RFC 2812 has no numeric for a
   full invite list; `478` is its "channel list is full" reply.
+
+---
+
+## MODE and TOPIC (detail)
+
+These follow RFC 2812 §3.2.3 and §3.2.4 and RFC 2811 §4.
+
+### TOPIC
+
+The channel must exist (`403`) and the sender must be a member (`442`), both to
+read and to set the topic. Any member may read it. Any member may set it unless
+the channel is `+t`, when only a channel operator may (`482`).
+
+### MODE on a channel
+
+An unknown channel gets `403`. `MODE <channel>` with nothing else is a query:
+any registered client may ask, member or not, and gets `324`.
+
+Anything further is a change. The sender must be a member (`442`) and a channel
+operator (`482`), or nothing happens. The server operator status granted by
+`OPER` does not stand in for either.
+
+The form is `MODE <channel> <modestring> [<param>...]`. The mode string is read
+left to right; `+` and `-` set the direction for the letters after them.
+Letters before the first sign, and characters that are not ASCII letters, are
+ignored. Later params are used in order by the letters that take one:
+
+| Letter | Takes a param | Effect in this version |
+|---|---|---|
+| `o` | always (a nick) | grant or revoke operator status of that member |
+| `v` | always (a nick) | grant or revoke voice of that member |
+| `k`, `b` | always | the letter is stored; the param is relayed, not stored |
+| `l` | only with `+` | the letter is stored; the param is relayed, not stored |
+| any other | never | the letter is stored |
+
+- At most **3** changes that take a param are made per command (RFC 2812
+  §3.2.3, CWE-770). Later ones are ignored.
+- A change whose param is missing or is not a valid middle param is ignored.
+- `o` and `v` must name a member of the channel. If one does not, the reply is
+  `441 ERR_USERNOTINCHANNEL` and **no** change in that command is made.
+- The members are sent one `MODE` line holding the changes that were made, with
+  nicks as registered. It is not an echo of the input. If nothing was changed,
+  nothing is sent.
+- A command whose line would exceed 512 bytes gets `417` and changes nothing.
 
 ---
 
@@ -422,6 +469,9 @@ Tests live in `tests/`. Coverage target: 95%+.
 - KICK non-member → 441 ERR_USERNOTINCHANNEL
 - KICK without operator → 482 ERR_CHANOPRIVSNEEDED
 - MODE without operator → 482 ERR_CHANOPRIVSNEEDED
+- MODE change by a non-member → 442; MODE query by a non-member → 324
+- MODE +o/-o/+v/-v on a member and a non-member (441); at most 3 per command
+- TOPIC set on a `+t` channel without operator → 482
 
 ### Disconnect Cleanup
 
@@ -482,6 +532,7 @@ the sender is told why.
 | names in one `JOIN` | empty ones are skipped; the first 10 are acted on (CWE-400) | one `407` for the rest |
 | topic, away text, part, kick and quit reasons | at most 300 bytes | `417` |
 | `PRIVMSG`, `NOTICE`, `PING`, `MODE` whose relayed line would exceed 512 bytes | 512 with CRLF | `417` |
+| `MODE` changes that take a param, in one command | 3 (CWE-770) | later ones ignored |
 
 The connecting host is not client input but is part of the client's prefix: it
 is kept if it is a valid middle param of at most 63 bytes, else recorded as
