@@ -873,3 +873,46 @@ counted in its tree's `maxTreeBytes`. `maxOptionsPerSelect`, 10,000, is new.
 Searches for a form, labels, a radio group or options are work for
 `maxWorkPerTask`. Once a task has spent it, further changes and lookups that
 need such a search are refused before anything changes.
+
+## Amendments from slice 5
+
+Building selectors changed or settled this spec as follows.
+
+**Members.** `matches` and `closest` are on `Element`; `querySelector` and
+`querySelectorAll` on `Element` and `Document`. `getElementsByTagName` and
+`getElementsByClassName` are not built: §4 does not list them.
+`querySelectorAll` returns a static `NodeList`. A query on an element returns
+its descendants only, but reads the selector against the whole tree.
+
+**The grammar of §6.5, made exact.**
+
+- A compound is an optional type or `*`, then any of `#id`, `.class`,
+  attribute tests and `:not(…)`.
+- `:not(…)` takes one simple selector (a type, `*`, id, class or attribute
+  test) and nothing that nests.
+- Attribute operators are `=` and `~=` only, with no `i` or `s` flag.
+- CSS escapes are read in names and strings. §6.5 did not mention them; React
+  and Testing Library quote values, and ids from `useId` need escaping.
+- Not read, and so a `SyntaxError`: comments, namespaces, `+`, `~`, other
+  pseudo-classes and pseudo-elements, and the forgiving end of input that CSS
+  allows for an unclosed string or bracket. A browser accepts some of these.
+
+**Matching** follows the HTML rules for HTML elements: type and attribute names
+ignore ASCII case, and so do the values of the attributes HTML lists under
+"Case-sensitivity of selectors" (`type` among them). Ids and classes are
+case-sensitive (there is no quirks mode). SVG names are case-sensitive.
+
+**Errors.** §6.5's `DomSyntaxError` is a subclass of `DomError` whose `name`
+is `SyntaxError`. Its message names the method, never the selector.
+
+**Limits** added to the budget: `maxSelectorLength` 4,096,
+`maxSelectorsPerList` 256, `maxCompoundsPerSelector` 64,
+`maxSimplePerCompound` 32 and `maxSelectorSteps` 10,000,000 (per query).
+Steps are also reported to the meter and counted in the task's
+`maxWorkPerTask`, in pieces of 1,024.
+
+**No backtracking.** The matcher reads ancestors top down and keeps two bits
+per compound for each level, so the work is elements times compounds at most.
+
+**Not measured.** Nothing is cached: each call parses its selector again. No
+speed comparison has been run.
