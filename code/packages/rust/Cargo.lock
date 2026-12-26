@@ -4783,6 +4783,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "coding_adventures_aes_mmo"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_aes",
+ "coding_adventures_ct_compare",
+ "coding_adventures_hmac",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_zeroize",
+]
+
+[[package]]
 name = "coding_adventures_aes_modes"
 version = "0.1.0"
 dependencies = [

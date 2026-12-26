@@ -1,0 +1,52 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/aes-mmo",
+  "source_digest": "2bc9691e0ff0e6381e7ed5666c1fd5da16f2d97423ea80cbd096806554d5732e",
+  "manifest_digest": "d040a41ecc6a001f571cc170551533435b919ec450c07f20c27a3f8fabb5e780",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "update",
+      "signature": "pub fn update(&mut self, data: &[u8])",
+      "effects": []
+    },
+    {
+      "name": "finalize",
+      "signature": "pub fn finalize(self) -> Result<[u8; DIGEST_LEN], MmoError>",
+      "effects": []
+    },
+    {
+      "name": "aes_mmo_hash",
+      "signature": "pub fn aes_mmo_hash(message: &[u8]) -> Result<[u8; DIGEST_LEN], MmoError>",
+      "effects": []
+    },
+    {
+      "name": "keyed_hash",
+      "signature": "pub fn keyed_hash(key: &[u8], message: &[u8]) -> Result<Zeroizing<[u8; DIGEST_LEN]>, MmoError>",
+      "effects": []
+    },
+    {
+      "name": "keyed_hash_verify",
+      "signature": "pub fn keyed_hash_verify( key: &[u8], message: &[u8], received: &[u8; DIGEST_LEN], ) -> Result<(), MmoError>",
+      "effects": []
+    },
+    {
+      "name": "parse",
+      "signature": "pub fn parse(code_and_crc: &[u8]) -> Result<Self, InstallCodeError>",
+      "effects": []
+    },
+    {
+      "name": "link_key",
+      "signature": "pub fn link_key(&self) -> Zeroizing<[u8; DIGEST_LEN]>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
