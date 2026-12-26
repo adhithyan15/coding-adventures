@@ -212,6 +212,25 @@ privilege_tier:    0                             at least the tool's tier
 
 If a package fails verification, neither source offers that host any tool.
 
+### Tool deadlines
+
+Every model-tool call, from either source, has a deadline: the tool's declared
+`timeout_seconds`, or 60 s if it declares none. The handler sees it as
+`deadline_at`. The call runs on a bounded pool of tool workers
+(`src/tool_execution.rs`), 16 by default:
+
+```toml
+[data_plane]
+tool_workers = 16   # optional, 1 to 256
+```
+
+- A call that overruns is answered `ToolTimeout` and its result is discarded.
+  It is not stopped, so a side effect may still happen.
+- With every worker busy, a new call is refused at once with `ToolConflict`
+  (`tool_workers_busy`) and is not run.
+
+See D18S P2.6d-4 for the design and its residuals.
+
 At startup, `load_chief_vault_runtime` opens the vault and registers every
 sealed record before anything serves. One corrupt record stops startup. To
 rotate a secret, run `chief-of-staff vault put`, then restart the daemon.
