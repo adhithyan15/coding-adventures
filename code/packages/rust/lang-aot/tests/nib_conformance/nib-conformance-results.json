@@ -979,7 +979,7 @@
         },
         "jit": {
           "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "detail": "0/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -1020,7 +1020,7 @@
         },
         "jit": {
           "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "detail": "0/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -1060,11 +1060,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -1105,8 +1102,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -2059,8 +2056,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -2740,8 +2737,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -3181,8 +3178,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -4169,8 +4166,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6501,8 +6498,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6560,8 +6557,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6623,8 +6620,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6676,8 +6673,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6725,8 +6722,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6792,8 +6789,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -6833,11 +6830,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -6887,11 +6881,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -6932,8 +6923,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -7007,11 +6998,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -7048,11 +7036,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -7090,11 +7075,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -7131,11 +7113,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -7172,11 +7151,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -8082,8 +8058,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -11029,11 +11005,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11085,11 +11058,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11163,11 +11133,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11202,11 +11169,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11241,8 +11205,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -11280,11 +11244,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11319,11 +11280,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11707,11 +11665,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11828,11 +11783,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -11949,11 +11901,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12066,11 +12015,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12183,11 +12129,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12222,11 +12165,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12300,11 +12240,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12339,11 +12276,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12417,11 +12351,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12534,11 +12465,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12573,11 +12501,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12612,8 +12537,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -12651,11 +12576,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -12690,11 +12612,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13164,11 +13083,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13285,11 +13201,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13406,11 +13319,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13523,11 +13433,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13640,11 +13547,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13679,11 +13583,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13757,11 +13658,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13796,11 +13694,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -13874,11 +13769,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -14135,11 +14027,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -14246,11 +14135,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -14905,8 +14791,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -15165,8 +15051,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -15370,11 +15256,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "compile-error",
@@ -15423,8 +15306,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -15929,11 +15812,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -16045,11 +15925,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -16626,11 +16503,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -16845,8 +16719,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -16891,11 +16765,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -16937,11 +16808,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -16983,11 +16851,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -17027,8 +16892,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/3 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/3 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -17297,11 +17162,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -17343,11 +17205,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -17385,11 +17244,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -17876,11 +17732,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -18032,11 +17885,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -18217,8 +18067,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/3 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/3 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -18260,8 +18110,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -18313,8 +18163,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -18502,8 +18352,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -18555,8 +18405,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -19635,8 +19485,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/3 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/3 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -19817,11 +19667,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "compile-error",
@@ -19942,11 +19789,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "compile-error",
@@ -20031,11 +19875,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -21081,7 +20922,7 @@
         },
         "jit": {
           "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "detail": "0/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -21122,7 +20963,7 @@
         },
         "jit": {
           "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "detail": "0/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -21162,8 +21003,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -21204,7 +21045,7 @@
         },
         "jit": {
           "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "detail": "0/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -21244,8 +21085,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/3 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "2/3 reached functions ran compiled (2 cached)",
           "issues": [
             "#21482"
           ]
@@ -21285,8 +21126,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -21327,7 +21168,7 @@
         },
         "jit": {
           "class": "partial-jit",
-          "detail": "1/3 reached functions ran compiled (1 cached)",
+          "detail": "2/3 reached functions ran compiled (2 cached)",
           "issues": [
             "#21482"
           ]
@@ -21367,11 +21208,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -21406,11 +21244,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -22003,8 +21838,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -22418,11 +22253,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
@@ -22463,8 +22295,8 @@
           ]
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
             "#21482"
           ]
@@ -22512,11 +22344,8 @@
           "class": "pass"
         },
         "jit": {
-          "class": "interpreted",
-          "detail": "0/1 reached functions ran compiled (0 cached)",
-          "issues": [
-            "#21482"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
           "class": "pass"
