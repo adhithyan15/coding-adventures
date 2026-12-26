@@ -442,7 +442,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(12 entries)"));
+    assert!(out[0].contains("(14 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -461,7 +461,7 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 24);
+    assert_eq!(rows.len(), 28);
     assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 2);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused
