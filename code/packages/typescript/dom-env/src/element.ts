@@ -9,17 +9,17 @@
  * context and loads nothing, a `style` holds text that nothing parses, an
  * `img` fetches nothing. The one refusal is `script`, at creation.
  *
- * The HTML subclasses below have no members of their own yet (forms are
- * slice 4). They exist now because libraries test `instanceof`, and because
- * a control's accessors must later live on its *immediate* prototype
- * (BR05 §6.2).
+ * The HTML subclasses below have no working members of their own yet. They
+ * exist now because libraries test `instanceof`, and because a control's
+ * accessors live on its *immediate* prototype (BR05 §6.2): the reservations
+ * at the end of this file sit exactly where the accessors will.
  */
 import { AttributeStore, createTokenList } from "./attributes.js";
 import type { Attr, DOMTokenList, NamedNodeMap } from "./attributes.js";
 import type { DomEnvBudget } from "./budget.js";
-import { DomNotImplementedError } from "./errors.js";
+import { EVENT_HANDLERS, reserve } from "./later.js";
 import { asciiUpper } from "./names.js";
-import { budgetOf, CONSTRUCT, Node } from "./node.js";
+import { budgetOf, charge, CONSTRUCT, Node } from "./node.js";
 
 export const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -43,7 +43,9 @@ export class Element extends Node {
     this.#namespace = namespace;
     this.#localName = localName;
     this.#tagName = namespace === HTML_NAMESPACE ? asciiUpper(localName) : localName;
-    this.#attributes = new AttributeStore(budgetOf(this), namespace === HTML_NAMESPACE);
+    this.#attributes = new AttributeStore(budgetOf(this), namespace === HTML_NAMESPACE, (delta) =>
+      charge(this, delta),
+    );
   }
 
   get namespaceURI(): ElementNamespace {
@@ -113,28 +115,6 @@ export class Element extends Node {
     );
     return this.#classList;
   }
-
-  // ── Markup: refused until slice 6 ───────────────────────────────────────
-  //
-  // Instances are extensible, so if these were simply absent,
-  // `element.innerHTML = markup` would succeed and do nothing. A test would
-  // then pass against a page that was never built. They throw instead.
-
-  get innerHTML(): string {
-    throw new DomNotImplementedError("innerHTML");
-  }
-
-  set innerHTML(_markup: string) {
-    throw new DomNotImplementedError("innerHTML");
-  }
-
-  get outerHTML(): string {
-    throw new DomNotImplementedError("outerHTML");
-  }
-
-  set outerHTML(_markup: string) {
-    throw new DomNotImplementedError("outerHTML");
-  }
 }
 
 export class HTMLElement extends Element {}
@@ -200,6 +180,40 @@ const BY_TAG: ReadonlyMap<string, typeof HTMLElement> = new Map<string, typeof H
 export function htmlClassFor(localName: string): typeof HTMLElement {
   return BY_TAG.get(localName) ?? HTMLElement;
 }
+
+// ── Reserved for later slices (see `later.ts`) ─────────────────────────────
+
+reserve(Element.prototype, 5, ["matches", "closest", "querySelector", "querySelectorAll"]);
+reserve(Element.prototype, 6, ["innerHTML", "outerHTML"]);
+reserve(Element.prototype, 7, ["clientWidth"]);
+
+// What HTML and SVG elements share in a browser.
+for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) {
+  reserve(prototype, 3, ["focus", "blur", "tabIndex", ...EVENT_HANDLERS]);
+  reserve(prototype, 6, ["style"]);
+}
+reserve(HTMLElement.prototype, 4, ["click"]);
+reserve(HTMLElement.prototype, 6, ["hidden"]);
+
+// Form controls (BR05 §4, the "Form controls" row).
+const CONTROL = Object.freeze(["value", "type", "name", "disabled", "form", "labels"]);
+reserve(HTMLInputElement.prototype, 4, [
+  ...CONTROL,
+  "defaultValue",
+  "checked",
+  "defaultChecked",
+  "multiple",
+  "min",
+  "max",
+  "step",
+]);
+reserve(HTMLTextAreaElement.prototype, 4, [...CONTROL, "defaultValue"]);
+reserve(HTMLSelectElement.prototype, 4, [...CONTROL, "multiple", "options"]);
+reserve(HTMLButtonElement.prototype, 4, CONTROL);
+reserve(HTMLOptionElement.prototype, 4, ["value", "disabled", "form", "selected", "defaultSelected"]);
+reserve(HTMLFormElement.prototype, 4, ["name", "reset"]);
+
+reserve(HTMLCanvasElement.prototype, 7, ["getContext", "width", "height"]);
 
 for (const exported of Object.values(ELEMENT_CLASSES)) {
   Object.freeze(exported.prototype);

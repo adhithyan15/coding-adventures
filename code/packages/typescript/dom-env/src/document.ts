@@ -13,6 +13,7 @@ import { HTML_NAMESPACE, htmlClassFor, SVG_NAMESPACE, SVGElement, HTMLElement } 
 import type { DomEnvBudget } from "./budget.js";
 import type { Element } from "./element.js";
 import { DomError, DomRefusedError } from "./errors.js";
+import { EVENT_HANDLERS, reserve } from "./later.js";
 import { asciiLower, elementName } from "./names.js";
 import { budgetOf, CONSTRUCT, following, Node, Text } from "./node.js";
 
@@ -102,6 +103,9 @@ export class Document extends Node {
     return null;
   }
 }
+
+reserve(Document.prototype, 3, ["activeElement", ...EVENT_HANDLERS]);
+reserve(Document.prototype, 5, ["querySelector", "querySelectorAll"]);
 
 Object.freeze(refuseScript);
 Object.freeze(Document.prototype);

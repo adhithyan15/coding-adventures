@@ -35,6 +35,7 @@
  * (CWE-674).
  */
 import { DomBudgetError, DomError } from "./errors.js";
+import { reserve } from "./later.js";
 import type { DomEnvBudget } from "./budget.js";
 import { LiveList, makeLive } from "./lists.js";
 import { utf8LengthUpTo, withinBytes } from "./names.js";
@@ -65,6 +66,11 @@ export class NodeList extends LiveList<Node> {}
 
 /** The budget of the environment a node belongs to. */
 export let budgetOf: (node: Node) => DomEnvBudget;
+/**
+ * Add `delta` text or attribute bytes to a node, refusing before anything
+ * changes if its tree would pass `maxTreeBytes`.
+ */
+export let charge: (node: Node, delta: number) => void;
 /** Remove every child of a node. */
 let removeAllChildren: (node: Node) => void;
 /**
@@ -85,6 +91,10 @@ export class Node extends EventTarget {
   #count = 0;
   /** Nodes in the subtree rooted here, this one included. */
   #size = 1;
+  /** Text and attribute bytes this node stores itself. */
+  #own = 0;
+  /** Those bytes for the whole subtree rooted here. */
+  #bytes = 0;
   #array: Node[] | null = null;
   #list: NodeList | null = null;
 
@@ -97,6 +107,14 @@ export class Node extends EventTarget {
       return null;
     };
     budgetOf = (node) => node.#budget;
+    charge = (node, delta) => {
+      const { maxTreeBytes } = node.#budget;
+      if (delta > 0 && node.getRootNode().#bytes + delta > maxTreeBytes) {
+        throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
+      }
+      node.#own += delta;
+      for (let at: Node | null = node; at !== null; at = at.#parent) at.#bytes += delta;
+    };
     removeAllChildren = (node) => {
       while (node.#first !== null) node.#detach(node.#first);
     };
@@ -133,6 +151,14 @@ export class Node extends EventTarget {
 
   get parentElement(): Node | null {
     return this.#parent !== null && this.#parent.#type === ELEMENT ? this.#parent : null;
+  }
+
+  get nextSibling(): Node | null {
+    return this.#next;
+  }
+
+  get previousSibling(): Node | null {
+    return this.#previous;
   }
 
   get firstChild(): Node | null {
@@ -252,8 +278,11 @@ export class Node extends EventTarget {
     }
     const { maxDepth, maxNodes } = this.#budget;
     if (!child.#fitsIn(maxDepth - depth)) throw new DomBudgetError("maxDepth", maxDepth);
-    if (child.getRootNode() !== root && root.#size + child.#size > maxNodes) {
-      throw new DomBudgetError("maxNodes", maxNodes);
+    if (child.getRootNode() !== root) {
+      // Moving within a tree adds nothing to it.
+      if (root.#size + child.#size > maxNodes) throw new DomBudgetError("maxNodes", maxNodes);
+      const { maxTreeBytes } = this.#budget;
+      if (root.#bytes + child.#bytes > maxTreeBytes) throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
     }
 
     // Inserting a node before itself means "leave it where it is".
@@ -295,7 +324,7 @@ export class Node extends EventTarget {
     else previous.#next = child;
     if (before === null) this.#last = child;
     else before.#previous = child;
-    this.#changed(1, child.#size);
+    this.#changed(1, child.#size, child.#bytes);
   }
 
   #detach(child: Node): void {
@@ -304,13 +333,16 @@ export class Node extends EventTarget {
     if (child.#next === null) this.#last = child.#previous;
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
-    this.#changed(-1, -child.#size);
+    this.#changed(-1, -child.#size, -child.#bytes);
   }
 
-  #changed(children: number, nodes: number): void {
+  #changed(children: number, nodes: number, bytes: number): void {
     this.#count += children;
     this.#array = null;
-    for (let node: Node | null = this; node !== null; node = node.#parent) node.#size += nodes;
+    for (let node: Node | null = this; node !== null; node = node.#parent) {
+      node.#size += nodes;
+      node.#bytes += bytes;
+    }
   }
 
   // ── Text ────────────────────────────────────────────────────────────────
@@ -361,6 +393,11 @@ export class Node extends EventTarget {
       if (root.#size - this.#size + 2 > this.#budget.maxNodes) {
         throw new DomBudgetError("maxNodes", this.#budget.maxNodes);
       }
+      // The old children go; this node's own bytes (its attributes) stay.
+      const { maxTreeBytes } = this.#budget;
+      if (root.#bytes - this.#bytes + this.#own + text.#bytes > maxTreeBytes) {
+        throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
+      }
     }
     removeAllChildren(this);
     if (text !== null) this.#attach(text, null);
@@ -369,11 +406,29 @@ export class Node extends EventTarget {
 
 /** A run of characters. Its data is never parsed as markup. */
 export class Text extends Node {
-  #data: string;
+  #data = "";
 
   constructor(key: typeof CONSTRUCT, document: Node, budget: DomEnvBudget, data: string) {
     super(key, TEXT, document, budget);
-    this.#data = withinBytes(data, budget, "maxTextBytes");
+    this.#write(data);
+  }
+
+  /** Check the per-node limit, then the tree's, then store. */
+  #write(data: string): void {
+    const budget = budgetOf(this);
+    withinBytes(data, budget, "maxTextBytes");
+    const bytes = (text: string): number => utf8LengthUpTo(text, budget.maxTextBytes);
+    charge(this, bytes(data) - bytes(this.#data));
+    this.#data = data;
+  }
+
+  get data(): string {
+    return this.#data;
+  }
+
+  /** `null` empties the node, as the DOM standard's `data` does. */
+  set data(value: string) {
+    this.#write(value === null ? "" : `${value}`);
   }
 
   override get nodeValue(): string {
@@ -381,11 +436,16 @@ export class Text extends Node {
   }
 
   override set nodeValue(value: string | null) {
-    this.#data = withinBytes(value === null ? "" : `${value}`, budgetOf(this), "maxTextBytes");
+    this.#write(value === null || value === undefined ? "" : `${value}`);
   }
 }
 
+// Events are slice 3. Calling or assigning one of these says so.
+reserve(EventTarget.prototype, 3, ["addEventListener", "removeEventListener", "dispatchEvent"]);
+
 Object.freeze(following);
+Object.freeze(charge);
+Object.freeze(budgetOf);
 for (const exported of [EventTarget, NodeList, Node, Text]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);

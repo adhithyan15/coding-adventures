@@ -13,7 +13,7 @@
 import { DomBudgetError, DomError } from "./errors.js";
 import type { DomEnvBudget } from "./budget.js";
 import { LiveList, makeLive } from "./lists.js";
-import { asciiLower, attributeName, isAsciiSpace, withinBytes, words } from "./names.js";
+import { asciiLower, attributeName, isAsciiSpace, utf8LengthUpTo, withinBytes, words } from "./names.js";
 import { CONSTRUCT } from "./node.js";
 
 /** One attribute, as `getAttributeNode` and `attributes[i]` show it. */
@@ -54,12 +54,20 @@ export class AttributeStore {
   readonly #byName = new Map<string, Attr>();
   readonly #budget: DomEnvBudget;
   readonly #foldsCase: boolean;
+  readonly #charge: (delta: number) => void;
   #array: Attr[] | null = null;
   #map: NamedNodeMap | null = null;
 
-  constructor(budget: DomEnvBudget, foldsCase: boolean) {
+  /** `charge` counts bytes against the tree, and throws if it is full. */
+  constructor(budget: DomEnvBudget, foldsCase: boolean, charge: (delta: number) => void) {
     this.#budget = budget;
     this.#foldsCase = foldsCase;
+    this.#charge = charge;
+  }
+
+  /** The stored size of a name or value that is already within its limit. */
+  #size(text: string): number {
+    return utf8LengthUpTo(text, this.#budget.maxValueBytes + this.#budget.maxNameBytes);
   }
 
   /**
@@ -85,6 +93,7 @@ export class AttributeStore {
     withinBytes(data, this.#budget, "maxValueBytes");
     const existing = this.#byName.get(key);
     if (existing !== undefined) {
+      this.#charge(this.#size(data) - this.#size(existing.value));
       Attr.write(CONSTRUCT, existing, data);
       return;
     }
@@ -92,12 +101,17 @@ export class AttributeStore {
     if (this.#byName.size >= maxAttributesPerElement) {
       throw new DomBudgetError("maxAttributesPerElement", maxAttributesPerElement);
     }
+    this.#charge(this.#size(key) + this.#size(data));
     this.#byName.set(key, new Attr(CONSTRUCT, key, data));
     this.#array = null;
   }
 
   remove(name: string): void {
-    if (this.#byName.delete(this.#key(name))) this.#array = null;
+    const found = this.find(name);
+    if (found === null) return;
+    this.#byName.delete(found.name);
+    this.#charge(-this.#size(found.name) - this.#size(found.value));
+    this.#array = null;
   }
 
   get map(): NamedNodeMap {

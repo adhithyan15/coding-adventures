@@ -2,8 +2,8 @@
  * CWE emulation for the tree and document modules (BR05 §8.1). Each block
  * throws hostile input of one class at the real code.
  *
- * Applicable to this slice: CWE-20, 79/94/95, 400, 407, 674, 770, 843, 918,
- * 1284, 1321, 1333.
+ * Applicable to this slice: CWE-20, 79/94/95, 117, 178, 400, 407, 674, 770,
+ * 843, 918, 1284, 1321.
  *
  * Judged not applicable to the tree and document, and why:
  *
@@ -16,6 +16,7 @@
  * | 352, 601 request forgery, redirect | no network, no navigation |
  * | 502 deserialization | nothing is deserialized; markup parsing is slice 6 |
  * | 668 state shared across runs | no cookie, storage or cache exists |
+ * | 1333 regex denial of service | no regular expression is applied to input: names and tokens are scanned by plain loops |
  * | 362 races | single-threaded; every change is synchronous and whole |
  */
 import { assertProperty, describe, expect, fuzzTarget, Gen, it } from "@coding-adventures/test-bootstrap";
@@ -209,6 +210,46 @@ describe("CWE-400 and CWE-770 wide trees, attribute floods and huge strings", ()
     expect(document.body!.childNodes.length).toBe(0);
   });
 
+  it("bounds the text and attribute bytes of one tree", () => {
+    const { document } = env({ maxTreeBytes: 20 });
+    const body = document.body!;
+    body.setAttribute("ab", "cd"); // 4 bytes: a name and a value
+    body.appendChild(document.createTextNode("é€")); // 5 bytes
+    const text = body.appendChild(document.createTextNode("12345678901")); // 11 bytes: full
+    expect(limit(() => text.data.length)).toBe("nothing thrown");
+    // Every way of adding one more byte is refused, and changes nothing.
+    expect(limit(() => (text.data = "123456789012"))).toBe("maxTreeBytes");
+    expect(limit(() => (text.nodeValue = "123456789012"))).toBe("maxTreeBytes");
+    expect(limit(() => body.setAttribute("ab", "cde"))).toBe("maxTreeBytes");
+    expect(limit(() => body.setAttribute("e", ""))).toBe("maxTreeBytes");
+    expect(limit(() => body.appendChild(document.createTextNode("x")))).toBe("maxTreeBytes");
+    expect([body.getAttribute("ab"), body.textContent]).toEqual(["cd", "é€12345678901"]);
+    // Moving within the tree adds nothing.
+    expect(limit(() => body.appendChild(body.firstChild!))).toBe("nothing thrown");
+    // Shrinking, removing an attribute and removing a node give bytes back.
+    text.data = "1";
+    body.removeAttribute("ab");
+    expect(limit(() => body.setAttribute("k", "123456789012"))).toBe("nothing thrown"); // 6 + 13
+    body.removeChild(text);
+    expect(limit(() => body.setAttribute("k", "1234567890123"))).toBe("nothing thrown"); // 5 + 14
+    expect(limit(() => body.setAttribute("k", "12345678901234567890"))).toBe("maxTreeBytes");
+  });
+
+  it("counts a detached tree separately, and textContent against what it replaces", () => {
+    const { document } = env({ maxTreeBytes: 10 });
+    const div = document.createElement("div");
+    div.setAttribute("a", "b"); // 2 bytes, kept by every textContent below
+    div.textContent = "12345678";
+    div.textContent = "abcdefgh"; // replaces, so it still fits
+    expect(limit(() => (div.textContent = "123456789"))).toBe("maxTreeBytes");
+    expect(div.textContent).toBe("abcdefgh");
+    expect(limit(() => document.body!.appendChild(div))).toBe("nothing thrown");
+    const other = document.createTextNode("x");
+    expect(limit(() => document.body!.appendChild(other))).toBe("maxTreeBytes");
+    expect(other.parentNode).toBeNull();
+    expect(limit(() => document.createTextNode("12345678901"))).toBe("maxTreeBytes");
+  });
+
   it("stays linear for a very wide tree drained from the front (CWE-407)", () => {
     const { document } = env();
     const list = document.createElement("ul");
@@ -380,12 +421,47 @@ describe("CWE-79, 94 and 95: nothing runs", () => {
       link.setAttribute(name, value);
       expect(link.getAttribute(name)).toBe(value);
     }
-    expect(link.onclick).toBeUndefined();
+    expect(() => link.onclick).toThrow("onclick is not implemented in dom-env slice 3");
     expect(probe.ran).toBe(false);
     link.textContent = "<script>this.probe.ran = true</script><img src=x onerror=1>";
     expect(link.childNodes.length).toBe(1);
     expect(link.firstElementChild).toBeNull();
     expect(outline(link)).toContain("<script>");
+  });
+});
+
+describe("CWE-117: error messages never echo input", () => {
+  it("names the rule or the limit, not the hostile string", () => {
+    const marker = "FORGED";
+    const hostile = `x\r\n\u001b[31m${marker} <y>`;
+    const { document } = env({ maxNameBytes: 64, maxValueBytes: 4, maxTextBytes: 4, maxTreeBytes: 8 });
+    const div = document.createElement("div");
+    const attempts: (() => unknown)[] = [
+      () => document.createElement(hostile),
+      () => document.createElement(marker.repeat(20)),
+      () => document.createElementNS(hostile, "a"),
+      () => document.createElementNS(SVG_NAMESPACE, `${marker}:a`),
+      () => div.setAttribute(hostile, ""),
+      () => div.setAttribute("a", hostile),
+      () => document.createTextNode(hostile),
+      () => (div.textContent = hostile),
+      () => div.classList.add(hostile),
+      () => createDomEnvBudget({ [hostile]: 1 } as Partial<DomEnvBudget>),
+      () => createDomEnvBudget({ maxDepth: hostile as unknown as number }),
+      () => div.appendChild(hostile as unknown as Element),
+    ];
+    for (const attempt of attempts) {
+      let caught: Error | null = null;
+      try {
+        attempt();
+      } catch (error) {
+        caught = error as Error;
+      }
+      expect(caught).not.toBeNull();
+      const report = `${caught!.name}: ${caught!.message}`;
+      expect(report).not.toContain(marker);
+      expect([...report].every((c) => c >= " " && c <= "~")).toBe(true);
+    }
   });
 });
 
@@ -396,7 +472,11 @@ describe("CWE-918: nothing is fetched or followed", () => {
       const element = document.body!.appendChild(document.createElement(tag));
       element.setAttribute(attribute, "http://169.254.169.254/latest/meta-data/");
       expect(element.getAttribute(attribute)).toBe("http://169.254.169.254/latest/meta-data/");
-      for (const member of [attribute, "click", "submit", "onload", "load"]) expect(member in element).toBe(false);
+      for (const member of [attribute, "submit", "load"]) expect(member in element).toBe(false);
+      // `click` and `onload` are reserved: they refuse, and cannot navigate.
+      for (const member of ["click", "onload"]) {
+        expect(() => (element as unknown as Record<string, unknown>)[member]).toThrow("is not implemented");
+      }
     }
   });
 });

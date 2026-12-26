@@ -15,11 +15,12 @@
  * | `maxValueBytes` | 1 MiB | huge attribute values | 770 |
  * | `maxTextBytes` | 4 MiB | huge text nodes | 770 |
  * | `maxTextOutputBytes` | 16 MiB | one `textContent` result, however many nodes share a stored string | 400, 770 |
+ * | `maxTreeBytes` | 64 MiB | all text, attribute names and attribute values stored in one tree | 400, 770 |
  *
  * The values are BR04's (`dom-port`), whose depth is the one Blink allows.
  * Later slices add their own fields (listeners, selectors, markup, records).
  *
- * `maxNodes` counts the nodes of **one tree**: the document's, or a detached
+ * `maxNodes` and `maxTreeBytes` count **one tree**: the document's, or a detached
  * one. A garbage-collected library cannot know how many unreferenced nodes are
  * still alive, and a lifetime counter would fail long test files for nothing.
  * A tree is the only thing that dom-env walks, so it is the thing to bound.
@@ -33,6 +34,7 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxValueBytes: 1024 * 1024,
   maxTextBytes: 4 * 1024 * 1024,
   maxTextOutputBytes: 16 * 1024 * 1024,
+  maxTreeBytes: 64 * 1024 * 1024,
 });
 
 /** Every limit of one environment. */
@@ -44,6 +46,7 @@ export interface DomEnvBudget {
   readonly maxValueBytes: number;
   readonly maxTextBytes: number;
   readonly maxTextOutputBytes: number;
+  readonly maxTreeBytes: number;
 }
 
 /**

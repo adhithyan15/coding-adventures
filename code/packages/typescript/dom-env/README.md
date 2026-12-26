@@ -42,14 +42,16 @@ createDomEnvironment({ window: {}, budget: { maxDepth: 64 } });
 
 | Family (BR05 §4) | Members |
 |---|---|
-| Tree | `appendChild`, `insertBefore`, `removeChild`, `firstChild`, `lastChild`, `childNodes`, `parentNode`, `parentElement`, `contains`, `getRootNode`, `isConnected`, `textContent`, `nodeValue`, `createElement`, `createTextNode` |
+| Tree | `appendChild`, `insertBefore`, `removeChild`, `firstChild`, `lastChild`, `nextSibling`, `previousSibling`, `Text.data`, `childNodes`, `parentNode`, `parentElement`, `contains`, `getRootNode`, `isConnected`, `textContent`, `nodeValue`, `createElement`, `createTextNode` |
 | Document and identity | `ownerDocument`, `defaultView`, `nodeType`, `nodeName`, `localName`, `tagName`, `documentElement`, `head`, `body`, `getElementById`, `firstElementChild` |
 | Attributes and class | `getAttribute`, `setAttribute`, `removeAttribute`, `hasAttribute`, `getAttributeNode`, `attributes`, `id`, `className`, `classList` |
 | Namespaces | `createElementNS`, `namespaceURI` |
 
-A member not listed is absent, with one exception: `innerHTML` and `outerHTML`
-throw `DomNotImplementedError`, because assigning to an absent property would
-silently do nothing.
+A member that BR05 §4 gives to a later slice (`value`, `checked`, `onclick`,
+`focus`, `querySelector`, `style`, `innerHTML`, and so on) throws
+`DomNotImplementedError`, naming that slice, for reading and for writing:
+assigning to an absent property would silently do nothing. Any other name is
+absent, and nodes stay extensible, so React's `__reactFiber$…` expandos work.
 
 ## Errors and limits
 
@@ -71,8 +73,8 @@ differences known by design.
 | Element and attribute names containing quotes, `<`, `=`, backticks or controls are refused | a name can never look like markup (CWE-20) |
 | Nodes cannot be adopted from another environment (`WrongDocumentError`) | each tree has one budget |
 | Refusals are `DomError`, not `DOMException` | the library reads no host global |
-| `innerHTML` and `outerHTML` throw | until slice 6 |
-| `maxNodes` is per tree, not per document lifetime | live nodes cannot be counted |
+| Members of later slices throw | until those slices |
+| `maxNodes` and `maxTreeBytes` are per tree, not per document lifetime | live nodes cannot be counted |
 
 ## What this does not prove
 

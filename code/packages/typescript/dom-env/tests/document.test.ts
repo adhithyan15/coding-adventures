@@ -141,27 +141,76 @@ describe("elements", () => {
 });
 
 describe("members of later slices", () => {
-  it("throw for markup, so an assignment cannot silently do nothing (CWE-79)", () => {
+  /** Read and write `member`; both must name the slice that owns it. */
+  function refuses(node: object, member: string, slice: number): void {
+    const bag = node as Record<string, unknown>;
+    const message = `${member} is not implemented in dom-env slice ${slice}`;
+    expect(() => bag[member]).toThrow(message);
+    expect(() => {
+      bag[member] = "x";
+    }).toThrow(message);
+    expect(() => {
+      bag[member] = "x";
+    }).toThrow(DomNotImplementedError);
+    expect(Object.hasOwn(node, member)).toBe(false);
+  }
+
+  it("throw on read and on write, naming their slice", () => {
     const { document } = env();
-    const div = document.createElement("div");
-    const markup = '<img src=x onerror="alert(1)">';
-    expect(() => {
-      div.innerHTML = markup;
-    }).toThrow(DomNotImplementedError);
-    expect(() => {
-      div.outerHTML = markup;
-    }).toThrow(DomNotImplementedError);
-    expect(() => div.innerHTML).toThrow("innerHTML is not implemented in dom-env slice 2");
-    expect(() => div.outerHTML).toThrow("outerHTML is not implemented in dom-env slice 2");
-    expect(div.childNodes.length).toBe(0);
+    const make = (tag: string): object => document.createElement(tag);
+    const control = ["value", "type", "name", "disabled", "form", "labels"];
+    const table: [object, number, string[]][] = [
+      [make("div"), 3, ["addEventListener", "removeEventListener", "dispatchEvent", "focus", "blur", "tabIndex"]],
+      [make("div"), 3, ["onclick", "onchange", "oninput", "onkeydown", "onsubmit"]],
+      [document.createElementNS(SVG_NAMESPACE, "rect"), 3, ["onclick", "focus"]],
+      [document.createTextNode("t"), 3, ["addEventListener"]],
+      [document, 3, ["activeElement", "onclick", "oninput", "onselectionchange", "addEventListener"]],
+      [make("div"), 4, ["click"]],
+      [make("input"), 4, [...control, "defaultValue", "checked", "defaultChecked", "multiple", "min", "max", "step"]],
+      [make("textarea"), 4, [...control, "defaultValue"]],
+      [make("select"), 4, [...control, "multiple", "options"]],
+      [make("button"), 4, control],
+      [make("option"), 4, ["value", "disabled", "form", "selected", "defaultSelected"]],
+      [make("form"), 4, ["name", "reset"]],
+      [make("div"), 5, ["matches", "closest", "querySelector", "querySelectorAll"]],
+      [document, 5, ["querySelector", "querySelectorAll"]],
+      [make("div"), 6, ["innerHTML", "outerHTML", "style", "hidden"]],
+      [document.createElementNS(SVG_NAMESPACE, "svg"), 6, ["innerHTML", "style"]],
+      [make("div"), 7, ["clientWidth"]],
+      [make("canvas"), 7, ["getContext", "width", "height"]],
+    ];
+    for (const [node, slice, members] of table) for (const member of members) refuses(node, member, slice);
   });
 
-  it("are otherwise absent", () => {
+  it("assigning input.value throws instead of storing a silent expando", () => {
+    const input = env().document.createElement("input") as unknown as { value: string };
+    expect(() => {
+      input.value = "x";
+    }).toThrow("value is not implemented in dom-env slice 4");
+  });
+
+  it("leaves React's expandos working on every kind of node", () => {
+    const { document } = env();
+    const nodes = [document, document.createTextNode("t"), document.createElement("input"), document.body!];
+    for (const node of nodes) {
+      const bag = node as unknown as Record<string, unknown>;
+      const fiber = { tag: 5 };
+      bag["__reactFiber$x"] = fiber;
+      bag["__reactProps$x"] = { value: "v" };
+      expect(bag["__reactFiber$x"]).toBe(fiber);
+      expect((bag["__reactProps$x"] as { value: string }).value).toBe("v");
+      expect(Object.isExtensible(node)).toBe(true);
+    }
+    // A name only a control owns is an ordinary expando elsewhere.
+    const div = document.createElement("div") as unknown as { value: string };
+    div.value = "mine";
+    expect(div.value).toBe("mine");
+  });
+
+  it("leaves names no slice owns absent", () => {
     const { document } = env();
     const input = document.createElement("input");
-    for (const member of ["addEventListener", "dispatchEvent", "value", "style", "querySelector", "focus", "insertAdjacentHTML"]) {
-      expect(member in input).toBe(false);
-    }
+    for (const member of ["insertAdjacentHTML", "cloneNode", "selectionStart"]) expect(member in input).toBe(false);
     expect("cookie" in document).toBe(false);
     expect("write" in document).toBe(false);
   });

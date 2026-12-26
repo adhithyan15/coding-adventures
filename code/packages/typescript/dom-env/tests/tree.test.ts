@@ -123,6 +123,36 @@ describe("the live childNodes list", () => {
   });
 });
 
+describe("siblings", () => {
+  it("follow every insert, move and removal", () => {
+    const { document } = env();
+    const div = document.createElement("div");
+    const [a, b, c] = ["a", "b", "c"].map((text) => div.appendChild(document.createTextNode(text)));
+    expect([a.previousSibling, a.nextSibling, b.nextSibling, c.nextSibling]).toEqual([null, b, c, null]);
+    expect(c.previousSibling).toBe(b);
+    div.insertBefore(c, a);
+    expect([c.previousSibling, c.nextSibling, a.previousSibling, b.nextSibling]).toEqual([null, a, c, null]);
+    div.removeChild(a);
+    expect([a.previousSibling, a.nextSibling, c.nextSibling, b.previousSibling]).toEqual([null, null, b, c]);
+  });
+});
+
+describe("Text.data", () => {
+  it("is the same string as nodeValue", () => {
+    const { document } = env();
+    const text = document.createTextNode("a");
+    expect(text.data).toBe("a");
+    text.data = "b";
+    expect([text.data, text.nodeValue, text.textContent]).toEqual(["b", "b", "b"]);
+    (text as { data: unknown }).data = 3;
+    expect(text.data).toBe("3");
+    (text as { data: unknown }).data = null;
+    expect(text.data).toBe("");
+    (text as { nodeValue: unknown }).nodeValue = undefined;
+    expect(text.data).toBe("");
+  });
+});
+
 describe("textContent and nodeValue", () => {
   it("reads every text below, in document order", () => {
     const { document } = env();

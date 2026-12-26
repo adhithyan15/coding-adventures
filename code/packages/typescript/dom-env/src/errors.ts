@@ -59,10 +59,10 @@ export class DomError extends Error {
   }
 }
 
-/** A member that belongs to a later slice of BR05 §9. */
+/** A member that belongs to a later slice of BR05 §9, named by its number. */
 export class DomNotImplementedError extends Error {
-  constructor(member: string) {
-    super(`${member} is not implemented in dom-env slice 2`);
+  constructor(member: string, slice: number) {
+    super(`${member} is not implemented in dom-env slice ${slice}`);
     this.name = "DomNotImplementedError";
   }
 }
