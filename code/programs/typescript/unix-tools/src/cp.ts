@@ -114,8 +114,9 @@ export interface CopyOptions {
 // ---------------------------------------------------------------------------
 
 /** A run remembers what it wrote, so two sources cannot clobber each other. */
-export function startCopy(opts: CopyOptions): CopyRun {
+export function startCopy(opts: CopyOptions, euid: number): CopyRun {
   return newRun({
+    euid,
     force: opts.force,
     noClobber: opts.noClobber,
     update: opts.update ?? false,
@@ -136,7 +137,7 @@ export function copyFile(
   src: string,
   dst: string,
   opts: CopyOptions,
-  run: CopyRun = startCopy(opts),
+  run: CopyRun = startCopy(opts, fs.euid),
 ): string[] {
   const source = splitOperand(src);
   return using(fs.openDir(source.parent), (from) => {
@@ -215,7 +216,7 @@ export function copyMultiple(
   opts: CopyOptions,
 ): string[] {
   requireDirectory(fs, targetDir);
-  const run = startCopy(opts);
+  const run = startCopy(opts, fs.euid);
   return sources.flatMap((src) => copyFile(fs, src, targetDir, opts, run));
 }
 
@@ -293,7 +294,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   }
 
   // One failing source does not stop the others, as with GNU cp.
-  const run = startCopy(opts);
+  const run = startCopy(opts, fs.euid);
   let status = 0;
   for (const src of args) {
     try {

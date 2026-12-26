@@ -104,24 +104,37 @@ export function givenFlags(result: Parsed): ReadonlySet<string> {
 }
 
 // ---------------------------------------------------------------------------
-// "--" after the first operand.
+// Dashes after the first operand.
 // ---------------------------------------------------------------------------
 //
-// In `posix` parsing mode the first operand ends option parsing, so the "--" in
-// `chmod 666 -- f` arrives as a *file name*. GNU chmod reads it as "options
-// end here". The difference matters: a symbolic link planted as ./-- would
-// then be changed along with f.
+// In `posix` parsing mode the first operand ends option parsing, so everything
+// after it arrives as a *file name*:
+//
+//     chmod 666 -- f     GNU: "options end here"; here, a file called "--"
+//     chmod 666 -v f     GNU: an option;          here, a file called "-v"
+//
+// A symbolic link planted as ./-- or ./-v would then be changed along with f.
+// So the first "--" is dropped, and any other dash word before it is refused.
+
+export interface FileOperands {
+  files: string[];
+  /** A dash word typed where only file names belong, or null. */
+  late: string | null;
+}
 
 /**
- * `files` without the "--" that ended the options. If the parser already ate
- * an earlier one (`chmod -- 666 -- f`), a later "--" really is a file name.
+ * Sort out the file operands. If the parser already ate a "--" before the
+ * first operand (`chmod -- 666 -v`), everything after it is a file name.
  */
-export function dropEndOfOptions(result: Parsed, argv: string[], files: string[]): string[] {
-  const at = files.indexOf("--");
+export function fileOperands(result: Parsed, argv: string[], files: string[]): FileOperands {
   const count = (list: unknown[]): number => list.filter((word) => word === "--").length;
-  const inOperands = count(Object.values(operands(result)).flat());
-  if (at < 0 || count(argv) !== inOperands) return files;
-  return [...files.slice(0, at), ...files.slice(at + 1)];
+  if (count(argv) > count(Object.values(operands(result)).flat())) return { files, late: null };
+  const end = files.indexOf("--");
+  const before = end < 0 ? files : files.slice(0, end);
+  return {
+    files: end < 0 ? files : [...before, ...files.slice(end + 1)],
+    late: before.find((word) => word.startsWith("-")) ?? null,
+  };
 }
 
 // ---------------------------------------------------------------------------

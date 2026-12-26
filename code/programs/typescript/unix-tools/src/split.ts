@@ -446,11 +446,18 @@ export function planSplit(
   return { by: "lines", count: parseCount(String(flags.lines ?? 1000), "number of lines") };
 }
 
+/** A piece being written, and the mode it gets once complete. */
+interface Piece {
+  file: File;
+  /** null for a file that already existed: it keeps its own. */
+  mode: number | null;
+}
+
 /**
  * Open one piece for writing: never the input, never through a link. The last
  * word is had by the *open* file, before it is truncated.
  */
-function openPiece(fs: SafeFs, input: SplitInput, filename: string, umask: number): File {
+function openPiece(fs: SafeFs, input: SplitInput, filename: string, umask: number): Piece {
   const { parent, name, mustBeDir } = splitOperand(filename);
   if (mustBeDir || name === ".") throw new Error(`'${filename}' is not a file name`);
   return using(fs.openDir(parent), (dir) => {
@@ -465,8 +472,8 @@ function openPiece(fs: SafeFs, input: SplitInput, filename: string, umask: numbe
       }
       if (info.kind !== "file") throw new Error(irregular);
       file.truncate();
-      if (created) file.chmod(0o666 & ~umask);
-      return file;
+      // A new file stays 0600 until it is complete.
+      return { file, mode: created ? 0o666 & ~umask : null };
     } catch (err) {
       file.close();
       throw err;
@@ -496,11 +503,17 @@ export function splitStream(
   }
 
   const buffer = Buffer.alloc(65536);
-  let piece: File | null = null;
+  // Files under /proc claim to be empty and are not.
+  if (mode.by === "number" && input.size === 0) {
+    if (input.read(buffer) > 0) throw new Error("cannot determine the size of the input for -n");
+    return;
+  }
+  let piece: Piece | null = null;
   let pieces = 0;
   let filled = 0; // lines or bytes in the current piece
   const finish = (): void => {
-    piece?.close();
+    if (piece !== null && piece.mode !== null) piece.file.chmod(piece.mode);
+    piece?.file.close();
     piece = null;
     filled = 0;
   };
@@ -529,13 +542,15 @@ export function splitStream(
           end = last ? n : Math.min(n, start + limit - filled);
           filled += end - start;
         }
-        piece.write(buffer.subarray(start, end));
+        piece.file.write(buffer.subarray(start, end));
         start = end;
         if (filled >= limit && !last) finish();
       }
     }
-  } finally {
     finish();
+  } finally {
+    // After a failure the piece is closed as it is: unfinished, and private.
+    (piece as Piece | null)?.file.close();
   }
 }
 

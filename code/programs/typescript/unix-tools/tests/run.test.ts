@@ -16,7 +16,7 @@ import { run as cp } from "../src/cp.js";
 import { run as mv } from "../src/mv.js";
 import { run as split, type SplitIo } from "../src/split.js";
 import { createNodeIo, isEntry, runAsProgram, type Process, type Stdin } from "../src/node-io.js";
-import { dropEndOfOptions, operands, Parser } from "../src/unix-parser.js";
+import { fileOperands, operands, Parser } from "../src/unix-parser.js";
 import { printable } from "../src/tool-io.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createNodeFs } from "../src/node-safe-fs.js";
@@ -286,19 +286,19 @@ describe.runIf(linux)("F1: `--` after the mode or owner ends the options", () =>
     const parsed = new Parser(fileURLToPath(new URL(`../${tool}.json`, import.meta.url)), argv).parse();
     return {
       raw: operands(parsed as never).files,
-      used: dropEndOfOptions(parsed, argv, operands(parsed as never).files as string[]),
+      ...fileOperands(parsed, argv, operands(parsed as never).files as string[]),
     };
   };
 
   for (const [tool, first] of [["chmod", "666"], ["chown", "0"]]) {
     it(`CWE-88: ${tool} does not take it for a file`, () => {
       // Negative control: the parser alone hands "--" over as a file.
-      expect(files(tool, [tool, first, "--", "f"])).toEqual({ raw: ["--", "f"], used: ["f"] });
-      expect(files(tool, [tool, "-R", first, "f", "--", "-x"]).used).toEqual(["f", "-x"]);
+      expect(files(tool, [tool, first, "--", "f"])).toEqual({ raw: ["--", "f"], files: ["f"], late: null });
+      expect(files(tool, [tool, "-R", first, "f", "--", "-x"]).files).toEqual(["f", "-x"]);
     });
 
     it(`${tool} keeps a "--" that follows an earlier one`, () => {
-      expect(files(tool, [tool, "--", first, "--", "f"]).used).toEqual(["--", "f"]);
+      expect(files(tool, [tool, "--", first, "--", "f"]).files).toEqual(["--", "f"]);
     });
 
     it(`${tool} then reports a missing operand`, () => {
@@ -408,4 +408,40 @@ describe("the process boundary", () => {
     // A read of no bytes never blocks.
     expect(input.read(new Uint8Array(0))).toBe(0);
   });
+});
+
+describe.runIf(linux)("N1: an option typed after the mode or owner", () => {
+  beforeEach(() => {
+    write("victim", "v");
+    fs.chmodSync(at("victim"), 0o600);
+    write("f", "f");
+    fs.chmodSync(at("f"), 0o600);
+  });
+  const mode = (name: string) => fs.statSync(at(name)).mode & 0o777;
+
+  for (const [tool, first] of [["chmod", "666"], ["chown", "0"]]) {
+    for (const word of ["-v", "-R", "-", "--help"]) {
+      it(`CWE-88: ${tool} ${first} ${word} f is refused and changes nothing`, () => {
+        const never: OpenFs = () => {
+          throw new Error("the filesystem must not be opened");
+        };
+        for (const args of [[first, word, at("f")], [first, at("f"), word]]) {
+          const result = invoke(tool, args, { openFs: never });
+          expect(result).toMatchObject({ code: 1, out: "", err: expect.stringContaining("put options first") });
+        }
+        expect(mode("f")).toBe(0o600);
+      });
+    }
+
+    it(`${tool} takes a dash name after "--"`, () => {
+      const parsed = (argv: string[]) => {
+        const spec = fileURLToPath(new URL(`../${tool}.json`, import.meta.url));
+        const result = new Parser(spec, argv).parse();
+        return fileOperands(result, argv, operands(result).files as string[]);
+      };
+      expect(parsed([tool, first, "--", "-v", "-"])).toEqual({ files: ["-v", "-"], late: null });
+      expect(parsed([tool, "--", first, "-v"])).toEqual({ files: ["-v"], late: null });
+      expect(parsed([tool, "-v", first, "./-v"])).toEqual({ files: ["./-v"], late: null });
+    });
+  }
 });

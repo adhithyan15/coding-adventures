@@ -58,7 +58,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { dropEndOfOptions, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { fileOperands, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
 import { runAsProgram } from "./node-io.js";
 import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
@@ -361,11 +361,17 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   const args = operands(result);
 
   const ownerGroupStr = args.owner_group as string;
-  const files = dropEndOfOptions(
+  const { files, late } = fileOperands(
     result,
     argv,
     Array.isArray(args.files) ? args.files : [args.files as string],
   );
+  if (late !== null) {
+    io.stderr(
+      `chown: '${late}' follows an operand: put options first, or write './${late}' or '-- ${late}'\n`,
+    );
+    return exit(1);
+  }
   if (files.length === 0) {
     io.stderr("chown: missing file operand\n");
     return exit(1);

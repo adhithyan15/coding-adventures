@@ -52,7 +52,7 @@ function faulty(hook: Hook, chownError?: () => Error): SafeFs {
 }
 
 /** A hook that runs `act` once, at the first matching call. */
-function once(method: keyof Dir, name: string, act: () => void): Hook {
+function once(method: keyof Dir, name: string | undefined, act: () => void): Hook {
   let done = false;
   return (m, args) => {
     if (done || m !== method || args[0] !== name) return;
@@ -717,7 +717,7 @@ describe.runIf(linux)("F2: the mv staging directory", () => {
   it("CWE-377: aborts if the directory has another mode", () => {
     expect(tampered(() => fs.chmodSync(at(stage), 0o755))).toThrow(/tampered/);
     intact();
-    expect(there(stage)).toBe(true); // not ours to remove
+    expect(there(stage)).toBe(false); // empty and still the one held: tidied
   });
 
   it("CWE-367: aborts if the directory is not empty", () => {
@@ -729,6 +729,17 @@ describe.runIf(linux)("F2: the mv staging directory", () => {
   it("CWE-377: aborts if someone else owns it", () => {
     expect(tampered(() => {}, real.euid + 1)).toThrow(/tampered/);
     intact();
+    expect(there(stage)).toBe(false);
+  });
+
+  it("leaves a name that no longer leads to the directory held", () => {
+    mkdir("moved");
+    const racing = faulty(crossDevice(once("list", undefined, () => {
+      fs.renameSync(at(stage), at("held"));
+      mkdir(stage);
+    })));
+    expect(() => moveFile({ ...racing, euid: real.euid + 1 }, at("moved"), at("dest"), mv())).toThrow(/tampered/);
+    expect([there(stage), there("held"), there("moved")]).toEqual([true, true, true]);
   });
 
   it("CWE-377: creates staged files exclusively", () => {
@@ -940,5 +951,105 @@ describe.runIf(linux)("F8 and F10: what the adapter asks of the host", () => {
     }
     file.close();
     dir.close();
+  });
+});
+
+describe.runIf(linux)("N2: a directory cp has just made", () => {
+  const recursive = cp({ recursive: true });
+  /** Run `cp -R src dest`, tampering between `mkdir` and taking hold. */
+  const tampered = (tamper: () => void, euid: number = real.euid) => {
+    mkdir("src");
+    write("src/a", "a");
+    const safeFs = faulty(once("pin", "dest", tamper));
+    return () => copyFile({ ...safeFs, euid }, at("src"), at("dest"), recursive);
+  };
+  const swapFor = (mode: number) => () => {
+    fs.rmdirSync(at("dest"));
+    mkdir("dest");
+    fs.chmodSync(at("dest"), mode);
+  };
+
+  it("CWE-367: is refused if others can get into it", () => {
+    expect(tampered(swapFor(0o770))).toThrow(/tampered/);
+    expect(fs.readdirSync(at("dest"))).toEqual([]);
+    expect(mode("dest")).toBe(0o770);
+  });
+
+  it("CWE-367: is refused if something is already in it", () => {
+    expect(tampered(() => write("dest/planted", "x"))).toThrow(/tampered/);
+    expect(fs.readdirSync(at("dest"))).toEqual(["planted"]);
+  });
+
+  it("CWE-367: is refused if someone else owns it", () => {
+    expect(tampered(() => {}, real.euid + 1)).toThrow(/tampered/);
+    expect(fs.readdirSync(at("dest"))).toEqual([]);
+  });
+
+  it("negative control: untouched, it is filled and given its mode", () => {
+    tampered(() => {})();
+    expect([read("dest/a"), mode("dest")]).toEqual(["a", 0o755]);
+  });
+
+  it("is still merged into when it already exists and is shared", () => {
+    mkdir("src");
+    write("src/a", "a");
+    mkdir("dest/src");
+    fs.chmodSync(at("dest/src"), 0o777);
+    copyFile(real, at("src"), at("dest"), recursive);
+    expect([read("dest/src/a"), mode("dest/src")]).toEqual(["a", 0o777]);
+  });
+});
+
+describe.runIf(linux)("split pieces and sizes", () => {
+  const suffix = { suffixLength: 2, numeric: false, hex: false, additionalSuffix: "" };
+  const source = (chunks: Array<() => number>, size: number | null) => ({
+    info: { dev: 0n, ino: 0n },
+    size,
+    read: (buffer: Uint8Array) => {
+      const next = chunks.shift();
+      if (next === undefined) return 0;
+      const n = next();
+      buffer.fill(0x61, 0, n);
+      return n;
+    },
+    close: () => {},
+  });
+
+  it("CWE-377: a new piece is private until it is complete", () => {
+    const seen: number[] = [];
+    const chunks = [() => 1, () => (seen.push(mode("p-aa")), 1)];
+    splitStream(real, source(chunks, null), { by: "bytes", count: 4 }, at("p-"), suffix, 0o022);
+    expect([seen, mode("p-aa")]).toEqual([[0o600], 0o644]);
+  });
+
+  it("CWE-377: and stays private if it is never completed", () => {
+    const failing = [() => 1, () => {
+      throw new Error("read failed");
+    }];
+    expect(() => splitStream(real, source(failing, null), { by: "bytes", count: 4 }, at("p-"), suffix, 0)).toThrow(
+      "read failed",
+    );
+    expect(mode("p-aa")).toBe(0o600);
+  });
+
+  it("leaves an existing piece's mode alone", () => {
+    write("p-aa", "old");
+    fs.chmodSync(at("p-aa"), 0o640);
+    splitStream(real, source([() => 1], null), { by: "bytes", count: 4 }, at("p-"), suffix, 0);
+    expect([read("p-aa"), mode("p-aa")]).toEqual(["a", 0o640]);
+  });
+
+  it("-n refuses a size of zero that is not true, and writes nothing", () => {
+    const lying = source([() => 3], 0);
+    expect(() => splitStream(real, lying, { by: "number", count: 3 }, at("p-"), suffix, 0)).toThrow(/size/);
+    splitStream(real, source([], 0), { by: "number", count: 3 }, at("p-"), suffix, 0);
+    expect(fs.readdirSync(tmp)).toEqual(["outside"]);
+  });
+
+  it("-n refuses a /proc file", () => {
+    const input = openInput(real, "/proc/version");
+    expect(() => splitStream(real, input, { by: "number", count: 3 }, at("p-"), suffix, 0)).toThrow(/size/);
+    input.close();
+    expect(fs.readdirSync(tmp)).toEqual(["outside"]);
   });
 });

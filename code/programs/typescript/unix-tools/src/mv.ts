@@ -191,6 +191,7 @@ function moveAcross(
   label: string,
 ): void {
   const run = newRun({
+    euid,
     force: false,
     noClobber: false,
     update: false,
@@ -204,6 +205,7 @@ function moveAcross(
     // `to` could have put a different one there. It is not ours to remove.
     const { uid, mode } = staging.info();
     if (uid !== euid || (mode & 0o777) !== 0o700 || staging.list().length !== 0) {
+      discardStage(to, stage, staging);
       throw new Error(`staging directory '${stage}' was tampered with; not moving '${src}'`);
     }
     try {
@@ -247,6 +249,19 @@ function publish(staging: Dir, name: string, to: Dir, noClobber: boolean, label:
     staging.rename(name, to, name);
     pinned.chmod(mode);
   });
+}
+
+/**
+ * After a failed check, remove the staging directory if that can lose nothing:
+ * it is empty, and the name still leads to the directory we hold. (On vfat or
+ * root-squashed NFS our own directory fails the check.)
+ */
+function discardStage(to: Dir, stage: string, held: Dir): void {
+  try {
+    if (held.list().length === 0 && sameFile(to.lstat(stage), held.info())) to.rmdir(stage);
+  } catch {
+    // Leaving it behind is safe; the reason for aborting matters more.
+  }
 }
 
 /** A fresh directory only we can enter. `mkdir` fails if the name is taken. */

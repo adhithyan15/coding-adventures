@@ -29,5 +29,9 @@
   `cp` sets permissions through held handles, keeps inherited set-group-ID and
   re-checks `-n`/`-u` on the open file; existing files are opened with
   `O_CREAT`; `/proc` is verified; control characters are escaped.
+- CWE-88: `chmod` and `chown` refuse a file operand beginning with `-` before
+  `--`, so a late or planted option is never acted on as a file.
+- CWE-367: `cp -R` verifies each directory it makes before filling it. New
+  `split` pieces stay 0600 until complete; `-n` refuses a false size of zero.
 - `split` streams its input and caps `-a` at 32. A tool run with `VITEST` set
   in its environment no longer does nothing.

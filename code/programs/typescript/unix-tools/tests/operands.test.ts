@@ -223,6 +223,28 @@ describe.runIf(linux)("the file-changing tools act safely (#23066)", { timeout: 
     expect(fs.statSync(path.join(tmp, "a")).mode & 0o777).toBe(0o666);
   });
 
+  for (const [tool, args] of [
+    ["chmod", ["666", "-v", "a"]],
+    ["chmod", ["666", "a", "-R"]],
+    ["chmod", ["666", "-", "a"]],
+    ["chown", ["1234", "-v", "a"]],
+    ["chown", ["1234", "-R", "a"]],
+    ["chown", ["1234", "-", "a"]],
+  ] as Array<[string, string[]]>) {
+    it(`CWE-88: ${tool} ${args.join(" ")} does not act on a planted link`, () => {
+      file("victim", "v");
+      const word = args.find((w) => w.startsWith("-"))!;
+      fs.symlinkSync("victim", path.join(tmp, word));
+      const facts = () => ["victim", "a"].map((n) => fs.statSync(path.join(tmp, n))).map((s) => [s.mode, s.uid]);
+      const before = facts();
+
+      const result = run(tool, args);
+
+      expect(result).toMatchObject({ code: 1, err: expect.stringContaining("put options first") });
+      expect(facts()).toEqual(before);
+    });
+  }
+
   it("F9: a stray VITEST variable does not turn a tool into a no-op", () => {
     expect(run("cp", ["a", "c"], { VITEST: "true" })).toMatchObject({ code: 0, err: "" });
     expect(read("c")).toBe("one\ntwo\n");

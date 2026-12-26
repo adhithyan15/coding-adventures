@@ -109,6 +109,14 @@ standard input, not named FIFOs or devices; `-n` needs a regular file; `-a` is
 at most 32; and it writes through no link.
 
 The first `--` ends the options even after `chmod`'s mode or `chown`'s owner.
+Those two read options only before that first operand, so a later word starting
+with `-` (before any `--`) is refused: put options first, or write `./-name`.
+`cp`, `mv` and `split` read options anywhere, as GNU does; protect glob results
+with `--`.
+
+On vfat, exfat, NTFS or root-squashed NFS, where a new directory cannot be made
+private, `cp -R` into a new directory and `mv` across devices abort and leave
+the source alone.
 A file name that is not valid UTF-8 (or contains U+FFFD) is refused, because it
 could not be passed back to the system unchanged. Control characters in names
 are shown as `\xNN` in messages. `/proc/self/fd` is checked at start-up. `cp`, and `mv` across devices, refuse devices,

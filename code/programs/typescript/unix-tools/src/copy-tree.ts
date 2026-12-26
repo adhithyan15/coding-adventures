@@ -15,7 +15,7 @@
  * @module copy-tree
  */
 
-import { type Dir, type File, type Info, hasCode, identity, referent, sameFile, using } from "./safe-fs.js";
+import { type Dir, type File, type Info, type Pinned, hasCode, identity, referent, sameFile, using } from "./safe-fs.js";
 
 export interface CopyPolicy {
   force: boolean;
@@ -23,6 +23,8 @@ export interface CopyPolicy {
   update: boolean;
   /** Keep owner, mode and times exactly, as a move must. */
   preserve: boolean;
+  /** The effective user: a directory we make must turn out to be theirs. */
+  euid: number;
   /** Everything must be new: nothing existing is opened or merged into. */
   exclusive: boolean;
   umask: number;
@@ -193,12 +195,14 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
   if (sameFile(info, existing)) {
     throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
   }
-  if (run.policy.exclusive || existing === null) entry.to.mkdir(entry.toName, 0o700);
+  const creating = run.policy.exclusive || existing === null;
+  if (creating) entry.to.mkdir(entry.toName, 0o700);
 
   using(entry.from.pin(entry.fromName, entry.follow), (held) =>
     using(held.openDir(), (from) =>
       using(entry.to.pin(entry.toName, false), (made) =>
         using(made.openDir(), (to) => {
+          if (creating) claim(run.policy.euid, made, to, entry.toLabel);
           run.forbidden.add(identity(to.info()));
           for (const name of from.list()) {
             copyEntry(run, {
@@ -215,7 +219,7 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
           // Permissions last (a read-only source must not stop us filling the
           // copy), and through the handle that was filled, not by name.
           if (run.policy.preserve) preserve(made, info);
-          else if (existing === null) {
+          else if (creating) {
             // Keep a set-group-ID bit the new directory inherited.
             const inherited = made.info().mode & 0o2000;
             made.chmod((info.mode & 0o777 & ~run.policy.umask) | inherited);
@@ -224,4 +228,18 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
       ),
     ),
   );
+}
+
+/**
+ * `mkdir` gave a name, not a handle. Another writer of the parent could have
+ * put a different directory there before we took hold, so check that what we
+ * hold is as we would have made it: ours, closed to others, and empty.
+ */
+function claim(euid: number, made: Pinned, held: Dir, label: string): void {
+  const { uid, mode } = held.info();
+  if (uid !== euid || (mode & 0o077) !== 0 || held.list().length !== 0) {
+    throw new Error(`new directory '${label}' was tampered with, or cannot be private here`);
+  }
+  // A restrictive umask must not stop us filling it.
+  made.chmod(0o700 | (mode & 0o2000));
 }
