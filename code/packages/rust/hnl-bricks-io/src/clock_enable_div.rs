@@ -115,7 +115,11 @@ pub fn clock_enable_div(
         )));
         return None;
     }
-    let count = b.wires("count", cfg.div_w);
+    // A flat netlist ranks flip-flops by name, so the bit number is zero-padded: `count_10` would
+    // otherwise sort before `count_2` and state bit k would not be bit k of the count.
+    let count: Bus = (0..cfg.div_w)
+        .map(|i| b.wire(&format!("count{i:02}")))
+        .collect();
     let one = b.konst(true);
     let (inc, carry) = incrementer(b, &count, one);
     let below = less_than(b, &inc, div);
