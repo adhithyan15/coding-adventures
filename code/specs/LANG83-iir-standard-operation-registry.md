@@ -1017,6 +1017,23 @@ ordered stream of §5.
   in IIR (`and v, 255`).
 - Buffering is unspecified, but all written bytes MUST reach the sink before a
   read that blocks and before the run ends, however it ends (LANG108 DE13).
+- An engine that checks the kind of `v` at run time (the VM, the oracle, BEAM)
+  traps `Trap.Type` as above. An engine that compiles `v` to a raw machine word
+  MUST know `v` is an integer before it runs: the operand's type is `bool` or an
+  integer type, it is a comparison result, or it is a call result whose callee
+  returns one. If `v` is provably a float or a string, the write traps
+  `Trap.Type` as above. Otherwise (`any`, a reference, an unknown hint, or
+  definitions that disagree) the engine refuses the module before the first
+  effect with a typed refusal; it never writes the raw word. An `any` argument
+  passed into an integer parameter is a known gap in this proof (#23602).
+
+**No mixing with the old I/O builtins.** Until the cutover deletes them (LANG108
+CO rules), the old I/O builtins (`putchar`, `print_i64`, `write_i64`,
+`print_str`, `print_string`, `print`, `getchar` and `input_*`) and the port ops
+`io_in` and `io_out` do not go through the injected streams of LANG108 DE11.
+A module that holds both a host byte op and any of them would interleave two
+streams, so its output order could differ between engines. Every engine
+refuses such a module before the first effect with a typed refusal.
 
 **Failures.** End of input is a value, not a failure. Every other failure ends
 the run with a typed host error, not a trap; a program cannot catch it, and the
