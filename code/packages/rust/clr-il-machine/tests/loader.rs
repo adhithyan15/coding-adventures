@@ -136,6 +136,15 @@ fn outside_the_subset_is_unmodelled() {
         "castclass [System.Runtime]System.String;ret",
         "newarr [System.Runtime]System.Decimal;ret",
         "ldstr \"\\101\";ret",
+        "ldstr \"\\a\";ret",
+        "ldstr \"\\b\";ret",
+        "ldstr \"\\f\";ret",
+        "ldstr \"\\v\";ret",
+        "ldstr \"a\" + \"b\";ret",
+        "ldc.r8 1.5;pop;ret",
+        "ldc.r8 1e+10;pop;ret",
+        "ldc.r4 float32(0x3F800000);pop;ret",
+        "/* note */;ret",
     ] {
         assert!(
             matches!(refused(body), LoadError::Unmodelled { .. }),
@@ -147,6 +156,29 @@ fn outside_the_subset_is_unmodelled() {
     assert!(unmodelled(".custom x").contains(".custom"));
     assert!(unmodelled(&module("ret", ".property int32 X")).contains(".property"));
     assert!(unmodelled(&" ".repeat(5 << 20)).contains("4 MiB"));
+}
+
+/// Valid IL we do not support must not read as invalid IL.
+#[test]
+fn valid_but_unsupported_declarations_are_unmodelled() {
+    for members in [
+        ".method public hidebysig static void m() cil managed { ret }",
+        ".method public static hidebysig void m() cil managed { ret }",
+        ".method public virtual void m() cil managed { ret }",
+        ".method public static void m() runtime managed { ret }",
+        ".field public static literal int32 K",
+    ] {
+        assert!(unmodelled(&module("ret", members)).contains("attribute"), "{members}");
+    }
+    let main = |from: &str, to: &str| module("ret", "").replace(from, to);
+    for source in [
+        main("static void Run()", "static int32 Run()"),
+        main("static void Run()", "static void Run(string[] a)"),
+    ] {
+        assert!(unmodelled(&source).contains("entry point"), "{source}");
+    }
+    let wrong = main("static void Run()", "static void Run(int32 a)");
+    assert_eq!(rejected(&wrong), LoadCode::BadEntryPoint);
 }
 
 #[test]
@@ -188,6 +220,23 @@ fn limits_are_typed() {
     let ran = run_source(&module("call void P::'down'();ret", deep), b"", LIMITS);
     assert_eq!(ran.report.outcome, Outcome::Limit(LimitKind::Frames));
     assert_eq!(ran.report.method, "down");
+}
+
+/// Each frame pays for the evaluation stack it may fill.
+#[test]
+fn a_frame_charges_its_evaluation_stack() {
+    let limits = Limits {
+        memory: 8 << 10,
+        ..LIMITS
+    };
+    let run = |n: usize| {
+        let m = format!(".method private static void m() cil managed {{\n.maxstack {n}\n ret\n }}");
+        run_source(&module("call void P::m();ret", &m), b"", limits)
+            .report
+            .outcome
+    };
+    assert_eq!(run(8), Outcome::Completed);
+    assert_eq!(run(4096), Outcome::Limit(LimitKind::Memory));
 }
 
 /// How the back end emits a trap: flush, `newobj Exception(kind)`, `throw`.

@@ -120,6 +120,38 @@ const KEYWORDS: &[&str] = &[
     "native", "unsigned",
 ];
 
+/// Field and method attributes of Partition II that `ilasm` accepts and the
+/// back end never writes. Meeting one is `Unmodelled`, not a syntax error.
+const ATTRIBUTES: &[&str] = &[
+    "hidebysig",
+    "specialname",
+    "rtspecialname",
+    "virtual",
+    "instance",
+    "final",
+    "newslot",
+    "abstract",
+    "strict",
+    "assembly",
+    "family",
+    "famandassem",
+    "famorassem",
+    "privatescope",
+    "compilercontrolled",
+    "pinvokeimpl",
+    "unmanagedexp",
+    "reqsecobj",
+    "literal",
+    "initonly",
+    "notserialized",
+    "marshal",
+    "explicit",
+    "vararg",
+    "native",
+    "runtime",
+    "unmanaged",
+];
+
 const MAX_LOCALS: usize = 4096;
 const MAX_MAXSTACK: usize = 4096;
 
@@ -238,6 +270,16 @@ impl Parser {
         }
     }
 
+    /// Refuse, as unmodelled, an attribute the grammar allows here.
+    fn no_attribute(&self) -> Result<(), LoadError> {
+        match self.peek() {
+            Some(Tok::Word(w)) if ATTRIBUTES.contains(&w.as_str()) => {
+                Err(self.unmodelled(format!("attribute `{w}`")))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn word(&mut self) -> Result<String, LoadError> {
         match self.next()? {
             Tok::Word(w) => Ok(w),
@@ -338,10 +380,13 @@ impl Parser {
         while !self.eat("}") {
             match self.word()?.as_str() {
                 ".field" => {
+                    self.no_attribute()?;
                     if !self.eat_word("public") {
                         self.expect_word("private")?;
                     }
+                    self.no_attribute()?;
                     self.expect_word("static")?;
+                    self.no_attribute()?;
                     let ty = self.ty()?;
                     self.storable(&ty, "a field")?;
                     let name = self.name()?;
@@ -366,7 +411,21 @@ impl Parser {
                         ));
                     }
                     if is_entry {
-                        if entry.is_some() || method.ret != Ty::Void || !method.params.is_empty() {
+                        // ECMA-335 II §15.4.1.2: an entry point may also
+                        // return `int32` and take `string[]`. Valid, but not
+                        // what the back end writes.
+                        let args = Ty::Array(Box::new(Ty::String));
+                        let valid_ret = matches!(method.ret, Ty::Void | Ty::Int32);
+                        let valid_args = method.params.is_empty() || method.params == [args];
+                        let plain = method.ret == Ty::Void && method.params.is_empty();
+                        if entry.is_none() && valid_ret && valid_args && !plain {
+                            return Err(LoadError::Unmodelled {
+                                what: "an entry point other than `static void()`".into(),
+                                method: method.name,
+                                line: method.line,
+                            });
+                        }
+                        if entry.is_some() || !plain {
                             return Err(self.reject(
                                 LoadCode::BadEntryPoint,
                                 method.line,
@@ -588,10 +647,13 @@ impl Parser {
 
     fn method_body(&mut self, index: usize) -> Result<(Method, bool), LoadError> {
         let line = self.line();
+        self.no_attribute()?;
         if !self.eat_word("public") {
             self.expect_word("private")?;
         }
+        self.no_attribute()?;
         self.expect_word("static")?;
+        self.no_attribute()?;
         let ret = self.ty()?;
         if ret != Ty::Void {
             self.storable(&ret, "a method return")?;
@@ -599,7 +661,9 @@ impl Parser {
         let name = self.name()?;
         self.method = name.clone();
         let params = self.declarations()?;
+        self.no_attribute()?;
         self.expect_word("cil")?;
+        self.no_attribute()?;
         self.expect_word("managed")?;
         self.expect("{")?;
 
@@ -744,6 +808,15 @@ impl Parser {
         Ok(out)
     }
 
+    /// `ilasm` also takes `ldc.r8 1.5` and `float64(0x…)`; only the byte
+    /// form, which the back end writes, is modelled.
+    fn float_bytes(&mut self, n: usize) -> Result<Vec<u8>, LoadError> {
+        if matches!(self.peek(), Some(Tok::Word(_))) {
+            return Err(self.unmodelled("a floating-point literal not written as bytes"));
+        }
+        self.bytes(Some(n))
+    }
+
     /// `[instance] ret Owner::name(params)`, or a field reference without
     /// the parameter list.
     fn member(&mut self, at: (usize, usize), call: bool, line: u32) -> Result<(), LoadError> {
@@ -830,11 +903,11 @@ impl Parser {
             "ldc.i4.m1" => Op::LdcI4(-1),
             "ldc.i8" => Op::LdcI8(self.integer()?),
             "ldc.r4" => {
-                let b = self.bytes(Some(4))?;
+                let b = self.float_bytes(4)?;
                 Op::LdcR4(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             }
             "ldc.r8" => {
-                let b = self.bytes(Some(8))?;
+                let b = self.float_bytes(8)?;
                 Op::LdcR8(f64::from_le_bytes([
                     b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
                 ]))

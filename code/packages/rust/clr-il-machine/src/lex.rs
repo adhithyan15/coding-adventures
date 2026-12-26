@@ -32,13 +32,17 @@ fn syntax(line: u32, detail: &str) -> LoadError {
     }
 }
 
+fn unmodelled(line: u32, what: impl Into<String>) -> LoadError {
+    LoadError::Unmodelled {
+        what: what.into(),
+        method: String::new(),
+        line,
+    }
+}
+
 pub(crate) fn lex(source: &str) -> Result<Vec<(Tok, u32)>, LoadError> {
     if source.len() > MAX_SOURCE {
-        return Err(LoadError::Unmodelled {
-            what: "source larger than 4 MiB".into(),
-            method: String::new(),
-            line: 1,
-        });
+        return Err(unmodelled(1, "source larger than 4 MiB"));
     }
     let mut out = Vec::new();
     let mut line = 1u32;
@@ -52,6 +56,9 @@ pub(crate) fn lex(source: &str) -> Result<Vec<(Tok, u32)>, LoadError> {
                     chars.next();
                 }
             }
+            '/' if chars.peek() == Some(&'*') => {
+                return Err(unmodelled(line, "`/* */` comment"))
+            }
             '"' | '\'' => {
                 let mut s = String::new();
                 loop {
@@ -59,18 +66,21 @@ pub(crate) fn lex(source: &str) -> Result<Vec<(Tok, u32)>, LoadError> {
                         None | Some('\n') => return Err(syntax(line, "unterminated quoted text")),
                         Some(q) if q == c => break,
                         // ilasm escapes: \n \t \r, and any other character
-                        // stands for itself. Octal escapes and line
-                        // continuations are not modelled.
+                        // stands for itself. `\a \b \f \v`, octal escapes and
+                        // line continuations are not modelled: the back end
+                        // writes only `\t \n \r \\ \"`.
                         Some('\\') => match chars.next() {
                             Some('n') => s.push('\n'),
                             Some('t') => s.push('\t'),
                             Some('r') => s.push('\r'),
+                            Some(d @ ('a' | 'b' | 'f' | 'v')) => {
+                                return Err(unmodelled(line, format!("escape \\{d}")))
+                            }
                             Some(d) if d.is_ascii_digit() || d == '\n' => {
-                                return Err(LoadError::Unmodelled {
-                                    what: "octal or line-continuation escape".into(),
-                                    method: String::new(),
+                                return Err(unmodelled(
                                     line,
-                                })
+                                    "octal or line-continuation escape",
+                                ))
                             }
                             Some(d) => s.push(d),
                             None => return Err(syntax(line, "unterminated escape")),
@@ -121,6 +131,11 @@ pub(crate) fn lex(source: &str) -> Result<Vec<(Tok, u32)>, LoadError> {
                     chars.next();
                 }
                 out.push((Tok::Word(s), line));
+            }
+            // Valid somewhere in the `ilasm` grammar (generics, nested types,
+            // `+` in numbers and string concatenation), but not modelled.
+            other @ ('<' | '>' | '!' | '+' | '/' | '|' | '^' | '~') => {
+                return Err(unmodelled(line, format!("`{other}`")))
             }
             other => return Err(syntax(line, &format!("unexpected character {other:?}"))),
         }
