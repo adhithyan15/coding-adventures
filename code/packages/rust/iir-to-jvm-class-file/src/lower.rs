@@ -289,6 +289,7 @@ const AASTORE: u8 = 0x53;      // aastore          — array[index] ← referenc
 const ANEWARRAY: u8 = 0xBD;    // anewarray <cp>  — allocate reference array
 const IFNULL: u8 = 0xC6;       // ifnull  <off>   — branch if top is null
 const DUP: u8 = 0x59;          // dup              — duplicate TOS (any cat-1)
+const POP: u8 = 0x57;          // pop              — drop TOS (cat-1)
 #[allow(dead_code)]
 const SWAP: u8 = 0x5F;         // swap             — swap top two cat-1 values (future use)
 
@@ -585,6 +586,7 @@ fn decode_stack_effect(
         LALOAD | DALOAD => simple(1, 2, 2),
         BASTORE | IASTORE | FASTORE | AASTORE => simple(1, 3, 0),
         LASTORE | DASTORE => simple(1, 4, 0),
+        POP => simple(1, 1, 0),
         DUP => simple(1, 1, 2),
         DUP2 => simple(1, 2, 4),
         // `new`/`invokespecial`/`athrow` appear in one shape: every LANG83
@@ -785,6 +787,96 @@ fn build_print_str_method(cp: &mut ConstantPoolBuilder) -> Result<JvmMethodInfo,
     b.op_u16(GETSTATIC, out).op_u8(ALOAD, B).op(ICONST_0).op_u8(ALOAD, B).op(ARRAYLENGTH);
     b.op_u16(INVOKEVIRTUAL, write).op(RETURN);
     synthetic_method(cp, PRINT_STR_METHOD, PRINT_STR_DESCRIPTOR, b, 2)
+}
+
+// ---------------------------------------------------------------------------
+// LANG83 A3 — the host byte ops
+// ---------------------------------------------------------------------------
+
+const HOST_READ_METHOD: &str = "__iir_host_read_byte";
+const HOST_READ_DESCRIPTOR: &str = "(I)I";
+const HOST_WRITE_METHOD: &str = "__iir_host_write_byte";
+const HOST_WRITE_DESCRIPTOR: &str = "(J)V";
+const HOST_ENDED_FIELD: &str = "__iir_host_ended";
+
+/// `System.err.println("host: <code>"); System.exit(1);` — the typed failure of
+/// a compiled artifact. The caller still ends the method after it, because the
+/// verifier does not know that `exit` never returns.
+fn emit_host_failure(cp: &mut ConstantPoolBuilder, b: &mut Bytecode, code: &str) {
+    let err = cp.add_fieldref("java/lang/System", "err", "Ljava/io/PrintStream;");
+    let message = cp.add_string(&format!("host: {code}"));
+    let println = cp.add_methodref("java/io/PrintStream", "println", "(Ljava/lang/String;)V");
+    let exit = cp.add_methodref("java/lang/System", "exit", "(I)V");
+    b.op_u16(GETSTATIC, err).op_u16(LDC_W, message).op_u16(INVOKEVIRTUAL, println);
+    b.op(ICONST_1).op_u16(INVOKESTATIC, exit);
+}
+
+/// ```java
+/// private static int __iir_host_read_byte(int end) {
+///     if (System.out.checkError()) fail("WriteFailed");   // flushes
+///     System.err.flush();
+///     if (__iir_host_ended == 0) {
+///         int b = System.in.read();                        // raw bytes
+///         if (b >= 0) return b;
+///         __iir_host_ended = 1;
+///     }
+///     return end;
+/// }
+/// ```
+///
+/// An `IOException` from `read` is not caught (the class writer emits no
+/// exception tables): it ends the run with the JVM's own report and a non-zero
+/// status.
+fn build_host_read_byte_method(
+    cp: &mut ConstantPoolBuilder,
+    class_name: &str,
+) -> Result<JvmMethodInfo, IIRJvmError> {
+    let out = cp.add_fieldref("java/lang/System", "out", "Ljava/io/PrintStream;");
+    let err = cp.add_fieldref("java/lang/System", "err", "Ljava/io/PrintStream;");
+    let input = cp.add_fieldref("java/lang/System", "in", "Ljava/io/InputStream;");
+    let check_error = cp.add_methodref("java/io/PrintStream", "checkError", "()Z");
+    let flush = cp.add_methodref("java/io/PrintStream", "flush", "()V");
+    let read = cp.add_methodref("java/io/InputStream", "read", "()I");
+    let ended = cp.add_fieldref(class_name, HOST_ENDED_FIELD, "I");
+    let mut b = Bytecode::new();
+    b.op_u16(GETSTATIC, out).op_u16(INVOKEVIRTUAL, check_error).branch(IFNE, "failed");
+    b.op_u16(GETSTATIC, err).op_u16(INVOKEVIRTUAL, flush);
+    b.op_u16(GETSTATIC, ended).branch(IFNE, "end");
+    b.op_u16(GETSTATIC, input).op_u16(INVOKEVIRTUAL, read).op(DUP).branch(IFLT, "eof").op(IRETURN);
+    b.bind("eof").op(POP).op(ICONST_1).op_u16(PUTSTATIC, ended);
+    b.bind("end").op(ILOAD_0).op(IRETURN);
+    b.bind("failed");
+    emit_host_failure(cp, &mut b, "WriteFailed");
+    b.op(ILOAD_0).op(IRETURN);
+    synthetic_method(cp, HOST_READ_METHOD, HOST_READ_DESCRIPTOR, b, 1)
+}
+
+/// ```java
+/// private static void __iir_host_write_byte(long v) {
+///     if ((v >>> 8) != 0) { flush; throw Trap.Overflow; }  // negatives too
+///     System.out.write((int) v);
+///     if (System.out.checkError()) fail("WriteFailed");    // flushes
+/// }
+/// ```
+///
+/// `checkError` flushes, so every byte has reached the stream (or the failure
+/// has been reported) before this returns: nothing is left to lose at exit.
+fn build_host_write_byte_method(cp: &mut ConstantPoolBuilder) -> Result<JvmMethodInfo, IIRJvmError> {
+    let out = cp.add_fieldref("java/lang/System", "out", "Ljava/io/PrintStream;");
+    let write = cp.add_methodref("java/io/PrintStream", "write", "(I)V");
+    let check_error = cp.add_methodref("java/io/PrintStream", "checkError", "()Z");
+    let mut b = Bytecode::new();
+    b.op_u8(LLOAD, 0).op_u8(BIPUSH, 8).op(LUSHR).op(LCONST_0).op(LCMP).branch(IFEQ, "in_range");
+    let trap = lang83_trap_bytes(cp, interpreter_ir::exception_kind::TRAP_OVERFLOW);
+    b.code.extend_from_slice(&trap);
+    b.bind("in_range");
+    b.op_u16(GETSTATIC, out).op_u8(LLOAD, 0).op(L2I).op_u16(INVOKEVIRTUAL, write);
+    b.op_u16(GETSTATIC, out).op_u16(INVOKEVIRTUAL, check_error).branch(IFNE, "failed");
+    b.op(RETURN);
+    b.bind("failed");
+    emit_host_failure(cp, &mut b, "WriteFailed");
+    b.op(RETURN);
+    synthetic_method(cp, HOST_WRITE_METHOD, HOST_WRITE_DESCRIPTOR, b, 2)
 }
 
 // ---------------------------------------------------------------------------
@@ -5514,6 +5606,69 @@ fn lower_function(
             // after the flush, so earlier `System.out` output is never lost.
             // Class files are version 49, so the old type-inferring verifier
             // accepts the dead code after `athrow` without a StackMapTable.
+            // ── LANG83 A3: the host byte ops ────────────────────────────────
+            //
+            // Each is a call of a synthetic static method of this class (see
+            // `build_host_read_byte_method`), so the class needs no host
+            // support beyond `java.lang.System`.
+            "host_read_byte" => {
+                let end = interpreter_ir::host_ops::read_byte_end_value(instr).map_err(|fault| {
+                    IIRJvmError::InvalidOperand {
+                        function: fname.clone(),
+                        detail: format!("host_read_byte {fault}"),
+                    }
+                })?;
+                let dest_name = instr.dest.as_deref().ok_or_else(|| IIRJvmError::InvalidOperand {
+                    function: fname.clone(),
+                    detail: "host_read_byte requires a dest".to_string(),
+                })?;
+                let (dest_slot, dest_type) = lookup_var(dest_name)?;
+                // `end` is -1..=255 (the shared rules), so it is an `int`.
+                let end_index = cp.add_integer(end as i32);
+                code.push(LDC_W);
+                code.extend_from_slice(&end_index.to_be_bytes());
+                let method = cp.add_methodref(class_name, HOST_READ_METHOD, HOST_READ_DESCRIPTOR);
+                code.push(INVOKESTATIC);
+                code.extend_from_slice(&method.to_be_bytes());
+                if dest_type == JvmType::Long {
+                    code.push(I2L);
+                    emit_lstore(&mut code, dest_slot);
+                } else {
+                    emit_istore(&mut code, dest_slot);
+                }
+            }
+            "host_write_byte" => {
+                let operand = interpreter_ir::host_ops::write_byte_operand(instr).map_err(|fault| {
+                    IIRJvmError::InvalidOperand {
+                        function: fname.clone(),
+                        detail: format!("host_write_byte {fault}"),
+                    }
+                })?;
+                let literal = match operand {
+                    Operand::Int(n) => Some(*n),
+                    Operand::Bool(b) => Some(i64::from(*b)),
+                    Operand::Var(name) => {
+                        let (slot, ty) = lookup_var(name)?;
+                        emit_load_as_long(&mut code, slot, ty);
+                        None
+                    }
+                    other => {
+                        return Err(IIRJvmError::InvalidOperand {
+                            function: fname.clone(),
+                            detail: format!("host_write_byte takes an integer, got {other:?}"),
+                        })
+                    }
+                };
+                if let Some(n) = literal {
+                    let index = cp.add_long(n);
+                    code.push(LDC2_W);
+                    code.extend_from_slice(&index.to_be_bytes());
+                }
+                let method = cp.add_methodref(class_name, HOST_WRITE_METHOD, HOST_WRITE_DESCRIPTOR);
+                code.push(INVOKESTATIC);
+                code.extend_from_slice(&method.to_be_bytes());
+            }
+
             "trap" => {
                 let kind = match instr.srcs.as_slice() {
                     [Operand::Str(k)] if interpreter_ir::exception_kind::is_trap_kind(k) => k.clone(),
@@ -6626,7 +6781,15 @@ pub fn lower_iir_to_jvm(
     // `global_load`/`global_store` emits `getstatic`/`putstatic` of the right
     // `Fieldref`. Field name is index-based (`G_0`, `G_1`, …) so an arbitrary
     // source identifier can never form an invalid or colliding JVM field name.
-    let (globals, global_fields) = collect_global_fields(module);
+    let (globals, mut global_fields) = collect_global_fields(module);
+    // LANG83 A3: end of input is sticky, so a class that reads remembers it.
+    if module_uses_op(module, "host_read_byte") {
+        global_fields.push(JvmFieldInfo {
+            access_flags: ACC_PRIVATE | ACC_STATIC,
+            name: HOST_ENDED_FIELD.to_string(),
+            descriptor: "I".to_string(),
+        });
+    }
 
     // ── Step 3: lower each function ───────────────────────────────────────────
     let mut methods: Vec<JvmMethodInfo> = Vec::new();
@@ -6682,6 +6845,24 @@ pub fn lower_iir_to_jvm(
             });
         }
         methods.push(build_print_str_method(&mut cp)?);
+    }
+
+    // ── Step 3e: LANG83 A3 host byte methods ─────────────────────────────────
+    for (op, name) in [("host_read_byte", HOST_READ_METHOD), ("host_write_byte", HOST_WRITE_METHOD)] {
+        if !module_uses_op(module, op) {
+            continue;
+        }
+        if module.functions.iter().any(|f| f.name == name) {
+            return Err(IIRJvmError::InvalidOperand {
+                function: name.to_string(),
+                detail: format!("a module function may not take the synthetic method name {name}"),
+            });
+        }
+        methods.push(if name == HOST_READ_METHOD {
+            build_host_read_byte_method(&mut cp, &config.class_name)?
+        } else {
+            build_host_write_byte_method(&mut cp)?
+        });
     }
 
     // The class-level entries (fields, the class's own name) must fit too.
