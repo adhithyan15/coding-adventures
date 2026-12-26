@@ -201,6 +201,13 @@ impl<M: LogMedium> Log<M> {
         // Numbers in what is dropped are spent: the mark record carries on
         // from the highest of them.
         analysis.last_lsn = analysis.last_lsn.max(newest_lsn(&mut reader)?);
+        // `Full` must leave the medium as it was, so make sure now that there
+        // is a number for the mark, one for a closing `SNAP_END`, and one more.
+        let numbers = if analysis.close_snapshot { 3 } else { 2 };
+        analysis
+            .last_lsn
+            .checked_add(numbers)
+            .ok_or(LogError::Full)?;
         sync_all(reader.medium, &analysis.kept)?;
         let mark = Self::existing_mark(&mut reader, &analysis)?;
         if mark == Mark::Missing {
@@ -299,6 +306,14 @@ impl<M: LogMedium> Log<M> {
                 break;
             }
         }
+        // Before the first mutation, which may be the erase below.
+        let generation = match last {
+            Some(s) => s.header.generation,
+            // No valid prefix: any unused number will do.
+            None => Self::newest_generation(reader)?,
+        }
+        .checked_add(1)
+        .ok_or(LogError::Full)?;
         let index = match free {
             Some(index) => index,
             None => {
@@ -315,13 +330,6 @@ impl<M: LogMedium> Log<M> {
                 spare
             }
         };
-        let generation = match last {
-            Some(s) => s.header.generation,
-            // No valid prefix: any unused number will do.
-            None => Self::newest_generation(reader)?,
-        }
-        .checked_add(1)
-        .ok_or(LogError::Full)?;
         let flags = if analysis.close_snapshot {
             FLAG_SNAPSHOT | FLAG_SALVAGED
         } else {
@@ -420,7 +428,10 @@ impl<M: LogMedium> Log<M> {
         // What is erased below is chosen by what was just read, and some of
         // that may exist only in a cache (a process died between an append and
         // its sync). Make every segment the decision rests on durable first.
-        sync_all(reader.medium, &analysis.kept)?;
+        // An interrupted snapshot is about to be erased. Its numbers were
+        // handed out, so how far they went must be written down afterwards.
+        let forgetting =
+            analysis.abandoned_snapshot && analysis.last_lsn > analysis.lsn_before_snapshot;
         // A salvage may have died between its header and its mark record.
         // Write the record before anything is erased on the header's word.
         let bare = match analysis.kept.last() {
@@ -434,6 +445,22 @@ impl<M: LogMedium> Log<M> {
         };
         if bare {
             analysis.last_lsn = analysis.last_lsn.max(newest_lsn(&mut reader)?);
+        }
+        // `Full` must leave the medium as it was: check the numbers that the
+        // writes below will take before the first of them, and before erasing.
+        let writes = bare || forgetting;
+        analysis
+            .last_lsn
+            .checked_add(1 + u64::from(writes))
+            .ok_or(LogError::Full)?;
+        if let Some(last) = analysis.kept.last() {
+            last.header
+                .generation
+                .checked_add(u64::from(forgetting))
+                .ok_or(LogError::Full)?;
+        }
+        sync_all(reader.medium, &analysis.kept)?;
+        if bare {
             Self::append_to_last(&mut medium, limits, layout, &mut analysis, KIND_MARK)?;
         }
         let mut reader = Reader {
@@ -453,8 +480,7 @@ impl<M: LogMedium> Log<M> {
         let mut log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
         // An interrupted snapshot has just been erased. Its numbers were handed
         // out, so remember how far they went.
-        if !bare && analysis.abandoned_snapshot && analysis.last_lsn > analysis.lsn_before_snapshot
-        {
+        if forgetting && !bare {
             log.write_record(KIND_MARK, &[], 0, false)?;
         }
         // An unanswered discard outranks an abandoned snapshot: reporting the
@@ -597,7 +623,9 @@ impl<M: LogMedium> Log<M> {
     /// A snapshot always begins in a fresh segment.
     fn begin_snapshot(&mut self, started: &mut bool) -> Result<(), LogError<M::Error>> {
         if !*started {
-            if self.free_segments() == 0 {
+            // No free segment, or no number for the first record: say so before
+            // a header is written.
+            if self.free_segments() == 0 || self.next_lsn == u64::MAX {
                 return Err(LogError::Full);
             }
             *started = true;
