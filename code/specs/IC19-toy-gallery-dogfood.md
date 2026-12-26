@@ -140,8 +140,8 @@ must rename the crates.io one.)
    change, PR #23315, also follows). No build dependency. PR lane.
 2. **Out-of-process oracles** in the nightly job: system programs, run as
    child processes, never linked. `djpeg`, `cjpeg`, `jpegtran`
-   (`libjpeg-turbo-progs`); `gif2rgb`, `giftext` (`giflib-tools`);
-   `pngtopnm`, `tifftopnm`, `bmptopnm` (`netpbm`); `dwebp`, `cwebp` (`webp`).
+   (`libjpeg-turbo-progs`); `giftext` (`giflib-tools`);
+   `giftopnm`, `pngtopnm`, `tifftopnm`, `bmptopnm` (`netpbm`); `dwebp`, `cwebp` (`webp`).
    The dependency script inventories package-manager ecosystems, not apt
    tools, so CI would accept this; B06 still counts tools as dependencies, so
    the apt list in nightly CI is pending the owner (section 8). Pin versions
@@ -152,6 +152,21 @@ must rename the crates.io one.)
 
 A required tool that is missing is a **failure** of that lane, never a skip
 (CI-S15).
+
+**Which program may judge a GIF.** Not `gif2rgb`: it composites every frame,
+writes the palette colour where a pixel is transparent and applies the last
+image's colour table to the whole screen, so real files give false mismatches
+(found while building the nightly corpus). The process oracle runs
+`giftext` for the screen size and the first image's position,
+`giftopnm -image=1` for its colours, and `giftopnm -image=1 -alphaout=-` for
+its transparency mask. The reference is the logical screen, transparent black,
+with the first image placed on it. `image-codec-gif` returns the image
+rectangle, not the screen, so a first image that does not cover the screen will
+be reported as a mismatch; that is a decoder gap, not an oracle one.
+
+`djpeg` exit 1 (gave up) and exit 2 (decoded with warnings) both mean "the
+reference says damaged", never `inconclusive`. A file `djpeg -rgb` cannot
+convert at all (CMYK, for example) therefore counts as damaged too.
 
 **Comparison rules** (in `image-oracle`, one table, reviewed):
 
@@ -361,7 +376,9 @@ Sizes are rough non-test plus test Rust lines.
   (72 files, well under 1 MB with compressed references), and a GIF set from an
   independent encoder crossing LZW width boundaries.
 - Relations M7 and M9; panic and limit invariants; the negative controls of 3e.
-- `image-oracle-process` with `djpeg` and `gif2rgb` only.
+- `image-oracle-process` with `djpeg`, `giftext` and `giftopnm` only.
+- Two GIF behaviour fixtures: a transparent colour, and two frames (listed as
+  unsupported; the reference is the first frame).
 
 ### P0b: real photographs, nightly (after the owner's decisions, section 8)
 - A nightly job over the five Cauliflower zips, with `djpeg`.
@@ -397,6 +414,18 @@ campaigns; a camera EXIF set.
 
 ### P3: Mosaic UI
 After UI88 and a `files.open` that returns bytes.
+
+### What P0 built differently
+
+- M7 compares a prefix flagged as damaged with the full decode by dimensions
+  only, not row by row. A panic on the full file is `crash`.
+- The support matrix in P0 is the `supported` column of the fixture manifest;
+  `support.json`, goldens and the finding directories of section 6 are later
+  work, and the reviewed list is `known.tsv`.
+- `check` reads committed reference pixels unless a decoder path is given.
+- P0 exports PNG only and never re-reads its own export as evidence.
+- A declared-size guard runs before any decoder, because the decoders on main
+  allocate from the header.
 
 ## 8. Decisions
 
