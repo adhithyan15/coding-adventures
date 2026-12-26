@@ -5,15 +5,15 @@
 //!
 //! For every program in the corpus it asks the **reference interpreter**
 //! (`nib-semantics`, an independent implementation of NIB00) what the program
-//! means, then runs the program through the compiler and each of the eight
-//! backends (native, LLVM, WASM, JVM, CLR, BEAM, the VM and the JIT) and
-//! compares.  The result of every `(program, column)` cell is classified and
+//! means, then runs the program through the compiler and each of the nine
+//! backends (native, LLVM, WASM, JVM, CLR, BEAM, the VM, the JIT and RV32I on
+//! `riscv-simulator`) and compares.  The result of every `(program, column)` cell is classified and
 //! written to a **ledger** that is committed to the repository.
 //!
 //! ```text
 //!   corpus/*.nib ──► oracle (r, S) ──┐
 //!        │                           ├─► compare ─► class per cell ─► ledger
-//!        └─► frontend ─► IIR ─► 8 backends ┘
+//!        └─► frontend ─► IIR ─► 9 backends ┘
 //! ```
 //!
 //! Read these modules in this order:
@@ -21,7 +21,7 @@
 //! 1. `corpus.rs`: what programs there are and where they come from;
 //! 2. `observe.rs`: how `(r, S)` is read from a backend (the statics have no
 //!    output channel, so the program is rewritten to compare them in-source);
-//! 3. `runners.rs`: the eight backend runners;
+//! 3. `runners.rs`: the nine backend runners;
 //! 4. `ledger.rs`: classes, the ledger, the tables;
 //! 5. `defects.rs`: which issue explains each failing cell.
 //!
@@ -93,12 +93,17 @@ enum Job<'a> {
 /// Evaluate every cell, in parallel.  The subprocess backends spend nearly all
 /// their time waiting on `clang`, `java`, `dotnet` and `erl`, so a few worker
 /// threads are enough to use the machine.
-fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, committed: Option<&serde_json::Value>) -> Cells {
+fn evaluate(
+    entries: &[Entry],
+    prepared: &BTreeMap<String, Prepared>,
+    committed: Option<&serde_json::Value>,
+    columns: Option<&str>,
+) -> Cells {
     let mut jobs: Vec<Job> = Vec::new();
     for e in entries {
         match e.kind {
             Kind::Run => {
-                for b in Backend::ALL {
+                for b in Backend::ALL.into_iter().filter(|b| columns.is_none_or(|c| c == b.name())) {
                     jobs.push(Job::Run(e, &prepared[&e.id], b));
                 }
             }
@@ -273,7 +278,7 @@ fn regressions(old: &serde_json::Value, new: &serde_json::Value) -> Vec<String> 
 ///
 /// `lang_matrix` skips an absent toolchain but holds a column to a floor
 /// wherever its toolchain is present (`proven_columns_do_not_silently_skip`):
-/// the in-process columns (wasm, vm, jit) are always required, and so is native
+/// the in-process columns (wasm, vm, jit, riscv32) are always required, and so is native
 /// on x86-64 Linux and macOS.  `NIB_CONFORMANCE_REQUIRE_TOOLS` adds columns:
 /// a comma-separated list of column names, or `all`.
 fn required_columns() -> Vec<String> {
@@ -284,7 +289,7 @@ fn required_columns() -> Vec<String> {
 /// The always-required columns plus the ones `extra` names.  An unknown name is
 /// an error: a typo must not silently require nothing.
 fn parse_required(extra: &str) -> Result<Vec<String>, String> {
-    let mut cols: Vec<String> = ["wasm", "vm", "jit"].iter().map(|s| s.to_string()).collect();
+    let mut cols: Vec<String> = ["wasm", "vm", "jit", "riscv32"].iter().map(|s| s.to_string()).collect();
     // native is required where the ledger's native column was recorded: an
     // x86-64 Linux or macOS host (see `runners::tool_missing`, #21688).
     if cfg!(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64")) {
@@ -330,7 +335,8 @@ fn nib_conformance_ratchet() {
     let started = std::time::Instant::now();
     let mut entries = corpus::load();
     // Development aid, not a mode of the ratchet: `NIB_CONFORMANCE=probe` with
-    // `NIB_CONFORMANCE_FILTER=<substring>` runs only the matching rows and
+    // `NIB_CONFORMANCE_FILTER=<substring>` runs only the matching rows (and
+    // `NIB_CONFORMANCE_COLUMN=<name>` only that run column) and
     // prints every cell with its diagnostic.  It never passes or fails.
     let probe = std::env::var("NIB_CONFORMANCE").is_ok_and(|v| v == "probe");
     if probe {
@@ -347,7 +353,9 @@ fn nib_conformance_ratchet() {
     // `check` compares against and `gen` guards.
     let committed_text = std::fs::read_to_string(dir.join(RESULTS)).ok();
     let committed: Option<serde_json::Value> = committed_text.as_deref().and_then(|t| serde_json::from_str(t).ok());
-    let cells = evaluate(&entries, &prepared, committed.as_ref());
+    // Only `probe` may narrow the columns: the ratchet always runs all nine.
+    let column = if probe { std::env::var("NIB_CONFORMANCE_COLUMN").ok() } else { None };
+    let cells = evaluate(&entries, &prepared, committed.as_ref(), column.as_deref());
     if probe {
         for e in &entries {
             for (col, c) in &cells[&e.id] {

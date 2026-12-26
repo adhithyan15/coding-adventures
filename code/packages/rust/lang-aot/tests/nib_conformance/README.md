@@ -2,8 +2,8 @@
 
 A differential harness: the Nib reference interpreter (`nib-semantics`, an
 independent implementation of `code/specs/NIB00-nib-language.md`) against the
-compiler and **every backend**: native, LLVM, WASM, JVM, CLR, BEAM, the VM and
-the JIT. Issue #21487, part of epic #21471 (*Nib should be provably compiled to
+compiler and **every backend**: native, LLVM, WASM, JVM, CLR, BEAM, the VM,
+the JIT and RV32I on `riscv-simulator`. Issue #21487, part of epic #21471 (*Nib should be provably compiled to
 all backends; don't stop at "support exists"*).
 
 It lives in `lang-aot` as `tests/nib_conformance.rs` and this directory. It
@@ -60,6 +60,15 @@ returns (0 for a void `main`), and `S`, the final value of every `static`.
 
 The edge-biased bundles (`edge.rs`) put every operator result in its own static,
 so the whole operator table is compared at full width.
+
+## The `riscv32` column
+
+The image `compile_file_to_riscv32_bin` writes is loaded at address 0 of
+`riscv-simulator` and run until it halts; `r` is register `a0`, unmasked. The
+exit service (status 2, a memory or stack fault) is a `crash`, never a result.
+An image too large to leave 16 KiB of stack below 64 KiB runs on a 4 MiB
+machine whose loader sets `sp`, which the entry stub preserves. The step budget
+is 20,000,000: the longest corpus row takes 3,659,051 instructions.
 
 ## Classes
 

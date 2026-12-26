@@ -65,6 +65,10 @@ struct Found {
 }
 
 const FOUND: &[Found] = &[
+    // #23340: the RV32I starter ABI passes arguments in a0..a7 only, and a Nib
+    // parameter takes two of them, so more than four is a typed refusal.
+    Found { issue: 23340, program: "audit-fn-7-params", backends: &["riscv32"], classes: &[CompileError], detail: Some("riscv32-emit") },
+    Found { issue: 23340, program: "audit-fn-10-params-weighted", backends: &["riscv32"], classes: &[CompileError], detail: Some("riscv32-emit") },
     // #21502: u8 subtraction is not wrapped to 8 bits (visible once `r` is read at full width).
     Found { issue: 21502, program: "spec-n6-evaluation-order-01", backends: ANY, classes: &[WrongResult], detail: None },
     // #21503: `x == 15 + 1` with x: u4 (literal sibling arithmetic is not wrapped).
