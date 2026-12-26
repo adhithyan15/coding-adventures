@@ -72,14 +72,18 @@ pub trait AgentHost {
     fn binding(&self, id: NodeId) -> Option<EventName>;
     /// Give `id` keyboard focus on behalf of `actor`, who is always an agent.
     ///
-    /// The host **must remember** that an agent put focus there, and dispatch
-    /// the person's next key activation as [`Actor::PersonAtAgentFocus`].
-    /// Relative navigation (Tab, Shift-Tab, arrow keys) does **not** clear the
-    /// mark, since where it lands depends on where the agent left focus. Only
-    /// two things clear it: the person placing focus absolutely (pointing at
-    /// a target), or that first key activation, itself sent as marked.
-    /// Otherwise an agent chooses what a person's Enter does, under the
-    /// person's name.
+    /// The host **must remember** that an agent put focus there. The mark
+    /// lasts until the person places focus **absolutely** (pointing at a
+    /// target, or a screen reader moving its cursor), and every key activation
+    /// in between is dispatched as [`Actor::PersonAtAgentFocus`].
+    ///
+    /// A host **must never clear the mark on an activation**: an app may
+    /// answer the first with no more than a prompt, and the next Enter, or the
+    /// same key repeating, would pass for a person's choice. Nor may it clear
+    /// it on relative navigation (Tab, Shift-Tab, arrow keys), since where
+    /// that lands depends on where the agent left focus, or on any change the
+    /// app makes. Otherwise an agent chooses what a person's Enter does, under
+    /// the person's name.
     fn focus(&mut self, id: NodeId, actor: &Actor<AgentStamp>) -> Result<(), HostFault>;
     /// Hand `event` to the app core, saying who caused it. A failure is final:
     /// the surface never retries.

@@ -152,6 +152,8 @@ pub enum KitError {
     LogFull,
     /// The node is not a button.
     NotPressable,
+    /// The node cannot take keyboard focus now.
+    NotFocusable,
 }
 
 impl fmt::Display for KitError {
@@ -162,6 +164,7 @@ impl fmt::Display for KitError {
             KitError::Sink(refused) => write!(f, "{refused}"),
             KitError::LogFull => f.write_str("the record log is full"),
             KitError::NotPressable => f.write_str("the node cannot be pressed"),
+            KitError::NotFocusable => f.write_str("the node cannot be focused"),
         }
     }
 }
@@ -183,9 +186,11 @@ pub struct Mounted<C, S> {
     buttons: Vec<NodeId>,
     on_click: BTreeMap<NodeId, EventName>,
     focused: Option<NodeId>,
-    /// The grant under which an agent last placed focus, until the person's
-    /// next key activation. Tab does not clear it: Tab is **relative**, so
-    /// where it lands still depends on where the agent left focus.
+    /// The grant under which an agent last placed focus. Only the person
+    /// placing focus absolutely ([`Mounted::focus_by_person`]) clears it:
+    /// not Tab, which is relative to where the agent left focus, and not an
+    /// activation, which the app may have answered with no more than a
+    /// prompt.
     agent_focus: Option<GrantId>,
     log: Vec<Record>,
     clock: C,
@@ -326,11 +331,10 @@ impl<C: RecordClock, S> Mounted<C, S> {
     }
 
     /// Press a key. `Enter` and `Space` press the focused button and return
-    /// what that did; with nothing focused they do nothing. The first
-    /// activation after an agent placed focus says so
-    /// ([`Actor::PersonAtAgentFocus`]), however far the person has Tabbed
-    /// since. This fake has no input by which a person places focus
-    /// absolutely; a real host may clear its mark on one.
+    /// what that did; with nothing focused they do nothing. Once an agent has
+    /// placed focus, **every** activation says so
+    /// ([`Actor::PersonAtAgentFocus`]) until
+    /// [`Mounted::focus_by_person`].
     pub fn key<A>(&mut self, key: Key) -> Result<Option<Press>, KitError>
     where
         S: DispatchSink<A>,
@@ -362,15 +366,25 @@ impl<C: RecordClock, S> Mounted<C, S> {
                     ),
                     None => (Actor::Person, RecordedBy::Person),
                 };
-                let pressed = self.press_as(id, actor, by)?;
-                // The person has now acted knowing where focus was. A failed
-                // or ignored activation is not that: the mark stays.
-                if pressed == Press::Dispatched {
-                    self.agent_focus = None;
-                }
-                Ok(Some(pressed))
+                self.press_as(id, actor, by).map(Some)
             }
         }
+    }
+
+    /// The person places focus **absolutely**: click-to-focus, or a screen
+    /// reader moving its cursor to an element it has read out. The target is
+    /// their own choice, so this, and nothing else, clears the mark an agent
+    /// left. Nothing is activated.
+    ///
+    /// Only for the code that stands for the person's input. An element Tab
+    /// could not reach is refused, and then nothing changes.
+    pub fn focus_by_person(&mut self, id: NodeId) -> Result<(), KitError> {
+        if !self.focus_order().contains(&id) {
+            return Err(KitError::NotFocusable);
+        }
+        self.set_focus(Some(id))?;
+        self.agent_focus = None;
+        Ok(())
     }
 
     /// Move focus, keeping the `focused` state in the tree in step.

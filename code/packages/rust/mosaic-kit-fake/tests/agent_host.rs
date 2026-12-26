@@ -14,7 +14,8 @@ use mosaic_host_vectors::schema::{
 };
 use mosaic_kit::{authored_name, Actor, DispatchSink, EventName, SinkRefused};
 use mosaic_kit_fake::{
-    AgentDriver, ClockFault, InputDriver, Key, Mounted, Press, RecordKind, RecordedBy, MAX_RECORDS,
+    AgentDriver, ClockFault, InputDriver, Key, KitError, Mounted, Press, RecordKind, RecordedBy,
+    MAX_RECORDS,
 };
 use mosaic_semantics::{ActionKind, Limits, NodeId, RiskClass};
 
@@ -297,7 +298,7 @@ fn a_focus_only_safe_grant_cannot_redirect_a_persons_enter() {
 /// Even with a grant that may aim focus, the press that follows is not a
 /// plain `Person`: the person chose the key, not the target.
 #[test]
-fn a_key_on_agent_placed_focus_says_so_until_one_activation() {
+fn a_key_on_agent_placed_focus_says_so_until_the_person_places_it() {
     let (mut ui, sink, cancel, delete) = two_buttons();
     let mut grant = narrow(
         vec![ActionKind::Invoke, ActionKind::Focus],
@@ -321,10 +322,13 @@ fn a_key_on_agent_placed_focus_says_so_until_one_activation() {
     let person = ("Person".to_owned(), RecordedBy::Person);
 
     focus(&mut ui, delete);
-    // A pointer names its own target, and is not the keyboard's activation.
+    // A pointer press names its own target, and moves no focus.
     ui.host_mut().press::<AgentStamp>(cancel).unwrap();
     assert_eq!(ui.host().log().last().unwrap().by, RecordedBy::Person);
     assert_eq!(enter(&mut ui, Key::Space), marked);
+    assert_eq!(enter(&mut ui, Key::Enter), marked);
+    // The person places focus where it already is: now it is their choice.
+    ui.host_mut().focus_by_person(delete).unwrap();
     assert_eq!(enter(&mut ui, Key::Enter), person);
     // Focus where the person already is was not placed by the agent.
     focus(&mut ui, delete);
@@ -333,9 +337,18 @@ fn a_key_on_agent_placed_focus_says_so_until_one_activation() {
     // happened before: the mark stays.
     focus(&mut ui, cancel);
     ui.host_mut().set_disabled(cancel, true).unwrap();
+    // A placement that cannot happen changes nothing, the mark included.
+    assert_eq!(
+        ui.host_mut().focus_by_person(cancel),
+        Err(KitError::NotFocusable)
+    );
     ui.host_mut().set_disabled(cancel, false).unwrap();
     ui.host_mut().key::<AgentStamp>(Key::Tab).unwrap();
     assert_eq!(enter(&mut ui, Key::Enter), marked);
+    // Placing focus elsewhere moves it, and Enter goes there unmarked.
+    ui.host_mut().focus_by_person(delete).unwrap();
+    assert_eq!(ui.host().focused(), Some(delete));
+    assert_eq!(enter(&mut ui, Key::Enter), person);
 }
 
 #[derive(Clone, Default)]
@@ -353,7 +366,7 @@ impl DispatchSink<AgentStamp> for Refusing {
     }
 }
 
-/// A refused activation did not happen, so the retry is still marked.
+/// A refused activation is retried, and is still marked.
 #[test]
 fn a_refused_activation_keeps_the_mark() {
     let sink = Refusing::default();
@@ -398,9 +411,9 @@ fn relative_navigation_after_agent_focus_is_still_marked() {
             &("onDeleteAll".to_owned(), "PersonAtAgentFocus".to_owned()),
             "{key:?}"
         );
-        // That was the person's first activation: the next one is theirs.
+        // An activation does not spend the mark.
         ui.host_mut().key::<AgentStamp>(Key::Enter).unwrap();
-        assert_eq!(sink.0.borrow().last().unwrap().1, "Person");
+        assert_eq!(sink.0.borrow().last().unwrap().1, "PersonAtAgentFocus");
     }
 }
 
@@ -421,4 +434,38 @@ fn a_dispatch_is_logged_as_the_actor_it_was_given() {
     );
     screen.dispatch(id, &event, &Actor::Person).unwrap();
     assert_eq!(screen.log().last().unwrap().by, RecordedBy::Person);
+}
+
+/// Final review LOW-A: an accepted activation does not spend the mark. An app
+/// may answer the first marked Enter with a prompt, and a second Enter (or a
+/// key repeating) must not then pass for a person's choice.
+#[test]
+fn no_activation_clears_the_mark() {
+    let (mut ui, sink, _, delete) = two_buttons();
+    let mut grant = narrow(
+        vec![ActionKind::Invoke, ActionKind::Focus],
+        RiskClass::Irreversible,
+    );
+    assert_eq!(
+        ui.act(&mut grant, delete, ActionKind::Focus),
+        Ok(ActOutcome::Done)
+    );
+    let keys = [
+        Key::Enter,
+        Key::Enter,
+        Key::Space,
+        Key::Tab,
+        Key::Enter,
+        Key::Tab,
+        Key::Enter,
+    ];
+    for key in keys {
+        ui.host_mut().key::<AgentStamp>(key).unwrap();
+    }
+    let seen = sink.0.borrow();
+    assert_eq!(seen.len(), 5);
+    assert!(
+        seen.iter().all(|(_, who)| who == "PersonAtAgentFocus"),
+        "{seen:?}"
+    );
 }
