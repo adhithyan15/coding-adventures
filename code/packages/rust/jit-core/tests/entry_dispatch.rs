@@ -422,3 +422,110 @@ fn hitting_the_cap_is_an_error_and_a_reported_tier_limit() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// The compiled entry runs only where it agrees with the interpreter
+// ---------------------------------------------------------------------------
+
+/// `main(x: ty) -> ty`, returning `x`, or `x + 1` when `plus_one`.
+fn unary(ty: &str, plus_one: bool) -> IIRFunction {
+    let mut body = Vec::new();
+    if plus_one {
+        body.push(ins("add", Some("y"), vec![v("x"), Operand::Int(1)], ty));
+    }
+    let out = if plus_one { "y" } else { "x" };
+    body.push(ins("ret", None, vec![v(out)], ty));
+    let mut f = IIRFunction::new("main", vec![("x".into(), ty.into())], ty, body);
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+/// The same call on a plain VM and through the JIT, with the JIT's report.
+fn both(
+    new_vm: fn() -> VMCore,
+    f: IIRFunction,
+    args: &[Value],
+) -> (String, String, jit_core::JitReport) {
+    let show = |r: Result<Option<Value>, VMError>| format!("{r:?}");
+    let mut module = module_of(vec![f]);
+    let interpreted = show(new_vm().execute(&mut module.clone(), "main", args));
+    let mut vm = new_vm();
+    let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+    let compiled = show(jit.execute_with_jit(&mut vm, &mut module, "main", args));
+    (interpreted, compiled, jit.report())
+}
+
+#[test]
+fn arguments_the_signature_does_not_declare_run_interpreted() {
+    let cases: Vec<(&str, IIRFunction, Vec<Value>)> = vec![
+        ("no argument, x + 1", unary("i64", true), vec![]),
+        ("no argument, x", unary("i64", false), vec![]),
+        ("bool to i64", unary("i64", true), vec![Value::Bool(true)]),
+        ("float to i64", unary("i64", true), vec![Value::Float(2.5)]),
+        ("int to bool", unary("bool", false), vec![Value::Int(5)]),
+        ("one too many", unary("i64", false), vec![Value::Int(1), Value::Int(2)]),
+    ];
+    for (name, f, args) in cases {
+        let (interpreted, compiled, report) = both(VMCore::new, f, &args);
+        assert_eq!(interpreted, compiled, "{name}");
+        let main = report.function("main").unwrap();
+        assert_eq!(main.entry_fallback, Some(RefusalReason::EntryArgumentsMismatch), "{name}");
+        assert_eq!((main.compiled_entries, main.interpreted_after_compile), (0, 1), "{name}");
+    }
+}
+
+#[test]
+fn declared_arguments_still_run_compiled() {
+    for (ty, arg) in [
+        ("i64", Value::Int(41)),
+        ("u8", Value::Int(200)),
+        ("u8", Value::Int(300)),
+        ("i8", Value::Int(127)),
+        ("bool", Value::Bool(true)),
+        ("f64", Value::Float(2.5)),
+    ] {
+        let (interpreted, compiled, report) = both(VMCore::new, unary(ty, false), std::slice::from_ref(&arg));
+        assert_eq!(interpreted, compiled, "{ty} {arg:?}");
+        assert_eq!(report.tier(), ExecutionTier::Compiled, "{ty} {arg:?}");
+        assert_eq!(report.function("main").unwrap().entry_fallback, None);
+    }
+}
+
+#[test]
+fn a_function_that_can_fall_off_its_end_is_not_compiled() {
+    let mut f = IIRFunction::new(
+        "main",
+        vec![],
+        "void",
+        vec![ins("const", Some("v"), vec![Operand::Int(1)], "i64")],
+    );
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    let (interpreted, compiled, report) = both(VMCore::new, f, &[]);
+    assert_eq!(interpreted, "Ok(None)");
+    assert_eq!(compiled, interpreted);
+    let main = report.function("main").unwrap();
+    assert_eq!(main.refusal, Some(RefusalReason::MayFallOffEnd));
+}
+
+#[test]
+fn a_u8_wrap_vm_runs_nothing_compiled() {
+    let (interpreted, compiled, report) =
+        both(VMCore::with_u8_wrap, unary("i64", true), &[Value::Int(299)]);
+    assert_eq!(interpreted, "Ok(Some(Int(44)))");
+    assert_eq!(compiled, interpreted);
+    let main = report.function("main").unwrap();
+    assert_eq!(main.refusal, Some(RefusalReason::VmModeNotSupportedByTier));
+}
+
+#[test]
+fn a_lifted_limit_is_no_longer_the_reason() {
+    let mut module = module_of(vec![partially_typed_sum_loop(5)]);
+    let (mut vm, mut jit) = engine();
+    vm.max_instructions = Some(1_000_000);
+    jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+    vm.max_instructions = None;
+    jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+    let report = jit.report();
+    let reason = &report.function("main").unwrap().refusal;
+    assert!(matches!(reason, Some(RefusalReason::NotPromoted { .. })), "{reason:?}");
+}
