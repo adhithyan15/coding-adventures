@@ -1208,6 +1208,15 @@ runs, from the head, the tests of `kiln-plugin`, of the npm plugin by name, and
 Kiln's pilot tests. Gate paths are read from Kiln's `go.mod` in both trees,
 with the fixed directories of §5.1.
 
+**Known gap: reading what a `BUILD` line left, on Windows (CWE-367, CWE-59).**
+The gate looks at a report file, opens it and looks at the handle again. On
+Linux and macOS the open also refuses a link (`O_NOFOLLOW`) and does not block
+on a pipe (`O_NONBLOCK`). On Windows both flags are zero, so a process that
+outlived its `BUILD` line can swap the file for a link between the look and the
+open, and the gate reads the link's target if it is a regular file of a
+bounded size. It is read as a test report and nothing more; the race is not
+closed.
+
 **Required actions today.** The `sabotage` action of §3.5 is not wired yet: the
 preload is in test-bootstrap, but no rule of the plugin runs it. lz77's marker
 lists the actions that exist. Wiring it, and adding it to the marker, is owed

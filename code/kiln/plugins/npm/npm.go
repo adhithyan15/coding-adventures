@@ -125,8 +125,13 @@ type manifest struct {
 	Name            string
 	Dependencies    map[string]string
 	DevDependencies map[string]string
-	Redirects       bool // it has "exports" or "imports"
+	Others          []otherSpec // every spec a further field gives a name
+	Redirects       bool        // it has "exports" or "imports"
 }
+
+// otherSpec is a spec that a field other than "dependencies" and
+// "devDependencies" gives a name.  The field is one of three fixed words.
+type otherSpec struct{ field, name, spec string }
 
 var manifestKeys = []string{"name", "dependencies", "devDependencies", "optionalDependencies",
 	"peerDependencies", "bundleDependencies", "overrides", "workspaces", "scripts", "type",
@@ -151,7 +156,73 @@ func readManifest(read kp.Reader, name string) (manifest, error) {
 	if m.DevDependencies, err = stringMap(o, "devDependencies"); err != nil {
 		return m, errors.New(name + ": " + err.Error())
 	}
+	for _, field := range []string{"optionalDependencies", "peerDependencies"} {
+		specs, err := stringMap(o, field)
+		if err != nil {
+			return m, errors.New(name + ": " + err.Error())
+		}
+		for _, dep := range sortedKeys(specs) {
+			m.Others = append(m.Others, otherSpec{field, dep, specs[dep]})
+		}
+	}
+	if v, present := o["overrides"]; present {
+		tree, ok := v.(object)
+		if !ok || !overrideSpecs(tree, "", &m.Others) {
+			return m, errors.New(name + ": overrides must hold only strings and objects")
+		}
+	}
 	return m, nil
+}
+
+// overrideSpecs walks an "overrides" tree and notes each spec with the name it
+// replaces.  The tree's shapes, with the name each one gives a spec to:
+//
+//	{"a": "1"}              a
+//	{"a@^2": "1"}           a      (a range after the name only selects)
+//	{"a": {".": "1"}}       a      (the key "." is the object's own name)
+//	{"b": {"a": "1"}}       a      (inside b's tree)
+//
+// The depth is bounded by the strict reader.  It reports false for a value
+// that is neither a string nor an object.
+func overrideSpecs(tree object, parent string, out *[]otherSpec) bool {
+	for _, key := range sortedKeys(tree) {
+		dep := parent
+		if key != "." {
+			dep = key
+			// A scope's "@" is the first byte; a range's comes later.
+			if i := strings.Index(key[min(1, len(key)):], "@"); i >= 0 {
+				dep = key[:i+1]
+			}
+		}
+		switch v := tree[key].(type) {
+		case string:
+			*out = append(*out, otherSpec{"overrides", dep, v})
+		case object:
+			if !overrideSpecs(v, dep, out) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// unshadowed refuses a "file:" dependency whose name a further field gives
+// another spec.  npm lets such a field decide what is installed, so a manifest
+// could keep the "file:" line a reader checks and install a registry package
+// in its place (CWE-427).  The message names the field and nothing the
+// manifest wrote (CWE-117).
+func unshadowed(m manifest) error {
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for _, other := range m.Others {
+			spec, listed := group[other.name]
+			if listed && strings.HasPrefix(spec, "file:") && other.spec != spec {
+				return errors.New("a file: dependency is given another spec in " + other.field)
+			}
+		}
+	}
+	return nil
 }
 
 // Claim takes any directory that has a manifest.
@@ -170,6 +241,9 @@ func (Pack) Claim(files kp.FileList, read kp.Reader) (kp.Claim, bool) {
 // for every "file:" dependency.  Anything else under "file:" is refused: the
 // pilot stages only siblings.
 func localDependencies(m manifest) (map[string]string, error) {
+	if err := unshadowed(m); err != nil {
+		return nil, err
+	}
 	var specs []string
 	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
 		for _, spec := range group {
@@ -197,6 +271,8 @@ func localDependencies(m manifest) (map[string]string, error) {
 // gate's check that the test tooling is the judge's own (KILN22 section 5.1).
 // A name that one group takes from a directory and the other from somewhere
 // else is refused: which of the two is installed is not for a reader to guess.
+// So is one that "optionalDependencies", "peerDependencies" or "overrides"
+// gives another spec (unshadowed).
 func (Pack) LocalDependencies(read kp.Reader) (map[string]string, error) {
 	m, err := readManifest(read, "package.json")
 	if err != nil {
