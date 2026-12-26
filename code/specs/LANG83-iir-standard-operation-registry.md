@@ -1498,10 +1498,17 @@ byte for byte:
 `input_str` keeps one char per byte on the hosts that hold strings as chars.
 The JVM's host `BasicRuntime.readLine()` already appends each byte as one
 `(char)` (ISO-8859-1), and the backend's comment now states that as the host
-contract. The CLR reads through `Console.ReadLine`, which decodes with
-`Console.InputEncoding` (UTF-8 on CI); a module that uses `input_str` sets
-`Console.InputEncoding = Encoding.Latin1` in its launcher before the entry
-runs, so each input byte becomes one char.
+contract.
+
+The CLR never reads or writes through `Console.In` / `Console.Out`, which
+decode and encode with the console's encoding (#23323; PR5b had set
+`Console.InputEncoding` to Latin-1 for `input_str` only, which left `getchar`
+decoding UTF-8). `getchar`, `input_more`, `input_str` and `input_i64` all read
+the one `Console.OpenStandardInput()` stream with `ReadByte`, through
+synthetic methods that hold the single byte `input_more` peeks. A line ends at
+LF only, CR is content, and EOF is `-1` from `getchar` and `""` from
+`input_str`. `print_i64` and `write_i64` format with the invariant culture and
+use the same byte writer as `print_str` and `putchar`.
 
 **Conformance.** PR5b's cases, each in a literal and an opaque form where an
 op reads the string, gated by `pr5b_strings_are_bytes_on_every_column`:
