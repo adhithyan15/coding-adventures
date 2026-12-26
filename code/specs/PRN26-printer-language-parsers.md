@@ -204,6 +204,12 @@ pub trait ValidatorFactory {
 }
 ```
 
+**As built in `printer-dialect` ([PRN03](PRN03-printer-dialect.md)):** the
+shared `Expectations` differs from the listing above. It is `pages`,
+`raster_lines: Option<u64>` and `loaded_width_mm: Option<u8>`. It has no
+`model`: limits of one printer model belong to that language's gate, which the
+application constructs. `expectations` also takes the `JobTicket`, for copies.
+
 ### Streaming without a whole-job buffer
 
 [PRN03](PRN03-printer-dialect.md) encoders never hold a whole job. So:
@@ -228,7 +234,7 @@ not pass through the job validator; they are literals with their own tests.
 | Spec | Change |
 |---|---|
 | PRN05 | `Session::new` takes a `ValidatorFactory`; preflight gains a dry-run step after step 4; the send loop gates each chunk; new property "no byte of a rejected job reaches the link" |
-| PRN03 | `StreamDialect` gains `fn expectations(&self, header, media) -> Expectations` |
+| PRN03 | `StreamDialect` gains `fn expectations(&self, header, media, ticket) -> Expectations` |
 | PRN04 | `QlDecoder` and the status codec are implemented in `brother-ql-lang` and re-exported; its `DecodeError` variants map to rule ids |
 | PRN20, PRN21 | decoders in their property tables come from the `-lang` crates |
 

@@ -21,7 +21,8 @@ Request/response protocols such as IPP are not dialects.
 
 ## Dependencies and capabilities
 
-`printer-model`, `print-media`, `print-raster`. Dev: `test-bootstrap`.
+`printer-model`, `print-media`, `print-raster`, `command-stream` (the validator
+seam); `fault-plan` with feature `testing`. Dev: `test-bootstrap`.
 `required_capabilities.json`: `"capabilities": []`.
 
 ## Types and traits
@@ -75,6 +76,9 @@ pub trait StreamDialect {
     type Encoder: JobEncoder;
 
     fn name(&self) -> &'static str;
+    /// A "completed" report counts only after the device reported, for this
+    /// job, that it began to print (`Verdict::Busy`). Default: `false`.
+    fn completion_needs_busy(&self) -> bool { false }
     fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities;
     fn status_model(&self, id: &DeviceIdentity) -> StatusModel;
 
@@ -93,6 +97,19 @@ pub trait StreamDialect {
     /// Validates everything that can be validated before the first job byte.
     fn begin_job(&mut self, header: &JobHeader<'_>, media: &ResolvedMedia, ticket: &JobTicket)
         -> Result<Self::Encoder, DialectError>;
+    /// What the job `begin_job` accepted must contain.
+    fn expectations(&self, header: &JobHeader<'_>, media: &ResolvedMedia, ticket: &JobTicket)
+        -> Expectations;
+}
+
+pub struct Expectations {
+    pub pages: u32,                      // page_count x copies
+    pub raster_lines: Option<u64>,       // all pages and copies, if the language counts them
+    pub loaded_width_mm: Option<u8>,     // loaded or chosen medium's width, if known
+}
+pub trait ValidatorFactory {
+    type Validator: JobValidator;
+    fn for_job(&self, expect: &Expectations) -> Result<Self::Validator, ValidationError>;
 }
 
 pub struct JobHeader<'a> { pub tag: &'a JobTag, pub page_count: u32, pub page_specs: &'a [RasterSpec] }
@@ -101,12 +118,20 @@ pub enum DialectError {
     EmptyPage, BadCopies, UnsupportedInput, UnsupportedMedia, UnsupportedOption,
     WrongResolution { page: u32 }, TooWide { page: u32, max: u32 },
     TooLong { page: u32, max: u32 }, WrongLength { page: u32, required: u32 },
+    InvalidEncoding { rule: &'static str },   // pass-through bytes refused
 }
 pub enum EncodeError { Source(JobSourceError), SpecChanged, BufferTooSmall }
 ```
 
 `DialectError` converts to `printer_model::FailureKind::Rejected`.
 `page_specs` is empty for encoded (pass-through) pages.
+
+`DialectError` is `printer_model::DialectRejection`.
+
+**Divergence from the first version of this spec.** `completion_needs_busy`,
+`expectations`, `Expectations`, `ValidatorFactory`, `InvalidEncoding` and the
+`command-stream` dependency were added while the session (PRN05) and the gate
+(PRN26) were built. The listing above is what is implemented.
 
 A symbology is not part of this contract in this effort: barcodes arrive as
 rows like everything else (PRN10). Device-rendered barcodes are
@@ -127,6 +152,12 @@ rows like everything else (PRN10). Device-rendered barcodes are
 6. A dialect with `completion: Reported` has a way to produce `PageDone` or
    `JobDone`; one without it never produces either. This matters beyond the
    session: only a reported completion confirms a job by itself (PRN09).
+7. An encoder that failed stays failed: after any error but `BufferTooSmall`
+   (a caller's mistake, nothing moved) every later call fails. After `Done`
+   every later call says `Done`. So a job with a gap in it is never finished
+   and no job is written twice by one encoder. Printing again is a new job that
+   the caller asks for; what happens to a job in doubt is the driver's latch
+   (PRN02), not the dialect's.
 
 ## Changes to the advisor's shape
 
@@ -164,7 +195,10 @@ A job is `J { P R x height E }`. Printer to host, eight bytes:
 `Continue, Busy, Idle, PageDone, ReadyForNext, JobDone, Hold, Error, Extend,
 Lost`. Error bits: 0 cover open, 1 media out, 2 jam, 3 cooling (a warning).
 Any of bits 0..2 makes every event but `Hold` and `Lost` an `Error`. A bad
-check byte or first byte costs one byte.
+check byte or first byte costs one byte. An error bit 4..7 is unknown and counts
+as an error. The gate also refuses a job whose page count or raster lines differ
+from the `Expectations`, and the encoder refuses a source with more or fewer
+rows than the accepted page.
 
 `ToyGate` is its `ValidatorFactory`; `toy_reply` builds replies for fakes.
 `FaultyDialect` wraps any dialect and makes its encoder fail or lie. Garbage
@@ -181,7 +215,8 @@ first `Violation`. A fixture with nothing to check is a violation. The kit also
 checks that each sample reply means what is claimed, that completion replies
 exist exactly when the status model says `Reported`, that another model is told
 apart, that impossible jobs are refused, that the gate accepts the encoder's
-job and refuses damaged ones, and that a page that changes stops the encoder.
+job and refuses damaged ones and expectations the job does not meet, that a page
+that changes stops the encoder, and contract item 7.
 `ToyDialect` and `Ql800` pass it; broken dialects, one per check, are rejected.
 
 | ID | Property | Mutant it kills |
@@ -191,6 +226,14 @@ job and refuses damaged ones, and that a page that changes stops the encoder.
 | DI-P3 | `frame_status` never returns `consumed > len`, and errors consume >= 1 | returns 0 on garbage |
 | DI-P4 | `Command`/`PageEnd` boundaries fall only between commands, per the dialect's decoder | marks every chunk `Command` |
 | DI-P5 | `status_request` returns `None` in phases the `StatusModel` forbids | ignores the phase |
+| DI-P6 | a failed encoder stays failed | forgets the failure |
+| DI-P7 | a page with more or fewer rows than accepted never becomes a job | ignores leftover rows |
+| DI-P8 | the gate accepts only the expected pages and lines | ignores the line count |
+| DI-P9 | an error the dialect does not know is still an error | ignores unknown bits |
+
+Each is shown on the toy in `src/property_tests.rs`, with its mutant behind a
+`cfg(test)` switch that no build of a dependent can reach
+(`tests/no_test_hooks.rs`).
 
 ## Fuzz, hostile, proofs, coverage
 
