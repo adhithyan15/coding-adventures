@@ -64,24 +64,38 @@ text. And grammar-tools emits grammar *data*, never parser code.
 
 The generated parser must keep every guarantee VER04c gives, because it parses untrusted input:
 
-- **One entry point.** The only public parse function runs lexing, parsing and the validation
-  pass (§2 item 3) in that order. An unvalidated AST is never exported, and a refusal returns
-  no partial result.
+- **Entry points.** Every public parse entry runs lexing, parsing and the validation pass
+  (§2 item 3), in that order. An unvalidated AST is never exported, and a refusal returns no
+  partial result.
+  - The lanes of VER04w §9 stay normative. The default entry (`parse_document`) refuses a
+    `profile hardware` document with W0809.
+  - Only a separately named entry (`parse_hardware_document`, Rust only) accepts one. There is
+    never an options flag.
+  - The TypeScript entries, and any consumer that does not implement a profile, keep refusing
+    profiles as VER04w §9.3 says.
 - **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with VER04c's defaults and
   ceilings, unchanged. Depth is bounded twice, as in VER04c:
   - **Call depth.** Every recursive call spends depth before it recurses, so parentheses and
     precedence ladders, which use stack without adding tree depth, are bounded too.
   - **Tree depth.** The depth of the **tree built** is bounded, so repetition folds track it as
     well (#21525). A tree of exactly `max_depth` levels is accepted; one more is refused.
-- **Work.** One work unit is one token consumed or one rule entered, whichever the generated
-  code does. The default stays VER04c's `3 * token_count` and its ceiling stays. If the
-  generated code needs more steps per token, that is a generator defect, not a reason to raise
-  the budget.
+- **Work.** One work unit is one token consumed or examined in lookahead. Rule entry is not
+  charged: depth and the LL(k) bound already limit it. Rust and TypeScript count the same way.
+  - The default is the one `parser.rs` applies today (`DEFAULT_MAX_WORK`, 196,608), and the
+    ceiling stays 3,145,728.
+  - If the generated code needs more steps per token than the hand-written parser, that is a
+    generator defect, not a reason to raise the budget.
+  - Constructs that look ahead without a fixed bound today (`is_widths_ahead`) are reworked to
+    a bounded k without changing any verdict.
 - **No backtracking.** The generator checks that the grammar is LL(k) for a stated small k, and
   refuses to emit otherwise. No packrat table, no unbounded lookahead. Parse work is linear in
   the number of tokens.
-- **Closed errors.** Every failure is `W0001` plus a closed kind, with an optional byte span.
-  No token text appears in any message, field or `Debug` output (CWE-209).
+- **Closed errors.** Every failure has a stable code plus a closed kind, with an optional byte
+  span.
+  - The code is W0001, or the specific code VER04j, VER33, VER04w or VER04y fixes. Today those
+    are W0101, W0201, W0708, W0801..W0805, W0808..W0811 and W0814..W0816, with VER04w §9.2's
+    fixed W0809 text.
+  - No token text appears in any message, field or `Debug` output (CWE-209).
 - **Spans.** Every node carries a normalized range or a synthetic zero-width boundary, and maps
   to original bytes through the VER04a `SourceDocument`.
 - **Admission and layout.**
@@ -89,10 +103,29 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
     VER04a in full. UTF-8 decoding is fatal (no replacement characters). A BOM, NUL or bare CR is
     refused. Spans are byte offsets, never UTF-16 units.
   - It emits INDENT, DEDENT and NEWLINE with VER04b's zero-width origins.
-  - It keeps every VER04a and VER04b budget, ceiling and refusal kind: the source size, token
-    count, indent depth and scan work limits, and the tab and inconsistent-dedent refusals.
+  - It keeps every VER04a and VER04b budget, ceiling and refusal kind: the source size,
+    owned-buffer (`max_owned_bytes`; in TypeScript, the bytes of every copy the lexer makes),
+    token count, indent depth and scan work limits, and the tab and inconsistent-dedent
+    refusals.
 - **Linear scanning.** The generator emits a scanner that runs in time linear in the input, or it
   refuses a token pattern it cannot prove linear. No backtracking `RegExp` is used for tokens.
+- **Every limit `parser.rs` enforces is kept, and stays normative after it is removed.** They
+  are:
+
+  | Limit | Value |
+  |---|---|
+  | `MAX_FIELDS` | 32 |
+  | `MAX_CTORS` | 256 |
+  | `MAX_TUPLE` | 8 |
+  | `MAX_PATTERN_DEPTH` | 8 |
+  | `MAX_MACHINE_ROWS` | 64 |
+  | `MAX_REFINES_ROWS` | 256 |
+  | `MAX_CONTROL_PATHS` | 1024 |
+  | `MAX_PATH_SEGMENTS` | 16 |
+
+  So are the table-path rules of VER04j §5.2 (`valid_table_path`): the alphabet
+  `[A-Za-z0-9_./-]`, at most `MAX_PATH_BYTES` = 256 bytes, no leading `/`, and no empty `.`,
+  `..` or all-dot segment. A limit added to `parser.rs` before removal joins this list.
 - **Typed AST.** Grammar rules carry AST-constructor annotations, a new grammar-tools DSL
   feature. Grammars that do not opt in are unaffected. For a grammar that opts into a typed AST,
   the parser backend refuses an unknown or missing annotation rather than dropping it.
@@ -130,13 +163,24 @@ but the Rust parser refuses must be refused by the validation pass.
 
 ## 6. Acceptance
 
-- **Same verdicts.** On every `.warrant` file in the repository and every v2 corpus case,
-  generated Rust, generated TypeScript and (until removal) `parser.rs` agree. They give the same
-  verdict, the same error kind and span on refusal, and the same AST on acceptance.
-- **TypeScript parses everything that should parse.** The TypeScript parser accepts every file
-  that is not a negative fixture (746 or more today).
-- **Hostile shapes.** Adversarial depth (call and tree), node, work, token-count, indent-depth
-  and scan-work cases are refused at exactly one past each limit. In Rust they run on a 2 MiB
+- **Same verdicts.** On every `.warrant` file in the repository and every v2 corpus case, the
+  generated parsers agree with `parser.rs` (until its removal), **per entry point and lane**.
+  They give the same verdict, the same error code, kind and span on refusal, and the same AST
+  on acceptance.
+  - Rust compares both `parse_document` and `parse_hardware_document`.
+  - TypeScript compares its own entries, which refuse profiles. Hardware and machine documents
+    are negative tests there.
+- **TypeScript parses everything its lanes admit.** The TypeScript parser accepts every file
+  that is not a negative fixture and not in a lane it refuses. Today that is the documents
+  `parse_document` accepts (375). As VER04w adds TypeScript lanes, they join through their own
+  named entries.
+- **Hostile shapes.** Adversarial cases are refused at exactly one past each limit, and accepted
+  at the limit:
+  - depth (call and tree), nodes and work;
+  - token count, indent depth and scan work;
+  - every limit in the §3 list.
+
+  Each table-path rule has its own refused case. In Rust they run on a 2 MiB
   thread stack in a debug build. In TypeScript they must never surface a `RangeError`.
 - **Every check can fail.** Mutants of the grammar, the generator and the validation pass each
   fail a test: dropping one depth check, one rule or one refusal.
