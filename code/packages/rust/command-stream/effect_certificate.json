@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/command-stream",
-  "source_digest": "4482349cc82a84d060048efce8be1c370158cff2355ea2a7db5c607a8ab10af8",
+  "source_digest": "c1aae6a69664b10c4cd2c64b935b0bac6bb29cc0267f05ea512a4de8e6c42710",
   "manifest_digest": "21a2da6caeed0dad9abec71c77864789f5c905a8e471db23de2cb28ad92a19ec",
   "declared_effects": [],
   "entry_points": [

@@ -68,6 +68,8 @@ pub mod listing;
 pub mod order;
 pub mod record;
 pub mod stream;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod tlv;
 pub mod validate;
 

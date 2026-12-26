@@ -55,6 +55,26 @@ After an opaque run the next three commands are marked `low_confidence`. Both
 modes are one code path, so input that strict mode accepts gives the same nodes
 in lenient mode. Order rules are applied by the caller, not by the parser.
 
+## Faulting validator (feature `testing`)
+
+`testing::FaultingValidator<V, F>` wraps a `JobValidator` with a fault source
+`F: FnMut(ValidatorOp) -> Option<ValidatorEffect>`. The crate takes no
+dependency on DIO00 `fault-plan`: a plan plugs in as a closure over its `next`.
+
+| Op | When consulted |
+|---|---|
+| `ForJob` | `FaultingValidator::for_job` |
+| `Push`, `Finish` | each call, unless already failed |
+
+| Effect | Meaning |
+|---|---|
+| `Reject(rule)` | this call fails with `rule` |
+| `RejectAfter { bytes }` | the push that would pass `bytes` fails whole, rule `FAULT`; the inner validator never sees it |
+| `AcceptEverything` | yes to everything until `reset`, inner validator not asked |
+
+Any failure, injected or inner, latches until `reset`. `reset` clears the
+effects in force and keeps the fault source's place.
+
 ## USB schema (`usb-wire`)
 
 SETUP packet; device, device qualifier, configuration and other-speed trees
@@ -77,7 +97,5 @@ every row says what was tested.
 
 ## Deferred
 
-- `FaultingValidator` over DIO00 `fault-plan` (PRN26): `fault-plan` is on a
-  separate branch; the fault matrices here inject through test-local wrappers.
 - Text runs for ESC/POS (`esc-pos-lang`).
 - Migration of other formats: a separate change each.

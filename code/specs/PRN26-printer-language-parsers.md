@@ -78,10 +78,11 @@ So:
 > [BIN00](BIN00-command-stream.md), which wins where the sketch below differs:
 > command fields are a `Record`, the node type is the engine's own, parsing is a
 > push API with a sink (no `CommandStream` trait), rule ids are short strings,
-> and `FaultingValidator` is deferred until `fault-plan` is merged.
+> and `FaultingValidator` takes its faults as a closure, so `command-stream`
+> does not depend on `fault-plan` (BIN00).
 
-Generic. It knows no printer. Dependencies: none (dev: `test-bootstrap`,
-`fault-plan` behind feature `testing`). Capabilities: none.
+Generic. It knows no printer. Dependencies: none (dev: `test-bootstrap`; the
+faulting validator is behind feature `testing`). Capabilities: none.
 `#![forbid(unsafe_code)]`.
 
 ### Command tables
@@ -539,7 +540,8 @@ Dependency rules:
 ```rust
 pub enum ValidatorOp { ForJob, Push, Finish }
 pub enum ValidatorEffect { Reject(RuleId), RejectAfter { bytes: u64 }, AcceptEverything }
-pub struct FaultingValidator<V> { inner: V, faults: FaultPlan<ValidatorOp, ValidatorEffect> }
+pub struct FaultingValidator<V, F> { inner: V, faults: F }
+// F: FnMut(ValidatorOp) -> Option<ValidatorEffect>, for example |op| plan.next(op)
 ```
 
 Every row injects the fault, asserts the handling, then **recovers**: the parser

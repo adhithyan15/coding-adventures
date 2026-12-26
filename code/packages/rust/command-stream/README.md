@@ -6,7 +6,8 @@ Spec: [`BIN00-command-stream.md`](../../../specs/BIN00-command-stream.md).
 ## Where it sits
 
 Under every binary format reader: `brother-ql-lang` and `usb-wire` today. No
-dependencies, `no_std + alloc`, no capabilities, no `unsafe`.
+dependencies, `no_std + alloc` (the BUILD compiles it for a target without
+std), no capabilities, no `unsafe`.
 
 ## Modules
 
@@ -17,6 +18,7 @@ dependencies, `no_std + alloc`, no capabilities, no `unsafe`.
 | `order` | which command may follow which, with counters |
 | `tlv` | length-prefixed record trees and containers |
 | `validate` | the `JobValidator` shape drivers consume |
+| `testing` | `FaultingValidator`, a validator that fails on demand (feature `testing`) |
 | `listing` | size-capped decode listings |
 
 ## Usage
@@ -40,13 +42,23 @@ parser.parse_all::<command_stream::Error>(b"L\x02hi", &mut |event| {
 A table should be checked by a test (`Table::check`, `Record::check`,
 `Order::check`, `TlvSchema::check`).
 
+## Testing a consumer of a validator
+
+With the `testing` feature, `testing::FaultingValidator` wraps any
+`JobValidator` and injects `Reject`, `RejectAfter { bytes }` or
+`AcceptEverything` on `ForJob`, `Push` or `Finish`. The fault source is any
+`FnMut(ValidatorOp) -> Option<ValidatorEffect>`, so a seeded fault script plugs
+in as a closure.
+
 ## Tests
 
-`tests/engine.rs`, `properties.rs` (mutants that must fail), `hostile.rs`,
+`tests/engine.rs`, `properties.rs` (PRN26 CS-P1 to CS-P5, with mutants that
+must fail), `validator_faults.rs` (inject, handle, recover), `hostile.rs`,
 `fault_matrix.rs` (inject, typed error, reset, clean input succeeds),
 `fuzz_targets.rs` (stream, record, tree; heap budget; release runs ten times
-the debug count). Line coverage is above 95% apart from `const` constructors,
-which run at compile time and show as unexecuted.
+the debug count). `shapes.rs` reaches the schema features the toy language
+does not. Line coverage is 98% (`cargo llvm-cov`, measured by hand; the BUILD
+does not gate it).
 
 ## Weakness matrix
 
