@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import exp, tanh
 from types import MappingProxyType
@@ -310,8 +310,15 @@ def run_neural_bytecode_training_step(
     target: float,
     sequence_id: str,
     sample_index: int,
+    register_file: Callable[[], dict[str, float]] = dict,
 ) -> tuple[dict[str, object], NeuralTrainingState]:
-    """Interpret one validated NN58 instruction stream and return a fresh state."""
+    """Interpret one validated NN58 instruction stream and return a fresh state.
+
+    ``register_file`` builds the empty scratch store that the interpreter's
+    named values live in.  It is called only after every input has been
+    validated, so a rejected step never creates one.  Each value is still
+    checked for finiteness before it is stored.
+    """
     _validate_nn58_module(module)
     if not isinstance(state, NeuralTrainingState) or state.model_id != module.model_id:
         raise ValueError("training state belongs to another model")
@@ -330,7 +337,44 @@ def run_neural_bytecode_training_step(
     if state.learning_rate <= 0.0:
         raise ValueError("learning_rate must be positive")
 
-    values: dict[str, float] = {}
+    function = next((fn for fn in module.functions if fn.kind == "training"), None)
+    if function is None:
+        raise ValueError("NN58 module has no training function")
+    values = register_file()
+    outputs, current_gradients, accumulated, parameters = _interpret_training(
+        function.instructions, values, parameters, gradients,
+        x=x, target=target, learning_rate=state.learning_rate,
+    )
+    next_state = _make_training_state(
+        module.model_id or "", parameters, {key: 0.0 for key in ids},
+        state.learning_rate, state.sequence_id, sample_index + 1,
+    )
+    return {
+        "prediction": outputs["y"],
+        "loss": values["loss"],
+        "current_gradients": dict(current_gradients),
+        "accumulated_gradients": dict(accumulated),
+    }, next_state
+
+
+def _interpret_training(
+    instructions: list[NeuralBytecodeInstruction],
+    values: dict[str, float],
+    parameters: dict[str, float],
+    gradients: Mapping[str, float],
+    *,
+    x: float,
+    target: float,
+    learning_rate: float,
+) -> tuple[dict[str, float], dict[str, float], dict[str, float], dict[str, float]]:
+    """Execute an instruction stream; return outputs, gradients and parameters.
+
+    This is the arithmetic only.  It trusts nothing about where the stream came
+    from and checks nothing about it either: admission (model identity, the
+    exact instruction template) belongs to ``_validate_nn58_module``, which the
+    public entry point runs first.
+    """
+    ids = set(parameters)
     outputs: dict[str, float] = {}
     current_gradients: dict[str, float] = {}
     accumulated: dict[str, float] = {}
@@ -342,10 +386,7 @@ def run_neural_bytecode_training_step(
             raise ValueError(f"missing VM value {slot!r}")
         return values[slot]
 
-    function = next((fn for fn in module.functions if fn.kind == "training"), None)
-    if function is None:
-        raise ValueError("NN58 module has no training function")
-    for instruction in function.instructions:
+    for instruction in instructions:
         op = instruction.op
         if op == "LOAD_INPUT":
             _write_finite(values, _require_dst(instruction), x)
@@ -398,7 +439,7 @@ def run_neural_bytecode_training_step(
             parameter_id = instruction.parameter_id
             if parameter_id not in parameters or parameter_id not in accumulated:
                 raise ValueError("PREPARE_SGD references an unknown parameter or gradient")
-            delta = state.learning_rate * read(instruction.input)
+            delta = learning_rate * read(instruction.input)
             _require_finite(delta, "SGD update product")
             candidate = parameters[parameter_id] - delta
             _write_finite(values, _require_dst(instruction), candidate)
@@ -412,16 +453,7 @@ def run_neural_bytecode_training_step(
 
     if set(candidates) != ids or set(current_gradients) != ids or set(accumulated) != ids:
         raise ValueError("NN58 instruction stream did not update every parameter")
-    next_state = _make_training_state(
-        module.model_id or "", parameters, {key: 0.0 for key in ids},
-        state.learning_rate, state.sequence_id, sample_index + 1,
-    )
-    return {
-        "prediction": outputs["y"],
-        "loss": values["loss"],
-        "current_gradients": dict(current_gradients),
-        "accumulated_gradients": dict(accumulated),
-    }, next_state
+    return outputs, current_gradients, accumulated, parameters
 
 
 def serialize_neural_training_state(module: NeuralBytecodeModule, state: NeuralTrainingState) -> str:

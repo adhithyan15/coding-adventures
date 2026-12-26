@@ -5,12 +5,6 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
-from neural_graph_vm import (
-    NeuralGraphCompileError,
-    compile_neural_graph_to_bytecode,
-    compile_neural_network_to_bytecode,
-    run_neural_bytecode_forward,
-)
 from neural_network import (
     WeightedInput,
     add_activation,
@@ -21,6 +15,13 @@ from neural_network import (
     create_neural_graph,
     create_neural_network,
     create_xor_network,
+)
+
+from neural_graph_vm import (
+    NeuralGraphCompileError,
+    compile_neural_graph_to_bytecode,
+    compile_neural_network_to_bytecode,
+    run_neural_bytecode_forward,
 )
 
 
@@ -102,6 +103,11 @@ def test_rejects_unsupported_ops():
     except NeuralGraphCompileError:
         return
     raise AssertionError("expected unsupported op to fail")
+
+
+def _no_interpreter() -> dict[str, float]:
+    """A register file that must never be built: preflight has to fail first."""
+    raise AssertionError("the interpreter started on input that must be rejected")
 
 
 def _nn58_api(name: str):
@@ -324,14 +330,20 @@ def test_nn58_executable_wrong_derivative_mutant_fails_independent_oracle():
         ]
         bad_functions.append(replace(function, instructions=instructions))
     bad_module = replace(module, functions=bad_functions)
-    original_template = neural_graph_vm._nn58_instruction_template
-    neural_graph_vm._nn58_instruction_template = lambda _bindings: bad_module.functions[0].instructions
-    try:
-        result, _ = run_step(bad_module, state, x=x, target=target,
-                             sequence_id="mutant", sample_index=0)
-    finally:
-        neural_graph_vm._nn58_instruction_template = original_template
-    assert result["current_gradients"]["weight"] != expected_dw
+    # The public entry point refuses the mutated stream outright ...
+    _expect_rejected(lambda: run_step(bad_module, state, x=x, target=target,
+                                      sequence_id="mutant", sample_index=0),
+                     "a mutated instruction stream must be rejected")
+    # ... so the oracle is checked against the interpreter itself, which admits
+    # nothing and simply executes what it is handed.
+    good_gradients = neural_graph_vm._interpret_training(
+        module.functions[0].instructions, {}, dict(state.parameters),
+        state.gradient_buffers, x=x, target=target, learning_rate=0.05)[1]
+    assert good_gradients["weight"] == expected_dw
+    bad_gradients = neural_graph_vm._interpret_training(
+        bad_module.functions[0].instructions, {}, dict(state.parameters),
+        state.gradient_buffers, x=x, target=target, learning_rate=0.05)[1]
+    assert bad_gradients["weight"] != expected_dw
 
 
 def test_nn58_snapshot_restore_resumes_inside_vm():
@@ -545,7 +557,6 @@ def test_nn58_rejects_tampered_bytecode_and_legacy_forward_operands():
 
 
 def test_nn58_rejects_wrong_cursor_and_nonfinite_snapshot_atomically():
-    import neural_graph_vm
 
     compile_training = _nn58_api("compile_neural_graph_to_training_bytecode")
     create_state = _nn58_api("create_neural_training_state")
@@ -567,20 +578,10 @@ def test_nn58_rejects_wrong_cursor_and_nonfinite_snapshot_atomically():
     snapshot = serialize(module, state)
     terminal = create_state(module, learning_rate=0.01, sequence_id="terminal",
                             next_sample_index=2**31 - 1)
-    interpreter_writes = []
-    original_write = neural_graph_vm._write_finite
-    neural_graph_vm._write_finite = lambda *args: interpreter_writes.append(args)
-    try:
-        try:
-            run_step(module, terminal, x=1.0, target=0.0,
-                     sequence_id="terminal", sample_index=2**31 - 1)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("terminal cursor must be rejected")
-    finally:
-        neural_graph_vm._write_finite = original_write
-    assert interpreter_writes == []
+    _expect_rejected(lambda: run_step(
+        module, terminal, x=1.0, target=0.0, sequence_id="terminal",
+        sample_index=2**31 - 1, register_file=_no_interpreter),
+        "terminal cursor must be rejected")
 
     malformed = snapshot.replace('"learning_rate":0.01', '"learning_rate":NaN')
     try:
@@ -645,8 +646,6 @@ def test_nn58_compiler_rejects_duplicate_parameter_ids_and_graph_mutation_isolat
 
 
 def test_nn58_stored_cursor_schema_is_preflighted_independently_of_equality():
-    import neural_graph_vm
-
     module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph(0.75, -0.25))
     state = _nn58_api("create_neural_training_state")(
         module, learning_rate=0.125, sequence_id="stored-schema")
@@ -657,36 +656,22 @@ def test_nn58_stored_cursor_schema_is_preflighted_independently_of_equality():
                                     (-1, -1), (maximum + 1, maximum + 1), ("0", 0), (None, 0))]
     cases.extend((replace(state, sequence_id=sequence), sequence, 0)
                  for sequence in ("", "has\0nul", "é", "a" * 65, None, False))
-    writes = []
     observations = []
-    original_write = neural_graph_vm._write_finite
-
-    def observe_write(*args):
-        writes.append(args)
-        return original_write(*args)
-
-    neural_graph_vm._write_finite = observe_write
-    try:
-        for forged, sequence, caller in cases:
-            writes.clear()
-            before = repr(forged)
-            rejected = False
-            try:
-                run_step(module, forged, x=1.5, target=0.5,
-                         sequence_id=sequence, sample_index=caller)
-            except (TypeError, ValueError):
-                rejected = True
-            observations.append((type(forged.next_sample_index).__name__,
-                                 repr(forged.next_sample_index), rejected, len(writes)))
-            assert repr(forged) == before, "rejected ingress must not mutate caller state"
-    finally:
-        neural_graph_vm._write_finite = original_write
-    assert all(rejected and writes == 0 for _, _, rejected, writes in observations), observations
+    for forged, sequence, caller in cases:
+        before = repr(forged)
+        rejected = False
+        try:
+            run_step(module, forged, x=1.5, target=0.5, sequence_id=sequence,
+                     sample_index=caller, register_file=_no_interpreter)
+        except (TypeError, ValueError):
+            rejected = True
+        observations.append((type(forged.next_sample_index).__name__,
+                             repr(forged.next_sample_index), rejected))
+        assert repr(forged) == before, "rejected ingress must not mutate caller state"
+    assert all(rejected for _, _, rejected in observations), observations
 
 
 def test_nn58_caller_adjacent_state_and_terminal_preflight_preserve_continuation():
-    import neural_graph_vm
-
     module = _nn58_api("compile_neural_graph_to_training_bytecode")(_nn58_graph(0.75, -0.25))
     create_state = _nn58_api("create_neural_training_state")
     run_step = _nn58_api("run_neural_bytecode_training_step")
@@ -706,25 +691,23 @@ def test_nn58_caller_adjacent_state_and_terminal_preflight_preserve_continuation
     terminal = create_state(module, learning_rate=0.125, sequence_id="preflight",
                             next_sample_index=maximum)
     cases.append((terminal, "preflight", maximum))
-    writes = []
-    original_write = neural_graph_vm._write_finite
+    for candidate, sequence, cursor in cases:
+        before = repr(candidate)
+        _expect_rejected(lambda candidate=candidate, sequence=sequence, cursor=cursor: run_step(
+            module, candidate, x=1.5, target=0.5, sequence_id=sequence, sample_index=cursor,
+            register_file=_no_interpreter),
+                         "invalid caller or adjacent state field must reject")
+        assert repr(candidate) == before, "failed preflight must preserve every stored field"
 
-    def observe_write(*args):
-        writes.append(args)
-        return original_write(*args)
-
-    neural_graph_vm._write_finite = observe_write
+    # Negative control: a valid step does reach the register file, so the
+    # tripwire used above really is on the interpreter's path.
     try:
-        for candidate, sequence, cursor in cases:
-            writes.clear()
-            before = repr(candidate)
-            _expect_rejected(lambda candidate=candidate, sequence=sequence, cursor=cursor: run_step(
-                module, candidate, x=1.5, target=0.5, sequence_id=sequence, sample_index=cursor),
-                             "invalid caller or adjacent state field must reject")
-            assert writes == [], "all schema preflight failures precede interpreter writes"
-            assert repr(candidate) == before, "failed preflight must preserve every stored field"
-    finally:
-        neural_graph_vm._write_finite = original_write
+        run_step(module, state, x=1.5, target=0.5, sequence_id="preflight",
+                 sample_index=0, register_file=_no_interpreter)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("a valid step must build a register file")
 
     # Independent valid controls prevent an always-rejecting preflight from satisfying the test.
     before = repr(state)

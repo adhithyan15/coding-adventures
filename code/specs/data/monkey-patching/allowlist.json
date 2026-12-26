@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 675,
+    "tracked-follow-up": 674,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1032,13 +1032,6 @@
     {
       "key": "code/packages/python/ml-framework-torch/tools/check_normalization_negative_controls.py::PY1",
       "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/neural-graph-vm/tests/test_neural_graph_vm.py::PY1",
-      "count": 8,
       "category": "tracked-follow-up",
       "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
       "reference": "unfiled"
