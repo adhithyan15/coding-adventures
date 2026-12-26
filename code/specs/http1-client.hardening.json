@@ -53,10 +53,12 @@
     { "id": 789, "status": "discharged", "control": "limit-exceeded" },
     { "id": 834, "status": "discharged", "control": "limit-exceeded" },
     { "id": 835, "status": "discharged", "control": "limit-exceeded" },
-    { "id": 918, "status": "discharged", "control": "reference-succeeds" },
+    { "id": 918, "status": "discharged", "control": "reference-succeeds",
+      "note": "refusable through the injected connector; the default TcpConnector follows (owner decision pending in #23105)" },
     { "id": 1104, "status": "discharged", "control": "unguarded-twin" },
     { "id": 1284, "status": "discharged", "control": "limit-exceeded" },
-    { "id": 1335, "status": "discharged", "control": "unguarded-twin" },
+    { "id": 1335, "status": "discharged", "control": "none",
+      "control_reason": "the library has no shift, so no input reaches one; a source scan is the only check, because the denied arithmetic_side_effects lint does not reject a shift" },
     { "id": 1389, "status": "excluded", "reason": "reviewed: the client compares no hosts and parses no addresses; the connector checks what it connects to" }
   ],
   "collaborators": [

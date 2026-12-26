@@ -260,6 +260,9 @@ pub enum HttpClientError {
     /// Followed too many redirects (default limit: 5).
     TooManyRedirects { limit: usize },
 
+    /// Two `Location` headers that differ.
+    MultipleLocation,
+
     /// The URL scheme is not "http". HTTPS is out of scope for NET05.
     UnsupportedScheme(String),
 
@@ -286,21 +289,35 @@ pub enum HttpClientError {
 * The body is read in pieces of at most 8 KiB. A declared length allocates
   nothing up front, and a buffer the allocator will not grow is
   `OutOfMemory`.
-* The head is read as browsers read it, with one meaning for each input
-  (RFC 9112; Chromium where the RFC leaves a choice):
-  * A line ends at LF, with or without CR (§2.2). The same rule finds the end
-    of the head. Any other CR becomes SP before the line is interpreted, so it
-    cannot end a line or start a header.
+* The head is read as Chromium reads it, with one meaning for each input:
+  * The head **ends** at the first empty line: a line ends at LF, with or
+    without one CR before it. A CR anywhere else does not end the head.
+  * Within the head, every CR and every LF ends a **line**, alone or together,
+    and empty pieces are ignored. So `X: a\rContent-Length: 1` sets the
+    length, as it does in Chromium. (RFC 9112 §2.2 would have a bare CR
+    refused or read as SP; this follows the browser.)
+  * Up to 4 bytes of CR and LF before a status line are skipped, within the
+    head limit.
   * An obsolete line fold becomes one SP in the value above it (§5.2), so it
     never names a header. A line that starts with white space and has no
     header above it is dropped.
-  * SP and HTAB before the colon are removed, matching Chromium's
-    `HttpUtil::HeadersIterator` (§5.1 asks only a server to refuse this in a
-    request). `Content-Length : 2` is a `Content-Length` both to framing and in
-    the returned headers.
-  * A name that is then not a token is dropped with its folds, as Chromium
-    does. A line with no colon, or an empty name, is skipped with its folds,
-    also as Chromium does.
+  * SP and HTAB before the colon are removed. `Content-Length : 2` is a
+    `Content-Length` both to framing and in the returned headers.
+  * A name that is then not a token is dropped with its folds. A line with no
+    colon, or an empty name, is skipped with its folds.
+  * NUL in a value or reason phrase becomes SP (RFC 9110 §5.5). Other control
+    bytes are kept: §5.5 lets a recipient retain them, Chromium does, and none
+    can reach a request (URL and host checks refuse them).
+  * Values and the reason phrase are ISO-8859-1: each byte is the `char` with
+    the same code point. No header byte is refused for its encoding. (In the
+    reason phrase the shared parser then collapses runs of white space, bytes
+    0x85 and 0xA0 included, to one SP.)
+* `Location` headers that differ are `MultipleLocation`, on any response. An
+  empty `Location` is not a redirect. In a followed `Location`, each byte from
+  0x80 up is percent-encoded.
+* The host to connect to, and the `Host` value, are visible ASCII without `%`;
+  anything else is refused before connecting, so
+  `Location: http://a.test /x` never reaches a resolver.
 * This client does not decode chunked bodies, and so refuses what it cannot
   frame: `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`,
   a chunked body is `UnsupportedBodyFraming`, and any other coding on a body
@@ -310,6 +327,35 @@ pub enum HttpClientError {
   not reach logs.
 * Without `Content-Length`, HTTP/1.0 cannot tell a cut body from a complete
   one.
+
+## Chromium parity
+
+Compared with the Chromium source, `main` at
+`496fa8bdb2890e6b734d8099f98c323a3aa7ed16` (read 2026-12-26). Files are under
+`net/http/`.
+
+| Behaviour | Chromium (file, function) | This client |
+|---|---|---|
+| End of head: LF, optional CR, LF | `http_util.cc`, `LocateEndOfHeadersHelper` | same |
+| Bare CR ends a header line and the status line | `http_util.cc`, `AssembleRawHeaders` (tokenizes on CR and LF), `FindStatusLineEnd` | same |
+| Obsolete fold joined with one SP | `http_util.cc`, `AssembleRawHeaders`, `IsLineSegmentContinuable` | same |
+| Line without colon, empty name, non-token name skipped; SP and HTAB trimmed around name and value | `http_util.cc`, `HttpUtil::HeadersIterator::GetNext` | same |
+| Up to 4 bytes before the status line | `http_util.cc`, `HttpUtil::LocateStartOfStatusLine` | CR and LF only; other junk refused (stricter) |
+| No status line found | `http_stream_parser.cc`, `ParseResponseHeaders`: HTTP/0.9 | refused (stricter) |
+| Status line spelling | `http_response_headers.cc`, `ParseVersion`, `ParseStatusLine`, `ParseStatus`: lenient, missing code is 200 | exact `HTTP/1.x 3DIGIT` (stricter) |
+| NUL in the head | `http_response_headers.cc`, `HttpResponseHeaders::TryToCreate`: whole response refused | **differs, more lenient:** SP in values and reason (RFC 9110 §5.5 allows either); a name holding NUL is dropped |
+| Other control bytes in values | kept (`TryToCreate`, `HeadersIterator`) | same |
+| Differing `Content-Length` | `http_stream_parser.cc`, `ParseResponseHeaders`, and `http_util.cc`, `HeadersContainMultipleCopiesOfField`: `ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_LENGTH` unless chunked | same, `InvalidContentLength`; refused when chunked too |
+| `Content-Length: 2,2` | `http_response_headers.cc`, `AddHeaderContainingCommas`: two equal values, accepted | refused (stricter) |
+| Unparseable or signed `Content-Length` | `http_response_headers.cc`, `GetInt64HeaderValue`: ignored, body read to close | refused (stricter) |
+| `Transfer-Encoding` | `IsChunkEncoded`: chunked decoded on HTTP/1.1, trumps length | not decoded; refused |
+| Differing `Location` | `ParseResponseHeaders`: `ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION`; `IsNonCoalescingHeader` lists it | same, `MultipleLocation` |
+| Differing `Content-Disposition` | `ParseResponseHeaders`: `ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_DISPOSITION` | **differs, more lenient:** not checked; the client does not act on the header |
+| Empty `Location` | `http_response_headers.cc`, `IsRedirect`: not a redirect | same |
+| Non-ASCII `Location` | `IsRedirect`, `base::EscapeNonASCII` | same; a non-ASCII host is refused, where Chromium applies IDNA |
+| Redirect statuses | `IsRedirectResponseCode`: 301, 302, 303, 307, 308 | **differs:** 301 and 302; the others are returned to the caller |
+| Head cut off by close | `http_stream_parser.cc`: parsed as far as it goes over `http:` | `IncompleteResponseHead` (stricter) |
+| Head limit | `http_stream_parser.cc`, `kMaxHeaderBufSize` | 64 KiB by default, at most 1 MiB |
 
 ## Limits
 
