@@ -1,0 +1,1 @@
+- Flattened host-attention component flags for supervisor drain run summaries.

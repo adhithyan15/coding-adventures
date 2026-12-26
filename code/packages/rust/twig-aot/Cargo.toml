@@ -30,6 +30,12 @@ iir-refinement-pass   = { path = "../iir-refinement-pass" }
 gc-core-capi          = { path = "../gc-core-capi" }
 tempfile             = "3"
 
+# #22843: the one in-process code installer (MAP_JIT + instruction-cache
+# flush). Its only caller, `call_arm64_function_in_process`, exists on Apple
+# Silicon macOS alone, and so does the crate's content.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+jit-loader-macos      = { path = "../jit-loader-macos" }
+
 [[bin]]
 name = "twig-aot"
 path = "bin/twig_aot.rs"

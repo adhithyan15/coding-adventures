@@ -559,9 +559,10 @@ Kotlin file. What differs is how Dart and Flutter shape the rest:
 
 **Where the libc calls run.** The Flutter lane runs the headless harness
 on Linux x64 with every TaskApp build. The CI job `Flutter platform library`
-runs the same harness, through `tests/flutter_platform_effects.rs`, on a Mac
-(arm64), on Windows x64 and on Linux arm64 whenever a change can affect the
-Flutter runtime. So the macOS and Linux arm64 `open(2)` flag values, the
+runs the same harness, through `tests/flutter_platform_effects.rs`, on Windows
+x64 and on Linux arm64 whenever a change can affect the Flutter runtime, and
+on a Mac (arm64) in the daily cross-OS full build (hosted macOS runners are
+too scarce to wait on per change). So the macOS and Linux arm64 `open(2)` flag values, the
 macOS `stat` layout and the Windows save (`CreateFileW`, `FlushFileBuffers`,
 `MoveFileExW`) are exercised, not just pinned. On that job a runner without
 `dart` fails (`MOSAIC_REQUIRE_DART`) instead of skipping.

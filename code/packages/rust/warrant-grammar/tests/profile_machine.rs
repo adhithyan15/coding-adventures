@@ -7,8 +7,8 @@
 //! by the explicit hardware entry (`parse_hardware_document`), which reads
 //! `file.profile` and accepts `hardware` and `machine` alike (VER04y 2).  Slice 2 stops
 //! at the parser: what the checker does with the declarations (W0815 / W0816 rules of
-//! VER04y 4.3 and 5.4) is slice 3, so until then `check_hardware` refuses a document
-//! that holds one, fail closed.
+//! VER04y 4.3 and 5.4) is slice 3, tested in `tests/machine_checker.rs`; the evaluator
+//! still refuses a document that holds one (slice 4), fail closed.
 //!
 //! ```text
 //!   machine M:            -- profile machine: a declaration head
@@ -401,29 +401,29 @@ fn the_new_kinds_carry_their_codes_and_messages() {
     }
 }
 
-// ── The checker is fail closed until slice 3 ────────────────────────────────
+// ── The checker reads the declarations (slice 3) ────────────────────────────
 
 #[test]
-fn check_hardware_accepts_a_machine_document_without_machines_and_refuses_one_with() {
+fn check_hardware_checks_the_declarations_of_a_machine_document() {
     let plain = read("pos-machine-no-machine-declarations.warrant");
     file_of(&plain, |file| {
         check_hardware(file).expect("a profile machine document with no machine checks");
     });
+    // The two worked examples of VER04y 4.4 and 6.4 check (slice 3).
     let acc = read("pos-machine-accumulator.warrant");
     file_of(&acc, |file| {
-        let e = check_hardware(file).expect_err("not yet checked");
-        assert_eq!(e.code, DiagnosticCode::W0815);
-        assert!(e.to_string().contains("slice 3"), "{e}");
+        let m = check_hardware(file).expect("the accumulator machine checks");
+        assert!(m.machines.contains_key("AccCarry"));
     });
     let two = read("pos-refines-two-clock.warrant");
     file_of(&two, |file| {
-        // The first declaration the checker meets is a machine.
-        let e = check_hardware(file).expect_err("not yet checked");
-        assert_eq!(e.code, DiagnosticCode::W0815);
+        let m = check_hardware(file).expect("the two-clock claim checks");
+        assert!(m.refinements.contains_key("acc_two_clock"));
     });
+    // A declaration whose names mean nothing is still refused, never accepted.
     let only_refines = "warrant m v1 profile machine\n  refines r:\n    impl I\n";
     file_of(only_refines, |file| {
-        let e = check_hardware(file).expect_err("not yet checked");
+        let e = check_hardware(file).expect_err("a refines with no spec row");
         assert_eq!(e.code, DiagnosticCode::W0816);
     });
 }
@@ -485,20 +485,15 @@ fn the_checker_reserves_the_two_words_in_a_hand_built_machine_document() {
 
 #[test]
 fn the_identifier_length_rule_reads_machine_and_refines_names() {
-    // E20: no identifier over 128 bytes.  `check_hardware` refuses the declaration
-    // itself first (slice 3 owns the rows); the ordinary checker, on a document
-    // relabelled `Pure`, runs the length pass first and reports W0602.
+    // E20: no identifier over 128 bytes.  The length pass runs before the machine
+    // pass, so both entries report W0602 for the over-long names.
     let long = "a".repeat(129);
     let src = format!(
         "warrant m v1 profile machine\n  machine {long}:\n    state S\n  refines {long}:\n    impl {long}\n    control {long}.{long}\n    steps 1\n"
     );
     file_of(&src, |file| {
         let e = check_hardware(file).unwrap_err();
-        assert_eq!(e.code, DiagnosticCode::W0815);
-        assert!(
-            e.to_string().contains("not yet checked (VER04y slice 3)"),
-            "{e}"
-        );
+        assert_eq!(e.code, DiagnosticCode::W0602);
         let mut p = file.clone();
         p.profile = Profile::Pure;
         let e = check_warrant(&p).unwrap_err();
@@ -647,7 +642,7 @@ fn an_unchecked_machine_is_never_evaluated_to_a_pass() {
                     .expect_err("an unchecked declaration is not a passing document");
                 assert_eq!(e.code.to_string(), want.to_string(), "{which}: {e}");
                 assert!(matches!(e.kind, CodegenErrorKind::MachineNotChecked(_)));
-                assert!(e.to_string().contains("slice 3"), "{e}");
+                assert!(e.to_string().contains("slice 4"), "{e}");
                 // The evaluator itself is closed too, on every call.
                 if example {
                     let Declaration::Example(x) = &file.declarations[0] else {
@@ -832,7 +827,7 @@ fn very_long_names_are_parsed_and_left_to_the_identifier_rule() {
             panic!()
         };
         assert_eq!(m.name.len(), 100_000);
-        assert_eq!(check_hardware(f).unwrap_err().code, DiagnosticCode::W0815);
+        assert_eq!(check_hardware(f).unwrap_err().code, DiagnosticCode::W0602);
     });
 }
 

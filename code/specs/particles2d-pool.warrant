@@ -1,0 +1,132 @@
+-- ITEM-38 -- Pure-Integer / Q24.8 Fixed-Point 2D Particle Emitter & Pre-Allocated Pool (`particles2d-pool`).
+--
+-- Warrant document for particles2d-pool (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded pool capacity, burst count cap,
+-- lifetime range invariant, signed fixed-point speed range invariant, and
+-- bounded integer drag shift (CWE-20 / CWE-190 / CWE-400 / CWE-835).
+
+warrant particles2d_pool v1
+  error ParticleError = InvalidCapacity | InvalidBurstCount | InvalidTtlRange | InvalidSpeedRange | InvalidDragShift
+
+  model Unit = Bool
+  variant OverflowPolicy = DropNew | OverwriteOldest
+
+  -- Pool capacity bounded to [1, MAX_PARTICLES = 4_096] (CWE-400 / CWE-20).
+  model valid_capacity(capacity: Nat) -> Bool = capacity >= 1 and capacity <= 4096
+  -- Burst emission count bounded to [0, MAX_BURST = 256] (CWE-400 / CWE-20).
+  model valid_burst_count(n: Nat) -> Bool = n <= 256
+  -- Particle lifetime bounds require positive minimum and ordered range (CWE-20 / CWE-369).
+  model valid_ttl_range(ttl_min: Nat, ttl_max: Nat) -> Bool = ttl_min >= 1 and ttl_min <= ttl_max
+  -- Signed Q24.8 speed bounds require speed_min_q8 <= speed_max_q8 (CWE-20).
+  model valid_speed_range(speed_min_q8: Int, speed_max_q8: Int) -> Bool = speed_min_q8 <= speed_max_q8
+  -- Velocity damping right-shift bounded to [0, MAX_DRAG_SHIFT = 8] (CWE-20 / CWE-190).
+  model valid_drag_shift(drag_shift: Nat) -> Bool = drag_shift <= 8
+
+  op validate_capacity(capacity: Nat) -> Result<Unit, ParticleError>
+  op validate_burst_count(burst_count: Nat) -> Result<Unit, ParticleError>
+  op validate_ttl_range(ttl_min: Nat, ttl_max: Nat) -> Result<Unit, ParticleError>
+  op validate_speed_range(speed_min_q8: Int, speed_max_q8: Int) -> Result<Unit, ParticleError>
+  op validate_drag_shift(drag_shift: Nat) -> Result<Unit, ParticleError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_capacity:
+    capacity public
+  labels validate_burst_count:
+    burst_count public
+  labels validate_ttl_range:
+    ttl_min public
+    ttl_max public
+  labels validate_speed_range:
+    speed_min_q8 public
+    speed_max_q8 public
+  labels validate_drag_shift:
+    drag_shift public
+
+  input validate_capacity.capacity:
+    hostile
+    ensures no_panic, terminates
+  input validate_burst_count.burst_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_ttl_range.ttl_min:
+    hostile
+    ensures no_panic, terminates
+  input validate_ttl_range.ttl_max:
+    hostile
+    ensures no_panic, terminates
+  input validate_speed_range.speed_min_q8:
+    hostile
+    ensures no_panic, terminates
+  input validate_speed_range.speed_max_q8:
+    hostile
+    ensures no_panic, terminates
+  input validate_drag_shift.drag_shift:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_burst_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_ttl_range:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_speed_range:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_drag_shift:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example cap_min:
+    validate_capacity(1) == Ok(true)
+  example cap_max:
+    validate_capacity(4096) == Ok(true)
+  example cap_zero:
+    validate_capacity(0) == Err(ParticleError.InvalidCapacity)
+  example cap_over:
+    validate_capacity(4097) == Err(ParticleError.InvalidCapacity)
+  example burst_zero:
+    validate_burst_count(0) == Ok(true)
+  example burst_max:
+    validate_burst_count(256) == Ok(true)
+  example burst_over:
+    validate_burst_count(257) == Err(ParticleError.InvalidBurstCount)
+  example ttl_ok:
+    validate_ttl_range(1, 120) == Ok(true)
+  example ttl_zero_min:
+    validate_ttl_range(0, 10) == Err(ParticleError.InvalidTtlRange)
+  example ttl_inverted:
+    validate_ttl_range(20, 10) == Err(ParticleError.InvalidTtlRange)
+  example speed_ok:
+    validate_speed_range(-256, 512) == Ok(true)
+  example speed_inverted:
+    validate_speed_range(512, 256) == Err(ParticleError.InvalidSpeedRange)
+  example drag_min:
+    validate_drag_shift(0) == Ok(true)
+  example drag_max:
+    validate_drag_shift(8) == Ok(true)
+  example drag_over:
+    validate_drag_shift(9) == Err(ParticleError.InvalidDragShift)
+
+  claim validate_capacity_agrees:
+    forall c: Nat. validate_capacity(c) == (if valid_capacity(c) then Ok(true) else Err(ParticleError.InvalidCapacity))
+  claim validate_burst_count_agrees:
+    forall n: Nat. validate_burst_count(n) == (if valid_burst_count(n) then Ok(true) else Err(ParticleError.InvalidBurstCount))
+  claim validate_ttl_range_agrees:
+    forall a: Nat, b: Nat. validate_ttl_range(a, b) == (if valid_ttl_range(a, b) then Ok(true) else Err(ParticleError.InvalidTtlRange))
+  claim validate_speed_range_agrees:
+    forall lo: Int, hi: Int. validate_speed_range(lo, hi) == (if valid_speed_range(lo, hi) then Ok(true) else Err(ParticleError.InvalidSpeedRange))
+  claim validate_drag_shift_agrees:
+    forall s: Nat. validate_drag_shift(s) == (if valid_drag_shift(s) then Ok(true) else Err(ParticleError.InvalidDragShift))

@@ -8,8 +8,9 @@
 %       % across_the_surface
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `water_movement_route(process, route)` carrying the source
-% citation, so the lookup above is the ordinary SLD binding query — the
+% relation `water_movement_route(process, route)` carrying the provenance that
+% row states in its own `{ … }` block, and the envelope's for whatever the row
+% does not state, so the lookup above is the ordinary SLD binding query — the
 % engine returns the route WITH its source, on the CPU, with zero model
 % calls.
 %

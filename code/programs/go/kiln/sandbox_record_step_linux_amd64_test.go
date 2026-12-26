@@ -321,7 +321,7 @@ exit 0
 	// The step's wall time comes from its sidecar's started_at/ended_at, so the
 	// PROBE line carries step_wall_ms, parse_ms and parse_share (G2 census).
 	probeTraceWall(t, "record-step", tracePath, wallFromSidecar(sc0))
-	tr, err := trace.ParseOptions(fh, pkgDir, trace.Options{HelperRoot: true, HelperExe: kiln})
+	tr, err := trace.ParseOptions(fh, pkgDir, traceDiff(trace.Options{HelperRoot: true, HelperExe: kiln}))
 	if err != nil {
 		raw, _ := os.ReadFile(tracePath)
 		if len(raw) > 6000 {

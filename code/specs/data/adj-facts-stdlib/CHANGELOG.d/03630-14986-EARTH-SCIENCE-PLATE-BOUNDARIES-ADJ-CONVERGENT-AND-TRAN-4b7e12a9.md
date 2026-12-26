@@ -9,7 +9,7 @@
   Measured 2026-09-16 UTC against the U.S. National Park Service "Types of Plate Boundaries" page at the
   `locator`, inline tags removed **without inserting a space**, only ASCII whitespace collapsed. This is a text
   measurement, not a byte-provenance check — see the ceiling note below.
-  - The envelope and all three row spans occur **exactly once** on the page **under that recipe** — the
+  - The envelope and all three row spans occur **exactly once** in the page's tag-stripped text **under that recipe** — the
     qualifier is load-bearing rather than pedantic, and the next paragraph is why.
   - Each row span names its own boundary type and states the motion its atom compresses.
 

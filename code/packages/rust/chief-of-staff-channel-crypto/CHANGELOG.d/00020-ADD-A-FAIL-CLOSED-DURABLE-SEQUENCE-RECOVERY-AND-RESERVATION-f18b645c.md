@@ -1,0 +1,1 @@
+- Add a fail-closed durable sequence recovery and reservation cursor.

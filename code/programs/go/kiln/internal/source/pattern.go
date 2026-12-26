@@ -5,7 +5,7 @@
 package source
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 	"unicode"
 )
@@ -129,18 +129,18 @@ func short(s string) string {
 // segments.
 func ValidatePattern(pattern string) error {
 	if pattern == "" {
-		return fmt.Errorf("empty pattern")
+		return errors.New(msgEmptyPattern)
 	}
 	if pattern[0] == '/' {
-		return fmt.Errorf("pattern %q: leading slash", short(pattern))
+		return errPatternLeadingSlash(short(pattern))
 	}
 	segs := strings.Split(pattern, "/")
 	if len(segs) > MaxPatternSegments {
-		return fmt.Errorf("pattern %q: more than %d segments", short(pattern), MaxPatternSegments)
+		return errPatternSegments(short(pattern))
 	}
 	for _, seg := range segs {
 		if seg == "" || seg == ".." {
-			return fmt.Errorf("pattern %q: empty or %q segment", short(pattern), "..")
+			return errPatternEmptySegment(short(pattern))
 		}
 	}
 	return nil

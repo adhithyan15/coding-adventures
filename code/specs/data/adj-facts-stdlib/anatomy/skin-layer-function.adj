@@ -46,24 +46,31 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME two sentences already
 % quoted inside `skin-layers.adj`'s own header, from the SAME NCI SEER
-% Training "Layers of the Skin" page that table already cites -- no new
-% WebFetch, only a different schema decoding a different clause of each
-% already-verified quote. `trust authoritative` -- the same tier the parent
-% table already carries (NCI SEER Training is a primary U.S. government /
-% NIH reference).
+% Training "Layers of the Skin" page that table already cites -- copied and not
+% re-checked against the page at authoring; only the schema differs, decoding a
+% different clause of each already-verified quote. `trust authoritative` -- the
+% same tier the parent table already carries (NCI SEER Training is a primary
+% U.S. government / NIH reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================
+% CITATIONS (#13931). The two subcutaneous rows carry the subcutis sentence as
+% their own `source`; it was a table-wide `cites` before.
 
 table skin_layer_function {
     columns layer, function
 
     row (epidermis, protects_body)
-    row (subcutaneous, insulator)
-    row (subcutaneous, shock_absorber)
+    row (subcutaneous, insulator) {
+        source "The subcutis is also known as the hypodermis or subcutaneous layer, and functions as both an insulator, conserving the body's heat, and as a shock-absorber, protecting the inner organs."
+        locator "https://training.seer.cancer.gov/melanoma/anatomy/layers.html"
+    }
+    row (subcutaneous, shock_absorber) {
+        source "The subcutis is also known as the hypodermis or subcutaneous layer, and functions as both an insulator, conserving the body's heat, and as a shock-absorber, protecting the inner organs."
+        locator "https://training.seer.cancer.gov/melanoma/anatomy/layers.html"
+    }
 
     source "The epidermis is the outermost layer of the skin, and protects the body from the environment."
     locator "https://training.seer.cancer.gov/melanoma/anatomy/layers.html"
     trust authoritative
-    cites "The subcutis is also known as the hypodermis or subcutaneous layer, and functions as both an insulator, conserving the body's heat, and as a shock-absorber, protecting the inner organs." locator "https://training.seer.cancer.gov/melanoma/anatomy/layers.html"
 }

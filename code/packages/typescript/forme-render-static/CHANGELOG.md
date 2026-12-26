@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- **Security (CWE-400, #22713):** the interactive-body node budget is 250,000
+  (was 1,000,000). A parse at the old limit peaked at 1.2 to 1.5 GB of resident
+  memory; at the new one, near 400 MB. The largest document measured in the
+  repository builds 39,993 nodes.
+- **Security (CWE-407, #22713):** the parse now has cumulative attribute
+  budgets: 1,000,000 attributes, and 16,777,216 code units of attribute names
+  and values, counted for every element parse5 creates. The adoption agency
+  clones formatting elements with all their attributes and re-sorts them each
+  time, so 146 KB of markup took seconds and 733 KB took minutes, inside both
+  the byte and node limits. Over budget throws `HtmlAttributeBudgetExceededError`
+  (exported). The walk's one-node-stricter check now throws
+  `HtmlNodeBudgetExceededError` instead of a plain `Error`.
+
+- **Security (CWE-407):** the walk over parsed HTML looks for `id` once per
+  attribute list instead of once per node. Rebuilt formatting elements share one
+  list, so a tag with very many attributes could make the walk quadratic.
+
+- **Security (CWE-400, #22700):** the HTML5 element-ID check now enforces its
+  1,000,000-node budget while parse5 builds the tree, not after. Unclosed
+  formatting tags are rebuilt in every later paragraph, so 37 KB could allocate
+  about 4,000,000 elements (over 1 GB of heap) before the old check ran. A
+  per-parse tree adapter throws `HtmlNodeBudgetExceededError` (exported) with
+  the same message as before. Comments, text nodes and `<template>` contents now
+  count towards the budget at parse time, including contents the ID walk skips.
+
+- **Security:** require `parse5` `^8.1.1` (was `^7.3.0`), clearing
+  GHSA-wp8c-jm64-5g84 (high: denial of service). parse5 is a runtime
+  dependency here.
+- Removed the private paragraph-scope cache around parse5's open-element stack.
+  parse5 8.1.1 rewrote that stack (no `insertAfter`, sparse slots) and indexes
+  it itself, so the ID check is now a plain `parseFragment` and stays linear on
+  deeply nested documents. HTML5 tree construction follows parse5 8, which
+  differs from 7.3.0 in some malformed `<select>` markup.
+
 - Render code blocks with `focusableCodeBlocks` so scrollable `<pre>` regions are focusable and named (PF02).
 
 - Migrated test suite from Vitest to `@coding-adventures/test-bootstrap` and native Node `--test --experimental-transform-types --experimental-test-coverage`.
