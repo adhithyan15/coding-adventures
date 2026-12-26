@@ -66,15 +66,6 @@
       "action_url": "https://github.com/actions/download-artifact/blob/9000827ccba6bdab643e8b6fd33ac0654aef8333/action.yml"
     },
     {
-      "action": "softprops/action-gh-release",
-      "sha": "76df9a0d4636bcedaa4271df5a97749b18adabf5",
-      "ref": "v3.0.6",
-      "runtime": "node24",
-      "occurrences": 1,
-      "ref_url": "https://api.github.com/repos/softprops/action-gh-release/git/ref/tags/v3.0.6",
-      "action_url": "https://github.com/softprops/action-gh-release/blob/76df9a0d4636bcedaa4271df5a97749b18adabf5/action.yml"
-    },
-    {
       "action": "peaceiris/actions-gh-pages",
       "sha": "84c30a85c19949d7eee79c4ff27748b70285e453",
       "ref": "v4.1.0",
