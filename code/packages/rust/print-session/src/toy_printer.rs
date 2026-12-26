@@ -116,7 +116,7 @@ impl ToyPrinter {
         }
     }
 
-    fn print(&mut self) {
+    fn put_on_paper(&mut self) {
         let rows = std::mem::take(&mut self.rows);
         let next = self.pages.pop_front().unwrap_or(Page::Ok);
         let next = match self.errors {
@@ -172,7 +172,7 @@ impl ToyPrinter {
                         return;
                     }
                 }
-                b'E' => self.print(),
+                b'E' => self.put_on_paper(),
                 _ => {}
             }
         }

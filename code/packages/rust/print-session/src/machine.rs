@@ -48,6 +48,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use command_stream::validate::{JobValidator, ValidationError};
 use device_link::{Direction, LinkError, LinkProperties, Progress, WriteError};
@@ -72,6 +73,9 @@ use crate::{JobDetail, SessionConfig};
 /// Reads are this size: a multiple of every USB bulk packet size, because a
 /// shorter buffer lost replies on real hardware.
 const READ_BYTES: usize = 512;
+/// The least time a read is given, so that a tiny or zero `poll_pause` does
+/// not make every read lapse before it is made.
+const MIN_READ_WINDOW: Duration = Duration::from_millis(10);
 /// Reply bytes kept while waiting for a whole frame.
 const INBOX_LIMIT: usize = 4096;
 /// Events kept until drained; older ones give way.
@@ -628,7 +632,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
     fn read(&mut self, now: Ticks, out: &mut Out) {
         let id = out.effect(PortRequest {
             call: PortCall::Read { max: READ_BYTES },
-            deadline: now.saturating_add(self.config.poll_pause),
+            deadline: now.saturating_add(self.config.poll_pause.max(MIN_READ_WINDOW)),
         });
         self.pending = Pending::Effect { id, write: false };
     }
@@ -1229,17 +1233,16 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         let mut request = vec![0; MIN_CHUNK];
         let id = self.identity.clone();
         self.dialect.reset_framing();
-        if let Some(len) = self
+        let asked = self
             .dialect
-            .status_request(&id, JobPhase::Idle, &mut request)
-        {
-            request.truncate(len);
-            self.op = Op::Step(At::Writing {
-                len,
-                boundary: Boundary::MidCommand,
-            });
-            self.write(request, now.saturating_add(self.config.send), out);
-        }
+            .status_request(&id, JobPhase::Idle, &mut request);
+        request.truncate(asked.unwrap_or(0));
+        let len = request.len();
+        self.op = Op::Step(At::Writing {
+            len,
+            boundary: Boundary::MidCommand,
+        });
+        self.write(request, now.saturating_add(self.config.send), out);
     }
 
     /// Looks for one report: in the buffer, else with one read.
@@ -1383,9 +1386,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         let mut completion = false;
         if let Some(report) = report {
             match self.terminal(&report) {
-                Some(_) if confirmed && report.verdict != Verdict::PageDone => {
-                    return self.back_to_sending(now, out)
-                }
+                Some(_) if confirmed => return self.back_to_sending(now, out),
                 Some(outcome) => return self.finish(outcome, out),
                 None => {}
             }

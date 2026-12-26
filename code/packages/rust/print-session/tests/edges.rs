@@ -178,6 +178,8 @@ enum Gate {
     NoneToWrite,
     /// Counts one page too many in the dry run.
     Miscounts,
+    /// Counts one raster line too many.
+    MiscountsLines,
     /// Refuses the end of the job in the writing pass only.
     BadEnd,
     /// Refuses the first chunk of the writing pass.
@@ -215,6 +217,7 @@ impl JobValidator for OddValidator {
             return Err(refused());
         }
         summary.pages += u32::from(self.gate == Gate::Miscounts);
+        summary.raster_lines += u64::from(self.gate == Gate::MiscountsLines);
         Ok(summary)
     }
     fn reset(&mut self) {
@@ -226,7 +229,7 @@ impl ValidatorFactory for OddGate {
     type Validator = OddValidator;
     fn for_job(&self, expect: &Expectations) -> Result<OddValidator, ValidationError> {
         self.1.set(self.1.get() + 1);
-        let writing = self.1.get() % 2 == 0;
+        let writing = self.1.get().is_multiple_of(2);
         if writing && self.0 == Gate::NoneToWrite {
             return Err(refused());
         }
@@ -404,7 +407,12 @@ fn an_encoder_that_changes_after_the_dry_run() {
 
 #[test]
 fn a_gate_that_refuses() {
-    for gate in [Gate::NoneToWrite, Gate::Miscounts, Gate::BadChunk] {
+    for gate in [
+        Gate::NoneToWrite,
+        Gate::Miscounts,
+        Gate::MiscountsLines,
+        Gate::BadChunk,
+    ] {
         let clock = SimClock::new();
         let dialect = odd(Quirk::None, Writer::Honest);
         let mut s = session(&clock, Link::new(&clock), dialect, gate);
@@ -470,7 +478,11 @@ fn signals_are_bounded_and_the_drain_ends() {
 /// Once every page is confirmed, what happens next changes nothing.
 #[test]
 fn after_the_last_confirmation_nothing_undoes_it() {
-    for tail in [Some(frame(event::ERROR, COVER_OPEN)), None] {
+    for tail in [
+        Some(frame(event::ERROR, COVER_OPEN)),
+        Some(frame(event::PAGE_DONE, 0)),
+        None,
+    ] {
         let clock = SimClock::new();
         let mut link = Link::new(&clock);
         // The printer says "busy, page done" and then an error, or vanishes.
@@ -488,7 +500,13 @@ fn after_the_last_confirmation_nothing_undoes_it() {
                 break;
             }
         }
-        assert_eq!(got, Some(JobOutcome::Printed), "{tail:?}");
+        // Except a second "completed", which may be a second print.
+        let again = tail.as_ref().is_some_and(|t| t[2] == event::PAGE_DONE);
+        let want = match again {
+            true => JobOutcome::InDoubt(Doubt::BadStatus),
+            false => JobOutcome::Printed,
+        };
+        assert_eq!(got, Some(want), "{tail:?}");
     }
 }
 
@@ -943,4 +961,75 @@ fn every_lapse_becomes_an_input_and_the_machine_gives_back_its_parts() {
     let (core, work) = machine.into_parts();
     assert!(!core.needs_acknowledgement());
     assert_eq!(work.page_count(), 1);
+}
+
+/// More "cooling" than may lengthen the wait, all at once.
+#[test]
+fn extensions_past_the_limit_are_ignored() {
+    let clock = SimClock::new();
+    let mut link = Link::new(&clock);
+    link.printer.pages.push_back(Page::Silent);
+    link.tail = Some(Some(frame(event::EXTEND, COOLING).repeat(9)));
+    let mut s = session(&clock, link, odd(Quirk::None, Writer::Honest), Gate::Sound);
+    assert_eq!(
+        run_long(&mut s, 1),
+        Some(JobOutcome::InDoubt(Doubt::NoCompletion))
+    );
+}
+
+fn run_long(s: &mut Under, pages: u32) -> Option<JobOutcome> {
+    let mut work = job(pages);
+    s.start(&mut work, &JobTicket::default(), Wait::NoWait)
+        .unwrap();
+    (0..5_000).find_map(|_| match s.step(&mut work, Wait::NoWait) {
+        Step::Finished(outcome) => Some(outcome),
+        _ => None,
+    })
+}
+
+/// A pause of nothing is not slept.
+#[test]
+fn a_zero_pause_still_prints() {
+    let clock = SimClock::new();
+    let mut s = Session::new(
+        odd(Quirk::None, Writer::Honest),
+        Link::new(&clock),
+        identity(),
+        clock.clone(),
+        clock.clone(),
+        OddGate::default(),
+        SessionConfig {
+            poll_pause: Duration::ZERO,
+            ..config()
+        },
+    )
+    .unwrap();
+    assert_eq!(run(&mut s, 1, 1), Ok(Some(JobOutcome::Printed)));
+}
+
+/// A second "print" while a job runs does not take over the machine.
+#[test]
+fn print_while_a_job_runs_is_refused() {
+    let mut core = core(Quirk::None, Direction::WriteOnly);
+    let (mut work, mut out) = (job(1), Out::new());
+    let ticket = JobTicket {
+        media: print_media::MediaRequest::Size {
+            width: print_media::Hmm(u32::from(TOY_WIDTH_MM) * 100),
+            length: None,
+        },
+        ..JobTicket::default()
+    };
+    give(&mut core, Some(&mut work), start(ticket.clone()), &mut out);
+    assert_eq!(out.take_events(), [Event::Started(Ok(()))]);
+    let print = Input::Command(Command::Print {
+        ticket,
+        limit: Wait::NoWait,
+    });
+    give(&mut core, Some(&mut work), print, &mut out);
+    let events = out.take_events();
+    assert!(
+        matches!(&events[..], [Event::Started(Err(f))] if f.kind == FailureKind::NotReady),
+        "{events:?}"
+    );
+    assert_eq!(out.take_wake(), None);
 }

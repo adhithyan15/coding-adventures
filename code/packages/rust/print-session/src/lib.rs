@@ -73,6 +73,8 @@ extern crate self as print_session;
 mod flaws;
 #[cfg(test)]
 mod property_tests;
+#[cfg(test)]
+mod toy_printer;
 
 // Generated from the manifest and not edited by hand.
 #[rustfmt::skip]

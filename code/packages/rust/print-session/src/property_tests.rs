@@ -1,6 +1,9 @@
 //! The numbered properties of spec PRN05, each with the one defect that
 //! falsifies it.
 
+// A refused start carries the printer's status, as in the library.
+#![allow(clippy::result_large_err)]
+
 use std::boxed::Box;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::vec;
@@ -22,12 +25,8 @@ use printer_model::*;
 
 use crate::{Command, Event, Input, Lapse, Session, SessionConfig, SessionCore};
 
-#[allow(dead_code)]
-#[path = "../tests/toy_printer/mod.rs"]
-mod toy_printer;
-
 use crate::flaws::{with_flaws, Flaws};
-use toy_printer::{identity, job, status_model, Page, Query, ToyPrinter};
+use crate::toy_printer::{identity, job, status_model, Page, Query, ToyPrinter};
 
 // ---- harness --------------------------------------------------------------
 
@@ -818,9 +817,13 @@ fn ps_p16_the_loaded_piece_must_be_the_one_chosen() {
                 shape: MediaShape::Ellipse,
                 ..rolled.clone()
             },
-            _ => Media {
+            2 => Media {
                 form: MediaForm::Sheet,
                 ..die_cut().0
+            },
+            _ => Media {
+                form: MediaForm::MarkedRoll,
+                ..rolled.clone()
             },
         };
         let request = MediaRequest::Size {
@@ -831,7 +834,7 @@ fn ps_p16_the_loaded_piece_must_be_the_one_chosen() {
         got.is_err_and(|e| e.kind == FailureKind::WrongMedia) && !sent
     }
     holds_and_kills(
-        |rng| rng.bounded(3) as u8,
+        |rng| rng.bounded(4) as u8,
         prop,
         on(|f| f.media_by_width_only = true),
     );

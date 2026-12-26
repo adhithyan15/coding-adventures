@@ -178,6 +178,7 @@ enum Fault {
 }
 
 /// Where the session is more careful than the reference, and why.
+#[allow(clippy::type_complexity)]
 const NAMED: [(&str, fn(Fault, u32) -> bool); 1] =
     [("a second 'completed' may be a second print", |fault, _| {
         fault == Fault::Printer(PrinterOp::Page, PrinterEffect::DuplicateCompleted)

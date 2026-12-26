@@ -35,6 +35,7 @@ const SOURCES: [(&str, Allowed); 5] = [
             ("#[cfg(test)]", "extern crate self as print_session;"),
             ("#[cfg(test)]", "mod flaws;"),
             ("#[cfg(test)]", "mod property_tests;"),
+            ("#[cfg(test)]", "mod toy_printer;"),
             ("#[cfg(doctest)]", "#[doc = include_str!(\"../README.md\")]"),
         ],
     ),
@@ -67,7 +68,7 @@ const SOURCES: [(&str, Allowed); 5] = [
     ),
 ];
 /// Read only by the crate's own unit tests.
-const TEST_ONLY: [&str; 2] = ["flaws.rs", "property_tests.rs"];
+const TEST_ONLY: [&str; 3] = ["flaws.rs", "property_tests.rs", "toy_printer.rs"];
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))

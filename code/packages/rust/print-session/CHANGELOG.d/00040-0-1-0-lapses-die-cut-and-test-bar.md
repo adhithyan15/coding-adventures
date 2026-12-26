@@ -17,7 +17,7 @@
 
 ### Added
 
-- Properties PS-P1 to PS-P21, each falsified by a `cfg(test)` defect; hostile,
+- Properties PS-P1 to PS-P22, each falsified by a `cfg(test)` defect; hostile,
   misbehaving-part and second-implementation tests; 10,000 fuzzed cases per
   status model.
 
