@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "coding_adventures_bounded_json"
+version = "0.1.0"
+
+[[package]]
 name = "coding_adventures_sha256"
 version = "0.1.0"
 dependencies = [
@@ -15,10 +19,9 @@ version = "0.1.1"
 
 [[package]]
 name = "gate-netlist-format"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
- "serde",
- "serde_json",
+ "coding_adventures_bounded_json",
 ]
 
 [[package]]
