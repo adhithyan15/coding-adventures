@@ -208,31 +208,27 @@ Thread and Zigbee see only these two interfaces.
 ### 5.5 The counter store
 
 `FrameCounterStore` (`load`, `compare_and_store`) is implemented over RAD02's
-`RotatingStore`, under RAD02 §6.4 (counter profile). One counter per source
-address is shared by **all** keys and layers (MAC, MLE, Zigbee NWK and APS),
-which is safe because it only rises.
+`RotatingStore` as the **counter region profile**,
+[RAD02](RAD02-radio-chip-ports.md) section 6.4.11. That section defines the
+store's settings, the separate sub-region and who holds its handle, reserving
+ahead, raising the ceiling on doubt, the one-time format and what no reset path
+may touch. So leave, factory reset, rekey and recommissioning never erase or
+reformat the record (RAD-I13).
 
-The counter region is a separate attenuated sub-region running its own
-`RotatingStore`. Only the counter adapter holds its handle; factory reset and
-physical reset code never receive it, and RAD02 §6.4 step 1 is never applied to
-it after first provisioning. So leave, factory reset, rekey and recommissioning
-never erase or reformat the record. If open finds any non-current slot not
-blank, a failed read or a failed scrub, the adapter durably raises the record by
-at least one block before any reservation (RAD-I13).
+This spec adds the policy:
 
-If the record is lost or exhausted, the device sends nothing secured under that
-extended address; it recovers only with a new extended address where the
-protocol allows one, or after the network operator attests that the network and
-link keys were replaced.
-
-The record is first created only by an explicit provisioning step for an
-extended address that has never sent a secured frame, or whose network and link
-keys the operator attests were all replaced. A blank, missing or corrupt record
-is never taken as zero. `Unformatted` does not prove the address never sent: a
-chip erase or reflash gives the same state, so provisioning after first
-manufacture needs the same attestation or new address as a lost record. The
-block
-size trades flash wear against values skipped per reset (default 1,024).
+- One counter per source address is shared by **all** keys and layers (MAC, MLE,
+  Zigbee NWK and APS), which is safe because it only rises.
+- If the record is lost or exhausted, the device sends nothing secured under
+  that extended address; it recovers only with a new extended address where the
+  protocol allows one, or after the network operator attests that the network
+  and link keys were replaced.
+- The record is first created only by an explicit provisioning step for an
+  extended address that has never sent a secured frame, or whose network and
+  link keys the operator attests were all replaced. Provisioning after first
+  manufacture needs the same attestation or new address as a lost record.
+- The reservation block defaults to 1,024, trading flash wear against values
+  skipped per restart.
 
 ### 5.6 Unsecured input
 
