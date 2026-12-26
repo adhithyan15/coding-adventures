@@ -184,6 +184,36 @@
       "justification": "The pilot gate replaces the job summary file with its own text, appends the engine_changed output, and writes its report."
     },
     {
+      "category": "fs",
+      "action": "delete",
+      "target": "the --summary and --report paths of kiln pilot gate",
+      "justification": "The gate removes each before writing it anew, so that a link planted there is not followed and no earlier text or report survives. A directory at --report is refused, not removed."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the --report path of kiln pilot run",
+      "justification": "An earlier report is removed before the run, so that a run that fails leaves none behind. A directory there is refused."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
+      "justification": "The report is written to a new file of this name in the report's directory and renamed into place, so that it is whole or absent."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
+      "justification": "The report's bytes and mode are written to it, and it is renamed onto the --report path."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the .kiln-report-* temporary file beside the --report path of kiln pilot run and kiln pilot gate",
+      "justification": "It is removed only when writing or renaming it failed. No other file is matched or removed."
+    },
+    {
       "category": "proc",
       "action": "exec",
       "target": "sh, or cmd on Windows",
