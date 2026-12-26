@@ -7,6 +7,7 @@
   CWE-labelled hostile corpus, and tests pinning README claims. README
   corrected: NULL is passed through in the data state; raw-text switching,
   always-on tracing and the known conformance gaps are now stated.
-  The gates are tight: each listed failure records its kind and the list is
-  capped, growth is checked by timing 4x inputs, and regenerating generated
-  code needs `HTML_LEXER_REGENERATE=1` outside CI.
+  The gates are tight: each listed failure records its kind (and, for wrong
+  tokens, a fingerprint of them), the list's length must equal its constant,
+  growth is checked on counted work for 4x inputs rather than timed, and
+  regenerating generated code needs `HTML_LEXER_REGENERATE=1` outside CI.

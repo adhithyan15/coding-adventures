@@ -1,5 +1,6 @@
 # html5lib tokenizer runs that do not pass yet. One run per line:
-#   <tokens|errors> <file>#<index> [<initial state>]
+#   <errors|tokens=HEX> <file>#<index> [<initial state>]
+# HEX fingerprints the wrong tokens, so they cannot change unnoticed.
 # The list may only shrink. See html5lib_tokenizer_conformance_test.rs.
 
 # A parse error is reported under a name WHATWG does not use (unexpected-equals-before-attribute-name, eof-in-tag-open-state, eof-in-end-tag-open-state, eof-in-tag-name-state). (12)
@@ -264,7 +265,7 @@ errors test3#67 [CDATA section state]
 errors test3#9 [CDATA section state]
 
 # NULL inside a CDATA section is replaced with U+FFFD; WHATWG emits it unchanged. (1)
-tokens domjs#1 [CDATA section state]
+tokens=0080d69dcacd7199 domjs#1 [CDATA section state]
 
 # A numeric reference without ";" reports its two errors in the reverse order. (8)
 errors numericEntities#0 [Data state]
@@ -282,11 +283,11 @@ errors entities#11 [Data state]
 errors entities#9 [Data state]
 
 # "<!----!" at EOF yields comment data "--!"; WHATWG yields "". (1)
-tokens test3#190 [Data state]
+tokens=ad56ae26e7618f1f test3#190 [Data state]
 
 # A markup declaration that abandons "DOCTYPE" rewrites the comment text in upper case ("<!doc>" gives "DOC"). (5)
-tokens test4#57 [Data state]
-tokens test4#58 [Data state]
-tokens test4#59 [Data state]
-tokens test4#60 [Data state]
-tokens test4#61 [Data state]
+tokens=7df68b432bab9032 test4#57 [Data state]
+tokens=483fa7c0036934f5 test4#58 [Data state]
+tokens=3492ec607eb38d70 test4#59 [Data state]
+tokens=2cb17a82bf0a6d39 test4#60 [Data state]
+tokens=efc76dafe806b34f test4#61 [Data state]

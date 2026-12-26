@@ -94,3 +94,12 @@ counts a wider one (10%) for the standard library's collections changing
 between toolchains. Write down what neither count sees, such as a loop that
 slows down without allocating, instead of implying the counts cover
 everything the stopwatch did.
+
+### The same again for a growth ratio: `html-lexer`
+
+A `time(4N) / time(N) < 8` gate read 7.0 on an idle machine (#22452 review):
+millisecond samples move too much, and retries under one load are not
+independent. `tests/complexity_cwe_test.rs` now asserts counts in `[3.5, 4.5]`
+from an injected `WorkMeter` and a per-thread counting allocator. The meter
+only sees sites that report to it; the allocator also catches an unreported
+buffer copy; neither catches an unreported loop that does not allocate.
