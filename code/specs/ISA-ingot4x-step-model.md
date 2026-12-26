@@ -95,8 +95,8 @@ It is not state.
 | `byte1` | 8 | `JCN FIM JUN JMS ISZ` | `ROM[(pc+1) mod 2^W]` |
 | `fin_byte` | 8 | `FIN` | the byte at the `FIN` address (section 6.3) |
 | `rdata` | 4 | `SBM RDM RDR ADM RD0..RD3` | the `cbus4` read data |
-| `test` | 1 | `JCN` | the **pin level** of `TEST`, sampled at the executing clock |
-| `core_en` | 1 | every step | clock enable (ING04 section 6); tied high in Level 1 |
+| `test` | 1 | `JCN` | the **pin level** of `TEST`, sampled at the executing clock (clock 2 of `JCN`) |
+| `core_en` | 1 | every step | clock enable (ING04 section 6), its value on **clock 1** of the instruction (section 8); tied high in Level 1 |
 
 An input that an instruction does not read is a don't-care: the next state and `io` must not
 depend on it. K1 tests this (section 12), and the miter leaves it free.
@@ -105,13 +105,16 @@ depend on it. K1 tests this (section 12), and the miter leaves it free.
 `test = 1` means "not asserted", which is the value both oracles behave as. **This is the opposite
 of `ingot4-isa`**, whose `TEST` is active high; do not copy that line across.
 
+The lock-step adapter drives this input from a **named constant**, `TEST_PIN_NOT_ASSERTED = 1`,
+never from a defaulted value: an all-zero input would make every `JCN` bit-0 condition fire.
+
 ## 3. Outputs: `io`, lengths and tags
 
 ### 3.1 `io`, the `cbus4` request (ING04 section 5.2)
 
 | Signal | Width | Value |
 |---|---:|---|
-| `exec` | 1 | 1 iff an instruction executes in this step (`core_en` and not `halted`) |
+| `exec` | 1 | 1 iff an instruction executes in this step (`core_en` and not `halted`), `NOP`, `HLT` and undefined bytes included; on the netlist, high on the executing clock only (section 8) |
 | `src_strobe` | 1 | 1 for `SRC` |
 | `src` | 8 | for `SRC`: `R[2p]:R[2p+1]`; otherwise 0 |
 | `cm_rom` | 1 | 1 for `WRR` and `RDR` |
@@ -125,6 +128,11 @@ can replace it without touching anything else.
 
 `WPM` asserts neither command line: it is a one-byte no-op (F7).
 
+**`SRC` is not a RAM read or write.** `SRC` asserts `cm_ram` (so that a `Selected` slave can latch)
+with `opa = 0`, which is also the `opa` of `WRM`. So the **slave rule** is: `src_strobe` takes
+priority, and `opa` is not decoded during `SRC`. `cm_rom` is not asserted during `SRC` (section 13,
+Q3).
+
 **Qualified fields.** The model emits 0 in an unqualified data field. A netlist need not: the miter
 compares `src` only under `src_strobe`, and `opa` and `wdata` only under the condition in the
 table. `exec`, `src_strobe`, `cm_rom` and `cm_ram` are compared always.
@@ -132,6 +140,13 @@ table. `exec`, `src_strobe`, `cm_rom` and `cm_ram` are compared always.
 **The master-side rule (ING04 section 5.2 rule 2).** No field of `io`, and no ROM address,
 depends on `rdata`. In the model this is a property K1 checks, and it is why the system model can
 compute `io` first, fetch `rdata`, and then compute the next state.
+
+K1 checks it, and the unread-input rule of section 2.1, in two ways. Random testing (change the
+input, compare the outputs) gives `tested`. A **structural support check** on the symbolic step is
+cheap and stronger: the cone of influence of `io` and of `fetch_addresses` contains no `rdata`
+input; and, with `byte0` held constant at each of the 256 values, the cones of the next state and
+of `io` contain no input that instruction does not read. It speaks for the model's AIG at the
+widths built, and says nothing about a netlist.
 
 ### 3.2 Lengths and clocks
 
@@ -175,6 +190,10 @@ The environment holds what lies outside the core. It is plain concrete Rust (it 
 bit-blasted: its 1,306 bits exceed what one claim can carry, and ING04 section 10 checks bricks
 separately).
 
+**`Env` serves lock-step and fuzz only.** It is not a reference model, no brick claim cites it, and
+it is **not the P4 specification**: P4 composes `step` with the ING05 `brick-models` (ING04
+sections 5.5 and 10.2; section 8 below).
+
 ### 4.1 State
 
 | Field | Shape | Reset | Oracle field | Notes |
@@ -196,22 +215,27 @@ flops plus the third `dcl` bit.
 Let `bank` be the selected line of `cm_ram` (the OR of all selected banks, ING04 rule 1; only one
 can be set in this profile), and `(r, c)` the latched `src`.
 
+**Slave rule: `src_strobe` takes priority; `opa` is not decoded during `SRC`.** Every read and
+write row below is therefore qualified by `exec AND NOT src_strobe`. Without it every `SRC`
+(`cm_ram != 0`, `opa = 0`, `wdata = 0`) would be a `WRM` of 0 to the previously latched address.
+The ING05 `ram-reg-chip` must apply the same rule (section 13.1).
+
 | When | `rdata` |
 |---|---|
-| `cm_ram != 0` and `opa` in `8, 9, B` (`SBM RDM ADM`) | `ram[bank][r][c]` |
-| `cm_ram != 0` and `opa` in `C..F` (`RD0..RD3`) | `status[bank][r][opa - C]` |
-| `cm_rom` and `opa = A` (`RDR`) | `rom_port` (**loop-back**, the oracle behaviour) |
+| `exec AND NOT src_strobe`, `cm_ram != 0` and `opa` in `8, 9, B` (`SBM RDM ADM`) | `ram[bank][r][c]` |
+| `exec AND NOT src_strobe`, `cm_ram != 0` and `opa` in `C..F` (`RD0..RD3`) | `status[bank][r][opa - C]` |
+| `exec AND NOT src_strobe`, `cm_rom` and `opa = A` (`RDR`) | `rom_port` (**loop-back**, the oracle behaviour) |
 | anything else | 0 |
 
 ### 4.3 Writing (at the end of the executing step)
 
 | When | Write |
 |---|---|
-| `src_strobe` | `src <- io.src[5:0]` (bits 7:6 are dropped, F2; `Broadcast`: whatever `cm_ram` says, F18) |
-| `cm_ram != 0`, `opa = 0` (`WRM`) | `ram[bank][r][c] <- wdata` |
-| `cm_ram != 0`, `opa = 1` (`WMP`) | `outputs[bank] <- wdata` |
-| `cm_ram != 0`, `opa` in `4..7` (`WR0..WR3`) | `status[bank][r][opa - 4] <- wdata` |
-| `cm_rom`, `opa = 2` (`WRR`) | `rom_port <- wdata` |
+| `exec AND src_strobe` | `src <- io.src[5:0]` (bits 7:6 are dropped, F2; `Broadcast`: whatever `cm_ram` says, F18), and **nothing else** |
+| `exec AND NOT src_strobe`, `cm_ram != 0`, `opa = 0` (`WRM`) | `ram[bank][r][c] <- wdata` |
+| `exec AND NOT src_strobe`, `cm_ram != 0`, `opa = 1` (`WMP`) | `outputs[bank] <- wdata` |
+| `exec AND NOT src_strobe`, `cm_ram != 0`, `opa` in `4..7` (`WR0..WR3`) | `status[bank][r][opa - 4] <- wdata` |
+| `exec AND NOT src_strobe`, `cm_rom`, `opa = 2` (`WRR`) | `rom_port <- wdata` |
 
 The `src` latch keeps the address whatever `dcl` does later: `SRC; DCL; WRM` writes, in the newly
 selected bank, the address given to `SRC`.
@@ -355,6 +379,10 @@ Every "same page" instruction takes the page of the **address after the instruct
 `c = 0` never jumps and `c = 8` always jumps. With `test = 1` (not asserted), `c = 1` never jumps
 and `c = 9` always jumps, which is what both oracles do.
 
+`JCN` samples `test` on **clock 2**, the clock that fetches its second byte and sets `PC` (as
+`ingot4-isa`'s does). A `TEST` that differs between the two clocks is decided by clock 2. K2 must
+build to this.
+
 ### 6.2 `ISZ` writes even when it does not jump
 
 The register is incremented in both cases. The branch condition is on the **new** value.
@@ -437,9 +465,9 @@ The refinement is stuttering with `K = 2`: one `step` corresponds to one or two 
 | `Boundary(s)` | `phase = 0` (includes halted states) |
 | `Inv(s)` | `sp != 3`, `phase != 3`, plus what P2 finds the proof needs |
 | `abs(s)` | the table below |
-| `ext(i_1, i_2)` | `byte0` = ROM byte of clock 1; `byte1` or `fin_byte` = ROM byte of clock 2; `rdata`, `test`, `core_en` as sampled at the executing clock |
+| `ext(i_1, i_2)` | `byte0` = ROM byte of clock 1; `byte1` or `fin_byte` = ROM byte of clock 2; `core_en` = its **clock-1** value; `rdata` and `test` as sampled at the executing clock |
 | `done_k` | `done_1 = (clocks != 2)`, computed on the specification side |
-| `obs_k` | `rom_addr` on every clock; the `cbus4` outputs on every clock (all 0 except on the executing clock), data fields compared only when qualified (section 3.1) |
+| `obs_k` | `rom_addr` on every clock; the `cbus4` outputs on every clock (`io` on the executing clock, all 0 on any other), data fields compared only when qualified (section 3.1) |
 
 | Model field | Netlist state |
 |---|---|
@@ -449,17 +477,35 @@ The refinement is stuttering with `K = 2`: one `step` corresponds to one or two 
 | `sp` | the stack pointer value (same in both numberings) |
 | not mapped | `phase`, `IR`: free at a boundary |
 
+**Which clock carries `io`.** The *executing clock* is:
+
+| Instruction | Clocks | Executing clock (carries `io`) | Other clock |
+|---|---:|---|---|
+| every one-clock instruction (undefined bytes and `HLT` included) | 1 | clock 1 | none |
+| `JCN FIM JUN JMS ISZ` and `FIN` | 2 | **clock 2** | clock 1: every `cbus4` output, `exec` included, is 0 |
+
+`JCN` samples `test` on clock 2 (section 6.1).
+
 The stack rotation assumes the kit `stack` is reused unchanged (ING04 section 6). If the extraction
 slice changes its numbering, this table changes with it, not the model.
 
-`core_en`: ING04 makes it part of the claim. This model gives the boundary case (`core_en = 0` is
-a stutter). How a `core_en` that drops **between** the two clocks of an instruction is covered is
-open (section 13, Q6).
+**`core_en`.** ING04 makes it part of the claim. `step`'s `core_en` is the **clock-1** value: it
+is what decides the `Disabled` tag. This model gives that boundary case (`core_en = 0` is a
+stutter). A `core_en` that drops **between** the two clocks of an instruction is not an assumption
+left unchecked: under Level 2 (ING06's multi-clock machine cycle) it is the normal case. **P3 must
+deliver a second claim, the `core_en` hold claim:**
 
-**The system view.** For slice P4, `system_step = step + Env` is the specification composed with
-the brick models. In the oracle-compatible system the netlist's RAM bricks each hold a `src`
-latch; with `Broadcast` all four are equal, and `abs` maps any one of them to `env.src` under that
-invariant.
+> For every netlist state, at **any** phase, `core_en = 0` implies that every flop holds, `exec`
+> and all command lines and strobes are 0, and `rom_addr` is stable.
+
+The refinement of one instruction then assumes `core_en = 1` on its later clocks, and the hold
+claim accounts for every clock on which `core_en` is 0.
+
+**The system view.** For slice P4, the specification side is `step` composed with the **ING05
+brick models** (ING04 sections 5.5 and 10.2). `Env` is not part of it: `system_step = step + Env`
+serves lock-step and fuzz only (section 4). In the oracle-compatible system the netlist's RAM
+bricks each hold a `src` latch; with `Broadcast` all four are equal, and `abs` maps any one of them
+to the model side's latch under that invariant.
 
 **The gap.** The model is Rust, not a Warrant machine. VER18 section 9.2 proposes
 `gate.isa-model.rust-not-warrant` and `gate.isa-model.matches-oracles`; this document adds no id
@@ -476,6 +522,16 @@ Core: `pc`, `acc`, `cy`, `regs`, `stack`, `sp`, `halted`, and `dcl[1:0]` against
 Environment: `ram`, `status`, `outputs`, `rom_port`, `src` against `ram_register` and
 `ram_character`.
 
+**`pc` is compared modulo 2^12** (the precedent, `ISA-ingot4-step-model.md`, cites PF46 section
+10.1 for this). The behavioural oracle's `step` increments `pc` unmasked, so it can hold `0x1000`
+where the model holds 0. The three cases at the top of the address space are:
+
+| Case | Behavioural oracle | Gate-level oracle | What is compared |
+|---|---|---|---|
+| an instruction that **ends** at `0xFFF` | executes it, leaves `pc = 0x1000` | executes it, `pc = 0` | **both vote**, `pc` modulo 2^12 |
+| the **next fetch**, at `0x000` | refuses (`AddressOutOfRange`) | executes | **gate-level only** |
+| a **two-byte** instruction at `0xFFF` | refuses (`TruncatedInstruction`) | refuses (`TruncatedInstruction`) | **model only** |
+
 The `cpu-lockstep` tuple today has **no** RAM, status, port, bank or `SRC` fields (F16). Slice C2
 (issue #21557) adds them, and K1 depends on it: a comparison without them would pass with a broken
 RAM. K1 uses C2's extended tuple for lock-step. The fuzz (section 10) additionally compares the
@@ -486,7 +542,7 @@ RAM. K1 uses C2's extended tuple for lock-step. The fuzz (section 10) additional
 | Item | Behavioural oracle | Gate-level oracle | Judged by |
 |---|---|---|---|
 | RAM, status, outputs, ROM port, `src`, bank | has all | has all | both, after C2 |
-| `dcl[2]` | no (2-bit `ram_bank`) | no | unit test; later the netlist miter |
+| `dcl[2]` | no (2-bit `ram_bank`) | no | unit test, including a directed test that `dcl[2]` does not affect `cm_ram` in this profile; later the netlist miter |
 | `src[7:6]` | dropped | dropped | unit test (the `io.src` value) |
 | `cbus4` outputs (`io`) | no | no | unit tests of section 3.1; later the miter |
 | `TEST` asserted (`test = 0`) | pin never asserted | pin never asserted | unit truth table |
@@ -495,7 +551,7 @@ RAM. K1 uses C2's extended tuple for lock-step. The fuzz (section 10) additional
 | halted | refuses to step | the same | unit test |
 | `hlt_enable = false` | no such option | no such option | unit test |
 | `RDR` from input pins | loop-back only | loop-back only | not in this profile |
-| `PC` past `0xFFF` | **refuses** the fetch or target | wraps, but refuses a two-byte instruction at `0xFFF` | gate-level where it executes; else unit test |
+| `PC` past `0xFFF` | executes the instruction ending there, **refuses the next fetch**; refuses a two-byte instruction at `0xFFF` | wraps; refuses a two-byte instruction at `0xFFF` | the three cases of 9.1 |
 | `W < 12` | no | no | unit test; later the netlist |
 | `sp = 3` | rejected | rejected | unit test |
 | stack depth 4 (F17), `DCL` codes (F5), `SRC` chip select (F2), `SRC` latching (F18) | oracle behaviour | oracle behaviour | both agree; tagged `oracle-vs-published` |
@@ -522,8 +578,8 @@ oracle, and the system model. A 256-first-byte sweep from reset missed F1; this 
 
 | Part | How it is generated |
 |---|---|
-| ROM | random bytes, with `0x01` and the undefined bytes down-weighted so runs do not end early |
-| `pc` | forced to `xFD`, `xFE`, `xFF` and `x00` of random pages in most cases; uniform in the rest; `0xFFE`, `0xFFF` included and classified as in 9.2 |
+| ROM | random bytes, with `0x01` and the undefined bytes down-weighted so runs do not end early; in a fixed share of cases a `JCN`, `ISZ`, `JIN` or `FIN` is **planted** at the forced page-end `pc`, so the page-end counters do not depend on luck |
+| `pc` | forced to `xFD`, `xFE`, `xFF` and `x00` of random pages in most cases; uniform in the rest; `0xFFE`, `0xFFF` included and classified as in 9.1 |
 | registers, `acc`, `cy` | uniform |
 | stack, `sp` | uniform, `sp < 3` |
 | RAM, status, outputs, ROM port, `src`, bank | uniform, every nibble |
@@ -534,8 +590,11 @@ oracle, and the system model. A 256-first-byte sweep from reset missed F1; this 
 `intel4004-gatelevel` takes a `GateState` through `restore`. No oracle crate is edited.
 
 **A run ends** at the step limit, at `HLT`, at an undefined byte (both oracles must return
-`UnknownOpcode` with state unchanged, and the model must show only `pc+1` and tag 1), or when an
-oracle does not vote (the `0xFFF` cases). After every step the three states of 9.1 are compared.
+`UnknownOpcode` with state unchanged, and the model must show only `pc+1` and tag 1), or when no
+oracle votes (a two-byte instruction at `0xFFF`). After every step the states of 9.1 are compared,
+`pc` modulo 2^12. After an instruction ending at `0xFFF` leaves the behavioural oracle unable to
+fetch, the run continues against the gate-level oracle alone. Single-oracle steps are **counted
+separately and never reported as `agree`**.
 
 **Determinism and size.** A fixed seed in CI, printed on failure with the case number so one case
 can be replayed. The CI run is at least 512 cases of up to 256 steps in the release profile; a
@@ -544,13 +603,35 @@ requirements of ING04; raise them if the run time allows.
 
 **Vacuity guards.** The harness **fails** if any of these counters is zero at the end: each of the
 240 defined bytes executed and voted on by both oracles; each page-end offset reached by each of
-`JCN ISZ JIN FIN`; a `BBL` on a wrapped stack; a RAM read-back of a non-zero nibble in each bank;
-the number of admitted (not refused) cases.
+`JCN ISZ JIN FIN`; a `BBL` on a wrapped stack; per bank, writes that **changed** a RAM cell; per
+bank, reads of a cell written earlier in the same case (RAM is seeded at random, so reading a
+non-zero nibble alone would pass without any write); each of the three `0xFFF` cases of 9.1
+(instructions ending at `0xFFF`, single-oracle steps, model-only refusals); the number of admitted
+(not refused) cases.
 
-**Sensitivity controls.** With each of these defects planted in the model, the same fuzz must
-report a divergence: page taken from the instruction's own address (F1 reintroduced); `INC`
-changes `cy`; aliased RAM banks; status written to main; `WMP` ignores the bank; `src` latched
-only when selected (needs a `SRC; DCL; WRM` path); `DAA` clears `cy`; a two-slot stack.
+**Sensitivity controls.** With each `Defect` below planted, the same fuzz must report a
+divergence. ING04 section 10.4 sets the bound: **the harness fails at the first affected
+instruction**, the first step at which the mutant's compared state differs from the unmutated
+model's.
+
+| `Defect` | The broken rule |
+|---|---|
+| `PageFromOwnAddress` | page taken from the instruction's own address (F1 reintroduced) |
+| `IncChangesCarry` | `INC` changes `cy` |
+| `RamBanksAliased` | two RAM banks share storage |
+| `StatusWritesMain` | a status write goes to main RAM |
+| `WmpIgnoresBank` | `WMP` ignores the bank |
+| `SrcLatchSelectedOnly` | only the selected bank latches `SRC`. A single `src` latch cannot express this: the mutant gives the environment **per-bank latches**, and the compared `src` is that of the bank `dcl` selects (needs a `SRC; DCL; WRM` path) |
+| `SrcDecodedAsWrm` | the slave decodes `opa` during `SRC` (section 4) |
+| `DaaClearsCarry` | `DAA` clears `cy` |
+| `TwoSlotStack` | a two-slot stack |
+| `SubCarryInNotInverted` | `SUB`/`SBM` add `cy`, not `~cy` |
+| `DacCarry` | `DAC` produces the wrong carry (inverted) |
+| `KbpWrongEntry` | one `KBP` table entry is wrong (ING04 section 10.4 names it) |
+| `JmsPushesPcPlus1` | `JMS` pushes `pc+1` |
+| `IszBranchesOnOldValue` | `ISZ` branches on the value before the increment |
+| `FinUsesNewR0R1` | `FIN` takes its byte from the address formed by the new `R0:R1` (the system model writes the pair, re-forms the address and reads again; only `FIN P0` can show it) |
+| `DclStoresWrongBits` | `DCL` stores `acc[3:1]` instead of `acc[2:0]` |
 
 **About F1 and F17.** ING04 asks the fuzz to re-find them. F1 has since been corrected in the
 gate-level oracle (#21593), so it can now be shown only by the planted-defect control above. F17
@@ -571,7 +652,7 @@ voted on by the oracles. They are judged by the model's unit checks only.
 | `env.rs` | the memory environment of section 4 and `system_step` |
 | `opcodes.rs` | decode and mnemonics for all 256 bytes |
 | `concrete.rs`, `symbolic.rs` | 64-lane evaluation; AIG of one core step |
-| `defect.rs`, `oracle.rs`, `error.rs` | broken-rule mutants; `IsaOracle` for `cpu-lockstep`; typed refusals |
+| `defect.rs`, `oracle.rs`, `error.rs` | the `Defect` set of section 10; `IsaOracle` for `cpu-lockstep`, with `TEST_PIN_NOT_ASSERTED`; typed refusals |
 | `capabilities.rs` | no capabilities (pure), with effect certificate |
 
 ```rust
@@ -609,9 +690,10 @@ The crate depends on the kit (`hw-proof`, `bit-blaster`, `cpu-lockstep`), not on
    `hlt_enable = false`; undefined bytes; `sp = 3`; `W = 8` page, wrap and truncation; `dcl[2]`;
    the `io` table of 3.1 for every byte; `clocks` and `fetch_addresses`.
 7. **Independence properties:** `io` and `fetch_addresses` do not depend on `rdata`; no output
-   depends on an input the instruction does not read (2.1).
-8. **Mutants:** every `Defect` is killed, by lock-step where the oracles can see it and by a
-   directed test where they cannot.
+   depends on an input the instruction does not read (2.1). Checked by random testing and by the
+   structural support check on the AIG (3.1).
+8. **Mutants:** every `Defect` of section 10 is killed, by lock-step where the oracles can see it
+   and by a directed test where they cannot, at the first affected instruction.
 9. **Repository standards:** BUILD, BUILD_windows, README, CHANGELOG, effect certificate, literate
    source, line coverage at least 95 %. No edit to either oracle crate or to Ingot-4.
 
@@ -620,18 +702,47 @@ lock-step and fuzz. It establishes nothing about a netlist. The later refinement
 **`checked`**: certificates from our own solver, checked by our own `drat-check`. No result here
 or there is called "proved".
 
-## 13. Open questions
+## 13. Open questions (all decided 2026-12-26)
 
-Each has the reading this document uses until it is answered. None changes ING04 by itself.
+The nine questions below were raised with this document and decided after its independent review.
+The numbering is kept. A decision here does not change ING04 by itself; the wording it implies
+there is listed in 13.1.
 
-| # | Question | Reading used here |
+| # | Question | Decision |
 |---|---|---|
-| **Q1** | ING04 3.1, 3.2 (F1), 3.5 and 10.3 describe the `FIN`/`JIN` page disagreement as open, with programs tagged "until O3". The gate-level oracle was corrected on `origin/main` (#21593). ING04 needs a status update, and 10.3.1's "re-finds F1" cannot happen on a healthy tree | both oracles give the next page; F1 is covered by a planted defect |
-| **Q2** | ING04 10.3.1 and #21601 say the common-mode case is "`TEST = 1` (asserted)". ING04 3.5 says asserted is **0** and the adapters tie the pin to 1 | 3.5 (the definition) is followed: oracles vote on `test = 1`, `test = 0` is model-only |
-| **Q3** | Is `cm_ram` asserted during `SRC`? ING04 5.2's table says "asserted for RAM instructions"; rule 3 needs it for a `Selected` slave. Should `cm_rom` also be asserted during `SRC`, so a `Selected` ROM-port chip can latch? | `cm_ram` yes, `cm_rom` no. It does not affect oracle comparison (`Broadcast`). Must be settled before K2 freezes the netlist |
-| **Q4** | ING04 does not define `opa`, `wdata` and `src` on steps that do not use them, or whether `exec` is 1 for non-I/O instructions | unqualified fields are don't-care (model emits 0); `exec` is 1 on the executing clock of every instruction |
-| **Q5** | ING04 5.5 puts reference models in `brick-models` (ING05) and "does not place models"; it has no RAM or port model today. Is K1's environment (section 4) an allowed second, lock-step-only model, or should K1 wait for `ram-model`/`port-model`? Slice C4 also names a port-environment adapter | K1 carries its own small environment; it is not a brick reference model and is not cited by a brick claim. C4 may reuse it |
-| **Q6** | `core_en = 0` between clock 1 and clock 2 of a two-clock instruction: the netlist holds `phase = 1`, which is not a boundary | the model is per instruction. P3 assumes `core_en` steady over an instruction and covers wait states with a separate stutter claim (the ING07 6.5 approach for `READY`) |
-| **Q7** | C2 is described as adding `dcl`; the oracles expose only the 2-bit bank | C2 compares the bank, `dcl[1:0]`; `dcl[2]` is model and netlist only |
-| **Q8** | ING04 10.3 excludes programs at `0xFFF` (F8), while 10.3.1 forces `pc` to "the other page ends", which includes it | the fuzz includes them and classifies an oracle refusal as "does not vote" |
-| **Q9** | ING04's X items (X2, X3, X5 to X8) are unconfirmed against primary documentation; X6 (undefined bytes) is a default | ING04's recorded defaults |
+| **Q1** | ING04 3.1, 3.2 (F1), 3.5 and 10.3 describe the `FIN`/`JIN` page disagreement as open, with programs tagged "until O3". The gate-level oracle was corrected on `origin/main` (#21593). ING04 needs a status update, and 10.3.1's "re-finds F1" cannot happen on a healthy tree | **decided (2026-12-26):** both oracles give the next page; F1 is covered by the planted-defect control, the only way left to show sensitivity to it. ING04 is updated in its own PR |
+| **Q2** | ING04 10.3.1 and #21601 say the common-mode case is "`TEST = 1` (asserted)". ING04 3.5 says asserted is **0** and the adapters tie the pin to 1 | **decided (2026-12-26):** 3.5 (the definition) is followed. Oracles vote on `test = 1`; `test = 0` is model-only. ING04 to read "`TEST` asserted (pin = 0)". The K1 adapter names the tie-off `TEST_PIN_NOT_ASSERTED` |
+| **Q3** | Is `cm_ram` asserted during `SRC`? Should `cm_rom` also be, so a `Selected` ROM-port chip can latch? | **decided (2026-12-26):** `cm_ram` **yes**, `cm_rom` **no**. ING04 5.2 rule 3 needs `cm_ram` for a `Selected` slave; its table limits `cm_rom` to `WRR`/`RDR`, and ROM chips are chosen by `src[7:4]`, so `src_strobe` already carries what is needed. ING06's adapter may drive its pin as `cm_rom OR src_strobe`, without changing the core. That the historical part asserts both lines during `SRC` is an **unverified** recollection and belongs with the X items. To be recorded in ING04 5.2 before K2 |
+| **Q4** | ING04 does not define `opa`, `wdata` and `src` on steps that do not use them, or whether `exec` is 1 for non-I/O instructions | **decided (2026-12-26):** unqualified data fields are don't-care (the model emits 0); `exec = 1` on the executing clock of every instruction, `NOP`, `HLT` and undefined bytes included (section 8 says which clock). ING04 5.2 to record it |
+| **Q5** | ING04 5.5 puts reference models in `brick-models` (ING05); it has no RAM or port model today. Is K1's environment (section 4) an allowed second model, or should K1 wait for `ram-model`/`port-model`? | **decided (2026-12-26):** allowed; K1 does not wait for ING05 (#21601 depends only on K0 and C2, and the lock-step adapter cannot fill C2's tuple without it). Conditions: it is called a **lock-step environment**, never a reference model; no brick claim cites it; when `ram-model` and `port-model` land, a differential test against them is added; C4 reuses it and does not write a third |
+| **Q6** | `core_en = 0` between clock 1 and clock 2 of a two-clock instruction: the netlist holds `phase = 1`, which is not a boundary | **decided (2026-12-26):** the model is per instruction, with `core_en` taken as its clock-1 value. The `core_en` hold claim of section 8 is a **required P3 deliverable**; a steadiness assumption alone would leave the Level 2 case unchecked |
+| **Q7** | C2 is described as adding `dcl`; the oracles expose only the 2-bit bank | **decided (2026-12-26):** C2 carries the **2-bit bank** (not a 3-bit field) and the model projects `dcl[1:0]`; both oracles reduce to `acc[1:0]`. `dcl[2]` is unit-tested, with a directed test that it does not affect `cm_ram` in this profile. #21557 is to be told |
+| **Q8** | ING04 10.3 excludes programs at `0xFFF` (F8), while 10.3.1 forces `pc` to "the other page ends", which includes it | **decided (2026-12-26):** the fuzz includes them (10.3's exclusion is about corpus programs in the three-way claim). `pc` is compared modulo 2^12 (9.1); single-oracle steps are counted separately, never reported as `agree`, and have vacuity counters |
+| **Q9** | ING04's X items (X2, X3, X5 to X8) are unconfirmed against primary documentation; X6 (undefined bytes) is a default | **decided (2026-12-26):** ING04's recorded defaults; K0 does not settle them. The rule each would change is listed below |
+
+**What each X item would change in this document** (one rule each):
+
+- **X2** (`SRC` chip select): the `src` write row of 4.3, which drops bits 7:6.
+- **X3** (`RDR` reads pins): the `RDR` read row of 4.2 (loop-back).
+- **X5** (`TEST` polarity): the `TEST` term of `JCN` in 6.1.
+- **X6** (undefined bytes): the undefined-byte rule of 7.1 (one-byte `NOP`).
+- **X7** (stack overflow): the stack of 7.3.
+- **X8** (`SRC` latched only by the selected chip): the `src` latch rule of 4.3 (`Broadcast`).
+- **X4** (`DCL` codes, already settled by ING04): `decode(dcl)` in 3.1, under the `published` profile only.
+- The unverified `cm_rom` behaviour of Q3, if confirmed: the `cm_rom` row of 3.1.
+
+### 13.1 Follow-ups for a separate ING04 PR
+
+Not made here. This document does not edit ING04.
+
+1. **F1 status** (Q1): 3.1/3.2 (F1), 3.5, 10.3 (the page-boundary row's "until O3" tag), and
+   "re-finds F1" in slice O1 (ING04 13.1). The gate-level oracle is corrected (#21593).
+2. **`TEST` wording** (Q2): 10.3.1's "`TEST = 1` (asserted)" to "`TEST` asserted (pin = 0)".
+3. **5.2, the `SRC` rule** (Q3): `cm_ram` is asserted during `SRC` and `cm_rom` is not;
+   `src_strobe` takes priority and no slave decodes `opa` during `SRC` (the ING05 `ram-reg-chip`
+   must do the same). Record before K2.
+4. **5.2, the `exec` rule** (Q4): `exec = 1` on the executing clock of every instruction;
+   unqualified data fields are don't-care.
+
+Outside ING04: tell issue #21557 that C2 carries the 2-bit bank (Q7); the "`TEST = 1` (asserted)"
+wording also appears in issue #21601.
