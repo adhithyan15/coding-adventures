@@ -11,6 +11,7 @@
 - A document that calls either form gets the composite prelude, which declares `V::List`.
   Harnesses of other documents are unchanged.
 - Fixture `wxd_build` with its checked-in harness: suites, agreement with the ground evaluator,
-  properties and refusals.
+  properties and refusals. The checked-in harness omits the process-global panic-hook line
+  (CI-S16, #21974), and its drift check tolerates exactly that line, as `gen_evidence --check` does.
 
 `range`, `to_list` and the five D2 names are still W0701.

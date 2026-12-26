@@ -11,6 +11,20 @@ use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
+/// The driver's own panic-hook tolerance (CI-S16, issue #21974), reused rather
+/// than copied. The generator still emits one process-global hook line; the
+/// checked-in harness drops it, and the drift check ignores that line only.
+#[allow(dead_code)]
+#[path = "../examples/gen_evidence.rs"]
+mod driver;
+
+/// Are two harnesses equal once the hook line is stripped from both? A Windows
+/// checkout may rewrite line endings, so those are normalised first.
+fn same_harness(a: &str, b: &str) -> bool {
+    let strip = |t: &str| driver::strip_panic_hook_lines(t.replace("\r\n", "\n").as_bytes());
+    strip(a) == strip(b)
+}
+
 const SPEC: &str = include_str!("fixtures/wxd_build.warrant");
 const GENERATED: &str = "tests/generated/wxd_build_evidence.rs";
 const SPEC_PATH: &str = "code/packages/rust/warrant-grammar/tests/fixtures/wxd_build.warrant";
@@ -45,16 +59,35 @@ fn checked_in_builder_harness_matches_the_fixture_and_generator() {
     let text = generate(SPEC).expect("generation must succeed");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(GENERATED);
     if std::env::var("WARRANT_REGEN").is_ok() {
-        std::fs::write(&path, text.as_bytes()).expect("write generated harness");
+        let mut bytes = driver::strip_panic_hook_lines(text.as_bytes());
+        // The helper ends every split piece with `\n`, the empty last one too.
+        bytes.pop();
+        std::fs::write(&path, bytes).expect("write generated harness");
         return;
     }
     let on_disk = std::fs::read_to_string(&path).expect("generated harness is checked in");
-    // A Windows checkout may rewrite line endings.
-    assert_eq!(
-        on_disk.replace("\r\n", "\n"),
-        text,
+    assert!(
+        same_harness(&on_disk, &text),
         "{GENERATED} is stale; rerun with WARRANT_REGEN=1"
     );
+}
+
+#[test]
+fn the_tolerance_hides_no_other_difference() {
+    // Negative control for `same_harness`: each edit below must be seen.
+    let text = generate(SPEC).expect("generation must succeed");
+    assert!(same_harness(&text, &text));
+    for changed in [
+        text.replacen("pub fn run_main", "pub fn run_mian", 1),
+        text.replacen("pub fn run_main", "// extra\npub fn run_main", 1),
+        text.replacen("return 2;", "return 3;", 1),
+        text.replacen("            return 2;\n", "", 1),
+        format!("{text}\n"),
+    ] {
+        assert_ne!(changed, text, "the edit must apply");
+        assert!(!same_harness(&changed, &text));
+        assert!(!same_harness(&text, &changed));
+    }
 }
 
 #[test]
