@@ -741,3 +741,95 @@ fn a_panicking_clock_unwinds() {
     }));
     assert!(outcome.is_err());
 }
+
+/// A transcript is compared exactly and in order, bounded, and input and agent
+/// must agree on it even where the vector says nothing.
+#[test]
+fn transcripts_are_compared_bounded_and_must_agree() {
+    let mut vector = parse(FULL.as_bytes()).expect("FULL parses");
+    vector.expect.transcript = Some(vec!["Save, button".into(), "Title".into()]);
+    let right = faithful(&vector, DriveMode::Input);
+    assert_eq!(statuses(&vector, right.clone()), Status::Pass);
+    for (lines, at) in [
+        (vec!["Save, button"], 1),
+        (vec!["Title", "Save, button"], 0),
+        (vec!["Save, button", "Title", "x"], 2),
+    ] {
+        let mut wrong = right.clone();
+        wrong.transcript = lines.iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            statuses(&vector, wrong),
+            Status::Fail(Failure {
+                kind: FailureKind::Transcript,
+                at: Some(at)
+            })
+        );
+    }
+    let mut huge = right.clone();
+    huge.transcript = vec![String::new(); MAX_NODES + 1];
+    let mut long = right.clone();
+    long.transcript = vec!["x".repeat(MAX_OBSERVED_STRING + 1)];
+    for over in [huge, long] {
+        assert_eq!(
+            statuses(&vector, over),
+            Status::Fail(Failure {
+                kind: FailureKind::ObservationTooLarge,
+                at: None
+            })
+        );
+    }
+    vector.expect.transcript = None;
+    let mut differs = faithful(&vector, DriveMode::Agent);
+    differs.transcript.push("extra".into());
+    let clock = FakeClock::default();
+    let mut input = FakeDriver::new(
+        DriveMode::Input,
+        faithful(&vector, DriveMode::Input),
+        &clock,
+    );
+    let mut agent = FakeDriver::new(DriveMode::Agent, differs, &clock);
+    let drivers = Drivers {
+        core: None,
+        input: Some(&mut input),
+        agent: Some(&mut agent),
+    };
+    let report = run(
+        &vector,
+        Profile::AndroidPhone,
+        drivers,
+        &clock,
+        RunLimits::default(),
+    );
+    assert_eq!(
+        report.status,
+        Status::Fail(Failure {
+            kind: FailureKind::ModesDisagree,
+            at: None
+        })
+    );
+}
+
+/// The verdict when both user-facing drivers report `input` (the agent one as
+/// itself).
+fn statuses(vector: &Vector, seen: Observation) -> Status {
+    let clock = FakeClock::default();
+    let mut agent = seen.clone();
+    for dispatch in &mut agent.dispatched {
+        dispatch.actor = Actor::Agent;
+    }
+    let mut input = FakeDriver::new(DriveMode::Input, seen, &clock);
+    let mut agent = FakeDriver::new(DriveMode::Agent, agent, &clock);
+    let drivers = Drivers {
+        core: None,
+        input: Some(&mut input),
+        agent: Some(&mut agent),
+    };
+    run(
+        vector,
+        Profile::AndroidPhone,
+        drivers,
+        &clock,
+        RunLimits::default(),
+    )
+    .status
+}

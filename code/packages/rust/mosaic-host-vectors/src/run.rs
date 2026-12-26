@@ -118,6 +118,8 @@ pub struct Observation {
     pub props: Option<JsonValue>,
     /// The semantic tree, in reading order. Empty when there is none.
     pub tree: Vec<Node>,
+    /// The reader transcript of that tree. Empty when there is none.
+    pub transcript: Vec<String>,
 }
 
 /// Whether a driver has finished what it was asked.
@@ -246,6 +248,8 @@ pub enum FailureKind {
     NodeMissing,
     /// A node that should not be there is.
     NodeUnexpected,
+    /// The reader transcript differs.
+    Transcript,
     /// Input and agent runs gave different results.
     ModesDisagree,
 }
@@ -595,6 +599,10 @@ fn compare(expect: &Expect, seen: &Observation, mode: DriveMode) -> Result<(), F
             return Err(failure(FailureKind::Props, None));
         }
     }
+    if let Some(want) = &expect.transcript {
+        sequence(want, &seen.transcript, |a, b| a == b)
+            .map_err(|index| failure(FailureKind::Transcript, Some(index)))?;
+    }
     for (index, assertion) in expect.tree.iter().enumerate() {
         match assertion {
             TreeAssertion::Present(want) => {
@@ -659,6 +667,7 @@ fn agree(a: &Observation, b: &Observation) -> bool {
             (a, b) => a.is_none() && b.is_none(),
         }
         && sequence(&a.tree, &b.tree, same_node).is_ok()
+        && a.transcript == b.transcript
 }
 
 /// JSON equality in which object key order does not matter. An object with a
@@ -685,6 +694,7 @@ fn within_budget(seen: &Observation) -> bool {
     if seen.dispatched.len() > MAX_RECORDS
         || seen.port_calls.len() > MAX_RECORDS
         || seen.tree.len() > MAX_NODES
+        || seen.transcript.len() > MAX_NODES
     {
         return false;
     }
@@ -699,6 +709,7 @@ fn within_budget(seen: &Observation) -> bool {
             .iter()
             .all(|c| text(&c.port) && text(&c.operation) && small(&c.args))
         && seen.props.iter().all(&mut small)
+        && seen.transcript.iter().all(text)
         && seen.tree.iter().all(|n| {
             n.name.iter().all(text)
                 && n.states.len() <= State::ALL.len()

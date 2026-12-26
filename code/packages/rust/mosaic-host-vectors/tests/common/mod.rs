@@ -179,6 +179,7 @@ pub fn faithful(vector: &Vector, mode: DriveMode) -> Observation {
             .collect(),
         port_calls: vector.expect.port_calls.clone(),
         props: vector.expect.props.clone(),
+        transcript: vector.expect.transcript.clone().unwrap_or_default(),
         tree: vector
             .expect
             .tree

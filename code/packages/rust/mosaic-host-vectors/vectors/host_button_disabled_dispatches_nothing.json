@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "vector": "host_button_disabled_dispatches_nothing",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave", "disabled": true }
+  },
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "invoke" } }
+  ],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [
+      { "present": { "role": "button", "name": "Save", "states": ["disabled"] } }
+    ],
+    "transcript": [ "Save, button, dimmed" ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

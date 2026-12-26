@@ -7,7 +7,7 @@
 //! | `profiles`   | where it applies: platform profiles, or `["all"]`        |
 //! | `fixture`    | an app core and its start state, or a component and props|
 //! | `steps`      | what is done, in order                                   |
-//! | `expect`     | dispatched events, port calls, props and tree assertions |
+//! | `expect`     | dispatched events, port calls, props, tree, transcript   |
 //! | `realizable` | whether a real device can be driven through the steps    |
 //! | `drive`      | `input`, `agent` or `both` (the default)                 |
 //! | `origin`     | `profile`, or `escape #<issue>`                          |
@@ -539,6 +539,9 @@ pub struct Expect {
     pub props: Option<JsonValue>,
     /// Assertions about the semantic tree.
     pub tree: Vec<TreeAssertion>,
+    /// The reader transcript (UI96 section 5.7), exactly, when given: one
+    /// sentence per spoken element, in reading order.
+    pub transcript: Option<Vec<String>>,
 }
 
 /// Why a vector exists.

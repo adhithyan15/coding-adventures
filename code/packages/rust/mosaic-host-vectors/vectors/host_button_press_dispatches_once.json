@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "vector": "host_button_press_dispatches_once",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "invoke" } }
+  ],
+  "expect": {
+    "dispatched": [ { "name": "onSave" } ],
+    "portCalls": [],
+    "transcript": [ "Save, button" ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

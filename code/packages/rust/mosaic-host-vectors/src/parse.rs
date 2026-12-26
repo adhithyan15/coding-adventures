@@ -583,7 +583,7 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
     let object = Object::new(
         value,
         "$.expect",
-        &["dispatched", "portCalls", "props", "tree"],
+        &["dispatched", "portCalls", "props", "tree", "transcript"],
     )?;
     // `dispatched` and `portCalls` are required, so that forgetting to say
     // what should happen cannot turn into "anything may happen".
@@ -609,10 +609,19 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
             tree_assertion,
         )?,
     };
+    let transcript = match object.get("transcript") {
+        None => None,
+        Some(_) => Some(each(
+            object.list("transcript", MAX_ITEMS)?,
+            "$.expect.transcript",
+            spoken_line,
+        )?),
+    };
     // A vector that expects nothing would pass a driver that does nothing, and
     // so would one that only says what is not there.
     let present = tree.iter().any(|a| matches!(a, TreeAssertion::Present(_)));
-    if dispatched.is_empty() && port_calls.is_empty() && props.is_none() && !present {
+    let spoken = transcript.as_ref().is_some_and(|lines| !lines.is_empty());
+    if dispatched.is_empty() && port_calls.is_empty() && props.is_none() && !present && !spoken {
         return fail("$.expect", ErrorKind::Empty);
     }
     Ok(Expect {
@@ -620,7 +629,18 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
         port_calls,
         props,
         tree,
+        transcript,
     })
+}
+
+/// One sentence of a reader transcript. It is what a person would hear, so it
+/// is held to the name rule: nothing hidden can ride in an expectation.
+fn spoken_line(value: &JsonValue, path: &str) -> Result<String, ParseError> {
+    let text = string(value, path)?;
+    if !accessible_name(text) {
+        return fail(path, ErrorKind::BadName);
+    }
+    Ok(text.to_string())
 }
 
 /// `profile`, or `escape #<n>` with `n` from 1 to `u32::MAX`, written without
