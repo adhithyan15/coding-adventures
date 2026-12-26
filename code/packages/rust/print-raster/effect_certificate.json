@@ -1,0 +1,82 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/print-raster",
+  "source_digest": "49561df650ae3c8acc94f21950ebd5f28cb568f372d97ce7937138e8629381ba",
+  "manifest_digest": "c7e471768f85a2d5b1f2723fbc67e3574f7fd8d304003ce590f9b5685c93b816",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "mono",
+      "signature": "pub const fn mono(width: u32, height: u32, dpi: u16) -> Self",
+      "effects": []
+    },
+    {
+      "name": "row_bytes",
+      "signature": "pub fn row_bytes(&self) -> Result<usize, RasterError>",
+      "effects": []
+    },
+    {
+      "name": "span_mask",
+      "signature": "pub const fn span_mask(start: u8, end: u8) -> u8",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(spec: RasterSpec, limits: RasterLimits) -> Result<Self, RasterError>",
+      "effects": []
+    },
+    {
+      "name": "from_rows",
+      "signature": "pub fn from_rows( spec: RasterSpec, data: Vec<u8>, limits: RasterLimits, ) -> Result<Self, RasterError>",
+      "effects": []
+    },
+    {
+      "name": "spec",
+      "signature": "pub fn spec(&self) -> RasterSpec",
+      "effects": []
+    },
+    {
+      "name": "as_bytes",
+      "signature": "pub fn as_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "row",
+      "signature": "pub fn row(&self, y: u32) -> Option<&[u8]>",
+      "effects": []
+    },
+    {
+      "name": "get",
+      "signature": "pub fn get(&self, x: u32, y: u32) -> Option<Pixel>",
+      "effects": []
+    },
+    {
+      "name": "set",
+      "signature": "pub fn set(&mut self, x: i64, y: i64, p: Pixel) -> Result<(), RasterError>",
+      "effects": []
+    },
+    {
+      "name": "fill_rect",
+      "signature": "pub fn fill_rect( &mut self, x: i64, y: i64, w: u64, h: u64, p: Pixel, ) -> Result<(), RasterError>",
+      "effects": []
+    },
+    {
+      "name": "blit",
+      "signature": "pub fn blit(&mut self, src: &Raster, x: i64, y: i64, op: BlitOp) -> Result<(), RasterError>",
+      "effects": []
+    },
+    {
+      "name": "rows",
+      "signature": "pub fn rows(&self) -> RasterRows<'_>",
+      "effects": []
+    },
+    {
+      "name": "collect",
+      "signature": "pub fn collect(source: &mut dyn RowSource, limits: RasterLimits) -> Result<Raster, RasterError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

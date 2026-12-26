@@ -1,0 +1,21 @@
+[package]
+name = "mono-clock"
+version = "0.1.0"
+edition = "2021"
+description = "Monotonic ticks, deadlines, a simulated clock and an opt-in std clock"
+license = "MIT"
+
+[features]
+default = []
+# `SimClock`, the fake: time moves only when a test says so.
+sim = []
+# `StdClock`, the host adapter. Only a program's `main` should construct one.
+std = []
+
+[dependencies]
+
+[dev-dependencies]
+# The crate's own tests always need both features, so `cargo test -p mono-clock`
+# can never silently compile them out.
+mono-clock = { path = ".", features = ["sim", "std"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

@@ -23,12 +23,14 @@ pub struct Hmm(pub u32);
 impl Hmm {
     pub const PER_INCH: u32 = 2540;
     pub const MAX: Hmm = Hmm(10_000_000);                     // 100 m
-    pub fn to_px(self, dpi: u16) -> u32;                      // (h*dpi + 1270) / 2540, in u64; saturates
+    pub fn to_px(self, dpi: u16) -> Result<u32, MediaError>;  // (h*dpi + 1270) / 2540, in u64; saturates
     pub fn from_px(px: u32, dpi: u16) -> Result<Hmm, MediaError>;
 }
 ```
 
-62 mm is `Hmm(6200)`, which is 732 dots at 300 dpi.
+62 mm is `Hmm(6200)`, which is 732 dots at 300 dpi. Both conversions refuse a
+`dpi` of 0 (`ZeroDpi`). A dot count is not a safe allocation size: whoever
+sizes a buffer from one multiplies with `checked_mul` and applies its own cap.
 
 ## Types
 
@@ -45,7 +47,7 @@ pub enum MediaShape {
 pub struct RectHmm { pub x: Hmm, pub y: Hmm, pub width: Hmm, pub height: Hmm }
 pub struct Margins { pub top: Hmm, pub right: Hmm, pub bottom: Hmm, pub left: Hmm }
 pub enum Colorants { Black, BlackRed, Gray, Cmy, Cmyk, Rgb }   // Rgb: the device takes RGB and separates itself
-pub struct MediaName { /* private: 1..=64 bytes of [a-z0-9._-] */ }
+pub struct MediaName { /* private: 1..=64 bytes of [a-z0-9._-], not starting '.' or '-' */ }
 
 pub struct Media {
     pub width: Hmm,                    // across the head
@@ -71,11 +73,15 @@ For continuous media `printable` and `safe_area` report height
 
 `validate` requires: width in `1..=MAX`; fixed length likewise; `min <= max`;
 `left + right < width` and `top + bottom < length` (for continuous,
-`top + bottom < max`); `radius <= min(width, length) / 2`; die-cut gap above 0;
+`top + bottom < min`, so the shortest piece has something to print on and
+`min` is at least 1); `radius <= min(width, length) / 2`; die-cut gap above 0;
 `Outline.safe` inside the bounding box; `Continuous` only with `ContinuousRoll`
 or `MarkedRoll`; `Ellipse`, `RoundedRectangle` and `Outline` only with fixed
 length. A die-cut gap is at most `MAX`; an outline's safe rectangle is not
 empty. A PWG name takes at most 6 fraction digits.
+
+A media name never begins with `.` or `-`, so it cannot be `.`, `..` or look
+like an option. No wider path or argument safety is promised.
 
 ### Shapes
 
@@ -89,7 +95,8 @@ device prints whatever is in it. The safe area is the inscribed region:
 | `Ellipse` | side kept is `floor(size * 7071 / 10_000)`, one less if `size - kept` is odd, so it centres exactly (an off-centre side can put a corner outside) |
 | `Outline` | the stated `safe` rectangle |
 
-Integer arithmetic, rounding inward, so two targets agree exactly. A barcode and
+Integer arithmetic, rounding inward, so two targets agree exactly. An ellipse
+axis of `Hmm(1)` has no room: its area is empty (and so not centred). A barcode and
 its quiet zones must lie inside the safe area (PRN13).
 
 ### Orientation
@@ -121,11 +128,13 @@ pub struct ResolvedMedia {
     pub offset_x_px: u32, pub offset_y_px: u32,         // printable top-left relative to the medium's
 }
 
+impl ResolvedMedia { pub fn validate(&self) -> Result<(), MediaError>; }
+
 pub fn parse_pwg_name(name: &str) -> Result<(MediaName, Hmm, Hmm), MediaError>;
 
 pub enum MediaError {
     ZeroDpi, ZeroSize, TooLarge, MarginsExceedSize, BadLengthRange, BadRadius,
-    BadGap, BadSafeArea, FormMismatch, BadName, BadPwgName,
+    BadGap, BadSafeArea, FormMismatch, BadName, BadPwgName, OutsideMedium,
 }
 ```
 
@@ -136,15 +145,27 @@ pub enum MediaError {
   compares every field.
 - `parse_pwg_name` reads `class_name_WxHunit` with unit `mm` or `in` and decimal
   dimensions, for example `iso_a4_210x297mm` or `na_letter_8.5x11in`, using
-  integer arithmetic.
+  integer arithmetic, rounded half up to a whole `Hmm`.
 - `ResolvedMedia` comes from the **driver's** tables, not from `margins`, because
   pixel pitch and head offsets are device facts. Example: 62 mm continuous tape
   on a 720-dot, 300 dpi head prints 696 dots (PRN04), although 732 dots fit the
   tape.
 
-Named standard sizes (ISO A, North American letter and legal, common roll
-widths) are constructors in `media::standard`, a fixed table checked against
-`parse_pwg_name`.
+`ResolvedMedia` is plain data, so **whoever constructs one must call
+`validate`** (a driver for each table entry, and a consumer building one by
+hand) and refuse it on error; this crate constructs none. It fails closed:
+both `dpi` nonzero; the medium valid; `printable_width_px` and `min_length_px`
+nonzero; `min_length_px <= max_length_px`; `offset_x_px + printable_width_px`
+at most the width in dots. Fixed media state a nonzero printable height, have
+`min_length_px == max_length_px`, at most the length in dots, and
+`offset_y_px + height` within both it and `max_length_px`. Continuous media state no height, have both
+lengths within the roll's range in dots, and `offset_y_px < max_length_px`.
+
+Standard sizes are constructors in `print_media::standard`. The sheets (ISO A4,
+A5 and A6, North American letter and legal) carry their PWG names, each checked
+against `parse_pwg_name`. Rolls have no table: `standard::continuous_roll(width,
+min, max)` builds one of any width, without a name. All of them are black with no
+margins.
 
 ## Properties (E3)
 

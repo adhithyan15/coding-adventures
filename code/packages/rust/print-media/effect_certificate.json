@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/print-media",
+  "source_digest": "c9696e9d3457d9a4a05a4664f756ea3dfaa3bc6e75590dc516750b3182be0f3f",
+  "manifest_digest": "83f7a46c68b4e997f9d0f59fb9442a113f68f2776ae161ee867bf554b526f5b0",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

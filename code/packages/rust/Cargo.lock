@@ -6458,6 +6458,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "device-link",
+ "fault-plan",
+ "mono-clock",
+]
+
+[[package]]
 name = "device-physics"
 version = "0.1.0"
 
@@ -7007,6 +7017,14 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fault-plan"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "rng",
+]
 
 [[package]]
 name = "feature-normalization"
@@ -10659,6 +10677,14 @@ name = "modbus-protocol"
 version = "0.1.0"
 
 [[package]]
+name = "mono-clock"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mono-clock",
+]
+
+[[package]]
 name = "mos6502-backend"
 version = "0.1.1"
 dependencies = [
@@ -12240,6 +12266,22 @@ checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
 dependencies = [
  "proc-macro2",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "print-media"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "print-raster"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "fault-plan",
+ "print-raster",
 ]
 
 [[package]]
