@@ -231,6 +231,8 @@ pub trait Ieee802154RadioPort {
     fn set_channel(&mut self, channel: u8, wait: Wait) -> Result<(), PortError>;   // 11 to 26 at 2.4 GHz
     fn set_tx_power(&mut self, deci_dbm: i16, wait: Wait) -> Result<i16, PortError>;  // returns applied
     fn set_filter(&mut self, filter: AddressFilter, wait: Wait) -> Result<(), PortError>;
+    fn set_pending(&mut self, source: PendingSource, pending: bool, wait: Wait) -> Result<(), PortError>;
+    fn set_pending_all(&mut self, all: bool, wait: Wait) -> Result<(), PortError>;
     fn set_state(&mut self, state: RadioState, wait: Wait) -> Result<(), PortError>;
     fn state(&self) -> RadioState;                                                  // Off, Idle, Receive
     fn transmit(&mut self, frame: &[u8], options: TxOptions, wait: Wait) -> Result<TxId, PortError>;
@@ -246,13 +248,15 @@ pub trait Ieee802154RadioPort {
 
 ```rust
 pub enum RadioEvent {
-    Received { len: u16, rssi: i8, quality: u8, at: Option<Ticks>, fcs_ok: bool },
+    Received { len: u16, rssi: i8, quality: u8, at: Option<Ticks>, fcs_ok: bool,
+               acked_pending: Option<bool> },  // pending bit sent in our ACK, if known
     TxDone { id: TxId, outcome: TxOutcome, retries: u8, frame_pending: bool },
     EnergyDone { rssi: i8 },
     Overflow { dropped: u32 },
 }
 pub enum TxOutcome { Acknowledged, NoAck, ChannelBusy, SentNoAckRequested, Aborted }
 pub struct TxOptions { pub ack_requested: bool, pub deadline: Ticks }
+pub enum PendingSource { Short { pan: u16, address: u16 }, Extended([u8; 8]) }
 ```
 
 - **Exactly one `TxDone`** for every accepted `transmit`, also after an abort by
@@ -280,6 +284,40 @@ pub struct TxOptions { pub ack_requested: bool, pub deadline: Ticks }
   firmware or the operating system enforces the limits, the adapter passes them
   down and reports the step `not-ours`; where nothing can apply them, it refuses
   to transmit.
+
+### 5.1 The frame-pending bit (802.15.4 indirect transmission)
+
+A sleepy child polls its parent with a data request. The frame-pending bit in
+the acknowledgement tells it to stay awake (set) or sleep (clear). The
+acknowledgement leaves one turnaround after the poll (12 symbols, 192
+microseconds at 2.4 GHz), too soon for code that pulls events. So the port
+holds the answer in advance:
+
+- **Who sets the bit** is whoever sends the acknowledgement: the radio hardware
+  from its own table, or the adapter's receive interrupt from a driver-owned
+  table, inside the turnaround. Never the MAC above the port, in reply to
+  `Received`. The capability record says which.
+- A frame from a source gets the bit **set** if that source is in the table or
+  `set_pending_all(true)` is in force. An adapter that can tell data requests
+  apart may limit this to them.
+- A change applies to every frame whose reception starts after the call returns
+  `Ok`. A poll that overlaps the call may get either value. So the MAC sets the
+  entry **before** it treats a frame as queued for the child, and clears it only
+  when nothing is left for that child. If `acked_pending` shows a clear bit
+  while data is waiting, the data stays queued for the next poll.
+- **Bound.** The capability record gives the table size for short and for
+  extended addresses, each at most 128. A full table returns `TooLarge` and is
+  unchanged; the MAC then uses `set_pending_all(true)` until the entry fits.
+  Nothing is evicted silently.
+- **Wrong in the safe direction.** A new epoch starts with `set_pending_all`
+  true. A set bit with nothing waiting only keeps a child awake for its bounded
+  wait; a clear bit with data waiting delays that data by a poll interval or
+  more.
+- With no table, or where the bit cannot be set in time per source,
+  `set_pending` is `Unsupported` and every data request is answered with the bit
+  set. A radio that cannot even do that reports sleepy children `Unsupported`.
+- The MAC keeps indirect data only until its persistence deadline, then reports
+  it undelivered.
 
 ## 6. Flash
 
@@ -548,6 +586,7 @@ it clears. A scripted fault that never fires fails the test.
 | CP-R4 | state or channel change with a frame outstanding | one `TxDone { Aborted }` | next transmit works |
 | CP-R5 | bad check sequence, truncated or oversize receive | not delivered | next good frame delivered |
 | CP-R6 | channel outside region, power above limit, no region, on any transmitting adapter | `Denied`, clamped down, or refused to transmit | allowed values work |
+| CP-R7 | pending bit wrong: clear with data waiting (child sleeps), or set with nothing waiting (child stays awake); table full; table lost on reset | clear: `acked_pending` seen, data kept to its persistence deadline, then reported undelivered; set: the child's wait is bounded and it sleeps; full or new epoch: bit set for all | table rewritten: the next poll gets the right bit, data is delivered, the child sleeps again |
 | CP-F1 | power cut at every program and erase step | old or new record, never a mix or neither | open succeeds and scrubs |
 | CP-F2 | weak bits: a slot valid on one read, not the next | another valid slot is used, or the current record is rewritten | stable after scrub |
 | CP-F3 | program or erase verify failure; worn block | typed error after 3 attempts; old record current | healthy region works |
@@ -603,6 +642,7 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | CP-P31 | a write is reported committed only after read-back from the medium matches | verify skipped, or served from a cache |
 | CP-P32 | a wake raised before `wait` is not lost | flag cleared on entry to `wait` |
 | CP-P33 | a blocked read on one split handle does not stall another | one lock held across a blocking read |
+| CP-P34 | after `set_pending` returns `Ok`, and in a new epoch or with a full table, no source with data waiting is acknowledged with the bit clear | new epoch starts clear; full table silently drops an entry |
 
 CP-P4, P13, P15 and P18 are candidates for exhaustive or proved checks; the
 rest are property tests. Fuzz the H4 framer, the slot decoder and each port
@@ -653,7 +693,8 @@ nRF52840 flash, clock and entropy adapters have no issue yet.
    wording; where they differ, section 6.4 governs.
 
 **Follow-up for RAD00.** Its port sketches need the signatures settled here:
-`transmit` returns a `TxId` and takes a deadline in `TxOptions`; calls that can
+`transmit` returns a `TxId` and takes a deadline in `TxOptions`; the 802.15.4
+port adds `set_pending` (section 5.1); calls that can
 block, including `set_filter`, take `Wait`; `WifiFullMacPort` becomes the split
 of section 4. This file does not edit RAD00.
 
