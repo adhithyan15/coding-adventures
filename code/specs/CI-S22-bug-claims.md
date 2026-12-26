@@ -159,7 +159,13 @@ A branch is deleted only when **every** condition holds:
 
 If no check in condition 4 passes, the branch holds unmerged work, whatever its name says. A check that could not be run is not a pass.
 
-**Superseded drafts.** An intermediate draft replaced by a squashed, reviewed successor that merged fails both checks, because its tip is not on `main` and its content differs. It may still be deleted under conditions 1–3 when a recorded review, posted on the issue or the successor's PR, compares the draft with `main` and finds nothing in it that is missing from `main` and not dropped on purpose. Otherwise, ask the owner.
+**Superseded drafts.** An intermediate draft replaced by a squashed, reviewed successor that merged fails both checks, because its tip is not on `main` and its content differs. It is the one case where a branch that fails condition 4 may be deleted without the owner, and only when all of these hold besides conditions 1–3:
+- The successor is named: a PR merged into `main`, with its number and `merge_commit_sha` `M`.
+- The draft is older than the successor: `T`'s committer date is earlier than that of the PR's merged head, and no commit was added to the draft afterwards.
+- A reviewer sub-agent, not the session that wants the branch deleted, runs `git diff --no-renames T M -- $(git diff --no-renames --name-only "$(git merge-base T M)" T)` and posts the result on the issue or the successor's PR. The post lists every path that differs, each marked `landed as <path or commit>` or `dropped: <reason, with the commit or review that dropped it>`.
+- No path is left unexplained. One unexplained difference, or a review that could not be run, sends the branch to the owner.
+
+Anything else that fails condition 4 is unmerged work.
 
 A branch that holds unmerged work is never deleted to save space.
 - Abandoned work is released under BC18 first.
@@ -169,7 +175,7 @@ To delete a branch:
 1. Post the branch name, `T` and the merged PR number on the issue or the merged PR, so the commit can be found again. A note inside the container does not count.
 2. Delete atomically, so a push that landed after `T` was recorded makes the delete fail: `git push --force-with-lease=refs/heads/<branch>:T origin :refs/heads/<branch>`. At most 2 refs per push; never a tag. (The lease is the only use of a force flag allowed here. It cannot move a branch, only refuse a delete; CI-S19's "never force" otherwise stands.) Confirm with `git ls-remote`.
 3. If the delete is refused (for example a 403 from the session's git proxy), stop. List the branch and `T` for the owner on the issue. Never retry it another way.
-4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 4 passed; a squash merge makes `-d` refuse.
+4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 4, or the superseded-drafts review, passed; a squash merge makes `-d` refuse.
 
 The branches of a session that is gone (BC21: archived, failed or not found) are not deleted by anyone else. A session that finds them lists them, with their tips, on the relevant issue for the owner. This tightens CI-S19's "Stale warehouse branches" failure-mode row, which is amended once this spec lands.
 
@@ -261,7 +267,7 @@ BC15. **Races.**
   - its latest `lease-until`, as extended by `claim-renew v1` comments that name the same session and were posted while it was live (or that BC21a accepts);
   - a `claim-release v1` for that session, or a `claim-expired v1` for that session whose `created_at` is later than the claim's latest `lease-until` (an earlier one is void);
   - a later valid takeover claim (BC22).
-- **Lease caps.** A `lease-until` beyond the BC14, BC17 or BC24 limit is read as that limit.
+- **Lease caps.** A `lease-until` more than 4 hours after the comment's `created_at` is read as 4 hours. The one exception is a `claim-renew v1` whose `progress` begins `paused for usage limit, resets <time>`: its cap is that stated time plus 1 hour. Only the first such renewal after a non-pause comment from that session counts; a second in a row is read as 4 hours.
 - **Checking a new claim.** After posting, re-read every comment, paging through all of them, and apply this rule. If your claim is invalid:
   1. post `claim-release v1` with `reason: lost race to <comment link>`;
   2. leave the label alone;
@@ -341,7 +347,8 @@ BC24. A session that knows it is about to pause for a usage limit may post one `
 
 This is the only lease longer than 4 hours. It may be long: the limit is shared by the account, so other sessions are paused too, and a claim held through the pause blocks no one.
 - A pause that comes without warning is a crash: the lease runs out, and BC20–BC23 apply.
-- On resume, re-read the issue before doing anything (BC21a).
+- On resume, re-read the issue before doing anything (BC21a). The first renewal after resuming returns the lease to the 4-hour rule, even if the pause lease had longer to run.
+- A session that is running before the stated reset and wants the issue does not take over; it asks the owner (BC20).
 
 ### 6.4 Sweeping stale claims
 
@@ -376,7 +383,7 @@ The backlog manager of a project may do the same sweep over its project's issues
 | Two sessions claim at once | BC15: one valid claim at a time; the loser releases. |
 | The holder crashes or its container is reclaimed | The lease ends (BC20); takeover under BC21–BC23. |
 | The holder is busy in a long turn when the lease ends | BC21: the successor waits 30 minutes and checks for activity. BC21a: a late renewal still counts if no one has taken over. |
-| The holder pauses for usage with warning | BC24: one capped renewal. |
+| The holder pauses for usage with warning | BC24: one renewal, to the stated reset time plus 1 hour. |
 | The holder pauses for usage without warning | Treated as a crash (BC24). |
 | A session claims or releases for another | BC19: forbidden by rule. The comment history records who posted what. |
 | A duplicate issue is filed anyway | Whoever notices closes the newer one as a duplicate, links it, and moves its repros over. |
