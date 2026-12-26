@@ -250,14 +250,21 @@ trigger is narrowed.
       *) die "'$branch' is not under claude/ or codex/" ;;
     esac
     history=$(git rev-list HEAD)
-    noted=$(git log --format= --name-only refs/notes/warehouse | tr -d /)
+    noted=""      # a missing notes ref means no public notes yet
+    have_notes=no
+    if git show-ref --verify --quiet refs/notes/warehouse; then
+      have_notes=yes
+      noted=$(git log --format= --name-only refs/notes/warehouse | tr -d /)
+    fi
     private=$(git notes --ref=warehouse-private list | awk '{ print $2 }')
     for c in $private; do
       if grep -qx "$c" <<<"$history"; then die "branch contains private item $c"; fi
       if grep -qx "$c" <<<"$noted"; then die "public notes mention private item $c"; fi
     done
     git push -u origin HEAD
-    git push origin refs/notes/warehouse   # omit if you may not push notes
+    if [ "$have_notes" = yes ]; then
+      git push origin refs/notes/warehouse   # drop if you may not push notes
+    fi
   )
   ```
 
@@ -403,27 +410,66 @@ what is releasable: B is now the base with work built on it, so B goes before D.
 4. Re-run the touched packages' tests. If the merge needed hand edits to code,
    get a fresh security review.
 5. Scan commit messages and the PR body for closing keywords, so the PR does not
-   close an issue by accident. No output means clean:
+   close an issue by accident. Steps 5 and 7 read the body from the notes ref
+   `REF`: `warehouse`, or `warehouse-private` for a private item. The block
+   fails if it cannot read the body, and prints the root commit when clean:
 
    ```bash
-   ROOT=<root-sha>
-   { git log --format=%B origin/main..HEAD; git notes --ref=warehouse show "$ROOT"; } |
-     grep -iE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? *(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https://github\.com/[^ ]+/issues/[0-9]+)'
+   (
+     set -euo pipefail
+     REF=${REF:-warehouse}
+     ROOT=""
+     commits=$(git rev-list --first-parent origin/main..HEAD)
+     for c in $commits; do    # newest commit with a note of either kind
+       if git notes --ref=warehouse list "$c" >/dev/null 2>&1 ||
+          git notes --ref=warehouse-private list "$c" >/dev/null 2>&1; then
+         ROOT=$c
+         break
+       fi
+     done
+     [ -n "$ROOT" ] || { echo "no note on this item" >&2; exit 1; }
+     body=$(git notes --ref="$REF" show "$ROOT")   # fails if REF is the wrong one
+     messages=$(git log --format=%B origin/main..HEAD)
+     found=0
+     printf '%s\n' "$messages" "$body" |
+       grep -iE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? *(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https://github\.com/[^ ]+/issues/[0-9]+)' || found=$?
+     [ "$found" = 1 ] || { echo "closing keyword found, or the scan failed" >&2; exit 1; }
+     echo "scan clean: ROOT=$ROOT"
+   )
    ```
 
 6. Bring the parked branch up to date while it still has no PR, using the block
-   in 3.3. A private item is first published here: once its release is cleared,
-   push it with `git push -u origin HEAD`.
-7. Open the PR **ready for review**, with title and body from the note. These
-   are REST calls, which also work in sessions where GraphQL (and so
-   `gh pr create`) is blocked:
+   in 3.3. A private item is first published here, once its release is cleared.
+   The park block refuses it, so push it by name, with `BRANCH` set:
 
    ```bash
-   git notes --ref=warehouse show "$ROOT" | sed '1,2d' |
-     gh api repos/adhithyan15/coding-adventures/pulls \
-       -f base=main -f head="$(git branch --show-current)" \
-       -f title="$(git notes --ref=warehouse show "$ROOT" | head -1)" \
-       -F body=@- --jq .number
+   (
+     set -euo pipefail
+     : "${BRANCH:?set BRANCH to the private item branch}"
+     case $BRANCH in
+       claude/*|codex/*) ;;
+       *) echo "not pushed: '$BRANCH' is not under claude/ or codex/" >&2; exit 1 ;;
+     esac
+     git push -u origin "refs/heads/$BRANCH:refs/heads/$BRANCH"
+   )
+   ```
+
+7. Open the PR **ready for review**, with title and body from the note, and
+   `ROOT` set to the commit step 5 printed. These are REST calls, which also work
+   in sessions where GraphQL (and so `gh pr create`) is blocked:
+
+   ```bash
+   (
+     set -euo pipefail
+     REF=${REF:-warehouse}
+     : "${ROOT:?set ROOT to the commit step 5 printed}"
+     note=$(git notes --ref="$REF" show "$ROOT")
+     title=$(head -1 <<<"$note")
+     sed '1,2d' <<<"$note" |
+       gh api repos/adhithyan15/coding-adventures/pulls \
+         -f base=main -f head="$(git branch --show-current)" \
+         -f title="$title" -F body=@- --jq .number
+   )
    ```
 
 8. Enable squash auto-merge: `gh pr merge <n> --auto --squash`, or in a cloud
@@ -534,6 +580,9 @@ commit) and `WT` (its worktree) set:
   head=$(gh api "$R/pulls/$PR" --jq .head.sha)
   local_tip=$(git rev-parse --verify "refs/heads/$BRANCH")
   [ "$local_tip" = "$head" ] || die "local $BRANCH differs from what was merged"
+  if git notes --ref=warehouse-private list "$ROOT" >/dev/null 2>&1; then
+    git notes --ref=warehouse-private remove "$ROOT"   # published now
+  fi
   checked_out=$(git -C "$WT" symbolic-ref --short HEAD)
   [ "$checked_out" = "$BRANCH" ] || die "$WT does not hold $BRANCH"
   dirty=$(git -C "$WT" status --porcelain --untracked-files=all)
@@ -551,6 +600,11 @@ commit) and `WT` (its worktree) set:
   git branch -D "$BRANCH"        # -D: a squash merge leaves it "unmerged"
 )
 ```
+
+Once a private item's PR has merged and the local branch holds nothing beyond
+it, the block removes its `warehouse-private` note. Its commits are public by
+then, and the mark would otherwise stop every child that still contains its root
+from ever being parked or released.
 
 The lease form deletes the remote branch only if it still points at the merged
 head, in one atomic step, so a commit pushed there after the merge is not lost.
