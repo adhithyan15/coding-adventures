@@ -29,3 +29,6 @@ rust-toolchain.toml @adhithyan15
 /code/specs/data/third-party-dependencies/*-allowlist.json @adhithyan15
 /code/scripts/third_party_dependency_policy.py @adhithyan15
 /code/scripts/tests/test_third_party_dependency_policy.py @adhithyan15
+# The workflow that runs the checker: without this, a PR could drop or
+# weaken the B06 step without the owner's review.
+/.github/workflows/ci.yml @adhithyan15
