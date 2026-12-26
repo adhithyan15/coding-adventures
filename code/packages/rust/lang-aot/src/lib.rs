@@ -3268,7 +3268,10 @@ pub fn compile_file_to_macos_executable(
 // without touching the frontend (so existing consumers keep working):
 //
 // 1. Prepend `const __bf_tape_size = 30000` and `alloc_bytes
-//    __bf_tape_size -> __bf_tape` to `main`.
+//    __bf_tape_size -> __bf_tape` to `main`, but only when `main` has a
+//    `load_mem` or `store_mem`.  A program that never touches a cell gets no
+//    tape: `alloc_bytes` can fail, so the JIT's dead-code elimination keeps
+//    it, and an unused one would keep an empty program off the compiled tier.
 // 2. Rewrite `load_mem v, ptr` (one src) → `load_byte __bf_tape, ptr -> v`.
 // 3. Rewrite `store_mem ptr, v` (two srcs) → `store_byte __bf_tape, ptr, v`.
 // 4. Change `main`'s return type from `void` to `i64` and replace the
@@ -3310,18 +3313,24 @@ fn lower_brainfuck_for_aot(module: &mut IIRModule) {
 
         // Step 1 — preamble: const TAPE_SIZE = 30000; alloc_bytes -> TAPE.
         let mut new_instrs = Vec::with_capacity(func.instructions.len() + 2);
-        new_instrs.push(IIRInstr::new(
-            "const",
-            Some(TAPE_SIZE_VAR.to_string()),
-            vec![Operand::Int(30_000)],
-            "i64",
-        ));
-        new_instrs.push(IIRInstr::new(
-            "alloc_bytes",
-            Some(TAPE.to_string()),
-            vec![Operand::Var(TAPE_SIZE_VAR.to_string())],
-            "i64",
-        ));
+        let uses_tape = func
+            .instructions
+            .iter()
+            .any(|i| matches!(i.op.as_str(), "load_mem" | "store_mem"));
+        if uses_tape {
+            new_instrs.push(IIRInstr::new(
+                "const",
+                Some(TAPE_SIZE_VAR.to_string()),
+                vec![Operand::Int(30_000)],
+                "i64",
+            ));
+            new_instrs.push(IIRInstr::new(
+                "alloc_bytes",
+                Some(TAPE.to_string()),
+                vec![Operand::Var(TAPE_SIZE_VAR.to_string())],
+                "i64",
+            ));
+        }
 
         // Step 2 & 3 — rewrite load_mem / store_mem.
         for instr in std::mem::take(&mut func.instructions) {
@@ -4120,6 +4129,19 @@ mod tests {
         let last_two = &ops[ops.len()-2..];
         assert_eq!(last_two, &["const", "ret"],
                    "epilogue must be `const; ret`; got {last_two:?}");
+    }
+
+    /// A program that never touches a cell allocates no tape.
+    #[test]
+    fn brainfuck_lowering_allocates_no_unused_tape() {
+        for source in ["", "><"] {
+            let iir = compile_source_to_iir(Language::Brainfuck, source, "bf")
+                .expect("brainfuck must compile");
+            assert!(
+                iir.functions.iter().flat_map(|f| &f.instructions).all(|i| i.op != "alloc_bytes"),
+                "{source:?} must not allocate a tape"
+            );
+        }
     }
 
     /// Step 5: every narrow-integer `type_hint` the BF frontend emits (`u8` for
