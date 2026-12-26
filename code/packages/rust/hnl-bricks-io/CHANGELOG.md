@@ -1,5 +1,12 @@
 # Changelog: `hnl-bricks-io`
 
+## 0.3.0
+
+- ING05 slice B9 (#21584): `reset_sync`, `reset_sync_module`, `reset_sync_inst`, `ResetSyncCfg`,
+  `RESET_SYNC_MIN_STAGES`, `RESET_SYNC_MAX_STAGES`: assert a reset at once, release it after
+  `stages` clock edges.  `rst_out` cannot drive an asynchronous pin inside one checked netlist
+  (VER18 3.5); use it in a wrapper around the chip.
+
 ## 0.2.0
 
 - ING05 slice B4 (#21580): `port_latch`, `input_sync` and `gpio`, each in inline, module and
