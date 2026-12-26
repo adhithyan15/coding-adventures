@@ -76,9 +76,11 @@ export class ChannelProfileError extends Error {
  * `code` is the commit's, because that is what the operation failed with.
  *
  * The channel may still refuse appends with `pending_append`. Once storage
- * recovers, call `abandonPending()`; it consumes `sequence` and removes
- * nothing. Whether the message was stored may be unknown, so read that
- * sequence before publishing the same payload again.
+ * recovers, pass this error's `sequence` to `abandonPendingAt`; it consumes
+ * that sequence and removes nothing. Never recover with the unconditional
+ * `abandonPending()`: another writer may hold a newer reservation by then, and
+ * it would be consumed instead. Whether the message was stored may be unknown,
+ * so read that sequence before publishing the same payload again.
  */
 export class ReservationNotReleasedError extends ChannelProfileError {
   readonly sequence: bigint;

@@ -369,7 +369,8 @@ class ChannelStore:
 
         "Both failures" is ``ReservationNotReleasedError``, which is also
         raised when the abandon or the clear itself fails.  The settlement is
-        attempted once; ``abandon_pending`` recovers later.
+        attempted once; ``abandon_pending_at``, given the error's
+        ``sequence``, recovers later.
 
         Think of a numbered ticket at a counter that serves one ticket at a
         time.  If our turn goes wrong we hand the ticket back, unless our
@@ -397,6 +398,27 @@ class ChannelStore:
     def abandon_pending(self) -> MessageHeader | None:
         """Clear a pending reservation while permanently consuming its sequence."""
         return self._abandon_pending_if(lambda _pending: True)
+
+    def abandon_pending_at(self, sequence: int) -> bool:
+        """Abandon the pending reservation only if it is at ``sequence``.
+
+        This is how to recover from ``ReservationNotReleasedError``: pass its
+        ``sequence``.  By then another writer may hold a newer reservation,
+        which ``abandon_pending`` would consume, making that writer's commit
+        fail.  Sequences are never reused, so naming one cannot hit a later
+        reservation::
+
+            pending before   abandon_pending_at(4)   pending after   returns
+            4                                        none            True
+            5                                        5               False
+            none                                     none            False
+
+        Returns whether a reservation was abandoned.
+        """
+        abandoned = self._abandon_pending_if(
+            lambda pending: pending.sequence == sequence
+        )
+        return abandoned is not None
 
     def _abandon_pending_if(
         self, matches: Callable[[MessageHeader], bool]
