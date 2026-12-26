@@ -1,4 +1,4 @@
-### Added — allocation budget tests with the in-repo counting allocator
+## Added — allocation budget tests with the in-repo counting allocator
 
 - `tests/alloc_budget.rs` installs `test-bootstrap`'s counting allocator and
   asserts that typical work stays under a stated number of allocated bytes,
