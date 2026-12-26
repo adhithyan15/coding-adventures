@@ -436,15 +436,16 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             node.children.retain(|c| seen.contains(c));
             node.described_by.retain(|d| seen.contains(d));
             node.controls.retain(|c| seen.contains(c));
-            // A name borrowed from outside the subtree is text from outside.
-            let outside = spec.subtree.is_some_and(|root| {
-                tree.get(id)
-                    .ok()
-                    .and_then(|n| n.name())
-                    .and_then(|name| name.label())
-                    .is_some_and(|label| !under(tree, label, root))
-            });
-            if outside {
+            // A name borrowed from a label that is not in the agent's tree
+            // (hidden, or outside the subtree) is text the agent may not see.
+            // A label's own name is never borrowed, so one step is enough.
+            let borrowed = tree
+                .get(id)
+                .ok()
+                .and_then(|n| n.name())
+                .and_then(|name| name.label())
+                .is_some_and(|label| !in_view(tree, spec, label));
+            if borrowed {
                 if let Some(ViewText::Shown { provenance, .. }) = node.name {
                     node.name = Some(ViewText::Withheld { provenance });
                 }

@@ -229,3 +229,39 @@ fn an_expired_or_foreign_grant_sees_nothing() {
         );
     }
 }
+
+/// A label that is not presented lends an agent no words (review L2). The
+/// element stays listed and named, its name withheld.
+#[test]
+fn a_hidden_labels_text_is_not_served() {
+    for hide_the_parent in [false, true] {
+        let mut host = Host::new(1, Limits::default());
+        let root = host.root();
+        let tray = host.group(root);
+        let secret = host.add(tray, Node::button(authored_name!("Draft: fire Bob")));
+        let shown_one = host.button(root, Node::button(Name::labelled_by(secret)), "x");
+        host.set(if hide_the_parent { tray } else { secret }, |s| s.hidden = true);
+        let (mut ui, _, _) = surface(host);
+        let mut all = grant(full());
+        let name = |ui: &mut Surface, all: &mut Grant| {
+            let view = ui.snapshot(all).unwrap();
+            let node = view.nodes.iter().find(|n| n.id == shown_one).unwrap();
+            node.name.clone()
+        };
+        assert_eq!(
+            name(&mut ui, &mut all),
+            Some(ViewText::Withheld {
+                provenance: Provenance::Authored
+            })
+        );
+        // The control: the same label, presented.
+        ui.host_mut()
+            .set(if hide_the_parent { tray } else { secret }, |s| {
+                s.hidden = false
+            });
+        assert_eq!(
+            shown(&name(&mut ui, &mut all)),
+            Some("Draft: fire Bob")
+        );
+    }
+}

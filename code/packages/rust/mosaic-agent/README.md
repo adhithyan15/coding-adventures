@@ -69,7 +69,8 @@ Focus decides what a person's next Enter or Space does. So:
 `snapshot` returns the granted part of `agent_view`, in reading order: hidden
 elements are absent; disabled ones are present, marked, and offer no action;
 relations to anything outside the snapshot are removed; a name borrowed from a
-label outside the subtree is withheld; only actions that could be asked for are
+label that is not itself in the snapshot's tree (hidden, or outside the
+subtree) is withheld; only actions that could be asked for are
 listed (an irreversible one stays listed and answers `NeedsConfirmation`). Past
 the node or text budget it is `TooLarge`, never truncated.
 
@@ -118,8 +119,8 @@ emitted as code); 362 (every change takes `&mut`); 918 (no network).
   bound itself.
 - `AgentSurface::host_mut` is for the code that renders the screen. Anyone who
   holds the surface holds the host; hand a transport `bind(grant)` only.
-- A label that is itself hidden still names a visible element, as it does for a
-  screen reader.
+- A label that is itself hidden still names a visible element for a screen
+  reader. An agent is not given those words.
 - This is an in-process API. Nothing here authenticates a remote caller.
 
 ## Development
