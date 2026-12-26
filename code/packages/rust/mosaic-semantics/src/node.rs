@@ -301,8 +301,10 @@ impl Node {
         self
     }
 
-    /// Support `kind` with a declared class. Declaring the same action twice
-    /// keeps the riskier class, so a later caller cannot lower it.
+    /// Support `kind` with a declared class. A declaration replaces "not
+    /// declared" (that is how a component classifies a primitive's action);
+    /// between two declarations the riskier one stays, so a later caller
+    /// cannot lower it.
     pub fn with_declared_action(mut self, kind: ActionKind, risk: RiskClass) -> Node {
         self.declare(kind, Some(risk));
         self
@@ -310,10 +312,11 @@ impl Node {
 
     fn declare(&mut self, kind: ActionKind, risk: Option<RiskClass>) {
         let slot = &mut self.actions.0[kind as usize];
-        match *slot {
-            Some(old) if effective(old) >= effective(risk) => {}
-            _ => *slot = Some(risk),
-        }
+        *slot = match *slot {
+            // `Option` orders `None` below every class, and classes by risk.
+            Some(old) => Some(old.max(risk)),
+            None => Some(risk),
+        };
     }
 
     /// Make this a live region.

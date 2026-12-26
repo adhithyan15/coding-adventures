@@ -302,7 +302,8 @@ fn every_role_and_action_round_trips_and_nothing_else_parses() {
     }
 }
 
-/// An undeclared class is irreversible, and declaring twice never lowers it.
+/// An undeclared class reads as irreversible; a declaration classifies it;
+/// a second declaration never lowers the first.
 #[test]
 fn risk_never_goes_down() {
     let classes = [
@@ -320,9 +321,7 @@ fn risk_never_goes_down() {
     for first in classes {
         for second in classes {
             let node = declare(declare(base(), first), second);
-            let expected = first
-                .unwrap_or(RiskClass::Irreversible)
-                .max(second.unwrap_or(RiskClass::Irreversible));
+            let expected = first.max(second).unwrap_or(RiskClass::Irreversible);
             assert_eq!(node.risk(ActionKind::Invoke), Some(expected));
         }
     }
@@ -379,4 +378,18 @@ fn a_lost_label_is_reported() {
         tree.agent_view(field, TextClasses::default()).unwrap().name,
         Some(ViewText::Dangling)
     );
+}
+
+/// A primitive's undeclared `invoke` takes the component's declaration.
+#[test]
+fn a_component_can_declare_its_button() {
+    for class in [
+        RiskClass::Safe,
+        RiskClass::Mutating,
+        RiskClass::Irreversible,
+    ] {
+        let button =
+            Node::button(authored_name!("Save")).with_declared_action(ActionKind::Invoke, class);
+        assert_eq!(button.risk(ActionKind::Invoke), Some(class));
+    }
 }
