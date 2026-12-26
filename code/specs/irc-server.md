@@ -69,7 +69,8 @@ NICK and USER can arrive in either order. Registration completes when both have 
 - A channel is created implicitly when the first user JOINs it.
 - The first user to join a channel becomes a channel operator (`@` prefix in NAMES).
 - A channel is destroyed when its last member PARTs or QUITs.
-- Channel names must start with `#` (or `&` for local channels, though `#` is the standard).
+- Channel names must start with `#` or `&` (`&` is for local channels; `#` is the
+  standard). Every command treats the two alike.
 
 ### Operator Model
 
@@ -120,6 +121,8 @@ class Channel:
     topic: str = ""
     members: dict[ConnId, ChannelMember] = field(default_factory=dict)
     modes: set[str] = field(default_factory=set)   # channel mode flags (e.g. 'n', 't', 'm')
+    key: str | None = None                          # +k
+    limit: int | None = None                        # +l
     invite_list: set[str] = field(default_factory=set)  # lowercase nicks invited by an operator
     ban_list: list[str] = field(default_factory=list)   # ban masks
 
@@ -310,7 +313,7 @@ Client: USER alice 0 * :Alice Smith
 
 ```
 Client: JOIN #general
-    server: channel name must start with # (or &)
+    server: channel name must start with # or &, else 403 ERR_NOSUCHCHANNEL
     server: if channel doesn't exist:
         create Channel(name="#general")
         add client as member with is_operator=True
@@ -329,6 +332,52 @@ Client: JOIN #general
         :server 353 alice = #general :@bob alice carol
         :server 366 alice #general :End of /NAMES list.
 ```
+
+---
+
+## JOIN and sending (detail)
+
+These follow RFC 2812 §3.2.1 and §3.3 and RFC 2811 §4.
+
+### JOIN
+
+`JOIN <channel>[,<channel>] [<key>[,<key>]]`. Keys pair with channels by their
+position in the lists. A name is refused with `403` unless it starts with `#` or
+`&` and is otherwise a valid channel name.
+
+An existing channel is checked in this order, and the first failure is the reply
+for that channel:
+
+| Check | Reply |
+|---|---|
+| no ban mask matches the joiner's `nick!user@host` | `474 ERR_BANNEDFROMCHAN` |
+| `+i`: the nick has an invitation | `473 ERR_INVITEONLYCHAN` |
+| `+k`: the key given equals the channel key, byte for byte | `475 ERR_BADCHANNELKEY` |
+| `+l`: the channel has fewer members than the limit | `471 ERR_CHANNELISFULL` |
+
+An invitation lifts **only** `+i`. It does not override `+b`, `+k` or `+l`:
+neither this spec nor RFC 2811/2812 says it should. A refused `JOIN` keeps the
+invitation.
+
+### Ban masks
+
+A mask is matched against the whole `nick!user@host`, ignoring letter case.
+`*` stands for any run of characters, including none, and `?` for exactly one.
+There is no escape character. Matching takes time linear in the length of the
+mask plus the subject, whatever the pattern (CWE-1333).
+
+Bans are checked on `JOIN` only. A member who is banned after joining stays, and
+may still speak.
+
+### PRIVMSG and NOTICE to a channel
+
+| Channel mode | Who is refused |
+|---|---|
+| `+n` | anyone who is not a member |
+| `+m` | anyone who is neither a channel operator nor voiced |
+
+`PRIVMSG` gets `404 ERR_CANNOTSENDTOCHAN`. `NOTICE` is dropped with no reply,
+because a `NOTICE` must never cause an automatic one (RFC 2812 §3.3.2).
 
 ---
 
@@ -393,27 +442,56 @@ operator (`482`), or nothing happens. The server operator status granted by
 `OPER` does not stand in for either.
 
 The form is `MODE <channel> <modestring> [<param>...]`. The mode string is read
-left to right; `+` and `-` set the direction for the letters after them.
-Letters before the first sign, and characters that are not ASCII letters, are
-ignored. Later params are used in order by the letters that take one:
+left to right; `+` and `-` set the direction for the letters after them, and
+letters before the first sign are read as `+`. Later params are used in order by
+the letters that take one:
 
-| Letter | Takes a param | Effect in this version |
+| Letter | Takes a param | Effect |
 |---|---|---|
+| `n`, `m`, `t`, `i` | never | set or clear the flag |
 | `o` | always (a nick) | grant or revoke operator status of that member |
 | `v` | always (a nick) | grant or revoke voice of that member |
-| `k`, `b` | always | the letter is stored; the param is relayed, not stored |
-| `l` | only with `+` | the letter is stored; the param is relayed, not stored |
-| any other | never | the letter is stored |
+| `k` | always | `+k <key>` sets or replaces the key; `-k <anything>` removes it |
+| `l` | only with `+` | `+l <limit>` sets or replaces the member limit; `-l` removes it |
+| `b` | always (a mask) | add the mask to, or remove it from, the ban list |
 
-- At most **3** changes that take a param are made per command (RFC 2812
-  §3.2.3, CWE-770). Later ones are ignored.
-- A change whose param is missing or is not a valid middle param is ignored.
-- `o` and `v` must name a member of the channel. If one does not, the reply is
-  `441 ERR_USERNOTINCHANNEL` and **no** change in that command is made.
-- The members are sent one `MODE` line holding the changes that were made, with
-  nicks as registered. It is not an echo of the input. If nothing was changed,
-  nothing is sent.
-- A command whose line would exceed 512 bytes gets `417` and changes nothing.
+Parameter rules:
+
+- A **key** is 1 to 23 printable ASCII characters (RFC 2812 §2.3.1) with no
+  space or comma and no leading `:`.
+- A **limit** is a decimal integer from 1 to 10000.
+- A **ban mask** is completed to `nick!user@host` form (`bob` becomes
+  `bob!*@*`, `u@h` becomes `*!u@h`, `n!u` becomes `n!u@*`), stored in lower
+  case, and is then at most 127 bytes and a valid middle param. A channel holds
+  at most 50 (CWE-770). Adding one that is already there, or removing one that
+  is not, changes nothing.
+
+Replies. The first of these refuses the **whole** command: no change in it is
+made.
+
+| Problem | Reply |
+|---|---|
+| a letter that is not in the table above | `472 ERR_UNKNOWNMODE` |
+| a letter is missing its param, or the mode string is empty | `461 ERR_NEEDMOREPARAMS` |
+| a key, limit or mask breaks its rule | `696 ERR_INVALIDMODEPARAM` |
+| `o` or `v` does not name a member of the channel | `441 ERR_USERNOTINCHANNEL` |
+| the ban list would pass 50 | `478 ERR_BANLISTFULL`; nothing is evicted |
+| the `MODE` line to send would exceed 512 bytes | `417` |
+
+`696` is not in the RFCs; it is the numeric IRC servers commonly use for this.
+`MODE <channel> +b` with no mask is missing its param and gets `461`; listing
+the ban list (`367`/`368`) is not implemented.
+
+At most **3** changes that take a param are made per command (RFC 2811 / RFC
+2812 §3.2.3, CWE-770). Changes past the third are **ignored without a reply**,
+as is conventional; their params are not checked.
+
+The members are sent one `MODE` line holding the changes that were made, with
+nicks as registered and masks as stored. A removed key is shown as `*`. It is
+not an echo of the input. If nothing was changed, nothing is sent.
+
+The `324` query reply lists the mode letters only, so it never reveals the key
+to a non-member. Bans are not a letter in it.
 
 ---
 
@@ -471,6 +549,9 @@ Tests live in `tests/`. Coverage target: 95%+.
 - MODE without operator → 482 ERR_CHANOPRIVSNEEDED
 - MODE change by a non-member → 442; MODE query by a non-member → 324
 - MODE +o/-o/+v/-v on a member and a non-member (441); at most 3 per command
+- MODE unknown letter (472), missing param (461), bad param (696), full ban list (478)
+- JOIN against +b (474), +k (475), +l (471); invitation does not lift them
+- PRIVMSG and NOTICE against +n and +m (404; NOTICE silent)
 - TOPIC set on a `+t` channel without operator → 482
 
 ### Disconnect Cleanup
@@ -528,11 +609,12 @@ the sender is told why.
 | any command or param containing CR or NUL (the framer already splits on LF) | none allowed | server `NOTICE` |
 | username (`USER`) | 1 to 64 bytes, usable as a middle param | `NOTICE` |
 | real name (`USER`) | at most 128 bytes | `417` |
-| channel name (`JOIN`, `INVITE`) | 1 to 50 bytes, usable as a middle param | `403` |
+| channel name (`JOIN`, `INVITE`) | 1 to 50 bytes, starting `#` or `&`, usable as a middle param | `403` |
 | names in one `JOIN` | empty ones are skipped; the first 10 are acted on (CWE-400) | one `407` for the rest |
 | topic, away text, part, kick and quit reasons | at most 300 bytes | `417` |
 | `PRIVMSG`, `NOTICE`, `PING`, `MODE` whose relayed line would exceed 512 bytes | 512 with CRLF | `417` |
 | `MODE` changes that take a param, in one command | 3 (CWE-770) | later ones ignored |
+| channel key / limit / ban masks | 23 bytes / 10000 / 50 masks of 127 bytes | `696`, `478` |
 
 The connecting host is not client input but is part of the client's prefix: it
 is kept if it is a valid middle param of at most 63 bytes, else recorded as
