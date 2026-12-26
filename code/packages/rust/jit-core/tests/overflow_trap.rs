@@ -233,3 +233,37 @@ fn operator_builtin_lowering_is_i64_whatever_was_observed() {
         assert_eq!(compiled(build(), &a), want, "jit");
     }
 }
+
+/// `VMCore::with_u8_wrap` reduces every result modulo 256, which
+/// `GenericCirJit` does not model, so enabling the JIT must change nothing.
+#[test]
+fn a_u8_wrap_vm_gives_the_same_result_with_the_jit_enabled() {
+    for (ty, operands, want) in [
+        ("i64", [200, 100], 44),
+        ("i64", [i64::MAX, 1], 0),
+        ("i8", [100, 100], 200),
+    ] {
+        for literal in [false, true] {
+            let at = format!("add {ty} {operands:?} literal={literal}");
+            let a = args(&operands, literal);
+            let m = || module("add", ty, &operands, literal, true);
+
+            let interpreted = outcome(VMCore::with_u8_wrap().execute(&mut m(), "f", &a));
+            assert_eq!(interpreted, Outcome::Value(want), "vm: {at}");
+
+            let mut vm = VMCore::with_u8_wrap();
+            let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+            let mut program = m();
+            assert_eq!(outcome(jit.execute_with_jit(&mut vm, &mut program, "f", &a)), Outcome::Value(want), "eager: {at}");
+            assert!(!jit.compile(&mut vm, &program, "f").expect("compile"), "{at}");
+            assert_eq!(outcome(jit.execute(&mut vm, &mut program, "f", &a)), Outcome::Value(want), "jit: {at}");
+
+            // Code compiled for a full-width VM is not run for a wrapping one.
+            let mut full = VMCore::new();
+            let mut jit = JITCore::new(&mut full, Box::new(GenericCirJit::new()));
+            assert!(jit.compile(&mut full, &program, "f").expect("compile"), "{at}");
+            let mut wrapping = VMCore::with_u8_wrap();
+            assert_eq!(outcome(jit.execute(&mut wrapping, &mut program, "f", &a)), Outcome::Value(want), "cached: {at}");
+        }
+    }
+}
