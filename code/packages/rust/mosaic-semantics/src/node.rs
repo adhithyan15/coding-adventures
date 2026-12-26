@@ -12,7 +12,7 @@ use std::fmt;
 
 use crate::role::{ActionKind, ContainerRole, RiskClass, Role};
 use crate::roster::Primitive;
-use crate::text::{Name, Provenance, Text};
+use crate::text::{Name, Origin, Provenance, Text};
 
 /// A check mark, three ways.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +96,25 @@ impl fmt::Display for NumberError {
 impl std::error::Error for NumberError {}
 
 /// A numeric value with its range and step.
+///
+/// A run-time number cannot claim the developer wrote it:
+///
+/// ```
+/// use mosaic_semantics::{authored_number, Number, Origin};
+/// let fixed = authored_number!(5.0, 0.0, 10.0, 1.0);
+/// let typed = Number::untrusted(5.0, 0.0, 10.0, 1.0, Origin::User);
+/// ```
+///
+/// ```compile_fail
+/// use mosaic_semantics::{Number, Provenance};
+/// let typed = Number::new(5.0, 0.0, 10.0, 1.0, Provenance::Authored);
+/// ```
+///
+/// ```compile_fail
+/// use mosaic_semantics::authored_number;
+/// const PARSED: f64 = 5.0;
+/// let fixed = authored_number!(PARSED, 0.0, 10.0, 1.0);
+/// ```
 #[derive(Clone, Copy, PartialEq)]
 pub struct Number {
     value: f64,
@@ -105,16 +124,54 @@ pub struct Number {
     provenance: Provenance,
 }
 
+/// Developer numbers `(value, minimum, maximum, step)`, checked while
+/// compiling. Only literals are taken.
+#[macro_export]
+macro_rules! authored_number {
+    ($value:literal, $min:literal, $max:literal, $step:literal) => {{
+        const NUMBER: $crate::Number = match $crate::Number::__authored($value, $min, $max, $step) {
+            Ok(number) => number,
+            Err(_) => panic!("not a valid number"),
+        };
+        NUMBER
+    }};
+}
+
 impl Number {
-    /// `min <= value <= max`, `step > 0`, all finite.
-    pub fn new(
+    /// A run-time number: `min <= value <= max`, `step > 0`, all finite.
+    pub const fn untrusted(
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+        origin: Origin,
+    ) -> Result<Number, NumberError> {
+        let provenance = match origin {
+            Origin::User => Provenance::User,
+            Origin::Remote => Provenance::Remote,
+        };
+        Number::checked(value, min, max, step, provenance)
+    }
+
+    /// For [`authored_number!`](crate::authored_number) only.
+    #[doc(hidden)]
+    pub const fn __authored(
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+    ) -> Result<Number, NumberError> {
+        Number::checked(value, min, max, step, Provenance::Authored)
+    }
+
+    const fn checked(
         value: f64,
         min: f64,
         max: f64,
         step: f64,
         provenance: Provenance,
     ) -> Result<Number, NumberError> {
-        if ![value, min, max, step].iter().all(|n| n.is_finite()) {
+        if !(value.is_finite() && min.is_finite() && max.is_finite() && step.is_finite()) {
             return Err(NumberError::NotFinite);
         }
         if min > max {

@@ -163,14 +163,9 @@ fn an_accepted_name_is_always_a_usable_name() {
 fn a_sensitive_value_never_shows() {
     check(0x5e4a_0003, 64, |bytes| {
         let secret = String::from_utf8_lossy(bytes);
-        let number = Number::new(
-            f64::from(bytes.len() as u32),
-            0.0,
-            100.0,
-            1.0,
-            Provenance::User,
-        )
-        .unwrap();
+        let number =
+            Number::untrusted(f64::from(bytes.len() as u32), 0.0, 100.0, 1.0, Origin::User)
+                .unwrap();
         let values = [
             None,
             Some(Value::Text(Text::untrusted(&secret, Origin::User).unwrap())),
@@ -253,7 +248,13 @@ fn every_provenance_under_every_grant() {
             } else {
                 ViewText::Withheld { provenance }
             };
-            let number = Number::new(5.0, 0.0, 9.0, 1.0, provenance).unwrap();
+            let number = match provenance {
+                Provenance::Authored => mosaic_semantics::authored_number!(5.0, 0.0, 9.0, 1.0),
+                Provenance::User => Number::untrusted(5.0, 0.0, 9.0, 1.0, Origin::User).unwrap(),
+                Provenance::Remote => {
+                    Number::untrusted(5.0, 0.0, 9.0, 1.0, Origin::Remote).unwrap()
+                }
+            };
             let mut tree = SemanticTree::default();
             let node = Node::named(Role::TextField, name)
                 .with_description(text.clone())

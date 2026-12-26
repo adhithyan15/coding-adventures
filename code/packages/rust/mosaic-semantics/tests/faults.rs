@@ -265,7 +265,7 @@ fn debug_output_never_holds_text() {
     let node = Node::named(Role::TextField, name)
         .with_description(text.clone())
         .with_value(Value::Text(text.clone()));
-    let number = Number::new(7777.0, 0.0, 9999.0, 1.0, Provenance::User).unwrap();
+    let number = Number::untrusted(7777.0, 0.0, 9999.0, 1.0, Origin::User).unwrap();
     let mut tree = SemanticTree::default();
     let id = tree.insert(None, node.clone()).unwrap();
     let all = TextClasses::default().with_user().with_remote();
@@ -290,7 +290,7 @@ fn debug_output_never_holds_text() {
 
 #[test]
 fn impossible_numbers_are_refused() {
-    let new = |v, min, max, step| Number::new(v, min, max, step, Provenance::User).err();
+    let new = |v, min, max, step| Number::untrusted(v, min, max, step, Origin::User).err();
     assert_eq!(new(f64::NAN, 0.0, 1.0, 1.0), Some(NumberError::NotFinite));
     assert_eq!(
         new(0.0, f64::NEG_INFINITY, 1.0, 1.0),
