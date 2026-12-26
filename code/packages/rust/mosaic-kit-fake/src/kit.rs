@@ -119,8 +119,9 @@ pub enum RecordKind {
 pub enum RecordedBy {
     /// A pointer or a keyboard.
     Person,
-    /// A person's key on an element an agent, under this grant, had focused.
-    PersonAtAgentFocus(GrantId),
+    /// A person's key after an agent, under this grant, had placed focus.
+    /// `None` when the kit was told so by a caller and saw no grant itself.
+    PersonAtAgentFocus(Option<GrantId>),
     /// The agent surface, under this grant.
     Agent(GrantId),
 }
@@ -357,7 +358,7 @@ impl<C: RecordClock, S> Mounted<C, S> {
                 let (actor, by) = match self.agent_focus {
                     Some(grant) => (
                         Actor::PersonAtAgentFocus,
-                        RecordedBy::PersonAtAgentFocus(grant),
+                        RecordedBy::PersonAtAgentFocus(Some(grant)),
                     ),
                     None => (Actor::Person, RecordedBy::Person),
                 };
@@ -471,8 +472,10 @@ impl<C: RecordClock, S: DispatchSink<AgentStamp>> AgentHost for Mounted<C, S> {
         }
         let at_millis = self.clock.now_millis().map_err(|_| HostFault)?;
         let by = match actor {
-            // The surface only ever says `Agent`.
-            Actor::Person | Actor::PersonAtAgentFocus => RecordedBy::Person,
+            // The surface only ever says `Agent`; the record is faithful to
+            // any other caller all the same.
+            Actor::Person => RecordedBy::Person,
+            Actor::PersonAtAgentFocus => RecordedBy::PersonAtAgentFocus(self.agent_focus),
             Actor::Agent(stamp) => RecordedBy::Agent(stamp.grant()),
         };
         let sent = self.sink.dispatch(event, actor);
