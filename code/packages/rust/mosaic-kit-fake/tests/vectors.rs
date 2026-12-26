@@ -134,7 +134,7 @@ fn each_expectation_can_fail() {
         })
     };
     type Edit = fn(&mut Observation);
-    let cases: [(usize, Edit, FailureKind); 5] = [
+    let cases: [(usize, Edit, FailureKind); 7] = [
         (PRESS, |s| s.dispatched.clear(), FailureKind::Dispatched),
         (DISABLED, extra, FailureKind::Dispatched),
         (
@@ -151,6 +151,17 @@ fn each_expectation_can_fail() {
             TRANSCRIPT,
             |s| s.transcript.clear(),
             FailureKind::Transcript,
+        ),
+        // Heard the same, and not a button: the transcript cannot tell.
+        (
+            TRANSCRIPT,
+            |s| s.tree.iter_mut().for_each(|n| n.role = Role::Text),
+            FailureKind::NodeMissing,
+        ),
+        (
+            PRESS,
+            |s| s.tree.iter_mut().for_each(|n| n.role = Role::Text),
+            FailureKind::NodeMissing,
         ),
     ];
     for (index, edit, kind) in cases {
@@ -303,4 +314,33 @@ fn focus_is_reached_with_tab_and_not_on_a_disabled_button() {
     );
     input.start(&off, Profile::NativeLinux).unwrap();
     assert_eq!(input.perform(&focus), Err(DriveError::Refused));
+}
+
+/// The reader and the vector parser agree on how long a line may be.
+#[test]
+fn the_two_suffix_limits_are_one_number() {
+    assert_eq!(
+        mosaic_host_vectors::parse::TRANSCRIPT_SUFFIX_BYTES,
+        mosaic_a11y_check::MAX_SUFFIX_BYTES
+    );
+}
+
+/// The longest name there is, pressed while disabled: its line is longer than
+/// any name, and the vector still says it.
+#[test]
+fn a_near_limit_name_runs_as_a_vector() {
+    let name = "a".repeat(mosaic_semantics::NAME_MAX_BYTES);
+    let source = format!(
+        r#"{{"schema":1,"vector":"long_name","profiles":["all"],
+        "fixture":{{"component":"HostButton",
+          "props":{{"label":"{name}","onClick":"onSave","disabled":true}}}},
+        "steps":[{{"act":{{"role":"button","name":"{name}","action":"invoke"}}}}],
+        "expect":{{"dispatched":[],"portCalls":[],
+          "tree":[{{"present":{{"role":"button","name":"{name}","states":["disabled"]}}}}],
+          "transcript":["{name}, button, dimmed"]}},
+        "realizable":true,"origin":"profile"}}"#
+    );
+    let vector = parse(source.as_bytes()).unwrap();
+    let report = run_input(&vector, &mut driver(&Sink::default()));
+    assert_eq!(report.input, Some(Status::Pass), "{report}");
 }

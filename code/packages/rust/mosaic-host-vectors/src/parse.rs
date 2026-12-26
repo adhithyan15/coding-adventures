@@ -30,6 +30,7 @@ use coding_adventures_bounded_json::{parse_with_depth_limit, JsonErrorKind};
 
 use crate::schema::*;
 use crate::{JsonNumber, JsonValue};
+use mosaic_semantics::NAME_MAX_BYTES;
 
 /// Largest accepted vector file, in bytes.
 pub const MAX_BYTES: usize = 64 * 1024;
@@ -37,6 +38,13 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_DEPTH: usize = 16;
 /// Longest accepted string or object key, in bytes.
 pub const MAX_STRING: usize = 1024;
+/// The most a reader adds after a name: the longest role words and every
+/// state at once. `mosaic-a11y-check` states the same number as
+/// `MAX_SUFFIX_BYTES`, and `mosaic-kit-fake`'s tests hold the two together.
+pub const TRANSCRIPT_SUFFIX_BYTES: usize = 92;
+/// Longest line of `expect.transcript`, in bytes: a longest name and what a
+/// reader adds to it. It is the one string allowed past [`MAX_STRING`].
+pub const MAX_TRANSCRIPT_LINE: usize = NAME_MAX_BYTES + TRANSCRIPT_SUFFIX_BYTES;
 /// Most steps in one vector.
 pub const MAX_STEPS: usize = 64;
 /// Most entries in any other list of the schema.
@@ -78,6 +86,10 @@ pub enum ErrorKind {
     OutOfRange,
     /// A combination of fields that contradicts itself.
     Contradiction,
+    /// A user-interface vector whose only positive expectation is a
+    /// transcript. A line says what is heard, not what an element is: text
+    /// named "Save, button" sounds like a button. Assert the node too.
+    TranscriptOnly,
     /// Steps for an app core (`event`) mixed with steps for a user interface
     /// (`act`, `back`). The path names the first step of the second kind.
     MixedClasses,
@@ -123,17 +135,61 @@ pub fn parse(bytes: &[u8]) -> Result<Vector, ParseError> {
         Ok(value) => value,
         Err(error) => return fail("$", ErrorKind::Json(error.kind(), error.offset())),
     };
-    check_document(&value)?;
+    check_document(&value, Place::Root)?;
     vector(&value)
+}
+
+/// Where [`check_document`] is, as far as string budgets care.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// The whole document.
+    Root,
+    /// The `expect` object.
+    Expect,
+    /// The `expect.transcript` list.
+    Transcript,
+    /// One entry of that list.
+    Line,
+    /// Anywhere else.
+    Other,
+}
+
+impl Place {
+    fn string_budget(self) -> usize {
+        if self == Place::Line {
+            MAX_TRANSCRIPT_LINE
+        } else {
+            MAX_STRING
+        }
+    }
+
+    fn member(self, key: &str) -> Place {
+        match (self, key) {
+            (Place::Root, "expect") => Place::Expect,
+            (Place::Expect, "transcript") => Place::Transcript,
+            _ => Place::Other,
+        }
+    }
 }
 
 /// Walk the whole document once for the two rules that apply everywhere,
 /// including inside free-form payloads: bounded strings and unique keys.
 /// Recursion is bounded because the parser already limited the depth.
-fn check_document(value: &JsonValue) -> Result<(), ParseError> {
+fn check_document(value: &JsonValue, place: Place) -> Result<(), ParseError> {
     match value {
-        JsonValue::String(text) if text.len() > MAX_STRING => fail("$", ErrorKind::StringTooLong),
-        JsonValue::Array(items) => items.iter().try_for_each(check_document),
+        JsonValue::String(text) if text.len() > place.string_budget() => {
+            fail("$", ErrorKind::StringTooLong)
+        }
+        JsonValue::Array(items) => {
+            let inside = if place == Place::Transcript {
+                Place::Line
+            } else {
+                Place::Other
+            };
+            items
+                .iter()
+                .try_for_each(|item| check_document(item, inside))
+        }
         JsonValue::Object(members) => {
             let mut seen = BTreeSet::new();
             for (key, member) in members {
@@ -143,7 +199,7 @@ fn check_document(value: &JsonValue) -> Result<(), ParseError> {
                 if !seen.insert(key.as_str()) {
                     return fail("$", ErrorKind::DuplicateKey);
                 }
-                check_document(member)?;
+                check_document(member, place.member(key))?;
             }
             Ok(())
         }
@@ -394,7 +450,23 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
     if vector.class() == Class::Core && vector.drive != Drive::Both {
         return fail("$.drive", ErrorKind::Contradiction);
     }
+    if vector.class() == Class::Ui && only_a_transcript(&vector.expect) {
+        return fail("$.expect.transcript", ErrorKind::TranscriptOnly);
+    }
     Ok(vector)
+}
+
+/// Whether a transcript is the only thing these expectations positively claim.
+fn only_a_transcript(expect: &Expect) -> bool {
+    let present = expect
+        .tree
+        .iter()
+        .any(|a| matches!(a, TreeAssertion::Present(_)));
+    expect.dispatched.is_empty()
+        && expect.port_calls.is_empty()
+        && expect.props.is_none()
+        && !present
+        && expect.transcript.as_ref().is_some_and(|t| !t.is_empty())
 }
 
 fn profiles(items: &[JsonValue]) -> Result<Profiles, ParseError> {
@@ -634,10 +706,11 @@ fn expect(value: &JsonValue) -> Result<Expect, ParseError> {
 }
 
 /// One sentence of a reader transcript. It is what a person would hear, so it
-/// is held to the name rule: nothing hidden can ride in an expectation.
+/// is held to the name rule's characters: nothing hidden can ride in an
+/// expectation. Only the length cap differs, since a line is a name and more.
 fn spoken_line(value: &JsonValue, path: &str) -> Result<String, ParseError> {
     let text = string(value, path)?;
-    if !accessible_name(text) {
+    if mosaic_semantics::check_spoken_line(text, MAX_TRANSCRIPT_LINE).is_err() {
         return fail(path, ErrorKind::BadName);
     }
     Ok(text.to_string())

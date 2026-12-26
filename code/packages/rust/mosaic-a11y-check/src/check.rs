@@ -22,6 +22,9 @@
 //!
 //! ## Not in version 0
 //!
+//! **Role and action pairing covers `invoke` only.** A `toggle` on a button, or
+//! a text field without its own actions, is not reported.
+//!
 //! Keyboard traps and modals, live regions, contrast, text scale, motion and
 //! per-platform role mappings (brick A4).
 

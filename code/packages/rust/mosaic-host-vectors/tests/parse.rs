@@ -727,35 +727,105 @@ fn a_vector_name_is_judged_by_the_semantic_tree_rule() {
     }
 }
 
-/// `expect.transcript` (UI96 brick 7): strings a person could hear, and a
-/// non-empty one is something positive to expect.
+/// A vector over a component, with `expect` given whole.
+fn component_expecting(expect: &str) -> String {
+    format!(
+        r#"{{"schema":1,"vector":"t","profiles":["all"],
+        "fixture":{{"component":"C","props":{{}}}},"steps":[],
+        "expect":{expect},"realizable":true,"origin":"profile"}}"#
+    )
+}
+
+/// A transcript beside a `present` node, which is what a UI vector needs.
+fn spoken_and_present(transcript: &str) -> String {
+    component_expecting(&format!(
+        r#"{{"dispatched":[],"portCalls":[],
+        "tree":[{{"present":{{"role":"button","name":"Save"}}}}],
+        "transcript":{transcript}}}"#
+    ))
+}
+
+/// `expect.transcript` (UI96 brick 7): strings a person could hear.
 #[test]
-fn a_transcript_is_a_checked_positive_expectation() {
-    let with = |transcript: &str| {
-        format!(
-            r#"{{"schema":1,"vector":"t","profiles":["all"],
-            "fixture":{{"component":"C","props":{{}}}},"steps":[],
-            "expect":{{"dispatched":[],"portCalls":[],"transcript":{transcript}}},
-            "realizable":true,"origin":"profile"}}"#
-        )
-    };
-    let parsed = parse(with(r#"["Save, button"]"#).as_bytes()).unwrap();
+fn a_transcript_is_a_checked_expectation() {
+    let parsed = parse(spoken_and_present(r#"["Save, button"]"#).as_bytes()).unwrap();
     assert_eq!(
         parsed.expect.transcript.as_deref(),
         Some(&["Save, button".to_string()][..])
     );
-    refused(&with("[]"), ErrorKind::Empty, "$.expect");
+    assert!(parse(spoken_and_present("[]").as_bytes()).is_ok());
     refused(
-        &with("\"Save\""),
+        &spoken_and_present("\"Save\""),
         ErrorKind::WrongType,
         "$.expect.transcript",
     );
-    refused(&with("[1]"), ErrorKind::WrongType, "$.expect.transcript[0]");
+    refused(
+        &spoken_and_present("[1]"),
+        ErrorKind::WrongType,
+        "$.expect.transcript[0]",
+    );
     for hidden in ["", "a\u{202e}b", " Save"] {
         refused(
-            &with(&format!("[\"{hidden}\"]")),
+            &spoken_and_present(&format!("[\"{hidden}\"]")),
             ErrorKind::BadName,
             "$.expect.transcript[0]",
         );
+    }
+}
+
+/// A line alone does not prove a role: a text node named "Save, button" is
+/// heard exactly like the button.
+#[test]
+fn a_transcript_alone_is_not_enough_for_a_ui_vector() {
+    let alone =
+        component_expecting(r#"{"dispatched":[],"portCalls":[],"transcript":["Save, button"]}"#);
+    refused(&alone, ErrorKind::TranscriptOnly, "$.expect.transcript");
+    // Saying what is not there adds nothing positive.
+    let absent = component_expecting(
+        r#"{"dispatched":[],"portCalls":[],"tree":[{"absent":{"role":"dialog"}}],
+        "transcript":["Save, button"]}"#,
+    );
+    refused(&absent, ErrorKind::TranscriptOnly, "$.expect.transcript");
+    // Nothing at all is still its own error.
+    let nothing = component_expecting(r#"{"dispatched":[],"portCalls":[],"transcript":[]}"#);
+    refused(&nothing, ErrorKind::Empty, "$.expect");
+    // Anything else positive will do.
+    for other in [
+        r#""dispatched":[{"name":"x"}],"portCalls":[]"#,
+        r#""dispatched":[],"portCalls":[{"port":"p","operation":"o"}]"#,
+        r#""dispatched":[],"portCalls":[],"props":{}"#,
+    ] {
+        let json = component_expecting(&format!(r#"{{{other},"transcript":["a"]}}"#));
+        assert!(parse(json.as_bytes()).is_ok(), "{other}");
+    }
+}
+
+/// A line may be a longest name and everything a reader adds, and no more.
+/// Every other string keeps the ordinary cap.
+#[test]
+fn a_transcript_line_has_its_own_cap() {
+    assert_eq!(MAX_TRANSCRIPT_LINE, 1024 + TRANSCRIPT_SUFFIX_BYTES);
+    let line = |length: usize| spoken_and_present(&format!("[\"{}\"]", "a".repeat(length)));
+    for length in [MAX_STRING + 1, MAX_TRANSCRIPT_LINE] {
+        assert!(parse(line(length).as_bytes()).is_ok(), "{length}");
+    }
+    refused(
+        &line(MAX_TRANSCRIPT_LINE + 1),
+        ErrorKind::StringTooLong,
+        "$",
+    );
+    // The exception is for that list only: not for a key named like it
+    // elsewhere, nor for a name.
+    let long = "a".repeat(MAX_STRING + 1);
+    for expect in [
+        format!(r#"{{"dispatched":[],"portCalls":[],"props":{{"transcript":["{long}"]}}}}"#),
+        format!(
+            r#"{{"dispatched":[{{"name":"x","payload":{{"expect":{{"transcript":["{long}"]}}}}}}],"portCalls":[]}}"#
+        ),
+        format!(
+            r#"{{"dispatched":[],"portCalls":[],"tree":[{{"present":{{"role":"button","name":"{long}"}}}}]}}"#
+        ),
+    ] {
+        refused(&component_expecting(&expect), ErrorKind::StringTooLong, "$");
     }
 }

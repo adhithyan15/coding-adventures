@@ -1,6 +1,6 @@
 //! What the reader says.
 
-use mosaic_a11y_check::{lines, transcript};
+use mosaic_a11y_check::{lines, transcript, MAX_SUFFIX_BYTES};
 use mosaic_semantics::{
     authored_name, Checked, ContainerRole, Limits, Name, NameSlot, Node, NodeId, Origin, Role,
     SemanticTree, States,
@@ -129,4 +129,45 @@ fn debug_never_holds_the_line() {
     let said = transcript(&tree);
     assert_eq!(said[0].line(), "hunter2, button");
     assert!(!format!("{said:?}").contains("hunter2"));
+}
+
+/// Every role with every combination of states: nothing adds more than
+/// `MAX_SUFFIX_BYTES` after the name, and something adds exactly that.
+#[test]
+fn the_longest_suffix_is_the_stated_one() {
+    let name = "N";
+    let mut longest = 0;
+    for &role in Role::ALL {
+        for bits in 0..(1u32 << 6) {
+            for checked in [
+                None,
+                Some(Checked::On),
+                Some(Checked::Off),
+                Some(Checked::Mixed),
+            ] {
+                for expanded in [None, Some(true), Some(false)] {
+                    let on = |bit: u32| bits & (1 << bit) != 0;
+                    let states = States {
+                        disabled: on(0),
+                        selected: Some(on(1)),
+                        checked,
+                        expanded,
+                        busy: on(2),
+                        invalid: on(3),
+                        read_only: on(4),
+                        required: on(5),
+                        ..States::default()
+                    };
+                    let mut tree = SemanticTree::new(1, Limits::default());
+                    tree.insert(
+                        None,
+                        Node::named(role, authored_name!("N")).with_states(states),
+                    )
+                    .unwrap();
+                    longest = longest.max(lines(&tree)[0].len() - name.len());
+                }
+            }
+        }
+    }
+    assert_eq!(longest, MAX_SUFFIX_BYTES);
 }
