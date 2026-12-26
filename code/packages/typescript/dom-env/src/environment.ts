@@ -2,21 +2,37 @@
  * # One environment: a document and the classes it is made of
  *
  * `createDomEnvironment` returns objects and defines no global (BR05 §1).
- * The `window` is **injected**: dom-env only hands it back as
- * `document.defaultView`, and never reads from or writes to it. The test
- * runner (slice 8) passes its own realm and installs the returned names.
+ * The `window` is **injected**: dom-env only hands it back, as
+ * `document.defaultView`, as the last step of an event's path and as the
+ * `view` of focus events. It never reads from or writes to it. The window's
+ * three listener methods are returned beside the classes, because dom-env
+ * cannot put them on an object it does not write to. The test runner (slice 8)
+ * passes its own realm and installs the returned names.
  *
  * The result's keys are the names those objects have on a browser's
  * `window`. Each call makes a new document with its own budget; the classes
  * are shared and frozen.
+ *
+ * This file is where the parts are wired together: the tree asks its
+ * {@link Realm} to dispatch or focus, and the realm was given the functions
+ * that do it.
  */
+import { activationFinder, formActions, setChecked } from "./activation.js";
 import { createDomEnvBudget } from "./budget.js";
-import { stepOf } from "./meter.js";
-import type { DomEnvMeter } from "./meter.js";
 import type { DomEnvBudget } from "./budget.js";
+import { dispatch } from "./dispatch.js";
 import { Document } from "./document.js";
 import { ELEMENT_CLASSES } from "./element.js";
-import { CONSTRUCT, EventTarget, Node, Text } from "./node.js";
+import { EVENT_CLASSES } from "./events.js";
+import type { Event } from "./events.js";
+import { blur, focus, tabIndexOf } from "./focus.js";
+import { stepOf } from "./meter.js";
+import type { DomEnvMeter } from "./meter.js";
+import { CONSTRUCT, Node, Text } from "./node.js";
+import { Realm } from "./realm.js";
+import type { Behaviour } from "./realm.js";
+import { EventTarget } from "./target.js";
+import type { EventListenerValue, ListenerOptions } from "./target.js";
 
 export interface DomEnvironmentOptions {
   /** What `document.defaultView` returns. */
@@ -25,14 +41,29 @@ export interface DomEnvironmentOptions {
   readonly budget?: Partial<DomEnvBudget>;
   /** Hears the work this environment does; nothing does by default. */
   readonly meter?: DomEnvMeter;
+  /** Told what a listener threw. By default it is rethrown asynchronously. */
+  readonly reportError?: (error: unknown) => void;
 }
 
-export type DomEnvironment = Readonly<typeof ELEMENT_CLASSES> & {
-  readonly document: Document;
-  readonly EventTarget: typeof EventTarget;
-  readonly Node: typeof Node;
-  readonly Text: typeof Text;
-};
+/**
+ * A rejected promise nobody handles: Node, and `node:test`, fail on it. It is
+ * the language's own way to throw later, and needs no host timer.
+ */
+function rethrowLater(error: unknown): void {
+  void Promise.reject(error);
+}
+
+export type DomEnvironment = Readonly<typeof ELEMENT_CLASSES> &
+  Readonly<typeof EVENT_CLASSES> & {
+    readonly document: Document;
+    readonly EventTarget: typeof EventTarget;
+    readonly Node: typeof Node;
+    readonly Text: typeof Text;
+    /** The `window`'s own listener methods; they need no `this`. */
+    readonly addEventListener: (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions) => void;
+    readonly removeEventListener: (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions) => void;
+    readonly dispatchEvent: (event: Event) => boolean;
+  };
 
 export function createDomEnvironment(options: DomEnvironmentOptions): DomEnvironment {
   // Own properties only, each read once (CWE-1321, CWE-367).
@@ -40,15 +71,43 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
   const window = Object.hasOwn(options, "window") ? options.window : undefined;
   const budget = Object.hasOwn(options, "budget") ? options.budget : undefined;
   const meter = Object.hasOwn(options, "meter") ? options.meter : undefined;
+  const report = (Object.hasOwn(options, "reportError") ? options.reportError : undefined) ?? rethrowLater;
   if (typeof window !== "object" || window === null) throw new TypeError("options.window must be an object");
+  if (typeof report !== "function") throw new TypeError("options.reportError must be a function");
+
+  const forms = formActions();
+  const activationFor = activationFinder(forms);
+  let windowTarget: EventTarget;
+  const behaviour: Behaviour = Object.freeze({
+    dispatch: (realm: Realm, target: EventTarget, event: unknown) =>
+      dispatch(realm, windowTarget, activationFor, target, event),
+    focus,
+    blur,
+    tabIndex: tabIndexOf,
+    setChecked,
+    reset: forms.reset,
+  });
+  const realm = new Realm(createDomEnvBudget(budget), stepOf(meter), window, report, behaviour);
+  windowTarget = new EventTarget(CONSTRUCT, realm, window);
   return Object.freeze({
-    document: new Document(CONSTRUCT, createDomEnvBudget(budget), window, stepOf(meter)),
+    document: new Document(CONSTRUCT, realm),
     EventTarget,
     Node,
     Text,
     ...ELEMENT_CLASSES,
+    ...EVENT_CLASSES,
+    addEventListener: Object.freeze(
+      (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions): void =>
+        windowTarget.addEventListener(type, callback, options),
+    ),
+    removeEventListener: Object.freeze(
+      (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions): void =>
+        windowTarget.removeEventListener(type, callback, options),
+    ),
+    dispatchEvent: Object.freeze((event: Event): boolean => windowTarget.dispatchEvent(event)),
   });
 }
 
+Object.freeze(rethrowLater);
 Object.freeze(createDomEnvironment.prototype);
 Object.freeze(createDomEnvironment);

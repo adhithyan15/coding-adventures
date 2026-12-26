@@ -9,12 +9,14 @@
  *                      └─ body
  * ```
  */
+import { installHandlers } from "./handlers.js";
+import type { EventHandler } from "./handlers.js";
+import type { Realm } from "./realm.js";
+import { realmOf } from "./target.js";
 import { HTML_NAMESPACE, htmlClassFor, SVG_NAMESPACE, SVGElement, HTMLElement } from "./element.js";
-import type { DomEnvBudget } from "./budget.js";
-import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
 import { DomError, DomRefusedError } from "./errors.js";
-import { EVENT_HANDLERS, reserve } from "./later.js";
+import { reserve } from "./later.js";
 import { asciiLower, elementName } from "./names.js";
 import { budgetOf, CONSTRUCT, following, Node, Text } from "./node.js";
 
@@ -27,12 +29,14 @@ function refuseScript(localName: string): void {
   if (asciiLower(localName) === "script") throw new DomRefusedError("a script element");
 }
 
-export class Document extends Node {
-  readonly #defaultView: object;
+export interface Document {
+  onclick: EventHandler;
+  [handler: `on${string}`]: EventHandler;
+}
 
-  constructor(key: typeof CONSTRUCT, budget: DomEnvBudget, defaultView: object, step: Step) {
-    super(key, 9, null, budget, step);
-    this.#defaultView = defaultView;
+export class Document extends Node {
+  constructor(key: typeof CONSTRUCT, realm: Realm) {
+    super(key, 9, null, realm);
     const html = this.createElement("html");
     html.appendChild(this.createElement("head"));
     html.appendChild(this.createElement("body"));
@@ -41,14 +45,19 @@ export class Document extends Node {
 
   /** The `window` the environment was given; dom-env only holds it. */
   get defaultView(): object {
-    return this.#defaultView;
+    return realmOf(this).window;
+  }
+
+  /** The focused element, or else `body`, as browsers report it. */
+  get activeElement(): Element | null {
+    return realmOf(this).focused ?? this.body ?? this.documentElement;
   }
 
   createElement(name: string): HTMLElement {
     const localName = asciiLower(elementName(`${name}`, budgetOf(this)));
     refuseScript(localName);
     const Class = htmlClassFor(localName);
-    return new Class(CONSTRUCT, this, budgetOf(this), HTML_NAMESPACE, localName);
+    return new Class(CONSTRUCT, this, realmOf(this), HTML_NAMESPACE, localName);
   }
 
   /**
@@ -63,11 +72,11 @@ export class Document extends Node {
     if (localName.includes(":")) throw new DomError("NamespaceError", "createElementNS");
     refuseScript(localName);
     const Class = namespace === SVG_NAMESPACE ? SVGElement : htmlClassFor(localName);
-    return new Class(CONSTRUCT, this, budgetOf(this), namespace, localName);
+    return new Class(CONSTRUCT, this, realmOf(this), namespace, localName);
   }
 
   createTextNode(data: string): Text {
-    return new Text(CONSTRUCT, this, budgetOf(this), `${data}`);
+    return new Text(CONSTRUCT, this, realmOf(this), `${data}`);
   }
 
   get documentElement(): HTMLElement | null {
@@ -105,9 +114,28 @@ export class Document extends Node {
   }
 }
 
-reserve(Document.prototype, 3, ["activeElement", ...EVENT_HANDLERS]);
+installHandlers(Document.prototype);
 reserve(Document.prototype, 5, ["querySelector", "querySelectorAll"]);
 
+/**
+ * For use between tests in one file (BR05 §7.4): empties `head` and `body` and
+ * clears focus, silently. Listeners on the document and the window stay,
+ * because React registers some once and never again; so do those on `head` and
+ * `body`, which are the same elements afterwards.
+ */
+export function resetDocument(document: Document): void {
+  if (!(document instanceof Document)) throw new TypeError("resetDocument: not a dom-env document");
+  const realm = realmOf(document);
+  realm.refuseWhileMetering();
+  realm.focused = null;
+  realm.focusChanges++;
+  for (const section of [document.head, document.body]) {
+    if (section !== null) section.textContent = "";
+  }
+}
+
+Object.freeze(resetDocument.prototype);
+Object.freeze(resetDocument);
 Object.freeze(refuseScript);
 Object.freeze(Document.prototype);
 Object.freeze(Document);

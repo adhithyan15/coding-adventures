@@ -1,0 +1,521 @@
+/**
+ * CWE emulation for events (BR05 §8.1), each block labelled by the class it
+ * emulates: CWE-20, 94/95, 117, 248, 367, 400, 674, 693, 770, 835, 843, 918,
+ * 1321.
+ *
+ * Judged not applicable to events, and why:
+ *
+ * | CWE | why not here |
+ * |---|---|
+ * | 22, 73, 78, 89 | no filesystem, command or query |
+ * | 79, 83, 116 | nothing is parsed or serialized until slice 6 |
+ * | 352, 601 | no network, no navigation (CWE-918 below shows it) |
+ * | 502 | nothing is deserialized; `detail` is kept as the reference given |
+ * | 1333 | no regular expression: `tabindex` is read by a plain loop |
+ * | 362 | single-threaded; a listener is re-entry (367, 835), not a race |
+ */
+import { assertProperty, describe, expect, fuzzTarget, Gen, it } from "@coding-adventures/test-bootstrap";
+import { execFileSync } from "node:child_process";
+import {
+  createDomEnvironment,
+  DEFAULT_DOM_ENV_BUDGET,
+  DomBudgetError,
+  DomError,
+  DomRefusedError,
+  resetDocument,
+} from "../src/index.js";
+import type { Event, HTMLInputElement } from "../src/index.js";
+import { env, nest, reporting } from "./support.js";
+
+const names = (errors: unknown[]): string[] =>
+  errors.map((error) => (error instanceof DomBudgetError ? error.limit : (error as Error).name));
+
+/** How many times a listener that dispatches to itself gets to run. */
+function recursion(budget: { maxDispatchDepth?: number }): { calls: number; errors: string[] } {
+  const made = reporting(budget);
+  const body = made.document.body!;
+  let calls = 0;
+  body.addEventListener("go", () => {
+    if (++calls < 100) body.dispatchEvent(new made.Event("go"));
+  });
+  body.dispatchEvent(new made.Event("go"));
+  return { calls, errors: names(made.errors) };
+}
+
+describe("CWE-674 and CWE-835: a listener that dispatches", () => {
+  it("is stopped at maxDispatchDepth, and the environment stays usable", () => {
+    expect(recursion({})).toEqual({ calls: DEFAULT_DOM_ENV_BUDGET.maxDispatchDepth, errors: ["maxDispatchDepth"] });
+    const made = reporting({ maxDispatchDepth: 2 });
+    const body = made.document.body!;
+    body.addEventListener("go", () => body.dispatchEvent(new made.Event("go")));
+    body.dispatchEvent(new made.Event("go"));
+    body.dispatchEvent(new made.Event("go"));
+    expect(names(made.errors)).toEqual(["maxDispatchDepth", "maxDispatchDepth"]);
+  });
+
+  it("negative control: with the cap raised, the same listener goes on", () => {
+    expect(recursion({ maxDispatchDepth: 1000 })).toEqual({ calls: 100, errors: [] });
+  });
+
+  it("refuses the event already in flight", () => {
+    const made = reporting();
+    const body = made.document.body!;
+    body.addEventListener("go", (event: Event) => body.dispatchEvent(event));
+    body.dispatchEvent(new made.Event("go"));
+    expect(names(made.errors)).toEqual(["InvalidStateError"]);
+  });
+
+  it("bounds recursion through default actions and focus", () => {
+    const made = reporting({ maxDispatchDepth: 8 });
+    const body = made.document.body!;
+    const box = body.appendChild(made.document.createElement("input")) as HTMLInputElement;
+    box.setAttribute("type", "checkbox");
+    const click = (): boolean => box.dispatchEvent(new made.MouseEvent("click"));
+    let changes = 0;
+    box.addEventListener("change", () => {
+      changes++;
+      click();
+    });
+    click();
+    expect(names(made.errors)).toEqual(["maxDispatchDepth"]);
+    expect(changes).toBeLessThanOrEqual(8);
+
+    made.errors.length = 0;
+    const a = body.appendChild(made.document.createElement("button"));
+    const b = body.appendChild(made.document.createElement("button"));
+    a.onfocus = () => b.focus();
+    b.onfocus = () => a.focus();
+    a.focus();
+    expect(names(made.errors)).toEqual(["maxDispatchDepth"]);
+    // Refused before anything moved: whoever held focus still does.
+    expect([a, b].includes(made.document.activeElement as typeof a)).toBe(true);
+    const held = made.document.activeElement as typeof a;
+    const deep = reporting({ maxDispatchDepth: 1 });
+    const button = deep.document.body!.appendChild(deep.document.createElement("button"));
+    deep.document.body!.addEventListener("go", () => button.focus());
+    deep.document.body!.dispatchEvent(new deep.Event("go"));
+    expect([names(deep.errors), deep.document.activeElement === deep.document.body, held !== null]).toEqual([
+      ["maxDispatchDepth"],
+      true,
+      true,
+    ]);
+  });
+
+  it("cannot be looped by labels that name each other's contents", () => {
+    const made = reporting();
+    const body = made.document.body!;
+    const element = (parent: typeof body, tag: string, attribute: string, value: string) => {
+      const child = parent.appendChild(made.document.createElement(tag));
+      child.setAttribute(attribute, value);
+      return child;
+    };
+    const first = element(body, "label", "for", "one");
+    const second = element(body, "label", "for", "two");
+    element(first, "meter", "id", "two");
+    element(second, "meter", "id", "one");
+    first.dispatchEvent(new made.MouseEvent("click", { bubbles: true }));
+    expect(made.errors).toEqual([]);
+  });
+
+  it("dispatches through a very deep path without recursion", () => {
+    const made = reporting({ maxDepth: 20_000 });
+    let node = made.document.body!;
+    const top = node.appendChild(made.document.createElement("div"));
+    node = top;
+    for (let i = 0; i < 10_000; i++) node = node.appendChild(made.document.createElement("div"));
+    let heard = 0;
+    made.addEventListener("go", () => heard++);
+    node.dispatchEvent(new made.Event("go", { bubbles: true }));
+    expect([heard, made.errors.length]).toEqual([1, 0]);
+  });
+});
+
+describe("CWE-770 and CWE-400: listener floods", () => {
+  /** How many of `count` distinct listeners a target takes. */
+  function accepted(budget: { maxListenersPerTarget?: number; maxListeners?: number }, count: number): [number, string] {
+    const made = env(budget);
+    const targets = [made.document, made.document.body!];
+    let taken = 0;
+    try {
+      for (let i = 0; i < count; i++) {
+        targets[0].addEventListener(`t${i % 3}`, () => {});
+        taken++;
+      }
+    } catch (error) {
+      return [taken, (error as DomBudgetError).limit];
+    }
+    return [taken, "all"];
+  }
+
+  it("bounds listeners per target, whatever their type", () => {
+    const max = DEFAULT_DOM_ENV_BUDGET.maxListenersPerTarget;
+    expect(accepted({}, max + 1)).toEqual([max, "maxListenersPerTarget"]);
+  });
+
+  it("negative control: with the cap raised, the same flood is taken", () => {
+    const max = DEFAULT_DOM_ENV_BUDGET.maxListenersPerTarget;
+    expect(accepted({ maxListenersPerTarget: max + 1 }, max + 1)).toEqual([max + 1, "all"]);
+  });
+
+  it("bounds the listeners of one environment, and gives places back", () => {
+    const made = env({ maxListeners: 3 });
+    const { document } = made;
+    const body = document.body!;
+    const listen = (): void => {};
+    made.addEventListener("a", listen);
+    document.addEventListener("a", listen);
+    body.addEventListener("a", listen, { once: true });
+    expect(() => document.head!.addEventListener("a", listen)).toThrow("maxListeners");
+    expect(() => (document.head!.onclick = listen)).toThrow("maxListeners");
+    expect(document.head!.onclick).toBeNull();
+    body.addEventListener("a", listen, { once: true }); // a duplicate takes no place
+    body.dispatchEvent(new made.Event("a")); // once: the place comes back
+    body.onclick = listen;
+    expect(() => body.addEventListener("b", listen)).toThrow("maxListeners");
+    body.onclick = null;
+    made.removeEventListener("a", listen);
+    body.addEventListener("b", listen);
+    expect(() => body.addEventListener("c", listen)).not.toThrow();
+  });
+
+  it("bounds the length of a type it stores", () => {
+    const { document } = env({ maxNameBytes: 8 });
+    expect(() => document.addEventListener("x".repeat(9), () => {})).toThrow("maxNameBytes");
+    document.removeEventListener("x".repeat(1_000_000), () => {});
+  });
+});
+
+/** Where a dispatch from `button` goes while its first listener tears the tree apart. */
+function journey(mutate: boolean): { seen: string[]; live: string[] } {
+  const made = reporting();
+  const { div, p, button } = nest(made);
+  const seen: string[] = [];
+  const live: string[] = [];
+  const other = made.document.body!.appendChild(made.document.createElement("section"));
+  button.addEventListener("go", () => {
+    if (mutate) other.appendChild(button);
+    // What a walk that read parents as it went would now visit.
+    for (let at = button.parentNode; at !== null; at = at.parentNode) live.push(at.nodeName);
+  });
+  for (const node of [p, div, other, made.document.body!]) {
+    node.addEventListener("go", () => seen.push(node.nodeName));
+  }
+  button.dispatchEvent(new made.Event("go", { bubbles: true }));
+  return { seen, live };
+}
+
+describe("CWE-367: a listener that changes the tree", () => {
+  it("does not change where the event goes", () => {
+    expect(journey(true).seen).toEqual(["P", "DIV", "BODY"]);
+  });
+
+  it("negative control: a live walk of the same tree would have gone elsewhere", () => {
+    const moved = journey(true);
+    expect(moved.live.slice(0, 2)).toEqual(["SECTION", "BODY"]);
+    expect(journey(false).live.slice(0, 3)).toEqual(["P", "DIV", "BODY"]);
+  });
+
+  it("property: any removals and moves leave the order as it was at the start", () => {
+    assertProperty(
+      Gen.list(0, 6, Gen.list(2, 2, Gen.u8())),
+      (moves) => {
+        const made = reporting();
+        const { div, p, button } = nest(made);
+        const nodes = [button, p, div, made.document.body!];
+        const seen: number[] = [];
+        nodes.forEach((node, i) => node.addEventListener("go", () => seen.push(i)));
+        button.addEventListener(
+          "go",
+          () => {
+            for (const [a, b] of moves) {
+              const moved = nodes[Number(a) % 3];
+              try {
+                if (Number(b) % 2 === 0) moved.parentNode?.removeChild(moved);
+                else made.document.body!.appendChild(moved);
+              } catch (error) {
+                if (!(error instanceof DomError)) throw error;
+              }
+            }
+          },
+          true,
+        );
+        button.dispatchEvent(new made.Event("go", { bubbles: true }));
+        return seen.join() === "0,1,2,3" && made.errors.length === 0;
+      },
+      { numTests: 200, seed: 0x367n },
+    );
+  });
+});
+
+describe("CWE-248: a listener that throws", () => {
+  it("does not stop the dispatch, and every error is reported", () => {
+    const made = reporting();
+    const { p, button } = nest(made);
+    const first = new Error("one");
+    let reached = 0;
+    button.addEventListener("go", () => {
+      throw first;
+    });
+    button.onclick = () => {
+      throw null;
+    };
+    p.addEventListener("go", () => reached++);
+    button.dispatchEvent(new made.Event("go", { bubbles: true }));
+    button.dispatchEvent(new made.Event("click"));
+    expect(reached).toBe(1);
+    expect(made.errors).toEqual([first, null]);
+  });
+
+  /** Run a fixture as its own `node --test` run; true if it passed. */
+  function passes(fixture: string): boolean {
+    const { NODE_TEST_CONTEXT, NODE_V8_COVERAGE, ...environment } = process.env;
+    const file = new URL(`./fixtures/${fixture}`, import.meta.url);
+    try {
+      execFileSync(process.execPath, ["--test", file.pathname], { env: environment, stdio: "pipe" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it("turns the run red by default (negative control)", () => {
+    expect(passes("listener-quiet.js")).toBe(true);
+    expect(passes("listener-throws.js")).toBe(false);
+  });
+});
+
+describe("CWE-94 and CWE-95: no string becomes code", () => {
+  it("refuses string listeners, ignores string handlers and on* attributes", () => {
+    const made = reporting();
+    const probe = { ran: false };
+    const button = made.document.body!.appendChild(made.document.createElement("button"));
+    Object.assign(button, { probe });
+    expect(() => button.addEventListener("click", "this.probe.ran = true" as never)).toThrow(TypeError);
+    button.setAttribute("onclick", "this.probe.ran = true");
+    button.onclick = "this.probe.ran = true" as never;
+    expect(button.onclick).toBeNull();
+    button.onclick = () => {};
+    button.onclick = "this.probe.ran = true" as never;
+    expect(button.onclick).toBeNull();
+    button.dispatchEvent(new made.MouseEvent("click"));
+    expect([probe.ran, made.errors.length]).toEqual([false, 0]);
+  });
+});
+
+describe("CWE-918: default actions go nowhere", () => {
+  it("an anchor click and a submission change nothing and call nothing", () => {
+    const window = {};
+    const made = createDomEnvironment({ window });
+    const body = made.document.body!;
+    const link = body.appendChild(made.document.createElement("a"));
+    link.setAttribute("href", "javascript:globalThis.ran=true");
+    const form = body.appendChild(made.document.createElement("form"));
+    form.setAttribute("action", "http://169.254.169.254/latest/meta-data/");
+    const button = form.appendChild(made.document.createElement("button"));
+    button.setAttribute("formaction", "javascript:globalThis.ran=true");
+    for (const target of [link, button]) {
+      expect(target.dispatchEvent(new made.MouseEvent("click", { bubbles: true, cancelable: true }))).toBe(true);
+    }
+    expect(Object.keys(window)).toEqual([]);
+  });
+});
+
+const HOSTILE = ["__proto__", "constructor", "prototype", "toString", "hasOwnProperty"];
+
+describe("CWE-1321: dictionaries and types", () => {
+  it("reads own properties only", () => {
+    const made = reporting();
+    const inherited = Object.create({ bubbles: true, cancelable: true, detail: 1, key: "x", once: true, capture: true });
+    const event = new made.CustomEvent("x", inherited);
+    expect([event.bubbles, event.cancelable, event.detail]).toEqual([false, false, null]);
+    expect(new made.KeyboardEvent("x", inherited).key).toBe("");
+    let calls = 0;
+    made.document.body!.addEventListener("x", () => calls++, inherited);
+    made.document.body!.dispatchEvent(new made.Event("x"));
+    made.document.body!.dispatchEvent(new made.Event("x"));
+    expect(calls).toBe(2);
+    // An inherited option is not an option of the environment either.
+    const options = Object.assign(Object.create({ reportError: 1 }), { window: {} }) as { window: object };
+    expect(() => createDomEnvironment(options)).not.toThrow();
+  });
+
+  it("treats prototype member names as ordinary types and keeps `detail` unmerged", () => {
+    const made = reporting();
+    const body = made.document.body!;
+    let calls = 0;
+    for (const type of HOSTILE) {
+      body.addEventListener(type, () => calls++);
+      body.dispatchEvent(new made.Event(type));
+    }
+    const detail = JSON.parse('{"__proto__": {"polluted": 1}}') as object;
+    const event = new made.CustomEvent("x", { detail });
+    body.dispatchEvent(event);
+    expect([calls, event.detail === detail]).toEqual([HOSTILE.length, true]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
+
+describe("CWE-843: forged and foreign objects", () => {
+  it("refuses anything that is not a dom-env event", () => {
+    const made = env();
+    const forged = [Object.create(made.Event.prototype), new globalThis.Event("x"), { type: "click" }, null, "click"];
+    for (const event of forged) {
+      expect(() => made.document.dispatchEvent(event as never)).toThrow(TypeError);
+      expect(() => made.dispatchEvent(event as never)).toThrow(TypeError);
+    }
+  });
+
+  it("refuses a target that is not one", () => {
+    const made = env();
+    const forged = Object.create(made.HTMLElement.prototype) as InstanceType<typeof made.HTMLElement>;
+    expect(() => forged.addEventListener("x", () => {})).toThrow(TypeError);
+    expect(() => forged.dispatchEvent(new made.Event("x"))).toThrow(TypeError);
+    expect(() => forged.focus()).toThrow(TypeError);
+    expect(() => Reflect.construct(made.EventTarget, [])).toThrow(TypeError);
+  });
+
+  it("refuses an event or a target that belongs to another environment", () => {
+    const one = env();
+    const two = env();
+    const event = new one.Event("x");
+    one.document.dispatchEvent(event);
+    expect(() => two.document.dispatchEvent(event)).toThrow("WrongDocumentError");
+    for (const foreign of [
+      new two.MouseEvent("x", { relatedTarget: one.document.body }),
+      new two.FocusEvent("x", { relatedTarget: one.document }),
+      new two.SubmitEvent("x", { submitter: one.document.body }),
+    ]) {
+      expect(() => two.document.dispatchEvent(foreign)).toThrow("WrongDocumentError");
+    }
+  });
+});
+
+describe("CWE-693: an instance cannot steer dispatch or activation", () => {
+  const shadow = (object: object, member: string, value: unknown): void => {
+    Object.defineProperty(object, member, { get: () => value, configurable: true });
+  };
+
+  it("ignores shadowed event getters and node members", () => {
+    const made = reporting();
+    const { p, button } = nest(made);
+    const box = button.appendChild(made.document.createElement("input")) as HTMLInputElement;
+    box.setAttribute("type", "checkbox");
+    shadow(box, "parentNode", null);
+    shadow(box, "localName", "div");
+    shadow(box, "getAttribute", () => "text");
+    let heard = 0;
+    p.addEventListener("click", () => heard++);
+    const event = new made.MouseEvent("click", { cancelable: true, bubbles: true });
+    shadow(event, "bubbles", false);
+    shadow(event, "type", "other");
+    shadow(event, "defaultPrevented", true);
+    box.dispatchEvent(event);
+    expect([heard, box.checked]).toEqual([1, true]);
+  });
+
+  it("reads attributes from the store, not from a shadowed Attr", () => {
+    const made = env({ maxTreeBytes: 10 });
+    const box = made.document.body!.appendChild(made.document.createElement("input")) as HTMLInputElement;
+    box.setAttribute("type", "radio");
+    const type = box.getAttributeNode("type")!;
+    shadow(type, "value", "");
+    shadow(type, "name", "other");
+    expect(box.getAttribute("type")).toBe("radio");
+    box.dispatchEvent(new made.MouseEvent("click"));
+    expect(box.checked).toBe(true);
+    // The byte count cannot be talked down either.
+    expect(() => box.setAttribute("a", "12345")).toThrow(DomBudgetError);
+    box.removeAttribute("type");
+    expect(box.hasAttribute("type")).toBe(false);
+    box.setAttribute("a", "123456789");
+    expect(() => box.setAttribute("b", "")).toThrow(DomBudgetError);
+  });
+});
+
+describe("the meter cannot change listeners, focus or checkedness", () => {
+  it("refuses each from inside a step", () => {
+    let meddle: (() => void) | null = null;
+    const made = createDomEnvironment({ window: {}, meter: { step: () => meddle?.() } });
+    const { document } = made;
+    const body = document.body!;
+    const box = body.appendChild(document.createElement("input")) as HTMLInputElement;
+    const form = body.appendChild(document.createElement("form")) as InstanceType<typeof made.HTMLFormElement>;
+    const listen = (): void => {};
+    const changes: (() => unknown)[] = [
+      () => body.addEventListener("x", listen),
+      () => body.removeEventListener("x", listen),
+      () => (body.onclick = listen),
+      () => body.dispatchEvent(new made.Event("x")),
+      () => box.focus(),
+      () => box.blur(),
+      () => (box.checked = true),
+      () => form.reset(),
+      () => resetDocument(document),
+    ];
+    for (const change of changes) {
+      meddle = change;
+      expect(() => body.dispatchEvent(new made.Event("go"))).toThrow(DomRefusedError);
+    }
+    meddle = null;
+    expect([box.checked, body.onclick, document.activeElement === body, body.childNodes.length]).toEqual([
+      false,
+      null,
+      true,
+      2,
+    ]);
+  });
+});
+
+describe("CWE-117 and CWE-20: hostile input and error text", () => {
+  it("never echoes input", () => {
+    const made = env({ maxNameBytes: 16 });
+    const marker = "FORGED";
+    const hostile = `x\r\n\u001b[31m${marker} <y>`;
+    const body = made.document.body!;
+    for (const attempt of [
+      () => body.addEventListener(hostile, () => {}),
+      () => body.addEventListener("x", hostile as never),
+      () => body.addEventListener("x", () => {}, { signal: hostile as never }),
+      () => body.dispatchEvent(hostile as never),
+      () => new made.Event("x", hostile as never),
+      () => new made.MouseEvent("x", { clientX: hostile as never }),
+      () => new made.FocusEvent("x", { relatedTarget: hostile as never }),
+      () => resetDocument(hostile as never),
+    ]) {
+      let message = "";
+      try {
+        attempt();
+      } catch (error) {
+        message = `${(error as Error).name}: ${(error as Error).message}`;
+      }
+      expect(message).not.toBe("");
+      expect(message).not.toContain(marker);
+    }
+  });
+
+  it("fuzz: bytes as types, options and attributes only ever give typed errors", () => {
+    const decoder = new TextDecoder();
+    const seeds = ["click", "__proto__", "reset", "submit", "focus", "a b<c"].map((s) => new TextEncoder().encode(s));
+    const report = fuzzTarget(seeds, { maxIterations: 1000, seed: 0x1337n, maxInputLen: 48 }, (bytes) => {
+      const word = decoder.decode(bytes);
+      const made = reporting();
+      const { button } = nest(made);
+      try {
+        button.setAttribute("type", word);
+        button.setAttribute("tabindex", word);
+        button.setAttribute("for", word);
+        button.addEventListener(word, () => {}, bytes[0] as never);
+        button.dispatchEvent(new made.MouseEvent(word, { bubbles: true }));
+        button.dispatchEvent(new made.MouseEvent("click", { bubbles: true }));
+        button.focus();
+      } catch (error) {
+        if (!(error instanceof DomBudgetError || error instanceof DomError)) {
+          return { status: "crash", kind: (error as Error).name, frames: [] };
+        }
+      }
+      return made.errors.length === 0 ? { status: "pass" } : { status: "crash", kind: "listener", frames: [] };
+    });
+    expect(report.crashes).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+});

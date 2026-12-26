@@ -12,11 +12,15 @@
  * | sibling links followed, and children copied to a snapshot | an indexed read of `childNodes` |
  * | subtree nodes visited | measuring the depth of a moved subtree |
  * | characters split | parsing a `class` value |
+ * | path length | before a dispatch |
+ * | a node's listeners, then one per listener called | dispatch |
+ * | tree nodes visited | finding a label's control or a radio group, resetting a form |
  *
  * `step` is called before the operation changes anything, so a meter that
  * throws stops it and leaves the tree as it was. It is a counter, and that is
- * enforced: while it runs, every change to a tree, a text or an attribute of
- * its environment throws `DomRefusedError`. Reads it makes are not reported
+ * enforced: while it runs, every change to a tree, a text, an attribute, a
+ * listener, checkedness or focus of its environment, and every dispatch,
+ * throws `DomRefusedError`. Reads it makes are not reported
  * back to it.
  *
  * Each environment reports only to its own meter; there is no shared count.

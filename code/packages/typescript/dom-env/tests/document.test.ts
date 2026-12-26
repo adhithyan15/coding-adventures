@@ -160,18 +160,13 @@ describe("members of later slices", () => {
     const make = (tag: string): object => document.createElement(tag);
     const control = ["value", "type", "name", "disabled", "form", "labels"];
     const table: [object, number, string[]][] = [
-      [make("div"), 3, ["addEventListener", "removeEventListener", "dispatchEvent", "focus", "blur", "tabIndex"]],
-      [make("div"), 3, ["onclick", "onchange", "oninput", "onkeydown", "onsubmit"]],
-      [document.createElementNS(SVG_NAMESPACE, "rect"), 3, ["onclick", "focus"]],
-      [document.createTextNode("t"), 3, ["addEventListener"]],
-      [document, 3, ["activeElement", "onclick", "oninput", "onselectionchange", "addEventListener"]],
       [make("div"), 4, ["click"]],
-      [make("input"), 4, [...control, "defaultValue", "checked", "defaultChecked", "multiple", "min", "max", "step"]],
+      [make("input"), 4, [...control, "defaultValue", "multiple", "min", "max", "step"]],
       [make("textarea"), 4, [...control, "defaultValue"]],
       [make("select"), 4, [...control, "multiple", "options"]],
       [make("button"), 4, control],
       [make("option"), 4, ["value", "disabled", "form", "selected", "defaultSelected"]],
-      [make("form"), 4, ["name", "reset"]],
+      [make("form"), 4, ["name"]],
       [make("div"), 5, ["matches", "closest", "querySelector", "querySelectorAll"]],
       [document, 5, ["querySelector", "querySelectorAll"]],
       [make("div"), 6, ["innerHTML", "outerHTML", "style", "hidden"]],

@@ -46,6 +46,7 @@ export class DomRefusedError extends Error {
 export type DomErrorName =
   | "HierarchyRequestError"
   | "InvalidCharacterError"
+  | "InvalidStateError"
   | "NamespaceError"
   | "NotFoundError"
   | "SyntaxError"

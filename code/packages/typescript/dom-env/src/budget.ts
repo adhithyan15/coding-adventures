@@ -18,7 +18,11 @@
  * | `maxTreeBytes` | 64 MiB | all text, attribute names and attribute values stored in one tree | 400, 770 |
  *
  * The values are BR04's (`dom-port`), whose depth is the one Blink allows.
- * Later slices add their own fields (listeners, selectors, markup, records).
+ * | `maxListenersPerTarget` | 1,024 | listeners and `on…` handlers on one target | 770 |
+ * | `maxListeners` | 200,000 | those of one environment, counted until removed | 400, 770 |
+ * | `maxDispatchDepth` | 64 | a listener that dispatches, again and again | 674, 835 |
+ *
+ * Later slices add their own fields (selectors, markup, records).
  *
  * `maxNodes` and `maxTreeBytes` count **one tree**: the document's, or a detached
  * one. A garbage-collected library cannot know how many unreferenced nodes are
@@ -35,6 +39,9 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxTextBytes: 4 * 1024 * 1024,
   maxTextOutputBytes: 16 * 1024 * 1024,
   maxTreeBytes: 64 * 1024 * 1024,
+  maxListenersPerTarget: 1024,
+  maxListeners: 200_000,
+  maxDispatchDepth: 64,
 });
 
 /** Every limit of one environment. */
@@ -47,6 +54,9 @@ export interface DomEnvBudget {
   readonly maxTextBytes: number;
   readonly maxTextOutputBytes: number;
   readonly maxTreeBytes: number;
+  readonly maxListenersPerTarget: number;
+  readonly maxListeners: number;
+  readonly maxDispatchDepth: number;
 }
 
 /**

@@ -28,17 +28,3 @@ export function reserve(prototype: object, slice: number, members: readonly stri
 }
 Object.freeze(reserve);
 
-/** The `on…` handler properties elements and the document have (slice 3). */
-export const EVENT_HANDLERS: readonly string[] = Object.freeze(
-  [
-    "abort animationend animationiteration animationstart auxclick beforeinput blur cancel change click close",
-    "contextmenu copy cut dblclick drag dragend dragenter dragleave dragover dragstart drop error focus input",
-    "invalid keydown keypress keyup load mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup",
-    "paste pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup",
-    "reset resize scroll select selectionchange submit toggle touchcancel touchend touchmove touchstart",
-    "transitionend wheel",
-  ]
-    .join(" ")
-    .split(" ")
-    .map((type) => `on${type}`),
-);

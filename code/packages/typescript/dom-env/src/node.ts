@@ -51,33 +51,18 @@
  * (CWE-674).
  */
 import { DomBudgetError, DomError, DomRefusedError } from "./errors.js";
-import { reserve } from "./later.js";
-import { NO_STEP } from "./meter.js";
+import { CONSTRUCT, EventTarget, realmOf } from "./target.js";
 import type { DomEnvBudget } from "./budget.js";
-import type { Step } from "./meter.js";
+import type { Realm } from "./realm.js";
 import { LiveList, makeLive } from "./lists.js";
 import { utf8LengthUpTo, withinBytes } from "./names.js";
 
-/**
- * Only this package holds this key, so only it can construct a node
- * (BR05 §2: nodes come from the document's factories, as in a browser).
- */
-export const CONSTRUCT: unique symbol = Symbol("dom-env construct");
+export { CONSTRUCT, EventTarget };
 
 const ELEMENT = 1;
 const TEXT = 3;
 const DOCUMENT = 9;
 export type NodeType = typeof ELEMENT | typeof TEXT | typeof DOCUMENT;
-
-/**
- * The base of the chain. Listeners and dispatch are BR05 slice 3; until then
- * the class has no members, so calling one fails loudly.
- */
-export class EventTarget {
-  constructor(key: typeof CONSTRUCT) {
-    if (key !== CONSTRUCT) throw new TypeError("Illegal constructor");
-  }
-}
 
 /** The children of one node, live. */
 export class NodeList extends LiveList<Node> {}
@@ -100,11 +85,15 @@ let textOf: (node: Node) => string;
  * child, else next sibling, else an ancestor's next sibling.
  */
 export let following: (node: Node, root: Node) => Node | null;
+export let parentOf: (node: Node) => Node | null;
+/** The top of a node's tree, read from the private links. */
+export let rootOf: (node: Node) => Node;
 
 export class Node extends EventTarget {
   readonly #type: NodeType;
   readonly #document: Node;
   readonly #budget: DomEnvBudget;
+  readonly #realm: Realm;
   #parent: Node | null = null;
   #previous: Node | null = null;
   #next: Node | null = null;
@@ -126,10 +115,6 @@ export class Node extends EventTarget {
   #snapshot: Node[] | null = null;
   /** Levels in this subtree when last measured; 0 once anything below changes. */
   #height = 0;
-  /** The environment's meter; read from the document node only. */
-  readonly #step: Step;
-  /** True while that meter runs; kept on the document node only. */
-  #metering = false;
   #list: NodeList | null = null;
 
   static {
@@ -141,19 +126,11 @@ export class Node extends EventTarget {
       return null;
     };
     budgetOf = (node) => node.#budget;
-    work = (node, amount) => {
-      const document = node.#document;
-      // Reads made by the meter itself are not reported back to it.
-      if (document.#metering) return;
-      document.#metering = true;
-      try {
-        document.#step(amount);
-      } finally {
-        document.#metering = false;
-      }
-    };
+    parentOf = (node) => node.#parent;
+    rootOf = (node) => Node.#rootOf(node);
+    work = (node, amount) => node.#realm.work(amount);
     charge = (node, delta) => {
-      node.#refuseWhileMetering();
+      node.#realm.refuseWhileMetering();
       const { maxTreeBytes } = node.#budget;
       if (delta > 0 && Node.#rootOf(node).#bytes + delta > maxTreeBytes) {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
@@ -166,19 +143,13 @@ export class Node extends EventTarget {
     };
   }
 
-  /** `document` is `null` for the document itself, which alone takes a meter. */
-  constructor(
-    key: typeof CONSTRUCT,
-    type: NodeType,
-    document: Node | null,
-    budget: DomEnvBudget,
-    step: Step = NO_STEP,
-  ) {
-    super(key);
+  /** `document` is `null` for the document itself. */
+  constructor(key: typeof CONSTRUCT, type: NodeType, document: Node | null, realm: Realm) {
+    super(key, realm);
     this.#type = type;
     this.#document = document ?? this;
-    this.#budget = budget;
-    this.#step = step;
+    this.#realm = realm;
+    this.#budget = realm.budget;
   }
 
   // ── Identity ────────────────────────────────────────────────────────────
@@ -343,7 +314,7 @@ export class Node extends EventTarget {
    * | a result deeper than `maxDepth` or larger than `maxNodes` | BR05 §3 |
    */
   #insert(child: Node, before: Node | null, operation: string): void {
-    this.#refuseWhileMetering();
+    this.#realm.refuseWhileMetering();
     if (before !== null && before.#parent !== this) throw new DomError("NotFoundError", operation);
     if (this.#type === TEXT || child.#type === DOCUMENT) throw new DomError("HierarchyRequestError", operation);
     if (child.#document !== this.#document) throw new DomError("WrongDocumentError", operation);
@@ -452,24 +423,29 @@ export class Node extends EventTarget {
     }
   }
 
-  /**
-   * The meter is the caller's code, run in the middle of an operation whose
-   * checks have been made. A change from inside it could undo them and leave a
-   * cycle, so every change is refused while it runs (CWE-367, CWE-835).
-   */
-  #refuseWhileMetering(): void {
-    if (this.#document.#metering) throw new DomRefusedError("a change made from inside the meter");
-  }
-
   #detach(child: Node): void {
-    this.#refuseWhileMetering();
+    this.#realm.refuseWhileMetering();
     this.#shiftCursorForRemove(child);
+    this.#unfocus(child);
     if (child.#previous === null) this.#first = child.#next;
     else child.#previous.#next = child.#next;
     if (child.#next === null) this.#last = child.#previous;
     else child.#next.#previous = child.#previous;
     child.#parent = child.#previous = child.#next = null;
     this.#changed(-1, -child.#size, -child.#bytes);
+  }
+
+  /**
+   * A focused element that leaves the tree, even to move within it, loses
+   * focus, silently: browsers fire nothing a library can rely on here.
+   */
+  #unfocus(removed: Node): void {
+    for (let at: Node | null = this.#realm.focused; at !== null; at = at.#parent) {
+      if (at !== removed) continue;
+      this.#realm.focused = null;
+      this.#realm.focusChanges++;
+      return;
+    }
   }
 
   #changed(children: number, nodes: number, bytes: number): void {
@@ -522,7 +498,7 @@ export class Node extends EventTarget {
     }
     const data = value === null || value === undefined ? "" : `${value}`;
     // Everything that can refuse runs before the old children are dropped.
-    const text = data === "" ? null : new Text(CONSTRUCT, this.#document, this.#budget, data);
+    const text = data === "" ? null : new Text(CONSTRUCT, this.#document, this.#realm, data);
     if (text !== null) {
       let depth = 1;
       for (let node: Node | null = this; node !== null; node = node.#parent) depth++;
@@ -550,8 +526,8 @@ export class Text extends Node {
     textOf = (node) => (node as Text).#data;
   }
 
-  constructor(key: typeof CONSTRUCT, document: Node, budget: DomEnvBudget, data: string) {
-    super(key, TEXT, document, budget);
+  constructor(key: typeof CONSTRUCT, document: Node, realm: Realm, data: string) {
+    super(key, TEXT, document, realm);
     this.#write(data);
   }
 
@@ -582,14 +558,13 @@ export class Text extends Node {
   }
 }
 
-// Events are slice 3. Calling or assigning one of these says so.
-reserve(EventTarget.prototype, 3, ["addEventListener", "removeEventListener", "dispatchEvent"]);
-
 Object.freeze(following);
 Object.freeze(charge);
 Object.freeze(work);
 Object.freeze(budgetOf);
-for (const exported of [EventTarget, NodeList, Node, Text]) {
+Object.freeze(parentOf);
+Object.freeze(rootOf);
+for (const exported of [NodeList, Node, Text]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);
 }

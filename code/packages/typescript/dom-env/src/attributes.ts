@@ -35,6 +35,15 @@ export class Attr {
     return this.#value;
   }
 
+  /**
+   * The stored name and value. An instance can be given its own `value`
+   * property, and no limit or default action may ask that one (CWE-693).
+   */
+  static read(key: typeof CONSTRUCT, attr: Attr): { name: string; value: string } {
+    if (key !== CONSTRUCT) throw new TypeError("Illegal invocation");
+    return { name: attr.#name, value: attr.#value };
+  }
+
   /** The store's own writer; needs the construction key. */
   static write(key: typeof CONSTRUCT, attr: Attr, value: string): void {
     if (key !== CONSTRUCT) throw new TypeError("Illegal invocation");
@@ -94,6 +103,12 @@ export class AttributeStore {
     return this.#byName.get(this.#key(name)) ?? null;
   }
 
+  /** The value as stored. */
+  value(name: string): string | null {
+    const found = this.find(name);
+    return found === null ? null : Attr.read(CONSTRUCT, found).value;
+  }
+
   set(name: string, value: unknown): void {
     // Coercion may run the caller's code, so it happens before any check.
     const text = `${name}`;
@@ -103,7 +118,7 @@ export class AttributeStore {
     withinBytes(data, this.#budget, "maxValueBytes");
     const existing = this.#byName.get(key);
     if (existing !== undefined) {
-      this.#charge(this.#size(data) - this.#size(existing.value));
+      this.#charge(this.#size(data) - this.#size(Attr.read(CONSTRUCT, existing).value));
       Attr.write(CONSTRUCT, existing, data);
       this.#changed(key);
       return;
@@ -123,10 +138,11 @@ export class AttributeStore {
     if (found === null) return;
     // Charged first, like every change: the charge is also where a change
     // made from inside the meter is refused.
-    this.#charge(-this.#size(found.name) - this.#size(found.value));
-    this.#byName.delete(found.name);
+    const stored = Attr.read(CONSTRUCT, found);
+    this.#charge(-this.#size(stored.name) - this.#size(stored.value));
+    this.#byName.delete(stored.name);
     this.#array = null;
-    this.#changed(found.name);
+    this.#changed(stored.name);
   }
 
   get map(): NamedNodeMap {

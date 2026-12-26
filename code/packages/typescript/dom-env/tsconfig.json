@@ -13,5 +13,5 @@
     "declaration": true,
     "noEmitOnError": true
   },
-  "files": ["src/index.ts", "src/errors.ts", "src/later.ts", "src/meter.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/document.ts", "src/environment.ts"]
+  "files": ["src/index.ts", "src/errors.ts", "src/later.ts", "src/meter.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/realm.ts", "src/events.ts", "src/target.ts", "src/handlers.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/activation.ts", "src/dispatch.ts", "src/focus.ts", "src/document.ts", "src/environment.ts"]
 }

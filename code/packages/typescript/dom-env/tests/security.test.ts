@@ -12,7 +12,7 @@
  * | 22, 73 path traversal | no filesystem |
  * | 78, 89 command and query injection | nothing is executed or queried |
  * | 83, 116 output encoding | there is no serializer until slice 6 |
- * | 248 throwing listener, 835 re-entry | there are no events until slice 3 |
+ * | 248 throwing listener, 835 re-entry | events: see `events-security.test.ts` |
  * | 352, 601 request forgery, redirect | no network, no navigation |
  * | 502 deserialization | nothing is deserialized; markup parsing is slice 6 |
  * | 668 state shared across runs | no cookie, storage or cache exists |
@@ -92,8 +92,11 @@ describe("CWE-1321 prototype pollution", () => {
     expect(() => {
       (made.document.createElement("p") as unknown as { __proto__: Record<string, unknown> }).__proto__.polluted = 1;
     }).toThrow(TypeError);
-    const { document, ...classes } = made;
+    const { document, addEventListener, removeEventListener, dispatchEvent, ...classes } = made;
     expect(Object.isExtensible(document)).toBe(true);
+    for (const method of [addEventListener, removeEventListener, dispatchEvent]) {
+      expect(Object.isFrozen(method)).toBe(true);
+    }
     for (const Class of Object.values(classes)) {
       for (let at: object | null = Class.prototype; at !== null && at !== Object.prototype; at = Object.getPrototypeOf(at)) {
         expect(Object.isFrozen(at)).toBe(true);
@@ -121,6 +124,7 @@ describe("CWE-1321 prototype pollution", () => {
     const Attr = Object.getPrototypeOf(attributes.getAttributeNode("a")).constructor as new (...args: unknown[]) => unknown;
     expect(() => new Attr()).toThrow(TypeError);
     expect(() => (Attr as unknown as { write(...args: unknown[]): void }).write(null, null, "x")).toThrow(TypeError);
+    expect(() => (Attr as unknown as { read(...args: unknown[]): void }).read(null, null)).toThrow(TypeError);
   });
 });
 
@@ -540,7 +544,7 @@ describe("CWE-79, 94 and 95: nothing runs", () => {
   });
 
   it("handler attributes, script URLs and markup text are inert data", () => {
-    const { document } = env();
+    const { document, MouseEvent } = env();
     const probe = { ran: false };
     const link = document.createElement("a") as unknown as Element & { onclick?: unknown; probe?: typeof probe };
     link.probe = probe;
@@ -553,7 +557,9 @@ describe("CWE-79, 94 and 95: nothing runs", () => {
       link.setAttribute(name, value);
       expect(link.getAttribute(name)).toBe(value);
     }
-    expect(() => link.onclick).toThrow("onclick is not implemented in dom-env slice 3");
+    link.dispatchEvent(new MouseEvent("click"));
+    // The attribute gives the property nothing, and a click runs nothing.
+    expect(link.onclick).toBeNull();
     expect(probe.ran).toBe(false);
     link.textContent = "<script>this.probe.ran = true</script><img src=x onerror=1>";
     expect(link.childNodes.length).toBe(1);
@@ -740,10 +746,9 @@ describe("CWE-918: nothing is fetched or followed", () => {
       element.setAttribute(attribute, "http://169.254.169.254/latest/meta-data/");
       expect(element.getAttribute(attribute)).toBe("http://169.254.169.254/latest/meta-data/");
       for (const member of [attribute, "submit", "load"]) expect(member in element).toBe(false);
-      // `click` and `onload` are reserved: they refuse, and cannot navigate.
-      for (const member of ["click", "onload"]) {
-        expect(() => (element as unknown as Record<string, unknown>)[member]).toThrow("is not implemented");
-      }
+      // `click` is reserved and refuses; `onload` holds only what code assigns.
+      expect(() => (element as unknown as Record<string, unknown>).click).toThrow("is not implemented");
+      expect((element as unknown as Record<string, unknown>).onload).toBeNull();
     }
   });
 });
