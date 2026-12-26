@@ -37,6 +37,7 @@
     {"id": 426, "status": "discharged", "control": "reference-succeeds"},
     {"id": 436, "status": "discharged", "control": "reference-succeeds"},
     {"id": 526, "status": "excluded", "reason": "reviewed: the library reads no environment variable and child programs get an empty environment"},
+    {"id": 601, "status": "discharged", "control": "unguarded-twin"},
     {"id": 674, "status": "discharged", "control": "none", "control_reason": "there is no recursion to remove; the test runs the long shape on a 64 KiB stack"},
     {"id": 676, "status": "excluded", "reason": "forbid-unsafe"},
     {"id": 682, "status": "excluded", "reason": "reviewed: the crate does integer arithmetic only and has no floating point value anywhere"},
