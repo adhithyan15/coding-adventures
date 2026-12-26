@@ -256,11 +256,11 @@ fn the_reset_predicate_is_the_rst_port() {
 
 #[test]
 fn parameter_bounds_are_total() {
-    assert!(params(16, 16, true, true).check().is_ok());
+    assert!(params(10, 10, true, true).check().is_ok());
     for bad in [
         params(0, 0, false, false),
-        params(17, 0, false, false),
-        params(1, 17, false, false),
+        params(11, 0, false, false),
+        params(1, 11, false, false),
         params(1, u64::MAX, false, false),
         params(u64::MAX, 0, false, false),
         params(4, 0, false, true),

@@ -44,11 +44,12 @@ use hw_proof::{BvDomain, NativeIo, NativeOut, Pred, Spec, SpecIo, SpecOut};
 /// This model file and every other model file it imports, as `(name, text)`.
 pub const FILES: &[(&str, &str)] = &[("timer.rs", include_str!("timer.rs"))];
 
-/// The widest counter.
-pub const MAX_CNT_W: u64 = 16;
+/// The widest counter: the brick's limit (above 10 bits a flat netlist would rank the counter's
+/// unpadded flop names out of bit order).
+pub const MAX_CNT_W: u64 = 10;
 
-/// The widest prescaler.
-pub const MAX_PRE_W: u64 = 16;
+/// The widest prescaler, for the same reason.
+pub const MAX_PRE_W: u64 = 10;
 
 /// The parameters of a `timer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

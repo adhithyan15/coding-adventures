@@ -63,7 +63,8 @@ session, so independence rests on the styles.
 ## Evidence
 
 Time-dependent (ING05 2.10).  Part 1: rows `reset`, `inv/base`, `inv/step`, `step/miter` and
-`miter` (`checked`) for both sets, and `step/exhaustive` and `exhaustive` for the twin.  The real
+`miter` (`checked`) for both sets, and for the twin `step/exhaustive` (exhaustive over the
+invariant-restricted domain) and `exhaustive`.  The real
 set has 33 free bits, past enumeration.  Part 2: the spec machine alone with `div` held, every
 `div` of widths 1..=8 (`exhaustive` over that domain; the 16-bit set is not in it).  Part 3: the
 netlist at the pins from reset against `DivOracle` (`tested`).  Parts 2 and 3 are not receipt rows.

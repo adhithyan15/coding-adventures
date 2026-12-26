@@ -1173,7 +1173,7 @@ All brick claims here are **monolithic over the brick's own module**; where a
 brick uses another (the `timer` uses `up_counter`), that is a `contains` entry
 (5.1), not a citation that reduces the work.
 
-**`timer`.** *Params:* `cnt_w` (1..=16), `pre_w` (0..=16), `reload`, `compare`.
+**`timer`.** *Params:* `cnt_w` (1..=10), `pre_w` (0..=10), `reload`, `compare`.
 *Interface:* `clk rst en`, `wr_cnt`, `wdata`, `cmp` -> `cnt`, `overflow`, `match`,
 sticky `flag`, input `clear_flag`. *Contract:* the counter increments every
 `2^pre_w` enabled clocks; at wrap (or at `cmp`) `flag` sets and stays until
@@ -1200,7 +1200,7 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
 **As built (B6, #21582): `timer`.** Decisions the card above left open, and two changes to it.
 
 * **Crate.** `timer` and `clock-enable-div` are in `hnl-bricks-io`.
-* **Params.** `cnt_w` 1..=16, `pre_w` 0..=16, `compare`, `reload`. `compare` and `reload` are
+* **Params.** `cnt_w` 1..=10, `pre_w` 0..=10, `compare`, `reload`. `compare` and `reload` are
   flags: `compare` adds the `cmp` input and the `match` output; `reload` adds the reload-mode bit of
   the control register and needs `compare`. There is no reload *value*: reload mode sends the
   counter back to 0 at `cmp`. Registered sets: real `cnt_w=8, pre_w=4`, twin `cnt_w=3, pre_w=2`,
@@ -1231,9 +1231,11 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
   bound, but `gen`, `check` and every `conform` re-enumerate it, and the debug-build test suite of
   `brick-proofs` took over ten minutes for one test binary. The registered twin is `cnt_w=3,
   pre_w=2` (2^21 cases).
-* **Wide widths.** A flat netlist ranks flip-flops by name, so above 10 bits the counters of
-  `hnl_bricks_mem::up_counter` (`q_0` .. `q_15`) are not ranked numerically. No registered timer
-  set is that wide; a wider one needs that settled first (the divider pads its own wire names).
+* **Width limit (change).** The card first allowed 1..=16. A flat netlist ranks flip-flops by
+  name, and the counters of `hnl_bricks_mem::up_counter` have unpadded flops `q_<n>`, so above 10
+  bits they are not ranked in bit order. Padding them would change the digest of every counter
+  already proven, so `timer` refuses `cnt_w` or `pre_w` above 10 (B6 security review; the divider
+  pads its own wire names).
 
 **As built (B6, #21582): `clock-enable-div`.**
 
@@ -1246,7 +1248,8 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
   invariant registered is **`count != 2^div_w - 1`**: the count only rises while `count + 1 < div
   <= 2^div_w - 1`. It is inductive for any `div`. "count `< div`" under a held `div` is `tested`.
 * **Params.** `div_w` 1..=16. Registered: real `div_w=16` (a baud divisor; `checked`), twin
-  `div_w=4` (also `exhaustive`).
+  `div_w=4` (also `exhaustive`, and `step/exhaustive`, which is exhaustive over the
+  invariant-restricted domain, not over every state).
 
 **As built (B6, #21582): both.** Time-dependent bricks (2.10): part 1 is the receipt's rows; part
 2 runs the spec machine alone against a closed form; part 3 simulates the netlist from reset at
@@ -1663,7 +1666,7 @@ dummy bricks in two branches and merges them without conflict.
 | **B3** | **`ram-flops`, the `sram-port` contract and `ram-model`** | Sonnet | L: 1,100 | B1b (`regfile`), B2 | `ram-flops` refines `ram-model` for each `rw_collision`, **monolithic**, with `regfile` under `contains`; the 1,024-bit cap enforced by a typed error; `block-ram` agrees with `ram-model`; twin exhaustive; measured cell counts in the README |
 | **B4** | **`port-latch`, `input-sync`, `gpio`** | Haiku | M: 600 | K3 | Twin exhaustive; `intel4004-simulator` `WRR/RDR/WMP` vectors replay; the structural check of `input-sync` rejects a direct pin |
 | **B5** | **`port-decoder`, `mmio-decoder`** | Sonnet | M: 700 | K3 | Three properties each a claim; exhaustive over all `2^addr_w`; overlapping and misaligned tables rejected by the builder; digest in module names |
-| **B6** | **`timer`, `clock-enable-div`**. Depends on **B4** because the timer's control register *is* a `port-latch` (it lists it under `contains`) | Sonnet | M: 900 | B1b (`up-counter`), B4 | Twin exhaustive; invariant base and step; monolithic claim; set-beats-clear rule tested; five sabotages rejected; oracle agrees on random streams |
+| **B6** | **`timer`, `clock-enable-div`**. Depends on **B4** because the timer's control register *is* a `port-latch` (it lists it under `contains`) | Sonnet | M: 900 | B1b (`up-counter`), B4 | Twin exhaustive (the divider's `step/exhaustive`: exhaustive over the invariant-restricted domain); invariant base and step; monolithic claim; set-beats-clear rule tested; five sabotages rejected; oracle agrees on random streams |
 | **B7** | **`shift-register`** (including the 10-bit real instance, exhaustive) | Haiku | S: 400 | K3 | Real 10-bit instance exhaustive; direction and load-priority sabotage rejected |
 | **B9** | **`reset-sync`** (and the two-valued assumption text) | **Sonnet** | S: 400 | K3, B4 | Structural check (assert reaches every flop, only release registered); assumption ids cited; asynchronous-release sabotage rejected |
 | **B8** | **`edge-detect`, `uart-tx`, `uart-rx`** with the closed-form waveform oracle and the second receiver model | Sonnet | L: 1,500 | B6, B7 | Part 1 `step` claims; part 2 exhaustive over all 256 bytes at two bit times; part 3 pin simulation and loopback `tested`; no `bounded(N)` anywhere; the mid-tick start-edge sabotage rejected |

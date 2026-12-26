@@ -18,8 +18,9 @@ B6, **`timer`** and **`clock-enable-div`**.
 
 ### Timer
 
-`clk rst en wr_ctl ctl_d wr_cnt wdata cmp clear_flag -> cnt overflow match flag`.  `cnt_w` 1 to 16,
-`pre_w` 0 to 16 (one tick per `2^pre_w` running clocks).  `wr_ctl` loads the control register (bit 0
+`clk rst en wr_ctl ctl_d wr_cnt wdata cmp clear_flag -> cnt overflow match flag`.  `cnt_w` 1 to 10,
+`pre_w` 0 to 10 (one tick per `2^pre_w` running clocks); wider is refused, because a flat netlist
+would rank the counters' unpadded flop names out of bit order.  `wr_ctl` loads the control register (bit 0
 enable, bit 1 reload mode); the timer runs while `en` and the enable bit are both 1.  `overflow` and
 `match` are one-clock strobes; `flag` is sticky until `clear_flag`, and an event in the same clock
 as `clear_flag` wins.  A counter write wins over the count and raises no event.  In reload mode the

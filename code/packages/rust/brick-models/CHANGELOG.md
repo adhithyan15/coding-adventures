@@ -1,5 +1,9 @@
 # Changelog: `brick-models`
 
+## Unreleased (B6 security review)
+
+- `timer` model: `MAX_CNT_W` and `MAX_PRE_W` are 10, matching the brick.
+
 ## Unreleased (B6, #21582)
 
 - `timer` (`TimerModel`, nine wrong variants, `TimerRst`, `native`, the countdown oracle

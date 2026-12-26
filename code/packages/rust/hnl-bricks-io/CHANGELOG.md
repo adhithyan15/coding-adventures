@@ -1,5 +1,11 @@
 # Changelog: `hnl-bricks-io`
 
+## 0.5.0
+
+- **Narrower `timer` (B6 security review).** `TIMER_MAX_CNT_W` and `TIMER_MAX_PRE_W` are 10, not 16:
+  above 10 bits a flat netlist ranks the counters' unpadded flop names out of bit order.  Netlists
+  of the accepted sizes are unchanged.
+
 ## 0.4.1
 
 - **Security fix (#23056).** `gpio_module`, `input_sync_module`, `port_latch_module` and `vga_timing_module` (and

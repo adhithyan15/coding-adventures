@@ -6,7 +6,7 @@ use hardware_vm::hnl::HnlSimulator64;
 use hnl_bricks_io::{
     timer, timer_inst, timer_module, TimerCfg, TimerIn, TIMER_MAX_CNT_W, TIMER_MAX_PRE_W,
 };
-use hnl_builder::NetlistBuilder;
+use hnl_builder::{BuildError, NetlistBuilder};
 
 fn cfg(cnt_w: usize, pre_w: usize, compare: bool, reload: bool) -> TimerCfg {
     TimerCfg {
@@ -142,7 +142,7 @@ fn a_long_random_run_matches_the_in_test_reference() {
         cfg(3, 0, true, true),
         cfg(2, 2, true, false),
         cfg(8, 4, true, true),
-        cfg(12, 1, false, false),
+        cfg(10, 1, false, false),
     ] {
         for instance in [false, true] {
             let nl = netlist(c, instance);
@@ -356,4 +356,79 @@ fn a_foreign_module_of_a_name_the_timer_uses_is_refused() {
     let first = timer_module(&mut b, &cfg);
     assert_eq!(timer_module(&mut b, &cfg), first);
     assert!(b.is_ok(), "{:?}", b.error());
+}
+
+#[test]
+fn ten_bits_of_counter_and_prescaler_is_the_widest_timer() {
+    assert_eq!((TIMER_MAX_CNT_W, TIMER_MAX_PRE_W), (10, 10));
+    for c in [cfg(11, 10, true, true), cfg(10, 11, true, true)] {
+        let mut b = NetlistBuilder::new("top");
+        timer_module(&mut b, &c);
+        assert!(
+            matches!(b.finish(), Err(BuildError::BadParameter(_))),
+            "{c:?}"
+        );
+    }
+
+    // At the maximum: load the counter near the top and run through several prescaler periods
+    // of 1024 clocks, over the compare value and the wrap.
+    let c = cfg(10, 10, true, true);
+    for instance in [false, true] {
+        let nl = netlist(c, instance);
+        let mut sim = HnlSimulator64::new(&nl).unwrap();
+        let mut r = Ref::default();
+        let (mut overflows, mut matches) = (0, 0);
+        for t in 0..6000u64 {
+            let d = Drive {
+                rst: u64::from(t == 0),
+                en: 1,
+                wr_ctl: u64::from(t == 1),
+                ctl_d: 1,
+                wr_cnt: u64::from(t == 2),
+                wdata: 1021,
+                cmp: 1022,
+                clear: 0,
+            };
+            apply(&mut sim, &c, d);
+            let got = read(&mut sim, &c);
+            assert_eq!(got, r.clock(&c, d), "instance={instance} clock {t}");
+            overflows += got.1;
+            matches += got.2;
+            sim.tick("clk").unwrap();
+        }
+        assert_eq!((overflows, matches), (1, 1), "instance={instance}");
+    }
+}
+
+#[test]
+fn at_the_widest_the_flat_flop_order_is_the_bit_order() {
+    // A flat netlist ranks flip-flops by flattened instance name, as strings.
+    let flat = netlist(cfg(10, 10, true, true), false)
+        .flatten()
+        .expect("flattens");
+    let top = &flat.modules[&flat.top];
+    let mut flops: Vec<_> = top
+        .instances
+        .iter()
+        .filter(|i| i.cell_type == "DFF_R")
+        .collect();
+    flops.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
+    // rank -> (instance, the net bit its flop drives)
+    let q: Vec<(&str, u32)> = flops
+        .iter()
+        .map(|i| (i.name.as_str(), i.connections["Q"].bits[0]))
+        .collect();
+    // control (2), prescaler (10), counter (10), flag
+    assert_eq!(q.len(), 23, "{q:?}");
+    for (from, part) in [(2, "u1_pre"), (12, "u2_cnt")] {
+        for (bit, (name, drives)) in q[from..from + 10].iter().enumerate() {
+            assert!(
+                name.starts_with(part) && *drives == bit as u32,
+                "rank {} is {name} (bit {drives}), not bit {bit} of {part}: {q:?}",
+                from + bit
+            );
+        }
+    }
+    assert!(q[..2].iter().all(|(n, _)| n.starts_with("u0_ctl")), "{q:?}");
+    assert!(q[22].0.starts_with("u_u3_flag"), "{q:?}");
 }

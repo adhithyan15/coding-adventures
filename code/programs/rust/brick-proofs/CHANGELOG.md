@@ -1,5 +1,10 @@
 # Changelog: `brick-proofs`
 
+## Unreleased (B6 security review)
+
+- `timer` refuses widths above 10 (hostile parameters updated); `clock-enable-div` wording:
+  `step/exhaustive` is exhaustive over the invariant-restricted domain.
+
 ## Unreleased (B6, #21582)
 
 - Bricks `timer` (real `cnt_w=8;pre_w=4`, twin `3;2`) and `clock-enable-div` (real `div_w=16`,

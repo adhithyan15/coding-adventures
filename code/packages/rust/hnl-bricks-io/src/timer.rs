@@ -56,10 +56,16 @@ use hnl_bricks_mem::up_counter_inst;
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
 /// The widest counter.
-pub const TIMER_MAX_CNT_W: usize = 16;
+///
+/// The limit is 10 because `hnl_bricks_mem::up_counter` names its flops `q_<n>` without zero
+/// padding, and a flat netlist ranks flip-flops by name: with an eleventh bit, `q_10` sorts
+/// between `q_1` and `q_2`, and state bit k of the netlist is no longer bit k of the count.
+/// Padding the names would change the digest of every counter already proven, so the width is
+/// capped instead.
+pub const TIMER_MAX_CNT_W: usize = 10;
 
-/// The widest prescaler.
-pub const TIMER_MAX_PRE_W: usize = 16;
+/// The widest prescaler, 10 for the reason given at [`TIMER_MAX_CNT_W`].
+pub const TIMER_MAX_PRE_W: usize = 10;
 
 /// The parameters of one `timer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
