@@ -131,6 +131,10 @@ pub struct Number {
 #[macro_export]
 macro_rules! authored_number {
     ($value:literal, $min:literal, $max:literal, $step:literal) => {{
+        const _: () = assert!(
+            $crate::__private::is_number($value, $min, $max, $step),
+            "not a valid number"
+        );
         struct L;
         impl $crate::__private::NumberLiteral for L {
             const VALUE: f64 = $value;
@@ -171,7 +175,7 @@ impl Number {
         }
     }
 
-    const fn checked(
+    pub(crate) const fn checked(
         value: f64,
         min: f64,
         max: f64,
