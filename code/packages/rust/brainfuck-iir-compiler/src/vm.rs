@@ -20,8 +20,8 @@
 //!    per-run input and output buffers.
 //!
 //! 3. **Tape bounds** — the data pointer must stay within `[0, tape_size)`.
-//!    Out-of-bounds reads return 0 (lazy-infinite-tape convention); out-of-
-//!    bounds writes raise [`BrainfuckError`].
+//!    Moving off the tape is allowed; reading or writing a cell there is
+//!    `Trap.Bounds`, surfaced as [`BrainfuckError`] (BF08 §1.1).
 //!
 //! ## Security measures
 //!
@@ -106,6 +106,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+use interpreter_ir::exception_kind::TRAP_BOUNDS;
 use interpreter_ir::module::IIRModule;
 use jit_core::core::JITCore;
 use vm_core::{
@@ -375,15 +376,15 @@ impl BrainfuckVM {
                         VMError::Custom("load_mem: missing address operand".into())
                     })?;
                     let addr = resolve_i64(ctx, src);
-                    let value = if addr < 0 || addr >= load_mem_tape {
-                        0i64
-                    } else {
-                        match ctx.memory.get(&addr) {
-                            Some(Value::Int(n)) => *n & 0xFF,
-                            Some(Value::Bool(b)) => *b as i64,
-                            None => 0i64,
-                            _ => 0i64,
-                        }
+                    // Off either end of the tape is `Trap.Bounds`, never a
+                    // silent 0 (BF08 §1.1).
+                    if addr < 0 || addr >= load_mem_tape {
+                        return Err(off_the_tape());
+                    }
+                    let value = match ctx.memory.get(&addr) {
+                        Some(Value::Int(n)) => *n & 0xFF,
+                        Some(Value::Bool(b)) => *b as i64,
+                        _ => 0i64,
                     };
                     let result = Value::Int(value);
                     if let Some(dest) = &instr.dest {
@@ -417,9 +418,7 @@ impl BrainfuckVM {
                     })?;
                     let addr = resolve_i64(ctx, addr_src);
                     if addr < 0 || addr >= store_mem_tape {
-                        return Err(VMError::Custom(format!(
-                            "BrainfuckError: data pointer {addr} out of bounds [0, {store_mem_tape})"
-                        )));
+                        return Err(off_the_tape());
                     }
                     let value = resolve_value(ctx, val_src);
                     let masked = Value::Int(match &value {
@@ -535,6 +534,12 @@ impl BrainfuckVM {
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/// Touching a cell while the pointer is off the tape: the same typed trap
+/// vm-core's own memory ops raise.
+fn off_the_tape() -> VMError {
+    VMError::Trap { kind: TRAP_BOUNDS.to_string() }
+}
 
 /// Resolve an [`Operand`] to an `i64` via the current frame's register file.
 ///
@@ -756,12 +761,20 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Reads and writes, below, at and past the tape, on both tiers.
     #[test]
-    fn oob_read_returns_zero() {
-        let v = BrainfuckVM::new(false, 10, None).unwrap();
-        // Pointer starts at 0; moving left makes it negative → oob read = 0
-        let out = v.run("<.", b"").unwrap();
-        assert_eq!(out, vec![0u8]);
+    fn every_access_off_the_tape_traps_bounds() {
+        for jit in [false, true] {
+            let v = BrainfuckVM::new(jit, 3, None).unwrap();
+            for source in ["<.", "<+", "<,", "<[]", ">>>.", ">>>+", ">>>>.", ">>>>,"] {
+                let error = v.run(source, b"x").expect_err(source);
+                assert_eq!(error.to_string(), BrainfuckError::new("trap: Trap.Bounds").to_string(),
+                    "{source} jit={jit}");
+            }
+            // Control: moving off the tape and back without touching it is
+            // fine, and so is the last cell.
+            assert_eq!(v.run("<>>>+.", b"").unwrap(), vec![1u8], "jit={jit}");
+        }
     }
 
     // --- Compile + execute_module ---

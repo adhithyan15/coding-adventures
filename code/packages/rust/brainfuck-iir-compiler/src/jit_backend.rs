@@ -42,7 +42,7 @@
 //!    Brainfuck-defined opcodes; `vm-core` only sees them because the
 //!    `BrainfuckVM` wrapper registers custom opcode handlers.  This
 //!    backend owns its own `Vec<u8>` tape per call, with the same
-//!    bounds semantics (oob reads → 0, oob writes → error).
+//!    bounds semantics (reading or writing off the tape is `Trap.Bounds`).
 //! 2. **`putchar` / `getchar` builtins.**  The `JITCore`-registered JIT
 //!    handler has signature `Fn(&[Value]) -> Value` — no access to the
 //!    `VMCore`'s builtin registry.  This backend captures the same
@@ -83,8 +83,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use interpreter_ir::exception_kind::TRAP_BOUNDS;
 use jit_core::backend::Backend;
 use jit_core::cir::{CIRInstr, CIROperand};
+use jit_core::generic_jit::trap_message;
 use vm_core::value::Value;
 
 // ---------------------------------------------------------------------------
@@ -295,15 +297,13 @@ impl Backend for BrainfuckCirJit {
                     let addr_reg = binary[pc + 1] as usize;
                     pc += 2;
                     let addr = regs[addr_reg];
-                    // Match the interpreter's load_mem handler: oob reads
-                    // return 0 (lazy-infinite-tape convention), not an
-                    // error.  This matters for `<.` on a fresh tape.
-                    let val = if addr < 0 || addr >= self.tape_size {
-                        0i64
-                    } else {
-                        tape[addr as usize] as i64
-                    };
-                    regs[dst] = val;
+                    // Match the interpreter's load_mem handler: reading off
+                    // the tape is `Trap.Bounds`.
+                    if addr < 0 || addr >= self.tape_size {
+                        self.set_error(trap_message(TRAP_BOUNDS));
+                        return Value::Null;
+                    }
+                    regs[dst] = tape[addr as usize] as i64;
                 }
                 opcode::STORE_MEM => {
                     // [addr_reg:u8, val_reg:u8]
@@ -316,10 +316,7 @@ impl Backend for BrainfuckCirJit {
                     pc += 2;
                     let addr = regs[addr_reg];
                     if addr < 0 || addr >= self.tape_size {
-                        self.set_error(format!(
-                            "BrainfuckError: data pointer {addr} out of bounds [0, {})",
-                            self.tape_size
-                        ));
+                        self.set_error(trap_message(TRAP_BOUNDS));
                         return Value::Null;
                     }
                     // u8 masking matches the interpreter's store_mem handler.
