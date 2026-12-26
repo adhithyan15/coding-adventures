@@ -35,6 +35,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::__private::Literal;
 use crate::marks::MARK;
 use crate::tree::NodeId;
 
@@ -106,8 +107,8 @@ impl fmt::Display for TextError {
 
 impl std::error::Error for TextError {}
 
-/// Characters no name may hold. `const` so that [`StaticName`] can check at
-/// compile time with the very same rule.
+/// Characters no name may hold. `const` so that [`authored_name!`](crate::authored_name)
+/// can check at compile time with the very same rule.
 const fn is_forbidden(c: u32) -> bool {
     matches!(
         c,
@@ -208,23 +209,6 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     }
 }
 
-/// A literal that has passed the name rule. Built by
-/// [`authored_name!`](crate::authored_name) at compile time.
-#[doc(hidden)]
-#[derive(Clone, Copy)]
-pub struct StaticName(&'static str);
-
-impl StaticName {
-    /// For [`authored_name!`](crate::authored_name) only.
-    #[doc(hidden)]
-    pub const fn __new(text: &'static str) -> Option<StaticName> {
-        match check_name(text) {
-            Ok(()) => Some(StaticName(text)),
-            Err(_) => None,
-        }
-    }
-}
-
 /// A [`Name`] from a literal, checked while compiling: an empty or invisible
 /// literal is a build error. Only a literal is taken:
 ///
@@ -255,11 +239,11 @@ impl StaticName {
 #[macro_export]
 macro_rules! authored_name {
     ($text:literal) => {{
-        const CHECKED: $crate::StaticName = match $crate::StaticName::__new($text) {
-            Some(name) => name,
-            None => panic!("not a valid accessible name"),
-        };
-        $crate::Name::from(CHECKED)
+        struct L;
+        impl $crate::__private::Literal for L {
+            const TEXT: &'static str = $text;
+        }
+        $crate::Name::__from::<L>()
     }};
 }
 
@@ -278,8 +262,11 @@ macro_rules! authored_name {
 #[macro_export]
 macro_rules! authored_text {
     ($text:literal) => {{
-        const TEXT: $crate::Text = $crate::Text::__authored($text);
-        TEXT
+        struct L;
+        impl $crate::__private::Literal for L {
+            const TEXT: &'static str = $text;
+        }
+        $crate::Text::__from::<L>()
     }};
 }
 
@@ -291,11 +278,13 @@ pub struct Text {
 }
 
 impl Text {
-    /// For [`authored_text!`](crate::authored_text) only.
+    /// For [`authored_text!`](crate::authored_text). The argument is a type,
+    /// so the content can only be a constant of the program.
     #[doc(hidden)]
-    pub const fn __authored(content: &'static str) -> Text {
+    pub const fn __from<L: Literal>() -> Text {
+        const { assert!(L::TEXT.len() <= TEXT_MAX_BYTES, "text is too long") };
         Text {
-            content: Cow::Borrowed(content),
+            content: Cow::Borrowed(L::TEXT),
             provenance: Provenance::Authored,
         }
     }
@@ -373,13 +362,15 @@ pub(crate) enum NameRepr {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Name(pub(crate) NameRepr);
 
-impl From<StaticName> for Name {
-    fn from(name: StaticName) -> Name {
-        Name(NameRepr::Authored(Text::__authored(name.0)))
-    }
-}
-
 impl Name {
+    /// For [`authored_name!`](crate::authored_name). The literal is checked
+    /// while this is compiled for `L`.
+    #[doc(hidden)]
+    pub fn __from<L: Literal>() -> Name {
+        const { assert!(check_name(L::TEXT).is_ok(), "not a valid accessible name") };
+        Name(NameRepr::Authored(Text::__from::<L>()))
+    }
+
     /// Named by another node. The tree checks on insert that the node is live
     /// and has a text name of its own.
     pub fn labelled_by(label: NodeId) -> Name {

@@ -105,6 +105,72 @@
 //!
 //! This crate is pure: no host service, no global, no `unsafe`.
 
+//!
+//! ## Authored means a constant of the program
+//!
+//! The functions behind the macros take no run-time argument. They take a
+//! type whose associated constant is the value, and a constant cannot be
+//! computed from anything read while running:
+//!
+//! ```
+//! use mosaic_semantics::{__private::Literal, Text};
+//! struct L;
+//! impl Literal for L {
+//!     const TEXT: &'static str = "Save";
+//! }
+//! assert_eq!(Text::__from::<L>().as_str(), "Save");
+//! ```
+//!
+//! ```compile_fail,E0015
+//! use mosaic_semantics::{__private::Literal, Text};
+//! struct L;
+//! impl Literal for L {
+//!     const TEXT: &'static str = Box::leak(String::from("downloaded").into_boxed_str());
+//! }
+//! let text = Text::__from::<L>();
+//! ```
+//!
+//! ```compile_fail,E0015
+//! use mosaic_semantics::{__private::NumberLiteral, Number};
+//! struct L;
+//! impl NumberLiteral for L {
+//!     const VALUE: f64 = "5".parse().unwrap();
+//!     const MIN: f64 = 0.0;
+//!     const MAX: f64 = 10.0;
+//!     const STEP: f64 = 1.0;
+//! }
+//! let number = Number::__from::<L>();
+//! ```
+//!
+//! An empty or invisible name stops the build:
+//!
+//! ```compile_fail,E0080
+//! let name = mosaic_semantics::authored_name!("");
+//! ```
+//!
+//! ```compile_fail,E0080
+//! let number = mosaic_semantics::authored_number!(11.0, 0.0, 10.0, 1.0);
+//! ```
+//!
+//! The older run-time functions are gone:
+//!
+//! ```compile_fail,E0599
+//! use mosaic_semantics::Text;
+//! let leaked: &'static str = Box::leak(String::from("downloaded").into_boxed_str());
+//! let text = Text::__authored(leaked);
+//! ```
+//!
+//! ```compile_fail,E0433
+//! let leaked: &'static str = Box::leak(String::from("downloaded").into_boxed_str());
+//! let name = mosaic_semantics::StaticName::__new(leaked);
+//! ```
+//!
+//! ```compile_fail,E0599
+//! use mosaic_semantics::Number;
+//! let parsed = std::hint::black_box(5.0);
+//! let number = Number::__authored(parsed, 0.0, 10.0, 1.0);
+//! ```
+
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
@@ -116,11 +182,33 @@ mod text;
 mod tree;
 mod view;
 
+/// What the macros expand to. Not part of the API.
+#[doc(hidden)]
+pub mod __private {
+    /// A string that is a constant of the program.
+    pub trait Literal {
+        /// The string.
+        const TEXT: &'static str;
+    }
+
+    /// A number and its range, all constants of the program.
+    pub trait NumberLiteral {
+        /// The value.
+        const VALUE: f64;
+        /// The smallest value.
+        const MIN: f64;
+        /// The largest value.
+        const MAX: f64;
+        /// The step.
+        const STEP: f64;
+    }
+}
+
 pub use node::{Bounds, Checked, Node, Number, NumberError, Politeness, States, Structure, Value};
 pub use role::{ActionKind, ContainerRole, RiskClass, Role, UnknownAction, UnknownRole};
 pub use roster::{NameSource, Primitive, SemanticsTable, StateKind};
 pub use text::{
-    Name, NameSlot, Origin, Provenance, StaticName, Text, TextError, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+    Name, NameSlot, Origin, Provenance, Text, TextError, NAME_MAX_BYTES, TEXT_MAX_BYTES,
 };
 pub use tree::{Limits, NodeId, Reference, Relation, Renamed, SemanticTree, TreeError};
 pub use view::{AgentNode, TextClasses, ViewText, ViewValue};
