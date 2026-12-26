@@ -1482,7 +1482,7 @@ class CorpusTests(unittest.TestCase):
             ),
             (
                 "typescript",
-                "code/programs/typescript/engram-electron/electron/tsconfig.json",
+                "code/programs/typescript/journal-app/electron/tsconfig.json",
                 "electron/tsconfig.json",
             ),
         ]

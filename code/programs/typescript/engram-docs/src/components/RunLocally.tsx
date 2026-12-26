@@ -1,7 +1,5 @@
 import { useState } from "react";
 
-type Tab = "browser" | "desktop";
-
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
@@ -64,29 +62,7 @@ const BROWSER_STEPS = [
   },
 ];
 
-const DESKTOP_STEPS = [
-  {
-    title: "Complete the browser steps first (1–4 above)",
-    code: "# Follow steps 1–4 from the Browser tab",
-    note: "The Electron wrapper needs engram-app built and running.",
-  },
-  {
-    title: "Open a second terminal — install the Electron wrapper",
-    code: "cd code/programs/typescript/engram-electron\nnpm install\nnpm run build",
-    note: "Compiles electron/main.ts → dist-electron/main.js.",
-  },
-  {
-    title: "Launch the desktop app against the dev server",
-    code: "npm run dev",
-    note: "Electron loads from http://localhost:5173/ in dev mode (hot reload works).",
-  },
-];
-
 export function RunLocally() {
-  const [tab, setTab] = useState<Tab>("browser");
-
-  const steps = tab === "browser" ? BROWSER_STEPS : DESKTOP_STEPS;
-
   return (
     <section className="run-section" id="run-locally">
       <div className="section-container">
@@ -97,23 +73,8 @@ export function RunLocally() {
           </p>
         </div>
 
-        <div className="run-tabs">
-          <button
-            className={`run-tab ${tab === "browser" ? "active" : ""}`}
-            onClick={() => setTab("browser")}
-          >
-            🌐 In the browser
-          </button>
-          <button
-            className={`run-tab ${tab === "desktop" ? "active" : ""}`}
-            onClick={() => setTab("desktop")}
-          >
-            🖥️ Desktop (Electron)
-          </button>
-        </div>
-
         <div className="run-steps">
-          {steps.map((s, i) => (
+          {BROWSER_STEPS.map((s, i) => (
             <Step key={i} number={i + 1} title={s.title} code={s.code} note={s.note} />
           ))}
         </div>

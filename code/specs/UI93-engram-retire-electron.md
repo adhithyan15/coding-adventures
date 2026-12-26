@@ -1,7 +1,7 @@
 # UI93 — Engram leaves Electron for Mosaic's native hosts
 
-**Status:** proposed (2026-12-25). Nothing here is implemented. D1–D9 are
-decided (2026-12-25, §10).
+**Status:** proposed (2026-12-25). Only slice 9 (delete the legacy wrapper) is
+implemented. D1–D9 are decided (2026-12-25, §10).
 
 **Builds on:**
 - [UI38 — native application runtime](UI38-mosaic-native-application-runtime.md),
@@ -422,6 +422,14 @@ references to it in `engram-app/README.md`. The old SPA is not deleted.
 
 **Acceptance:** the build tool plans no missing package. **Negative control:**
 the slice 1 gate rejects the manifest if it returns.
+
+**Done, ahead of slice 1.** The wrapper is deleted. There was no slice 1 shard
+to delete, and no gate to run the negative control against. Slice 1 must not
+list this manifest in its starting set; its "new manifest declaring `electron`
+fails" control then covers the wrapper returning. §2.1 and the §10 table
+describe the repository as it was when this spec was written. The slice also
+removed the engram-docs "Desktop (Electron)" instructions, which ran the
+wrapper.
 
 ---
 

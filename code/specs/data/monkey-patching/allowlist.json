@@ -4138,13 +4138,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/typescript/engram-electron/tests/main.test.mjs::JS3",
-      "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/typescript/forme-doc-demo/src/build.ts::JS2",
       "count": 1,
       "category": "tracked-follow-up",

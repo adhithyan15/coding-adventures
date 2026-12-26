@@ -3,8 +3,7 @@
 A spaced repetition flashcard web app built with React and Vite.
 
 Runs in the browser at
-[adhithyan15.github.io/coding-adventures/engram](https://adhithyan15.github.io/coding-adventures/engram/)
-and is wrapped by `engram-electron` for desktop distribution.
+[adhithyan15.github.io/coding-adventures/engram](https://adhithyan15.github.io/coding-adventures/engram/).
 
 Engram implements the **SM-2 algorithm** — the same algorithm that powers Anki —
 to schedule when you see each card again. Cards you know well get longer intervals
@@ -120,8 +119,9 @@ triggers the `deploy-engram.yml` GitHub Actions workflow, which builds with
 
 ## Desktop app
 
-See `engram-electron` for the thin Electron wrapper that bundles `dist/` from
-this package and distributes it as a native desktop app.
+This package is web only. The released desktop apps are built from the Mosaic
+package in [`code/programs/mosaic/engram-app`](/code/programs/mosaic/engram-app/),
+not from this one.
 
 ## Spec
 

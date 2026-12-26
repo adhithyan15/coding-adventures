@@ -12,7 +12,7 @@ Deployed at:
 | Hero | App summary, "Try in browser" and "Download desktop" CTAs |
 | Features | SM-2 scheduling, offline-first, 50 starter cards, web + desktop |
 | How it works | SM-2 algorithm — ratings, interval growth, example timeline |
-| Run locally | Step-by-step instructions for browser dev and Electron dev (tabbed) |
+| Run locally | Step-by-step instructions for running the web app locally |
 | Download | Per-platform links to the pinned `engram-v*` release assets (bump `RELEASE_VERSION` in `Download.tsx` on each release) |
 
 ## Running

@@ -599,35 +599,6 @@ pre code {
   border-bottom: 1px solid var(--color-border);
 }
 
-.run-tabs {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 2.5rem;
-  flex-wrap: wrap;
-}
-
-.run-tab {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1.25rem;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  transition: all 0.15s;
-}
-
-.run-tab:hover { color: var(--color-text); border-color: var(--color-border-2); }
-
-.run-tab.active {
-  color: white;
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
 .run-steps {
   display: flex;
   flex-direction: column;
