@@ -171,7 +171,8 @@ describe("innerHTML and outerHTML", () => {
     for (const [name, value] of [["childNodes", []], ["localName", "y"], ["namespaceURI", "z"], ["ownerDocument", null]] as const) {
       Object.defineProperty(target, name, { configurable: true, value });
     }
-    Object.defineProperty(window.document, "createElementNS", { configurable: true, value: () => null });
+    const own = window.document; // this test's own instance
+    Object.defineProperty(own, "createElementNS", { configurable: true, value: () => null });
     target.innerHTML = target.innerHTML + "<i></i>";
     expect(target.innerHTML).toBe("<b>x</b><i></i>");
   });

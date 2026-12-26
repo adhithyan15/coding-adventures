@@ -215,12 +215,12 @@ export class CSSStyleDeclaration {
           this.#write(name, value, false);
         }),
       };
-      Object.defineProperty(this.prototype, camel(name), accessor);
+      Object.defineProperty(CSSStyleDeclaration.prototype, camel(name), accessor);
       // `float` is `cssFloat` too, and a `-webkit-` name has two spellings.
-      if (name === "float") Object.defineProperty(this.prototype, "cssFloat", accessor);
+      if (name === "float") Object.defineProperty(CSSStyleDeclaration.prototype, "cssFloat", accessor);
       if (name.startsWith("-")) {
         const capital = camel(name);
-        Object.defineProperty(this.prototype, capital[0].toUpperCase() + capital.slice(1), accessor);
+        Object.defineProperty(CSSStyleDeclaration.prototype, capital[0].toUpperCase() + capital.slice(1), accessor);
       }
     }
   }
