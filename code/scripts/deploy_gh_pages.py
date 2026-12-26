@@ -43,6 +43,16 @@ there first. Then the branch has moved, and:
   cannot be merged, and an older one must not win by arriving second, so we
   stop and fail the job.
 
+A push that fails while the branch has not moved (a network blip) is simply
+tried again, a few times.
+
+What git must not do for us
+===========================
+
+The built files are data. Hooks are switched off for every command, ignore
+rules do not hide files (``add --force``), and attributes do not rewrite them
+(``.git/info/attributes`` outranks any ``.gitattributes``).
+
 The token
 =========
 
@@ -71,6 +81,15 @@ from pathlib import Path, PurePosixPath
 
 BRANCH = "gh-pages"
 ATTEMPTS = 5
+
+#: Settings every git command gets: no hooks, no line-ending conversion.
+SETTINGS = (
+    ("core.hooksPath", os.devnull),
+    ("core.autocrlf", "false"),
+    ("core.attributesFile", os.devnull),
+)
+#: Written to ``.git/info/attributes``: publish bytes exactly as built.
+ATTRIBUTES = "* -text -filter -diff -ident -working-tree-encoding\n"
 
 #: ``run_git(arguments, cwd, environment)``. Injected so tests can make another
 #: writer push at exactly the wrong moment without patching anything.
@@ -118,7 +137,17 @@ def git_environment(base: Mapping[str, str]) -> dict[str, str]:
     environment["GIT_CONFIG_NOSYSTEM"] = "1"
     environment["GIT_CONFIG_GLOBAL"] = os.devnull
     environment["GIT_TERMINAL_PROMPT"] = "0"
+    for key, value in SETTINGS:
+        add_setting(environment, key, value)
     return environment
+
+
+def add_setting(environment: dict[str, str], key: str, value: str) -> None:
+    """Append one git setting through ``GIT_CONFIG_*``."""
+    index = int(environment.get("GIT_CONFIG_COUNT", "0"))
+    environment[f"GIT_CONFIG_KEY_{index}"] = key
+    environment[f"GIT_CONFIG_VALUE_{index}"] = value
+    environment["GIT_CONFIG_COUNT"] = str(index + 1)
 
 
 def authorised(
@@ -133,9 +162,9 @@ def authorised(
         return result
     host = remote.split("/", 3)[2]
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    result["GIT_CONFIG_COUNT"] = "1"
-    result["GIT_CONFIG_KEY_0"] = f"http.https://{host}/.extraheader"
-    result["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {basic}"
+    add_setting(
+        result, f"http.https://{host}/.extraheader", f"AUTHORIZATION: basic {basic}"
+    )
     return result
 
 
@@ -157,8 +186,11 @@ def files_to_publish(publish_dir: Path) -> list[Path]:
     """Relative paths of every file to publish.
 
     ``.git`` directories and a top-level ``.github`` are left out. Symbolic
-    links are refused: a link planted by a build could point at any file on the
-    runner and publish it.
+    links are refused, because following one could publish any file on the
+    machine. This protects someone running the script directly on a build
+    directory. It does not see links in a split workflow: the artifact upload
+    there has most likely already replaced them with what they point at.
+    (Links already committed on ``gh-pages`` are checked in ``copy_site``.)
     """
     if publish_dir.is_symlink() or not publish_dir.is_dir():
         raise DeployError(f"publish directory does not exist: {publish_dir}")
@@ -239,8 +271,7 @@ def deploy(
         "--depth=1",
         "--single-branch",
         "--no-tags",
-        "--config",
-        "core.autocrlf=false",
+        "--no-checkout",
         "--branch",
         BRANCH,
         "--",
@@ -249,28 +280,34 @@ def deploy(
         cwd=work_root,
         online=True,
     )
+    # Before any file is written to disk, so the checkout is exact too.
+    info = checkout / ".git" / "info"
+    info.mkdir(exist_ok=True)
+    (info / "attributes").write_text(ATTRIBUTES, encoding="utf-8")
+    call("reset", "--quiet", "--hard")
+
+    base = ours = ""  # ``ours`` is empty until our commit sits on ``base``
     for attempt in range(1, ATTEMPTS + 1):
-        base = call("rev-parse", "HEAD")
-        copy_site(publish_dir, files, checkout, target)
-        call("add", "--all")
-        if not call("status", "--porcelain"):
-            log(f"{destination}: already up to date, nothing to publish")
-            return False
-        call(
-            "-c",
-            f"user.name={author.name}",
-            "-c",
-            f"user.email={author.email}",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            f"core.hooksPath={os.devnull}",
-            "commit",
-            "--quiet",
-            "--message",
-            f"deploy: {revision}",
-        )
-        ours = call("rev-parse", "HEAD")
+        if not ours:
+            base = call("rev-parse", "HEAD")
+            copy_site(publish_dir, files, checkout, target)
+            call("add", "--all", "--force")
+            if not call("status", "--porcelain"):
+                log(f"{destination}: already up to date, nothing to publish")
+                return False
+            call(
+                "-c",
+                f"user.name={author.name}",
+                "-c",
+                f"user.email={author.email}",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--message",
+                f"deploy: {revision}",
+            )
+            ours = call("rev-parse", "HEAD")
         push = git(
             ("push", "--quiet", "origin", f"HEAD:refs/heads/{BRANCH}"),
             checkout,
@@ -280,25 +317,34 @@ def deploy(
             log(f"{destination}: published to {BRANCH} as {ours}")
             return True
 
-        # Refused. Ask the server where the branch is now.
-        call("fetch", "--quiet", "--depth=1", "--no-tags", "origin", BRANCH, online=True)
-        tip = call("rev-parse", "FETCH_HEAD")
+        # Refused or broken off. Ask the server where the branch is now; if
+        # even that fails, just try the same push again.
+        fetch = git(
+            ("fetch", "--quiet", "--depth=1", "--no-tags", "origin", BRANCH),
+            checkout,
+            networked,
+        )
+        tip = call("rev-parse", "FETCH_HEAD") if fetch.returncode == 0 else ""
         if tip == ours:  # the push landed although git reported an error
+            log(f"{destination}: published to {BRANCH} as {ours}")
             return True
-        if tip == base:  # nobody else moved it: permissions, protection, ...
-            raise DeployError(f"push refused: {push.stderr.strip()}")
-        if call("ls-tree", base, "--", str(target)) != call(
-            "ls-tree", tip, "--", str(target)
-        ):
-            raise DeployError(
-                f"another deploy changed {destination}/ on {BRANCH}; "
-                "not overwriting it"
-            )
-        log(f"{BRANCH} moved; retrying (attempt {attempt} of {ATTEMPTS})")
-        call("reset", "--quiet", "--hard", tip)
-        call("clean", "--quiet", "-ffdx")
-        sleep(2**attempt)
-    raise DeployError(f"gave up after {ATTEMPTS} refused pushes")
+        if tip and tip != base:  # somebody else moved the branch
+            if call("ls-tree", base, "--", str(target)) != call(
+                "ls-tree", tip, "--", str(target)
+            ):
+                raise DeployError(
+                    f"another deploy changed {destination}/ on {BRANCH}; "
+                    "not overwriting it"
+                )
+            call("reset", "--quiet", "--hard", tip)
+            call("clean", "--quiet", "-ffdx")
+            ours = ""
+        if attempt < ATTEMPTS:
+            log(f"push failed; retrying (attempt {attempt} of {ATTEMPTS})")
+            sleep(2**attempt)
+    raise DeployError(
+        f"gave up after {ATTEMPTS} failed pushes: {push.stderr.strip()}"
+    )
 
 
 def main(

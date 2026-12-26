@@ -177,16 +177,67 @@ class DeployTests(unittest.TestCase):
         rivals = [{f"r{number}/f": "x"} for number in range(5)]
         with self.assertRaisesRegex(DeployError, "gave up"):
             self.publish(git=self.racing(*rivals))
+        self.assertEqual(self.sleeps, [2, 4, 8, 16])
 
-    def test_a_refusal_without_a_new_tip_is_not_retried(self) -> None:
-        def refuse(arguments, cwd, environment):
-            if arguments[0] == "push":
-                return subprocess.CompletedProcess([], 1, "", "protected branch")
+    def failing_pushes(self, count: int, *, land: bool = False):
+        """A runner whose first ``count`` pushes report failure."""
+        left = [count]
+
+        def git(arguments, cwd, environment):
+            if arguments[0] == "push" and left[0]:
+                left[0] -= 1
+                if land:  # it arrived, but the answer was lost
+                    run_git(arguments, cwd, environment)
+                return subprocess.CompletedProcess([], 1, "", "connection reset")
             return run_git(arguments, cwd, environment)
 
-        with self.assertRaisesRegex(DeployError, "protected branch"):
-            self.publish(git=refuse)
+        return git
+
+    def test_a_transient_push_failure_is_retried(self) -> None:
+        self.assertTrue(self.publish(git=self.failing_pushes(2)))
+        self.assertEqual(self.sleeps, [2, 4])
+        self.assertEqual(self.server.read("site/index.html"), "new")
+
+    def test_a_lasting_refusal_stops_without_a_final_sleep(self) -> None:
+        with self.assertRaisesRegex(DeployError, "gave up.*connection reset"):
+            self.publish(git=self.failing_pushes(5))
+        self.assertEqual(self.sleeps, [2, 4, 8, 16])
+
+    def test_a_push_that_landed_despite_an_error_is_success(self) -> None:
+        self.assertTrue(self.publish(git=self.failing_pushes(1, land=True)))
         self.assertEqual(self.sleeps, [])
+
+    def blob(self, name: str) -> bytes:
+        """The published bytes, with no newline translation."""
+        return subprocess.run(
+            ["git", "show", f"gh-pages:{name}"],
+            cwd=self.server.bare,
+            env=ENVIRONMENT,
+            capture_output=True,
+            check=True,
+        ).stdout
+
+    def test_ignore_and_attribute_files_neither_drop_nor_rewrite(self) -> None:
+        self.server.push({".gitattributes": "* text eol=lf\n"}, "attributes")
+        self.write(".gitignore", "*.map\n")
+        self.write(".gitattributes", "*.txt text eol=lf\n")
+        self.write("app.js.map", "{}")
+        (self.site / "crlf.txt").write_bytes(b"a\r\nb\r\n")
+        self.publish()
+        self.assertIn("site/app.js.map", self.server.files())
+        self.assertEqual(self.blob("site/crlf.txt"), b"a\r\nb\r\n")
+
+    def test_every_git_command_runs_without_hooks(self) -> None:
+        def spy(arguments, cwd, environment):
+            count = int(environment["GIT_CONFIG_COUNT"])
+            settings = {
+                environment[f"GIT_CONFIG_KEY_{n}"]: environment[f"GIT_CONFIG_VALUE_{n}"]
+                for n in range(count)
+            }
+            self.assertEqual(settings["core.hooksPath"], os.devnull, arguments)
+            return run_git(arguments, cwd, environment)
+
+        self.publish(git=spy)
 
     def test_only_network_commands_carry_the_token(self) -> None:
         seen: list[tuple[str, dict]] = []
@@ -205,6 +256,7 @@ class DeployTests(unittest.TestCase):
 
     def test_header_is_scoped_to_the_https_server(self) -> None:
         environment = authorised({}, "https://github.example/o/r.git", "t")
+        self.assertEqual(environment["GIT_CONFIG_COUNT"], "1")
         self.assertEqual(
             environment["GIT_CONFIG_KEY_0"],
             "http.https://github.example/.extraheader",
