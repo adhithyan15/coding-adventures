@@ -22,7 +22,8 @@
 //! | (empty) | [`TextError::Empty`] | a nameless element |
 //! | spaces, zero-width characters only | [`TextError::Invisible`] | looks and reads as nameless |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
-//! | U+2028, U+2029, U+202A to U+202E | [`TextError::Forbidden`] | line breaks and bidirectional overrides reorder what a person reads (CWE-451) |
+//! | U+2028, U+2029 | [`TextError::Forbidden`] | line breaks (CWE-117) |
+//! | U+202A to U+202E, U+2066 to U+206F, U+200E, U+200F, U+061C | [`TextError::Forbidden`] | bidirectional overrides, isolates and marks reorder what a person reads (CWE-451) |
 //! | more than [`NAME_MAX_BYTES`] bytes | [`TextError::TooLong`] | CWE-770 |
 //!
 //! [`Text`] (descriptions and values) is data, not a label. It is kept exactly
@@ -105,7 +106,10 @@ impl std::error::Error for TextError {}
 /// Characters no name may hold. `const` so that [`StaticName`] can check at
 /// compile time with the very same rule.
 const fn is_forbidden(c: u32) -> bool {
-    matches!(c, 0x00..=0x1F | 0x7F..=0x9F | 0x2028..=0x202E)
+    matches!(
+        c,
+        0x00..=0x1F | 0x7F..=0x9F | 0x061C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x206F
+    )
 }
 
 /// Characters that show nothing: white space and the default-ignorables.
@@ -115,14 +119,13 @@ const fn is_invisible(c: u32) -> bool {
         0x20 | 0xA0
             | 0xAD
             | 0x34F
-            | 0x61C
             | 0x115F..=0x1160
             | 0x1680
             | 0x17B4..=0x17B5
             | 0x180B..=0x180F
-            | 0x2000..=0x200F
+            | 0x2000..=0x200D
             | 0x202F
-            | 0x205F..=0x206F
+            | 0x205F..=0x2065
             | 0x2800
             | 0x3000
             | 0x3164

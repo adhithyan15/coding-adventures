@@ -231,6 +231,16 @@ fn hostile_names_are_refused_without_being_echoed() {
         ("a\u{1B}[2J", TextError::Forbidden { at: 1 }),
         ("pay \u{202E}01$", TextError::Forbidden { at: 4 }),
         ("a\u{2028}b", TextError::Forbidden { at: 1 }),
+        // Bidirectional isolates, marks and the deprecated format controls.
+        ("a\u{2066}b", TextError::Forbidden { at: 1 }),
+        ("a\u{2067}b", TextError::Forbidden { at: 1 }),
+        ("a\u{2068}b", TextError::Forbidden { at: 1 }),
+        ("a\u{2069}b", TextError::Forbidden { at: 1 }),
+        ("a\u{206A}b", TextError::Forbidden { at: 1 }),
+        ("a\u{206F}b", TextError::Forbidden { at: 1 }),
+        ("a\u{200E}b", TextError::Forbidden { at: 1 }),
+        ("a\u{200F}b", TextError::Forbidden { at: 1 }),
+        ("a\u{061C}b", TextError::Forbidden { at: 1 }),
     ];
     for (input, error) in cases {
         assert_eq!(slot.name(input, Origin::Remote).err(), Some(error));
