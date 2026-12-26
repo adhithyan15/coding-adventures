@@ -22,6 +22,30 @@ fn printer() -> UsbFacts {
     }
 }
 
+fn with_id(product: u16, id: &[u8]) -> UsbFacts {
+    UsbFacts {
+        product,
+        device_id: Some(DeviceIdBytes::new(id.to_vec())),
+        ..printer()
+    }
+}
+
+fn refused_as_conflicting(d: UsbFacts, context: &str) {
+    let report = probe(&[d]);
+    assert!(!report.can_print, "{context}");
+    assert!(
+        matches!(
+            report.kind,
+            Kind::Unsupported {
+                why: Why::Conflicting,
+                ..
+            }
+        ),
+        "{context}: {:?}",
+        report.kind
+    );
+}
+
 /// A frame the printer sends on its own says nothing about its state now.
 #[test]
 fn only_a_reply_to_the_request_counts() {
@@ -50,4 +74,12 @@ fn only_a_reply_to_the_request_counts() {
             report.kind
         );
     }
+}
+
+/// A printer and a disk at once, even when only the device ID tells the model.
+#[test]
+fn both_faces_refuse_a_model_known_by_name() {
+    let mut d = with_id(0x1234, b"MDL:QL-800;");
+    d.interfaces = vec![face(CLASS_PRINTER), face(CLASS_MASS_STORAGE)];
+    refused_as_conflicting(d, "0x1234 with both faces");
 }
