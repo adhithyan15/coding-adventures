@@ -118,8 +118,10 @@ cargo test --release -p credential-store --lib -- --ignored \
 
 | Search | Bounds | Last run | Result |
 |---|---|---|---|
-| `full_store_media_faults` | (3, 5, 2, 1) | 2026-12-26, about 15 min | pass; 567,665 and 2,149,822 states |
-| `full_store_two_cuts_two_faults` | (2, 4, 1, 2) | 2026-12-26, about 5 min | pass; 118,084 and 476,581 states |
+| `full_store_media_faults` | (3, 5, 2, 1) | 2026-12-26 | pass; at least 500,000 and 2,000,000 states |
+| `full_store_two_cuts_two_faults` | (2, 4, 1, 2) | 2026-12-26 | pass; at least 118,000 and 470,000 states |
+
+Run together on two threads they took about 18 minutes.
 
 Two cuts with two faults at five opens and two writes did not finish in half
 an hour and is not checked.
