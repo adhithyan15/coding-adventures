@@ -31,6 +31,9 @@ use vm_core::value::Value;
 const DEFAULT_MEMORY_SIZE: usize = 64 * 1024;
 const DEFAULT_STEP_LIMIT: usize = 100_000;
 const MEMORY_BOUNDS_EXIT_CODE: i32 = 2;
+/// Exit status of a `host_write_byte` outside `0..=255` (`Trap.Overflow`,
+/// LANG83 A3). The simulator host has no trap kinds, so this is its spelling.
+pub const HOST_OVERFLOW_EXIT_CODE: i32 = 3;
 const ARG_REGISTERS: [u32; 8] = [10, 11, 12, 13, 14, 15, 16, 17];
 const A1: u32 = 11;
 const A2: u32 = 12;
@@ -972,6 +975,14 @@ impl Lowerer {
             return self.lower_host_builtin(instr);
         }
 
+        if op == "host_read_byte" {
+            return self.lower_host_read_byte(instr);
+        }
+
+        if op == "host_write_byte" {
+            return self.lower_host_write_byte(instr);
+        }
+
         if op == "global_load" {
             return self.lower_global_load(instr);
         }
@@ -1363,6 +1374,108 @@ impl Lowerer {
             }
             _ => return Err(BackendError::UnsupportedOp(format!("call_builtin {name}"))),
         }
+        self.words.push(encode_ecall());
+        self.restore_live_values_after_call(&saved_values);
+        Ok(())
+    }
+
+    /// `dest <- host_read_byte [eof]` (LANG83 A3).
+    ///
+    /// The simulator's read service returns the byte, or `-1` in `a1:a0` once
+    /// its input is exhausted (and it stays exhausted, so end of input is
+    /// sticky). `a1` is zero exactly when a byte was read:
+    ///
+    /// ```text
+    ///   ecall(READ_BYTE)
+    ///   beq  a1, x0, done
+    ///   a0 = end ; a1 = sign of end
+    /// done:
+    /// ```
+    fn lower_host_read_byte(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
+        let end = match (instr.srcs.as_slice(), instr.dest.is_some()) {
+            ([], true) => -1,
+            ([CIROperand::Int(end)], true) if (0..=255).contains(end) => *end as i32,
+            _ => {
+                return Err(BackendError::InvalidOperand(
+                    "host_read_byte takes an optional 0..=255 literal and requires a dest".to_owned(),
+                ))
+            }
+        };
+        let saved_values = self.save_live_values_across_call(instr);
+        self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_READ_BYTE);
+        self.words.push(encode_ecall());
+        self.words.push(encode_beq(A1, X0_ZERO, 12));
+        self.words.push(encode_addi(A0, X0_ZERO, end));
+        self.words.push(encode_addi(A1, X0_ZERO, if end < 0 { -1 } else { 0 }));
+        if is_pair_type(&instr.ty) {
+            let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "host_read_byte")? else {
+                unreachable!("dest_pair always returns a pair")
+            };
+            self.words.push(encode_addi(lo, A0, 0));
+            self.words.push(encode_addi(hi, A1, 0));
+        } else {
+            let destination = self.dest(instr, "host_read_byte")?;
+            self.words.push(encode_addi(destination, A0, 0));
+        }
+        self.restore_live_values_after_call(&saved_values);
+        Ok(())
+    }
+
+    /// `host_write_byte v` (LANG83 A3): exit with
+    /// [`HOST_OVERFLOW_EXIT_CODE`] unless `v` is `0..=255`, else write it.
+    ///
+    /// ```text
+    ///   a1:a0 = v
+    ///   sltiu t, a0, 256
+    ///   beq   t, x0, bad
+    ///   bne   a1, x0, bad        ; negative i64s land here
+    ///   beq   x0, x0, ok
+    /// bad: ecall(EXIT, code)
+    /// ok:  ecall(WRITE_BYTE)
+    /// ```
+    fn lower_host_write_byte(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
+        if instr.dest.is_some() || instr.srcs.len() != 1 {
+            return Err(BackendError::InvalidOperand(
+                "host_write_byte takes one value and returns nothing".to_owned(),
+            ));
+        }
+        let saved_values = self.save_live_values_across_call(instr);
+        match &instr.srcs[0] {
+            CIROperand::Var(_) => match self.wide_var_location(instr, 0, "host_write_byte")? {
+                ValueLocation::Pair { lo, hi } => {
+                    self.words.push(encode_addi(A0, lo, 0));
+                    self.words.push(encode_addi(A1, hi, 0));
+                }
+                value => {
+                    // A narrow signed negative has its high bit set, so the
+                    // unsigned comparison below rejects it too.
+                    self.words.push(encode_addi(A0, value.low(), 0));
+                    self.words.push(encode_addi(A1, X0_ZERO, 0));
+                }
+            },
+            literal => {
+                let value = match literal {
+                    CIROperand::Int(value) => *value,
+                    CIROperand::Bool(value) => i64::from(*value),
+                    other => {
+                        return Err(BackendError::InvalidOperand(format!(
+                            "host_write_byte takes an integer, got {other:?}"
+                        )))
+                    }
+                };
+                let byte = u8::try_from(value);
+                self.words.push(encode_addi(A0, X0_ZERO, byte.map_or(0, i32::from)));
+                self.words.push(encode_addi(A1, X0_ZERO, i32::from(byte.is_err())));
+            }
+        }
+        self.words.push(riscv_encoder::encode_sltiu(SCRATCH_REGISTER, A0, 256));
+        self.words.push(encode_beq(SCRATCH_REGISTER, X0_ZERO, 12));
+        self.words.push(encode_bne(A1, X0_ZERO, 8));
+        self.words.push(encode_beq(X0_ZERO, X0_ZERO, 16));
+        self.words.push(encode_addi(A0, X0_ZERO, HOST_OVERFLOW_EXIT_CODE));
+        self.words.push(encode_addi(HOST_ECALL_SERVICE_REGISTER as u32, X0_ZERO, HOST_ECALL_EXIT as i32));
+        self.words.push(encode_ecall());
+        self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_WRITE_BYTE);
         self.words.push(encode_ecall());
         self.restore_live_values_after_call(&saved_values);
         Ok(())
@@ -3461,7 +3574,8 @@ fn max_call_save_words(ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> usize {
 
     let mut maximum = 0;
     for (call_index, call) in cir.iter().enumerate() {
-        if call.op != "call" && call.op != "call_builtin" && max_host_argument_words(std::slice::from_ref(call)) == 0 {
+        if !matches!(call.op.as_str(), "call" | "call_builtin" | "host_read_byte" | "host_write_byte")
+            && max_host_argument_words(std::slice::from_ref(call)) == 0 {
             continue;
         }
         let mut live_values = HashSet::new();

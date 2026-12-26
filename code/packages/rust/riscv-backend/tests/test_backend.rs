@@ -2811,3 +2811,21 @@ fn compares_two_spilled_wide_pairs_under_mixed_width_pressure() {
     ];
     assert_eq!(compile_and_run(&cir), 1);
 }
+
+/// LANG83 A3: echo until end of input, then write the last value back; a value
+/// outside `0..=255` exits instead of being truncated.
+#[test]
+fn host_byte_ops_copy_input_and_reject_out_of_range_values() {
+    let echo = [
+        ci("host_read_byte", Some("a"), vec![], "i64"),
+        ci("host_write_byte", None, vec![CIROperand::Var("a".to_owned())], "void"),
+        ci("host_read_byte", Some("b"), vec![CIROperand::Int(7)], "u8"),
+        ci("host_write_byte", None, vec![CIROperand::Var("b".into())], "void"),
+        ci("host_write_byte", None, vec![CIROperand::Int(256)], "void"),
+        ci("ret_void", None, vec![], "void"),
+    ];
+    let binary = compile(&ctx("main", &[], "void"), &echo).expect("compiles");
+    let result = run_binary_with_input(&binary, &[], &[0xFF]).expect("runs");
+    assert_eq!(result.byte_output, vec![255, 7]);
+    assert_eq!(result.exit_code, Some(riscv_backend::HOST_OVERFLOW_EXIT_CODE));
+}
