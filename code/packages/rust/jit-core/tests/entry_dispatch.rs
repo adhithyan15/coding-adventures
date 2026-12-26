@@ -610,6 +610,86 @@ fn the_backend_alone_jumps_to_the_first_of_a_repeated_label() {
     }
 }
 
+/// `main(c) -> i64`: `branch`, then `ret 1; label L; ret 2`, with `decoy`
+/// (if any) before the `ret 1`. Only a `Var` names a label (`label_index`).
+fn string_label(branch: IIRInstr, decoy: Option<IIRInstr>) -> IIRFunction {
+    let mut body = vec![branch];
+    body.extend(decoy);
+    body.extend([
+        ins("ret", None, vec![Operand::Int(1)], "i64"),
+        ins("label", None, vec![v("L")], "void"),
+        ins("ret", None, vec![Operand::Int(2)], "i64"),
+    ]);
+    branching(body)
+}
+
+fn text(name: &str) -> Operand {
+    Operand::Str(name.into())
+}
+
+/// Run `f` both ways and check that they agree and the refusal is typed.
+fn assert_malformed_label(f: IIRFunction, c: bool, op: &str, expected: &str) {
+    let (interpreted, compiled, report) = both(VMCore::new, f, &[Value::Bool(c)]);
+    assert_eq!(interpreted, expected, "c = {c}");
+    assert_eq!(compiled, interpreted, "c = {c}");
+    let main = report.function("main").unwrap();
+    assert_eq!(
+        main.refusal,
+        Some(RefusalReason::MalformedLabel { op: op.into() }),
+        "c = {c}"
+    );
+    assert_eq!(report.tier(), ExecutionTier::Interpreted, "c = {c}");
+}
+
+#[test]
+fn a_string_label_defines_nothing_and_is_not_compiled() {
+    let f = string_label(
+        ins("jmp", None, vec![v("L")], "void"),
+        Some(ins("label", None, vec![text("L")], "void")),
+    );
+    assert_malformed_label(f, true, "label", "Ok(Some(Int(2)))");
+}
+
+#[test]
+fn a_string_jump_target_is_not_compiled() {
+    let f = string_label(ins("jmp", None, vec![text("L")], "void"), None);
+    assert_malformed_label(f, true, "jmp", "Err(Custom(\"jmp missing label\"))");
+}
+
+#[test]
+fn a_string_conditional_target_is_not_compiled() {
+    for op in ["jmp_if_true", "jmp_if_false"] {
+        let f = string_label(ins(op, None, vec![v("c"), text("L")], "void"), None);
+        // The interpreter fails whether or not the branch would be taken.
+        for c in [true, false] {
+            let expected = format!("Err(Custom(\"{op} missing label\"))");
+            assert_malformed_label(f.clone(), c, op, &expected);
+        }
+    }
+}
+
+/// Behind the refusal: the lowering does not turn a string into a label name,
+/// so the backend on its own agrees too.
+#[test]
+fn the_backend_alone_takes_no_label_name_from_a_string() {
+    let backend = GenericCirJit::new();
+    let decoy = string_label(
+        ins("jmp", None, vec![v("L")], "void"),
+        Some(ins("label", None, vec![text("L")], "void")),
+    );
+    let binary = backend.compile(&specialise(&decoy, 5)).expect("compiles");
+    assert_eq!(backend.run(&binary, &[]), Value::Int(2));
+
+    for branch in [
+        ins("jmp", None, vec![text("L")], "void"),
+        ins("jmp_if_true", None, vec![v("c"), text("L")], "void"),
+        ins("jmp_if_false", None, vec![v("c"), text("L")], "void"),
+    ] {
+        let cir = specialise(&string_label(branch, None), 5);
+        assert!(backend.compile(&cir).is_none(), "{cir:?}");
+    }
+}
+
 #[test]
 fn a_u8_wrap_vm_runs_nothing_compiled() {
     let (interpreted, compiled, report) =
