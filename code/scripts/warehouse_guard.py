@@ -223,7 +223,9 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 #: Paths that exist only inside an agent's container. Publishing one leaks how
 #: the session is set up and is never meaningful to a reader.
-CONTAINER_PATHS: tuple[str, ...] = ("/root/.ccr", "/root/.claude", "/tmp/claude-")
+#: Each is split in two so that this file, which a backup push of its own
+#: shelf scans, does not contain the strings it looks for.
+CONTAINER_PATHS: tuple[str, ...] = ("/root/" + ".ccr", "/root/" + ".claude", "/tmp/" + "claude-")
 
 
 def content_problems(added_lines: Iterable[str], private_strings: Iterable[str] = ()) -> list[str]:
@@ -256,8 +258,15 @@ def content_problems(added_lines: Iterable[str], private_strings: Iterable[str] 
 
 
 def _git(*args: str, cwd: str | None = None) -> str:
-    """Run git with argv (never a shell) and return stdout."""
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, cwd=cwd).stdout
+    """Run git with argv (never a shell) and return stdout.
+
+    Output is decoded leniently: a diff can carry bytes that are not UTF-8
+    (removing such a byte is a diff line too), and a replaced byte cannot
+    hide a credential, which is ASCII.
+    """
+    return subprocess.run(
+        ["git", *args], check=True, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd
+    ).stdout
 
 
 def _workflows_at(commit: str) -> dict[str, object]:

@@ -54,8 +54,9 @@ locally. The only local limit is disk space.
 ```
 
 1. **Work** on a branch. Commit often: no change is left uncommitted at the end
-   of a turn. Work-in-progress commits are fine on a working branch, but a
-   working branch is never pushed anywhere, not even as a backup.
+   of a turn. Work-in-progress commits are fine on a working branch. In an
+   ephemeral container, push it to a `warehouse/` backup too (see
+   "Durability").
 2. **Shelve** when the branch meets "What a shelf must hold": record it in the
    ledger with its base, title and body.
 3. **Keep working.** Branch the next piece of work from what it actually
@@ -210,36 +211,37 @@ when idle. So:
 - **In an ephemeral container**, back each shelf up to a branch under
   `warehouse/` on `origin` as soon as it is shelved.
 
-### A backup push is a push
+### Pushing branches is always allowed
 
-The repository is public. A pushed commit is disclosed the moment it lands,
-and it cannot really be taken back. A backup push therefore follows the same
-rule as any push (CLAUDE.md: no push until the review passes), with one
-narrow exception for durability.
+The owner's ruling (2026-12-26): **branches may always be pushed to GitHub.
+What waits for CI capacity is opening a PR**, because the PR is what starts
+the workflows. A backup push needs no review and no gate. In an ephemeral
+container, push early: work that only exists in the container is lost when
+the container is reclaimed.
 
-- **Only shelves are backed up.** Never a working branch, never a WIP commit.
-- **The warehouse is not backed up.** It is disposable and is rebuilt from
-  the shelves. Its merge resolutions are not reviewed, and a resolution that
-  a later delivery needs is recorded in the ledger note of the shelf that
-  needs it.
-- **A shelf whose exact current diff has passed `/security-review`** may be
-  backed up.
-- **The durability exception.** A shelf that is not yet reviewed, or that
-  gained commits after its review, may be backed up only when
-  `code/scripts/warehouse_guard.py` passes on it. Mark it `unreviewed` in
-  the ledger. The guard is a tripwire, not a review. The shelf still needs
-  its review before delivery, and repeats it for any change of any file
-  type, not only code.
-- **Every backup push runs the guard first:**
-  `python3 code/scripts/warehouse_guard.py <commit> <target-branch>`. It
-  refuses:
+Two things still hold, because the repository is public and a push lands
+immediately:
+
+- **Run the guard before every push:**
+  `python3 code/scripts/warehouse_guard.py <commit> <target-branch>`.
+  It refuses:
   - a target outside `warehouse/`;
   - any workflow *in the commit being pushed* that the push would start;
   - credential shapes, private keys, the committer's e-mail, or
     container-only paths in any line the commit adds relative to
     `origin/main`.
 
-  It exits 0 only when the push is safe to make.
+  Act on its **exit status**: `guard && git push ...`. Do not pipe its
+  output, because a pipeline's status is its last command's, and that is how
+  the first backup run pushed two refused commits.
+- **Review is still required before the PR.** A backed-up shelf that is not
+  yet reviewed is marked `unreviewed` in the ledger, and delivery reviews it
+  first. Any change to a shelf, of any file type, repeats the review before
+  delivery.
+
+The warehouse branch itself is not backed up. It is disposable and is
+rebuilt from the shelves. A merge resolution that a later delivery needs is
+recorded in the ledger note of the shelf that needs it.
 
 ### Why a backup push starts no CI, and when it would
 

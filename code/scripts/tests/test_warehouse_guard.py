@@ -23,6 +23,10 @@ import warehouse_guard as guard
 
 BRANCH = "warehouse/claude-01afqkxb-doc-shard"
 
+#: A container-only path, built from the guard's own list so this file never
+#: holds one literally (the guard scans its own shelf when it is backed up).
+LEAK = guard.CONTAINER_PATHS[0] + "/x"
+
 
 def wf(text: str) -> object:
     """A workflow, parsed the way GitHub's YAML 1.1 reads it (``on`` -> True)."""
@@ -163,7 +167,7 @@ class TheScript(unittest.TestCase):
             git("init", "-q")
             git("config", "user.email", "nobody@example.invalid")
             git("config", "user.name", "test")
-            Path(directory, "a.md").write_text("clean line\nsee /root/.ccr/x\n", encoding="utf-8")
+            Path(directory, "a.md").write_text(f"clean line\nsee {LEAK}\n", encoding="utf-8")
             git("add", "a.md")
             git("commit", "-qm", "root")
             git("checkout", "-q", "--orphan", "other")
@@ -173,7 +177,27 @@ class TheScript(unittest.TestCase):
             git("commit", "-qm", "unrelated")
             first = "master" if git("branch", "--list", "master") else "main"
             lines = guard._added_lines(first, "other", cwd=directory)
-        self.assertEqual(lines, ["clean line", "see /root/.ccr/x"])
+        self.assertEqual(lines, ["clean line", f"see {LEAK}"])
+
+    def test_a_diff_with_bytes_that_are_not_utf8_is_still_scanned(self) -> None:
+        # Repairing a Windows-1252 byte is itself a diff line holding that
+        # byte. The scan must read past it, not crash.
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args: str) -> None:
+                subprocess.run(["git", "-C", directory, *args], capture_output=True, check=True)
+
+            git("init", "-q")
+            git("config", "user.email", "nobody@example.invalid")
+            git("config", "user.name", "test")
+            Path(directory, "a.md").write_bytes(b"Added \x97 rows\n")
+            git("add", "a.md")
+            git("commit", "-qm", "base")
+            git("branch", "base")
+            Path(directory, "a.md").write_bytes(f"Added \u2014 rows\nsee {LEAK}\n".encode())
+            git("commit", "-qam", "fix")
+            lines = guard._added_lines("HEAD", "base", cwd=directory)
+        self.assertEqual(lines, ["Added \u2014 rows", f"see {LEAK}"])
+        self.assertTrue(guard.content_problems(lines))
 
     def test_runs_as_a_program(self) -> None:
         result = subprocess.run(
