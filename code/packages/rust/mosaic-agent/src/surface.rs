@@ -164,8 +164,6 @@ pub struct AgentSurface<H, C, L> {
     audit: L,
     /// Requests recorded so far.
     seq: u64,
-    /// The latest time seen: budgets and expiry never go back.
-    latest: u64,
 }
 
 /// Prints no host content.
@@ -228,7 +226,6 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
             clock,
             audit,
             seq: 0,
-            latest: 0,
         }
     }
 
@@ -257,11 +254,10 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
         }
     }
 
-    /// The time now, never earlier than any seen before.
-    fn now(&mut self) -> Option<u64> {
+    /// The time now, never earlier than any `grant` has been used at.
+    fn now(&mut self, grant: &mut Grant) -> Option<u64> {
         let now = self.clock.now_millis().ok()?;
-        self.latest = self.latest.max(now);
-        Some(self.latest)
+        Some(grant.advance(now))
     }
 
     /// A record with everything but the answer. `None` when the sequence is
@@ -332,7 +328,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
         target: NodeId,
         action: ActionKind,
     ) -> Result<ActOutcome, ActFault> {
-        let now = self.now();
+        let now = self.now(grant);
         let request = Request::Act { target, action };
         let mut record = self
             .record(grant, request, now)
@@ -451,7 +447,7 @@ impl<H: AgentHost, C: AgentClock, L: AuditSink> AgentSurface<H, C, L> {
     /// element is, marked disabled and offering nothing, as a screen reader
     /// would say it.
     pub fn snapshot(&mut self, grant: &mut Grant) -> Result<Snapshot, SnapshotRefusal> {
-        let now = self.now();
+        let now = self.now(grant);
         let mut record = self
             .record(grant, Request::Snapshot, now)
             .ok_or(SnapshotRefusal::Unrecorded)?;

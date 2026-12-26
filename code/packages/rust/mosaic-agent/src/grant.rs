@@ -123,7 +123,7 @@ struct Window {
 
 impl Window {
     /// Admit a request at `now`, or refuse it. `now` never goes back (the
-    /// surface keeps the latest time it has seen), so a clock that is wound
+    /// grant keeps the latest time it has seen), so a clock that is wound
     /// back refills nothing. A refused request is not remembered: a flood
     /// cannot push its own refusals into the future.
     fn admit(&mut self, now: u64, limit: u32, window: u64) -> bool {
@@ -162,6 +162,10 @@ pub struct Grant {
     spec: GrantSpec,
     acts: Window,
     snapshots: Window,
+    /// The latest time this grant has been used at. Expiry and the budgets go
+    /// by it, so neither a clock wound back nor a second surface with a slower
+    /// clock renews anything.
+    latest: u64,
 }
 
 impl Grant {
@@ -177,12 +181,19 @@ impl Grant {
             spec,
             acts: Window::default(),
             snapshots: Window::default(),
+            latest: 0,
         })
     }
 
     /// What was granted, to read.
     pub fn spec(&self) -> &GrantSpec {
         &self.spec
+    }
+
+    /// `now`, or the latest time seen if that is later.
+    pub(crate) fn advance(&mut self, now: u64) -> u64 {
+        self.latest = self.latest.max(now);
+        self.latest
     }
 
     pub(crate) fn admit_act(&mut self, now: u64) -> bool {

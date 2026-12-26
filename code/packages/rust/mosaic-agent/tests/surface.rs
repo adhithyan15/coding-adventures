@@ -246,6 +246,28 @@ fn an_expired_grant_is_not_revived_by_the_clock_going_back() {
     assert_eq!(ui.act(&mut short, save, Invoke), Ok(ActOutcome::OutOfGrant));
 }
 
+/// The time goes with the grant: a second surface whose clock is behind does
+/// not renew it.
+#[test]
+fn another_surface_does_not_renew_a_grant() {
+    let mut spec = full();
+    spec.expires_at_millis = 100;
+    let mut short = grant(spec);
+    let (host, save) = one_button();
+    let (mut first, clock, _) = surface(host);
+    clock.now.set(100);
+    assert_eq!(
+        first.act(&mut short, save, Invoke),
+        Ok(ActOutcome::OutOfGrant)
+    );
+    let (host, save) = one_button();
+    let (mut second, _, _) = surface(host);
+    assert_eq!(
+        second.act(&mut short, save, Invoke),
+        Ok(ActOutcome::OutOfGrant)
+    );
+}
+
 #[test]
 fn behind_a_modal_and_a_lost_name_are_blocked() {
     let (mut host, save) = one_button();
