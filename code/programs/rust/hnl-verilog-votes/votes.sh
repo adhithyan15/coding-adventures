@@ -114,6 +114,9 @@ emit() { # design vote outcome detail
 }
 
 # ---- Yosys: equivalence of the writer's file and the gold model -----------
+# `proc -norom` on the GOLD side only: without it Yosys reads a `case` table
+# (the rom-image gold) as a ROM memory, which the equivalence cannot take.  It
+# changes nothing for a gold model without one.
 # Free initial state: after `proc; flatten; async2sync` every flop is a plain
 # synchronous register and every asynchronous control is logic.  `equiv_make`
 # pairs the wires that carry the same name on both sides (the ports and, for
@@ -126,7 +129,7 @@ yosys_equiv() { # dut gold log
     read_verilog \"$1\"; proc; hierarchy -auto-top; flatten; async2sync; rename -top gate
     design -stash gate
     design -reset
-    read_verilog \"$2\"; proc; hierarchy -auto-top; flatten; async2sync; rename -top gold
+    read_verilog \"$2\"; proc -norom; hierarchy -auto-top; flatten; async2sync; rename -top gold
     design -copy-from gate -as gate gate
     equiv_make gold gate eq
     hierarchy -top eq
@@ -304,7 +307,7 @@ sky130_vote() {
       proc; flatten; async2sync; rename -top gate
       design -stash gate
       design -reset
-      read_verilog \"$W/$n.gold.v\"; proc; hierarchy -auto-top; flatten; async2sync; rename -top gold
+      read_verilog \"$W/$n.gold.v\"; proc -norom; hierarchy -auto-top; flatten; async2sync; rename -top gold
       design -copy-from gate -as gate gate
       equiv_make gold gate eq
       hierarchy -top eq

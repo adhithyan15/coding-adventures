@@ -1,0 +1,26 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "rom_image_a8_d8_async_8eeba2f61faf",
+  "role": "the registered rom-image brick; gold is a case table written from the image",
+  "hnlf_sha256": "b198f2a5064eed79a9d704f15195d29139770d1cdbcf77cdcb63b6865af65775",
+  "verilog_header_hnlf_sha256": "b198f2a5064eed79a9d704f15195d29139770d1cdbcf77cdcb63b6865af65775",
+  "verilog_sha256": "b77634a518aa15a5c79093e40a505f233f66f261f30227385a357f2b4689733b",
+  "gold_sha256": "17957fcdf9c9fe9b7eaf7987c964e9fbbf6a33ef91bd19fde4e80794a0d269b2",
+  "testbench_sha256": "223c7004dd35314066735ced4501fff7eea927e97272c5ac5b5173a8ed41bc57",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 8 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "0 flops (0 dff, 0 adff, 0 dffsr), no dlatch/aldff/sr, 0 Complex async reset warnings, check -assert clean"},
+    "yosys_mutants": {"outcome": "pass", "detail": "1 of 1 mutants rejected by the equivalence: mux_swap"},
+    "icarus_sim": {"outcome": "pass", "detail": "256 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: no warnings(only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: none; escaped-name wires kept by write_verilog: 16"}
+  }
+}
