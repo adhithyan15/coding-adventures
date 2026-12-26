@@ -160,6 +160,8 @@ pub(crate) struct State {
     /// forgotten message was published at or before this. Only forgetting
     /// raises it (no clock reading does) and only a person lowers it.
     pub forgotten: Option<u64>,
+    /// The latest run's nonce; 0 if there has been none.
+    pub nonce: u64,
     /// Which holds nobody has cleared yet.
     pub held_torn: bool,
     pub held_salvaged: bool,
@@ -196,6 +198,7 @@ impl State {
             keys: Table::new(retention),
             events: Table::new(retention),
             forgotten: None,
+            nonce: 0,
             held_torn: false,
             held_salvaged: false,
             held_reset: false,
@@ -286,7 +289,7 @@ impl State {
             false => Err(Illegal::Bad),
         };
         match record {
-            Record::Open | Record::MarkReset => Ok(()),
+            Record::Open { .. } | Record::MarkReset => Ok(()),
             Record::Began(a) => match self.entries.get(&a.message) {
                 None => need(a.attempt == 1 && !self.keys.contains(&a.message)),
                 Some(e) => {
@@ -359,7 +362,8 @@ impl State {
         use EntryState::*;
         self.check(&record)?;
         match record {
-            Record::Open => {
+            Record::Open { nonce } => {
+                self.nonce = nonce;
                 let to = match flaw!(self, began_recovers_rearmed) {
                     true => Rearmed,
                     false => InDoubt,
@@ -467,7 +471,10 @@ impl State {
                     .map_err(|_| Illegal::Bad)?;
             }
             Record::Entry(rec) => self.insert(rec),
-            Record::Meta { forgotten } => self.forgotten = forgotten,
+            Record::Meta { forgotten, nonce } => {
+                self.forgotten = forgotten;
+                self.nonce = nonce;
+            }
             Record::MarkReset => self.forgotten = None,
             Record::Key { table, op } => {
                 self.table_mut(table)

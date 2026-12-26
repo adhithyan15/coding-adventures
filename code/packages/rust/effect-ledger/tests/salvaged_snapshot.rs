@@ -36,7 +36,7 @@ fn a_partly_salvaged_snapshot_never_revives_a_message_it_shows() {
             let mut medium = start.clone();
             medium.flip_bit(segment, offset as u32, (offset % 8) as u8);
             let clocks = || Box::new(Clocks::default());
-            if Ledger::open(&mut medium.clone(), LIMITS, config(), clocks()).is_ok() {
+            if Ledger::open(&mut medium.clone(), LIMITS, config(), clocks(), &mut Nonces).is_ok() {
                 continue;
             }
             if Log::open_salvage(&mut medium, LIMITS, &mut |_, _| {}).is_err() {

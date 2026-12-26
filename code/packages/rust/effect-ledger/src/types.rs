@@ -105,6 +105,15 @@ pub trait TimeSource {
     fn wall(&mut self) -> Option<WallSecs>;
 }
 
+/// Where the ledger gets the number that tells one run from every other: a
+/// random one. It must not repeat across restarts, so the operating system's
+/// random source, not a counter or a seeded generator. The ledger never reads
+/// one itself; the consumer injects it.
+pub trait NonceSource {
+    /// A fresh value, or `None` if there is none to be had.
+    fn nonce(&mut self) -> Option<u64>;
+}
+
 /// Limits of a ledger.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct LedgerConfig {
@@ -201,9 +210,12 @@ pub enum Begun {
 pub struct Token {
     /// The message.
     pub message: Key,
-    /// Which run of the ledger gave it out: the log sequence number of that
-    /// run's opening record, which is never issued twice.
+    /// The log sequence number of the opening record of the run that gave it
+    /// out. Not unique by itself: rot in a segment's header can hide the
+    /// segment from a salvage, which then issues its numbers again.
     pub epoch: u64,
+    /// That run's number from the [`NonceSource`].
+    pub nonce: u64,
     /// Which attempt.
     pub attempt: u8,
 }
@@ -337,12 +349,15 @@ pub enum LedgerError<E> {
         /// Where it is.
         state: EntryState,
     },
-    /// The attempt is over.
-    Stale,
+    /// The token is not for the attempt in progress: its attempt is over, or
+    /// another run of the ledger gave it out.
+    StaleToken,
     /// Too many keys are remembered.
     KeyTableFull,
     /// A record of a kind this version does not know.
     UnknownRecord,
     /// A record that is damaged or does not follow from those before it.
     BadRecord,
+    /// The [`NonceSource`] gave no usable number, so no run was started.
+    NoNonce,
 }

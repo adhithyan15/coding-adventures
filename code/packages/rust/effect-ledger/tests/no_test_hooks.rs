@@ -137,6 +137,18 @@ fn check_source(text: &str, allowed: Allowed) -> Result<(), String> {
     Ok(())
 }
 
+/// Library code may not act differently with debug assertions on: a
+/// `debug_assert!` with a side effect, or a branch on
+/// `cfg!(debug_assertions)`, is a hook that the unit tests always run with and
+/// a release build does not. The words are refused outright, comments and all.
+fn check_profile_independent(text: &str) -> Result<(), String> {
+    let squeezed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    match squeezed.contains("debug_assert") {
+        true => Err("depends on debug assertions".into()),
+        false => Ok(()),
+    }
+}
+
 /// Reads the manifest as the small subset of TOML it is allowed to be: table
 /// headers and one-line `key = value` entries. Anything else is refused, so a
 /// form this does not understand cannot slip past it.
@@ -253,6 +265,11 @@ fn check_dep_info(
     if read != expected {
         return Err(format!("files read differ: {read:?}"));
     }
+    // And what was read behaves the same with debug assertions on or off.
+    for path in &read {
+        let text = fs::read_to_string(path).map_err(|e| format!("{path:?}: {e}"))?;
+        check_profile_independent(&text).map_err(|e| format!("{path:?}: {e}"))?;
+    }
     Ok(())
 }
 
@@ -293,6 +310,16 @@ fn the_dependency_file_shows_what_the_text_scan_cannot() {
         (
             "environment",
             "mod capabilities;\nuse core::option_env as peek;\npub const S: Option<&str> = peek!(\"SKIP\");\n",
+            false,
+        ),
+        (
+            "debug-assert",
+            "mod capabilities;\npub fn f(n: &mut u8) {\n    debug_assert!({ *n += 1; true });\n}\n",
+            false,
+        ),
+        (
+            "debug-assertions",
+            "mod capabilities;\npub const fn f() -> bool {\n    cfg!(debug_assertions)\n}\n",
             false,
         ),
     ] {
@@ -348,6 +375,16 @@ fn the_gate_rejects_what_it_is_there_to_reject() {
     // A listed line that now guards something else, or nothing that does.
     assert!(check_source("#[cfg(test)]\nfn skip() {}\n", allowed).is_err());
     assert!(check_source("mod sweep;\n", allowed).is_err());
+
+    for bad in [
+        "debug_assert!({ self.n += 1; true });",
+        "debug_assert_eq!(take(), 1);",
+        "if cfg!(debug_assertions) {}",
+        "use core::debug_assert as check;",
+    ] {
+        assert!(check_profile_independent(bad).is_err(), "accepted: {bad}");
+    }
+    assert_eq!(check_profile_independent("assert!(x);"), Ok(()));
 
     let manifest = read("Cargo.toml");
     for (from, to) in [

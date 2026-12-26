@@ -56,8 +56,10 @@ pub struct Ledger<S: RecordStore> {
     config: LedgerConfig,
     time: Box<dyn TimeSource>,
     pub(crate) state: State,
-    /// This run's number: the sequence number of its opening record.
+    /// The sequence number of this run's opening record.
     run: u64,
+    /// This run's number from the injected source.
+    nonce: u64,
     poisoned: bool,
 }
 
@@ -84,15 +86,17 @@ type Opened<S> =
     core::result::Result<(Ledger<S>, Reopened), LedgerError<<S as RecordStore>::Error>>;
 
 impl<M: LogMedium> Ledger<Log<M>> {
-    /// Recovers the ledger from `medium` and starts a new run: tokens given
-    /// out before are void and every attempt that had begun is `InDoubt`.
+    /// Recovers the ledger from `medium` and starts a new run, named by a
+    /// number drawn from `nonces`: tokens given out before are void and every
+    /// attempt that had begun is `InDoubt`.
     pub fn open(
         medium: M,
         limits: LogLimits,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
     ) -> Opened<Log<M>> {
-        Self::open_on(LogSource { medium, limits }, config, time)
+        Self::open_on(LogSource { medium, limits }, config, time, nonces)
     }
 }
 
@@ -104,6 +108,7 @@ impl<M: LogMedium> Ledger<Log<M>> {
         limits: LogLimits,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
         switches: Switches,
     ) -> Opened<Log<M>> {
         let mut retention = Self::retention(&config);
@@ -115,23 +120,22 @@ impl<M: LogMedium> Ledger<Log<M>> {
         state.switches = switches;
         if switches.salvage {
             let source = crate::salvaging::Salvaging { medium, limits };
-            return Ledger::recover(source, config, time, state);
+            return Ledger::recover(source, config, time, nonces, state);
         }
-        Ledger::recover(LogSource { medium, limits }, config, time, state)
+        Ledger::recover(LogSource { medium, limits }, config, time, nonces, state)
     }
 }
 
 impl<S: RecordStore> Ledger<S> {
-    /// [`open`](Ledger::open) over any [`RecordSource`]. Its store must never
-    /// issue the sequence number of an acknowledged append again: run numbers
-    /// are those numbers.
+    /// [`open`](Ledger::open) over any [`RecordSource`].
     pub fn open_on<R: RecordSource<Store = S, Error = S::Error>>(
         source: R,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
     ) -> Opened<S> {
         let state = State::new(Self::retention(&config), config.history);
-        Self::recover(source, config, time, state)
+        Self::recover(source, config, time, nonces, state)
     }
 
     /// The space rules of [`open`](Self::open), in one place.
@@ -140,8 +144,8 @@ impl<S: RecordStore> Ledger<S> {
         let largest = worst_entry(meta, usize::from(config.max_checkpoint))
             .max(worst_history(meta))
             .max(WORST_KEY);
-        let static_part =
-            Packer::new(geometry).finish(config.history, config.max_meta, config.max_keys);
+        let entry = worst_entry(meta, usize::from(config.max_checkpoint));
+        let static_part = Packer::new(geometry).finish(config, entry, 0);
         limits.max_record as usize >= largest
             && limits.reserve_segments >= 1
             && u32::from(geometry.segments) > 2 * u32::from(limits.reserve_segments)
@@ -164,6 +168,7 @@ impl<S: RecordStore> Ledger<S> {
         source: R,
         config: LedgerConfig,
         time: Box<dyn TimeSource>,
+        nonces: &mut dyn NonceSource,
         mut state: State,
     ) -> Opened<S> {
         let geometry = source.geometry();
@@ -211,6 +216,7 @@ impl<S: RecordStore> Ledger<S> {
             time,
             state,
             run: 0,
+            nonce: 0,
             poisoned: false,
         };
         // A torn open may have lost one record and a salvaged one any number.
@@ -235,10 +241,23 @@ impl<S: RecordStore> Ledger<S> {
         if let Some(cause) = lost {
             ledger.hold(cause)?;
         }
-        // The run is named after its opening record: no other run that was
-        // ever acknowledged can have had that number, whatever was salvaged.
-        ledger.run = ledger.commit(Record::Open)?.lsn.0;
+        // The run is named twice over: by its opening record's sequence number
+        // and by a random one, which holds even where rot hid a segment and
+        // the log issues its numbers again. No nonce, no run.
+        ledger.nonce = ledger.draw(nonces).ok_or(LedgerError::NoNonce)?;
+        let nonce = ledger.nonce;
+        ledger.run = ledger.commit(Record::Open { nonce })?.lsn.0;
         Ok((ledger, Reopened { in_doubt, recovery }))
+    }
+
+    /// A value that is neither 0, the last run's, nor one a live entry
+    /// carries. A source that keeps offering those is not random.
+    fn draw(&self, nonces: &mut dyn NonceSource) -> Option<u64> {
+        (0..4).filter_map(|_| nonces.nonce()).find(|&n| {
+            n != 0
+                && n != self.state.nonce
+                && self.state.entries.values().all(|e| e.rec.begin.nonce != n)
+        })
     }
 
     // ── Holds ───────────────────────────────────────────────────────────────
@@ -382,11 +401,12 @@ impl<S: RecordStore> Ledger<S> {
             Some(e)
                 if e.rec.state == EntryState::Began
                     && token.epoch == self.run
+                    && token.nonce == e.rec.begin.nonce
                     && token.attempt == e.rec.begin.attempt =>
             {
                 Ok(e)
             }
-            _ => Err(LedgerError::Stale),
+            _ => Err(LedgerError::StaleToken),
         }
     }
 
@@ -399,17 +419,12 @@ impl<S: RecordStore> Ledger<S> {
 
     /// Whether the snapshot would still fit with one more entry.
     fn has_space(&self) -> bool {
-        let mut packer = Packer::new(self.geometry);
         let worst = worst_entry(
             usize::from(self.config.max_meta),
             usize::from(self.config.max_checkpoint),
         );
-        packer.add_many(worst, self.state.entries.len() as u64 + 1);
-        let segments = packer.finish(
-            self.config.history,
-            self.config.max_meta,
-            self.config.max_keys,
-        );
+        let entries = self.state.entries.len() as u64 + 1;
+        let segments = Packer::new(self.geometry).finish(&self.config, worst, entries);
         segments <= u64::from(self.reserve)
     }
 
@@ -524,6 +539,7 @@ impl<S: RecordStore> Ledger<S> {
             confirm_within: b.confirm_within,
             meta: b.meta.to_vec(),
             published: b.published.map(|p| p.0),
+            nonce: self.nonce,
         });
         let deadline = self.deadline_from_now(within);
         self.transition(record)?;
@@ -545,6 +561,7 @@ impl<S: RecordStore> Ledger<S> {
         Ok(Begun::Token(Token {
             message: b.message,
             epoch: self.run,
+            nonce: self.nonce,
             attempt,
         }))
     }
@@ -923,6 +940,7 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
         let record = match step {
             Step::Meta => Record::Meta {
                 forgotten: self.state.forgotten,
+                nonce: self.state.nonce,
             },
             Step::Hold(cause) => Record::Hold { cause, set: true },
             Step::Entry(message) => {

@@ -153,6 +153,7 @@ fn brought_to(q: &mut L<'_>, from: Origin) -> Token {
     let never = Token {
         message: key(0),
         epoch: 0,
+        nonce: 0,
         attempt: 1,
     };
     if from == Origin::Never {
@@ -215,7 +216,7 @@ fn apply(q: &mut L<'_>, t: &Token, op: Op) -> Then {
     };
     match result {
         Ok(()) => Then::Goes(q.get(&m).map(|v| v.state)),
-        Err(LedgerError::Stale) => Then::Stale,
+        Err(LedgerError::StaleToken) => Then::Stale,
         Err(LedgerError::NotAllowed { state }) => Then::NotAllowed(state),
         Err(LedgerError::NotFound) => Then::NotFound,
         Err(e) => panic!("{e:?}"),

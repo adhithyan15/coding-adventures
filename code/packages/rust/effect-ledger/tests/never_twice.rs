@@ -60,6 +60,20 @@ struct World {
     /// The strongest hold any successful open has shown and no person has
     /// cleared.
     seen: Option<HoldReason>,
+    /// The fake random source. It belongs to the history, not the process, so
+    /// that two faults that leave the same past leave the same bytes and are
+    /// rotted once.
+    nonces: Sequence,
+}
+
+#[derive(Clone, Default)]
+struct Sequence(u64);
+
+impl NonceSource for Sequence {
+    fn nonce(&mut self) -> Option<u64> {
+        self.0 += 1;
+        Some(self.0)
+    }
 }
 
 impl World {
@@ -154,7 +168,8 @@ where
     M::Error: std::fmt::Debug,
 {
     let clocks = Box::new(Clocks::default());
-    let Ok((mut ledger, _)) = Ledger::open(medium, LIMITS, config(), clocks) else {
+    let Ok((mut ledger, _)) = Ledger::open(medium, LIMITS, config(), clocks, &mut world.nonces)
+    else {
         return;
     };
     world.check_open(&ledger, what);
@@ -172,7 +187,7 @@ where
 /// The last look: opens what is left, without a fault.
 fn look(medium: &mut MemoryMedium, world: &mut World, what: &str) {
     let clocks = Box::new(Clocks::default());
-    match Ledger::open(&mut *medium, LIMITS, config(), clocks) {
+    match Ledger::open(&mut *medium, LIMITS, config(), clocks, &mut world.nonces) {
         Ok((mut ledger, _)) => {
             world.check_open(&ledger, what);
             world.check_recovered(&mut ledger, what);
@@ -258,13 +273,22 @@ fn used(medium: &MemoryMedium, segment: u16) -> u32 {
 /// A salvaged ledger must be held.
 fn operator_opens(medium: &mut MemoryMedium, world: &mut World, what: &str) -> bool {
     let clocks = || Box::new(Clocks::default());
-    if Ledger::open(&mut medium.clone(), LIMITS, config(), clocks()).is_ok() {
+    if Ledger::open(
+        &mut medium.clone(),
+        LIMITS,
+        config(),
+        clocks(),
+        &mut world.nonces,
+    )
+    .is_ok()
+    {
         return false;
     }
     if Log::open_salvage(&mut *medium, LIMITS, &mut |_, _| {}).is_err() {
         return false;
     }
-    let Ok((ledger, _)) = Ledger::open(&mut *medium, LIMITS, config(), clocks()) else {
+    let Ok((ledger, _)) = Ledger::open(&mut *medium, LIMITS, config(), clocks(), &mut world.nonces)
+    else {
         return false;
     };
     assert_eq!(ledger.held(), Some(HoldReason::Salvaged), "{what}");
@@ -395,7 +419,13 @@ fn many_lives_with_crashes_power_cuts_rot_and_clocks() {
                 1 => Some(time - 500),
                 _ => Some(time),
             });
-            let opened = Ledger::open(&mut medium, LIMITS, config(), Box::new(clocks.clone()));
+            let opened = Ledger::open(
+                &mut medium,
+                LIMITS,
+                config(),
+                Box::new(clocks.clone()),
+                &mut world.nonces,
+            );
             if let Ok((mut ledger, _)) = opened {
                 world.check_open(&ledger, &what);
                 tally.held += u32::from(ledger.held().is_some());

@@ -19,7 +19,7 @@ fn open_with(
     config: LedgerConfig,
     clocks: Clocks,
 ) -> Result<L<'_>, Error> {
-    Ledger::open(medium, limits, config, Box::new(clocks)).map(|(l, _)| l)
+    Ledger::open(medium, limits, config, Box::new(clocks), &mut Nonces).map(|(l, _)| l)
 }
 
 fn open<'a>(medium: &'a mut MemoryMedium, config: LedgerConfig) -> L<'a> {
@@ -80,7 +80,7 @@ fn configurations_that_cannot_keep_the_space_promise_are_refused() {
             ..LIMITS
         },
         LogLimits {
-            reserve_segments: 10,
+            reserve_segments: 11,
             ..LIMITS
         },
         // The key tables alone do not fit.
@@ -302,7 +302,7 @@ fn within_is_monotonic_and_renewable() {
         q.maintain(),
         Ok(vec![Notice::WithinPassed(t.message.clone())])
     );
-    assert_eq!(q.renew(&t), Err(LedgerError::Stale));
+    assert_eq!(q.renew(&t), Err(LedgerError::StaleToken));
     assert_eq!(q.in_doubt(&scope(0)).count(), 1);
 }
 
@@ -331,15 +331,13 @@ fn image(snapshot: &[Vec<u8>], records: &[Vec<u8>]) -> MemoryMedium {
     medium
 }
 
-fn numbered(kind: u8, numbers: &[u64]) -> Vec<u8> {
+/// An `Open` (1) or `Meta` (9) record with nonce 7; a `Meta` has no mark.
+fn numbered(kind: u8) -> Vec<u8> {
     let mut r = vec![1, kind];
-    for n in numbers {
-        r.extend_from_slice(&n.to_le_bytes());
-    }
-    // Meta carries the forgotten mark; here there is none.
     if kind == 9 {
         r.push(0);
     }
+    r.extend_from_slice(&7u64.to_le_bytes());
     r
 }
 
@@ -356,12 +354,12 @@ fn a_log_of_bad_records_is_refused() {
     assert_eq!(open(&[], &[vec![]]), bad);
     // A lapse of what never began, and trailing bytes.
     assert_eq!(open(&[], &[vec![1, 6, 1, b'a']]), bad);
-    let mut long = numbered(1, &[]);
+    let mut long = numbered(1);
     long.push(0);
     assert_eq!(open(&[], &[long]), bad);
     // A snapshot record among the others, and the reverse.
-    assert_eq!(open(&[], &[numbered(9, &[])]), bad);
-    assert_eq!(open(&[numbered(1, &[])], &[]), bad);
+    assert_eq!(open(&[], &[numbered(9)]), bad);
+    assert_eq!(open(&[numbered(1)], &[]), bad);
     // A hold of a kind nobody knows.
     assert_eq!(open(&[], &[vec![1, 12, 4, 1]]), bad);
 }

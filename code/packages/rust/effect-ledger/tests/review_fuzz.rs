@@ -145,7 +145,7 @@ fn run<M: LogMedium>(
                     {
                         match l.ended(&t, confirmed()) {
                             Ok(_) => w.v("token of an earlier run accepted"),
-                            Err(LedgerError::Stale) => {}
+                            Err(LedgerError::StaleToken) => {}
                             Err(e) => return Err(e),
                         }
                     }
@@ -158,7 +158,7 @@ fn run<M: LogMedium>(
                         2 => Ended::Unknown(Outcome::empty()),
                         3 => {
                             l.checkpoint(&t, b"c").or_else(|e| {
-                                if matches!(e, LedgerError::Stale) {
+                                if matches!(e, LedgerError::StaleToken) {
                                     Ok(())
                                 } else {
                                     Err(e)
@@ -180,7 +180,7 @@ fn run<M: LogMedium>(
                     }
                     match l.ended(&t, how) {
                         Ok(_) => {}
-                        Err(LedgerError::Stale) => {
+                        Err(LedgerError::StaleToken) => {
                             if none {
                                 w.allowed[j] -= 1;
                             }
@@ -278,9 +278,13 @@ fn no_violation_under_an_adversarial_campaign() {
             }
             medium = medium.restart(f);
             clocks.wall.set(wall(&mut rng, time));
-            if let Ok((mut l, _)) =
-                Ledger::open(&mut medium, LIMITS, config(), Box::new(clocks.clone()))
-            {
+            if let Ok((mut l, _)) = Ledger::open(
+                &mut medium,
+                LIMITS,
+                config(),
+                Box::new(clocks.clone()),
+                &mut Nonces,
+            ) {
                 w.check_open(&l);
                 held += u64::from(l.held().is_some());
                 run(&mut l, &mut w, &mut rng, &clocks, &mut time, &mut published);
@@ -311,6 +315,7 @@ fn no_violation_under_an_adversarial_campaign() {
                         LIMITS,
                         config(),
                         Box::new(clocks.clone()),
+                        &mut Nonces,
                     )
                     .is_err()
                     {
@@ -328,7 +333,7 @@ fn no_violation_under_an_adversarial_campaign() {
         // A final look, no faults, cache kept.
         let mut left = medium.reboot();
         let time = Box::new(clocks.clone());
-        if let Ok((l, _)) = Ledger::open(&mut left, LIMITS, config(), time) {
+        if let Ok((l, _)) = Ledger::open(&mut left, LIMITS, config(), time, &mut Nonces) {
             w.check_open(&l);
         }
         performed += w.performed.iter().map(|&x| u64::from(x)).sum::<u64>();

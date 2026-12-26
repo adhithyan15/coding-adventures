@@ -105,7 +105,7 @@ fn retention_must_outlast_redelivery() {
             ..config()
         };
         let clocks = Box::new(Clocks::default());
-        let opened = Ledger::open(&mut medium, LIMITS, config, clocks).map(|_| ());
+        let opened = Ledger::open(&mut medium, LIMITS, config, clocks, &mut Nonces).map(|_| ());
         assert_eq!(opened.is_ok(), ok, "{retention_secs}");
         if !ok {
             assert_eq!(opened, Err(LedgerError::BadConfig));
@@ -115,4 +115,61 @@ fn retention_must_outlast_redelivery() {
             );
         }
     }
+}
+
+/// A retry that carries an earlier publication time, or none, does not lower
+/// the time the key completes at: the first delivery's still counts.
+#[test]
+fn a_later_attempt_never_lowers_the_publication_time() {
+    for retry_published in [None, Some(WallSecs(1_000))] {
+        let mut medium = medium();
+        let clocks = Clocks::default();
+        clocks.wall.set(Some(1_060));
+        let mut ledger = open(&mut medium, &clocks);
+        let first = Begin {
+            published: Some(WallSecs(1_050)),
+            ..request(0)
+        };
+        let t = token(ledger.begin(first.clone()).unwrap());
+        let failed = Ended::Failed {
+            retry: true,
+            reason: Outcome::empty(),
+        };
+        ledger.ended(&t, failed).unwrap();
+        let again = Begin {
+            published: retry_published,
+            ..request(0)
+        };
+        let t = token(ledger.begin(again).unwrap());
+        clocks.wall.set(Some(600)); // the clock is behind at the end
+        ledger.ended(&t, confirmed()).unwrap();
+        clocks.wall.set(Some(1_300));
+        ledger.maintain().unwrap();
+        assert_eq!(
+            ledger.delivered(&key(0)),
+            Ok(Delivered::Begin { attempt: 1 }),
+            "forgotten"
+        );
+        // The clock is behind again, so only the mark stands in the way.
+        clocks.wall.set(Some(1_060));
+        assert_eq!(
+            ledger.begin(first),
+            Ok(Begun::TooOld),
+            "{retry_published:?}"
+        );
+    }
+}
+
+/// The age limit compares with the clock as it is, on both sides: one that is
+/// behind by more than `retention_secs - max_message_age_secs` takes a fresh
+/// message for one from the future.
+#[test]
+fn a_clock_far_behind_answers_too_old_to_fresh_messages() {
+    let mut medium = medium();
+    let clocks = Clocks::default();
+    let mut ledger = open(&mut medium, &clocks);
+    clocks.wall.set(Some(899)); // behind by 101; the slack is 100
+    assert_eq!(ledger.begin(request(0)), Ok(Begun::TooOld));
+    clocks.wall.set(Some(900));
+    token(ledger.begin(request(0)).unwrap());
 }

@@ -13,9 +13,10 @@
 use record_log::Geometry;
 
 use crate::record::{worst_history, HOLD, META, WORST_KEY};
+use crate::types::LedgerConfig;
 
 /// Header size and record overhead of the `record-log` format (DQ00).
-const HEADER: u64 = 32;
+const HEADER: u64 = 40;
 const OVERHEAD: u64 = 24;
 
 /// Fills segments one record after another.
@@ -67,12 +68,18 @@ impl Packer {
         self.add_many(len, 1);
     }
 
-    /// The segments needed once the history, the two key tables and the end
-    /// marker, all at their largest, follow what has been added.
-    pub(crate) fn finish(mut self, history: u16, max_meta: u16, keys: u32) -> u64 {
-        self.add_many(worst_history(usize::from(max_meta)), u64::from(history));
-        self.add_many(WORST_KEY, 2 * u64::from(keys));
-        self.add_many(HOLD, 2);
+    /// The segments needed for what `compact_now` writes after the `Meta`
+    /// record, **in that order** (next fit depends on it): every hold, the two
+    /// key tables, `entries` entries of `entry` bytes, the history, and the end
+    /// marker, all at their largest.
+    pub(crate) fn finish(mut self, config: &LedgerConfig, entry: usize, entries: u64) -> u64 {
+        self.add_many(HOLD, 3);
+        self.add_many(WORST_KEY, 2 * u64::from(config.max_keys));
+        self.add_many(entry, entries);
+        self.add_many(
+            worst_history(usize::from(config.max_meta)),
+            u64::from(config.history),
+        );
         self.add(0);
         self.segments
     }

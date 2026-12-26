@@ -24,7 +24,7 @@ fn damaged<'a>(
         Log::open_salvage(&mut *medium, LIMITS, &mut |_, _| {}).ok()?;
     }
     let time = Box::new(clocks.clone());
-    Ledger::open(medium, LIMITS, config(), time)
+    Ledger::open(medium, LIMITS, config(), time, &mut Nonces)
         .ok()
         .map(|(ledger, _)| ledger)
 }
@@ -65,7 +65,10 @@ fn no_token_of_an_earlier_run_is_ever_accepted() {
             continue;
         };
         second_runs += 1;
-        assert_eq!(ledger.ended(&first, confirmed()), Err(LedgerError::Stale));
+        assert_eq!(
+            ledger.ended(&first, confirmed()),
+            Err(LedgerError::StaleToken)
+        );
         drop(ledger);
         for two in 0..written(&medium) {
             let mut medium = medium.clone();
@@ -80,7 +83,7 @@ fn no_token_of_an_earlier_run_is_ever_accepted() {
             for old in [&first, &second] {
                 assert_eq!(
                     ledger.ended(old, confirmed()),
-                    Err(LedgerError::Stale),
+                    Err(LedgerError::StaleToken),
                     "{one} {two}: {old:?} {third:?}"
                 );
             }
@@ -91,4 +94,89 @@ fn no_token_of_an_earlier_run_is_ever_accepted() {
         second_runs > 20 && third_runs > 1_000,
         "{second_runs} {third_runs}"
     );
+}
+
+/// A source that offers nothing usable starts no run; one that repeats the last
+/// run's number, or a live attempt's, is passed over; and the sequence number
+/// refuses an old token by itself.
+#[test]
+fn a_poor_nonce_source_is_refused_or_covered_by_the_sequence_number() {
+    let clocks = Clocks::default();
+    let mut medium = medium();
+    let open_with = |medium: &mut MemoryMedium, offers: &[u64]| {
+        let mut source = Offers(offers.to_vec());
+        let time = Box::new(clocks.clone());
+        Ledger::open(medium, LIMITS, config(), time, &mut source).map(|_| ())
+    };
+    // Nothing, zeros only: no run.
+    for offers in [&[][..], &[0, 0, 0, 0]] {
+        assert_eq!(open_with(&mut medium, offers), Err(LedgerError::NoNonce));
+    }
+    assert_eq!(open_with(&mut medium, &[0, 5]), Ok(()));
+    // The last run's number again: passed over, and refused if nothing else.
+    assert_eq!(
+        open_with(&mut medium, &[5, 5, 5, 5]),
+        Err(LedgerError::NoNonce)
+    );
+    assert_eq!(open_with(&mut medium, &[5, 6]), Ok(()));
+    // Also after a compaction, which keeps it.
+    let time = Box::new(clocks.clone());
+    let (mut ledger, _) =
+        Ledger::open(&mut medium, LIMITS, config(), time, &mut Offers(vec![7])).unwrap();
+    ledger.compact().unwrap();
+    drop(ledger);
+    assert_eq!(
+        open_with(&mut medium, &[7, 7, 7, 7]),
+        Err(LedgerError::NoNonce)
+    );
+
+    // The same number from two runs, which only records lost outright allow
+    // (stood in for here by another medium with a longer past): the token is
+    // still refused, by the sequence number.
+    let begin_under = |medium: &mut MemoryMedium| {
+        let time = Box::new(clocks.clone());
+        let (mut ledger, _) =
+            Ledger::open(medium, LIMITS, config(), time, &mut Offers(vec![1])).unwrap();
+        token(ledger.begin(request(0)).unwrap())
+    };
+    let old = begin_under(&mut support::medium());
+    let mut longer = support::medium();
+    assert_eq!(open_with(&mut longer, &[2]), Ok(()));
+    let time = Box::new(clocks.clone());
+    let (mut ledger, _) =
+        Ledger::open(&mut longer, LIMITS, config(), time, &mut Offers(vec![1])).unwrap();
+    let new = token(ledger.begin(request(0)).unwrap());
+    assert_eq!((old.nonce, old.attempt), (new.nonce, new.attempt));
+    assert_ne!(old.epoch, new.epoch);
+    assert_eq!(
+        ledger.ended(&old, confirmed()),
+        Err(LedgerError::StaleToken)
+    );
+    ledger.ended(&new, confirmed()).unwrap();
+}
+
+/// No nonce after a loss: the hold is already durable, and no run starts.
+#[test]
+fn no_nonce_after_a_torn_write_keeps_the_hold() {
+    let clocks = Clocks::default();
+    let mut medium = medium();
+    token(open(&mut medium, &clocks).begin(request(0)).unwrap());
+    rot_last_byte(&mut medium);
+    let time = Box::new(clocks.clone());
+    let failed = Ledger::open(&mut medium, LIMITS, config(), time, &mut Offers(vec![])).map(|_| ());
+    assert_eq!(failed, Err(LedgerError::NoNonce));
+    // Recovery: a working source opens, still held until a person clears it.
+    let mut ledger = open(&mut medium, &clocks);
+    assert_eq!(ledger.held(), Some(HoldReason::Torn));
+    ledger.clear_torn_hold().unwrap();
+    token(ledger.begin(request(1)).unwrap());
+}
+
+/// Offers its numbers in order, then nothing.
+struct Offers(Vec<u64>);
+
+impl NonceSource for Offers {
+    fn nonce(&mut self) -> Option<u64> {
+        (!self.0.is_empty()).then(|| self.0.remove(0))
+    }
 }

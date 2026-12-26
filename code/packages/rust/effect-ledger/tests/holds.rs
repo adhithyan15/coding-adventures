@@ -48,7 +48,14 @@ fn salvaged_medium() -> MemoryMedium {
         .rposition(|&b| b != GEOMETRY.erased)
         .unwrap();
     medium.flip_bit(0, (used / 2) as u32, 0);
-    assert!(Ledger::open(&mut medium, LIMITS, config(), Box::new(clocks.clone())).is_err());
+    assert!(Ledger::open(
+        &mut medium,
+        LIMITS,
+        config(),
+        Box::new(clocks.clone()),
+        &mut Nonces
+    )
+    .is_err());
     Log::open_salvage(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
     medium
 }
@@ -83,7 +90,8 @@ fn nothing_begins_after_a_salvaged_open() {
 fn a_hold_is_visible_and_every_unsettled_effect_is_listed() {
     let mut medium = torn_medium();
     let clocks = Clocks::default();
-    let (ledger, found) = Ledger::open(&mut medium, LIMITS, config(), Box::new(clocks)).unwrap();
+    let (ledger, found) =
+        Ledger::open(&mut medium, LIMITS, config(), Box::new(clocks), &mut Nonces).unwrap();
     assert_eq!(ledger.held(), Some(HoldReason::Torn));
     // The re-armed message is now in doubt; the awaiting one still awaits.
     assert_eq!(found.in_doubt, vec![key(0)]);
@@ -164,7 +172,7 @@ fn a_crash_while_taking_a_hold_never_loses_it() {
                         faults.queue_after(op, skip, effect);
                         let mut first = FaultyMedium::new(start.clone(), faults);
                         let clocks = Box::new(Clocks::default());
-                        let _ = Ledger::open(&mut first, LIMITS, config(), clocks);
+                        let _ = Ledger::open(&mut first, LIMITS, config(), clocks, &mut Nonces);
                         first
                     };
                     if interrupted().faults().pending() > 0 {
@@ -210,6 +218,6 @@ fn effect_machine_outcomes_have_a_place() {
     // A torn `Done` is reported again as in doubt, after it was recorded.
     let t = token(ledger.begin(request(2)).unwrap());
     assert_eq!(ledger.ended(&t, confirmed()), Ok(EntryState::Done));
-    assert_eq!(ledger.ended(&t, abandoned), Err(LedgerError::Stale));
+    assert_eq!(ledger.ended(&t, abandoned), Err(LedgerError::StaleToken));
     assert_eq!(ledger.get(&key(2)).unwrap().state, EntryState::Done);
 }

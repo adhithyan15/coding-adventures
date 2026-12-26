@@ -41,6 +41,7 @@ fn longest() -> Vec<Record> {
         confirm_within: Some(u32::MAX),
         meta: vec![1; 16],
         published: Some(u64::MAX),
+        nonce: u64::MAX,
     };
     let ended = |how| Record::Ended {
         message: key.clone(),
@@ -60,7 +61,7 @@ fn longest() -> Vec<Record> {
         at,
     };
     vec![
-        Record::Open,
+        Record::Open { nonce: u64::MAX },
         Record::Hold {
             cause: crate::HoldReason::Salvaged,
             set: true,
@@ -111,6 +112,7 @@ fn longest() -> Vec<Record> {
         }),
         Record::Meta {
             forgotten: Some(u64::MAX),
+            nonce: u64::MAX,
         },
         Record::Key { table: 0, op: done },
         Record::History(Summary {

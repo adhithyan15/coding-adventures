@@ -53,6 +53,8 @@ pub(crate) struct Attempt {
     /// When the message was first published, as the latest caller said. Never
     /// lower on a later attempt.
     pub published: Option<u64>,
+    /// The nonce of the run that began it.
+    pub nonce: u64,
 }
 
 /// A whole live entry, in a snapshot.
@@ -83,8 +85,11 @@ pub(crate) struct Summary {
 /// complete a key.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Record {
-    /// The first record of a run. Its sequence number names the run.
-    Open,
+    /// The first record of a run. Its sequence number and its nonce name the
+    /// run.
+    Open {
+        nonce: u64,
+    },
     Began(Attempt),
     Checkpoint {
         message: Key,
@@ -114,6 +119,8 @@ pub(crate) enum Record {
     Entry(EntryRec),
     Meta {
         forgotten: Option<u64>,
+        /// The latest run's nonce; 0 if there has been none.
+        nonce: u64,
     },
     Key {
         table: u8,
@@ -245,6 +252,7 @@ impl Writer<'_> {
         self.opt32(a.confirm_within);
         self.medium(&a.meta);
         self.opt64(a.published);
+        self.u64(a.nonce);
     }
 }
 
@@ -254,7 +262,10 @@ impl Record {
         let mut w = Writer(&mut out);
         w.u8(VERSION);
         match self {
-            Record::Open => w.u8(1),
+            Record::Open { nonce } => {
+                w.u8(1);
+                w.u64(*nonce);
+            }
             Record::Began(a) => {
                 w.u8(2);
                 w.attempt(a);
@@ -346,9 +357,10 @@ impl Record {
                 w.medium(e.reason.as_bytes());
                 w.medium(&e.checkpoint);
             }
-            Record::Meta { forgotten } => {
+            Record::Meta { forgotten, nonce } => {
                 w.u8(9);
                 w.opt64(*forgotten);
+                w.u64(*nonce);
             }
             Record::Key { table, op } => {
                 w.u8(10);
@@ -505,6 +517,7 @@ impl<'a> Reader<'a> {
             confirm_within: self.opt32()?,
             meta: self.medium()?,
             published: self.opt64()?,
+            nonce: self.u64()?,
         })
     }
     /// The rest of the record, as one idempotency op.
@@ -520,7 +533,7 @@ impl<'a> Reader<'a> {
 
     fn body(&mut self, kind: u8) -> Result<Record, DecodeError> {
         Ok(match kind {
-            1 => Record::Open,
+            1 => Record::Open { nonce: self.u64()? },
             2 => Record::Began(self.attempt()?),
             3 => Record::Checkpoint {
                 message: self.key()?,
@@ -587,6 +600,7 @@ impl<'a> Reader<'a> {
             }),
             9 => Record::Meta {
                 forgotten: self.opt64()?,
+                nonce: self.u64()?,
             },
             10 => match self.table_op()? {
                 (table, op @ (Op::Begin { .. } | Op::Complete { .. })) => Record::Key { table, op },
@@ -646,7 +660,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Record, DecodeError> {
 /// The longest a snapshot record of an entry can ever become: every optional
 /// field present, the longest message key, scope, reason and checkpoint.
 pub(crate) fn worst_entry(max_meta: usize, max_checkpoint: usize) -> usize {
-    435 + max_meta + max_checkpoint
+    443 + max_meta + max_checkpoint
 }
 
 /// The longest history record.
@@ -658,4 +672,4 @@ pub(crate) fn worst_history(max_meta: usize) -> usize {
 pub(crate) const WORST_KEY: usize = 178;
 
 /// The meta record.
-pub(crate) const META: usize = 11;
+pub(crate) const META: usize = 19;

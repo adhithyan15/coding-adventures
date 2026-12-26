@@ -28,7 +28,7 @@ use record_log::{
 };
 
 pub const GEOMETRY: Geometry = Geometry {
-    segments: 19,
+    segments: 21,
     segment_bytes: 1024,
     erased: 0xFF,
     write_unit: 1,
@@ -36,7 +36,7 @@ pub const GEOMETRY: Geometry = Geometry {
 
 pub const LIMITS: LogLimits = LogLimits {
     max_record: 600,
-    reserve_segments: 9,
+    reserve_segments: 10,
 };
 
 pub const HISTORY: usize = 4;
@@ -82,6 +82,17 @@ impl TimeSource for Clocks {
     }
 }
 
+/// Fake run numbers: never the same twice in one test process.
+pub struct Nonces;
+
+impl NonceSource for Nonces {
+    fn nonce(&mut self) -> Option<u64> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Some(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// What opening gives.
 pub type Opening<M, E> = Result<(Ledger<Log<M>>, Reopened), LedgerError<E>>;
 
@@ -106,7 +117,7 @@ impl Opener for Public {
         config: LedgerConfig,
         clocks: Clocks,
     ) -> Opening<M, M::Error> {
-        Ledger::open(medium, limits, config, Box::new(clocks))
+        Ledger::open(medium, limits, config, Box::new(clocks), &mut Nonces)
     }
 }
 
@@ -745,7 +756,7 @@ fn answer<T, E: std::fmt::Debug>(
         Ok(v) => Ok(ok(v)),
         Err(LedgerError::NotFound) => Ok(Answer::NotFound),
         Err(LedgerError::NotAllowed { state }) => Ok(Answer::NotAllowed(state)),
-        Err(LedgerError::Stale) => Ok(Answer::Stale),
+        Err(LedgerError::StaleToken) => Ok(Answer::Stale),
         Err(LedgerError::Full) => Ok(Answer::Full),
         Err(e) => Err(e),
     }
@@ -1019,6 +1030,7 @@ where
         tokens.push(Token {
             message: key(k),
             epoch: 0,
+            nonce: 0,
             attempt,
         });
     }

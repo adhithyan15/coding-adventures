@@ -26,6 +26,7 @@ use record_log::{
     FaultyMedium, Geometry, Log, LogLimits, LogMedium, MediumEffect, MediumOp, MemoryMedium,
 };
 
+use crate::harness::Nonces;
 use crate::state::Switches;
 use crate::*;
 
@@ -77,6 +78,7 @@ fn open<M: LogMedium>(
         LIMITS,
         config(max_attempts),
         Box::new(Still),
+        &mut Nonces,
         switches,
     )
     .map(|(l, _)| l)
@@ -221,7 +223,7 @@ fn a_rearmed_entry_can_be_confirmed_or_abandoned_but_not_retried() {
             Ok(Resolved::Applied(end))
         );
         // The old token stays dead.
-        assert_eq!(l.ended(&t, not_started()), Err(LedgerError::Stale));
+        assert_eq!(l.ended(&t, not_started()), Err(LedgerError::StaleToken));
     }
 }
 

@@ -52,6 +52,7 @@ fn open<'a>(
         FaultyRecordStore::new(source, plan),
         config(),
         Box::new(clocks.clone()),
+        &mut Nonces,
     )
 }
 

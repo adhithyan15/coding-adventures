@@ -34,7 +34,14 @@ impl Opener for Mutant {
         config: LedgerConfig,
         clocks: Clocks,
     ) -> Opening<M, M::Error> {
-        Ledger::open_with(medium, limits, config, Box::new(clocks), self.0)
+        Ledger::open_with(
+            medium,
+            limits,
+            config,
+            Box::new(clocks),
+            &mut Nonces,
+            self.0,
+        )
     }
 }
 
@@ -423,9 +430,16 @@ impl Tuned {
             retention_secs: self.1,
             ..config()
         };
-        Ledger::open_with(medium, LIMITS, config, Box::new(clocks.clone()), self.0)
-            .ok()
-            .map(|(l, _)| l)
+        Ledger::open_with(
+            medium,
+            LIMITS,
+            config,
+            Box::new(clocks.clone()),
+            &mut Nonces,
+            self.0,
+        )
+        .ok()
+        .map(|(l, _)| l)
     }
 }
 

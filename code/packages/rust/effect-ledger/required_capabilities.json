@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/effect-ledger",
   "capabilities": [],
-  "justification": "Pure computation: the LogMedium and the time source are injected by the caller. No filesystem, network, process, clock, randomness or FFI access."
+  "justification": "Pure computation: the LogMedium, the time source and the source of random run numbers (NonceSource) are injected by the caller, who holds any authority they need; none is granted to this package. No filesystem, network, process, clock, randomness or FFI access."
 }

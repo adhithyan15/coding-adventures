@@ -133,6 +133,7 @@ fn a_crash_during_a_reset_never_lowers_the_mark_unheld() {
                         LIMITS,
                         config(),
                         Box::new(clocks.clone()),
+                        &mut Nonces,
                     ) {
                         Ok((mut ledger, _)) => ledger.reset_forgotten_mark().is_err(),
                         Err(_) => true,

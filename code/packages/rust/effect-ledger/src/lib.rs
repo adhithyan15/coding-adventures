@@ -24,6 +24,10 @@
 //! # use effect_ledger::*;
 //! # use record_log::{Geometry, LogLimits, MemoryMedium};
 //! # struct NoClock;
+//! # struct Counter(u64); // Real code: the operating system's random source.
+//! # impl NonceSource for Counter {
+//! #     fn nonce(&mut self) -> Option<u64> { self.0 += 1; Some(self.0) }
+//! # }
 //! # impl TimeSource for NoClock {
 //! #     fn mono(&mut self) -> Ticks { Ticks(0) }
 //! #     fn wall(&mut self) -> Option<WallSecs> { None }
@@ -33,6 +37,7 @@
 //! # let config = LedgerConfig { max_entries: 8, max_meta: 16, max_checkpoint: 16, max_attempts: 3,
 //! #     max_keys: 16, retention_secs: 200, max_message_age_secs: 100, history: 8 };
 //! let mut medium = MemoryMedium::new(geometry);
+//! # let mut nonces = Counter(0);
 //! let message = Key::new(b"label-7").unwrap();
 //! let begin = Begin {
 //!     message: message.clone(),
@@ -47,12 +52,12 @@
 //! };
 //! {
 //!     let (mut ledger, _) =
-//!         Ledger::open(&mut medium, limits, config, Box::new(NoClock)).unwrap();
+//!         Ledger::open(&mut medium, limits, config, Box::new(NoClock), &mut nonces).unwrap();
 //!     assert_eq!(ledger.delivered(&message), Ok(Delivered::Begin { attempt: 1 }));
 //!     assert!(matches!(ledger.begin(begin), Ok(Begun::Token(_))));
 //!     // The process dies here.
 //! }
-//! let (mut ledger, _) = Ledger::open(&mut medium, limits, config, Box::new(NoClock)).unwrap();
+//! let (mut ledger, _) = Ledger::open(&mut medium, limits, config, Box::new(NoClock), &mut nonces).unwrap();
 //! // The message comes again: nobody knows whether the effect happened.
 //! assert_eq!(ledger.delivered(&message), Ok(Delivered::InDoubt));
 //! ```

@@ -10,7 +10,7 @@ use effect_ledger::*;
 use record_log::{Geometry, Log, LogLimits, LogMedium, MemoryMedium};
 
 pub const GEOMETRY: Geometry = Geometry {
-    segments: 19,
+    segments: 21,
     segment_bytes: 1024,
     erased: 0xFF,
     write_unit: 1,
@@ -18,7 +18,7 @@ pub const GEOMETRY: Geometry = Geometry {
 
 pub const LIMITS: LogLimits = LogLimits {
     max_record: 600,
-    reserve_segments: 9,
+    reserve_segments: 10,
 };
 
 /// Clocks the test moves by hand.
@@ -34,6 +34,17 @@ impl TimeSource for Clocks {
     }
     fn wall(&mut self) -> Option<WallSecs> {
         self.wall.get().map(WallSecs)
+    }
+}
+
+/// Fake run numbers: never the same twice in one test process.
+pub struct Nonces;
+
+impl NonceSource for Nonces {
+    fn nonce(&mut self) -> Option<u64> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Some(NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }
 
@@ -54,9 +65,15 @@ pub fn open<M: LogMedium>(medium: M, clocks: &Clocks) -> Ledger<Log<M>>
 where
     M::Error: std::fmt::Debug,
 {
-    Ledger::open(medium, LIMITS, config(), Box::new(clocks.clone()))
-        .expect("opens")
-        .0
+    Ledger::open(
+        medium,
+        LIMITS,
+        config(),
+        Box::new(clocks.clone()),
+        &mut Nonces,
+    )
+    .expect("opens")
+    .0
 }
 
 pub fn medium() -> MemoryMedium {
