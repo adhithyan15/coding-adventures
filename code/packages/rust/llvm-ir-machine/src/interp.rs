@@ -364,6 +364,9 @@ impl Machine<'_, '_> {
                         (V::F(a), V::F(b)) => {
                             let (a, b) = (f64::from_bits(a), f64::from_bits(b));
                             // Every one of these is *ordered*: false on NaN.
+                            // `one` is not `!=`, which is true on NaN, so
+                            // clippy's suggestion would be wrong here.
+                            #[allow(clippy::double_comparisons)]
                             V::Int(u64::from(match pred {
                                 FCmp::Oeq => a == b,
                                 FCmp::One => a < b || a > b,
