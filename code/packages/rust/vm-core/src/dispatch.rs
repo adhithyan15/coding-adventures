@@ -609,6 +609,16 @@ fn handle_not(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
 fn shift(ctx: &mut DispatchCtx, instr: &IIRInstr, op: IntOp) -> Result<Option<Value>, VMError> {
     let result = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        for idx in 0..2 {
+            let operand = resolve_src(frame, &instr.srcs, idx)?;
+            if operand.as_i64().is_none() {
+                return Err(VMError::TypeError {
+                    expected: "i64".into(),
+                    actual: operand.iir_type_name().into(),
+                    context: instr.op.clone(),
+                });
+            }
+        }
         int_result(frame, instr, op, ctx.u8_wrap)?
     };
     if let Some(dest) = &instr.dest {

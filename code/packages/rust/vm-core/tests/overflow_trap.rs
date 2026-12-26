@@ -136,3 +136,32 @@ fn a_trap_in_a_callee_ends_the_whole_run() {
     let result = VMCore::new().execute(&mut m, "main", &[]);
     assert!(matches!(&result, Err(VMError::Trap { kind }) if kind == "Trap.Overflow"), "{result:?}");
 }
+
+/// A shift of something that is not an integer is a typed error; it used to
+/// read the operand as 0.
+#[test]
+fn shifting_a_non_integer_is_a_type_error() {
+    for op in ["shl", "shr"] {
+        for operands in [["s", "n"], ["n", "s"]] {
+            let body = vec![
+                IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("x".into())], "str"),
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(1)], "i64"),
+                IIRInstr::new(
+                    op,
+                    Some("r".into()),
+                    operands.iter().map(|n| Operand::Var((*n).into())).collect(),
+                    "i64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ];
+            let mut m = IIRModule::new("shift", "test");
+            m.add_or_replace(IIRFunction::new("main", vec![], "i64", body));
+            match VMCore::new().execute(&mut m, "main", &[]) {
+                Err(VMError::TypeError { actual, context, .. }) => {
+                    assert_eq!((actual.as_str(), context.as_str()), ("str", op));
+                }
+                other => panic!("{op}: expected TypeError, got {other:?}"),
+            }
+        }
+    }
+}
