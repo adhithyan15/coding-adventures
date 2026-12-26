@@ -417,12 +417,17 @@ impl Node {
         self.sensitive = true;
     }
 
-    /// Bytes of text this node holds, for the tree's budget.
+    /// Bytes of text this node adds to the tree's shared budget. A sensitive
+    /// value adds none.
     pub(crate) fn text_bytes(&self) -> usize {
         let name = self.name.as_ref().and_then(Name::text);
         name.map_or(0, |t| t.as_str().len())
             + self.description.as_ref().map_or(0, |t| t.as_str().len())
-            + self.value.as_ref().map_or(0, Value::text_bytes)
+            + self
+                .value
+                .as_ref()
+                .filter(|_| !self.sensitive)
+                .map_or(0, Value::text_bytes)
     }
 }
 
