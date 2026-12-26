@@ -79,6 +79,9 @@ flat memory is 65,536 bytes (`dispatch::FLAT_MEMORY_BYTES`), and byte buffers,
 arrays and object fields are checked against their own length. vm-core has no
 per-language limit; a front end with a smaller tape allocates a buffer of that
 size.
+Known gap against LANG83 A2 ("65,536 bytes per run"): flat memory keeps the
+whole stored value (not the low 8 bits) and is never reset between runs
+(#22978). `load_mem` / `store_mem` are therefore never JIT-compiled.
 
 The default dynamic builtin registry includes arithmetic (`+`, `-`, `*`),
 ordering (`<`, `<=`, `>`, `>=`), equality (`=`), the lisp-family equality

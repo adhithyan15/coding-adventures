@@ -21,12 +21,12 @@
 //!    (`print_i64`, `putchar`, `make_cons`, …).  The JIT's
 //!    `CALL_BUILTIN` opcode dispatches through the registry.
 //!
-//! 2. **Optional linear memory** for languages that use the tape model
-//!    (Brainfuck).  `with_linear_memory(size)` allocates a `Vec<u8>` per
-//!    call and routes `load_mem` / `store_mem` ops there.  Those ops are
-//!    compiled only when `size` is the interpreter's
-//!    [`FLAT_MEMORY_BYTES`], so both tiers trap `Trap.Bounds` on the same
-//!    addresses.
+//! 2. **Flat memory is not compiled.**  `load_mem` / `store_mem` are
+//!    always refused, so a function that uses them stays interpreted.  The
+//!    interpreter has one memory that lives as long as the VM and keeps the
+//!    whole value stored; this tier only has a `Vec<u8>` of its own per
+//!    call.  Compiling the ops would let the choice of engine be observed
+//!    (#22978), so they stay refused until the two tiers share one memory.
 //!
 //! Every language with a typed IIR (`FullyTyped` `IIRFunction`s) now
 //! gets a real JIT essentially for free — just register the builtins.
@@ -110,7 +110,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use interpreter_ir::exception_kind::TRAP_BOUNDS;
-use vm_core::dispatch::FLAT_MEMORY_BYTES;
 use vm_core::errors::VMError;
 use vm_core::value::Value;
 
@@ -414,21 +413,31 @@ impl GenericCirJit {
         names
     }
 
-    /// Enable linear memory of the given size.  Returns `self` for
-    /// chaining.
+    /// Give compiled code a linear memory of the given size.  Returns
+    /// `self` for chaining.
     ///
-    /// `load_mem` / `store_mem` compile only when the size is
-    /// [`FLAT_MEMORY_BYTES`].  With any other size the compiled tier would
-    /// trap on different addresses than the interpreter, so it refuses the
-    /// ops and the function stays interpreted.
+    /// This does **not** make `load_mem` / `store_mem` compile.  They are
+    /// refused whatever the size (see `has_flat_memory`), so a function that
+    /// uses them stays interpreted.
     pub fn with_linear_memory(mut self, tape_size: usize) -> Self {
         self.tape_size = tape_size;
         self
     }
 
-    /// Is the linear memory the size the IIR's flat memory has?
+    /// Is the compiled tier's memory the interpreter's flat memory?  No.
+    ///
+    /// Swapping the engine must be unobservable, and a private tape differs
+    /// from the interpreter in ways a program can see:
+    ///
+    /// | `store_mem 0, 300; load_mem 0` | interpreter | private `Vec<u8>` |
+    /// |--------------------------------|-------------|-------------------|
+    /// | value read back                | 300         | 44 (low 8 bits)   |
+    /// | store seen by the next call    | yes         | no (fresh tape)   |
+    ///
+    /// So `load_mem` / `store_mem` are refused until the two tiers share one
+    /// memory (#22978).
     fn has_flat_memory(&self) -> bool {
-        i64::try_from(self.tape_size) == Ok(FLAT_MEMORY_BYTES)
+        false
     }
 
     /// Replace the default step cap.  `None` disables the cap entirely
@@ -1869,6 +1878,7 @@ fn parse_cmp_op(op: &str) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vm_core::dispatch::FLAT_MEMORY_BYTES;
     use crate::cir::CIRInstr;
 
     fn jit_no_builtins() -> GenericCirJit {
@@ -2272,64 +2282,27 @@ mod tests {
         assert!(j.compile(&cir).is_none());
     }
 
+    /// `load_mem` and `store_mem` are refused whatever tape is configured,
+    /// even one the size of the interpreter's flat memory: the two tiers do
+    /// not share a memory.
     #[test]
-    fn load_mem_works_with_linear_memory() {
-        // Build: addr=0; store_mem(addr, 65); load_mem(addr) -> v; ret v
-        let cir = vec![
-            CIRInstr::new("const_i64", Some("addr"), vec![CIROperand::Int(0)], "u32"),
-            CIRInstr::new("const_i64", Some("val"),  vec![CIROperand::Int(65)], "u8"),
-            CIRInstr::new("store_mem", None::<&str>,
-                vec![CIROperand::Var("addr".into()), CIROperand::Var("val".into())], "void"),
-            CIRInstr::new("load_mem",  Some("v"),
-                vec![CIROperand::Var("addr".into())], "u8"),
-            CIRInstr::new("ret_i64",   None::<&str>,
-                vec![CIROperand::Var("v".into())], "i64"),
-        ];
-        let j = GenericCirJit::new().with_linear_memory(FLAT_MEMORY_BYTES as usize);
-        let bin = j.compile(&cir).unwrap();
-        assert_eq!(j.run(&bin, &[]).as_i64(), Some(65));
-    }
-
-    /// A tape of any other size would trap on different addresses than the
-    /// interpreter, so the memory ops are refused.
-    #[test]
-    fn load_mem_refused_with_a_memory_of_another_size() {
-        let cir = vec![CIRInstr::new(
+    fn memory_ops_are_refused_even_with_linear_memory() {
+        let load = vec![CIRInstr::new(
             "load_mem",
             Some("v"),
             vec![CIROperand::Var("addr".into())],
             "u8",
         )];
-        for size in [16, FLAT_MEMORY_BYTES as usize + 1] {
-            assert!(jit_no_builtins().with_linear_memory(size).compile(&cir).is_none());
-        }
-    }
-
-    /// Below, at and past the bounds, reads and writes trap `Trap.Bounds`.
-    #[test]
-    fn compiled_memory_access_outside_the_memory_traps_bounds() {
-        let j = jit_no_builtins().with_linear_memory(FLAT_MEMORY_BYTES as usize);
-        for addr in [-1, FLAT_MEMORY_BYTES, FLAT_MEMORY_BYTES + 1] {
-            for write in [false, true] {
-                let a = CIROperand::Var("addr".into());
-                let access = if write {
-                    CIRInstr::new("store_mem", None::<&str>, vec![a.clone(), a], "void")
-                } else {
-                    CIRInstr::new("load_mem", Some("v"), vec![a], "u8")
-                };
-                let cir = vec![
-                    CIRInstr::new("const_i64", Some("addr"), vec![CIROperand::Int(addr)], "i64"),
-                    access,
-                    CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("addr".into())], "i64"),
-                ];
-                let bin = j.compile(&cir).unwrap();
-                j.run(&bin, &[]);
-                let error = j.take_error();
-                assert!(
-                    matches!(&error, Some(VMError::Trap { kind }) if kind == TRAP_BOUNDS),
-                    "address {addr}, write {write}: {error:?}"
-                );
-            }
+        let store = vec![CIRInstr::new(
+            "store_mem",
+            None::<&str>,
+            vec![CIROperand::Var("addr".into()), CIROperand::Var("addr".into())],
+            "void",
+        )];
+        for size in [16, FLAT_MEMORY_BYTES as usize, FLAT_MEMORY_BYTES as usize + 1] {
+            let j = jit_no_builtins().with_linear_memory(size);
+            assert!(j.compile(&load).is_none(), "load_mem, size {size}");
+            assert!(j.compile(&store).is_none(), "store_mem, size {size}");
         }
     }
 
