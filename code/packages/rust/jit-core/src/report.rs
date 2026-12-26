@@ -97,6 +97,11 @@ pub enum RefusalReason {
     /// Control can run past the last instruction. The interpreter returns no
     /// value there, which compiled code cannot express.
     MayFallOffEnd,
+    /// Some `ret` does not provably return a value of the declared kind.
+    /// Compiled code converts what it returns to that kind (a `bool` returned
+    /// by an `i64` function comes out as an integer); the interpreter returns
+    /// the value as it is.
+    ReturnKindMismatch,
 }
 
 /// A limit that belongs to the compiled tier alone, and that a run hit.
@@ -108,7 +113,11 @@ pub enum TierLimit {
 }
 
 /// What one function did.
+///
+/// Non-exhaustive: new evidence is added as new fields, which readers of the
+/// old ones need not notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FunctionReport {
     /// The IIR function name.
     pub function: String,

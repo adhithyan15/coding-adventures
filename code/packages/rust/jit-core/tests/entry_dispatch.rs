@@ -529,3 +529,56 @@ fn a_lifted_limit_is_no_longer_the_reason() {
     let reason = &report.function("main").unwrap().refusal;
     assert!(matches!(reason, Some(RefusalReason::NotPromoted { .. })), "{reason:?}");
 }
+
+/// A `main() -> returns` that returns `value` (`five`, an integer, or `less`,
+/// a comparison) through a `ret` hinted `hint`.
+fn returning(returns: &str, value: &str, hint: &str) -> IIRFunction {
+    let mut f = IIRFunction::new(
+        "main",
+        vec![],
+        returns,
+        vec![
+            ins("const", Some("five"), vec![Operand::Int(5)], "i64"),
+            ins("const", Some("six"), vec![Operand::Int(6)], "i64"),
+            ins("cmp_lt", Some("less"), vec![v("five"), v("six")], "bool"),
+            ins("ret", None, vec![v(value)], hint),
+        ],
+    );
+    f.type_status = FunctionTypeStatus::FullyTyped;
+    f
+}
+
+#[test]
+fn a_return_of_another_kind_is_not_compiled() {
+    for (returns, value, hint) in [
+        ("i64", "less", "i64"), // a comparison out of an integer function
+        ("bool", "five", "bool"), // an integer out of a boolean function
+        ("i64", "five", "bool"), // the hint alone would make it a Bool
+    ] {
+        let (interpreted, compiled, report) =
+            both(VMCore::new, returning(returns, value, hint), &[]);
+        assert_eq!(interpreted, compiled, "{returns} {value} {hint}");
+        let main = report.function("main").unwrap();
+        assert_eq!(main.refusal, Some(RefusalReason::ReturnKindMismatch), "{returns} {value}");
+    }
+}
+
+#[test]
+fn a_return_of_the_declared_kind_is_compiled() {
+    for (returns, value) in [("i64", "five"), ("bool", "less")] {
+        let (interpreted, compiled, report) =
+            both(VMCore::new, returning(returns, value, returns), &[]);
+        assert_eq!(interpreted, compiled, "{returns}");
+        assert_eq!(report.tier(), ExecutionTier::Compiled, "{returns}");
+    }
+}
+
+#[test]
+fn invalidating_clears_why_the_entry_was_passed_over() {
+    let mut module = module_of(vec![unary("i64", false)]);
+    let (mut vm, mut jit) = engine();
+    jit.execute_with_jit(&mut vm, &mut module, "main", &[Value::Bool(true)]).unwrap();
+    assert!(jit.report().function("main").unwrap().entry_fallback.is_some());
+    jit.invalidate(&mut vm, "main");
+    assert_eq!(jit.report().function("main").unwrap().entry_fallback, None);
+}

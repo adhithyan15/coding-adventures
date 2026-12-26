@@ -228,6 +228,7 @@ fn jit_runs_loop_program_correctly() {
 #[test]
 fn the_data_pointer_does_not_wrap_with_the_cells() {
     let src = format!("+{}.", ">".repeat(256));
-    let (interp, _) = run_both(&src, &[], 30_000, None);
+    let (interp, jit) = run_both(&src, &[], 30_000, None);
+    assert_eq!(jit, interp, "compiled and interpreted differ");
     assert_eq!(interp, vec![0]);
 }

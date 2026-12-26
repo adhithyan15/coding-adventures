@@ -64,7 +64,9 @@
 //! The interpreter accepts any values as the entry's arguments; compiled code
 //! reads them as the signature declares. So the compiled entry runs only when
 //! there is one argument per parameter and each is of the declared kind. A
-//! function control can run off the end of is not compiled at all.
+//! function control can run off the end of is not compiled at all. Nor is one
+//! whose `ret`s are not all provably of the declared return kind, because
+//! compiled code converts the result to it.
 //!
 //! # Did it run?
 //!
@@ -106,7 +108,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use interpreter_ir::instr::Operand;
+use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
 use interpreter_ir::function::{FunctionTypeStatus, IIRFunction};
 use vm_core::core::{check_register_limits, check_str_ceiling, VMCore};
@@ -115,6 +117,7 @@ use vm_core::errors::VMError;
 
 use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
+use crate::cir::CIRInstr;
 use crate::errors::{JITError, UnspecializableError};
 use crate::optimizer::CIROptimizer;
 use crate::report::{FunctionReport, JitReport, RefusalReason, TierLimit, JIT_REPORT_VERSION};
@@ -204,26 +207,160 @@ impl VmLimits {
     }
 }
 
-/// Is each argument of the kind its parameter declares, one for one?
+/// The carrier of a runtime value, as far as the two tiers can tell apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Int,
+    Bool,
+    Float,
+}
+
+/// The kind a declared type calls for.
 ///
 /// ```text
 /// u4 u8 u16 u32 u64 i8 i16 i32 i64  →  Int
 /// bool                              →  Bool
 /// f32 f64                           →  Float
-/// anything else                     →  never (the interpreter runs it)
+/// anything else                     →  none (nothing can be shown to match)
 /// ```
+fn declared_kind(ty: &str) -> Option<Kind> {
+    match ty {
+        "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" => Some(Kind::Int),
+        "bool" => Some(Kind::Bool),
+        "f32" | "f64" => Some(Kind::Float),
+        _ => None,
+    }
+}
+
+/// Is each argument of the kind its parameter declares, one for one?
 fn arguments_match(params: &[(String, String)], args: &[Value]) -> bool {
     params.len() == args.len()
         && params.iter().zip(args).all(|((_, ty), arg)| {
-            matches!(
-                (ty.as_str(), arg),
-                (
-                    "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64",
-                    Value::Int(_),
-                ) | ("bool", Value::Bool(_))
-                    | ("f32" | "f64", Value::Float(_))
-            )
+            let given = match arg {
+                Value::Int(_) => Kind::Int,
+                Value::Bool(_) => Kind::Bool,
+                Value::Float(_) => Kind::Float,
+                _ => return false,
+            };
+            declared_kind(ty) == Some(given)
         })
+}
+
+/// What is known about a variable: nothing yet, one kind, or no single kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Known {
+    Nothing,
+    One(Kind),
+    Unknown,
+}
+
+impl Known {
+    fn join(self, other: Known) -> Known {
+        match (self, other) {
+            (Known::Nothing, x) | (x, Known::Nothing) => x,
+            (x, y) if x == y => x,
+            _ => Known::Unknown,
+        }
+    }
+}
+
+/// What the interpreter would store in `i.dest`, given what is known so far.
+/// An op not listed here is `Unknown`, so the function stays interpreted.
+fn result_kind(i: &IIRInstr, vars: &HashMap<&str, Known>) -> Known {
+    let operand = |n: usize| match i.srcs.get(n) {
+        Some(Operand::Int(_)) => Known::One(Kind::Int),
+        Some(Operand::Bool(_)) => Known::One(Kind::Bool),
+        Some(Operand::Float(_)) => Known::One(Kind::Float),
+        Some(Operand::Var(v)) => vars.get(v.as_str()).copied().unwrap_or(Known::Nothing),
+        _ => Known::Unknown,
+    };
+    match i.op.as_str() {
+        "const" | "mov" => operand(0),
+        "cmp_eq" | "cmp_ne" | "cmp_lt" | "cmp_le" | "cmp_gt" | "cmp_ge" => Known::One(Kind::Bool),
+        // Float if typed so or if either side is; otherwise integer.
+        "add" | "sub" | "mul" | "div" | "neg" => {
+            let sides = if i.op == "neg" { 1 } else { 2 };
+            let sides: Vec<Known> = (0..sides).map(operand).collect();
+            if matches!(i.type_hint.as_str(), "f32" | "f64")
+                || sides.contains(&Known::One(Kind::Float))
+            {
+                Known::One(Kind::Float)
+            } else if sides.contains(&Known::Unknown) {
+                Known::Unknown
+            } else if sides.contains(&Known::Nothing) {
+                Known::Nothing
+            } else {
+                Known::One(Kind::Int)
+            }
+        }
+        "mod" | "and" | "or" | "xor" | "not" | "shl" | "shr" | "i64_div_floor"
+        | "i64_mod_floor" | "i64_add_ovf" | "i64_sub_ovf" | "i64_mul_ovf" | "i64_neg_ovf" => {
+            Known::One(Kind::Int)
+        }
+        "real_to_int_trunc" | "real_to_int_floor" => Known::One(Kind::Int),
+        "int_to_real" | "f64_add" | "f64_sub" | "f64_mul" | "f64_div" | "f64_neg"
+        | "f64_sqrt" | "f64_sin" | "f64_cos" | "f64_ln" | "f64_exp" | "f64_atan" | "f64_tan"
+        | "f64_pow" => Known::One(Kind::Float),
+        "cast" => match i.srcs.get(1).and_then(Operand::as_var).unwrap_or(&i.type_hint) {
+            "u8" | "u16" | "u32" | "u64" | "i64" => Known::One(Kind::Int),
+            "bool" => Known::One(Kind::Bool),
+            "str" => Known::Unknown,
+            _ => operand(0),
+        },
+        _ => Known::Unknown,
+    }
+}
+
+/// Does every `ret` provably return what `f` declares, and will the compiled
+/// `ret`s in `cir` hand it back as that?
+///
+/// The first half is a flow-insensitive fixpoint: a variable has a kind only
+/// if every instruction that writes it (and its declared type, for a
+/// parameter) gives the same one. The second is needed because the compiled
+/// carrier comes from the `ret` mnemonic (`ret_bool` yields a `Bool`), which
+/// comes from the instruction's hint rather than the signature.
+fn returns_declared_kind(f: &IIRFunction, cir: &[CIRInstr]) -> bool {
+    let declared = declared_kind(&f.return_type);
+    let mut vars: HashMap<&str, Known> = f
+        .params
+        .iter()
+        .map(|(name, ty)| (name.as_str(), declared_kind(ty).map_or(Known::Unknown, Known::One)))
+        .collect();
+    // Each variable can only climb Nothing → One → Unknown, so this ends.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in &f.instructions {
+            let Some(dest) = &i.dest else { continue };
+            let new = result_kind(i, &vars);
+            let old = vars.get(dest.as_str()).copied().unwrap_or(Known::Nothing);
+            if old.join(new) != old {
+                vars.insert(dest, old.join(new));
+                changed = true;
+            }
+        }
+    }
+    let operands_match = f
+        .instructions
+        .iter()
+        .filter(|i| i.op == "ret" && !i.srcs.is_empty())
+        .all(|i| {
+            // `ret` reads its operand the way `mov` does.
+            let mut read = i.clone();
+            read.op = "mov".into();
+            matches!(result_kind(&read, &vars), Known::One(k) if declared == Some(k))
+        });
+    let carriers_match = cir.iter().all(|i| {
+        let carrier = match i.op.as_str() {
+            "ret_void" => return true,
+            "ret_bool" => Kind::Bool,
+            "ret_f32" | "ret_f64" => Kind::Float,
+            op if op.starts_with("ret_") => Kind::Int,
+            _ => return true,
+        };
+        declared == Some(carrier)
+    });
+    operands_match && carriers_match
 }
 
 /// Can control run past the last instruction of `f`?
@@ -546,6 +683,9 @@ impl JITCore {
         self.cache.invalidate(fn_name);
         self.unspecializable.insert(fn_name.to_string());
         vm.unregister_jit_handler(fn_name);
+        if let Some(ledger) = self.ledger.get_mut(fn_name) {
+            ledger.entry_fallback = None;
+        }
     }
 
     /// Increment the deoptimisation counter for `fn_name`.
@@ -589,6 +729,7 @@ impl JITCore {
             if stale {
                 ledger.source = None;
                 ledger.refusal = None;
+                ledger.entry_fallback = None;
                 self.cache.invalidate(&f.name);
                 vm.unregister_jit_handler(&f.name);
             }
@@ -600,6 +741,7 @@ impl JITCore {
                 // for any name would run here too.
                 if self.cache.contains(name) {
                     ledger.source = None;
+                    ledger.entry_fallback = None;
                     self.cache.invalidate(name);
                     vm.unregister_jit_handler(name);
                 }
@@ -809,6 +951,12 @@ impl JITCore {
                 return false;
             }
         };
+
+        // After the backend, so that a function it refuses keeps its reason.
+        if !returns_declared_kind(fn_, &opt_cir) {
+            self.refuse(fn_, RefusalReason::ReturnKindMismatch, t0);
+            return false;
+        }
 
         // SECURITY: `as_nanos()` returns u128; saturate to u64::MAX rather
         // than silently wrapping on absurdly long compilations (clock skew,
