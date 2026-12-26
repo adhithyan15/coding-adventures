@@ -416,8 +416,16 @@ fail. This was checked by mutation.
 instead of wrapping, and a new `int_*_wrap` family is registered. This
 supersedes the wrapping rows of "Families", the `div`/`mod` behaviour of
 "Legacy edge behaviour" and the narrow-width wrap rule of LANG-FULL E2 for
-`add`, `sub`, `mul`, `neg` and `shl`. No code has landed for it: the table
-in "Legacy edge behaviour" still describes what the back ends do.
+`add`, `sub`, `mul`, `neg` and `shl`.
+
+**Landed so far** (#22826, #22868): `vm-core` and `jit-core` trap for the plain
+ops at `i64`, `any`, `u64`, `i8`, `i16` and `i32` (including `div` `MIN / -1`
+and `shl`/`shr` amounts), the dynamic `+ - *` builtins trap, and the CIR
+optimizer neither folds nor deletes a trapping op. **Not yet:** the `int_*_wrap`
+and `i64_*_overflows` families; the registry `may_trap` sets; trapping at `u4`,
+`u8`, `u16` and `u32`, which still wrap in `vm-core` and `jit-core` until the
+front ends that rely on it can emit `int_*_wrap`; and every compiled back end,
+for which the table in "Legacy edge behaviour" still applies.
 
 The pipeline rules around this amendment are in
 [LANG107](LANG107-iir-pipeline-validation.md) §3.5.

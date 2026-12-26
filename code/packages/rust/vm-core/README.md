@@ -86,7 +86,7 @@ VM stopped there with `UnknownOpcode("builtin \"<\"")`. The rules follow
 
 | Builtin | Two `Int`s | Two `Float`s | Anything else |
 |---------|-----------|--------------|---------------|
-| `+` `-` `*` | wrapping `i64` result | `f64` result | `TypeError` |
+| `+` `-` `*` | `i64` result, `Trap.Overflow` if it does not fit | `f64` result | `TypeError` |
 | `<` `<=` `>` `>=` | signed compare → `Bool` | IEEE compare → `Bool` (`NaN` is never ordered) | `TypeError` (a `Bool` is not a number here) |
 
 `pair?` answers `#t` for a live heap cell (a non-null `HeapRef`, which is what
@@ -137,12 +137,16 @@ assert_eq!(reg.call("dyn_tag", &[Value::Int(0)]).unwrap(), Value::Int(0)); // 0 
 assert_eq!(reg.call("dyn_is_nil", &[Value::Null]).unwrap(), Value::Bool(true));
 ```
 
-Integer arithmetic, bitwise, and shift results are **masked to the width named by
-the instruction's `type_hint`** (`u4`→`& 0xF`, `u8`→`& 0xFF`, `u16`, `u32`), so a
-`u8`-typed `add` of `200 + 100` wraps to `44` and `~x` on a `u8` flips 8 bits
-(LANG-FULL E2). Hints of `i64`/`u64`/`any` keep full machine width. This is the
-register-arithmetic analogue of the byte-tape `store_byte` mask, on top of the
-whole-module `with_u8_wrap()` flag below.
+**Integer overflow traps** (LANG83 amendment A1, LANG107 §3.5). At hints `i64`,
+`any`, `u64`, `i8`, `i16` and `i32`, a result of `add`/`sub`/`mul`/`neg`/`div`/
+`shl` outside the type, or a shift amount outside `0..=N-1`, is
+`VMError::Trap { kind: "Trap.Overflow" }`. The rules are in `int_ops`, shared
+with `jit-core`.
+
+The **unsigned narrow** hints still wrap for now (`u4`→`& 0xF`, `u8`→`& 0xFF`,
+`u16`, `u32`), so a `u8`-typed `add` of `200 + 100` is `44` and `~x` on a `u8`
+flips 8 bits (LANG-FULL E2), until the `int_*_wrap` ops exist. The whole-module
+`with_u8_wrap()` flag below also still wraps.
 
 **Floating-point (`f64`, LANG-FULL E3).** `add`/`sub`/`mul`/`div`/`neg` and the
 ordered comparisons take a float track when an op is `f64`/`f32`-typed or has a

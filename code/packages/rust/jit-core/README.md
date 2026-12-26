@@ -58,7 +58,7 @@ deopting function wastes CPU without improving throughput.
 | `errors` | `JITError`, `DeoptimizerError`, `UnspecializableError` |
 | `cir` | `CIRInstr`, `CIROperand` — typed compiler IR |
 | `backend` | `Backend` trait, `NullBackend`, `EchoBackend` |
-| `optimizer` | `CIROptimizer` — constant folding + dead-code elimination |
+| `optimizer` | `CIROptimizer` — constant folding + dead-code elimination. It never folds an expression that would trap and never deletes an op that may trap (`CIRInstr::may_trap`). Integer overflow traps in compiled code as it does in `vm-core` |
 | `specialise` | `specialise()` — IIRFunction → Vec\<CIRInstr\> |
 | `cache` | `JITCache`, `JITCacheEntry` |
 | `core` | `JITCore` — the top-level API |
