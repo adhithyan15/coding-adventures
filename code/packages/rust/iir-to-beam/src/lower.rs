@@ -5729,6 +5729,24 @@ pub fn lower_iir_to_beam(
                         BEAMOperand::x(tmp),
                         BEAMOperand::x(rd),
                     ]));
+                    // A global read before any write is 0 on every other
+                    // column (zeroed storage on the compiled ones, `Int(0)` in
+                    // vm-core). `erlang:get/1` answers the atom `undefined`
+                    // there, so turn that one value into 0. No IIR value is
+                    // ever the atom `undefined`, so nothing stored is lost.
+                    //
+                    //     is_eq_exact L_set, rd, undefined   % else jump
+                    //     move 0, rd
+                    //   L_set:
+                    let set = alloc_synth_label!("global_load default");
+                    let atom_undefined = atoms.intern("undefined");
+                    instrs.push(BEAMInstruction::new(OP_IS_EQ_EXACT, vec![
+                        BEAMOperand::f(set), BEAMOperand::x(rd), BEAMOperand::a(atom_undefined),
+                    ]));
+                    instrs.push(BEAMInstruction::new(OP_MOVE, vec![
+                        BEAMOperand::i(0), BEAMOperand::x(rd),
+                    ]));
+                    instrs.push(BEAMInstruction::new(OP_LABEL, vec![BEAMOperand::u(set as u64)]));
                 }
 
                 // ── io_out → erlang:display(val) ─────────────────────────────────────

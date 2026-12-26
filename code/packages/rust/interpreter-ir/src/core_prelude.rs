@@ -253,7 +253,7 @@ fn print_str() -> IIRFunction {
     a.label("loop");
     a.def("more", "cmp_lt", vec![var("i"), var("len")], "bool");
     a.act("jmp_if_false", vec![var("more"), var("done")]);
-    a.def("b", "str_index", vec![var("s"), var("i")], "u8");
+    a.def("b", "str_index", vec![var("s"), var("i")], "i64");
     a.act(HOST_WRITE_BYTE, vec![var("b")]);
     a.def("i", "add", vec![var("i"), var("one")], "i64");
     a.jmp("loop");

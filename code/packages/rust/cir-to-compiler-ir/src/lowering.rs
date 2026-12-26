@@ -46,7 +46,7 @@
 //! | `tetrad.move` | `AddImm(_, src, 0)` | Copy via identity add |
 //! | `load_mem` | `LoadWord` | dest, base, offset |
 //! | `store_mem` | `StoreWord` | val, base, offset |
-//! | `call_builtin` | `Syscall` | putchar/getchar via OS syscall |
+//! | `call_builtin` | refused | no builtin is served here (LANG108 CO06) |
 //! | `call_runtime`, `io_in`, `io_out` | **error** | No v1 equivalent |
 //! | unknown | **error** | |
 
@@ -692,9 +692,13 @@ impl CIRLowerer {
             // ── Builtin calls ─────────────────────────────────────────────────
 
             "call_builtin" => {
-                // putchar / getchar map to a platform Syscall in v1.
-                // The specific syscall number is left for the backend to fill in.
-                self.emit(IrOp::Syscall, vec![]);
+                // No builtin is served here (LANG108 CO06).  This used to
+                // emit a bare `Syscall` that named neither the builtin nor
+                // its arguments, so the program's intent was lost silently.
+                let name = instr.srcs.first().and_then(|s| s.as_var()).unwrap_or("<unnamed>");
+                return Err(CIRLoweringError::new(format!(
+                    "call_builtin {name:?} is not supported in IR lowering"
+                )));
             }
 
             // ── Unsupported ──────────────────────────────────────────────────
@@ -822,6 +826,21 @@ mod tests {
 
     fn opcodes(prog: &IrProgram) -> Vec<IrOp> {
         prog.instructions.iter().map(|i| i.opcode).collect()
+    }
+
+    // ── Builtins ─────────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_call_builtin_is_refused_by_name() {
+        for name in ["nope", "putchar", "getchar"] {
+            let err = lower_err(vec![CIRInstr::new(
+                "call_builtin",
+                None::<String>,
+                vec![CIROperand::Var(name.into())],
+                "void",
+            )]);
+            assert!(format!("{err:?}").contains(name), "{err:?}");
+        }
     }
 
     // ── Constants ────────────────────────────────────────────────────────────

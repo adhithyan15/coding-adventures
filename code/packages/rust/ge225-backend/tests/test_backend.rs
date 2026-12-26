@@ -183,12 +183,6 @@ fn inexact_f64_ops_are_rejected_by_name() {
         }
         other => panic!("{other:?}"),
     }
-    // f64-typed builtin results would be the placeholder 0: refused too.
-    let cir = vec![ci("call_builtin", Some("r"), vec![CIROperand::Var("sqr".into())], "f64")];
-    assert!(matches!(
-        compile(&ctx("f", &[], "f64"), &cir),
-        Err(BackendError::InvalidOperand(_))
-    ));
 }
 
 /// Exact f64 ops (add on integral values) still lower.
@@ -425,50 +419,24 @@ fn jmp_if_true_with_cond_in_acc_skips_ld_prefix() {
 }
 
 // ===========================================================================
-// §4. call_builtin no-op
+// §4. call_builtin is refused (LANG108 CO06)
 // ===========================================================================
 
 #[test]
-fn call_builtin_no_dest_emits_zero_bytes() {
-    let cir = vec![
-        ci("const_i64", Some("v"), vec![CIROperand::Int(5)], "i64"),
-        ci(
-            "call_builtin",
-            None,
-            vec![
-                CIROperand::Var("print_i64".into()),
-                CIROperand::Var("v".into()),
-            ],
-            "void",
-        ),
-        ci("ret_void", None, vec![], "void"),
-    ];
-    let bytes = compile(&ctx("print", &[], "void"), &cir).expect("lowering");
-    // Same as `const v=5; ret_void` — call_builtin emits nothing.
-    assert_eq!(bytes, vec![0x01, 0x00, 0x05, 0x00, 0x00, 0x00]);
+fn every_call_builtin_is_a_typed_refusal() {
+    for (name, dest) in [("nope", None), ("putchar", None), ("input_i64", Some("x"))] {
+        let cir = vec![
+            ci("call_builtin", dest, vec![CIROperand::Var(name.into())], "i64"),
+            ci("ret_void", None, vec![], "void"),
+        ];
+        match compile(&ctx("main", &[], "void"), &cir) {
+            Err(BackendError::UnsupportedOp(what)) => assert!(what.contains(name), "{what}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
 }
 
-#[test]
-fn call_builtin_with_dest_emits_lda_zero() {
-    let cir = vec![
-        ci(
-            "call_builtin",
-            Some("x"),
-            vec![CIROperand::Var("input_i64".into())],
-            "i64",
-        ),
-        ci("ret_i64", None, vec![CIROperand::Var("x".into())], "i64"),
-    ];
-    let bytes = compile(&ctx("input", &[], "i64"), &cir).expect("lowering");
-    assert_eq!(
-        bytes,
-        vec![
-            0x01, 0x00, 0x00, // LDA 0 (placeholder return)
-            0x00, 0x00, 0x00, // HLT
-        ]
-    );
-}
-
+// ===========================================================================
 #[test]
 fn cross_function_call_returns_unsupported_until_phase_3() {
     let cir = vec![

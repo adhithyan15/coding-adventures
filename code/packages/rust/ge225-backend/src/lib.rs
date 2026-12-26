@@ -18,7 +18,7 @@
 //! | Cmp | `cmp_lt_*`, `cmp_eq_*`, `cmp_ne_*`, `cmp_le_*`, `cmp_gt_*`, `cmp_ge_*` (signed and unsigned) | SUB-then-test boolean materialisation |
 //! | Control flow | `label`, `jmp`, `jmp_if_true`, `jmp_if_false` | `BR` / `BNZ` / `BZ` with per-function backpatching |
 //! | Returns | `ret_*`, `ret_void` | `(LD r_var)?` + `HLT` |
-//! | Calls | `call`, `call_builtin` | `call_builtin` is a no-op; `call` returns `None` from `compile` until Phase 3 adds module-level relocation support |
+//! | Calls | `call`, `call_builtin` | `call_builtin` is refused (`UnsupportedOp`, LANG108 CO06); `call` returns `None` from `compile` until Phase 3 adds module-level relocation support |
 //! | Float, send, properties, globals, type_assert | **NOT YET** | returns `None` |
 //!
 //! Anything outside this list returns `None` from `compile`, which
@@ -222,11 +222,6 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
                 )));
             }
         }
-        if op == "call_builtin" && instr.dest.is_some() && instr.ty == "f64" {
-            return Err(BackendError::InvalidOperand(
-                "f64 call_builtin result is not supported on the integer-only GE-225 lane".into(),
-            ));
-        }
 
         // ── label "<name>": record current byte offset ─────────────
         if op == "label" {
@@ -263,33 +258,15 @@ fn compile_single_function(cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
             continue;
         }
 
-        // ── call_builtin (dest =)? builtin, args... ────────────────
+        // ── call_builtin: refused ──────────────────────────────────
         //
-        // No-op lowering (GE-225 has no I/O opcode on this skeleton).
-        // If dest is bound, evict current ACC owner and emit
-        // `LDA 0` as a deterministic placeholder return value.
+        // This lane serves no builtin (LANG108 CO06).  It used to lower
+        // every name to nothing, or to `LDA 0` when a result was wanted,
+        // so a program that printed or read compiled and silently did
+        // neither.  A refusal is the honest answer.
         if op == "call_builtin" {
-            // First src must be Var(builtin_name).
-            if !matches!(instr.srcs.first(), Some(CIROperand::Var(_))) {
-                return Err(BackendError::InvalidOperand(
-                    "call_builtin requires srcs[0] = Var(builtin_name)".into(),
-                ));
-            }
-            // Validate remaining Var args are bound.
-            for arg in instr.srcs.iter().skip(1) {
-                if let CIROperand::Var(name) = arg {
-                    if !env.contains_key(name) {
-                        return Err(BackendError::UndefinedVariable(name.clone()));
-                    }
-                }
-            }
-            if let Some(dest) = instr.dest.as_deref() {
-                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
-                bytes.extend_from_slice(&encode_lda(0));
-                env.insert(dest.to_string(), ACC_MARKER);
-                acc_owner = Some(dest.to_string());
-            }
-            continue;
+            let name = instr.srcs.first().and_then(CIROperand::as_var).unwrap_or("<unnamed>");
+            return Err(BackendError::UnsupportedOp(format!("call_builtin {name:?}")));
         }
 
         // ── call dest = fn_name, args... ───────────────────────────

@@ -24,6 +24,7 @@
 //! | `pr7f_dynamic_values_run_on_the_tagged_word_backends` | LANG83 PR7f: the dynamic-value primitives are lowered exactly on the three tagged-word backends (native x86-64 and AArch64, LLVM) and refused, before any pass runs, everywhere else; the PR7f case runs on LLVM and native x86-64 whenever they are present |
 //! | `float_digits_table_matches_host_python3` | the PR7b expected digits are host `python3`'s `repr` split at the digits, whenever it is installed |
 //! | `pr5a_string_failures_are_registered_traps_on_every_column` | LANG83 PR5a: an out-of-range `str_index` / `str_slice` is `Trap.Bounds` and a `str_concat` past the module's string ceiling is `Trap.Overflow`, with the exact bytes written before the trap, in a foldable (literal) and an opaque (parameter) form, on every executable column; the 64-bit edges (2³², 2³² + 1, `i64::MIN`/`MAX`) included |
+//! | `the_core_io_prelude_runs_the_same_on_every_column_with_host_ops` | LANG83 A3: the rich I/O forms, lowered by `lower_core_io` onto the shipped prelude IIR, give the same bytes and traps on every column but the JIT (which still refuses the host byte ops) |
 //! | `flush_before_trap_is_proven_on_every_executable_column` | a program that writes (unflushed) output and then traps keeps that output, and the trap kind is observed, on every column that can run it |
 //!
 //! # The case corpus is IIR, not source
@@ -1621,6 +1622,14 @@ fn host_cases() -> Vec<Case> {
 impl Case {
     /// The bytes on the program's stdin (empty for every case but the A3 ones).
     fn stdin(&self) -> &'static [u8] {
+        match self.name {
+            "prelude getchar and input_more share one position" => return b"A",
+            "prelude input_i64 parses a line" => return b" \t-9223372036854775808 \r\nrest",
+            "prelude input_i64 overflow traps" => return b"9223372036854775808\n",
+            "prelude input_i64 bad line traps" => return b"1x\n",
+            "prelude input_str keeps CR" => return b"ab\r\ncd",
+            _ => {}
+        }
         match self.name {
             "host_read_byte copies all 256 byte values, then -1 stays (A3)" => &ALL_BYTES,
             "an eof operand of 0 with hint u8 (A3)" => b"\xfe",
@@ -4079,4 +4088,90 @@ fn beam_refuses_non_finite_float_constants() {
     }
     let digits = program(vec![real("x", 1.5), op("f64_digits", "d", &["x"], "i64"), builtin("write_i64", "d")]);
     compile_on(Backend::Beam, digits).expect("a finite digit query compiles on BEAM");
+}
+
+// ===========================================================================
+// The core I/O prelude on every column (LANG83 A3)
+// ===========================================================================
+
+/// `program(body)` with its rich I/O forms lowered onto the core prelude.
+fn prelude_program(body: Vec<IIRInstr>) -> IIRModule {
+    let mut module = program(body);
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    module
+}
+
+fn read_form(name: &str, d: &str, ty: &str) -> IIRInstr {
+    builtin_to(name, d, &[], ty)
+}
+
+/// The stdin of each case is chosen by name in [`Case::stdin`].
+fn prelude_cases() -> Vec<Case> {
+    vec![
+        Case {
+            name: "prelude print_i64 covers the sign and both extremes",
+            build: || prelude_program(vec![
+                int("a", 0), int("b", -305), int("c", i64::MAX), int("d", i64::MIN),
+                print_i64("a"), print_i64("b"), print_i64("c"), print_i64("d"),
+                builtin("write_i64", "b"), builtin("putchar", "a"),
+            ]),
+            expect: Expect::StdoutBytes(b"0\n-305\n9223372036854775807\n-9223372036854775808\n-305\x00"),
+        },
+        Case {
+            name: "prelude print_str writes bytes",
+            build: || prelude_program(vec![text("s", "h\u{e9}\n"), print_str("s")]),
+            expect: Expect::StdoutBytes("h\u{e9}\n".as_bytes()),
+        },
+        Case {
+            name: "prelude getchar and input_more share one position",
+            build: || prelude_program(vec![
+                read_form("input_more", "m", "i64"), print_i64("m"),
+                read_form("getchar", "g", "i64"), print_i64("g"),
+                read_form("input_more", "n", "i64"), print_i64("n"),
+                read_form("getchar", "h", "i64"), print_i64("h"),
+            ]),
+            expect: Expect::Stdout("1\n65\n0\n-1"),
+        },
+        Case {
+            name: "prelude input_i64 parses a line",
+            build: || prelude_program(vec![read_form("input_i64", "n", "i64"), print_i64("n")]),
+            expect: Expect::Stdout("-9223372036854775808"),
+        },
+        Case {
+            name: "prelude input_i64 overflow traps",
+            build: || prelude_program(vec![int("a", 1), print_i64("a"), read_form("input_i64", "n", "i64"), print_i64("n")]),
+            expect: Expect::StdoutThenTrap("1", "Trap.Overflow"),
+        },
+        Case {
+            name: "prelude input_i64 bad line traps",
+            build: || prelude_program(vec![int("a", 1), print_i64("a"), read_form("input_i64", "n", "i64"), print_i64("n")]),
+            expect: Expect::StdoutThenTrap("1", "Trap.ConvRange"),
+        },
+        Case {
+            name: "prelude input_str keeps CR",
+            build: || prelude_program(vec![read_form("input_str", "s", "str"), print_str("s")]),
+            expect: Expect::StdoutBytes(b"ab\r"),
+        },
+    ]
+}
+
+/// Every column that lowers the host byte ops runs the shipped prelude IIR
+/// and gets the same bytes and the same traps. The JIT refuses the host ops
+/// today, so `lowered_on` leaves it out; no builtin can be deleted until it
+/// stops refusing.
+#[test]
+fn the_core_io_prelude_runs_the_same_on_every_column_with_host_ops() {
+    let clr_tools = tool_ok("dotnet", "--version").then(clr_support::find_ilasm).flatten();
+    let erl = tool_ok("erl", "-version");
+    for case in &prelude_cases() {
+        assert!(!case.lowered_on(Backend::Jit), "{}: run it on the JIT too", case.name);
+        let ran = execute_everywhere(case);
+        assert!(ran.contains(&"Vm") && ran.contains(&"Wasm"), "{}: {ran:?}", case.name);
+        if let Some(ilasm) = &clr_tools {
+            assert_outcome("Clr", case, run_clr(case, ilasm));
+        }
+        if erl {
+            assert_outcome("Beam", case, run_beam(case));
+        }
+    }
 }

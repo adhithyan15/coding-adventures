@@ -23,7 +23,7 @@ use riscv_simulator::{
     HostEvent, RiscVSimulator, HOST_ECALL_EXIT, HOST_ECALL_F64_ADD, HOST_ECALL_F64_CMP,
     HOST_ECALL_F64_DIV, HOST_ECALL_F64_FLOOR, HOST_ECALL_F64_MUL, HOST_ECALL_F64_SUB,
     HOST_ECALL_F64_TO_I64_TRUNC, HOST_ECALL_I64_TO_F64, HOST_ECALL_READ_BYTE,
-    HOST_ECALL_SERVICE_REGISTER, HOST_ECALL_WRITE_BYTE, HOST_ECALL_WRITE_F64,
+    HOST_ECALL_SERVICE_REGISTER, HOST_ECALL_WRITE_BYTE,
     HOST_ECALL_WRITE_I64,
 };
 use vm_core::value::Value;
@@ -1344,17 +1344,6 @@ impl Lowerer {
                 let value = self.var_src(instr, 1, "call_builtin putchar")?;
                 self.words.push(encode_addi(A0, value, 0));
                 self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_WRITE_BYTE);
-            }
-            "print_f64" => {
-                if instr.dest.is_some() || instr.ty != "void" || instr.srcs.len() != 2 {
-                    return Err(BackendError::InvalidOperand(
-                        "call_builtin print_f64 requires one f64 argument and returns void"
-                            .to_owned(),
-                    ));
-                }
-                self.stage_f64_argument(instr, 1, "call_builtin print_f64", 0)?;
-                self.load_host_argument_pair(A0, A1, 0);
-                self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_WRITE_F64);
             }
             "getchar" => {
                 if instr.dest.is_none() || instr.ty != "i64" || instr.srcs.len() != 1 {
@@ -3550,11 +3539,6 @@ fn max_host_argument_words(cir: &[CIRInstr]) -> usize {
     cir.iter()
         .filter_map(|instr| match instr.op.as_str() {
             "int_to_real" | "real_to_int_trunc" | "real_to_int_floor" => Some(2),
-            "call_builtin"
-                if instr.srcs.first().and_then(CIROperand::as_var) == Some("print_f64") =>
-            {
-                Some(2)
-            }
             op if op.ends_with("_f64")
                 && (op.starts_with("add_")
                     || op.starts_with("sub_")
