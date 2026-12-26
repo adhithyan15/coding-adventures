@@ -167,57 +167,106 @@ The code table is pre-initialized with `CLEAR_CODE` single-byte entries:
 
 After initialization, the next available code is `first_dynamic_code`.
 
-### 7.4 Encoder algorithm
+### 7.4 Code width
+
+GIF89a (Appendix F) starts at `lzw_minimum_code_size + 1` bits and adds one
+bit as soon as the table reaches a size the current width cannot express,
+up to a maximum of 12 bits. The **decoder's** table defines the width, because
+both sides must agree on the width of every code in the stream.
+
+Let `next_code` be the decoder's next free table slot *before* it reads a code.
+Then that code is
+
+```
+width = min(12, bit_length(next_code))
+```
+
+wide. Equivalently: after adding an entry, when `next_code` reaches
+`1 << code_size` and `code_size < 12`, increment `code_size`.
+
+Count the codes after a CLEAR from `k = 1` (the first literal). The decoder
+adds no entry for `k = 1` and one entry for each later code, so before reading
+code `k` its `next_code` is `first_dynamic_code + max(0, k - 2)`, capped at
+4096. The same formula gives the width of the CLEAR or EOI that ends the run.
+
+For `lzw_minimum_code_size = 2` (`first_dynamic_code = 6`):
+
+| k (code after CLEAR) | 1 | 2 | 3 | 4 | 5 | ... | 11 | 12 |
+|----------------------|---|---|---|---|---|-----|----|----|
+| `next_code` before   | 6 | 6 | 7 | 8 | 9 | ... | 15 | 16 |
+| width in bits        | 3 | 3 | 3 | 4 | 4 | ... | 4  | 5  |
+
+**The encoder is one entry ahead.** It adds an entry right after emitting a
+code, but the decoder can only add the matching entry after reading the *next*
+code. So the encoder widens when *its own* `next_code` **exceeds**
+`1 << code_size`, not when it reaches it.
+
+There is one catch at the end of the stream. The last data code adds no entry
+in the encoder, yet the decoder still adds one when it reads it (unless it was
+the only code since CLEAR). Before writing EOI the encoder must therefore widen
+if its `next_code >= 1 << code_size` (and `code_size < 12`).
+
+**Table full.** The table holds 4096 entries (codes 0..4095). Once
+`next_code = 4096` the decoder adds nothing more and keeps reading 12-bit
+codes until it sees CLEAR or EOI; an encoder may keep using a full table
+("deferred clear code"), so a decoder must accept that. This package's encoder
+does not defer: at its next mismatch it emits the pending code and then CLEAR,
+both 12 bits wide, and starts over.
+
+### 7.5 Encoder algorithm
 
 ```
 Initialize code table (CLEAR_CODE single-byte entries)
-Emit CLEAR_CODE
 code_size = lzw_minimum_code_size + 1
-code_table_max = 2^code_size - 1
+next_code = first_dynamic_code
+Emit CLEAR_CODE
 
+current_prefix = empty
 For each pixel p in the input:
-  If (current_prefix + p) is in the code table:
+  If current_prefix is empty:
+    current_prefix = {p}
+  Else if (current_prefix + p) is in the code table:
     current_prefix = (current_prefix + p)
   Else:
     Emit code for current_prefix
-    Add (current_prefix + p) to code table at next available code
-    If next_code > code_table_max:
-      If code_table_max < 4095:
+    If next_code < 4096:
+      Add (current_prefix + p) to the table at next_code
+      next_code += 1
+      If next_code > (1 << code_size) and code_size < 12:
         code_size += 1
-        code_table_max = 2^code_size - 1
-      Else:
-        Emit CLEAR_CODE
-        Reset code table to initial state
-        code_size = lzw_minimum_code_size + 1
+    Else:                                  # table full
+      Emit CLEAR_CODE
+      Reset code table, next_code and code_size
     current_prefix = {p}
 
-Emit code for current_prefix
+If current_prefix is not empty:
+  Emit code for current_prefix
+  If next_code >= (1 << code_size) and code_size < 12:
+    code_size += 1                         # for EOI
 Emit EOI_CODE
 ```
 
-Maximum table size: 4096 entries (12-bit codes). When the table is full,
-the encoder emits CLEAR_CODE and resets (table-full strategy).
-
-### 7.5 Decoder algorithm
+### 7.5.1 Decoder algorithm
 
 ```
 Initialize code table (CLEAR_CODE single-byte entries)
 code_size = lzw_minimum_code_size + 1
 next_code = first_dynamic_code
 
-Read first code; must be CLEAR_CODE → ignore and read next code
-prev_code = first non-CLEAR code
-Output code_table[prev_code]
+Read first code; must be CLEAR_CODE
+prev_code = none
 
 Loop:
-  Read code
+  Read code (code_size bits)
   If code == EOI_CODE: stop
   If code == CLEAR_CODE:
-    Reset code table
-    code_size = lzw_minimum_code_size + 1
-    next_code = first_dynamic_code
-    prev_code = read next code
-    Output code_table[prev_code]
+    Reset code table, next_code and code_size
+    prev_code = none
+    Continue
+  If prev_code is none:                    # first code of a run
+    code must be a literal (< CLEAR_CODE)
+    Output code_table[code]
+    prev_code = code
     Continue
 
   If code < next_code:
@@ -228,12 +277,16 @@ Loop:
     Error: invalid code
 
   Output entry
-  code_table[next_code] = code_table[prev_code] + [entry[0]]
-  next_code += 1
-  if next_code > 2^code_size and code_size < 12:
-    code_size += 1
+  If next_code < 4096:
+    code_table[next_code] = code_table[prev_code] + [entry[0]]
+    next_code += 1
+    If next_code == (1 << code_size) and code_size < 12:
+      code_size += 1
   prev_code = code
 ```
+
+The current implementation rejects a second CLEAR immediately after a CLEAR;
+that is tracked separately (issue #23229).
 
 ### 7.6 Bit packing
 
@@ -456,6 +509,9 @@ image-codec-gif/
 | `decode_truncated` | Data cut off in middle of image → Err |
 | `lzw_encode_decode_simple` | LZW round-trip for small sequences |
 | `lzw_code_size_grows` | Verify code width grows at correct threshold |
+| `lzw_width_reference` | Property: every code's width equals the §7.4 formula (mcs 2..8, CLEAR, table full) |
+| `interop_decode_fixtures` | Streams from independent encoders crossing 9, 10, 11, 12 bits and table-full decode exactly |
+| `interop_encoder_output` | Encoder output is read exactly by independent decoders over the same range |
 | `lzw_clear_code_resets` | CLEAR_CODE mid-stream resets and continues correctly |
 | `palette_exact_256` | 256 distinct colors → exact palette, no quantization |
 | `palette_overflow_quantizes` | >256 colors → quantization applied, round-trip close |
