@@ -158,11 +158,25 @@ fn limits_are_typed() {
     assert_eq!(run(&big).report.outcome, Outcome::Limit(Limit::Memory));
     let global = main_with("@g = internal global [100000000 x i64] 0", "  ret i64 0");
     unmodelled(&global);
-    // SM30: the heap this machine never collects is not the program's fault.
+    // A heap that fills the ceiling is the memory limit like any other. This
+    // machine never collects (SM30), so a program that only churns garbage
+    // ends here too.
     let heap = main_with(
         "declare i64 @__twig_gc_alloc(i64)",
         "  br label %l\nl:\n  %p = call i64 @__twig_gc_alloc(i64 4096)\n  br label %l",
     );
     let roomy = Limits { steps: 1_000_000, ..LIMITS };
-    assert_eq!(run_with(&heap, b"", roomy).report.outcome, Outcome::Unmodelled("no-gc".into()));
+    assert_eq!(run_with(&heap, b"", roomy).report.outcome, Outcome::Limit(Limit::Memory));
+}
+
+/// A format shorter than `%lld` is read only up to where it differs: it is a
+/// format this machine does not model, not an out-of-bounds read.
+#[test]
+fn a_short_printf_format_is_unmodelled() {
+    for (len, text) in [(3, "%d\\00"), (1, "\\00"), (3, "%s\\00")] {
+        let top = format!("@f = private constant [{len} x i8] c\"{text}\"\ndeclare i32 @printf(ptr, ...)");
+        let ran = run(&main_with(&top, "  %r = call i32 (ptr, ...) @printf(ptr @f, i64 1)\n  ret i64 0"));
+        let what = "a printf format other than %lld".to_string();
+        assert_eq!(ran.report.outcome, Outcome::Unmodelled(what), "{text}");
+    }
 }

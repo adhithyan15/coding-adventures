@@ -115,7 +115,7 @@ fn an_impossible_allocation_is_a_limit_however_large_the_budget() {
             "declare i64 @__twig_alloc_bytes(i64)",
             &format!("  %p = call i64 @__twig_alloc_bytes(i64 {size})\n  ret i64 0"),
         );
-        assert_eq!(run_with(&text, b"", limits).report.outcome, Outcome::Unmodelled("no-gc".into()), "{size}");
+        assert_eq!(run_with(&text, b"", limits).report.outcome, Outcome::Limit(Limit::Memory), "{size}");
     }
     let text = main_with("", "  %p = alloca [4294967296 x i8]\n  ret i64 0");
     let small = Limits { memory: 1 << 20, ..limits };
