@@ -1,0 +1,14 @@
+[package]
+name = "printer-probe"
+version = "0.1.0"
+edition = "2021"
+description = "Which label printer is attached, what state it is in, and typed advice on what would fix it"
+license = "MIT"
+
+[dependencies]
+device-identity = { path = "../device-identity" }
+host-ports = { path = "../host-ports" }
+brother-ql-raster = { path = "../brother-ql-raster" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

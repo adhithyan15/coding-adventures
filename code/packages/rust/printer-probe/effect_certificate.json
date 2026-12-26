@@ -1,0 +1,27 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/printer-probe",
+  "source_digest": "21a15665bcec97b38754dc3d665f0b5f07d928e01fd9d07f6bb3a61e56432bed",
+  "manifest_digest": "a83f42f3a4ce5f7f4543d02d63865ac5368e2d8bb1356246f0fe4b97a4a7c436",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "code",
+      "signature": "pub const fn code(&self) -> &'static str",
+      "effects": []
+    },
+    {
+      "name": "model",
+      "signature": "pub const fn model(&self) -> Option<&'static str>",
+      "effects": []
+    },
+    {
+      "name": "probe",
+      "signature": "pub fn probe(devices: &[UsbFacts]) -> Report",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

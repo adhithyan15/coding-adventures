@@ -147,19 +147,60 @@ mid-probe. Proofs: none. Coverage 95%.
 ## Probe and guidance
 
 Hosts must not hard-code printer instructions or printer logic. The crate
-`printer-probe` is the one thing every host runs (a Linux service, Android, browser,
-later Windows and macOS). It takes transport-neutral USB facts, the
-`host-ports` `UsbFacts` type (ids, classes,
-interfaces, maker and product names, the 1284 device ID, an optional status
-reply) for every attached device and returns one report: `none`, `supported`,
-`wrong_mode`, `needs_attention` or `unsupported`, with an ordered list of typed
+`printer-probe` is the one thing every host runs. It takes transport-neutral
+USB facts, the `host-ports` `UsbFacts` type (ids, classes, interfaces, maker
+and product names, the 1284 device ID, an optional status reply) for every
+attached device and returns one report: `none`, `supported`, `wrong_mode`,
+`needs_attention`, `unsupported` or `several`, with an ordered list of typed
 advice values, `can_print` and which device it means. It holds no user-facing
 text: the caller words the advice. Model-specific ids and the advice each model
-needs live in its tables. There is no serial number field, and no `Debug` output
-of the facts or the report contains the serial the device ID declares, even
-when that ID is malformed (DIO06, "Serial numbers"). `ready` is true
-only after a clean status reply; `can_print` without one means "may try", and
-the print session still asks for status before the first job byte. Only the
-QL-800 can print; QL-810W and QL-820NWB product ids are unverified. A Brother
-disk with no printer interface is `wrong_mode` even when its product id is
-unknown. Talking to the printer stays with the link layer (`device-link`).
+needs live in its tables. `ready` is true only after a clean status reply;
+`can_print` without one means "may try", and the print session still asks for
+status before the first job byte. Only the QL-800 can print; QL-810W and
+QL-820NWB product ids are unverified. A disk of the same maker with no printer
+interface is `wrong_mode` even when its product id is unknown.
+
+### Refusing
+
+Anything unclear chooses no dialect: another maker; a product id and a device
+ID that name different models (a model named by the device ID is only compared,
+through `ModelKey`); a device ID that was cut before it named a model, or
+cannot be read; a disk face and a printer face together; no printer-class
+interface of subclass 1; a status reply from another model code, unreadable, or
+reporting a problem; a failed status request; two or more printable models
+attached. The loaded roll is any continuous width the encoder has a layout for;
+its width is reported. Die-cut media is `wrong_media`.
+
+### Read only
+
+`probe` does no I/O. `probe_asking` may send one thing: the status request
+`ESC i S`, as a `StatusQuery` value that cannot be made outside the crate,
+through an injected `StatusPort`. It is sent once, only when exactly one
+printable model in printer mode is attached and no status was given for it. It
+is not preceded by the flush and reset of the print dialect (PRN04), so a
+printer holding half a job may not answer; that reads as `no_reply`. Not yet
+tried on hardware. Longer exchanges stay with the link layer (`device-link`).
+
+### Privacy
+
+There is no serial number field. Device model text is never matched by reading
+it, and appears only as the name of an unknown device, after
+`device_identity::admit_name`, in a type `Debug` does not print.
+
+### Probe properties
+
+| ID | Property | Defect it falsifies |
+|---|---|---|
+| PP-P1 | only the table's maker can print | any vendor is ours |
+| PP-P2 | printing needs a printer interface | interface not required |
+| PP-P3 | names that disagree, or an ID that cannot be read, choose nothing | disagreement allowed; unreadable ID ignored |
+| PP-P4 | a reply from another model code chooses nothing | reply model ignored |
+| PP-P5 | two printable printers choose neither | first one picked |
+| PP-P6 | a reply that cannot be read stops printing | bad reply taken as ready |
+| PP-P7 | an error bit or a printing phase stops printing | problems ignored |
+| PP-P8 | the loaded roll is judged by the encoder | die-cut accepted; one width only |
+| PP-P9 | a disk cannot print and says how to leave | a disk may print |
+| PP-P10 | no answer holds text that identifies the unit | names not scrubbed |
+| PP-P11 | only the status request is ever asked to be written | query also prints |
+| PP-P12 | only the one printer is asked, once | every device asked |
+| PP-P13 | a failed request stops printing | failure ignored |
