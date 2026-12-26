@@ -32,7 +32,7 @@ public data and may take data-dependent time.
 
 | Weakness | Where it applied | Defence | Evidence | What is not covered |
 |----------|------------------|---------|----------|---------------------|
-| CWE-208 observable timing discrepancy; CWE-385 covert timing channel | scalar multiplication, reduction and `r + k*a` mod L, field reduction | fixed 4-bit window with a full table scan, fixed-round mod L, mask selects behind `black_box`, fixed inversion chain, `#![forbid(unsafe_code)]` | equivalence tests against the old code; operation-trace test (field operations identical across secrets, with a negative control) | `black_box` is best effort, so a new compiler or target needs re-inspection; the trace test does not see the mod L loop; assumes constant-time integer multiply; no power or speculative-execution defence; secrets are not wiped; message length is public |
+| CWE-208 observable timing discrepancy; CWE-385 covert timing channel | scalar multiplication, reduction and `r + k*a` mod L, field reduction | fixed 4-bit window with a full table scan, fixed-round mod L, mask selects behind `black_box`, fixed inversion chain, `#![forbid(unsafe_code)]` | equivalence tests against the old code; operation-trace test (field operations identical across secrets, with a negative control); source check that field reduction has no branch | `black_box` is best effort, so a new compiler or target needs re-inspection; the trace test does not see the mod L loop, so putting a branch back into it would not be caught by tests; the source check on field reduction sees only branches written there, not ones the compiler emits, a secret-indexed lookup, or a branching library call; assumes constant-time integer multiply; no power or speculative-execution defence; secrets are not wiped; message length is public |
 
 `sign` uses only the seed half of the 64-byte secret key and derives the public
 key from it, ignoring the stored copy. Trusting a substituted copy would sign
@@ -57,4 +57,4 @@ cargo test -v
 
 All five Ed25519 test vectors of RFC 8032 Section 7.1 are included, plus field
 arithmetic, point operation, encoding/decoding, rejection, and constant-time
-equivalence and operation-trace tests.
+equivalence, operation-trace and source-check tests.

@@ -1414,6 +1414,66 @@ mod tests {
                 None => assert_eq!(got, [low, MASK51, MASK51, MASK51, MASK51]),
             }
         }
+
+        // The case that needs two carry passes. This value is
+        // 2^255 + 2^103 - 1, which is 2^103 + 18 mod p. One pass leaves limb 1
+        // at exactly 2^51, and `to_bytes` would then OR it into limb 2's lowest
+        // bit, which is already set, and lose it.
+        let mut expected = [0u8; 32];
+        expected[0] = 18;
+        expected[12] = 0x80; // bit 103
+        assert_eq!(Fe([MASK51, MASK51, 1, 0, 1 << 51]).to_bytes(), expected);
+    }
+
+    /// The operations that would let time depend on a value, found in Rust
+    /// source text once `//` comments are removed.
+    fn branches_in(source: &str) -> Vec<&'static str> {
+        let code: String = source
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let words: Vec<&str> = code
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .collect();
+        let mut found: Vec<&'static str> = ["if", "match", "while", "return", "break"]
+            .into_iter()
+            .filter(|word| words.contains(word))
+            .collect();
+        found.extend(
+            ["&&", "||", "?;"]
+                .into_iter()
+                .filter(|op| code.contains(op)),
+        );
+        found
+    }
+
+    /// The operation trace cannot see a branch written inside `reduce` or its
+    /// select: both arms can record the same operations. So read the source.
+    #[test]
+    fn field_reduce_is_written_without_branches() {
+        let source = include_str!("lib.rs");
+        let between = |from: &str, to: &str| {
+            let start = source.find(from).expect("start marker");
+            let length = source[start..].find(to).expect("end marker");
+            &source[start..start + length]
+        };
+        // `reduce`, `select` and `carry` of `Fe`, then the mask they rely on.
+        let arithmetic = between("\n    fn reduce(&self) -> Fe {", "\n    fn add(&self");
+        let mask = between("\nfn ct_mask(", "\n}\n");
+        assert!(arithmetic.contains("fn select(") && arithmetic.contains("fn carry("));
+        assert_eq!(branches_in(arithmetic), Vec::<&str>::new());
+        assert_eq!(branches_in(mask), Vec::<&str>::new());
+
+        // The check itself notices a branch, and ignores one only mentioned.
+        assert_eq!(
+            branches_in("let x = if borrow < 0 { t } else { d };"),
+            ["if"]
+        );
+        assert_eq!(
+            branches_in("// if d is negative\nlet x = d;"),
+            Vec::<&str>::new()
+        );
     }
 
     #[test]
