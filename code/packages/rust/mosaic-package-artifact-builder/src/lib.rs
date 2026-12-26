@@ -801,8 +801,16 @@ fn compose_component_with_model_and_style_options(
     style_options: &StyleCompositionOptions<'_>,
     local_package: Option<(&str, &[String])>,
 ) -> Result<ComposedComponent, BuildError> {
-    let mut layout = moslayout_compiler::compile(mll_src, Some(&model.descriptor_json))
-        .map_err(|errs| pipeline_err(component, &errs[0]))?;
+    // A package's layouts may mount its other exports by bare name.
+    let siblings: HashSet<String> = local_package
+        .map(|(_, exports)| exports.iter().cloned().collect())
+        .unwrap_or_default();
+    let mut layout = moslayout_compiler::compile_with_components(
+        mll_src,
+        Some(&model.descriptor_json),
+        &siblings,
+    )
+    .map_err(|errs| pipeline_err(component, &errs[0]))?;
     if let Some((package_name, package_exports)) = local_package {
         qualify_local_component_references(
             &mut layout.def.root,
@@ -10391,8 +10399,13 @@ fn collect_dependency_component_style_parts(
 
     let mosmodel_out =
         mosmodel_compiler::compile(&mil_src).map_err(|errs| pipeline_err(component, &errs[0]))?;
-    let mut layout_out = moslayout_compiler::compile(&mll_src, Some(&mosmodel_out.descriptor_json))
-        .map_err(|errs| pipeline_err(component, &errs[0]))?;
+    let siblings: HashSet<String> = manifest.components.exports.iter().cloned().collect();
+    let mut layout_out = moslayout_compiler::compile_with_components(
+        &mll_src,
+        Some(&mosmodel_out.descriptor_json),
+        &siblings,
+    )
+    .map_err(|errs| pipeline_err(component, &errs[0]))?;
 
     let mut dependency_parts = collect_dependency_style_parts(
         owner_component,

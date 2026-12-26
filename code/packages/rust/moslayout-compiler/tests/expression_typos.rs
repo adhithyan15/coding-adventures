@@ -1,17 +1,18 @@
 //! No typo in a name the pilot layouts write gets past the layout compiler
-//! (UI29 §3.4, #23011, after UI94 Claim T).
+//! (UI29 §2.5 and §3.4, #23011 and #23294, after UI94 Claim T).
 //!
 //! The layouts and interfaces of the three UI95 pilot components (Button,
 //! SegmentedControl, Accordion) are copied into `tests/fixtures/pilots`, so
-//! the walk is self-contained. At every place a layout writes a slot, an
-//! emit, a `For` binding, `true` or `false`, the name is edited and the
-//! layout recompiled: the compile must fail.
+//! the walk is self-contained. At every place a layout writes a node tag, a
+//! prop name, a slot, an emit, a `For` binding, `true` or `false`, the name is
+//! edited and the layout recompiled: the compile must fail.
 //!
 //! Three kinds of edit leave a layout that names nothing unbound, and are
 //! counted apart, never silently:
 //!
 //! - **another name**: the edit spells a different declared name (`header` to
-//!   `headers`). Only a type check could object;
+//!   `headers`), or another tag, or another prop of the same node. Only a type
+//!   check could object;
 //! - **a number**: a one-character binding replaced by a digit (`bodies[i]`
 //!   to `bodies[1]`);
 //! - **the same binding**: a `For` declaration that changes only the case of
@@ -23,7 +24,7 @@
 
 use std::collections::BTreeSet;
 
-use moslayout_compiler::{compile, tokenize};
+use moslayout_compiler::{compile, tokenize, NODE_ROSTER};
 
 const PILOTS: [(&str, &str, &str); 3] = [
     (
@@ -45,12 +46,14 @@ const PILOTS: [(&str, &str, &str); 3] = [
 
 const ALPHABET: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_#.";
 
-/// Where one name is written: byte offset, the name, and whether this is a
-/// `For`'s `as:` / `index:` declaring it.
+/// Where one name is written: byte offset, the name, whether this is a
+/// `For`'s `as:` / `index:` declaring it, and, for a tag or a prop name, the
+/// other names that are valid there.
 struct Place {
     at: usize,
     name: String,
     declares: bool,
+    roster: Option<BTreeSet<String>>,
 }
 
 /// The name an emitter declares for a binder written `name`.
@@ -92,35 +95,61 @@ fn camel(name: &str) -> String {
     out
 }
 
-/// Every occurrence of a declared name or a boolean literal, found with the
-/// compiler's own lexer, so comments are not names. A word followed by `:` is
-/// a property name, which the layout compiler has no roster for.
+/// Every node tag, prop name, declared name and boolean literal, found with
+/// the compiler's own lexer, so comments are not names.
+///
+/// A tag is a NAME outside every `( … )` that is neither a part name nor the
+/// component name; a prop name is a word followed by `:` just after `(` or
+/// `,`.
 fn places(mll: &str, names: &BTreeSet<String>) -> Vec<Place> {
     let starts: Vec<usize> = std::iter::once(0)
         .chain(mll.match_indices('\n').map(|(i, _)| i + 1))
         .collect();
+    let tags: BTreeSet<String> = NODE_ROSTER.iter().map(|(t, _)| t.to_string()).collect();
     let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut previous = String::new();
+    let mut tag = String::new();
     for token in tokenize(mll).expect("pilot lexes") {
-        if !(names.contains(&token.value) || matches!(token.value.as_str(), "true" | "false")) {
-            continue;
+        let before_token = std::mem::replace(&mut previous, token.value.clone());
+        match token.value.as_str() {
+            "(" => depth += 1,
+            ")" => depth = depth.saturating_sub(1),
+            _ => {}
         }
         let line_start = starts[token.line - 1];
         let at = line_start
             + mll[line_start..]
                 .chars()
-                .take(token.column - 1)
+                .take(token.column.saturating_sub(1))
                 .map(char::len_utf8)
                 .sum::<usize>();
-        assert_eq!(&mll[at..at + token.value.len()], token.value);
-        if mll[at + token.value.len()..].trim_start().starts_with(':') {
+        if !token.value.starts_with(|c: char| c.is_ascii_alphabetic()) {
             continue;
         }
-        let before = mll[..at].trim_end();
-        out.push(Place {
+        assert_eq!(&mll[at..at + token.value.len()], token.value);
+        let followed_by_colon = mll[at + token.value.len()..].trim_start().starts_with(':');
+        let place = |roster| Place {
             at,
-            name: token.value,
-            declares: before.ends_with("as:") || before.ends_with("index:"),
-        });
+            name: token.value.clone(),
+            declares: false,
+            roster,
+        };
+        if depth == 0 && tags.contains(&token.value) && before_token != "[" {
+            tag = token.value.clone();
+            out.push(place(Some(tags.clone())));
+        } else if followed_by_colon && matches!(before_token.as_str(), "(" | ",") {
+            let row = NODE_ROSTER.iter().find(|(t, _)| *t == tag).expect("tag").1;
+            out.push(place(Some(row.iter().map(|p| p.to_string()).collect())));
+        } else if !followed_by_colon
+            && (names.contains(&token.value) || matches!(token.value.as_str(), "true" | "false"))
+        {
+            let before = mll[..at].trim_end();
+            out.push(Place {
+                declares: before.ends_with("as:") || before.ends_with("index:"),
+                ..place(None)
+            });
+        }
     }
     out
 }
@@ -203,25 +232,38 @@ fn walk(edits: fn(&str) -> BTreeSet<String>, at_least: usize) {
         let names = declared(mil, mll);
         let places = places(mll, &names);
         assert!(!places.is_empty(), "{component}");
+        let (rostered, named): (Vec<&Place>, Vec<&Place>) =
+            places.iter().partition(|p| p.roster.is_some());
+        assert!(!rostered.is_empty() && !named.is_empty(), "{component}");
 
         // Each work item is the text replaced and its replacement. Where a
         // name is indexed, the index is also respelt as a string.
-        let mut work: Vec<(usize, usize, String, bool)> = Vec::new();
-        for Place { at, name, declares } in &places {
+        let mut work: Vec<(usize, usize, String, bool, &BTreeSet<String>)> = Vec::new();
+        for Place {
+            at,
+            name,
+            declares,
+            roster,
+        } in &places
+        {
+            let valid = roster.as_ref().unwrap_or(&names);
             for edited in edits(name) {
-                work.push((*at, name.len(), edited, *declares));
+                work.push((*at, name.len(), edited, *declares, valid));
+            }
+            if roster.is_some() {
+                continue;
             }
             let rest = &mll[at + name.len()..];
             if rest.starts_with('[') {
                 let end = rest.find(']').expect("closed index") + 1;
                 let whole = &mll[*at..at + name.len() + end];
-                work.push((*at, whole.len(), format!("{whole}[\"x\"]"), false));
-                work.push((*at, whole.len(), format!("{name}[\"x\"]"), false));
+                work.push((*at, whole.len(), format!("{whole}[\"x\"]"), false, valid));
+                work.push((*at, whole.len(), format!("{name}[\"x\"]"), false, valid));
             }
         }
 
         let mut tally = Tally::default();
-        for (at, len, edited, declares) in work {
+        for (at, len, edited, declares, valid) in work {
             let mut changed = mll.to_string();
             changed.replace_range(at..at + len, &edited);
             tally.tried += 1;
@@ -229,7 +271,7 @@ fn walk(edits: fn(&str) -> BTreeSet<String>, at_least: usize) {
                 tally.refused += 1;
             } else if declares && bound(&edited) == bound(&mll[at..at + len]) {
                 tally.same_binding += 1;
-            } else if names.contains(&edited) {
+            } else if valid.contains(&edited) {
                 tally.other_name += 1;
             } else if edited.bytes().all(|b| b.is_ascii_digit()) {
                 tally.number += 1;
@@ -240,9 +282,10 @@ fn walk(edits: fn(&str) -> BTreeSet<String>, at_least: usize) {
             }
         }
         println!(
-            "{component}: {} places, {} edits, {} refused, {} another name, {} a number, \
+            "{component}: {} places ({} tag or prop), {} edits, {} refused, {} another name, {} a number, \
              {} the same binding, {} survivors",
             places.len(),
+            rostered.len(),
             tally.tried,
             tally.refused,
             tally.other_name,

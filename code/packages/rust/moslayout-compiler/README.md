@@ -15,35 +15,35 @@ arranged in space, and how do they wire to the component's slots?*
 
 ## Primitives
 
-| Name     | Children? | Props                                                |
-|----------|-----------|------------------------------------------------------|
-| `Box`    | yes       | `direction`, `align`, `justify`, `wrap`, `grow`, …  |
-| `Row`    | yes       | same (direction fixed to row)                        |
-| `Column` | yes       | same (direction fixed to column)                     |
-| `Text`   | no        | `slot: <name>` or `content: slot: <name>`            |
-| `Image`  | no        | `slot: <name>` or `source: slot: <name>`             |
-| `Spacer` | no        | optional `grow: <number>`                            |
-| `Grid`   | no        | `headers: slot: <name>`, `rows: slot: <name>`        |
+Node tags and prop names form a closed roster (`NODE_ROSTER`, quoted and
+pinned by UI29 §2.5). It lists only what an emitter reads.
+
+- A tag that is not on the roster must be `pkg::P::C` or a sibling component
+  passed to `compile_with_components` / `validate_with_components`;
+  otherwise `ErrorKind::UnknownPrimitive`.
+- A prop a tag does not list is `ErrorKind::UnknownProp`. Visual nodes also
+  take the UI36 size props, `background` and `state-when-<state>`; a generic
+  container with an emit reference takes the emit's parameter names (UI37).
+- Both suggest the nearest valid name. Neither needs an interface.
+- Call-site props of `pkg::P::C` are checked by `mosaic-package-resolver`.
+
+| Name     | Children? | Common props                                |
+|----------|-----------|---------------------------------------------|
+| `Box`    | yes       | `onClick`, `onTap`, `width`, `height`, …    |
+| `Row`    | yes       | same                                        |
+| `Column` | yes       | same                                        |
+| `Text`   | no        | `content:`                                  |
+| `Image`  | no        | `source:`                                   |
+| `Spacer` | no        |                                             |
 
 ## Syntax
 
 ```mll
-layout Grid {
+layout Card {
   Column [ root ] {
-    Grid [ cell-grid ] (
-      headers: slot: column-headers ,
-      rows:    slot: viewport-rows
-    )
+    Text [ title ] ( content: slot: title )
   }
 }
-```
-
-**Prop shorthand** — For single-slot leaf nodes, the prop name can be omitted:
-
-```mll
-Text [ label ] ( slot: display-name )
-// equivalent to:
-Text [ label ] ( content: slot: display-name )
 ```
 
 **Default authored children** — A reusable component with a `node` or
@@ -78,7 +78,8 @@ println!("{}", out.part_map_json);
 - `interface_json` — optional descriptor JSON from `mosmodel-compiler`; when
   supplied, all slot/emit references are validated against the declared interface,
   and every bare name in a name-reference position (`Text ( content: hello )`)
-  must be an enclosing `For`'s `as:`/`index:` or a declared slot, else
+  must be an enclosing `For`'s `as:`/`index:` or a declared slot, spelt
+  exactly (kebab or camelCase, never case-folded), else
   `ErrorKind::UnboundName` (UI29 §3.4). Literal positions (`true`/`false`,
   `KEYWORD_LITERAL_PROPS`), `For`/`If`/`Else` props and component call sites
   are exempt. Without an interface the check is skipped.

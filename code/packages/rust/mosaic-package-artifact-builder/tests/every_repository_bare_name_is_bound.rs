@@ -1,5 +1,6 @@
 //! Repository guard: no layout in the repository relies on an unbound bare
-//! name (UI29 §3.4, "A bare name must be bound"; backlog 6f1p).
+//! name (UI29 §3.4, "A bare name must be bound"; backlog 6f1p), or on a tag
+//! or prop name off the closed roster (UI29 §2.5, #23294).
 //!
 //! A bare NAME prop value (`Text ( content: hello )`) is a variable read on
 //! every backend. The layout validator now rejects one that no enclosing
@@ -16,9 +17,10 @@
 //!    call site, which the authored check skips, is found: after inlining
 //!    it sits in the callee's primitives in the consumer's scope.
 //!
-//! Only `UnboundName` failures count. A layout that fails for another reason
-//! is its own build's business, and is skipped; the count assertions catch a
-//! walk that skips everything.
+//! Only name failures count: `UnboundName`, `UnknownPrimitive`,
+//! `UnknownProp`, and a call-site prop the component does not declare. A
+//! layout that fails for another reason is its own build's business, and is
+//! skipped; the count assertions catch a walk that skips everything.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -88,9 +90,10 @@ fn every_authored_layout_binds_every_bare_name() {
         let source = fs::read_to_string(layout_path).unwrap();
         checked += 1;
         if let Err(errors) = moslayout_compiler::compile(&source, Some(&model.descriptor_json)) {
+            use moslayout_compiler::ErrorKind::{UnboundName, UnknownPrimitive, UnknownProp};
             for error in errors
                 .iter()
-                .filter(|e| e.kind == moslayout_compiler::ErrorKind::UnboundName)
+                .filter(|e| matches!(e.kind, UnboundName | UnknownPrimitive | UnknownProp))
             {
                 failures.push(format!("{}:\n  {error}", layout_path.display()));
             }
@@ -103,7 +106,7 @@ fn every_authored_layout_binds_every_bare_name() {
     );
     assert!(
         failures.is_empty(),
-        "layouts with an unbound bare name:\n{}",
+        "layouts with an unbound or unknown name:\n{}",
         failures.join("\n")
     );
 }
@@ -167,7 +170,14 @@ fn every_composed_export_binds_every_bare_name() {
                     Ok(_) => composed += 1,
                     Err(error) => {
                         let error = error.to_string();
-                        if error.contains("UnboundName") {
+                        let names = [
+                            "UnboundName",
+                            "UnknownPrimitive",
+                            "UnknownProp",
+                            // `UnknownSlotBinding`, as the resolver words it.
+                            "declares no slot or emit",
+                        ];
+                        if names.iter().any(|name| error.contains(name)) {
                             failures.push(format!("{}:\n  {error}", layout_path.display()));
                         }
                     }
@@ -182,7 +192,7 @@ fn every_composed_export_binds_every_bare_name() {
     );
     assert!(
         failures.is_empty(),
-        "composed layouts with an unbound bare name:\n{}",
+        "composed layouts with an unbound or unknown name:\n{}",
         failures.join("\n")
     );
 }

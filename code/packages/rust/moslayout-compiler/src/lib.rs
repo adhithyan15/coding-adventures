@@ -32,18 +32,12 @@
 //!
 //! # Primitives
 //!
-//! | Name    | Children? | Props                                      |
-//! |---------|-----------|---------------------------------------------|
-//! | `Box`   | yes       | direction, align, justify, wrap, grow, etc. |
-//! | `Row`   | yes       | same as Box (direction fixed to row)        |
-//! | `Column`| yes       | same as Box (direction fixed to column)     |
-//! | `Text`  | no        | `slot: <name>` (must be text-typed)         |
-//! | `Image` | no        | `slot: <name>` (must be image-typed)        |
-//! | `Spacer`| no        | optional `grow: <number>`                   |
-//! | `Grid`  | no        | `headers: slot: <name>`, `rows: slot: <name>`, … |
-//! | `For`   | yes       | `each: <expr>` (slot ref or expression), `as: <NAME>`, `index: <NAME>?` (UI29 §3.1, §3.3) |
-//! | `If`    | yes       | `when: <expr>` (slot ref or expression) (UI29 §3.2, §3.3) |
-//! | `Else`  | yes       | no props; must follow an `If` sibling (UI29 §3.2) |
+//! The node tags and the props each takes are a closed roster, [`NODE_ROSTER`]
+//! (UI29 §2.5): `Box`, `Row`, `Column`, `Text`, `Image`, the `Host*` widgets,
+//! the control-flow nodes `For` / `If` / `Else`, and so on. A tag off the
+//! roster must be `pkg::P::C` or a sibling component named to
+//! [`compile_with_components`]; anything else, and any prop a tag does not
+//! list, is a compile error with the nearest valid name.
 //!
 //! # Quick start
 //!
@@ -51,12 +45,9 @@
 //! use moslayout_compiler::compile;
 //!
 //! let layout_src = r#"
-//!   layout Grid {
+//!   layout Card {
 //!     Column [ root ] {
-//!       Grid [ cell-grid ] (
-//!         headers: slot: column-headers ,
-//!         rows:    slot: viewport-rows
-//!       )
+//!       Text [ title ] ( content: slot: title )
 //!     }
 //!   }
 //! "#;
@@ -74,161 +65,18 @@ use std::collections::{HashMap, HashSet};
 mod _grammar;
 
 // ===========================================================================
-// The valid primitive node names — validated semantically, not in the grammar.
+// The closed roster of node tags and prop names — checked semantically, not in
+// the grammar. See `roster.rs` and UI29 §2.5.
 // ===========================================================================
 
-/// The set of built-in layout primitives.
-///
-/// Everything else at a node position is either a component reference (upper-
-/// case first letter) or a compile error (unknown identifier).
-///
-/// UI29 §2.1 froze the kernel at 15 primitives. `For` is one of the two
-/// meta-primitives in that set (the other is `If`, landing in U29-G2).
-///
-/// **U29-X1 milestone (PR landing this comment block):** the legacy
-/// `Grid` built-in primitive has been removed. It survived through
-/// UI31-L10 as a backwards-compat shim for VisiCalc's pre-UI28-1
-/// Grid.{desktop,touch}.mll, and through UI28-1 v0.2.0 as a "just
-/// in case some demo we forgot still uses it" safety net. Both of
-/// those reasons are gone now:
-///
-///   - mosaic-pkg-grid v0.2.0 (#4408) ships the userland Grid
-///     composition that proves Cell-and-Column userland composition
-///     end-to-end.
-///   - VisiCalc's Grid.{desktop,touch}.mll (#4411) was rewired to
-///     use the v0.2.0 composition shape directly (inlined until the
-///     cross-package resolver lands).
-///   - A grep across the entire repo confirms ZERO `.mll` files use
-///     `Grid` as a tag — the primitive is dead in the source layer.
-///
-/// Per-emitter `"Grid" => ...` special-case dispatch is now dead
-/// code; a follow-up PR will sweep it. This PR removes the
-/// registration so any future use of `Grid` resolves as a userland
-/// component reference (matching the userland v0.2.0 package).
-#[allow(dead_code)] // retained as API surface / scaffolding
-const PRIMITIVES: &[&str] = &[
-    "Box",
-    "Row",
-    "Column",
-    "Text",
-    "Image",
-    "Spacer",
-    // Extended set from earlier specs (kept for completeness):
-    "Scroll",
-    "Divider",
-    "Stack",
-    "Icon",
-    // U29-G1 — control-flow meta-primitive. See `validate_for_node` for the
-    // prop contract (`each:`, `as:`, optional `index:`).
-    "For",
-    // U29-G2 — conditional meta-primitives. `If` carries the `when:` prop;
-    // an `Else` sibling (no props) immediately following an `If` declares
-    // the negative branch. Pairing into a single IR node is a follow-up
-    // (currently both nodes coexist as siblings in `children`).
-    "If",
-    "Else",
-    // UI29 §2.1 / UI29-1 / UI29-2 / UI29-3 / UI29-4 / UI38 — host primitives. Each
-    // lowers to the host platform's native widget (DOM <input>,
-    // SwiftUI TextField, Qt TextInput, etc.). HostDialog (UI29-1) is
-    // the 16th kernel primitive, added after mosaic-pkg-dialog v0.1.0
-    // exposed the need for a native dialog primitive with modal/focus/
-    // top-layer/accessibility semantics that composition cannot
-    // provide.
-    // HostCheckbox and HostRadio (UI29-2) are the 17th and 18th,
-    // added after mosaic-pkg-toolkit's Checkbox/Radio were found to
-    // be fake HostButton wrappers — losing native a11y role,
-    // checked-state visuals (tri-state, focus ring), and keyboard
-    // semantics that only the platform's real checkbox/radio widget
-    // provides.
-    // HostLink, HostTooltip, and HostNumberInput (UI29-4) are the
-    // 19th, 20th, and 21st. HostLink closes the only remaining fake-
-    // X pattern in the toolkit (Breadcrumb + Nav fake `<a>` via
-    // HostButton, losing role="link", Ctrl-click new-tab, visited-
-    // state). HostTooltip wraps a single child with a platform-native
-    // hover/long-press tooltip with proper aria-describedby wiring.
-    // HostNumberInput exposes numeric-only entry with mobile numeric
-    // keyboard, ± stepper buttons (Qt SpinBox / WinUI NumberBox), and
-    // min/max validation. See code/specs/UI29-4-form-and-nav-
-    // candidates-survey.md for the full inclusion-criteria audit.
-    // HostSlider (UI29-3) preserves the platform slider's adjustable
-    // accessibility role, announced range/value, keyboard increments,
-    // pointer/touch drag behavior, and native thumb/track rendering.
-    // HostSwitch (UI38) preserves the platform switch role, announced
-    // on/off state, keyboard/touch behavior, and native track/thumb rendering.
-    "HostInput",
-    "HostButton",
-    "HostTable",
-    "HostScroll",
-    "HostDialog",
-    // Typed native composition boundary for host-supplied `node` slots.
-    "HostSurface",
-    "HostCheckbox",
-    "HostRadio",
-    "HostLink",
-    "HostTooltip",
-    "HostNumberInput",
-    "HostSlider",
-    "HostSwitch",
-    // UI31 — `HostTable` sibling primitives. Recognised by the React
-    // emitter's HostTable dispatcher pre-UI31; promoting to PRIMITIVES
-    // here so the parser stops routing them through the unknown-
-    // component-reference fallback path and so future backends'
-    // emitters can match on them directly. See
-    // `code/specs/UI31-host-table.md` §2 for the structural shape.
-    "HostTableColGroup",
-    "HostTableHead",
-    "HostTableBody",
-    "HostTableFoot",
-    "Col",
-    // UI35 — the drag-and-drop family. Before this the kernel had **no**
-    // drag primitive of any kind, so "drag a card to another column" —
-    // the defining gesture of board software — could not be expressed in
-    // a `.mll` at all. Composition cannot supply it: each platform has
-    // its own native drag system (HTML pointer events, SwiftUI
-    // `.draggable`/`.dropDestination`, Compose dragAndDropSource/Target,
-    // QDrag, Flutter Draggable/DragTarget, WinUI CanDrag/Drop), and the
-    // keyboard-equivalent path, screen-reader announcements, and touch
-    // support that make dragging usable are per-platform concerns an
-    // author cannot re-derive. Two primitives because a drag has two
-    // ends — a card is typically both. See
-    // `code/specs/UI35-host-drag-drop.md`.
-    "HostDraggable",
-    "HostDropTarget",
-    // UI39 — the kernel drawing primitive. Before this, nothing in the
-    // kernel could draw an actual shape: `Icon` is a catalog lookup
-    // (FontIcon/SF Symbols/Material Icons/a CSS icon-font class), never
-    // real geometry. `Path` fills that gap with four parametric shape
-    // kinds (`circle`/`line`/`curve`/`arc`, selected by a `kind:` prop) —
-    // deliberately not an arbitrary SVG path-data string or a structured
-    // path-command list; see UI39 §3.1 for why. It reuses the existing
-    // `background`/`border-color`/`border-width` style props for
-    // fill/stroke rather than adding new ones (UI39 §3.2).
-    "Path",
-    // #13176 — `HostProgressRing` preserves the platform's native
-    // determinate progress-ring role (`progressbar`, announced
-    // `aria-valuenow`/value-changed live region), the real
-    // accessibility surface a `Box`+`Box` CSS conic-gradient trick
-    // (the web-only donut TaskApp's ring used before this) can't
-    // provide on native backends at all — those backends silently
-    // ignore a slot-bound `background` on a plain `Box`. Leaf
-    // primitive, no children, like `Icon`/`HostSlider`.
-    "HostProgressRing",
-    // UI29-6 (#15481) — `HostNavigationSplit`, the adaptive navigation
-    // container. A pane beside a detail area is two `Column`s underneath,
-    // and four layouts build it that way today with four different answers
-    // to pane width. What composition cannot supply is the platform's own
-    // collapse (`NavigationSplitView`, WinUI `NavigationView`,
-    // `NavigationSuiteScaffold` adapt inside their own layout pass, which
-    // UI48 §5.6 rules out routing through an event) and the pane landmark a
-    // screen reader navigates by. Exactly two children, pane then detail.
-    "HostNavigationSplit",
-];
+mod roster;
+pub use roster::NODE_ROSTER;
 
 /// Whether `tag` is a kernel primitive rather than a component reference
-/// (`pkg::P::C`, or a local component such as a package's sibling export).
-/// The bare-name check (`check_bare_names`) skips call sites by this test.
+/// (`pkg::P::C`, or a package's sibling export). The bare-name check
+/// (`check_names`) skips call sites by this test.
 fn is_primitive(tag: &str) -> bool {
-    PRIMITIVES.contains(&tag)
+    roster::own_props(tag).is_some()
 }
 
 // ===========================================================================
@@ -659,6 +507,8 @@ pub enum ErrorKind {
     DuplicatePart,
     /// An unknown identifier appears in node position (not a primitive or component).
     UnknownPrimitive,
+    /// A kernel node carries a prop its UI29 §2.5 row does not list (#23294).
+    UnknownProp,
     /// The layout body has zero or more than one root nodes.
     BadRootCount,
     /// A primitive is used with an invalid or incomplete prop set. Used for
@@ -806,10 +656,20 @@ pub fn validate(
     def: &LayoutDef,
     interface_json: Option<&str>,
 ) -> Result<Vec<PartEntry>, Vec<CompileError>> {
+    validate_with_components(def, interface_json, &HashSet::new())
+}
+
+/// [`validate`] for a layout that belongs to a package: `components` are the
+/// package's exports, which its layouts may mount by bare name (UI34 §5).
+pub fn validate_with_components(
+    def: &LayoutDef,
+    interface_json: Option<&str>,
+    components: &HashSet<String>,
+) -> Result<Vec<PartEntry>, Vec<CompileError>> {
     let mut errors = Vec::new();
 
     // Build known slot/emit name sets from interface descriptor.
-    let (known_slots, known_emits, slot_kinds) = if let Some(json) = interface_json {
+    let (known_slots, known_emits, slot_kinds, payloads) = if let Some(json) = interface_json {
         // A corrupted hand-off is refused before anything is checked
         // against it (#22282): an empty or partial slot set would blame
         // the layout for the descriptor's defect, or pass it vacuously.
@@ -820,7 +680,12 @@ pub fn validate(
             }]
         })?
     } else {
-        (HashSet::new(), HashSet::new(), HashMap::new())
+        (
+            HashSet::new(),
+            HashSet::new(),
+            HashMap::new(),
+            HashMap::new(),
+        )
     };
     let has_interface = interface_json.is_some();
 
@@ -854,6 +719,15 @@ pub fn validate(
         &mut child_mount_count,
         &mut parts,
         &mut part_names,
+        &mut errors,
+    );
+
+    // UI29 §2.5 — every tag and prop name is on the closed roster. Unlike the
+    // name checks below it needs no interface.
+    roster::check_roster(
+        def,
+        components,
+        has_interface.then_some(&payloads),
         &mut errors,
     );
 
@@ -1242,8 +1116,9 @@ fn validate_for_node(
                     kind: ErrorKind::InvalidPrimitiveUsage,
                     message: format!(
                         "`For` does not accept prop `{}`; allowed props are `each:`, `as:`, \
-                         and optional `index:`",
-                        other
+                         and optional `index:`{}",
+                        other,
+                        did_you_mean(other, ["each", "as", "index"])
                     ),
                 });
             }
@@ -1515,7 +1390,7 @@ impl Scope {
 
 struct NameCheck<'a> {
     component: &'a str,
-    /// Every slot, kebab-case and camelCase.
+    /// Every slot, kebab-case and camelCase: the spellings a bare value takes.
     slot_names: HashSet<String>,
     /// Every slot as emitters bind it, camelCase-first-lower.
     bound_slots: HashSet<String>,
@@ -1530,11 +1405,6 @@ struct NameCheck<'a> {
 }
 
 impl NameCheck<'_> {
-    /// Whether `word` names a slot: as written, or in camelCase.
-    fn is_slot(&self, word: &str) -> bool {
-        self.slot_names.contains(word) || self.slot_names.contains(&to_camel_case_first_lower(word))
-    }
-
     /// Visit `node`, the `position`-th child of its parent (`None` for the
     /// root), with `scope` holding the `For` bindings in scope.
     fn visit(&mut self, node: &LayoutNode, position: Option<usize>, scope: &mut Scope) {
@@ -1552,7 +1422,9 @@ impl NameCheck<'_> {
                 LayoutPropValue::Keyword(word) if !control_flow && !call_site => {
                     if is_keyword_literal(&node.tag, &prop.name, word)
                         || scope.written.contains(word)
-                        || self.is_slot(word)
+                        // Declared spelling or its camelCase form, exactly:
+                        // the written word is never case-folded (#23294).
+                        || self.slot_names.contains(word)
                     {
                         continue;
                     }
@@ -1647,7 +1519,14 @@ impl NameCheck<'_> {
                 "{site} is not bound — no enclosing `For` binds it and {}.mil declares no \
                  slot `{shown}`{}",
                 echo(check.component),
-                did_you_mean(word, check.bound_slots.iter().chain(&scope.in_expressions)),
+                did_you_mean(
+                    word,
+                    check
+                        .bound_slots
+                        .iter()
+                        .chain(&scope.in_expressions)
+                        .map(String::as_str)
+                ),
             )
         });
     }
@@ -1668,7 +1547,7 @@ impl NameCheck<'_> {
                 "slot" if check.bound_slots.contains(&bound) => {
                     format!("; write `{}`", echo(&bound))
                 }
-                "slot" => did_you_mean(name, &check.bound_slots),
+                "slot" => did_you_mean(name, check.bound_slots.iter().map(String::as_str)),
                 _ => String::new(),
             };
             let written = format!("`{}: {}`", echo(keyword), echo(name));
@@ -1707,7 +1586,14 @@ impl NameCheck<'_> {
 
     fn unbound(&mut self, tag: &str, prop: &str, word: &str, scope: &Scope) {
         self.report(ErrorKind::UnboundName, |check| {
-            let suggestion = did_you_mean(word, check.slot_names.iter().chain(&scope.written));
+            let suggestion = did_you_mean(
+                word,
+                check
+                    .slot_names
+                    .iter()
+                    .chain(&scope.written)
+                    .map(String::as_str),
+            );
             let component = echo(check.component);
             let (tag, prop, word) = (echo(tag), echo(prop), echo(word));
             format!(
@@ -1807,6 +1693,9 @@ fn expression_tokens(text: &str) -> Vec<ExprToken<'_>> {
 const MAX_SUGGESTED_FROM: usize = 64;
 const MAX_CANDIDATES: usize = 200;
 
+/// Public so that the package resolver words its call-site suggestions the
+/// same way.
+///
 /// `; did you mean `x`?` for the candidate within `max(1, length / 3)` edits
 /// of `word`, or nothing. Ties go to the first in string order, so the
 /// message does not depend on hash order.
@@ -1814,16 +1703,16 @@ const MAX_CANDIDATES: usize = 200;
 /// No crate this one already depends on offers an edit distance, so it is
 /// here: optimal string alignment, in which a swap of neighbours (`titel`)
 /// is one edit.
-fn did_you_mean<'a>(word: &str, candidates: impl IntoIterator<Item = &'a String>) -> String {
+pub fn did_you_mean<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) -> String {
     let written: Vec<char> = word.chars().take(MAX_SUGGESTED_FROM + 1).collect();
-    let candidates: Vec<&String> = candidates.into_iter().take(MAX_CANDIDATES + 1).collect();
+    let candidates: Vec<&str> = candidates.into_iter().take(MAX_CANDIDATES + 1).collect();
     if written.len() > MAX_SUGGESTED_FROM || candidates.len() > MAX_CANDIDATES {
         return String::new();
     }
     let allowed = (written.len() / 3).max(1);
     candidates
         .into_iter()
-        .filter(|c| c.len() <= MAX_SUGGESTED_FROM && c.as_str() != word)
+        .filter(|c| c.len() <= MAX_SUGGESTED_FROM && *c != word)
         .map(|c| (edit_distance(&written, c), c))
         .filter(|(edits, _)| *edits <= allowed)
         .min()
@@ -1939,8 +1828,9 @@ fn validate_if_node(node: &LayoutNode, errors: &mut Vec<CompileError>) {
                 errors.push(CompileError {
                     kind: ErrorKind::InvalidPrimitiveUsage,
                     message: format!(
-                        "`If` does not accept prop `{}`; allowed props are `when:` only",
-                        other
+                        "`If` does not accept prop `{}`; allowed props are `when:` only{}",
+                        other,
+                        did_you_mean(other, ["when"])
                     ),
                 });
             }
@@ -2000,12 +1890,9 @@ fn validate_else_node(node: &LayoutNode, errors: &mut Vec<CompileError>) {
 /// use moslayout_compiler::compile;
 ///
 /// let src = r#"
-///   layout Grid {
+///   layout Card {
 ///     Column [ root ] {
-///       Grid [ cell-grid ] (
-///         headers: slot: column-headers ,
-///         rows:    slot: viewport-rows
-///       )
+///       Text [ title ] ( content: slot: title )
 ///     }
 ///   }
 /// "#;
@@ -2017,6 +1904,16 @@ fn validate_else_node(node: &LayoutNode, errors: &mut Vec<CompileError>) {
 pub fn compile(
     source: &str,
     interface_json: Option<&str>,
+) -> Result<CompileOutput, Vec<CompileError>> {
+    compile_with_components(source, interface_json, &HashSet::new())
+}
+
+/// [`compile`] for a layout that belongs to a package: `components` are the
+/// package's exports, which its layouts may mount by bare name (UI34 §5).
+pub fn compile_with_components(
+    source: &str,
+    interface_json: Option<&str>,
+    components: &HashSet<String>,
 ) -> Result<CompileOutput, Vec<CompileError>> {
     // Parse.
     let ast = parse_layout(source).map_err(|e| {
@@ -2030,7 +1927,7 @@ pub fn compile(
     let def = analyze(&ast).map_err(|e| vec![e])?;
 
     // Validate.
-    let parts = validate(&def, interface_json)?;
+    let parts = validate_with_components(&def, interface_json, components)?;
 
     // Emit part map JSON.
     let part_map_json = emit_part_map_json(&def.component_name, &parts);
@@ -2730,12 +2627,16 @@ struct InterfaceSlotDoc {
 #[derive(Deserialize)]
 struct InterfaceEmitDoc {
     name: String,
+    /// `[{"name": …, "type": …}]`; only the names are read (UI37).
+    #[serde(default)]
+    params: serde_json::Value,
 }
 
 type InterfaceSets = (
     HashSet<String>,
     HashSet<String>,
     HashMap<String, InterfaceSlotKind>,
+    roster::Payloads,
 );
 
 fn parse_interface_sets(json: &str) -> Result<InterfaceSets, String> {
@@ -2761,8 +2662,17 @@ fn parse_interface_sets(json: &str) -> Result<InterfaceSets, String> {
         slot_kinds.insert(slot.name.clone(), kind);
         slots.insert(slot.name);
     }
-    let emits = doc.emits.into_iter().map(|emit| emit.name).collect();
-    Ok((slots, emits, slot_kinds))
+    let mut emits = HashSet::new();
+    let mut payloads = HashMap::new();
+    for emit in doc.emits {
+        let params = emit.params.as_array().into_iter().flatten();
+        let names = params
+            .filter_map(|p| p.get("name")?.as_str().map(str::to_string))
+            .collect();
+        payloads.insert(emit.name.clone(), names);
+        emits.insert(emit.name);
+    }
+    Ok((slots, emits, slot_kinds, payloads))
 }
 
 /// serde's message for a hand-off error, safe to put in a diagnostic.
@@ -3269,7 +3179,8 @@ mod tests {
             }
           }
         "#;
-        let result = compile(src, None).unwrap();
+        let grid = HashSet::from(["Grid".to_string()]);
+        let result = compile_with_components(src, None, &grid).unwrap();
         assert_eq!(result.parts.len(), 2);
         let names: Vec<_> = result.parts.iter().map(|p| p.name.as_str()).collect();
         assert!(names.contains(&"root"));
@@ -3347,8 +3258,9 @@ mod tests {
             }
           }
         "#;
-        let result = compile(src, Some(interface_json));
-        assert!(result.is_ok());
+        let grid = HashSet::from(["Grid".to_string()]);
+        let result = compile_with_components(src, Some(interface_json), &grid);
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[test]
@@ -3379,7 +3291,7 @@ mod tests {
     fn test_button_layout() {
         let src = r#"
           layout Button {
-            Box [ root ] ( direction: row ) {
+            Box [ root ] ( a11y-role: group ) {
               Text [ label ] ( slot: label )
             }
           }
@@ -3786,8 +3698,8 @@ mod tests {
 
     #[test]
     fn if_and_else_are_in_primitives() {
-        assert!(PRIMITIVES.contains(&"If"));
-        assert!(PRIMITIVES.contains(&"Else"));
+        assert!(is_primitive("If"));
+        assert!(is_primitive("Else"));
     }
 
     #[test]
@@ -3899,7 +3811,7 @@ mod tests {
 
     /// UI29-1 — HostDialog joined the kernel as the 16th primitive after
     /// `mosaic-pkg-dialog` v0.1.0 demonstrated that composed dialogs lose
-    /// modal/focus/top-layer/accessibility semantics. PRIMITIVES is the
+    /// modal/focus/top-layer/accessibility semantics. NODE_ROSTER is the
     /// canonical roster every backend looks at; pin the entry so future
     /// refactors that mistakenly drop it are caught at test time.
     ///
@@ -3919,17 +3831,17 @@ mod tests {
     /// UI35 — `HostDraggable` and `HostDropTarget` joined the kernel as the
     /// drag-and-drop family. Before them the kernel had no drag primitive of
     /// any kind, so a board's defining gesture was inexpressible in a `.mll`.
-    /// Pinned for the same reason as the rest: PRIMITIVES is the roster every
+    /// Pinned for the same reason as the rest: NODE_ROSTER is the roster every
     /// backend matches against, and a refactor that silently drops an entry
     /// sends the tag down the unknown-component fallback instead of failing.
     #[test]
     fn drag_and_drop_family_in_primitives() {
         assert!(
-            PRIMITIVES.contains(&"HostDraggable"),
+            is_primitive("HostDraggable"),
             "UI35 added HostDraggable (the drag source)"
         );
         assert!(
-            PRIMITIVES.contains(&"HostDropTarget"),
+            is_primitive("HostDropTarget"),
             "UI35 added HostDropTarget (the drop sink)"
         );
     }
@@ -3956,66 +3868,66 @@ mod tests {
 
     #[test]
     fn host_dialog_and_friends_in_primitives() {
-        assert!(PRIMITIVES.contains(&"HostInput"));
-        assert!(PRIMITIVES.contains(&"HostButton"));
-        assert!(PRIMITIVES.contains(&"HostTable"));
-        assert!(PRIMITIVES.contains(&"HostScroll"));
-        assert!(PRIMITIVES.contains(&"HostSurface"));
+        assert!(is_primitive("HostInput"));
+        assert!(is_primitive("HostButton"));
+        assert!(is_primitive("HostTable"));
+        assert!(is_primitive("HostScroll"));
+        assert!(is_primitive("HostSurface"));
         assert!(
-            PRIMITIVES.contains(&"HostDialog"),
+            is_primitive("HostDialog"),
             "UI29-1 added HostDialog as the 16th kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostCheckbox"),
+            is_primitive("HostCheckbox"),
             "UI29-2 added HostCheckbox as the 17th kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostRadio"),
+            is_primitive("HostRadio"),
             "UI29-2 added HostRadio as the 18th kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostLink"),
+            is_primitive("HostLink"),
             "UI29-4 added HostLink as the 19th kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostTooltip"),
+            is_primitive("HostTooltip"),
             "UI29-4 added HostTooltip as the 20th kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostNumberInput"),
+            is_primitive("HostNumberInput"),
             "UI29-4 added HostNumberInput as the 21st kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostSlider"),
+            is_primitive("HostSlider"),
             "UI29-3 registered HostSlider as a kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostSwitch"),
+            is_primitive("HostSwitch"),
             "UI38 registered HostSwitch as a kernel primitive"
         );
         assert!(
-            PRIMITIVES.contains(&"HostNavigationSplit"),
+            is_primitive("HostNavigationSplit"),
             "UI29-6 registered HostNavigationSplit as a kernel primitive"
         );
         // UI31 — HostTable family structural sub-tags.
         assert!(
-            PRIMITIVES.contains(&"HostTableColGroup"),
+            is_primitive("HostTableColGroup"),
             "UI31 added HostTableColGroup as a HostTable structural sub-tag"
         );
         assert!(
-            PRIMITIVES.contains(&"HostTableHead"),
+            is_primitive("HostTableHead"),
             "UI31 added HostTableHead as a HostTable structural sub-tag"
         );
         assert!(
-            PRIMITIVES.contains(&"HostTableBody"),
+            is_primitive("HostTableBody"),
             "UI31 added HostTableBody as a HostTable structural sub-tag"
         );
         assert!(
-            PRIMITIVES.contains(&"HostTableFoot"),
+            is_primitive("HostTableFoot"),
             "UI31 added HostTableFoot as a HostTable structural sub-tag"
         );
         assert!(
-            PRIMITIVES.contains(&"Col"),
+            is_primitive("Col"),
             "UI31 added Col as the cell-definition sub-tag inside HostTableColGroup"
         );
     }
@@ -4060,7 +3972,7 @@ layout Notifications {
     #[test]
     fn path_registered_as_a_kernel_primitive() {
         assert!(
-            PRIMITIVES.contains(&"Path"),
+            is_primitive("Path"),
             "UI39 registered Path as the kernel drawing primitive"
         );
     }
@@ -4112,7 +4024,7 @@ layout Connector {
     #[test]
     fn host_progress_ring_registered_as_a_kernel_primitive() {
         assert!(
-            PRIMITIVES.contains(&"HostProgressRing"),
+            is_primitive("HostProgressRing"),
             "#13176 registered HostProgressRing as a kernel primitive"
         );
     }
@@ -4537,15 +4449,15 @@ layout Ring {
     fn g3_bare_name_prop_still_keyword() {
         let src = r#"
           layout L {
-            Box [ root ] ( direction: row ) { }
+            Box [ root ] ( a11y-role: group ) { }
           }
         "#;
-        let result = compile(src, None).expect("direction: row still compiles");
+        let result = compile(src, None).expect("a11y-role: group compiles");
         let root = &result.def.root;
-        assert_eq!(root.props[0].name, "direction");
+        assert_eq!(root.props[0].name, "a11y-role");
         assert_eq!(
             root.props[0].value,
-            LayoutPropValue::Keyword("row".to_string()),
+            LayoutPropValue::Keyword("group".to_string()),
             "bare NAME values must stay as Keyword, not become Expr"
         );
     }
@@ -4726,14 +4638,11 @@ layout Ring {
 
     #[test]
     fn for_appears_in_the_primitive_list() {
-        // Pins the `For` entry in PRIMITIVES so a future refactor that
-        // accidentally drops it is caught at test time. (The validator
-        // currently doesn't fire `UnknownPrimitive` at all — `is_primitive`
-        // is wired up by a follow-up — but PRIMITIVES is the canonical
-        // place backends and tooling look for the kernel surface.)
+        // Pins the `For` entry in NODE_ROSTER so a future refactor that
+        // accidentally drops it is caught at test time.
         assert!(
-            PRIMITIVES.contains(&"For"),
-            "`For` must be in PRIMITIVES (UI29 §2.1 kernel meta-primitive)"
+            is_primitive("For"),
+            "`For` must be in NODE_ROSTER (UI29 §2.1 kernel meta-primitive)"
         );
         let src = r#"
           layout L {
@@ -5195,9 +5104,11 @@ mod bare_name_tests {
     /// cover them.
     #[test]
     fn call_site_values_are_left_to_the_inlined_tree() {
-        check(
-            "Column {\n  pkg::mosaic-pkg-lib::Badge ( tone: loud , label: secret )\n  Badge ( tone: loud )\n}",
-            &[],
+        let body = "Column {\n  pkg::mosaic-pkg-lib::Badge ( tone: loud , label: secret )\n  Badge ( tone: loud )\n}";
+        compile_with_components(
+            &format!("layout Greeting {{\n{body}\n}}\n"),
+            Some(&interface(&[])),
+            &HashSet::from(["Badge".to_string()]),
         )
         .expect("call-site values are not checked here");
     }

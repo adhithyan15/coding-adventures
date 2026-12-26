@@ -233,7 +233,16 @@ fn only_a_required_slot_s_own_name_binds_it() {
         ResolveBudget::DEFAULT,
     )
     .expect_err("body-value is unbound");
-    let (kept, omitted) = misses(&error);
+    // The camelCase prop is refused in its own right (#23294); the misses
+    // are what is left.
+    let LayoutResolveError::Multiple { errors, omitted } = error else {
+        panic!("expected both errors, got {error:?}");
+    };
+    let (unknown, errors): (Vec<_>, Vec<_>) = errors
+        .into_iter()
+        .partition(|e| matches!(e, LayoutResolveError::UnknownSlotBinding(_)));
+    assert_eq!(unknown.len(), 1, "{unknown:?}");
+    let (kept, omitted) = misses(&LayoutResolveError::Multiple { errors, omitted });
     assert_eq!(
         (kept, omitted),
         (

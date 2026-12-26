@@ -289,7 +289,7 @@ fn a_backtick_in_a_string_cannot_close_the_quoted_expression() {
 fn call_site_and_control_flow_expressions_are_checked_in_the_writers_scope() {
     let body = "pkg::mosaic-pkg-lib::Card ( label: ( titel ) )";
     assert!(one_error(top(body), body).message.contains("`titel`"));
-    let body = "Widget ( label: ( title.x ) )";
+    let body = "pkg::mosaic-pkg-lib::Widget ( label: ( title.x ) )";
     one_error(top(body), body);
     let body = "If ( when: ( opn ) ) { Text ( content: title ) }";
     one_error(top(body), body);

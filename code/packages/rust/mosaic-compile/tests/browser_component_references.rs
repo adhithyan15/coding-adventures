@@ -138,7 +138,8 @@ fn unknown_pascal_case_nodes_remain_explicit_errors() {
         assert!(!result.status.success(), "{backend} accepted FutureWidget");
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(
-            stderr.contains("FutureWidget") && stderr.contains("not yet supported"),
+            // The layout compiler refuses it before any backend sees it.
+            stderr.contains("unknown node `FutureWidget`"),
             "{backend} did not report the unknown node explicitly:\n{stderr}"
         );
     }

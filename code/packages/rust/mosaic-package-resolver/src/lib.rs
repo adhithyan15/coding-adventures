@@ -112,7 +112,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mosaic_package_manifest::{MosaicPackage, Version, VersionReq};
-use moslayout_compiler::{LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
+use moslayout_compiler::{did_you_mean, LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
 use mosmodel_compiler::SlotDefault;
 
 // ---------------------------------------------------------------------------
@@ -686,6 +686,20 @@ fn locate_dependency(dep_name: &str, search_paths: &[PathBuf]) -> Result<PathBuf
 // Layout package-reference inliner
 // ---------------------------------------------------------------------------
 
+/// What [`LayoutResolveError::UnknownSlotBinding`] reports: a prop at a
+/// `pkg::package::component` call site that names nothing the component
+/// declares. Boxed in the variant, which keeps every `Result` small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownSlot {
+    pub consumer: String,
+    pub package: String,
+    pub component: String,
+    pub prop: String,
+    pub call_site: String,
+    /// `; did you mean `x`?`, or empty.
+    pub suggestion: String,
+}
+
 /// Errors produced while substituting `pkg::P::C` layout references.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LayoutResolveError {
@@ -778,6 +792,10 @@ pub enum LayoutResolveError {
         /// offers "or give it a default" as a fix.
         defaultable: bool,
     },
+    /// A `pkg::P::C` call site has a prop that names no slot and no emit of
+    /// `C` (#23294). Substitution only takes the props `C` declares, so
+    /// before this check a misspelt one was dropped without a word.
+    UnknownSlotBinding(Box<UnknownSlot>),
     /// A `pkg::P::C` call site names a package `P` that is neither the
     /// referencing package nor one of its declared `[dependencies]`
     /// (mosaic-package-publishing-v1 §10 Phase 1b).
@@ -1315,6 +1333,12 @@ impl LayoutResolveError {
                 bound_name(component);
                 bound_name(slot);
             }
+            E::UnknownSlotBinding(unknown) => {
+                bound_name(&mut unknown.consumer);
+                bound_name(&mut unknown.package);
+                bound_name(&mut unknown.component);
+                bound_name(&mut unknown.prop);
+            }
             E::UndeclaredPackageReference(reference) => {
                 bound_name(&mut reference.consumer);
                 bound_name(&mut reference.package);
@@ -1526,6 +1550,20 @@ impl std::fmt::Display for LayoutResolveError {
                 } else {
                     write!(f, " (a slot of this type cannot have a default)")
                 }
+            }
+            Self::UnknownSlotBinding(unknown) => {
+                let UnknownSlot {
+                    consumer,
+                    package,
+                    component,
+                    prop,
+                    call_site,
+                    suggestion,
+                } = &**unknown;
+                write!(
+                    f,
+                    "`{consumer}` mounts `pkg::{package}::{component}` at {call_site} with a prop `{prop}`, but {component}.mil declares no slot or emit `{prop}`{suggestion}"
+                )
             }
             Self::UndeclaredPackageReference(reference) => write!(f, "{reference}"),
             Self::UndeclaredExpressionIdentifier {
@@ -2064,7 +2102,8 @@ impl LayoutPackageResolver {
         // Only props that name one of the callee's slots or emits become
         // bindings. Any other call-site prop names nothing in the callee, so
         // substituting it could only rewrite a name it does not own (a `For`
-        // binding, say). Reporting such props is F2's `UnknownSlotBinding`.
+        // binding, say). The binding check has already refused such a prop as
+        // `UnknownSlotBinding`.
         let declared: Vec<LayoutProp> = call_props
             .into_iter()
             .filter(|prop| resolved.bindable.contains(&prop.name))
@@ -2423,7 +2462,10 @@ impl LayoutPackageResolver {
         if let Some(error) = combine_errors(errors, omitted) {
             return Err(error);
         }
-        moslayout_compiler::validate(&def, Some(&model.descriptor_json)).map_err(nested_error)?;
+        // The package's exports are the bare tags its layouts may mount.
+        let exports = self.package_exports(pkg)?;
+        moslayout_compiler::validate_with_components(&def, Some(&model.descriptor_json), &exports)
+            .map_err(nested_error)?;
 
         // The layout validator skips the bare NAMEs at call sites (it cannot
         // see the mounted component's `one-of` values; outside call sites it
@@ -2651,6 +2693,7 @@ impl LayoutPackageResolver {
             }
         }
         self.report_missing(&resolved, node, &pkg, &comp, scope, path, walk);
+        self.report_unknown(&resolved, node, &pkg, &comp, scope, path, walk);
         // The callee's own layout is checked once, however many times it is
         // mounted: its call sites, and so its misses, are the same every
         // time. The set also ends the walk on a cycle, which substitution
@@ -2712,6 +2755,44 @@ impl LayoutPackageResolver {
             }
         }
         walk.omitted = walk.omitted.saturating_add(missing - room);
+    }
+
+    /// Report every prop of the call site `node` that `resolved` (`pkg::comp`)
+    /// declares neither as a slot nor as an emit, with the nearest name it
+    /// does declare. Messages are built only while the report has room.
+    #[allow(clippy::too_many_arguments)]
+    fn report_unknown(
+        &self,
+        resolved: &ResolvedComponent,
+        node: &LayoutNode,
+        pkg: &str,
+        comp: &str,
+        scope: &CallScope,
+        path: &[String],
+        walk: &mut BindingCheck,
+    ) {
+        for prop in &node.props {
+            if resolved.bindable.contains(&prop.name) {
+                continue;
+            }
+            if walk.room() == 0 {
+                walk.omitted = walk.omitted.saturating_add(1);
+                continue;
+            }
+            walk.push(LayoutResolveError::UnknownSlotBinding(Box::new(
+                UnknownSlot {
+                    consumer: scope.consumer.clone(),
+                    package: pkg.to_string(),
+                    component: comp.to_string(),
+                    prop: prop.name.clone(),
+                    call_site: call_site(path),
+                    suggestion: did_you_mean(
+                        &prop.name,
+                        resolved.bindable.iter().map(String::as_str),
+                    ),
+                },
+            )));
+        }
     }
 
     /// Report the call site at `path`, which mounts `pkg::comp`, if the
@@ -5918,7 +5999,7 @@ version = "1"
   HostButton [ greet-button ] (
     label : slot: label ,
     onClick : emit: onClick,
-    onFocus : emit: onFocus
+    onTap : emit: onFocus
   )
 }"#,
         );
@@ -5937,7 +6018,7 @@ version = "1"
 
         assert!(first_qualified_tag(&layout.root).is_none());
         assert_eq!(layout.root.tag, "HostButton");
-        assert!(!layout.root.props.iter().any(|prop| prop.name == "onFocus"));
+        assert!(!layout.root.props.iter().any(|prop| prop.name == "onTap"));
         assert_eq!(layout.root.part_name.as_deref(), Some("greet-button"));
         assert!(
             layout.root.props.iter().any(|prop| {
@@ -5973,7 +6054,7 @@ version = "1"
   HostInput (
     value: slot: value,
     disabled: slot: disabled,
-    scale: slot: scale
+    max-length: slot: scale
   )
 }"#,
         );
@@ -5993,7 +6074,7 @@ version = "1"
                     value: LayoutPropValue::Keyword("false".to_string()),
                 },
                 LayoutProp {
-                    name: "scale".to_string(),
+                    name: "max-length".to_string(),
                     value: LayoutPropValue::Number(1.0),
                 },
             ]
@@ -6023,7 +6104,7 @@ version = "1"
                     value: LayoutPropValue::Keyword("true".to_string()),
                 },
                 LayoutProp {
-                    name: "scale".to_string(),
+                    name: "max-length".to_string(),
                     value: LayoutPropValue::Number(2.0),
                 },
             ]
@@ -6577,11 +6658,27 @@ version = "1"
         };
         errors
             .iter()
+            .filter(|error| !matches!(error, LayoutResolveError::UnknownSlotBinding(_)))
             .map(|error| match error {
                 LayoutResolveError::SlotBindingMissing {
                     component, slot, ..
                 } => (component.clone(), slot.clone()),
                 other => panic!("expected SlotBindingMissing, got {other:?}"),
+            })
+            .collect()
+    }
+
+    /// The prop of every `UnknownSlotBinding` in `error`.
+    fn unknown_props(error: &LayoutResolveError) -> Vec<String> {
+        let errors = match error {
+            LayoutResolveError::Multiple { errors, .. } => errors.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        errors
+            .iter()
+            .filter_map(|error| match error {
+                LayoutResolveError::UnknownSlotBinding(unknown) => Some(unknown.prop.clone()),
+                _ => None,
             })
             .collect()
     }
@@ -6830,6 +6927,7 @@ version = "1"
             .resolve(&mut camel)
             .expect_err("bodyValue is not body-value");
         assert_eq!(missing_slots(&error), vec![pair("Card", "body-value")]);
+        assert_eq!(unknown_props(&error), ["bodyValue"]);
 
         let mut kebab =
             consumer_layout(r#"layout ProbeApp { pkg::mosaic-pkg-lib::Card ( body-value: "x" ) }"#);
@@ -7201,10 +7299,10 @@ version = "1"
     }
 
     /// Finding 3: a call-site prop that names no callee slot is not a
-    /// binding. Before, `row: slot: x` turned the loop's `row.title` into
-    /// `x.title`.
+    /// binding. Once, `row: slot: x` turned the loop's `row.title` into
+    /// `x.title`; then it was ignored; now it is refused (#23294).
     #[test]
-    fn an_undeclared_call_site_prop_is_not_substituted() {
+    fn an_undeclared_call_site_prop_is_refused() {
         let (_tmp, resolver) = card_package(
             "component Card { slot rows : list<list<text>> ; }",
             r#"layout Card { Column [ card ] {
@@ -7217,11 +7315,14 @@ version = "1"
             "layout ProbeApp { pkg::mosaic-pkg-lib::Card ( rows: slot: items , row: slot: x ) }",
         );
 
-        resolver.resolve(&mut layout).expect("row: is ignored");
-        let if_node = &layout.root.children[0].children[0];
+        let error = resolver
+            .resolve(&mut layout)
+            .expect_err("row: names nothing");
+        assert_eq!(unknown_props(&error), ["row"]);
         assert_eq!(
-            if_node.props[0].value,
-            LayoutPropValue::Expr("( row [ 0 ] )".to_string())
+            error.to_string(),
+            "`ProbeApp` mounts `pkg::mosaic-pkg-lib::Card` at pkg::mosaic-pkg-lib::Card with a \
+             prop `row`, but Card.mil declares no slot or emit `row`; did you mean `rows`?"
         );
     }
 

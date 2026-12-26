@@ -399,7 +399,7 @@ fn every_kind_of_bound_value_is_charged_exactly() {
             vec![component(
                 "Go",
                 "component Go { slot label : text ; emit onPress ; }",
-                "layout Go { HostButton ( label: slot: label , onPress: emit: onPress ) }",
+                "layout Go { HostButton ( label: slot: label , onTap: emit: onPress ) }",
             )]
         },
         r#"Go ( label: "a label longer than the emit dropped" )"#,
