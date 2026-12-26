@@ -44,8 +44,16 @@ fn module_with(func: IIRFunction) -> IIRModule {
     }
 }
 
+/// Lower the module's I/O builtins to core operations, as `lang_aot` does
+/// before any backend sees a module (LANG108).
+fn lowered(module: &IIRModule) -> IIRModule {
+    let mut module = module.clone();
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    module
+}
+
 fn lower(module: &IIRModule) -> String {
-    lower_iir_to_llvm(module, &IIRLlvmConfig::default()).expect("lowering should succeed")
+    lower_iir_to_llvm(&lowered(module), &IIRLlvmConfig::default()).expect("lowering should succeed")
 }
 
 // ===========================================================================
@@ -877,13 +885,12 @@ fn jmp_if_false_swaps_arms() {
 }
 
 // ===========================================================================
-// 11. LLVM04 — call / call_builtin print_i64
+// 11. LLVM04 — call
 // ===========================================================================
 //
 // `call` lowers user-defined function calls.  Per-arg LLVM types come from
 // the callee's signature, which `lower_iir_to_llvm` pre-scans into a side
-// map.  `call_builtin "print_i64"` lowers to `call void @__print_i64(i64 …)`
-// + a module-top `declare void @__print_i64(i64)`.
+// map.
 
 #[test]
 fn call_user_fn_non_void_emits_typed_call() {
@@ -1069,77 +1076,6 @@ fn call_arg_count_mismatch_is_error() {
     }
 }
 
-#[test]
-fn call_builtin_print_i64_emits_extern_call_and_declare() {
-    // f() { v = const 42 : i64; call_builtin print_i64(v); ret_void }
-    let f = IIRFunction::new(
-        "main",
-        vec![],
-        "void",
-        vec![
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(42)], "i64"),
-            IIRInstr::new("call_builtin", None,
-                vec![Operand::Var("print_i64".into()), Operand::Var("v".into())], "void"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]);
-    let ll = lower(&module_with(f));
-    assert!(ll.contains("declare void @__print_i64(i64)"),
-        "expected extern declare for @__print_i64; got:\n{ll}");
-    assert!(ll.contains("call void @__print_i64(i64 42)"),
-        "expected call site for @__print_i64; got:\n{ll}");
-}
-
-#[test]
-fn declare_for_print_i64_is_emitted_exactly_once_per_module() {
-    // Two functions both use print_i64 → only ONE declare line.
-    let f1 = IIRFunction::new(
-        "a",
-        vec![],
-        "void",
-        vec![
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(1)], "i64"),
-            IIRInstr::new("call_builtin", None,
-                vec![Operand::Var("print_i64".into()), Operand::Var("v".into())], "void"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]);
-    let f2 = IIRFunction::new(
-        "b",
-        vec![],
-        "void",
-        vec![
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(2)], "i64"),
-            IIRInstr::new("call_builtin", None,
-                vec![Operand::Var("print_i64".into()), Operand::Var("v".into())], "void"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]);
-    let module = IIRModule {
-        name: "two".into(),
-        functions: vec![f1, f2],
-        entry_point: Some("a".into()),
-        language: "test".into(),
-        exports: vec![],
-        imports: vec![],
-        release: None,
-        str_max_bytes: None,
-    };
-    let ll = lower(&module);
-    assert_eq!(
-        ll.matches("declare void @__print_i64(i64)").count(),
-        1,
-        "expected exactly one `declare` for @__print_i64; got:\n{ll}"
-    );
-}
-
-#[test]
-fn declare_omitted_when_print_i64_unused() {
-    let f = IIRFunction::new(
-        "main", vec![], "void",
-        vec![IIRInstr::new("ret_void", None, vec![], "void")]);
-    let ll = lower(&module_with(f));
-    assert!(!ll.contains("@__print_i64"),
-        "no print_i64 use → no extern; got:\n{ll}");
-}
-
 /// AOT00-T8 follow-up: `gc_set_auto_minor(on)` (no dest) — the attestation seam
 /// `gc_collect_minor_precise` requires before it will collect anything (see that
 /// builtin's own test and `SUPPORTED_BUILTINS`'s doc).
@@ -1256,40 +1192,6 @@ fn call_builtin_unknown_name_is_unsupported_op() {
 // ===========================================================================
 
 #[test]
-fn e4_string_literal_print_emits_headered_constant_and_runtime_call() {
-    let f = IIRFunction::new(
-        "main",
-        vec![],
-        "void",
-        vec![
-            IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("HELLO".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ],
-    );
-    let module = module_with(f);
-    assert!(validate_for_llvm(&module).is_empty(), "literal string print should validate");
-    let ll = lower(&module);
-
-    assert!(
-        ll.contains("declare void @__print_str(ptr, i64)"),
-        "missing __print_str declaration:\n{ll}"
-    );
-    assert!(
-        ll.contains("@__twig_str_0 = private unnamed_addr constant { i64, [5 x i8] } { i64 5, [5 x i8] c\"\\48\\45\\4C\\4C\\4F\" }, align 8"),
-        "missing length-prefixed string literal:\n{ll}"
-    );
-    assert!(
-        ll.contains("getelementptr inbounds i8, ptr @__twig_str_0, i64 8"),
-        "print_str should pass the payload pointer, not the header:\n{ll}"
-    );
-    assert!(
-        ll.contains("call void @__print_str(ptr %__str1, i64 5)"),
-        "missing print_str runtime call:\n{ll}"
-    );
-}
-
-#[test]
 fn e4_string_literal_len_folds_to_integer_return() {
     let f = IIRFunction::new(
         "main",
@@ -1308,10 +1210,6 @@ fn e4_string_literal_len_folds_to_integer_return() {
     assert!(
         ll.contains("ret i64 5"),
         "str_len over a literal should materialise the byte count:\n{ll}"
-    );
-    assert!(
-        !ll.contains("@__print_str"),
-        "str_len alone should not pull in the string print runtime:\n{ll}"
     );
 }
 
@@ -1339,10 +1237,6 @@ fn e4_string_literal_eq_folds_to_integer_return() {
         ll.contains("ret i64 1"),
         "str_eq over equal literals should materialise true as 1:\n{ll}"
     );
-    assert!(
-        !ll.contains("@__print_str"),
-        "str_eq alone should not pull in the string print runtime:\n{ll}"
-    );
 }
 
 #[test]
@@ -1369,45 +1263,6 @@ fn e4_string_literal_concat_len_folds_to_integer_return() {
     assert!(
         ll.contains("ret i64 5"),
         "str_len over a literal concat should materialise the byte count:\n{ll}"
-    );
-    assert!(
-        !ll.contains("@__print_str"),
-        "str_concat + str_len alone should not pull in the string print runtime:\n{ll}"
-    );
-}
-
-#[test]
-fn e4_string_literal_concat_print_emits_derived_constant_and_runtime_call() {
-    let f = IIRFunction::new(
-        "main",
-        vec![],
-        "void",
-        vec![
-            IIRInstr::new("str_const", Some("a".into()), vec![Operand::Str("O".into())], "str"),
-            IIRInstr::new("str_const", Some("b".into()), vec![Operand::Str("K".into())], "str"),
-            IIRInstr::new("str_concat", Some("s".into()), vec![
-                Operand::Var("a".into()),
-                Operand::Var("b".into()),
-            ], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ],
-    );
-    let module = module_with(f);
-    assert!(validate_for_llvm(&module).is_empty(), "literal string concat print should validate");
-    let ll = lower(&module);
-
-    assert!(
-        ll.contains("@__twig_str_2 = private unnamed_addr constant { i64, [2 x i8] } { i64 2, [2 x i8] c\"\\4F\\4B\" }, align 8"),
-        "concat should materialise a derived length-prefixed string constant:\n{ll}"
-    );
-    assert!(
-        ll.contains("getelementptr inbounds i8, ptr @__twig_str_2, i64 8"),
-        "print_str should use the derived concat storage:\n{ll}"
-    );
-    assert!(
-        ll.contains("call void @__print_str(ptr %__str1, i64 2)"),
-        "concat print should call the string runtime with the derived byte length:\n{ll}"
     );
 }
 
@@ -1487,10 +1342,6 @@ fn e4_string_literal_index_folds_to_integer_return() {
         ll.contains("ret i64 66"),
         "str_index over a literal should materialise byte 66:\n{ll}"
     );
-    assert!(
-        !ll.contains("@__print_str"),
-        "str_index alone should not pull in the string print runtime:\n{ll}"
-    );
 }
 
 #[test]
@@ -1521,10 +1372,6 @@ fn e4_string_literal_index_accepts_computed_len_index() {
     assert!(
         ll.contains("ret i64 69"),
         "str_len + typed sub should compute byte index 4 for E in ABCDE:\n{ll}"
-    );
-    assert!(
-        !ll.contains("@__print_str"),
-        "computed string index alone should not pull in the string print runtime:\n{ll}"
     );
 }
 
@@ -1688,10 +1535,6 @@ fn e4_string_literal_cmp_folds_to_integer_return() {
         ll.contains("ret i64 -1"),
         "str_cmp over ordered literals should materialise -1:\n{ll}"
     );
-    assert!(
-        !ll.contains("@__print_str"),
-        "str_cmp alone should not pull in the string print runtime:\n{ll}"
-    );
 }
 
 /// LANG83 PR5b: a literal is bytes. A non-ASCII `Str` literal (this test
@@ -1705,9 +1548,7 @@ fn e4_str_const_emits_any_literal_byte_exactly() {
         "void",
         vec![
             IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("hé".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
             IIRInstr::new("str_const", Some("t".into()), vec![Operand::Bytes(vec![0x00, 0x0A, 0xFF])], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("t".into())], "void"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ],
     );
@@ -1735,7 +1576,6 @@ fn e4_literal_str_slice_may_split_a_utf8_character() {
             IIRInstr::new("str_slice", Some("t".into()), vec![
                 Operand::Var("s".into()), Operand::Var("a".into()), Operand::Var("b".into()),
             ], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("t".into())], "void"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ],
     );
@@ -2092,55 +1932,6 @@ fn store_byte_with_dest_is_rejected() {
     );
     let err = lower_iir_to_llvm(&module_with(f), &IIRLlvmConfig::default());
     assert!(err.is_err(), "store_byte must not carry a dest");
-}
-
-/// Brainfuck `.` → libc `putchar`: the i64 cell is truncated to the `int` arg.
-#[test]
-fn putchar_truncs_to_i32_and_declares_libc() {
-    let f = IIRFunction::new(
-        "main",
-        vec![],
-        "i64",
-        vec![
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(65)], "i64"),
-            IIRInstr::new(
-                "call_builtin",
-                None,
-                vec![Operand::Var("putchar".into()), Operand::Var("v".into())],
-                "void",
-            ),
-            IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"),
-        ],
-    );
-    let ll = lower(&module_with(f));
-    assert!(ll.contains("declare i32 @putchar(i32)"), "putchar declared; got:\n{ll}");
-    assert!(ll.contains("trunc i64 65 to i32"), "cell truncated to int; got:\n{ll}");
-    assert!(ll.contains("call i32 @putchar(i32"), "calls libc putchar; got:\n{ll}");
-}
-
-/// Brainfuck `,` → libc `getchar`: the returned `int` is sign-extended to the
-/// i64 cell register (EOF -1 → 0xFF after a later store_byte truncation).
-#[test]
-fn getchar_calls_libc_and_sexts_to_i64() {
-    let f = IIRFunction::new(
-        "main",
-        vec![],
-        "i64",
-        vec![
-            IIRInstr::new(
-                "call_builtin",
-                Some("v".into()),
-                vec![Operand::Var("getchar".into())],
-                "i64",
-            ),
-            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "i64"),
-        ],
-    );
-    let ll = lower(&module_with(f));
-    assert!(ll.contains("declare i32 @getchar()"), "getchar declared; got:\n{ll}");
-    assert!(ll.contains("call i32 @getchar()"), "calls libc getchar; got:\n{ll}");
-    assert!(ll.contains("sext i32"), "result sign-extended to i64; got:\n{ll}");
 }
 
 /// Regression: a stack-slot variable written by a real op 2+ times must NOT
@@ -2880,7 +2671,7 @@ fn e4dyn_branch_selected_string_uses_runtime_handle() {
             IIRInstr::new("jmp", None, vec![Operand::Var("L1".into())], "void"),
             IIRInstr::new("label", None, vec![Operand::Var("L1".into())], "void"),
             IIRInstr::new("str_const", Some("A".into()), vec![Operand::Str("LO".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("A".into())], "void"),
+            IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("A".into())], "i64"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ],
     );
@@ -2892,15 +2683,11 @@ fn e4dyn_branch_selected_string_uses_runtime_handle() {
     // Each str_const stores the literal global's ADDRESS as the handle.
     assert!(ll.contains("ptrtoint ptr @") && ll.contains(" to i64"),
         "str_const into a slot should ptrtoint the literal global in:\n{ll}");
-    // print_str recovers the pointer and loads the length from the header at run time.
+    // A consumer recovers the pointer and loads the length from the header at run time.
     assert!(ll.contains("inttoptr i64"),
-        "runtime print_str should inttoptr the handle in:\n{ll}");
-    assert!(ll.contains("load i64, ptr %__strp"),
-        "runtime print_str should load the length from the block header in:\n{ll}");
-    assert!(ll.contains("getelementptr inbounds i8, ptr %__strp"),
-        "runtime print_str should gep past the 8-byte header in:\n{ll}");
-    assert!(ll.contains("call void @__print_str(ptr %__strb"),
-        "runtime print_str should call @__print_str with the byte pointer in:\n{ll}");
+        "a runtime str consumer should inttoptr the handle in:\n{ll}");
+    assert!(ll.contains("load i64, ptr %__slp"),
+        "a runtime str consumer should load the length from the block header in:\n{ll}");
 }
 
 /// A **single-assignment** string is unchanged: it keeps the folded literal fast
@@ -2913,7 +2700,7 @@ fn e4dyn_single_assignment_string_keeps_literal_fast_path() {
         "void",
         vec![
             IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("HI".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+            IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("s".into())], "i64"),
             IIRInstr::new("ret_void", None, vec![], "void"),
         ],
     );
@@ -2921,9 +2708,7 @@ fn e4dyn_single_assignment_string_keeps_literal_fast_path() {
     assert!(!ll.contains("%s.slot"),
         "single-assignment str should NOT be a slot in:\n{ll}");
     assert!(!ll.contains("inttoptr"),
-        "single-assignment str print should use the literal fast path (no inttoptr) in:\n{ll}");
-    assert!(ll.contains("call void @__print_str"),
-        "literal print_str still calls @__print_str in:\n{ll}");
+        "single-assignment str_len should fold (no inttoptr) in:\n{ll}");
 }
 
 // ===========================================================================
@@ -2936,7 +2721,7 @@ fn e4dyn_single_assignment_string_keeps_literal_fast_path() {
 /// of a *call result* (which has no compile-time length) reads the length from
 /// the block header at run time.
 #[test]
-fn e4dyn_string_procedure_return_and_call_result_print() {
+fn e4dyn_string_procedure_return_and_call_result_use() {
     // pick(n) -> str : if n > 0 then "HI" else "LO"  (branch-selected → slot)
     let pick = IIRFunction::new(
         "pick",
@@ -2966,7 +2751,7 @@ fn e4dyn_string_procedure_return_and_call_result_print() {
             IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
             IIRInstr::new("call", Some("r".into()),
                 vec![Operand::Var("pick".into()), Operand::Var("one".into())], "str"),
-            IIRInstr::new("print_str", None, vec![Operand::Var("r".into())], "void"),
+            IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("r".into())], "i64"),
             IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
             IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"),
         ],
@@ -2991,14 +2776,12 @@ fn e4dyn_string_procedure_return_and_call_result_print() {
         "the call result must be typed i64 (a runtime handle):\n{ll}");
     assert!(ll.contains("ret i64 "),
         "pick must return an i64 handle:\n{ll}");
-    // The call result is printed via the runtime path: recover the pointer,
-    // read the length header, then call @__print_str.
+    // The call result is consumed via the runtime path: recover the pointer and
+    // read the length header.
     assert!(ll.contains("inttoptr i64"),
-        "print of a call-result runtime string must inttoptr the handle:\n{ll}");
-    assert!(ll.contains("load i64, ptr %__strp"),
-        "print of a call-result runtime string must read the length header:\n{ll}");
-    assert!(ll.contains("call void @__print_str(ptr %__strb"),
-        "print of a call-result runtime string must call @__print_str with the bytes ptr:\n{ll}");
+        "a call-result runtime string must be inttoptr'd:\n{ll}");
+    assert!(ll.contains("load i64, ptr %__slp"),
+        "a call-result runtime string must have its length header read:\n{ll}");
 }
 
 /// `str_len` of a runtime string (a call result / param) reads the length from
@@ -3036,27 +2819,6 @@ fn e4dyn_str_len_of_runtime_string_reads_header() {
     let ll = lower(&module);
     assert!(ll.contains("inttoptr i64") && ll.contains("load i64, ptr %__slp"),
         "str_len of a runtime string must read the length header at run time:\n{ll}");
-}
-
-/// E4-dyn: BASIC string `INPUT A$` lowers `call_builtin "input_str"` to a call
-/// to the AOT runtime helper `@__twig_input_str()`, which returns an i64 handle
-/// to a `[i64 len][bytes]` heap block. The extern must be declared, and the
-/// `str`-typed result must not be rejected by the validator.
-#[test]
-fn input_str_lowers_to_twig_input_str_call() {
-    let f = IIRFunction::new("main", vec![], "i64", vec![
-        IIRInstr::new("call_builtin", Some("t".into()),
-            vec![Operand::Var("input_str".into())], "str"),
-        IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"),
-    ]);
-    assert!(validate_for_llvm(&module_with(f.clone())).is_empty(),
-        "str-typed input_str call_builtin must validate");
-    let ll = lower(&module_with(f));
-    assert!(ll.contains("call i64 @__twig_input_str()"),
-        "input_str must call the runtime helper; got:\n{ll}");
-    assert!(ll.contains("declare i64 @__twig_input_str()"),
-        "the @__twig_input_str extern must be declared; got:\n{ll}");
 }
 
 /// E4-dyn: `str_concat` over two RUNTIME string operands (here two `input_str`
@@ -3510,21 +3272,17 @@ fn a_literal_reassigned_from_a_runtime_string_loses_its_compile_time_length() {
                 "str",
             ),
             // The consumer that picked the wrong representation.
-            IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
+            IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("s".into())], "i64"),
             IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
             IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"),
         ],
     );
     let ll = lower(&module_with(f));
-    // The runtime handle must be converted before it is used as a pointer.
+    // The runtime handle must be read through its header, never folded to the
+    // stale literal or used directly as a pointer.
     assert!(
-        ll.contains("inttoptr i64 %__scc"),
-        "the reassigned handle must be inttoptr'd before the payload GEP; got:\n{ll}"
-    );
-    // …and must never be fed to a GEP directly, which is what clang rejected.
-    assert!(
-        !ll.contains("getelementptr inbounds i8, ptr %__scc"),
-        "a runtime handle must not be used as a ptr operand; got:\n{ll}"
+        ll.contains("inttoptr i64") && ll.contains("load i64, ptr %__slp"),
+        "the reassigned handle must be inttoptr'd before the header load; got:\n{ll}"
     );
 }
 
@@ -3569,14 +3327,14 @@ fn every_runtime_string_producer_invalidates_stale_literal_facts() {
             IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str(String::new())], "str"),
         ];
         body.extend(producer);
-        body.push(IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"));
+        body.push(IIRInstr::new("str_len", Some("len".into()), vec![Operand::Var("s".into())], "i64"));
         body.push(IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"));
         body.push(IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i64"));
 
         let ll = lower(&module_with(IIRFunction::new("main", vec![], "i64", body)));
         assert!(
-            !ll.contains("getelementptr inbounds i8, ptr %s"),
-            "{label}: a runtime handle must not be used as a ptr operand; got:\n{ll}"
+            ll.contains("load i64, ptr %__slp"),
+            "{label}: a runtime string's length must be read, not folded; got:\n{ll}"
         );
     }
 }
@@ -3779,7 +3537,6 @@ fn i64_mod_floor_divides_by_one_instead_of_minus_one() {
 #[test]
 fn lang83_runtime_is_self_contained_and_flushes_before_abort() {
     let ll = lower(&floor_program("i64_div_floor", &[(7, 2)]));
-    assert!(ll.contains("define linkonce_odr void @__iir_write_i64(i64 %x)"), "{ll}");
     assert!(ll.contains("define linkonce_odr void @__iir_trap(ptr %msg, i64 %len) noreturn"), "{ll}");
     let flush = ll.find("call i32 @fflush(ptr null)").expect("fflush(NULL)");
     let write = ll.find("call i64 @write(i32 2,").expect("stderr write");
@@ -3787,7 +3544,6 @@ fn lang83_runtime_is_self_contained_and_flushes_before_abort() {
     assert!(flush < write && write < abort, "flush, then report, then abort");
     let msg: String = b"trap: Trap.DivZero\n".iter().map(|b| format!("\\{b:02X}")).collect();
     assert!(ll.contains(&format!("@__iir_trap_msg.3 = linkonce_odr unnamed_addr constant [19 x i8] c\"{msg}\"")), "{ll}");
-    assert!(!ll.contains("@__print_i64"), "write_i64 needs no harness runtime");
 }
 
 #[test]
@@ -3848,6 +3604,10 @@ fn trailing_trap_compiles_and_traps_on_real_clang() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("trap: Trap.User"));
 }
 
+const HOST_BYTE_STUB: &str = "#include <stdint.h>\n#include <stdio.h>\n\
+void __twig_host_write_byte(int64_t v) { fputc((unsigned char)v, stdout); }\n\
+int64_t __twig_host_read_byte(int64_t end) { int c = fgetc(stdin); return c == EOF ? end : c; }\n";
+
 /// Compile with real `clang` and run; `None` when clang is absent.
 fn run_on_clang(module: &IIRModule, tag: &str) -> Option<std::process::Output> {
     use std::process::Command;
@@ -3855,13 +3615,22 @@ fn run_on_clang(module: &IIRModule, tag: &str) -> Option<std::process::Output> {
         eprintln!("clang not available — skipping {tag}");
         return None;
     }
-    let ll = lower_iir_to_llvm(module, &IIRLlvmConfig::default()).expect("lower");
+    let ll = lower(module);
     let dir = std::env::temp_dir().join(format!("lang83_llvm_{tag}_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("mkdir");
     let ll_path = dir.join("prog.ll");
     let exe = dir.join("prog");
     std::fs::write(&ll_path, &ll).expect("write .ll");
-    let built = Command::new("clang").arg("-x").arg("ir").arg(&ll_path).arg("-o").arg(&exe).output().expect("clang");
+    // The host byte helpers normally come from twig-aot's C runtime, which
+    // needs the GC archive to link; these two stand in for it here.
+    let stub_path = dir.join("host.c");
+    std::fs::write(&stub_path, HOST_BYTE_STUB).expect("write host stub");
+    let built = Command::new("clang")
+        .arg("-x").arg("ir").arg(&ll_path)
+        .arg("-x").arg("c").arg(&stub_path)
+        .arg("-o").arg(&exe)
+        .output()
+        .expect("clang");
     assert!(built.status.success(), "clang failed:\n{}\n--- .ll ---\n{ll}", String::from_utf8_lossy(&built.stderr));
     let out = Command::new(&exe).output().expect("run exe");
     let _ = std::fs::remove_dir_all(&dir);
@@ -4000,7 +3769,7 @@ fn float_program(builtin: &str, values: &[f64]) -> IIRModule {
 #[test]
 fn retired_float_writers_are_refused() {
     for name in ["write_f64_py", "write_f64_js"] {
-        let err = lower_iir_to_llvm(&float_program(name, &[1.5]), &IIRLlvmConfig::default())
+        let err = lower_iir_to_llvm(&lowered(&float_program(name, &[1.5])), &IIRLlvmConfig::default())
             .expect_err(name);
         assert!(format!("{err:?}").contains(name), "{name}: {err:?}");
     }
@@ -4011,9 +3780,9 @@ fn retired_float_writers_are_refused() {
 // ===========================================================================
 
 /// `main` writes `f64_class`, `f64_digits` and `f64_exp10` of each value with
-/// `write_i64`, a space after each (and, when `with_putchar` is false, no
-/// separator at all, so the module uses no `putchar`).
-fn digit_program(values: &[f64], with_putchar: bool) -> IIRModule {
+/// `write_i64`, a space after each. When `print` is false nothing is written,
+/// so the module needs no host byte stream at all.
+fn digit_program(values: &[f64], print: bool) -> IIRModule {
     let mut m = float_program("write_i64", &[]);
     let ret = m.functions[0].instructions.split_off(1);
     let body = &mut m.functions[0].instructions;
@@ -4023,8 +3792,8 @@ fn digit_program(values: &[f64], with_putchar: bool) -> IIRModule {
         for op in ["f64_class", "f64_digits", "f64_exp10"] {
             let r = format!("{op}{i}");
             body.push(IIRInstr::new(op, Some(r.clone()), vec![v(&c)], "i64"));
-            body.push(IIRInstr::new("call_builtin", None, vec![v("write_i64"), v(&r)], "void"));
-            if with_putchar {
+            if print {
+                body.push(IIRInstr::new("call_builtin", None, vec![v("write_i64"), v(&r)], "void"));
                 body.push(IIRInstr::new("call_builtin", None, vec![v("putchar"), v("sp")], "void"));
             }
         }
@@ -4047,14 +3816,13 @@ fn digit_ops_emit_the_core_and_wrappers_but_not_the_writer() {
     assert_eq!(ll.matches("define internal i32 @__iir_f64_digits(").count(), 1);
     assert_eq!(ll.matches("define internal i64 @__iir_f64_shortest_digits(").count(), 1);
     // No layout code, and nothing that writes a byte: the digits are pure.
-    assert!(!ll.contains("@__iir_write_f64") && !ll.contains("@putchar"), "{ll}");
+    assert!(!ll.contains("@__iir_write_f64"), "{ll}");
     // Self-contained: no harness runtime and no libc formatter.
     assert!(!ll.contains("@__twig_") && !ll.contains("@snprintf"), "{ll}");
-    // With separators, `putchar` is declared once, and there is still one core.
+    // With output, there is still one core.
     let ll = lower(&digit_program(&[1.5, 2.5], true));
     assert_eq!(ll.matches("define internal i32 @__iir_f64_digits(").count(), 1, "{ll}");
-    assert_eq!(ll.matches("declare i32 @putchar(i32)").count(), 1);
-    assert!(validate_for_llvm(&digit_program(&[1.5], true)).is_empty());
+    assert!(validate_for_llvm(&lowered(&digit_program(&[1.5], true))).is_empty());
     // A module that asks for no digits carries none of it.
     assert!(!lower(&floor_program("i64_div_floor", &[(7, 2)])).contains("__iir_f64_digits"));
     // The reserved namespace is refused for the digit ops too.
@@ -4561,4 +4329,27 @@ fn only_the_c_entry_main_is_wrapped() {
     library.entry_point = None;
     let ll = lower(&library);
     assert!(ll.contains("define i8 @main()"), "a library keeps its declared ABI:\n{ll}");
+}
+
+/// LANG108: the backend no longer implements any I/O builtin or `print_str`,
+/// so one that was not lowered first is a typed refusal.
+#[test]
+fn an_unlowered_io_builtin_is_a_typed_refusal() {
+    for instr in [
+        IIRInstr::new("call_builtin", None, vec![v("print_i64"), v("x")], "void"),
+        IIRInstr::new("call_builtin", Some("x".into()), vec![v("input_i64")], "i64"),
+        IIRInstr::new("print_str", None, vec![v("x")], "void"),
+    ] {
+        let f = IIRFunction::new("main", vec![], "void", vec![
+            IIRInstr::new("const", Some("x".into()), vec![Operand::Int(1)], "i64"),
+            instr.clone(),
+            IIRInstr::new("ret_void", None, vec![], "void"),
+        ]);
+        let err = lower_iir_to_llvm(&module_with(f), &IIRLlvmConfig::default())
+            .expect_err(&instr.op);
+        assert!(
+            matches!(err, IIRLlvmError::UnsupportedOp { .. } | IIRLlvmError::ValidationFailed(_)),
+            "{}: {err:?}", instr.op
+        );
+    }
 }

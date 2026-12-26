@@ -7,9 +7,17 @@ Computed string slices use the shared checked runtime helper and clear stale lit
 IIR → textual LLVM IR backend.  Emits a `.ll` source string for an LLVM
 target triple, without depending on `llvm-sys` or a native LLVM install.
 
-On Windows targets, modules that write output initialize CRT stdout in binary
-mode before execution, so LF, NUL and high bytes remain exact on pipes and files.
-This also covers bare `putchar` without linking a string runtime.
+## Input and output (LANG108)
+
+The only I/O this backend lowers is `host_read_byte` / `host_write_byte`, as
+calls into `twig_runtime.c` (which puts CRT stdio in binary mode on Windows, so
+LF, NUL and high bytes stay exact). The builtins `print_i64`, `write_i64`,
+`putchar`, `getchar`, `input_more`, `input_i64`, `input_str` and the `print_str`
+op are **not** lowered: run `iir_builtin_lowering::lower_core_io` (which
+`lang_aot` does) first. An unlowered one is a typed refusal.
+
+The status line and release table below describe earlier releases, some of which
+lowered these builtins directly.
 
 **Status: v0.44.0 — LANG-FULL E4 runtime string ordering.**  The backend now
 lowers scalar control/data ops, Brainfuck byte-tape I/O, arrays, globals,
@@ -211,8 +219,6 @@ native x86_64 backend already uses (LANG76). This crate's lowering:
 | `alloc_bytes d <- n` | `%r = call i64 @__twig_alloc_bytes(i64 n)` + `%d = inttoptr i64 %r to ptr` | zero-filled, GC-tracked tape |
 | `load_byte d <- base, i` | `getelementptr i8` + `load i8` + `zext i8…i64` | cell → word |
 | `store_byte base, i, v` | `getelementptr i8` + `trunc i64…i8` + `store i8` | word → cell (8-bit wrap) |
-| `call_builtin putchar v` | `trunc i64…i32` + `call i32 @putchar(i32)` | libc; Brainfuck `.` |
-| `call_builtin getchar -> d` | `call i32 @getchar()` + `sext i32…i64` | libc; Brainfuck `,` |
 | `call_builtin gc_live_bytes -> d` | `%d = call i64 @__twig_gc_live_bytes()` | diagnostic (v0.48.0), mirrors aarch64/x86_64-backend |
 
 Byte width lives **only at the tape boundary** (the `zext`/`trunc`); every register
@@ -257,19 +263,15 @@ cargo test -p iir-to-llvm
 7 tests at v0.1.0 covering validator stub, output shape, config defaults,
 and error display.
 
-FLOW-MATIC EOF support (VM-039a): `input_more()` uses a non-consuming stdio
-peek alongside `input_i64`. The native/LLVM input stream proof includes empty
-input and repeated EOF reads; this does not change existing integer parsing.
-
 ## LANG83 operation support
 
 `iir_to_llvm::op_support::op_support(name)` (and `OP_SUPPORT`) is this backend's answer,
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
 (`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" means `lower_iir_to_llvm` emits LLVM IR for the op. `lang-aot` refuses a
-module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `write_i64`, `i64_div_floor`,
+module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `i64_div_floor`,
 `i64_mod_floor` and `trap`; the module carries its own `linkonce_odr`
-`@__iir_write_i64` / `@__iir_trap` definitions (libc only), and `@__iir_trap`
+`@__iir_trap` definition (libc only), and `@__iir_trap`
 flushes stdout before reporting the kind on stderr and aborting. LANG83 PR4 adds
 `i64_add_ovf`/`i64_sub_ovf`/`i64_mul_ovf`/`i64_neg_ovf`, lowered to
 `@llvm.s{add,sub,mul}.with.overflow.i64` (negation is `ssub(0, a)`) with a branch

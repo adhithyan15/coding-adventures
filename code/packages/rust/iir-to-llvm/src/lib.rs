@@ -315,7 +315,6 @@ const SUPPORTED_OPS: &[&str] = &[
     // possible; `str_cmp` also calls the generic C runtime for non-literal handles.
     // Richer dynamic byte-string ops remain unsupported.
     "str_const", "str_index", "str_concat", "str_slice", "str_len", "str_eq", "str_cmp",
-    "print_str",
     // LANG83 PR1b — floor division with defined traps, and `trap` itself. Both
     // lower to code that calls the module's own `@__iir_trap` definition (see
     // `emit_lang83_runtime`), so no harness C runtime is needed.
@@ -340,28 +339,10 @@ const SUPPORTED_OPS: &[&str] = &[
 /// Builtins the LLVM backend knows how to lower.
 ///
 /// Each entry maps to an extern declaration emitted once per module (at the
-/// top, after the header) and a `call` site at each use point.  Today only
-/// `print_i64` is supported — the LLVM counterpart to wasm's
-/// `env.__print_i64` import (iir-to-wasm v0.8.0), JVM's
-/// `env/BasicRuntime.println(J)V` (iir-to-jvm-class-file v0.7.0), and CLR's
-/// `env.BasicRuntime::PrintI64(int64)` (iir-to-cil-bytecode v0.7.0). E4 also
-/// adds `print_str`, which lowers to a separate `@__print_str(ptr, i64)` runtime
-/// call from the dedicated `print_str` opcode rather than through `call_builtin`.
-///
-/// Convention: BASIC's PRINT lowers to `@__print_i64` in textual LLVM IR.
-/// We pick that name (rather than `@env.__print_i64` etc.) because LLVM
-/// global names commonly use `__` for runtime / launcher symbols, and the
-/// downstream linker resolves the host implementation.
-///
-/// LLVM05 (LANG-MATRIX LM-L Brainfuck) adds `putchar` / `getchar` — Brainfuck's
-/// `.` and `,`. These lower directly to the libc `@putchar(i32)` / `@getchar()`
-/// the C standard library already provides, so no host-runtime shim is needed
-/// (unlike `print_i64`); `clang` links libc by default.
-/// `input_i64` — BASIC's `INPUT X` — lowers to `@__twig_input_i64()` from the
-/// AOT runtime archive, which reads a line from stdin and parses it as `int64_t`.
-/// `input_str` — BASIC's string `INPUT A$` (E4-dyn) — lowers to
-/// `@__twig_input_str()`, which reads a whole line and returns an i64 handle to a
-/// `[i64 len][bytes]` heap block (the runtime-string repr `print_str` reads).
+/// top, after the header) and a `call` site at each use point. No I/O builtin
+/// is here (LANG108): `lower_core_io` rewrites them onto `host_read_byte` /
+/// `host_write_byte` before a module reaches this backend, and an unlowered
+/// one is a typed refusal.
 ///
 /// `gc_live_bytes` (Twig GC completion round) — mirrors aarch64/x86_64-backend's
 /// identically-named diagnostic builtin — lowers to `@__twig_gc_live_bytes()`,
@@ -382,19 +363,6 @@ const SUPPORTED_OPS: &[&str] = &[
 /// (a `freed`-count or conservative-scan-dependent assertion is not deterministic
 /// enough to prove one specific object's fate).
 const SUPPORTED_BUILTINS: &[&str] = &[
-    "print_i64",
-    // LANG83 PR1b — decimal, no newline. Lowers to the module's own
-    // `linkonce_odr` `@__iir_write_i64` (libc `printf("%lld")`), so it needs no
-    // host shim and shares libc's `stdout` with `putchar`.
-    "write_i64",
-    // No float writer: LANG83 PR6a's `write_f64_py` / `write_f64_js` were
-    // removed in PR7e. A compiler prints a float with its own helper over
-    // `f64_digits` / `f64_exp10` (the module-local core in `lang83_f64.rs`).
-    "putchar",
-    "getchar",
-    "input_i64",
-    "input_more",
-    "input_str",
     "gc_live_bytes",
     "gc_set_auto_minor",
     "gc_collect_minor_precise",
@@ -539,10 +507,6 @@ pub fn validate_for_llvm(module: &IIRModule) -> Vec<String> {
                 validate_str_cmp(func, instr, &mut errors);
                 continue;
             }
-            if instr.op == "print_str" {
-                validate_print_str(func, instr, &mut errors);
-                continue;
-            }
             if instr.op == "trap" {
                 // `trap` carries a kind literal, not a value: srcs = [Str(kind)]
                 // with the kind in the closed LANG83 table.
@@ -594,28 +558,6 @@ fn validate_str_const(func: &IIRFunction, instr: &IIRInstr, errors: &mut Vec<Str
         [Operand::Str(_) | Operand::Bytes(_)] => {}
         _ => errors.push(format!(
             "InvalidOperand: function {:?}, str_const requires exactly one string literal (Operand::Str or Operand::Bytes)",
-            func.name
-        )),
-    }
-}
-
-fn validate_print_str(func: &IIRFunction, instr: &IIRInstr, errors: &mut Vec<String>) {
-    if instr.dest.is_some() {
-        errors.push(format!(
-            "InvalidOperand: function {:?}, print_str must not have a dest",
-            func.name
-        ));
-    }
-    if instr.type_hint != "void" {
-        errors.push(format!(
-            "UnsupportedType: function {:?}, print_str type_hint {:?} must be \"void\"",
-            func.name, instr.type_hint
-        ));
-    }
-    match instr.srcs.as_slice() {
-        [Operand::Var(_)] => {}
-        _ => errors.push(format!(
-            "InvalidOperand: function {:?}, print_str requires exactly one Operand::Var",
             func.name
         )),
     }
@@ -814,21 +756,9 @@ pub fn lower_iir_to_llvm(
     // this up-front (rather than incrementally as we lower) so the output
     // has the canonical LLVM shape: header → declares → defines.
     //
-    // Currently the only supported builtin is `print_i64` (LLVM convention
-    // chosen for BASIC's PRINT — see `SUPPORTED_BUILTINS` doc above).
-    let mut used_print_i64 = false;
-    let mut used_print_str = false;
-    // LLVM05 — Brainfuck I/O + tape: libc `putchar`/`getchar` and the
-    // allocator behind `alloc_bytes`. Declared once each, when used.
-    let mut used_putchar = false;
-    let mut used_getchar = false;
-    // BA-INPUT: BASIC's `INPUT X` lowers to `@__twig_input_i64()` from the AOT
-    // runtime archive (reads a line, parses as int64_t; 0 on EOF/parse failure).
-    let mut used_input_i64 = false;
-    let mut used_input_more = false;
-    // E4-dyn: BASIC string `INPUT A$` lowers to `@__twig_input_str()` (reads a
-    // line, returns an i64 handle to a `[i64 len][bytes]` heap block).
-    let mut used_input_str = false;
+    // The builtins are listed in `SUPPORTED_BUILTINS` above.
+    //
+    // LLVM05 — the allocator behind `alloc_bytes`. Declared when used.
     let mut used_alloc_bytes = false;
     let mut used_gc_alloc = false;
     // AOT00-T1y: set when any `alloc` takes the default/16-byte pair shape
@@ -888,13 +818,11 @@ pub fn lower_iir_to_llvm(
     // McCarthy W12b: collect the tagged-word lisp builtins actually used, in
     // first-seen order, so each gets exactly one `declare i64 @__dyn_*`.
     let mut used_lispy: Vec<&'static (&'static str, &'static str, usize)> = Vec::new();
-    // LANG83 PR1b: `write_i64` and every trap kind the module can raise (an
-    // explicit `trap`, or the defined traps of the floor-division ops) — each
-    // gets one self-contained definition / message constant.
-    let mut used_write_i64 = false;
+    // LANG83 PR1b: every trap kind the module can raise (an explicit `trap`,
+    // or the defined traps of the floor-division ops) — each gets one
+    // self-contained message constant.
     // LANG83 PR7b: `f64_digits` / `f64_exp10` pull in the digit core and its
-    // two wrappers (`LANG83_F64_DIGITS_LL`); they write nothing, so no
-    // `putchar`.
+    // two wrappers (`LANG83_F64_DIGITS_LL`); they write nothing.
     let mut used_f64_digit_ops = false;
     let mut trap_kinds: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
     // LANG83 PR4: the `*.with.overflow` intrinsics the checked ops call, each
@@ -958,9 +886,6 @@ pub fn lower_iir_to_llvm(
             if i.op == "field_store" || i.op == "array_set" {
                 used_write_barrier = true;
             }
-            if i.op == "print_str" {
-                used_print_str = true;
-            }
             if interpreter_ir::opcodes::is_array_op(&i.op) {
                 used_arrays = true;
             }
@@ -996,13 +921,6 @@ pub fn lower_iir_to_llvm(
             if i.op == "call_builtin" {
                 if let Some(Operand::Var(name)) = i.srcs.first() {
                     match name.as_str() {
-                        "print_i64" => used_print_i64 = true,
-                        "write_i64" => used_write_i64 = true,
-                        "putchar" => used_putchar = true,
-                        "getchar" => used_getchar = true,
-                        "input_i64" => used_input_i64 = true,
-                        "input_more" => used_input_more = true,
-                        "input_str" => used_input_str = true,
                         "gc_live_bytes" => used_gc_live_bytes = true,
                         "gc_set_auto_minor" => used_gc_set_auto_minor = true,
                         "gc_collect_minor_precise" => used_gc_collect_minor_precise = true,
@@ -1032,34 +950,7 @@ pub fn lower_iir_to_llvm(
             });
         }
     }
-    // The Windows CRT starts stdout in text mode, even when redirected to a
-    // pipe: fwrite/putchar then turn byte 0A into 0D 0A. LANG83 output is one
-    // byte stream, so select _O_BINARY before *any* generated output, including
-    // bare putchar with no print-string or native runtime linked. LLVM lowers
-    // global_ctors to the target's startup mechanism on both MSVC and MinGW.
-    // Keep this target-driven (cross-compilation), and leave pure modules alone.
-    let windows_stdout = (cfg.target_triple.contains("windows")
-        || cfg.target_triple.contains("mingw32"))
-        && (used_print_i64 || used_print_str || used_write_i64 || used_putchar);
-    if windows_stdout {
-        if let Some(f) = module.functions.iter().find(|f| f.name == "__iir_windows_stdout_binary") {
-            return Err(IIRLlvmError::InvalidOperand {
-                function: f.name.clone(),
-                detail: "a module function may not use the reserved Windows stdout constructor name".into(),
-            });
-        }
-        out.push_str("\ndeclare i32 @_setmode(i32, i32)\n\
-@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @__iir_windows_stdout_binary, ptr null }]\n\
-define internal void @__iir_windows_stdout_binary() {\n\
-  %mode = call i32 @_setmode(i32 1, i32 32768)\n\
-  ret void\n\
-}\n");
-    }
-    if used_print_i64 {
-        out.push('\n');
-        out.push_str("declare void @__print_i64(i64)\n");
-    }
-    emit_lang83_runtime(&mut out, used_write_i64, &trap_kinds);
+    emit_lang83_runtime(&mut out, &trap_kinds);
     // LANG83 A3: the host byte helpers live in `twig_runtime.c` (shared with
     // the native backends), so the stream rules are written once.
     let uses_op = |op: &str| module.functions.iter().any(|f| f.instructions.iter().any(|i| i.op == op));
@@ -1079,13 +970,8 @@ define internal void @__iir_windows_stdout_binary() {\n\
             out.push_str(&format!("declare {{ i64, i1 }} {name}(i64, i64)\n"));
         }
     }
-    if used_print_str {
-        out.push('\n');
-        out.push_str("declare void @__print_str(ptr, i64)\n");
-    }
-    // LLVM05 — libc / allocator declarations for the Brainfuck tape & I/O.
+    // LLVM05 — libc / allocator declarations for the Brainfuck tape.
     // `calloc(nmemb, size)` returns a zero-filled buffer (BF cells start at 0);
-    // `putchar`/`getchar` are the libc character I/O the BF `.`/`,` map to.
     if used_f64_sqrt || used_f64_sin || used_f64_cos || used_f64_ln || used_f64_exp
         || used_f64_atan || used_f64_tan {
         out.push('\n');
@@ -1112,8 +998,8 @@ define internal void @__iir_windows_stdout_binary() {\n\
         // LLVM intrinsic for pow; direct libm call is the canonical approach.
         out.push_str("declare double @pow(double, double)\n");
     }
-    if used_alloc_bytes || used_arrays || used_conversions || used_str_index || used_putchar || used_getchar
-        || used_input_more || used_input_i64 || used_input_str || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc
+    if used_alloc_bytes || used_arrays || used_conversions || used_str_index
+        || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc
         || used_gc_alloc_pair || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
         || used_gc_collect_minor_precise || used_gc_kind_of {
         out.push('\n');
@@ -1222,27 +1108,6 @@ define internal void @__iir_windows_stdout_binary() {\n\
             // (`sitofp` is a core instruction, not an intrinsic).
             out.push_str("declare double @llvm.floor.f64(double)\n");
             out.push_str("declare double @llvm.trunc.f64(double)\n");
-        }
-        if used_putchar {
-            out.push_str("declare i32 @putchar(i32)\n");
-        }
-        if used_getchar {
-            out.push_str("declare i32 @getchar()\n");
-        }
-        if used_input_more {
-            out.push_str("declare i64 @__twig_input_more()\n");
-        }
-        if used_input_i64 {
-            // `@__twig_input_i64` is provided by `twig_runtime.c` in the AOT archive:
-            // reads one line from stdin and parses it as `int64_t`; returns 0 on
-            // EOF or parse failure (V1 permissive contract).
-            out.push_str("declare i64 @__twig_input_i64()\n");
-        }
-        if used_input_str {
-            // `@__twig_input_str` (E4-dyn) is provided by `twig_runtime.c`: reads one
-            // line and returns an i64 handle to a `[i64 len][bytes]` heap block — the
-            // runtime-string repr `print_str` reads the length from at run time.
-            out.push_str("declare i64 @__twig_input_str()\n");
         }
         if used_str_index {
             out.push_str("declare i64 @__twig_str_index(i64, i64)\n");
@@ -2458,10 +2323,9 @@ fn lower_instr(
 
         // ── call_builtin "<name>"(<args>...) — extern host call ─────────
         //
-        // Layout: srcs = [Var("<builtin_name>"), Var(arg1), ...].  Today
-        // only `print_i64` is supported (lowers to
-        // `call void @__print_i64(i64 %v)`).  The matching `declare` line
-        // is emitted once at the module top by `lower_iir_to_llvm`.
+        // Layout: srcs = [Var("<builtin_name>"), Var(arg1), ...].  The
+        // matching `declare` line is emitted once at the module top by
+        // `lower_iir_to_llvm`.
         "call_builtin" => lower_call_builtin(instr, state, out),
 
         // ── byte-tape memory (LLVM05 — LANG-MATRIX LM-L Brainfuck) ───────
@@ -2519,7 +2383,6 @@ fn lower_instr(
         "str_len" => lower_str_len(instr, state, out),
         "str_eq" => lower_str_eq(instr, state, out),
         "str_cmp" => lower_str_cmp(instr, state, out),
-        "print_str" => lower_print_str(instr, state, out),
 
         other => Err(IIRLlvmError::UnsupportedOp {
             function: fn_name.into(),
@@ -2551,79 +2414,6 @@ fn lower_str_const(
     state.env.insert(dest.clone(), info.symbol.clone());
     state.str_lens.insert(dest.clone(), info.len);
     state.str_values.insert(dest, literal.to_vec());
-    Ok(())
-}
-
-fn lower_print_str(
-    instr: &IIRInstr,
-    state: &mut FnState,
-    out: &mut String,
-) -> Result<(), IIRLlvmError> {
-    if instr.dest.is_some() {
-        return Err(IIRLlvmError::InvalidOperand {
-            function: state.fn_name.into(),
-            detail: "print_str must not have a dest".into(),
-        });
-    }
-    let src = match instr.srcs.first() {
-        Some(Operand::Var(s)) => s,
-        _ => {
-            return Err(IIRLlvmError::InvalidOperand {
-                function: state.fn_name.into(),
-                detail: "print_str requires srcs[0] = Operand::Var(str)".into(),
-            });
-        }
-    };
-
-    // E4-dyn runtime path: any str value WITHOUT a compile-time length is a
-    // runtime i64-**handle** — a branch-selected slot (E4d-2), OR a value that
-    // arrives as a function **return value / call result** or a **parameter**
-    // (E4d-2b).  In every case `env[src]` holds the handle (the slot protocol
-    // pre-loads it; a `call` binds its i64 result; a param is its argument), so
-    // read the length from the block header (`[i64 len][bytes…]`) at run time
-    // rather than from compile-time metadata.  `inttoptr` recovers the pointer.
-    // (A slot is never in `str_lens` — its `str_const` lowers through a renamed
-    // temp — so this single check subsumes the old `slots.contains` test.)
-    if !state.str_lens.contains_key(src) {
-        let handle = state.env.get(src).cloned().ok_or_else(|| {
-            IIRLlvmError::UndefinedVariable {
-                function: state.fn_name.into(),
-                name: src.clone(),
-            }
-        })?;
-        let p = state.fresh("strp");
-        out.push_str(&format!("  {p} = inttoptr i64 {handle} to ptr\n"));
-        let len = state.fresh("strn");
-        out.push_str(&format!("  {len} = load i64, ptr {p}\n"));
-        let bytes = state.fresh("strb");
-        out.push_str(&format!(
-            "  {bytes} = getelementptr inbounds i8, ptr {p}, i64 8\n"
-        ));
-        out.push_str(&format!(
-            "  call void @__print_str(ptr {bytes}, i64 {len})\n"
-        ));
-        return Ok(());
-    }
-
-    // Literal fast path: a single-assignment string folds to a known global +
-    // compile-time length.
-    let base = state.env.get(src).cloned().ok_or_else(|| {
-        IIRLlvmError::UndefinedVariable {
-            function: state.fn_name.into(),
-            name: src.clone(),
-        }
-    })?;
-    let len = state.str_lens.get(src).copied().ok_or_else(|| {
-        IIRLlvmError::InvalidOperand {
-            function: state.fn_name.into(),
-            detail: format!("print_str source {src:?} is not a string literal value"),
-        }
-    })?;
-    let bytes = state.fresh("str");
-    out.push_str(&format!(
-        "  {bytes} = getelementptr inbounds i8, ptr {base}, i64 8\n"
-    ));
-    out.push_str(&format!("  call void @__print_str(ptr {bytes}, i64 {len})\n"));
     Ok(())
 }
 
@@ -3111,16 +2901,14 @@ fn lower_int_to_real(
 }
 
 // ---------------------------------------------------------------------------
-// LANG83 PR1b — floor division, `trap`, `write_i64`
+// LANG83 PR1b — floor division and `trap`
 // ---------------------------------------------------------------------------
 //
 // The module carries its own tiny runtime for these, as `linkonce_odr`
 // definitions (one copy survives however many modules a link combines), so a
-// `.ll` that uses them links with nothing but libc — the harness C runtime
-// the older `print_i64` needs is not involved:
+// `.ll` that uses them links with nothing but libc:
 //
 // ```llvm
-// define linkonce_odr void @__iir_write_i64(i64 %x)        ; printf("%lld", x)
 // define linkonce_odr void @__iir_trap(ptr %msg, i64 %len) noreturn
 //     ; fflush(NULL)  — every buffered byte reaches stdout first
 //     ; write(2, msg, len)  — "trap: <kind>\n" on stderr
@@ -3128,7 +2916,7 @@ fn lower_int_to_real(
 // @__iir_trap_msg.<id> = linkonce_odr … c"trap: <kind>\0A"
 // ```
 //
-// `fflush(NULL)` matters: libc `putchar`/`printf` output is buffered when
+// `fflush(NULL)` matters: host output (libc `stdout`) is buffered when
 // stdout is a pipe, and `abort` (like `llvm.trap`) does not flush it.
 
 /// The trap kind a well-formed `trap` instruction names, with its stable id.
@@ -3157,18 +2945,8 @@ fn trap_message_bytes(id: u32) -> Vec<u8> {
 /// Emit the self-contained LANG83 runtime definitions this module uses.
 fn emit_lang83_runtime(
     out: &mut String,
-    used_write_i64: bool,
     trap_kinds: &std::collections::BTreeSet<u32>,
 ) {
-    if used_write_i64 {
-        out.push('\n');
-        out.push_str("declare i32 @printf(ptr, ...)\n");
-        out.push_str("@__iir_fmt_i64 = linkonce_odr unnamed_addr constant [5 x i8] c\"%lld\\00\"\n");
-        out.push_str("define linkonce_odr void @__iir_write_i64(i64 %x) {\n");
-        out.push_str("  %r = call i32 (ptr, ...) @printf(ptr @__iir_fmt_i64, i64 %x)\n");
-        out.push_str("  ret void\n");
-        out.push_str("}\n");
-    }
     if !trap_kinds.is_empty() {
         out.push('\n');
         out.push_str("declare i32 @fflush(ptr)\n");
@@ -5143,25 +4921,9 @@ fn lower_call(
     Ok(())
 }
 
-/// Lower an IIR `call_builtin "<name>"(...)` to an extern call.
-///
-/// Today only `print_i64` is supported (the LLVM counterpart to wasm's
-/// `env.__print_i64`, JVM's `env/BasicRuntime.println(J)V`, and CLR's
-/// `env.BasicRuntime::PrintI64(int64)`).  Layout:
-///
-/// ```text
-/// srcs = [Var("print_i64"), Var(val: i64)]
-/// dest = None
-/// ```
-///
-/// emits:
-///
-/// ```llvm
-/// call void @__print_i64(i64 <val>)
-/// ```
-///
-/// The matching `declare void @__print_i64(i64)` is emitted at the module
-/// top by `lower_iir_to_llvm` if any function uses the builtin.
+/// Lower an IIR `call_builtin "<name>"(...)` to an extern call: the tagged-word
+/// lisp builtins and the GC diagnostics. I/O builtins are not lowered here
+/// (LANG108); they reach this backend as `host_*_byte` ops.
 fn lower_call_builtin(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -5196,99 +4958,6 @@ fn lower_call_builtin(
         });
     }
     match name.as_str() {
-        // ── write_i64(v) — LANG83 PR1b: decimal, no newline ──────────────
-        "write_i64" => {
-            let val = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
-            out.push_str(&format!("  call void @__iir_write_i64(i64 {val})\n"));
-            Ok(())
-        }
-        "print_i64" => {
-            let val = match instr.srcs.get(1) {
-                Some(Operand::Var(s)) => state.env.get(s).cloned().ok_or_else(|| {
-                    IIRLlvmError::UndefinedVariable {
-                        function: state.fn_name.into(),
-                        name: s.clone(),
-                    }
-                })?,
-                Some(other) => render_literal(Some(other), "i64", state.fn_name)?,
-                None => return Err(IIRLlvmError::InvalidOperand {
-                    function: state.fn_name.into(),
-                    detail: "call_builtin \"print_i64\" requires srcs[1] = Operand::Var(val:i64)".into(),
-                }),
-            };
-            out.push_str(&format!("  call void @__print_i64(i64 {val})\n"));
-            Ok(())
-        }
-        // ── putchar(v) — Brainfuck `.` (LLVM05) ─────────────────────────
-        //
-        // BF's value register is i64; libc `putchar` takes an `int` (i32), so
-        // truncate to the low 32 bits (the cell already lives in the low 8).
-        // The returned int is discarded.
-        //
-        //   srcs = [Var("putchar"), Var(v: i64)]  →  call i32 @putchar(i32 %t)
-        "putchar" => {
-            let val = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
-            let t = state.fresh("pc");
-            out.push_str(&format!("  {t} = trunc i64 {val} to i32\n"));
-            out.push_str(&format!("  call i32 @putchar(i32 {t})\n"));
-            Ok(())
-        }
-        // ── getchar() -> v — Brainfuck `,` (LLVM05) ─────────────────────
-        //
-        // libc `getchar` returns an `int` (the byte, or -1 at EOF). We
-        // sign-extend to the i64 cell register; a subsequent `store_byte`
-        // truncates to the 8-bit cell, so EOF (-1) lands as 0xFF — the
-        // conventional Brainfuck "leave 255 on EOF" behaviour.
-        //
-        //   srcs = [Var("getchar")], dest = v  →  %g = call i32 @getchar()
-        "getchar" => {
-            let dest = require_dest(instr, "getchar", state.fn_name)?.to_string();
-            let g = state.fresh("gc");
-            out.push_str(&format!("  {g} = call i32 @getchar()\n"));
-            out.push_str(&format!("  %{dest} = sext i32 {g} to i64\n"));
-            state.env.insert(dest.clone(), format!("%{dest}"));
-            Ok(())
-        }
-        // ── input_i64() -> v — BASIC `INPUT X` (BA-INPUT) ───────────────
-        //
-        // `@__twig_input_i64()` (in `twig_runtime.c`) reads one line from
-        // stdin and parses it as `int64_t`; returns 0 on EOF / parse
-        // failure (V1 permissive contract). The result goes straight into
-        // the dest register — no conversion needed since the return type
-        // is already i64.
-        //
-        //   srcs = [Var("input_i64")], dest = v  →  %v = call i64 @__twig_input_i64()
-        // FLOW-MATIC asks about EOF without consuming the next field.
-        "input_more" => {
-            let dest = require_dest(instr, "input_more", state.fn_name)?.to_string();
-            out.push_str(&format!("  %{dest} = call i64 @__twig_input_more()\n"));
-            state.env.insert(dest.clone(), format!("%{dest}"));
-            Ok(())
-        }
-        "input_i64" => {
-            let dest = require_dest(instr, "input_i64", state.fn_name)?.to_string();
-            out.push_str(&format!("  %{dest} = call i64 @__twig_input_i64()\n"));
-            state.env.insert(dest.clone(), format!("%{dest}"));
-            Ok(())
-        }
-        // ── input_str() -> v — BASIC string `INPUT A$` (E4-dyn) ─────────
-        //
-        // `@__twig_input_str()` (in `twig_runtime.c`) reads one line and returns
-        // an i64 **handle** — the base address of a `[i64 len][bytes]` heap
-        // block, the same runtime-string repr `print_str` reads the length from
-        // at run time. The handle goes straight into the dest register (no
-        // conversion — a str value is carried as its i64 handle on this backend,
-        // exactly like the E4-dyn branch-selected / call-result strings). A
-        // later `mov`/`print_str` consuming this dest has no compile-time length
-        // metadata, so it takes the runtime header-read path (E4d-2b).
-        //
-        //   srcs = [Var("input_str")], dest = v  →  %v = call i64 @__twig_input_str()
-        "input_str" => {
-            let dest = require_dest(instr, "input_str", state.fn_name)?.to_string();
-            out.push_str(&format!("  %{dest} = call i64 @__twig_input_str()\n"));
-            state.env.insert(dest.clone(), format!("%{dest}"));
-            Ok(())
-        }
         // ── gc_live_bytes() -> v — diagnostic builtin (Twig GC completion) ──
         //
         // `@__twig_gc_live_bytes()` (`gc-core-capi`'s `twig_compat`, already

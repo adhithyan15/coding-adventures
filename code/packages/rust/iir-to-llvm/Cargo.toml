@@ -14,3 +14,6 @@ interpreter-ir = { path = "../interpreter-ir" }
 [[test]]
 name = "test_backend"
 path = "tests/test_backend.rs"
+
+[dev-dependencies]
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }
