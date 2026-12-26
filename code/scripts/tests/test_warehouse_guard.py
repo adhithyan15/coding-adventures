@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import typing
 import unittest
 from pathlib import Path
@@ -151,6 +152,28 @@ class TheScript(unittest.TestCase):
         }
         self.assertGreater(len(workflows), 0)
         self.assertEqual(guard.workflow_problems(workflows, BRANCH), [])
+
+    def test_a_root_commit_is_scanned_whole(self) -> None:
+        # The ledger backup shares no history with main. Every line it holds
+        # must be scanned, including one carrying a private value.
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args: str) -> str:
+                return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, check=True).stdout
+
+            git("init", "-q")
+            git("config", "user.email", "nobody@example.invalid")
+            git("config", "user.name", "test")
+            Path(directory, "a.md").write_text("clean line\nsee /root/.ccr/x\n", encoding="utf-8")
+            git("add", "a.md")
+            git("commit", "-qm", "root")
+            git("checkout", "-q", "--orphan", "other")
+            git("rm", "-qrf", ".")
+            Path(directory, "b.md").write_text("other\n", encoding="utf-8")
+            git("add", "b.md")
+            git("commit", "-qm", "unrelated")
+            first = "master" if git("branch", "--list", "master") else "main"
+            lines = guard._added_lines(first, "other", cwd=directory)
+        self.assertEqual(lines, ["clean line", "see /root/.ccr/x"])
 
     def test_runs_as_a_program(self) -> None:
         result = subprocess.run(

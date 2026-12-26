@@ -255,9 +255,9 @@ def content_problems(added_lines: Iterable[str], private_strings: Iterable[str] 
 # ---------------------------------------------------------------------------
 
 
-def _git(*args: str) -> str:
+def _git(*args: str, cwd: str | None = None) -> str:
     """Run git with argv (never a shell) and return stdout."""
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, cwd=cwd).stdout
 
 
 def _workflows_at(commit: str) -> dict[str, object]:
@@ -273,8 +273,16 @@ def _workflows_at(commit: str) -> dict[str, object]:
     return workflows
 
 
-def _added_lines(commit: str, base: str) -> list[str]:
-    diff = _git("diff", "--no-color", "--no-ext-diff", f"{base}...{commit}")
+#: Git's empty tree. A commit that shares no history with the base (the
+#: ledger backup is a root commit of its own) is compared against nothing, so
+#: every line it holds counts as added.
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def _added_lines(commit: str, base: str, cwd: str | None = None) -> list[str]:
+    shared = subprocess.run(["git", "merge-base", base, commit], capture_output=True, text=True, check=False, cwd=cwd)
+    since = shared.stdout.strip() if shared.returncode == 0 else EMPTY_TREE
+    diff = _git("diff", "--no-color", "--no-ext-diff", since, commit, cwd=cwd)
     return [line[1:] for line in diff.split("\n") if line.startswith("+") and not line.startswith("+++")]
 
 
