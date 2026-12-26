@@ -120,6 +120,16 @@ pub trait Backend: Send + Sync {
         self.compile_function(ctx, ir).ok_or(RefusalReason::BackendDeclined)
     }
 
+    /// Does this backend's code behave like the interpreter on a VM with
+    /// `u8_wrap` set (every arithmetic result masked to 8 bits)?
+    ///
+    /// `false` by default: `JITCore` then runs nothing compiled on such a VM.
+    /// The flag is the VM's, and compiled code is never told about it, so
+    /// only answer `true` for code that masks everything the VM would.
+    fn honours_u8_wrap(&self) -> bool {
+        false
+    }
+
     /// A new program run is starting: reset whatever is budgeted per run.
     fn begin_run(&self) {}
 

@@ -289,6 +289,11 @@ The Rust `jit-core` differs from the sketch above in two ways.
   honours fuel (LANG109 NJ09/NJ10). The generic backend applies no
   backward-jump cap unless asked; an asked-for cap is per run and is reported
   as a tier limit.
+- **Agreement.** The compiled entry runs only when the arguments match the
+  signature one for one (otherwise `entry_fallback:
+  EntryArgumentsMismatch`). A function that can fall off its end is not
+  compiled (`MayFallOffEnd`). A `u8_wrap` VM runs nothing compiled unless the
+  backend answers `honours_u8_wrap` (`VmModeNotSupportedByTier`).
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can

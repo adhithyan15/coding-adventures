@@ -12,8 +12,9 @@
 //! language expects.  For Brainfuck that means three things:
 //!
 //! 1. **u8 wraparound** — Brainfuck cells are 8-bit; `+` on 255 yields 0.
-//!    [`VMCore::with_u8_wrap`](vm_core::core::VMCore::with_u8_wrap) handles
-//!    this automatically.
+//!    The compiler types cell arithmetic `u8`, which wraps in any `VMCore`.
+//!    The VM-wide `u8_wrap` mode is deliberately not used: it would wrap the
+//!    data pointer too.
 //!
 //! 2. **stdio builtins** — `.` and `,` compile to `call_builtin "putchar"`
 //!    and `call_builtin "getchar"`.  The wrapper wires those names to
@@ -319,7 +320,10 @@ impl BrainfuckVM {
         let max_steps = self.max_steps;
 
         // ---- Build a fresh VMCore for this run -------------------------
-        let mut vm = VMCore::with_u8_wrap();
+        // Not `with_u8_wrap`: that masks *every* arithmetic result, the data
+        // pointer included, so `>` wrapped to cell 0 after 256 steps. Cells
+        // wrap because their arithmetic is typed `u8`.
+        let mut vm = VMCore::new();
 
         // ---- Register builtins ----------------------------------------
 
