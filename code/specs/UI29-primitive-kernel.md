@@ -332,6 +332,7 @@ The table is the roster. `moslayout-compiler` holds the same data in
 | `If` | `when` |
 | `Else` | |
 | `HostInput` | `value` `placeholder` `disabled` `read-only` `auto-focus` `multiline` `max-length` `a11y-label` `font-size` `onChange` `onCommit` `onCancel` `onFocus` |
+| `Input` | `value` `placeholder` `disabled` `read-only` `auto-focus` `multiline` `max-length` `a11y-label` `font-size` `onChange` `onCommit` `onCancel` `onFocus` |
 | `HostButton` | `label` `a11y-label` `disabled` `selected` `font-size` `onClick` `onTap` |
 | `HostTable` | `a11y-label` `dir` `focusable` `font-size` `selected-row` `selected-col` `total-rows` `viewport-offset` `onViewportRows` `onViewportShift` |
 | `HostTableColGroup` | |
@@ -348,14 +349,15 @@ The table is the roster. `moslayout-compiler` holds the same data in
 | `HostTooltip` | `text` |
 | `HostNumberInput` | `value` `placeholder` `disabled` `min` `max` `step` `onChange` |
 | `HostSlider` | `value` `min` `max` `step` `disabled` `a11y-label` `onChange` `onCommit` |
-| `HostSwitch` | |
+| `HostSwitch` | `label` `checked` `disabled` `onToggle` |
 | `HostDraggable` | `drag-key` `drag-kind` `drag-label` `drag-disabled` `disabled` `onDragStart` `onDragEnd` |
 | `HostDropTarget` | `drop-key` `accepts` `drop-disabled` `disabled` `onDrop` `onDropHover` `onDragEnter` `onDragLeave` |
 | `HostNavigationSplit` | `pane-title` `pane-width` `collapse` |
 | `HostProgressRing` | `value` `a11y-label` |
 <!-- roster:end -->
 
-A row lists what at least one emitter reads. Props an earlier spec names
+`Input` is the older spelling of `HostInput`, which every backend still
+lowers. A row lists what at least one emitter reads. Props an earlier spec names
 that no emitter reads are **not** in the roster, so writing one is an
 error instead of a silent drop: UI14's `direction`, `align`, `justify`,
 `wrap`, `grow`, `shrink`, `clip`, `focusable` and `connects` on layout
@@ -363,8 +365,10 @@ containers; UI31's `edit-row`, `edit-col`, `sticky-header`, `total-height`,
 `onNavigate` and `onCellEdit` on `HostTable`; UI39's `start-angle` and
 `end-angle` (no backend draws `arc`). Each returns with its first lowering.
 Two entries are still read by no emitter: the `slot:` shorthand on `Text`
-and `Image` (write `content:` / `source:`), and the tags `HostSwitch` and
-`Scroll`, which carry no own props beyond the generic ones.
+and `Image` (write `content:` / `source:`), and every prop of `HostSwitch`,
+whose UI38 contract is registered ahead of its lowering (the whole node is
+reported unimplemented, so nothing is dropped unnoticed). `Scroll` has no
+props of its own.
 
 **Component call sites.** The props of a `pkg::P::C` (or sibling) node must
 each be a slot or an emit of `C`'s `.mil`, in its declared spelling. The
