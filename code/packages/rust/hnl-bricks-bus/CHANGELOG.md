@@ -7,8 +7,11 @@
   bus of ING04 section 5.2: six rules, `bad` this clock and `seen` sticky.  Module and instance
   forms, defined through `NetlistBuilder::define_once`.
 - `check_cbus4_slave` and `check_cbus4_master`: the structural checks (a slave answers
-  combinationally, drives no master signal and its `rdata` does not depend on `wdata`; no master
-  output depends on `rdata`).
+  combinationally, drives no master signal and no same-clock path leads from `wdata` to its
+  `rdata`; no same-clock path leads from `rdata` to a master output).  A same-clock path goes
+  through gates and through a flip-flop's asynchronous reset or set pins, not through `D`.
+- Both checks refuse a netlist that is not valid HNLF, and one too large to analyse (more than
+  2^20 input bits or 2^23 ids), before allocating for it.
 - Tests: the traffic of real 4004 programs from `intel4004-simulator` replayed through the
   monitor, and planted slaves it rejects.
 
@@ -18,5 +21,7 @@
   repository-wide; it is not a proof of this crate's behaviour.
 - `check_cbus4_slave` is cone membership only: it says which inputs can reach `rdata`, never that
   the value is right.  Value correctness comes from the replay against the simulator.
-- A slave that reads `wdata` in the right clocks breaks no monitor rule; only the structural check
-  and the replay reject it.
+- A slave that reads `wdata` in the right clocks breaks no monitor rule.  `check_cbus4_slave`
+  rejects it because `wdata` is in the cone of `rdata` (through gates or an asynchronous flop
+  pin), and the replay rejects it by the wrong values it answers.  A value written to a flop's `D`
+  and read in a later clock is stored state and is accepted by the shape check.

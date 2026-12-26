@@ -29,6 +29,13 @@ pub enum Plant {
     /// A read returns this clock's `wdata` instead of the stored character (RAM slave only):
     /// legal on the wires, so invisible to a monitor.
     ReadsWdata,
+    /// The answer is gated by a flip-flop whose asynchronous **reset** is driven by `wdata` (RAM
+    /// slave only): the same-clock path goes through no gate after the flop's pin.
+    WdataThroughReset,
+    /// The same through the asynchronous **set** pin (`DFF_S`).
+    WdataThroughSet,
+    /// The same through both pins of a `DFF_RS`.
+    WdataThroughSetReset,
 }
 
 struct Io {
@@ -98,6 +105,30 @@ fn latch(m: &mut NetlistBuilder, hint: &str, we: Sig, d: &[Sig], clk: Sig, rst: 
         .collect();
     m.dff_r_bus_into(&next, clk, rst, &q);
     q
+}
+
+/// `rdata & q`, where `q` is a flop that stores a constant but has `wdata` on an asynchronous
+/// pin.  On the wires `q` follows `wdata` within the clock, so a read answers wrongly.  With
+/// other plants `rdata` is returned as it is.
+fn gate_with_async_pins(m: &mut NetlistBuilder, plant: Plant, io: &Io, rdata: Bus) -> Bus {
+    let q = match plant {
+        Plant::WdataThroughReset => {
+            let one = m.konst(true);
+            let any = m.or_n(&io.wdata);
+            m.dff_r(one, io.clk, any)
+        }
+        Plant::WdataThroughSet => {
+            let zero = m.konst(false);
+            let any = m.or_n(&io.wdata);
+            m.cell("DFF_S", &[zero, io.clk, any])
+        }
+        Plant::WdataThroughSetReset => {
+            let zero = m.konst(false);
+            m.cell("DFF_RS", &[zero, io.clk, io.wdata[0], io.wdata[1]])
+        }
+        _ => return rdata,
+    };
+    gate(m, q, &rdata)
 }
 
 /// `rdata`, through one register when planted so.
@@ -217,6 +248,7 @@ pub fn ram_bank(b: &mut NetlistBuilder, bank: usize, plant: Plant) -> String {
         } else {
             or_words(m, &[a, s])
         };
+        let rdata = gate_with_async_pins(m, plant, &io, rdata);
         answer(m, plant, &io, rdata);
         m.output_bus("port", &port);
     });

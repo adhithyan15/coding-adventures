@@ -6,7 +6,7 @@ use common::module;
 use common::slaves::{ram_bank, Plant};
 use hnl_bricks_bus::*;
 use hnl_builder::NetlistBuilder;
-use hnl_flat::FlatNetlist;
+use hnl_flat::{FlatNetlist, InputPort, OutputPort};
 
 /// A netlist with the named 1-bit inputs and one output per `(name, inputs ANDed)`.
 fn net(inputs: &[&str], outputs: &[(&str, &[&str])]) -> FlatNetlist {
@@ -106,4 +106,170 @@ fn a_registered_value_cuts_the_cone() {
         "reg".to_string()
     });
     check_cbus4_master(&net).unwrap();
+}
+
+/// A netlist with inputs `clk rst x rdata wdata` and the slave strobes, plus one flop whose pins
+/// are picked by name; `out` is `AND(exec, opa, cm_ram, src_strobe, q)` (or `q` alone).
+fn flop_shape(kind: &str, r: Option<&str>, s: Option<&str>, out: &str, gated: bool) -> FlatNetlist {
+    module(|b: &mut NetlistBuilder| {
+        b.define_module("shape", |m| {
+            let sigs: Vec<(&str, hnl_builder::Sig)> = [
+                "clk",
+                "rst",
+                "x",
+                "rdata",
+                "wdata",
+                "exec",
+                "src_strobe",
+                "opa",
+                "cm_ram",
+            ]
+            .iter()
+            .filter(|n| **n != out) // a port name may not be both
+            .map(|n| (*n, m.input_bit(n)))
+            .collect();
+            let sig = |n: &str| sigs.iter().find(|(k, _)| *k == n).unwrap().1;
+            // Each pin is the named input behind a gate, so the walk must cross cells to find it.
+            let mut pins = vec![m.konst(true), sig("clk")];
+            for name in [r, s].into_iter().flatten() {
+                let rst = sig("rst");
+                pins.push(m.or(sig(name), rst));
+            }
+            let q = m.cell(kind, &pins);
+            let y = if gated {
+                let from = [sig("exec"), sig("opa"), sig("cm_ram"), sig("src_strobe"), q];
+                m.and_n(&from)
+            } else {
+                q
+            };
+            m.output_sig(out, y);
+        });
+        "shape".to_string()
+    })
+}
+
+/// The three flop kinds with asynchronous pins, with `name` on each pin in turn and `rst` on the
+/// other.
+fn async_shapes(name: &str, out: &str, gated: bool) -> Vec<FlatNetlist> {
+    let n = Some(name);
+    let rst = Some("rst");
+    [
+        ("DFF_R", n, None),
+        ("DFF_S", None, n),
+        ("DFF_RS", n, rst),
+        ("DFF_RS", rst, n),
+    ]
+    .iter()
+    .map(|&(kind, r, s)| flop_shape(kind, r, s, out, gated))
+    .collect()
+}
+
+#[test]
+fn a_slave_may_not_answer_with_the_masters_data_through_a_reset_or_set() {
+    for (k, net) in async_shapes("wdata", "rdata", true).iter().enumerate() {
+        let e = check_cbus4_slave(net).unwrap_err();
+        assert!(e.starts_with("rdata[0] depends on wdata"), "{k}: {e}");
+    }
+    for plant in [
+        Plant::WdataThroughReset,
+        Plant::WdataThroughSet,
+        Plant::WdataThroughSetReset,
+    ] {
+        for bank in 0..4 {
+            let e = check_cbus4_slave(&module(|b| ram_bank(b, bank, plant))).unwrap_err();
+            assert!(e.contains("depends on wdata"), "{plant:?}: {e}");
+        }
+    }
+}
+
+#[test]
+fn a_slave_whose_flops_are_reset_or_set_by_rst_is_accepted() {
+    for net in async_shapes("rst", "rdata", true) {
+        check_cbus4_slave(&net).unwrap();
+    }
+    // `wdata` on the `D` pin is a write: it arrives a clock later.
+    let stored = module(|b| {
+        b.define_module("stored", |m| {
+            let (clk, rst) = (m.input_bit("clk"), m.input_bit("rst"));
+            let wdata = m.input_bit("wdata");
+            let q = m.dff_r(wdata, clk, rst);
+            let from = [
+                m.input_bit("exec"),
+                m.input_bit("opa"),
+                m.input_bit("cm_ram"),
+                m.input_bit("src_strobe"),
+                q,
+            ];
+            let y = m.and_n(&from);
+            m.output_sig("rdata", y);
+        });
+        "stored".to_string()
+    });
+    check_cbus4_slave(&stored).unwrap();
+}
+
+#[test]
+fn a_master_may_not_put_the_answer_in_the_question_through_a_reset_or_set() {
+    for name in ["exec", "opa", "rom_addr", "wdata"] {
+        for (k, net) in async_shapes("rdata", name, false).iter().enumerate() {
+            let e = check_cbus4_master(net).unwrap_err();
+            assert!(e.starts_with(&format!("{name}[0]")), "{k}: {e}");
+        }
+        for net in async_shapes("x", name, false) {
+            check_cbus4_master(&net).unwrap();
+        }
+    }
+}
+
+const TOO_LARGE: &str = "netlist too large for the structural check";
+
+/// A hand-built value may *claim* any width.  It is refused before anything is allocated for it
+/// (the claimed widths here would need tens of gigabytes).
+#[test]
+fn a_netlist_that_claims_a_huge_width_is_refused() {
+    let input = |name: &str, width: u32| InputPort {
+        name: name.to_string(),
+        width,
+    };
+    let output = |name: &str| OutputPort {
+        name: name.to_string(),
+        bits: vec![2],
+    };
+    for width in [(1 << 20) + 1, u32::MAX] {
+        let master = FlatNetlist {
+            top: "huge".to_string(),
+            inputs: vec![input("rdata", width), input("x", u32::MAX)],
+            outputs: vec![output("exec")],
+            ..FlatNetlist::default()
+        };
+        assert_eq!(check_cbus4_master(&master).unwrap_err(), TOO_LARGE);
+        let slave = FlatNetlist {
+            top: "huge".to_string(),
+            inputs: ["exec", "opa", "src_strobe", "cm_ram"]
+                .iter()
+                .map(|n| input(n, width))
+                .collect(),
+            outputs: vec![output("rdata")],
+            ..FlatNetlist::default()
+        };
+        assert_eq!(check_cbus4_slave(&slave).unwrap_err(), TOO_LARGE);
+    }
+}
+
+/// The cone walk relies on `R` and `S` not depending on stored state, so a hand-built netlist
+/// that breaks the rule is refused, not analysed.
+#[test]
+fn an_invalid_netlist_is_refused() {
+    let mut net = flop_shape("DFF_R", Some("x"), None, "exec", false);
+    net.inputs.push(InputPort {
+        name: "rdata2".to_string(),
+        width: 0,
+    });
+    let e = check_cbus4_master(&net).unwrap_err();
+    assert!(e.starts_with("not a valid netlist"), "{e}");
+    let mut net = flop_shape("DFF_R", Some("x"), None, "exec", false);
+    let q0 = u32::try_from(net.first_flop_id()).unwrap();
+    net.flops[0].r = Some(q0);
+    let e = check_cbus4_master(&net).unwrap_err();
+    assert!(e.starts_with("not a valid netlist"), "{e}");
 }

@@ -9,25 +9,39 @@
 //!   depend on a strobe it drives: a loop through the bus), and refuses `rdata` that does not
 //!   depend, without a register in between, on `exec`, `opa` and a command line (a registered
 //!   answer), or on `src_strobe` when it depends on `cm_ram` (a slave that decodes `opa` during
-//!   `SRC`).  It also refuses `rdata` whose cone reaches `wdata`: a read answers with what the
-//!   slave stored, not with what the master is saying in the same clock.
+//!   `SRC`).  It also refuses `rdata` whose cone reaches `wdata`, whether through gates or through
+//!   a flip-flop's asynchronous reset or set: a read answers with what the slave stored, not with
+//!   what the master is saying in the same clock.
 //! * **Nothing the master says depends on the answer.** [`check_cbus4_master`] refuses a `cbus4`
 //!   output or `rom_addr` whose combinational cone reaches `rdata` (ING04 section 5.2, the
 //!   master-side rule that the question may not feed on the answer).
 //!
 //! A **combinational cone** is everything that can change an output within one clock: walk back
-//! from the output through cells, stopping at inputs, constants and flip-flop outputs.
+//! from the output through cells, stopping at inputs and constants.  A flip-flop output is not a
+//! simple stop.  Its *stored* value (what `D` delivered at an earlier clock edge) adds nothing to
+//! the cone, but its **asynchronous reset `R` and set `S` pins act at once** (HNLF section 1.5:
+//! `q_eff = R ? 0 : S ? 1 : Q`), so the walk carries on through `R` and `S`.  `D` and `CLK` are
+//! not followed.
 //!
 //! ```text
 //!    exec ──┐
-//!    opa  ──┼──[ AND/OR ]── rdata        cone of rdata = {exec, opa, cm_ram, src_strobe}
-//!    Q ─────┘        (Q is a stored value: the walk stops there)
+//!    opa  ──┼──[ AND/OR ]── rdata
+//!    Q ─────┘                         cone of rdata = cone(exec, opa) + cone(Q)
+//!
+//!                 ┌───────┐
+//!     D ─────────►│D     Q├──► Q      cone(Q) = cone(R) + cone(S)
+//!     CLK ───────►│>      │           (D arrives a clock later: not in the cone)
+//!     R, S ──────►│R S    │           (R and S change Q in the same clock)
+//!                 └───────┘
 //! ```
+//!
+//! Without the `R`/`S` rule, `rdata = AND(.., Q)` with `Q = DFF_R(d=1, clk, rst=wdata)` would
+//! look registered while its read answer changes the moment `wdata` does.
 //!
 //! These are **structural** checks: a netlist can have the right cone and still be wrong.  The
 //! values are the monitor's and the replay's job.
 
-use hnl_flat::FlatNetlist;
+use hnl_flat::{FlatNetlist, Limits};
 
 /// The signals only the master drives (ING04 section 5.2), plus the clock and reset.
 pub const CBUS4_MASTER_SIGNALS: [&str; 9] = [
@@ -55,17 +69,62 @@ const MASTER_OUTPUTS: [&str; 8] = [
     "rom_addr",
 ];
 
+/// The most ids (constants, input bits, flop outputs and cell outputs) the check will look at.
+/// The `hnl-flat` ceilings keep a real netlist below this (`T < 2^23`).
+const MAX_CHECK_IDS: u64 = 1 << 23;
+
+/// The number of ids of a netlist with these counts, or an error if the check would have to
+/// allocate more than the `hnl-flat` ceilings allow.
+///
+/// A [`FlatNetlist`] is a plain value anyone can fill in: an input port that *claims* a width of
+/// `u32::MAX` costs a few bytes to build.  So the sizes are refused **before** anything is
+/// allocated in proportion to them, with checked arithmetic so no sum can wrap.
+fn checked_size(input_bits: Option<u64>, flops: usize, cells: usize) -> Result<usize, String> {
+    let too_large = || "netlist too large for the structural check".to_string();
+    let ib = input_bits.ok_or_else(too_large)?;
+    let ids = ib
+        .checked_add(2) // ids 0 and 1 are the constants
+        .and_then(|n| n.checked_add(flops as u64))
+        .and_then(|n| n.checked_add(cells as u64))
+        .ok_or_else(too_large)?;
+    if ib > Limits::CEILING.max_bits || ids > MAX_CHECK_IDS {
+        return Err(too_large());
+    }
+    usize::try_from(ids).map_err(|_| too_large())
+}
+
 /// For every bit id of `net`, which input ports (by index) its combinational cone reaches, as a
-/// bit mask.  Cells are in topological order (HNLF), so one forward pass is enough.
+/// bit mask.
+///
+/// ## The flop rule
+///
+/// A flop's output mask is the union of the masks of its `R` and `S` pins (nothing, for a plain
+/// `DFF`).  Its `D` pin contributes nothing: the stored value changes only at a clock edge.
+///
+/// ## Why two passes reach the fixed point
+///
+/// The flop masks and the cell masks define each other (a cell reads flops; a flop's `R` reads
+/// cells), so in general one would repeat until nothing changes.  A *valid* HNLF netlist cuts
+/// that short: `R` and `S` are **state-independent** (spec 1.4), so their cones contain no flop.
+/// Pass 1 with all flop masks empty therefore gets every `R` and `S` mask exactly right; pass 2,
+/// with the flop masks filled in from them, gets everything else.  A third pass would change
+/// nothing.  (This is the same two-pass argument as the reference model, `hnl_flat::Machine`.)
+///
+/// Because that argument, and the one pass per cell in id order, rest on validity, an invalid
+/// netlist is refused rather than analysed.
 fn cones(net: &FlatNetlist) -> Result<Vec<u64>, String> {
     if net.inputs.len() > 64 {
         return Err("more than 64 input ports".to_string());
     }
-    let total = net
-        .first_cell_id()
-        .checked_add(net.cells.len() as u64)
-        .ok_or("too many ids")?;
-    let total = usize::try_from(total).map_err(|_| "too many ids".to_string())?;
+    // Sizes first: nothing below may allocate for a netlist that only claims to be huge.
+    let input_bits = net
+        .inputs
+        .iter()
+        .try_fold(0u64, |sum, p| sum.checked_add(u64::from(p.width)));
+    let total = checked_size(input_bits, net.flops.len(), net.cells.len())?;
+    net.validate()
+        .map_err(|e| format!("not a valid netlist: {e}"))?;
+
     let mut set = vec![0u64; total];
     let mut at = 2usize; // ids 0 and 1 are the constants
     for (k, p) in net.inputs.iter().enumerate() {
@@ -74,7 +133,26 @@ fn cones(net: &FlatNetlist) -> Result<Vec<u64>, String> {
             at += 1;
         }
     }
-    let first = usize::try_from(net.first_cell_id()).map_err(|_| "id out of range".to_string())?;
+    let q0 = at; // flop outputs follow the input bits
+    let first = q0 + net.flops.len(); // and cell outputs follow those
+    cell_cones(net, &mut set, first)?;
+    for (k, f) in net.flops.iter().enumerate() {
+        let mut m = 0;
+        for i in [f.r, f.s].into_iter().flatten() {
+            m |= set
+                .get(i as usize)
+                .copied()
+                .ok_or("flop pin out of range")?;
+        }
+        *set.get_mut(q0 + k).ok_or("flop id out of range")? = m;
+    }
+    cell_cones(net, &mut set, first)?;
+    Ok(set)
+}
+
+/// One forward pass over the cells (they are in topological order, HNLF): each cell's mask is the
+/// union of its inputs' masks.  Cell `k` drives id `first + k`.
+fn cell_cones(net: &FlatNetlist, set: &mut [u64], first: usize) -> Result<(), String> {
     for (k, c) in net.cells.iter().enumerate() {
         let mut m = 0;
         for &i in &c.ins {
@@ -85,7 +163,7 @@ fn cones(net: &FlatNetlist) -> Result<Vec<u64>, String> {
         }
         *set.get_mut(first + k).ok_or("cell id out of range")? = m;
     }
-    Ok(set)
+    Ok(())
 }
 
 /// The index of the input port `name`, as a mask bit.
@@ -131,7 +209,7 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
         let m = *set.get(id as usize).ok_or("rdata id out of range")?;
         if m & wdata != 0 {
             return Err(format!(
-                "rdata[{k}] depends on wdata in the same clock: a read must answer with stored state, not the master's data"
+                "rdata[{k}] depends on wdata in the same clock (through gates, or through a flip-flop's asynchronous reset or set): a read must answer with stored state, not the master's data"
             ));
         }
         if m & exec == 0 || m & opa == 0 || m & (cm_rom | cm_ram) == 0 {
@@ -149,7 +227,8 @@ pub fn check_cbus4_slave(net: &FlatNetlist) -> Result<(), String> {
 }
 
 /// Check the master-side rule of ING04 section 5.2 on a master netlist: no `cbus4` output and no `rom_addr` depends
-/// combinationally on the input `rdata`.
+/// combinationally on the input `rdata`, through gates or through a flip-flop's asynchronous
+/// reset or set.
 pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
     let rdata = input_bit(net, "rdata").ok_or("a master has an input `rdata`")?;
     let set = cones(net)?;
@@ -166,11 +245,36 @@ pub fn check_cbus4_master(net: &FlatNetlist) -> Result<(), String> {
                 != 0
             {
                 return Err(format!(
-                    "{}[{k}] depends combinationally on rdata: the question feeds on the answer",
+                    "{}[{k}] depends combinationally on rdata (through gates, or through a flip-flop's asynchronous reset or set): the question feeds on the answer",
                     p.name
                 ));
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_size;
+
+    /// The id limit cannot be reached with a netlist small enough to build in a test, so the
+    /// arithmetic is tested directly.
+    #[test]
+    fn the_size_limits_and_their_overflows() {
+        assert_eq!(checked_size(Some(1 << 20), 3, 4), Ok((1 << 20) + 9));
+        assert_eq!(checked_size(Some(0), 0, (1 << 23) - 2), Ok(1 << 23));
+        for bad in [
+            checked_size(None, 0, 0),
+            checked_size(Some((1 << 20) + 1), 0, 0),
+            checked_size(Some(0), 0, (1 << 23) - 1),
+            checked_size(Some(0), usize::MAX, usize::MAX),
+            checked_size(Some(u64::MAX), 0, 0),
+        ] {
+            assert_eq!(
+                bad,
+                Err("netlist too large for the structural check".to_string())
+            );
+        }
+    }
 }

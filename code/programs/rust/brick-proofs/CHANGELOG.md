@@ -7,6 +7,8 @@
 - After review: the contract numbers the rules by bit, says the proof property over a slave's netlist
   is deferred to B11, and records the `wdata` check of `check_cbus4_slave`; the real set has 28 free
   input bits (`rst` included) and 6 state bits.
+- After the security re-review: the contract says the shape checks follow a flip-flop's
+  asynchronous reset and set pins (no receipt or lock row changes).
 
 ## Unreleased (B6 security review)
 

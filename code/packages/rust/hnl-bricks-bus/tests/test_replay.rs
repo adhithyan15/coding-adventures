@@ -214,6 +214,29 @@ fn planted_slave_whose_read_returns_wdata_is_rejected_by_the_structural_check() 
     }
 }
 
+/// The same foul through a flip-flop's asynchronous pins instead of a gate.  Again the monitor is
+/// silent, the structural check refuses the slave and the oracle sees wrong values.
+#[test]
+fn planted_slave_that_reads_wdata_through_a_reset_or_set_is_rejected_by_the_structural_check() {
+    // One bank per plant: each replay is slow under coverage, and `test_check.rs` runs the
+    // shape check on every bank.
+    for (bank, plant) in [
+        Plant::WdataThroughReset,
+        Plant::WdataThroughSet,
+        Plant::WdataThroughSetReset,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let s = planted(Plant::None, (bank, plant));
+        assert_eq!(s.fired, [false; CBUS4_RULES], "{plant:?}: {s:?}");
+        assert_eq!(s.sticky, 0, "{plant:?}: {s:?}");
+        assert!(s.wrong_answers > 0, "{plant:?}: {s:?}");
+        let e = check_cbus4_slave(&module(|b| ram_bank(b, bank, plant))).unwrap_err();
+        assert!(e.contains("depends on wdata"), "{plant:?}: {e}");
+    }
+}
+
 /// The limit of a monitor, kept visible: a slave that answers for another bank is not a protocol
 /// foul.  Only the comparison with the oracle sees it.
 #[test]

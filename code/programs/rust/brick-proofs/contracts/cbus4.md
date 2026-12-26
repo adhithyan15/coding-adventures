@@ -52,8 +52,9 @@ the first real slaves are built; no row here says anything about a slave.
 **The monitor cannot see a slave's
 state:** a slave that writes wrongly and drives nothing, or one that answers for a bank that was
 not addressed, is found only by comparing values with a reference.  The shape rules (a slave
-answers combinationally, drives no master signal and its `rdata` does not depend on `wdata`; no master
-output depends on `rdata`) are the
+answers combinationally, drives no master signal and no same-clock path leads from `wdata` to its
+`rdata`; no same-clock path leads from `rdata` to a master output, where a same-clock path goes
+through gates and through a flip-flop's asynchronous reset or set pins) are the
 structural checks `check_cbus4_slave` and `check_cbus4_master`, not netlist rows.
 
 ## Provenance
@@ -87,6 +88,7 @@ Model sabotage, each rejected in every registered set by a counterexample:
 Planted slaves (`hnl-bricks-bus/tests/test_replay.rs`), each rejected by the replay: registered
 `rdata` (card), a slave that drives `cm_rom` and answers on it (card), `opa` decoded during `SRC`,
 driving when not addressed.  One more, a RAM bank whose read
-returns `wdata`, breaks no monitor rule: `check_cbus4_slave` rejects it and the replay sees its
-wrong values.  The full single-cell sweep belongs to slice K4 and is
+returns `wdata` (through gates, or through a flip-flop's asynchronous reset or set), breaks no
+monitor rule: `check_cbus4_slave` rejects it because `wdata` is in the cone of `rdata`, and the
+replay sees its wrong values.  The full single-cell sweep belongs to slice K4 and is
 `pending (K4)`.

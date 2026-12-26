@@ -1415,10 +1415,13 @@ mean as written.
   B11; this slice's claim is that the monitor netlist implements the rules.  B11 owes the claim
   over `rom-port-chip` and `ram-reg-chip`.
 * **The card's shape rules are two structural checks**, not netlist rows (`tested`):
-  `check_cbus4_slave` (a slave drives no master signal; no `rdata` bit depends on `wdata`; every
+  `check_cbus4_slave` (a slave drives no master signal; no same-clock path leads from `wdata` to
+  an `rdata` bit; every
   `rdata` bit depends
   combinationally on `exec`, `opa` and a command line, and on `src_strobe` if on `cm_ram`) and
   `check_cbus4_master` (ING04 5.2's master-side rule: no master output or `rom_addr` in the cone of `rdata`).
+  A cone follows gates and a flip-flop's asynchronous `R` and `S` pins (they act in the same
+  clock, HNLF 1.5) but not `D`; both checks refuse an invalid or over-large netlist.
   There is no master netlist yet, so the latter is exercised on small shapes only.
 * **Replay and planted slaves** (`tested`, `hnl-bricks-bus`): four programs run on
   `intel4004-simulator`, the bus traffic derived per 5.2 and the step model, don't-care fields
@@ -1426,7 +1429,8 @@ mean as written.
   and by netlist slaves.  Rejected: the card's two (registered `rdata`; a slave that drives
   `cm_rom` and answers on it) by the monitor and the shape check; `opa` decoded during `SRC` and
   driving when not addressed, also by both.  A RAM bank whose read
-  returns `wdata` (ING04 10.1's sabotage) is rejected by the shape check and the replay, **not**
+  returns `wdata` (ING04 10.1's sabotage), through gates or through a flop's asynchronous reset
+  or set, is rejected by the shape check and the replay, **not**
   by the monitor: it answers in the right clocks.
 * **Limit.** A monitor cannot see a slave's state.  A slave that answers for every bank, or
   writes wrongly without driving, breaks no rule; only the comparison with the oracle finds it

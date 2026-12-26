@@ -9,7 +9,7 @@ port bricks.  The signals are owned by ING04 section 5.2; this crate only checks
 |---|---|
 | `cbus4_monitor*` (`Cbus4Cfg`, `Cbus4Sigs`, `Cbus4Buses`, `Cbus4Out`) | the monitor netlist, inline, module and instance forms |
 | `check_cbus4_slave` | structural check of a slave netlist |
-| `check_cbus4_master` | structural check of a master netlist (ING04 5.2: no output depends on `rdata`) |
+| `check_cbus4_master` | structural check of a master netlist (ING04 5.2: no output depends on `rdata` within a clock) |
 
 ## The bus in one picture
 
@@ -54,7 +54,8 @@ let name = cbus4_monitor_module(&mut b, &Cbus4Cfg::REAL); // "cbus4_mon_b4_d4"
 A monitor sees the wires, never a slave's state.  A slave that writes the wrong cell, or answers
 for a bank that was not addressed, breaks no rule on the wires; only comparing its answers with a
 reference finds it (the replay test shows both halves).  The structural checks look at the shape
-of a netlist, not at its values.
+of a netlist, not at its values.  "Within a clock" means through gates and through a flip-flop's
+asynchronous reset or set pins; what reaches `D` shows only a clock later.
 
 ## Where it fits
 
@@ -83,4 +84,5 @@ define-once checks; the traffic of four 4004 programs (RAM fill and read in all 
 arithmetic, ports, `SRC` before `DCL`) replayed against the simulator and against netlist slaves;
 planted slaves (registered `rdata`, a slave that drives a strobe it answers on, `opa` decoded
 during `SRC`, driving when not addressed), each rejected by the monitor; a RAM bank whose read
-returns `wdata` is rejected by the structural check and the replay, not by the monitor.
+returns `wdata`, through gates or through a flip-flop's reset or set, is rejected by the
+structural check and the replay, not by the monitor.
