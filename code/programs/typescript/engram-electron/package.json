@@ -22,6 +22,7 @@
     "typescript": "~5.7.0"
   },
   "overrides": {
+    "semver@>=7.0.0 <7.8.6": "^7.8.6",
     "minimatch@>=7.0.0 <11.0.1": "^11.0.9"
   },
   "repository": {

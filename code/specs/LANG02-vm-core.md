@@ -1,5 +1,7 @@
 # LANG02 — vm-core: Generic Register VM Interpreter
 
+See [LANG107](LANG107-iir-pipeline-validation.md) for how the IIR pipeline is validated.
+
 ## Overview
 
 `vm-core` is a **language-agnostic register virtual machine** that executes
