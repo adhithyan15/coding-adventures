@@ -677,3 +677,57 @@ fn a_very_deep_panic_payload_does_not_overflow_the_stack() {
     });
     assert_eq!(status, Some(fail(FailureKind::Panicked, None)));
 }
+
+/// The documented limit of a clock that is not moving forwards: it cannot show
+/// that an answer was late.
+#[test]
+fn a_still_clock_cannot_show_a_late_answer() {
+    let vector = full();
+    let clock = FakeClock::default();
+    struct Still;
+    impl Clock for Still {
+        fn now_millis(&self) -> u64 {
+            0
+        }
+    }
+    let mut input = FakeDriver::new(
+        DriveMode::Input,
+        faithful(&vector, DriveMode::Input),
+        &clock,
+    )
+    .with(Fault::Slow(1_000_000));
+    let drivers = Drivers {
+        core: None,
+        input: Some(&mut input),
+        agent: None,
+    };
+    let report = run(&vector, PROFILE, drivers, &Still, LIMITS);
+    assert_eq!(report.input, Some(Status::Pass));
+}
+
+/// The clock is trusted: its panic is not caught.
+#[test]
+fn a_panicking_clock_unwinds() {
+    struct Broken;
+    impl Clock for Broken {
+        fn now_millis(&self) -> u64 {
+            std::panic::resume_unwind(Box::new("clock"))
+        }
+    }
+    let vector = full();
+    let clock = FakeClock::default();
+    let mut input = FakeDriver::new(
+        DriveMode::Input,
+        faithful(&vector, DriveMode::Input),
+        &clock,
+    );
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let drivers = Drivers {
+            core: None,
+            input: Some(&mut input),
+            agent: None,
+        };
+        run(&vector, PROFILE, drivers, &Broken, LIMITS)
+    }));
+    assert!(outcome.is_err());
+}

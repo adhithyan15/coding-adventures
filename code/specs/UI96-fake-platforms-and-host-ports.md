@@ -1305,6 +1305,24 @@ above leaves open, made narrowly:
 - A required mode that did not run makes the whole vector `not-live`. Every
   dispatched event must carry the actor of the mode that drove it.
 
+**The actor is not yet evidence.** In brick 1 the driver reports the actor, so
+checking it detects a mis-wired or mislabelled driver and nothing more. In
+brick 8 the actor comes from the host under test's own dispatch or audit
+record, stamped from the grant (§5.5), never from the driver's report.
+
+**Growing the format.**
+
+- Additive vocabulary (a new step kind, role, state, action, field or profile)
+  keeps `schema: 1`: an older reader refuses the word it does not know. A
+  change in what something already there means bumps the version.
+- `mosaic-host-vectors` owns the `Profile` list, and brick 3's profile tables
+  depend on it for that list.
+- Planned additive extensions: containment, focus order, reader transcripts, a
+  disambiguator for targets that share a role and name, and the agent outcomes
+  `Stale`, `Blocked` and `NeedsConfirmation`.
+- Rust drivers build numbers with `JsonValue::from`, which gives each number
+  its one canonical form.
+
 **Brick 1's exit.** The three counter vectors are core vectors and pass in
 `core` mode. No input or agent coverage is claimed: there is no committed UI
 vector until the kit (brick 7) and the agent surface (brick 8) exist. §15's

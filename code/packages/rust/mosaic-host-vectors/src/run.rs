@@ -34,12 +34,15 @@
 //! A missing driver, an unsupported fixture or a profile the vector does not
 //! name are all `NotLive`. Skipping is never passing.
 //!
-//! ## A driver is not trusted
+//! ## What is guarded against in a driver
 //!
-//! A driver may hang, panic, report too much, or claim something it did not
-//! do. The runner bounds each call, catches panics, bounds what it compares,
-//! and checks that each dispatched event carries the actor of the mode that
-//! drove it, so the input driver cannot stand in for the agent surface.
+//! A driver may hang, panic or report too much. The runner bounds each call,
+//! catches panics and bounds what it compares.
+//!
+//! It also checks that each dispatched event carries the actor of the mode
+//! that drove it. That detects a mis-wired or mislabelled driver. The driver
+//! writes the actor itself, so **a dishonest driver is out of scope**: it can
+//! claim any actor, or any result.
 //!
 //! A caught panic's payload is leaked rather than dropped (see
 //! `Session::call`). In a program built with `panic = "abort"` there is no
@@ -67,8 +70,11 @@ pub const MAX_OBSERVED_VALUES: usize = 4096;
 /// Deepest nesting of a reported JSON value.
 pub const MAX_OBSERVED_DEPTH: usize = 16;
 
-/// Who caused a dispatched event (UI96 section 5.5). The host sets it from the
-/// grant; the caller cannot choose it.
+/// Who caused a dispatched event (UI96 section 5.5).
+///
+/// Here it is what the driver reports, which shows wiring mistakes and nothing
+/// more. It becomes evidence only when it is read from the host under test's
+/// own dispatch or audit record, stamped from the grant (brick 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Actor {
     /// Pointer or keyboard.
@@ -152,6 +158,9 @@ pub trait Driver {
 }
 
 /// The runner's only source of time.
+///
+/// The clock is a trusted collaborator: the runner does not catch a panic from
+/// it, so a panicking clock unwinds out of [`run`].
 pub trait Clock {
     /// Milliseconds from any fixed origin.
     fn now_millis(&self) -> u64;
@@ -163,7 +172,8 @@ pub struct RunLimits {
     /// Longest a start, step or observation may take.
     pub step_timeout_millis: u64,
     /// Most times one start or step is polled. This bounds the loop even if
-    /// the clock is frozen or runs backwards.
+    /// the clock is frozen or runs backwards. It does not make a late answer
+    /// detectable: that needs a clock that moves forwards.
     pub max_polls: u32,
 }
 
