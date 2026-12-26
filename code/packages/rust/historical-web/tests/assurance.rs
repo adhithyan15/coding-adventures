@@ -6,17 +6,17 @@
 //! with an iterative graph walk so the verifier itself tolerates deep trees.
 
 use coding_adventures_historical_web::{
-    decode_http09_response, encode_http09_request, parse_html2_paragraphs_1995,
-    parse_html_tags_1992, parse_http09_request, Html2ParagraphsError, HtmlDocument, HtmlNodeKind,
-    Http09Address, Http09RequestError, Http09ResponseError,
+    Html2ParagraphsError, HtmlDocument, HtmlNodeKind, Http09Address, Http09RequestError,
+    Http09ResponseError, decode_http09_response, encode_http09_request, parse_html_tags_1992,
+    parse_html2_paragraphs_1995, parse_http09_request,
 };
-use coding_adventures_test_bootstrap::fuzz::{
-    fuzz_target, CoverageBitmap, FuzzOptions, FuzzOutcome,
-};
-use coding_adventures_test_bootstrap::pbt::{check_property_with, shrink_bytes, Gen, PbtOptions};
 use coding_adventures_test_bootstrap::Limits;
 use coding_adventures_test_bootstrap::Verdict;
-use serde_json::{json, Value};
+use coding_adventures_test_bootstrap::fuzz::{
+    CoverageBitmap, FuzzOptions, FuzzOutcome, fuzz_target,
+};
+use coding_adventures_test_bootstrap::pbt::{Gen, PbtOptions, check_property_with, shrink_bytes};
+use serde_json::{Value, json};
 use std::collections::VecDeque;
 
 const FIXTURE: &str = "../../../specs/fixtures/historical-web-v1/vectors.json";
