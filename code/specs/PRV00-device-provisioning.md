@@ -609,9 +609,10 @@ physical reset.
 | Store outcome | Device | Installer |
 |---|---|---|
 | `Committed { sealed: true }` | `Committed` | `Committed` |
-| `Committed { sealed: false }` | `Committed`; the storage fault is reported locally; an older record may still be at rest until a later open seals | `Committed` |
+| `Committed { sealed: false }` | `Committed`; the storage fault is reported locally; an older record may still be at rest until a later open seals and, if the new slot is lost before then, could become current again (RAD02 6.4.10); the device reopens the store at once to seal | `Committed` |
 | `Failed`, `Full` | `StorageFailed` or `StorageFull`; the previous record is current; rolls back | `RolledBack` |
 | `Unknown` | phase `Unknown`, error `StorageCorrupt` | `InDoubt(txn)` |
+| `Closed` | no flash operation; the adapter reopens (same 3-open rule) and retries once; if still not writable, `StorageFailed`, rolls back | `RolledBack` |
 
 **Open.** A configuration store that opens `Unformatted`, `Corrupt` or
 `Unknown` gives no credentials and is reported as `StorageCorrupt`; it is never
@@ -619,12 +620,15 @@ read as empty. A configuration open that returns `Unknown` is repeated, up to 3
 opens in all, before `StorageCorrupt` is reported.
 
 **Attempts.** The attempts store is not under the counter-region profile of
-RAD02 §6.4.11: it is reset and formatted by a physical reset as stated here. Of
-that profile only "a Recovered open counts as one more failure" applies. It
-follows the attempt-counts profile of the same section:
+RAD02 §6.4.11: it is reset and formatted by a physical reset as stated here. It
+follows the attempt-counts profile of that section and no part of the
+counter-region or replay-ceiling profiles:
 
 - A charge counts only once the store returns `Committed { sealed: true }`; on
   any other outcome no `ShareV` is sent.
+- After any charge or refund outcome other than `Committed { sealed: true }`,
+  `Failed` or `Full`, the adapter reopens the store under the rule below before
+  the next charge.
 - An open that returns `Unknown` or `sealed: false` is repeated, up to 3 opens
   in all. A store that then does not open `Current` with `sealed: true` is not
   open, and handshakes are refused. A `ReadFailed` slot is **unreadable** in
@@ -862,7 +866,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P23 | every operation ends with exactly one outcome | outcome repeated on a late reply |
 | PRV-P24 | an unanswered `Commit` is `InDoubt` and nothing is retried across sessions | re-applies automatically |
 | PRV-P25 | after a power cut at any store step the configuration is old or new | overwrites the current slot |
-| PRV-P26 | neither a factory reset nor a commit lets older credentials return: every older configuration slot is erased once the commit is sealed; an unsealed commit is reported and sealed by a later open (PF-S8, PF-S11) | erases the newest slot first; keeps the superseded configuration |
+| PRV-P26 | neither a factory reset nor a commit lets older credentials return: every older configuration slot is erased once the commit is sealed; an unsealed commit is reported and sealed by a later open (PF-S8, PF-S11), and until then losing the new slot could make the older record current again (RAD02 6.4.10) | erases the newest slot first; keeps the superseded configuration |
 | PRV-P27 | blank or corrupt storage is never read as empty | bad checksum treated as blank; blank read as empty |
 | PRV-P28 | the join is never weaker than the requested security, and a failed security result never brings the link up | falls back to WPA2; `Unknown` accepted; WPA3 without protected management frames accepted |
 | PRV-P29 | every wait ends by its deadline and count | unbounded retry |
@@ -881,7 +885,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P42 | a clock that does not advance across 1,000 paced polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic; counts datagram-driven calls |
 | PRV-P43 | the third unrefunded charge of a budget closes the window to it, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
 | PRV-P44 | after a `recovered: true` open, the +1 is committed before the adapter reports the store open, and `failed` never wraps | the +1 deferred to the next handshake; 255 plus 1 becomes 0 |
-| PRV-P45 | failures on the radio transports never delay or close the serial budget, nor the reverse; neither budget exceeds its limit | one shared counter |
+| PRV-P45 | failures on the radio transports never delay or close the serial budget, nor the reverse; neither budget exceeds its limit, except the +1 of a recovered open, which applies to both | one shared counter |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
 check-symbol property over all single and double errors; power cuts over every
