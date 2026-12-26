@@ -35,6 +35,7 @@
 //! matching line; `find_all` returns every matching line.
 
 use crate::ambiguity::{self, AmbiguityAnalysis};
+use crate::anchor::starts_only_at_text_start;
 use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::ir::MatchPolicy;
@@ -153,6 +154,9 @@ pub struct CheckedPattern {
     /// What an unanchored search may pass over ([`crate::skip`]), if anything.
     start_skip: Option<StartSkip>,
     skip: SkipMode,
+    /// Can a `search` match only at offset 0 ([`crate::anchor`])? Then one
+    /// thread is started, where the search starts.
+    text_anchored: bool,
     /// An injected byte scan, and whether it is trusted; `None` for the
     /// built-in one.
     scanner: Option<(&'static dyn StartScan, bool)>,
@@ -252,6 +256,7 @@ impl CheckedPattern {
             ambiguity,
             start_skip: StartSkip::of(&program),
             skip: SkipMode::Exact,
+            text_anchored: starts_only_at_text_start(&program),
             scanner: None,
             class_sets: class::ascii_sets(&program),
             // Equality allows only the operations with one candidate start,
@@ -279,6 +284,7 @@ impl CheckedPattern {
             ambiguity: self.ambiguity.clone(),
             start_skip: self.start_skip.clone(),
             skip: self.skip,
+            text_anchored: self.text_anchored,
             scanner: self.scanner,
             class_sets: self.class_sets.clone(),
         }
@@ -292,6 +298,30 @@ impl CheckedPattern {
         other.start_skip = StartSkip::build(&self.program, mode);
         other.skip = mode;
         other
+    }
+
+    /// The same checked program, searched from every position even if it is
+    /// anchored: what it did before, to compare with.
+    #[cfg(test)]
+    pub(crate) fn seeding_everywhere(&self) -> Self {
+        let mut other = self.with_limits(self.limits);
+        other.text_anchored = false;
+        other
+    }
+
+    /// Broken on purpose: searched from one start whether or not that is
+    /// sound, to show that the comparison can tell.
+    #[cfg(test)]
+    pub(crate) fn seeding_once(&self) -> Self {
+        let mut other = self.with_limits(self.limits);
+        other.text_anchored = true;
+        other
+    }
+
+    /// Is a `search` of this pattern run from one start?
+    #[cfg(test)]
+    pub(crate) fn is_text_anchored(&self) -> bool {
+        self.text_anchored
     }
 
     /// What the start skip was built from the program, whether or not it is on.
@@ -534,7 +564,10 @@ impl CheckedPattern {
             }
         }
 
-        let unanchored = self.program.extent == Extent::Search;
+        // A search that can only match at offset 0 is run as an anchored one:
+        // one thread, where the search starts. A match ends the iteration,
+        // since no later search could start at offset 0 again.
+        let unanchored = self.program.extent == Extent::Search && !self.text_anchored;
         if let Some(skip) = self.start_skip.as_ref().filter(|_| unanchored) {
             vm.skip_starts(skip, self.skip);
             if let Some((scanner, trusted)) = self.scanner {

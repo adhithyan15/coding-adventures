@@ -399,6 +399,22 @@ position. Work therefore stays within the `P × K × (N + 1)` model of SAFEX20
 stated there). Window work is charged to the match-step meter like any other
 VM work.
 
+**A search that can only match at offset 0 (modelled; tested by differential
+runs).** `start of text` is a fact about the whole input, so a `search` pattern
+in which every way from instruction 0 to an instruction that may read
+(`Char`, `Class`, `Switch`, `Scan`, `EqualText`) or to `Match` passes
+`Assert start-of-text` can match only at offset 0. The compiler finds this by
+walking the non-consuming instructions from 0, stopping at that assertion; it
+follows every other assertion and `Look` as one that may pass, so it errs only
+towards searching everywhere. Such a search starts **one** thread, where the
+search starts, and ends when no thread is left; a match ends the iteration.
+`^a` and `^a|^b` are such patterns; `^a|b`, `(?:^a)*` and a line start are
+not. Answers and captures are the same as with a thread at every position.
+Steps and decode steps are no more, and do not grow with the text once the
+threads have died, so a call that ran out of budget before may now answer. The
+`P × K × (N + 1)` model still bounds it. A test behind the anchor is not looked
+at (`after start of text`), and neither is `each line`.
+
 **Start skip (modelled; tested by differential runs).** In an unanchored
 search, when no thread is alive and no match is recorded, the VM may pass over
 the positions where no match can begin, without executing them. It does so
@@ -1249,6 +1265,7 @@ For the start skip (§5.2):
 
 | Claim | Tests | Status |
 |---|---|---|
+| Searching an anchored pattern from one start keeps answers, and uses no more of any meter | Against a thread at every position, over generated patterns (anchored, partly anchored, anchored too late) and texts; a pattern with one anchored branch wrongly searched from one start as the negative control; each instruction asked of the walk on its own | `tested` (`anchor_tests.rs`); the walk is modelled |
 | The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts. The first of each case's three texts, and the long-run texts, are also run under every smaller step, decode-step and live-thread limit (a sample of them when the use is above 800); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
 | The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
 | An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit | `tested` (`skip_tests.rs`, `conformance`) |

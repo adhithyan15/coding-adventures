@@ -33,6 +33,9 @@ extern crate self as safex_vm;
 pub(crate) mod support;
 
 mod ambiguity;
+mod anchor;
+#[cfg(test)]
+mod anchor_tests;
 mod checked;
 mod class;
 pub mod conformance;

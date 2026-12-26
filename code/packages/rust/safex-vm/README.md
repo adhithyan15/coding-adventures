@@ -31,6 +31,15 @@ not match. No stop may be a prefix of or occur inside another
 (`SFX-PRIM-004`). It reads the input once per stop set however many searches
 run.
 
+## Anchored searches
+
+A `search` pattern that can only match at offset 0, such as `start of text`
+then `abc` (and every branch of a choice the same way), is run from that one
+start: a miss costs the same on a text of ten characters and of ten million.
+One branch without the anchor, or a repeat that may run zero times around it,
+and every position is searched as usual. A line start is not this: it holds
+after every line break.
+
 ## The start skip
 
 In an unanchored search, when no thread is alive, the VM passes over the

@@ -39,7 +39,7 @@ const LETTERS: [char; 7] = ['a', 'b', 'c', 'é', '€', '😀', '\n'];
 // --- The comparison ----------------------------------------------------------
 
 /// The calls `pattern` allows.
-fn calls(pattern: &CheckedPattern) -> Vec<Call> {
+pub(crate) fn calls(pattern: &CheckedPattern) -> Vec<Call> {
     [
         (Call::IsMatch, Operation::Matches),
         (Call::Find, Operation::Find),
@@ -155,13 +155,13 @@ fn differs(pattern: &CheckedPattern, mode: SkipMode, text: &str, sweep: bool) ->
 
 // --- Generated cases ---------------------------------------------------------
 
-struct Maker {
-    rng: SplitMix64,
-    captures: usize,
+pub(crate) struct Maker {
+    pub(crate) rng: SplitMix64,
+    pub(crate) captures: usize,
 }
 
 impl Maker {
-    fn below(&mut self, n: u64) -> u64 {
+    pub(crate) fn below(&mut self, n: u64) -> u64 {
         self.rng.bounded(n)
     }
 
@@ -231,7 +231,7 @@ impl Maker {
         }
     }
 
-    fn node(&mut self, ir: &mut Ir, depth: u32, repeated: bool) -> NodeId {
+    pub(crate) fn node(&mut self, ir: &mut Ir, depth: u32, repeated: bool) -> NodeId {
         if depth <= 1 {
             return self.leaf(ir);
         }
@@ -271,7 +271,7 @@ impl Maker {
     }
 
     /// A first step that usually can be skipped to.
-    fn head(&mut self, ir: &mut Ir) -> NodeId {
+    pub(crate) fn head(&mut self, ir: &mut Ir) -> NodeId {
         match self.below(5) {
             0 => {
                 let word = self.word(3);
@@ -337,7 +337,7 @@ impl Maker {
 
     /// Runs of one letter or one short word, so that there are stretches with
     /// nothing to stop at.
-    fn text(&mut self) -> String {
+    pub(crate) fn text(&mut self) -> String {
         let longest = if self.below(4) == 0 { 40 } else { 12 };
         let length = self.below(longest + 1) as usize;
         let mut text = String::new();
@@ -358,7 +358,7 @@ impl Maker {
 
 /// Compile as written, or without captures under `ambiguity: report` if the
 /// pattern is ambiguous. `None` if it is refused for anything else.
-fn accept(mut pattern: Pattern, sharing: Sharing) -> Option<CheckedPattern> {
+pub(crate) fn accept(mut pattern: Pattern, sharing: Sharing) -> Option<CheckedPattern> {
     let limits = Limits::default();
     match CheckedPattern::compile_sharing(&pattern, limits, sharing) {
         Ok(checked) => Some(checked),
