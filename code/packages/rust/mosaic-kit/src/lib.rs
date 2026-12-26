@@ -1,0 +1,115 @@
+//! # mosaic-kit: what generated code is written against (UI96 sections 7.3, 8)
+//!
+//! A Mosaic component says *what* is on screen. It must not say *how* one
+//! platform draws it. So generated code never names a toolkit: it calls a
+//! **kit**, which it is handed.
+//!
+//! ```text
+//!   generated code ──calls──► Kit (this crate, a trait)
+//!                               ├── mosaic-kit-fake   records; used by tests
+//!                               └── mosaic-kit-<toolkit>   the only importer
+//!                                                          of that toolkit
+//!   user presses ──► host ──► DispatchSink (this crate) ──► app core
+//! ```
+//!
+//! This is the whole contract, and it is small on purpose: a shipped app links
+//! this crate, so anything here is in every app.
+//!
+//! ## Generated code, in miniature
+//!
+//! ```
+//! use mosaic_kit::{authored_name, Button, EventName, Kit};
+//!
+//! fn render<K: Kit>(kit: &K, busy: bool, on_save: EventName) -> K::Node {
+//!     kit.button(Button {
+//!         name: authored_name!("Save"),
+//!         disabled: busy,
+//!         on_click: on_save,
+//!     })
+//! }
+//! ```
+//!
+//! ## A nameless button does not compile (UI96 rule F15)
+//!
+//! The control first, then the mistake:
+//!
+//! ```
+//! use mosaic_kit::{authored_name, Button, EventName};
+//! let on_click = EventName::new("onSave").unwrap();
+//! let ok = Button { name: authored_name!("Save"), disabled: false, on_click };
+//! ```
+//!
+//! ```compile_fail,E0063
+//! use mosaic_kit::{Button, EventName};
+//! let on_click = EventName::new("onSave").unwrap();
+//! let nameless = Button { disabled: false, on_click };
+//! ```
+//!
+//! ```compile_fail,E0308
+//! use mosaic_kit::{Button, EventName};
+//! let on_click = EventName::new("onSave").unwrap();
+//! let unchecked = Button { name: "Save", disabled: false, on_click };
+//! ```
+//!
+//! A slot name is declared with a literal, never with data read while running
+//! (its `Debug` output prints it):
+//!
+//! ```
+//! use mosaic_kit::name_slot;
+//! let slot = name_slot!("label");
+//! ```
+//!
+//! ```compile_fail
+//! use mosaic_kit::name_slot;
+//! let typed: &'static str = Box::leak(String::from("secret").into_boxed_str());
+//! let slot = name_slot!(typed);
+//! ```
+//!
+//! This crate is pure: no host service, no global, no `unsafe`.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod event;
+mod host_name;
+
+pub use event::{DispatchSink, EventName, EventNameError, SinkRefused, EVENT_NAME_MAX_BYTES};
+pub use host_name::{name_from_host, HOST_NAME_MAX_BYTES};
+/// Re-exported so generated code needs one import for names.
+pub use mosaic_semantics::{authored_name, Name, NameSlot, Origin, TextError};
+
+/// Declare a [`NameSlot`] from a literal. Generated code uses this so that a
+/// slot's identifier can never be built from run-time data.
+#[macro_export]
+macro_rules! name_slot {
+    ($slot:literal) => {
+        $crate::NameSlot::declare($slot)
+    };
+}
+
+/// The props of a `HostButton`, as the kit receives them.
+///
+/// Every field is required. `name` has no default and no empty value, so there
+/// is no way to write a button that a screen reader cannot announce.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Button {
+    /// The accessible name, which is also the visible label.
+    pub name: Name,
+    /// Whether it cannot be pressed now.
+    pub disabled: bool,
+    /// The event dispatched when it is pressed. It carries no payload.
+    pub on_click: EventName,
+}
+
+/// One operation per kernel primitive.
+///
+/// The roster holds `HostButton` only, so there is one operation. A new
+/// primitive adds a method here, and every kit stops compiling until it
+/// handles it.
+pub trait Kit {
+    /// What the kit builds: a widget for a toolkit, a value for the recorder.
+    type Node;
+
+    /// A `HostButton`.
+    fn button(&self, button: Button) -> Self::Node;
+}

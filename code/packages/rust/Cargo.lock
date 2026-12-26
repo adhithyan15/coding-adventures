@@ -10989,6 +10989,14 @@ name = "mosaic-ios-project"
 version = "0.1.0"
 
 [[package]]
+name = "mosaic-kit"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-lexer"
 version = "0.1.0"
 dependencies = [

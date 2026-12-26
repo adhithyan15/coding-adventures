@@ -1,0 +1,89 @@
+# mosaic-kit
+
+The contract generated Mosaic code is written against
+([UI96](../../../specs/UI96-fake-platforms-and-host-ports.md) sections 7.3 and
+8, brick 7). Generated code is a function of props and a kit; it names no
+toolkit.
+
+## Where it fits
+
+```text
+ generated code ──► Kit ◄── mosaic-kit-fake (tests)  ◄── mosaic-a11y-check
+                     ▲  ◄── mosaic-kit-<toolkit> (later, per backend)
+   mosaic-semantics ─┘
+```
+
+**Why this is its own crate.** A shipped app links the contract. The recorder,
+the test driver and the checker are separate crates, so they cannot end up in
+an app, and this crate needs nothing but the semantic tree. It declares no
+capabilities.
+
+## What is in it
+
+| Item | What it is |
+|---|---|
+| `Kit` | one method per kernel primitive: `button` |
+| `Button` | a `Name` (required by type), `disabled`, `on_click` |
+| `EventName` | a checked identifier, at most 64 bytes |
+| `DispatchSink` | where a press goes; supplied by the composition root |
+| `name_from_host`, `name_slot!` | the sanctioned way to name an element from run-time text |
+
+```rust
+use mosaic_kit::{name_from_host, name_slot, Button, EventName, Kit, Origin};
+
+fn render<K: Kit>(kit: &K, label: &str) -> Option<K::Node> {
+    Some(kit.button(Button {
+        name: name_from_host(name_slot!("label"), label, Origin::Remote).ok()?,
+        disabled: false,
+        on_click: EventName::new("onSave").ok()?,
+    }))
+}
+```
+
+### Host text
+
+`name_from_host` removes soft hyphen, ZWSP, LRM, RLM, MVS and tag characters,
+turns each run of white space (newlines and tabs included) into one space,
+trims, and applies the semantic tree's name rule. It never invents a name. It
+keeps ZWNJ and ZWJ. It refuses input over 64 KiB before allocating.
+
+Two costs of stripping, both accepted by UI96: removing LRM or RLM can change
+how mixed-direction text is ordered, and removing tag characters turns a
+subdivision flag into a plain black flag.
+
+**Catalog strings.** There is no `Bundled` provenance yet. A translated string
+loaded from a file enters as `Origin::Remote`, which an agent does not read by
+default. Do not pass it off as authored.
+
+## Weakness matrix (UI96 F13)
+
+Each negative control was run: the check was removed and the named test failed.
+
+| CWE | Where it could bite | Test | Negative control |
+|---|---|---|---|
+| 20, 451 deceptive names | host text | `host_name.rs`: `nothing_else_is_removed`, `output_always_passes_the_name_rule` | strip the override too |
+| 20 lost or invented text | cleaning | `nothing_is_added_and_nothing_else_is_lost`, `a_name_is_never_invented`, `each_promised_character_is_removed` | do not strip soft hyphen; fall back to a placeholder |
+| 400, 770 huge input | host text, event names | `both_caps_are_typed_errors`; `event::tests` | remove either cap |
+| 117, 150 forged log lines | event names | `event::tests::event_names_are_spelled_or_refused` | allow any byte |
+| 248, 129 panics | the helper | `fuzz_the_helper_is_total` | none of its own: no indexing |
+| 345 forged provenance | `name_from_host` | `Origin` has no `Authored` member (enforced by the type) | |
+| 532 data in logs | slot identifiers | `name_slot!` takes a literal (compile-fail test) | accept an expression |
+
+Not applicable: 22 and 59 (no paths); 79 and 94 (nothing is emitted as markup
+or code); 250, 269 and 732 (no capabilities; the only authority is the sink the
+caller passes); 362 (no shared state).
+
+## Fault plan (UI96 F14)
+
+| Fault | Outcome |
+|---|---|
+| host text empty, hostile or huge | typed `TextError` |
+| event name from data is bad | `EventNameError` |
+| the sink refuses | `SinkRefused`, which each kit reports and never retries (tested in `mosaic-kit-fake`) |
+
+## Development
+
+```sh
+cargo test -p mosaic-kit --locked
+cargo clippy -p mosaic-kit --locked --all-targets -- -D warnings
+```
