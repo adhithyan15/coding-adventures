@@ -210,8 +210,8 @@ is recorded as a gap.
   the current directory on each platform, exactly those variables read, one read
   each), with a negative control: a lookup that does search the current
   directory must fail the test.
-* **Recorded gap:** The probe of `PATH` directories has no manifest row; it is
-  a recorded gap, existence check only.
+* **Recorded gap:** the existence check in `PATH` directories has no manifest
+  row.
 * **Recorded gap:** the lookup at construction still reads the absolute entries
   of the inherited `PATH`, so whoever controls `PATH` then chooses the
   interpreter.
@@ -407,7 +407,9 @@ of these happens:
 * (a) a `src/` file outside `src/host/` imports any `node:` or bare built-in
   module not on a named pure list, uses `process`, or reads ambient time or
   randomness (`Date.now`, `new Date()`, `performance`, `Math.random`, global
-  `crypto`), or uses the global timers;
+  `crypto`), or uses the global timers, or uses a network global (`fetch`,
+  `WebSocket`, `EventSource`), or loads a module by a specifier that is not a
+  string literal;
 * (b) a `src/` file that is not an entry (`*-cli.ts`, `cli.ts`) and is not in
   `src/host/` imports `src/host/`, or a file outside this package imports any
   `src/host/` module by path;
@@ -427,12 +429,15 @@ named import only (a default or namespace import of these fails):
 | `node:path` | `basename`, `dirname`, `isAbsolute`, `join`, `normalize`, `relative`, `resolve`, `sep` |
 | `node:url` | `fileURLToPath` |
 | `node:crypto` | `createHash` |
-| `node:v8` | `serialize`, `deserialize` |
+| `node:v8` | `serialize`, `deserialize`, in `lesson-cache.ts` only |
 
 `resolve` and `relative` read the current directory when given a relative path;
 cores pass them absolute paths, and the rest is an accepted gap.
 `pathToFileURL` is used only by main-module guards, which move to `src/host/`.
 `node:util` is not imported by `src/`, so it is not listed.
+
+A negative control for the `node:v8` limit: another file that imports
+`deserialize` fails.
 
 It covers static, dynamic, re-export and relative-path imports. This package's
 own tests may import `src/host/`.
@@ -539,7 +544,8 @@ those listed in this section.**
 **Allowed: the containment checks of section 4.3.** The filesystem adapters
 resolve real paths (`realpath`) and stat links (`lstat`) before an operation,
 which the code does not do before every operation today. These are read-only
-metadata reads inside roots already granted.
+metadata reads of paths under the roots the code already uses, plus the
+ancestors and link targets that resolving them must traverse.
 
 Paths are relative to the package root. The current entries write
 `../../learning/...`, which is one level short from there; A0b rewrites them as
