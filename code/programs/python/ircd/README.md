@@ -1,7 +1,7 @@
 # ircd
 
 IRC server executable — wires `irc-proto`, `irc-framing`, `irc-server`, and
-`irc-net-stdlib` together into a runnable IRC server daemon.
+`irc-net-selectors` together into a runnable IRC server daemon.
 
 This program is part of the [coding-adventures](../../../../README.md) monorepo,
 which builds a complete IRC stack from scratch.  See the
@@ -14,13 +14,13 @@ own — it is a *wiring module* that connects:
 
 | Layer            | Package            | Role                                                     |
 |------------------|--------------------|----------------------------------------------------------|
-| Network I/O      | `irc-net-stdlib`   | TCP accept loop, thread-per-connection, `send_to()`      |
+| Network I/O      | `irc-net-selectors` | TCP accept loop, single-threaded reactor, `send_to()`   |
 | Byte framing     | `irc-framing`      | Reassembles TCP byte-stream into CRLF-terminated lines   |
 | Message parsing  | `irc-proto`        | Parses `"PRIVMSG #chan :hello\r\n"` → `Message` objects  |
 | IRC logic        | `irc-server`       | Channels, nicks, command dispatch, response generation   |
 
 The central adapter is `DriverHandler`, which implements the `Handler`
-protocol from `irc-net-stdlib` and translates raw byte events into parsed
+protocol from `irc-net-selectors` and translates raw byte events into parsed
 messages for `irc-server`.
 
 ## Quick start
@@ -31,7 +31,7 @@ cd code/programs/python/ircd
 pip install -e ../../../packages/python/irc-proto \
             -e ../../../packages/python/irc-framing \
             -e ../../../packages/python/irc-server \
-            -e ../../../packages/python/irc-net-stdlib \
+            -e ../../../packages/python/irc-net-selectors \
             -e .
 
 # Run the server (default: 0.0.0.0:6667):
@@ -61,7 +61,7 @@ Connect with any IRC client (e.g. `irssi`, `weechat`, `netcat`):
 usage: ircd [-h] [--host HOST] [--port PORT] [--server-name SERVER_NAME]
             [--motd [MOTD ...]] [--oper-password OPER_PASSWORD]
 
-IRC server — wires irc-proto, irc-framing, irc-server, and irc-net-stdlib.
+IRC server — wires irc-proto, irc-framing, irc-server, and irc-net-selectors.
 
 options:
   -h, --help            show this help message and exit
@@ -79,7 +79,7 @@ options:
 ```
 TCP socket
    ↓ raw bytes
-StdlibEventLoop.on_data()        ← irc-net-stdlib
+SelectorsEventLoop.on_data()     ← irc-net-selectors
    ↓ conn_id, raw bytes
 DriverHandler.on_data()          ← ircd (THIS PACKAGE)
    ↓ feeds bytes into per-connection Framer
@@ -91,7 +91,7 @@ IRCServer.on_message()           ← irc-server
    ↓ list[(ConnId, Message)]
 irc_proto.serialize()            ← irc-proto
    ↓ b":irc.local 001 alice :Welcome\r\n"
-EventLoop.send_to()              ← irc-net-stdlib
+EventLoop.send_to()              ← irc-net-selectors
    ↓ bytes on the wire
 ```
 
@@ -107,7 +107,7 @@ Or manually:
 pip install -e ../../../packages/python/irc-proto \
             -e ../../../packages/python/irc-framing \
             -e ../../../packages/python/irc-server \
-            -e ../../../packages/python/irc-net-stdlib \
+            -e ../../../packages/python/irc-net-selectors \
             -e .[dev]
 pytest tests/ -v
 ```
@@ -117,4 +117,4 @@ pytest tests/ -v
 - [`irc-proto`](../../../packages/python/irc-proto/) — Message parsing and serialization
 - [`irc-framing`](../../../packages/python/irc-framing/) — CRLF framing over TCP byte streams
 - [`irc-server`](../../../packages/python/irc-server/) — Pure IRC state machine
-- [`irc-net-stdlib`](../../../packages/python/irc-net-stdlib/) — Thread-per-connection event loop
+- [`irc-net-selectors`](../../../packages/python/irc-net-selectors/) — Single-threaded `selectors` event loop
