@@ -23,6 +23,7 @@ code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/ruby/css_lexer/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/css-lexer/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/css-parser/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/html-to-layout/CHANGELOG.d/*.md whitespace=-blank-at-eof

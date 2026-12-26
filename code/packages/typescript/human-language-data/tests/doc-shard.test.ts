@@ -152,6 +152,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   "code/sites/landing-page/CHANGELOG.md": 5,
   // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
+  "code/packages/ruby/css_lexer/CHANGELOG.md": 1,
   "code/packages/rust/css-lexer/CHANGELOG.md": 1,
   "code/packages/rust/css-parser/CHANGELOG.md": 2,
   "code/packages/wasm/css-parser/CHANGELOG.md": 1,

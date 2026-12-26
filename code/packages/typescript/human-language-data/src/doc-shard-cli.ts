@@ -609,6 +609,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   // CSS pipeline changelogs, sharded with the #23118 fix (one section per
   // `## ` heading, newest first).
   {
+    path: "code/packages/ruby/css_lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/css-lexer/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
