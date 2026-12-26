@@ -42,12 +42,15 @@ func undeclared(t *testing.T) tree {
 	return tr
 }
 
-// contracted is the repository with a small contract that unit declares and
-// has one test for each block of.
+// contracted is the repository with a small contract that unit and property
+// declare and unit has one test for each block of.
 func contracted(t *testing.T, contract string, names ...string) tree {
 	t.Helper()
 	tr := undeclared(t)
 	tr[contractFile] = contract
+	redeclare(t, tr, "property", func(value map[string]any) {
+		value["inputs"] = append(value["inputs"].([]any), declaredAs)
+	})
 	redeclare(t, tr, "unit", func(value map[string]any) {
 		value["inputs"] = append(value["inputs"].([]any), declaredAs)
 		for _, name := range names {

@@ -113,10 +113,13 @@ func TestTheContractOfTheCodesMustBeReadable(t *testing.T) {
 	a := kp.Action{Name: "fuzz", Tests: []string{target}, PackageWarrants: []string{"../gone.warrant"}}
 	judgeEvidence(&v, a, campaign(target), fakeHost{})
 	refused(t, v, "source-unreadable")
-	// A package with no contract states no code set.
+	// A package with no contract states no code, so none may be reached.
 	a.PackageWarrants = nil
 	v = kp.Verdict{Passed: true}
 	judgeEvidence(&v, a, campaign(target), fakeHost{})
+	refused(t, v, "evidence-code-unknown")
+	v = kp.Verdict{Passed: true}
+	judgeEvidence(&v, a, evidenceRecord("iterations", "20000", target)+evidenceRecord("accepted", "1000", target), fakeHost{})
 	if !v.Passed {
 		t.Error(v.Failures)
 	}
@@ -210,5 +213,54 @@ func TestATargetNeedsNoSuite(t *testing.T) {
 	name := "fuzz target alone"
 	if v := evidence("fuzz", kp.Floors{}, codesContract, campaign(name), name); !v.Passed {
 		t.Error(v.Failures)
+	}
+}
+
+// CWE-400: a code from test output is bounded, and so is what a message says.
+func TestCWE400_ALongCodeIsRefusedAndClipped(t *testing.T) {
+	long := strings.Repeat("A", 65)
+	v := fuzz(campaign(target) + evidenceRecord("code", long, target))
+	refused(t, v, "evidence-record")
+	v = fuzz(campaign(target) + evidenceRecord("code", strings.Repeat("A", 100_000), target))
+	for _, f := range v.Failures {
+		if len(f.Detail) > 300 {
+			t.Error("unclipped", len(f.Detail))
+		}
+	}
+	if got, err := errorCodes("  error E = " + long + "\n"); err == nil {
+		t.Error(got)
+	}
+	if _, err := errorCodes("  error E = " + long[:64] + "\n"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestCWE693_RemovedEvidenceIsNamed(t *testing.T) {
+	test := func(tests ...string) kp.Declared { return kp.Declared{Rule: ruleTest, Tests: tests} }
+	base := map[string]kp.Declared{"property": test("p"), "fuzz": test(target, "fuzz > fuzz target two", plain)}
+	removed := func(head map[string]kp.Declared) int { return len(Pack{}.EvidenceRemoved(base, head)) }
+	if n := removed(base); n != 0 {
+		t.Error(n)
+	}
+	// A renamed target keeps the count.
+	if n := removed(map[string]kp.Declared{"property": test("p"), "fuzz": test(target, "fuzz > fuzz target new")}); n != 0 {
+		t.Error(n)
+	}
+	if n := removed(map[string]kp.Declared{"fuzz": base["fuzz"]}); n != 1 {
+		t.Error(n)
+	}
+	// Removing the action removes its targets too.
+	if n := removed(map[string]kp.Declared{"property": base["property"]}); n != 2 {
+		t.Error(n)
+	}
+	if n := removed(map[string]kp.Declared{"property": {Rule: ruleBuild}, "fuzz": base["fuzz"]}); n != 1 {
+		t.Error(n)
+	}
+	if n := removed(map[string]kp.Declared{"property": base["property"], "fuzz": test(target, plain)}); n != 1 {
+		t.Error(n)
+	}
+	// A package that never had them loses nothing.
+	if got := (Pack{}).EvidenceRemoved(nil, base); got != nil {
+		t.Error(got)
 	}
 }

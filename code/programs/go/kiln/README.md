@@ -328,7 +328,10 @@ A marker may also raise the evidence floors of the `property` and `fuzz`
 actions: `"evidence_floors": {"cases": 2000}` (also `iterations`, `accepted`).
 `kiln pilot validate` refuses a change that lowers or drops a floor base has
 (`evidence-floor-lowered`), or that takes an error code out of a package's
-Warrant contract (`contract-error-removed`) (KILN22 slice 4b).
+Warrant contract (`contract-error-removed`). It also refuses removing the
+`property` or `fuzz` action or a fuzz target (`evidence-removed`), a marker
+with floors (`evidence-floor-lowered`), or the contract from `unit` or
+`property` (`contract-undeclared`) (KILN22 slice 4b).
 
 | piece | job |
 |---|---|

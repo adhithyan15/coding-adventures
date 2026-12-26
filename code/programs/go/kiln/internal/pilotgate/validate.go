@@ -18,7 +18,8 @@ package pilotgate
 //	  9   a block of the package's contract, as base or head states it, that no
 //	      declared test stands for, or an error code base states and head's
 //	      copy does not
-//	 10   an evidence floor lowered or dropped
+//	 10   an evidence floor lowered or dropped, or a marker with one removed
+//	 11   the property or fuzz action removed, or fewer fuzz targets
 
 import (
 	"errors"
@@ -182,7 +183,9 @@ func Validate(in Input) (Validation, error) {
 			}
 		}
 		buildRule(&v, name, dir, effective.State, headFiles)
-		if inBase && inHead {
+		if inBase {
+			// A marker that head removes has no floors there, so a marker
+			// with raised floors cannot be removed.
 			floorRule(&v, name, b.Floors, h.Floors)
 		}
 		inspectPackage(&v, &p, in, overlay, inBase, h)
@@ -193,6 +196,8 @@ func Validate(in Input) (Validation, error) {
 
 // floorRule is rule 10: an evidence floor a marker raised stays raised.  The
 // run reads head's marker, and this is what makes that no lower than base's.
+// A removed marker reads as all zero: removing and later re-adding it would
+// otherwise reset the floors.
 func floorRule(v *Validation, name string, base, head kp.Floors) {
 	for _, f := range []struct {
 		kind       string
@@ -253,6 +258,7 @@ func inspectPackage(v *Validation, p *PackagePlan, in Input, overlay Tree, inBas
 		}
 	}
 	keptRules(v, p, base.Declared, head.Declared, h.RemovedActions)
+	evidenceRules(v, p.Name, head, base)
 	p.StaleRetired = staleRetired(h.RetiredTests, head.Declared)
 	contractRules(v, p.Name, in, head, base)
 }
@@ -286,12 +292,15 @@ func keptRules(v *Validation, p *PackagePlan, base, head map[string]kp.Declared,
 			v.fail("rule-changed", p.Name+": "+action+" was a "+before.Rule+" action and is now "+now.Rule)
 		}
 	}
-	// Every test name base had, in any action the head does not remove by
-	// name, is still run, or is listed as removed.
+	// Every test name base had is still run, or is listed as removed.  Naming
+	// an action in removed_actions does not excuse its tests: each is listed
+	// too, in any action, since a removed action has nowhere of its own.
+	var listed []string
+	for _, action := range sortedDeclared(head) {
+		listed = union(listed, head[action].RemovedTests)
+	}
 	for _, action := range sortedDeclared(base) {
-		if contains(removedActions, action) {
-			continue
-		}
+		removed := contains(removedActions, action)
 		before := base[action]
 		now := head[action]
 		var dropped []string
@@ -300,15 +309,34 @@ func keptRules(v *Validation, p *PackagePlan, base, head map[string]kp.Declared,
 				continue
 			}
 			dropped = append(dropped, test)
-			if !contains(now.RemovedTests, test) {
+			excused := now.RemovedTests
+			if removed {
+				excused = listed
+			}
+			if !contains(excused, test) {
 				v.fail("test-removed", p.Name+": "+action+" no longer runs "+test+" and removed_tests does not list it")
 			}
 		}
 		if len(dropped) > 0 {
 			p.RemovedTests[action] = dropped
 		}
-		if len(before.Tests) > 0 && len(now.Tests) == 0 {
+		if !removed && len(before.Tests) > 0 && len(now.Tests) == 0 {
 			v.fail("test-action-removed", p.Name+": "+action+" ran tests and no longer does")
+		}
+	}
+}
+
+// evidenceKeeper is a pack that holds some of its actions to evidence floors.
+type evidenceKeeper interface {
+	EvidenceRemoved(base, head map[string]kp.Declared) []string
+}
+
+// evidenceRules is rule 11: what carries an evidence floor is not removed
+// (section 11, slice 4b).
+func evidenceRules(v *Validation, name string, head, base pilot.Inspection) {
+	if keeper, ok := base.Pack.(evidenceKeeper); ok {
+		for _, lost := range keeper.EvidenceRemoved(base.Declared, head.Declared) {
+			v.fail("evidence-removed", name+": "+lost)
 		}
 	}
 }

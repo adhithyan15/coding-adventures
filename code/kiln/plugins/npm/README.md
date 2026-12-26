@@ -265,6 +265,8 @@ The floors are constants here; `Action.Floors` may raise one. The codes a
 package's fuzz targets must reach are those of the `error` declarations in its
 Warrant file, no more and no fewer. Failures: `evidence-record`,
 `evidence-missing`, `evidence-below-floor`, `evidence-code-missing`,
-`evidence-code-unknown`. `ContractErrors` lists a contract's codes for the gate.
-The records are printed by head's test code, so they stop a number from being
-quietly lowered, not a test that prints a false one.
+`evidence-code-unknown`. `ContractErrors` lists a contract's codes for the gate,
+and `EvidenceRemoved` says when a change drops the `property` or `fuzz` action
+or a fuzz target. The records are printed by head's test code, so the floors are
+advisory, not a trust boundary, until base-built `pbt` and `fuzz` engines emit
+them (tracked follow-up "engine-emitted evidence records", KILN22 section 11).

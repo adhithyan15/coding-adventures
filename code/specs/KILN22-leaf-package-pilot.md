@@ -1120,13 +1120,17 @@ And it reads **base's declarations** as well as head's:
    file that is not declared fails `undeclared-file` (§3.6), and one declared but
    not wired in fails here.
 8. Each required action keeps its base `rule` kind and every base test name,
-   unless the head declaration lists the name in `removed_tests` with a reason,
-   or the marker lists the action in `removed_actions`. Both lists are in the
-   diff and in the job summary.
+   unless the head declaration lists the name in `removed_tests` with a reason.
+   The marker's `removed_actions` lets an action go, but not its test names:
+   each is still listed, in any head action's `removed_tests` (slice 4b). Both
+   lists are in the diff and in the job summary.
 9. Where base or head declares the package's contract, every block of base's
    copy and of head's has a declared test (§5.1). `removed_tests` does not
    excuse one. Head's copy states every error code base's does (slice 4b).
-10. No evidence floor of base's marker is lower or gone in head's.
+10. No evidence floor of base's marker is lower or gone in head's, and a marker
+    that has one is not removed.
+11. An action that carries floors (`property`, `fuzz`) is not removed or given
+    another rule, and `fuzz` has no fewer targets than at base (slice 4b).
 
 `code/BUILD-EXEMPTIONS` is **not** used. An `EXCLUDED` or `PENDING` line
 silences the check; a marker moves it to another gate.
@@ -1643,6 +1647,18 @@ record for one test.
   print records. A test named `fuzz target ...` in another action fails.
 - A fault is `evidence-missing` or `evidence-below-floor`.
 
+**Evidence is not removed.** The floors and codes are judged only where they
+are declared, so `validate` also refuses, in the one change that tries it:
+
+- removing the `property` or `fuzz` action, or changing its rule, however it is
+  listed (`evidence-removed`);
+- fewer `fuzz target ` tests in `fuzz` than base has (`evidence-removed`). A
+  renamed or replaced target keeps the count;
+- removing a marker that has `evidence_floors` (`evidence-floor-lowered`), so
+  that removing and re-adding it over two changes cannot reset them;
+- where base declares the contract, a head `unit` or `property` that does not
+  (`contract-undeclared`).
+
 **Floors.** The plugin, which is built from base, holds 1,000 cases, 20,000
 iterations and 1,000 accepted. A marker may raise one with
 `"evidence_floors": {"cases": n, "iterations": n, "accepted": n}` (any subset,
@@ -1655,7 +1671,8 @@ gate path, so a raise is an engine change.
 `Judge` reads the `error Name = A | B | C` lines of each Warrant file the
 package declares, and fails (`evidence-code-missing`) a code with no `code`
 record from any target, and (`evidence-code-unknown`) a record of a code the
-file does not state. An `error` declaration is read on one line; any other
+file does not state, which is every code when the package declares no file. A
+code is at most 64 characters. An `error` declaration is read on one line; any other
 shape is refused (`contract-unreadable`). `validate` reads base's copy and
 head's, and fails (`contract-error-removed`) a code base states and head does
 not. There is no retirement path for a code yet: removing one is refused.
@@ -1664,11 +1681,20 @@ The `fuzz` action does not declare the Warrant file as an input, so that a
 base judge from slice 4, which refuses one there, still passes this change.
 `Judge` reads it through the inputs `unit` and `property` declare. **Owed to
 slice 6:** before `fuzz` may be skipped, its digest must cover the contract.
+It is done tool first, in two pull requests: the first has the plugin accept
+`fuzz` declaring the contract; the second, once that is on base, has lz77
+declare it.
 
 **What it still does not show.** The records are printed by head's test code.
 The gate stops a number or a list from being quietly lowered; it does not stop
 a test that prints a false number, or a target that does no real work per call
-(§5.4: tests can be weakened in place).
+(§5.4: tests can be weakened in place). **So the floors are advisory, not a
+trust boundary, until base-built `pbt` and `fuzz` engines emit the records.**
+That is the tracked follow-up "engine-emitted evidence records": a tool-first
+change, due before the gate is relied on and before slice 6.
+
+Removing a marker that raises no floor is still allowed (§8.2), and a marker
+added again later has no base to keep to.
 
 ### Slice 5: the flip, in two pull requests
 

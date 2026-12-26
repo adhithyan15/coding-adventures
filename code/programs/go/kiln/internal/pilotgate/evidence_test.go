@@ -1,6 +1,8 @@
 package pilotgate
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,5 +68,102 @@ func TestAnInvalidFloorIsAnInvalidMarker(t *testing.T) {
 	refused(t, v, "marker-invalid", "evidence_floors")
 	if !strings.HasPrefix(v.Failures[0].Detail, "head: ") {
 		t.Error(v.Failures)
+	}
+}
+
+// ownFiles are the files only one action's tests use; a change that removes
+// the action removes them too, or the package cannot be planned.
+var ownFiles = map[string][]string{
+	"property": {"tests/property.test.ts", "tests/generators.ts", "tsconfig.property.json"},
+	"fuzz":     {"tests/fuzz.test.ts", "tests/fuzz-corpus.ts", "tsconfig.fuzz.json"},
+	"bounds":   {"tests/bounds.test.ts", "tsconfig.bounds.json"},
+}
+
+// dropAction removes an action's declaration and files, and marks it removed.
+// It returns the tests the action ran.
+func dropAction(t *testing.T, tr tree, action string) []any {
+	t.Helper()
+	s := state(t, tr)
+	key := "@actions:action:" + action
+	tests := s.Values[key].(map[string]any)["tests"].([]any)
+	changes := []map[string]any{{"key": key, "previous": s.Heads[key], "value": nil}}
+	for _, file := range ownFiles[action] {
+		changes = append(changes, map[string]any{"key": "@file:" + file, "previous": s.Heads["@file:"+file], "value": nil})
+		delete(tr, lz77+"/"+file)
+		// The type check's list names the test sources too.
+		if name := lz77 + "/tsconfig.test.json"; strings.Contains(tr[name], `"`+file+`"`) {
+			tr[name] = regexp.MustCompile(`,?\s*"`+regexp.QuoteMeta(file)+`"`).ReplaceAllString(tr[name], "")
+		}
+	}
+	for _, change := range changes {
+		shard(t, tr, change)
+	}
+	tr.edit(t, markerAt, `"removed_actions":[]`, `"removed_actions":["`+action+`"]`)
+	return tests
+}
+
+// removeAction drops an action and lists its tests in unit, which is all a
+// change could do to say so.
+func removeAction(t *testing.T, tr tree, action string) {
+	t.Helper()
+	tests := dropAction(t, tr, action)
+	redeclare(t, tr, "unit", func(value map[string]any) {
+		value["removed_tests"] = append(value["removed_tests"].([]any), tests...)
+	})
+}
+
+// CWE-693: the floors and codes go with the action, so the action stays.
+func TestCWE693_RemovingAnEvidenceActionIsRefused(t *testing.T) {
+	for _, action := range []string{"property", "fuzz"} {
+		head := repository(t)
+		removeAction(t, head, action)
+		refused(t, validate(t, head, repository(t)), "evidence-removed", "the "+action+" action")
+	}
+}
+
+func TestCWE693_FewerFuzzTargetsAreRefused(t *testing.T) {
+	head := repository(t)
+	redeclare(t, head, "fuzz", func(value map[string]any) {
+		tests := value["tests"].([]any)
+		at := slices.IndexFunc(tests, func(x any) bool { return strings.Contains(x.(string), "> fuzz target ") })
+		value["removed_tests"] = append(value["removed_tests"].([]any), tests[at])
+		value["tests"] = slices.Delete(tests, at, at+1)
+	})
+	refused(t, validate(t, head, repository(t)), "evidence-removed", "fuzz targets went from 3 to 2")
+}
+
+// An action named in removed_actions still lists its tests.
+func TestARemovedActionsTestsAreListed(t *testing.T) {
+	unlisted := repository(t)
+	dropAction(t, unlisted, "bounds")
+	listed := repository(t)
+	removeAction(t, listed, "bounds")
+	refused(t, validate(t, unlisted, repository(t)), "test-removed", "bounds no longer runs")
+	// An action with no floors may still be removed, once its tests are listed.
+	if v := validate(t, listed, repository(t)); len(v.Failures) != 0 {
+		t.Error(v.Failures)
+	}
+}
+
+// CWE-693: removing a marker and adding it again, over two changes, would
+// reset its floors.  The first change already fails.
+func TestCWE693_AMarkerWithFloorsIsNotRemoved(t *testing.T) {
+	base := repository(t)
+	base.edit(t, markerAt, `"removed_actions":[]`, `"removed_actions":[],"evidence_floors":{"cases":2000}`)
+	head := base.clone()
+	delete(head, markerAt)
+	refused(t, validate(t, head, base), "evidence-floor-lowered", "cases")
+}
+
+// CWE-693: dropping the contract from the inputs would leave nothing to hold
+// the tests and the codes to.
+func TestCWE693_AnUndeclaredContractIsRefused(t *testing.T) {
+	base := contracted(t, withCodes, "one")
+	for _, action := range []string{"unit", "property"} {
+		head := base.clone()
+		redeclare(t, head, action, func(value map[string]any) {
+			value["inputs"] = slices.DeleteFunc(value["inputs"].([]any), func(x any) bool { return x == declaredAs })
+		})
+		refused(t, validate(t, head, base), "contract-undeclared", action+" must declare")
 	}
 }

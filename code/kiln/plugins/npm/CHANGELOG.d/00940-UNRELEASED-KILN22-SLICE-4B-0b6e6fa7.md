@@ -5,3 +5,6 @@
   `kiln-evidence` records they print; `Action.Floors` may raise these.
 - The fuzz targets must reach exactly the error codes of the package's Warrant
   file (CWE-693). `ContractErrors` lists them for the gate.
+- `EvidenceRemoved` names a dropped `property` or `fuzz` action or fuzz target.
+  A code reached with no Warrant file is unknown, and a code is at most 64
+  characters (CWE-400).

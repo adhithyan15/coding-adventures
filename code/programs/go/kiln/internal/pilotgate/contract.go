@@ -96,8 +96,24 @@ func contractRules(v *Validation, name string, in Input, head, base pilot.Inspec
 		contractCopy(v, name, "base", pack, in.Base, file, head.Declared)
 	}
 	contractCopy(v, name, "head", pack, in.Head, file, head.Declared)
+	if declaredAtBase {
+		contractStillDeclared(v, name, head, base)
+	}
 	if slices.Contains(baseFiles, file) {
 		contractErrorsKept(v, name, pack, in, file)
+	}
+}
+
+// contractStillDeclared keeps the contract among the inputs of unit and
+// property once base declares it.  The judge reads the file only where it is
+// declared, so dropping the input would drop the checks of names and codes.
+func contractStillDeclared(v *Validation, name string, head, base pilot.Inspection) {
+	for _, action := range []string{"unit", "property"} {
+		now, has := head.Declared[action]
+		_, had := base.Declared[action]
+		if (has || had) && !slices.Contains(now.Inputs, contractInput(head.Dir)) {
+			v.fail("contract-undeclared", name+": "+action+" must declare the package's contract, as base does")
+		}
 	}
 }
 

@@ -21,7 +21,10 @@ package npm
 //
 // The records are printed by the head's own test code.  This stops a number or
 // a list from being quietly lowered; it does not stop a test that prints a
-// false number (KILN22 section 5.4: tests can be weakened in place).
+// false number (KILN22 section 5.4: tests can be weakened in place).  So the
+// floors are advisory, not a trust boundary, until base-built pbt and fuzz
+// engines emit the records themselves (the tracked follow-up "engine-emitted
+// evidence records", KILN22 section 11, slice 4b; due before slice 6).
 
 import (
 	"errors"
@@ -50,11 +53,11 @@ const (
 var (
 	// evidenceLine is the one form of a record.  Twelve digits fit any count a
 	// run can reach and cannot overflow.
-	evidenceLine = regexp.MustCompile(`^# kiln-evidence (?:(cases|iterations|accepted) ([0-9]{1,12})|(code) ([A-Z0-9_]+)) (.+)$`)
+	evidenceLine = regexp.MustCompile(`^# kiln-evidence (?:(cases|iterations|accepted) ([0-9]{1,12})|(code) ([A-Z0-9_]{1,64})) (.+)$`)
 	// errorOpening is anything that looks like an error declaration.
 	errorOpening = regexp.MustCompile(`(?i)^error\b`)
 	// errorDeclaration is the one form of it this reads: all on one line.
-	errorDeclaration = regexp.MustCompile(`^[ \t]+error[ \t]+[A-Za-z0-9_]+[ \t]*=((?:[ \t]*[A-Z0-9_]+[ \t]*\|)*[ \t]*[A-Z0-9_]+)[ \t]*(?:--.*)?$`)
+	errorDeclaration = regexp.MustCompile(`^[ \t]+error[ \t]+[A-Za-z0-9_]+[ \t]*=((?:[ \t]*[A-Z0-9_]{1,64}[ \t]*\|)*[ \t]*[A-Z0-9_]{1,64})[ \t]*(?:--.*)?$`)
 )
 
 var errErrorSet = errors.New("an error declaration cannot be read")
@@ -185,11 +188,10 @@ func judgeEvidence(v *kp.Verdict, a kp.Action, out string, read kp.Reader) {
 }
 
 // judgeCodes requires the codes reached to be exactly the ones the package's
-// Warrant files state.  A package with no Warrant file states none.
+// Warrant files state.  A package with no Warrant file states none, so a code
+// reached there is unknown: a package that stopped declaring its file must not
+// pass with nothing to compare against.
 func judgeCodes(v *kp.Verdict, files []string, reached map[string]bool, read kp.Reader) {
-	if len(files) == 0 {
-		return
-	}
 	want := map[string]bool{}
 	for _, file := range files {
 		data, err := read.ReadFile(file)
@@ -208,10 +210,10 @@ func judgeCodes(v *kp.Verdict, files []string, reached map[string]bool, read kp.
 	}
 	var missing, unknown []string
 	for _, code := range oneSided(want, reached) {
-		missing = append(missing, "no fuzz target reached "+code)
+		missing = append(missing, "no fuzz target reached "+clip(code))
 	}
 	for _, code := range oneSided(reached, want) {
-		unknown = append(unknown, "the Warrant file states no code "+code)
+		unknown = append(unknown, "the Warrant file states no code "+clip(code))
 	}
 	failList(v, "evidence-code-missing", missing)
 	failList(v, "evidence-code-unknown", unknown)
@@ -261,4 +263,39 @@ func errorCodes(text string) ([]string, error) {
 // from what the fuzzer must reach.
 func (Pack) ContractErrors(contract []byte) ([]string, error) {
 	return errorCodes(string(contract))
+}
+
+// evidenceActions are the actions whose tests carry floors.
+var evidenceActions = []string{"property", "fuzz"}
+
+// targets counts the fuzz targets among a list of tests.
+func targets(tests []string) int {
+	n := 0
+	for _, test := range tests {
+		if isTarget(test) {
+			n++
+		}
+	}
+	return n
+}
+
+// EvidenceRemoved says what evidence base's declarations hold that head's no
+// longer do.  The floors and the codes are judged only where they are declared,
+// so removing the action, or a fuzz target, would drop them; the gate refuses
+// both.  A removal is refused outright, however it is listed.
+//
+// A replaced or renamed target keeps the count and passes.
+func (Pack) EvidenceRemoved(base, head map[string]kp.Declared) []string {
+	var out []string
+	for _, name := range evidenceActions {
+		before, had := base[name]
+		now, has := head[name]
+		if had && (!has || now.Rule != before.Rule) {
+			out = append(out, "the "+name+" action is removed, or is no longer the kind it was")
+		}
+	}
+	if was, is := targets(base["fuzz"].Tests), targets(head["fuzz"].Tests); is < was {
+		out = append(out, "fuzz targets went from "+strconv.Itoa(was)+" to "+strconv.Itoa(is))
+	}
+	return out
 }

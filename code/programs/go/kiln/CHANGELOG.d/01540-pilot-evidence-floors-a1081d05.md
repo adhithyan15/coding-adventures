@@ -5,3 +5,7 @@
 - Pilot gate (CWE-693): `evidence-floor-lowered` refuses a floor that head
   lowers or drops, and `contract-error-removed` an error code taken out of a
   package's contract.
+- Pilot gate (CWE-693): `evidence-removed` refuses dropping the `property` or
+  `fuzz` action or a fuzz target, `contract-undeclared` dropping the contract
+  from `unit` or `property`, and a marker with floors cannot be removed. An
+  action in `removed_actions` now still lists its tests in `removed_tests`.
