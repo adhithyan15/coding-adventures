@@ -38,7 +38,7 @@
  * @module flag-validator
  */
 
-import { buildFlagGraph, type FlagGraph } from "./flag-graph.js";
+import { buildFlagGraph, newRequiresGraph, type FlagGraph, type RequiresGraphFactory } from "./flag-graph.js";
 import type { ExclusiveGroup, FlagDef } from "./types.js";
 import type { ParseError } from "./errors.js";
 
@@ -66,13 +66,21 @@ export class FlagValidator {
   /** Map from flag ID to FlagDef for O(1) lookups. */
   private readonly _flagById: Map<string, FlagDef>;
 
-  constructor(activeFlags: FlagDef[], exclusiveGroups: ExclusiveGroup[]) {
+  /**
+   * @param makeGraph - Makes the requires graph (see flag-graph.ts). The
+   *   default is the real directed graph; tests pass the test kit's.
+   */
+  constructor(
+    activeFlags: FlagDef[],
+    exclusiveGroups: ExclusiveGroup[],
+    makeGraph: RequiresGraphFactory = newRequiresGraph,
+  ) {
     this._activeFlags = activeFlags;
     this._exclusiveGroups = exclusiveGroups;
     this._flagById = new Map(activeFlags.map((f) => [f.id, f]));
 
     // Build G_flag: edge A → B means "A requires B"
-    this._flagGraph = buildFlagGraph(activeFlags);
+    this._flagGraph = buildFlagGraph(activeFlags, undefined, makeGraph);
   }
 
   /**

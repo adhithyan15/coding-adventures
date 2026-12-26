@@ -160,6 +160,11 @@ in this repository:
 - **`DirectedGraph`** drives command routing (G_cmd) and flag dependency
   validation (G_flag). Cycle detection on G_flag catches circular `requires`
   dependencies at load time.
+  The flag graph is made by an injected factory (`RequiresGraphFactory`,
+  default `new Graph(options)`), and typed by the narrow `RequiresGraph`
+  interface rather than the `Graph` class, so tests can run it under the
+  directed-graph test kit, which shatters everything the graph's contract
+  leaves unspecified.
 
 - **`ModalStateMachine`** tracks parse mode token-by-token: `SCANNING`,
   `FLAG_VALUE`, and `END_OF_FLAGS`. The mode switches let the parser handle

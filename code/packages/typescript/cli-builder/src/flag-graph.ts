@@ -24,15 +24,49 @@
  * caps them (about a million nodes, four million edges); a caller can raise
  * cli-builder's own limits past that, and such a scope is refused here as
  * the SpecLimitError it is rather than as a library error.
+ *
+ * Where the graph comes from
+ * --------------------------
+ *
+ * This module asks a graph for five things and nothing else: add a node,
+ * add an edge, is there a cycle, what does a node reach, and how many nodes.
+ * `RequiresGraph` says exactly that, and the graph is made by a factory
+ * parameter (CLAUDE.md rule 16) whose production default is the real
+ * `new Graph(options)`. Tests pass the directed-graph test kit's
+ * `kit.graph`, which hands out a real graph whose unpromised behaviour --
+ * error text, extra fields, meter counts -- changes from run to run (VER37
+ * section 5.8), so a reliance on any of it fails here first:
+ *
+ *     production:  buildFlagGraph(flags)                       new Graph(..)
+ *     tests:       buildFlagGraph(flags, caps, kit.graph)      a shattering wrapper
  */
 
-import { Graph, HARD_LIMITS } from "@coding-adventures/directed-graph";
+import { Graph, HARD_LIMITS, type GraphOptions } from "@coding-adventures/directed-graph";
 import { SpecLimitError } from "./errors.js";
 import type { FlagDef } from "./types.js";
 
+/** The part of a directed graph the requires graph uses. The real `Graph`
+ * fits it, and so does anything else that keeps the contract's promises. */
+export interface RequiresGraph {
+  addNode(node: string): void;
+  addEdge(fromNode: string, toNode: string): void;
+  /** True if some path leads from a node back to itself. */
+  hasCycle(): boolean;
+  /** The nodes reachable from `node` by one or more edges, never `node`. */
+  transitiveClosure(node: string): Set<string>;
+  /** The number of nodes. */
+  readonly size: number;
+}
+
+/** Makes an empty requires graph with the given options. */
+export type RequiresGraphFactory = (options: GraphOptions) => RequiresGraph;
+
+/** The production factory: the real directed graph. */
+export const newRequiresGraph: RequiresGraphFactory = (options) => new Graph(options);
+
 /** A scope's requires graph, and the way between ids and nodes. */
 export interface FlagGraph {
-  readonly graph: Graph;
+  readonly graph: RequiresGraph;
   /** The node of a flag id, or undefined for an id not in the scope. */
   nodeOf(id: string): string | undefined;
   /** The id of a node. */
@@ -48,10 +82,11 @@ export interface GraphCaps {
   readonly maxEdges: number;
 }
 
-/** Builds the requires graph of `flags`. */
+/** Builds the requires graph of `flags`, with a graph from `makeGraph`. */
 export function buildFlagGraph(
   flags: readonly FlagDef[],
   caps: GraphCaps = HARD_LIMITS,
+  makeGraph: RequiresGraphFactory = newRequiresGraph,
 ): FlagGraph {
   const index = new Map<string, number>();
   const ids: string[] = [];
@@ -78,7 +113,7 @@ export function buildFlagGraph(
     );
   }
 
-  const graph = new Graph({
+  const graph = makeGraph({
     // A flag that requires itself is refused by the loader before this
     // graph is asked anything; allowing the loop keeps the build total.
     allowSelfLoops: true,
