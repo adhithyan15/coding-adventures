@@ -267,8 +267,7 @@ with an `ensures` block is monitored (`postcondition-violated: <op> row <i>`), a
 labels (`full`, `sample`, `set`, `edge`). Five faults (VER04k 4.8) make a broken
 mutation detectable; a fault that does not apply to the operation is W0701.
 
-Not emitted yet: WX-D1 forms (`take`, `replicate`, ...) in generated code (W0701), so a
-row states "all zero" with a hand-built model; the v1 corpus (the compiler is the v0
+Not emitted yet: `range` and `to_list` in generated code (W0701); the v1 corpus (the compiler is the v0
 `ct_compare` profile), for which `corpus::inout_descriptor` gives the `inout` and
 `post_slot` fields. The pilot is `code/specs/zeroize.warrant`; the compiled fixture is
 `tests/fixtures/wxg.warrant`.
@@ -388,8 +387,15 @@ including the type, constructor and error names a value stores) and a
 65,536-element cap per sequence. A form checks the cap on the exact count, then
 reserves its data, then charges its work, and only then allocates, so
 `replicate(0u8, 2^70)` fails with W0703 having allocated nothing
-(`tests/wxd_alloc_probe.rs`). `and`, `or` and `=>` short-circuit in v1. Generated
-evidence still refuses the forms (W0701) until slice S2a.
+(`tests/wxd_alloc_probe.rs`). `and`, `or` and `=>` short-circuit in v1.
+
+Generated evidence emits `take`, `drop`, `slice`, `replicate` and `to_bytes` (`range`
+and `to_list` are still W0701). A document whose harness calls `replicate` or
+`to_bytes` is **metered**: a `Meter` value is passed to every expression and model and
+charges what the ground evaluator charges, so the harness refuses (panic payload
+`ModelBudgetExhausted`) exactly the evaluations the evaluator refuses
+(`tests/wxd_build_evidence.rs`). Documents without those two forms are not metered yet
+(VER04k 4.13 item 9, issue #23588).
 
 The data counter bounds each value, not the memory of a whole evaluation: a read
 of a binder deep-copies its value and charges nothing, so many reads of one

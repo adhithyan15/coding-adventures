@@ -17,6 +17,10 @@ malformed, or zero-valued entries fail closed.
 Capability bullets use `category:action:target`, optionally followed by
 ` | justification`. Use `- none` for an explicit empty capability profile.
 
+`net:dns` takes one exact DNS name and `net:connect` one exact `name:port`.
+Wildcards, IP literals and a missing port are refused, by the same check the
+agent manifest applies (D18V V-A0).
+
 Tool bullets are D18D tool identifiers, one per line, and become manifest
 `allowed_tools`. Use `- none` for an explicit empty tool surface. Identifiers
 must be namespaced (`artifact.write`, never `artifact`): a bare namespace names
