@@ -74,6 +74,32 @@ computed values, preformatted whitespace, and producer metadata into the
 shared IR; `layout-block` and `layout-inline` continue to own word
 fragmentation, baseline alignment, and semantic wrapper geometry.
 
+## Limits and hostile input
+
+The numbers live in `src/limits.rs` and are specified, with the behaviour at
+each of them, in
+[`code/specs/html-to-layout.warrant`](../../../specs/html-to-layout.warrant).
+The rule follows CSS: an out-of-range number is clamped, a selector or value
+that is too complex is invalid (it matches or applies nothing), and a
+stylesheet or `style` attribute that is too big is refused.
+
+| What | Limit | Beyond it |
+|---|---|---|
+| Stylesheet | 1 MiB, 16384 rules | `parse` returns an error |
+| Author stylesheets | 256 | the builder errors; extra ones are ignored |
+| `style` attribute | 64 KiB | ignored |
+| Selector | 128 compounds, 1024 parts | never matches |
+| Value | 4096 tokens | declaration dropped |
+| `var()` | depth 16, 1024 substitutions | declaration dropped |
+| `content` | 256 parts, 64 KiB of text | no generated box |
+| Element nesting | 128 | descendants are flattened into one level |
+| Grid tracks and lines | 1000 | clamped |
+| Length, font size, line height | 2^25 px, 10000 px, 1000 | clamped |
+
+Unsupported selectors (`+`, `~`, `:hover`, `:not()` and other unknown
+pseudo-classes) match nothing rather than matching as if the unsupported part
+were absent. Selectors match elements only; text inherits from its element.
+
 ## Verification
 
 From `code/packages/rust`:
