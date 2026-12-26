@@ -27,6 +27,7 @@ use coding_adventures_html_parser::BrowserRenderNode;
 use lexer::token::Token;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
+use crate::budget::WorkBudget;
 use crate::limits::{MAX_SELECTOR_COMPOUNDS, MAX_SELECTOR_PARTS};
 use crate::{child_nodes, node_attribute};
 
@@ -405,6 +406,7 @@ impl Selector {
         ancestors: &[&BrowserRenderNode],
         position: Option<NodePosition>,
         is_visited: &F,
+        work: &WorkBudget,
     ) -> bool
     where
         F: Fn(&str) -> bool + ?Sized,
@@ -412,7 +414,7 @@ impl Selector {
         let Some((last, rest)) = self.compounds.split_last() else {
             return false;
         };
-        if !last.matches(node, position, is_visited) {
+        if !last.matches(node, position, is_visited, work) {
             return false;
         }
         // `pending` compounds of `rest` are still unmatched, and only the
@@ -426,11 +428,11 @@ impl Selector {
             let found = if descendant {
                 (0..limit)
                     .rev()
-                    .find(|at| compound.matches(ancestors[*at], None, is_visited))
+                    .find(|at| compound.matches(ancestors[*at], None, is_visited, work))
             } else {
                 limit
                     .checked_sub(1)
-                    .filter(|at| compound.matches(ancestors[*at], None, is_visited))
+                    .filter(|at| compound.matches(ancestors[*at], None, is_visited, work))
             };
             match found {
                 Some(at) => {
@@ -474,15 +476,33 @@ impl Selector {
 }
 
 impl CompoundSelector {
+    /// One unit per simple selector (at least one), plus the class comparisons, which grow
+    /// with the element's class list as well as the selector's.
+    fn cost(&self, node: &BrowserRenderNode) -> u64 {
+        let parts = self.ids.len()
+            + self.classes.len()
+            + self.attributes.len()
+            + self.structural.len()
+            + usize::from(self.tag.is_some());
+        let comparisons = self.classes.len().saturating_mul(node.classes.len());
+        parts.max(1) as u64 + comparisons as u64 / 64
+    }
+
     fn matches<F>(
         &self,
         node: &BrowserRenderNode,
         position: Option<NodePosition>,
         is_visited: &F,
+        work: &WorkBudget,
     ) -> bool
     where
         F: Fn(&str) -> bool + ?Sized,
     {
+        // Each test of a compound against an element is paid for first, by
+        // its size.
+        if !work.charge(self.cost(node)) {
+            return false;
+        }
         // Selectors match elements. A text run has no name and only inherits,
         // so `*` must not restyle it over its parent's winner. The document
         // root is the synthetic box, never a rendered node.
@@ -505,7 +525,7 @@ impl CompoundSelector {
         if self
             .attributes
             .iter()
-            .any(|selector| !selector.matches(node))
+            .any(|selector| !selector.matches(node, work))
         {
             return false;
         }
@@ -532,10 +552,14 @@ impl CompoundSelector {
 }
 
 impl AttributeSelector {
-    fn matches(&self, node: &BrowserRenderNode) -> bool {
+    fn matches(&self, node: &BrowserRenderNode, work: &WorkBudget) -> bool {
         let Some(actual) = node_attribute(node, &self.name) else {
             return false;
         };
+        // The value is copied and searched, so a long one costs more.
+        if !work.charge(actual.len() as u64 / 64) {
+            return false;
+        }
         let Some((operator, expected)) = self.test.as_ref() else {
             return true;
         };

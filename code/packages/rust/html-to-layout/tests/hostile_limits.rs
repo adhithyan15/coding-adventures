@@ -3,6 +3,7 @@
 
 mod common;
 
+use layout_ir::ExtValue;
 use common::{render, color_of, find_text};
 use layout_block::layout_block;
 use layout_ir::{constraints_width, FontSpec, MeasureResult, TextMeasurer};
@@ -102,4 +103,20 @@ fn cwe_674_deep_render_tree_is_flattened_not_overflowed() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+/// CWE-407: rules times elements is the page's choice twice over. Matching
+/// stops at a fixed amount of work and the document says so.
+#[test]
+fn cwe_407_rules_times_elements_stops_at_the_work_budget() {
+    let css = format!("{}p{{color:red;}}", "i{b:c;}".repeat(16_000));
+    let html = "<p>x</p>".repeat(9_000);
+    let layout = common::render(&html, &css);
+    let Some(ExtValue::Map(root)) = layout.ext.get("html") else {
+        panic!("no root metadata");
+    };
+    assert_eq!(
+        root.get("styleBudgetExhausted"),
+        Some(&ExtValue::Bool(true))
+    );
 }

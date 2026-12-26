@@ -73,3 +73,14 @@ pub const MAX_FONT_SIZE: f64 = 10_000.0;
 
 /// Largest unitless `line-height` multiplier.
 pub const MAX_LINE_HEIGHT: f64 = 1_000.0;
+
+/// Selector-matching work for one document.
+pub const MAX_MATCH_WORK: u64 = 1 << 27;
+/// Image-map area records emitted for one document.
+pub const MAX_IMAGE_MAP_AREAS: usize = 16_384;
+/// Bytes of area strings emitted for one document.
+pub const MAX_IMAGE_MAP_BYTES: usize = 4 << 20;
+/// Total size of the custom properties one element can inherit.
+pub const MAX_CUSTOM_PROPERTY_BYTES: usize = 128 * 1024;
+/// Bytes `var()` may copy into one value.
+pub const MAX_VAR_EXPANSION_BYTES: usize = 128 * 1024;

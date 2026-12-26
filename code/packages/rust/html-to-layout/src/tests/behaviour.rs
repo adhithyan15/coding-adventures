@@ -370,10 +370,10 @@ fn list_ordinals() {
     let mut list = node("<ol><li>a<li>b</ol>");
     list.children.insert(1, blank("generic"));
     let stray = list.children[2].clone();
-    assert_eq!(list_item_ordinal(&list.children[2], &[&list]), 2);
-    assert_eq!(list_item_ordinal(&stray, &[]), 1);
+    assert_eq!(ConversionState::default().list_item_ordinal(&list.children[2], &[&list]), 2);
+    assert_eq!(ConversionState::default().list_item_ordinal(&stray, &[]), 1);
     // An item that is not a child of the list counts past the last one.
-    assert_eq!(list_item_ordinal(&stray, &[&list]), 3);
+    assert_eq!(ConversionState::default().list_item_ordinal(&stray, &[&list]), 3);
 }
 
 #[test]
@@ -407,7 +407,7 @@ fn control_defaults_reflect_state() {
         set(&mut control);
         let context = HtmlStyleContext::new(mosaic_html_theme());
         let root = root_computed_style(&context);
-        style_for_node(&control, &context, &root, &[], None, &never_visited)
+        style_for_node(&control, &Cascade::new(&context, u64::MAX), &root, &[], None, &never_visited)
     };
     let grey = rgb(112, 112, 112);
     let text = style_of(|_| {});

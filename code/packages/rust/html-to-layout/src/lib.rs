@@ -7,6 +7,8 @@
 
 pub mod limits;
 
+mod budget;
+use budget::WorkBudget;
 mod grid;
 mod selectors;
 mod values;
@@ -343,11 +345,128 @@ pub fn html_render_tree_to_layout_with_style_context<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
+    convert_tree(render_tree, context, is_visited, limits::MAX_MATCH_WORK).0
+}
+
+/// What one conversion cost, in counts that do not depend on the machine.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ConversionStats {
+    /// List children visited to number list items.
+    ordinal_steps: u64,
+    /// Image-map areas visited on behalf of images.
+    area_steps: u64,
+    /// Selector-matching units spent.
+    match_work: u64,
+}
+
+/// What styling one element needs from the whole document: the context, the
+/// author selectors that apply to this screen, and the work left to match them.
+struct Cascade<'a> {
+    context: &'a HtmlStyleContext,
+    /// Indexed by [`pseudo_slot`], each in source order.
+    selectors: [Vec<ActiveSelector<'a>>; 4],
+    work: WorkBudget,
+}
+
+struct ActiveSelector<'a> {
+    selector: &'a Selector,
+    declarations: &'a [Declaration],
+    /// What applying the declarations to one element costs.
+    cost: u64,
+}
+
+fn pseudo_slot(pseudo: Option<PseudoElement>) -> usize {
+    match pseudo {
+        None => 0,
+        Some(PseudoElement::Before) => 1,
+        Some(PseudoElement::After) => 2,
+        Some(PseudoElement::Marker) => 3,
+    }
+}
+
+impl<'a> Cascade<'a> {
+    fn new(context: &'a HtmlStyleContext, work_limit: u64) -> Self {
+        let mut selectors: [Vec<ActiveSelector<'a>>; 4] = Default::default();
+        // Media queries are decided once, not once per element.
+        for rule in author_stylesheets(context)
+            .iter()
+            .flat_map(|sheet| &sheet.rules)
+            .filter(|rule| rule_media_applies(rule, context))
+        {
+            // A value is copied for every element it applies to, so long
+            // values cost more than short ones.
+            let cost = rule
+                .declarations
+                .iter()
+                .map(|declaration| {
+                    let bytes: usize = declaration.value.iter().map(String::len).sum();
+                    1 + bytes as u64 / 64
+                })
+                .sum();
+            for selector in &rule.selectors {
+                selectors[pseudo_slot(selector.pseudo_element())].push(ActiveSelector {
+                    selector,
+                    declarations: &rule.declarations,
+                    cost,
+                });
+            }
+        }
+        Self {
+            context,
+            selectors,
+            work: WorkBudget::new(work_limit),
+        }
+    }
+
+    /// Record the declarations of every selector of one kind that matches.
+    #[allow(clippy::too_many_arguments)]
+    fn collect<F>(
+        &self,
+        pseudo: Option<PseudoElement>,
+        node: &BrowserRenderNode,
+        ancestors: &[&BrowserRenderNode],
+        position: Option<NodePosition>,
+        is_visited: &F,
+        winners: &mut HashMap<String, (CascadePriority, Vec<String>)>,
+        order: &mut usize,
+    ) where
+        F: Fn(&str) -> bool + ?Sized,
+    {
+        for active in &self.selectors[pseudo_slot(pseudo)] {
+            if self.work.exhausted() {
+                break;
+            }
+            if active
+                .selector
+                .matches(node, ancestors, position, is_visited, &self.work)
+                && self.work.charge(active.cost)
+            {
+                record_declarations(
+                    winners,
+                    active.declarations,
+                    active.selector.specificity,
+                    order,
+                );
+            }
+        }
+    }
+}
+
+pub(crate) fn convert_tree<F>(
+    render_tree: &BrowserRenderTree,
+    context: &HtmlStyleContext,
+    is_visited: &F,
+    match_limit: u64,
+) -> (LayoutNode, ConversionStats)
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
     // The fields are public, so what `with_viewport` and friends refuse can
     // still be written directly.
     let context = &*sanitized(context);
     let theme = &context.theme;
     let style = root_computed_style(context);
+    let cascade = Cascade::new(context, match_limit);
     let ancestors = Vec::new();
     let mut state = ConversionState {
         image_maps: collect_image_maps(&render_tree.children),
@@ -359,7 +478,7 @@ where
     state.counters.increment(&style.counter_increment);
     let mut children = convert_children(
         &render_tree.children,
-        context,
+        &cascade,
         &style,
         &ancestors,
         &mut state,
@@ -377,7 +496,7 @@ where
         .with_height(SizeValue::Wrap)
         .with_ext("block", display_ext("block"))
         .with_ext("positioned", positioned_ext(style.positioned))
-        .with_ext("html", root_html_ext());
+        .with_ext("html", root_html_ext(cascade.work.exhausted()));
     root.ext.insert(
         "paint".into(),
         background_ext(style.background.unwrap_or(theme.page_background)),
@@ -393,7 +512,8 @@ where
     {
         root.ext.insert("backgrounds".into(), backgrounds.to_ext());
     }
-    root
+    state.stats.match_work = cascade.work.spent();
+    (root, state.stats)
 }
 
 /// `context` as the converter needs it: finite non-negative sizes throughout.
@@ -442,6 +562,14 @@ struct ConversionState<'a> {
     image_index: usize,
     disclosure_index: usize,
     top_layer_index: usize,
+    stats: ConversionStats,
+    /// Set when the last element converted was not rendered at all.
+    skipped_subtree: bool,
+    /// Ordinals of each list's items, computed when first asked for.
+    list_ordinals: HashMap<*const BrowserRenderNode, ListOrdinals>,
+    image_area_records: usize,
+    image_area_bytes: usize,
+    image_areas_exhausted: bool,
     focus_index: usize,
     access_index: usize,
     top_layers: Vec<LayoutNode>,
@@ -450,7 +578,36 @@ struct ConversionState<'a> {
 
 struct ImageMapDefinition<'a> {
     name: &'a str,
-    areas: Vec<&'a BrowserRenderNode>,
+    /// The areas that link somewhere, each with its index among all areas.
+    areas: Vec<(usize, &'a BrowserRenderNode)>,
+}
+
+fn area_href(area: &BrowserRenderNode) -> Option<&str> {
+    area.resolved_href
+        .as_deref()
+        .or(area.href.as_deref())
+        .filter(|href| !href.is_empty())
+}
+
+/// The bytes of page text one area record copies.
+fn area_record_bytes(area: &BrowserRenderNode, image_key: &str, map_name: &str) -> usize {
+    [
+        area_href(area),
+        area.id.as_deref(),
+        area.image_map_shape.as_deref(),
+        area.image_map_coords.as_deref(),
+        area.alt.as_deref(),
+        area.target.as_deref(),
+        area.effective_target.as_deref(),
+        area.download.as_deref(),
+        Some(image_key),
+        Some(map_name),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::len)
+    .chain(area.accesskey.iter().map(String::len))
+    .sum()
 }
 
 /// Every node below `nodes` (and `nodes` themselves) in document order, without
@@ -475,6 +632,8 @@ fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition<'_>
                     .children
                     .iter()
                     .filter(|child| child.role == "image_map_area")
+                    .enumerate()
+                    .filter(|(_, area)| area_href(area).is_some())
                     .collect(),
             })
         })
@@ -483,7 +642,7 @@ fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition<'_>
 
 fn convert_node<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
@@ -495,7 +654,7 @@ where
 {
     // Boxed: the style is large and this frame is repeated per level.
     let style = Box::new(style_for_node(
-        node, context, inherited, ancestors, position, is_visited,
+        node, cascade, inherited, ancestors, position, is_visited,
     ));
     let display = style.display.as_deref().unwrap_or(&node.display);
     let disclosure_index = (node.disclosure_kind.as_deref() == Some("details")).then(|| {
@@ -527,6 +686,7 @@ where
     {
         state.disclosure_index += count_details_nodes(&node.children);
         state.top_layer_index += count_top_layer_nodes(&node.children);
+        state.skipped_subtree = true;
         return None;
     }
 
@@ -552,7 +712,7 @@ where
     let generated = if supports_generated {
         leading_boxes(
             node,
-            context,
+            cascade,
             &style,
             display,
             ancestors,
@@ -574,11 +734,11 @@ where
     let mut layout = match display {
         "inline-text" => text_leaf(node.text.as_deref().unwrap_or_default(), &style),
         "line-break" => text_leaf("\n", &style),
-        "inline-replaced" if node.role == "image" => image_leaf(node, &style, context),
+        "inline-replaced" if node.role == "image" => image_leaf(node, &style, cascade.context),
         _ if node.role == "control" => {
             control_leaf(node, &style, control_key.as_deref().unwrap_or("control"))
         }
-        _ => container_or_fallback(node, context, &style, &next_ancestors, state, is_visited),
+        _ => container_or_fallback(node, cascade, &style, &next_ancestors, state, is_visited),
     };
 
     if supports_generated {
@@ -586,7 +746,7 @@ where
             layout,
             generated,
             node,
-            context,
+            cascade,
             &style,
             display,
             ancestors,
@@ -596,7 +756,7 @@ where
         );
     }
 
-    decorate(&mut layout, node, context, &style, display);
+    decorate(&mut layout, node, cascade.context, &style, display);
     layout.ext.insert(
         "html".into(),
         html_ext(
@@ -642,7 +802,7 @@ where
 #[inline(never)]
 fn leading_boxes<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     style: &HtmlComputedStyle,
     display: &str,
     ancestors: &[&BrowserRenderNode],
@@ -655,16 +815,16 @@ where
 {
     let mut generated = Vec::new();
     if display == "list-item" {
-        state
-            .counters
-            .set("list-item", list_item_ordinal(node, ancestors));
+        let ordinal = state.list_item_ordinal(node, ancestors);
+        state.counters.set("list-item", ordinal);
         generated.extend(marker_box(
             node,
-            context,
+            cascade,
             style,
             ancestors,
             position,
             &state.counters,
+            ordinal,
             is_visited,
         ));
     }
@@ -672,7 +832,7 @@ where
         node,
         PseudoElement::Before,
         GeneratedKind::Before,
-        context,
+        cascade,
         style,
         ancestors,
         position,
@@ -689,7 +849,7 @@ fn surround<F>(
     mut layout: LayoutNode,
     mut generated: Vec<LayoutNode>,
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     style: &HtmlComputedStyle,
     display: &str,
     ancestors: &[&BrowserRenderNode],
@@ -701,15 +861,14 @@ where
     F: Fn(&str) -> bool + ?Sized,
 {
     if display == "list-item" {
-        state
-            .counters
-            .set("list-item", list_item_ordinal(node, ancestors));
+        let ordinal = state.list_item_ordinal(node, ancestors);
+        state.counters.set("list-item", ordinal);
     }
     let after = pseudo_box(
         node,
         PseudoElement::After,
         GeneratedKind::After,
-        context,
+        cascade,
         style,
         ancestors,
         position,
@@ -845,7 +1004,7 @@ fn top_layer_backdrop(index: usize) -> LayoutNode {
 
 fn convert_children<F>(
     nodes: &[BrowserRenderNode],
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     state: &mut ConversionState<'_>,
@@ -867,7 +1026,7 @@ where
                 }
             });
             convert_node(
-                node, context, inherited, ancestors, position, state, is_visited,
+                node, cascade, inherited, ancestors, position, state, is_visited,
             )
         })
         .collect()
@@ -875,7 +1034,7 @@ where
 
 fn container_or_fallback<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     style: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     state: &mut ConversionState<'_>,
@@ -897,21 +1056,21 @@ where
     let mut children = match ancestors.len().cmp(&MAX_TREE_DEPTH) {
         std::cmp::Ordering::Less => convert_children(
             visible_children,
-            context,
+            cascade,
             style,
             ancestors,
             state,
             is_visited,
         ),
         // The deepest level kept: everything below becomes its children.
-        std::cmp::Ordering::Equal => flattened(visible_children)
-            .into_iter()
-            .filter_map(|descendant| {
-                convert_node(
-                    descendant, context, style, ancestors, None, state, is_visited,
-                )
-            })
-            .collect(),
+        std::cmp::Ordering::Equal => flattened(
+            visible_children,
+            cascade,
+            style,
+            ancestors,
+            state,
+            is_visited,
+        ),
         // A node that was itself flattened: its subtree is already listed.
         std::cmp::Ordering::Greater => Vec::new(),
     };
@@ -954,21 +1113,41 @@ where
     }
 }
 
-/// Document-order list of the nodes under `nodes`, leaving out whatever sits
-/// inside a subtree that would not be rendered.
-fn flattened(nodes: &[BrowserRenderNode]) -> Vec<&BrowserRenderNode> {
-    let mut stack = nodes.iter().rev().collect::<Vec<_>>();
-    let mut list = Vec::new();
-    while let Some(node) = stack.pop() {
-        list.push(node);
-        let closed = node.hidden
-            || (!node.open && matches!(node.disclosure_kind.as_deref(), Some("dialog" | "details")))
-            || (!node.open && node.popover.is_some());
-        if !closed {
-            stack.extend(node.children.iter().rev());
+/// Convert everything under `nodes` in document order as siblings, without
+/// recursion. A subtree that turns out not to be rendered (hidden by
+/// attribute, by CSS or by being closed) is left out.
+fn flattened<F>(
+    nodes: &[BrowserRenderNode],
+    cascade: &Cascade<'_>,
+    style: &HtmlComputedStyle,
+    ancestors: &[&BrowserRenderNode],
+    state: &mut ConversionState<'_>,
+    is_visited: &F,
+) -> Vec<LayoutNode>
+where
+    F: Fn(&str) -> bool + ?Sized,
+{
+    let mut pending = nodes.iter().rev().collect::<Vec<_>>();
+    let mut boxes = Vec::new();
+    while let Some(node) = pending.pop() {
+        state.skipped_subtree = false;
+        boxes.extend(convert_node(
+            node, cascade, style, ancestors, None, state, is_visited,
+        ));
+        if state.skipped_subtree {
+            continue;
+        }
+        if node.disclosure_kind.as_deref() == Some("details") && !node.open {
+            pending.extend(
+                node.children
+                    .iter()
+                    .find(|child| child.disclosure_kind.as_deref() == Some("summary")),
+            );
+        } else {
+            pending.extend(node.children.iter().rev());
         }
     }
-    list
+    boxes
 }
 
 fn text_leaf(value: &str, style: &HtmlComputedStyle) -> LayoutNode {
@@ -990,7 +1169,7 @@ fn pseudo_box<F>(
     node: &BrowserRenderNode,
     pseudo: PseudoElement,
     kind: GeneratedKind,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
@@ -1001,7 +1180,7 @@ where
     F: Fn(&str) -> bool + ?Sized,
 {
     let style = style_for_pseudo(
-        node, pseudo, inherited, ancestors, position, context, is_visited,
+        node, pseudo, inherited, ancestors, position, cascade, is_visited,
     );
     let content = style.generated_content.as_ref()?;
     if style.display.as_deref() == Some("none") {
@@ -1022,11 +1201,12 @@ where
 #[allow(clippy::too_many_arguments)]
 fn marker_box<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
     counters: &CounterContext,
+    ordinal: i64,
     is_visited: &F,
 ) -> Option<LayoutNode>
 where
@@ -1038,7 +1218,7 @@ where
         inherited,
         ancestors,
         position,
-        context,
+        cascade,
         is_visited,
     );
     if style.display.as_deref() == Some("none") {
@@ -1052,7 +1232,7 @@ where
     let value = if let Some(content) = style.generated_content.as_ref() {
         evaluate_content(content, counters, |name| node_attribute(node, name))
     } else {
-        format_marker(list_item_ordinal(node, ancestors), marker_style)
+        format_marker(ordinal, marker_style)
     };
     if value.is_empty() || value.len() > MAX_GENERATED_TEXT_BYTES {
         return None;
@@ -1119,14 +1299,14 @@ fn html_marker_style(
         })
 }
 
-fn list_item_ordinal(node: &BrowserRenderNode, ancestors: &[&BrowserRenderNode]) -> i64 {
-    let Some(list) = ancestors
-        .iter()
-        .rev()
-        .find(|ancestor| ancestor.role == "list")
-    else {
-        return 1;
-    };
+/// The numbers of one list's items.
+struct ListOrdinals {
+    items: HashMap<*const BrowserRenderNode, i64>,
+    /// What an item that is not a child of the list is numbered.
+    after: i64,
+}
+
+fn number_list(list: &BrowserRenderNode, steps: &mut u64) -> ListOrdinals {
     let item_count = list
         .children
         .iter()
@@ -1139,7 +1319,9 @@ fn list_item_ordinal(node: &BrowserRenderNode, ancestors: &[&BrowserRenderNode])
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(if reversed { item_count } else { 1 });
     let step = if reversed { -1 } else { 1 };
+    let mut items = HashMap::new();
     for child in &list.children {
+        *steps += 1;
         if child.role != "list_item" {
             continue;
         }
@@ -1150,12 +1332,40 @@ fn list_item_ordinal(node: &BrowserRenderNode, ancestors: &[&BrowserRenderNode])
         {
             value = authored;
         }
-        if std::ptr::eq(child, node) {
-            return value;
-        }
+        items.insert(std::ptr::from_ref(child), value);
         value = value.saturating_add(step);
     }
-    value
+    ListOrdinals {
+        items,
+        after: value,
+    }
+}
+
+impl ConversionState<'_> {
+    /// The ordinal of `node` in the nearest enclosing list. Each list is
+    /// walked once however many items it has.
+    fn list_item_ordinal(
+        &mut self,
+        node: &BrowserRenderNode,
+        ancestors: &[&BrowserRenderNode],
+    ) -> i64 {
+        let Some(list) = ancestors
+            .iter()
+            .rev()
+            .find(|ancestor| ancestor.role == "list")
+        else {
+            return 1;
+        };
+        let numbers = self
+            .list_ordinals
+            .entry(std::ptr::from_ref(*list))
+            .or_insert_with(|| number_list(list, &mut self.stats.ordinal_steps));
+        numbers
+            .items
+            .get(&std::ptr::from_ref(node))
+            .copied()
+            .unwrap_or(numbers.after)
+    }
 }
 
 fn image_leaf(
@@ -1249,7 +1459,7 @@ fn apply_control_ua_defaults(style: &mut HtmlComputedStyle, node: &BrowserRender
 
 fn style_for_node<F>(
     node: &BrowserRenderNode,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
@@ -1258,7 +1468,7 @@ fn style_for_node<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let theme = &context.theme;
+    let theme = &cascade.context.theme;
     let mut style = inherited.clone();
     style.display = None;
     style.background = None;
@@ -1327,13 +1537,13 @@ where
         };
         style.decoration = theme.link_decoration;
     }
-    apply_author_cascade(&mut style, node, ancestors, position, context, is_visited);
+    apply_author_cascade(&mut style, node, ancestors, position, cascade, is_visited);
     if node.role == "control" && style.appearance == ControlAppearance::Auto {
         // Native defaults sit below author declarations in the cascade. Reapply
         // the author layer after adding them so appearance:none can expose an
         // entirely author-painted control without erasing authored paint.
         apply_control_ua_defaults(&mut style, node);
-        apply_author_cascade(&mut style, node, ancestors, position, context, is_visited);
+        apply_author_cascade(&mut style, node, ancestors, position, cascade, is_visited);
     }
     style
 }
@@ -1444,38 +1654,22 @@ fn apply_author_cascade<F>(
     node: &BrowserRenderNode,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     is_visited: &F,
 ) where
     F: Fn(&str) -> bool + ?Sized,
 {
     let mut winners = HashMap::new();
     let mut order = 0;
-    for stylesheet in author_stylesheets(context) {
-        for rule in &stylesheet.rules {
-            if !rule_media_applies(rule, context) {
-                continue;
-            }
-            for selector in &rule.selectors {
-                if selector.pseudo_element().is_none()
-                    && selector.matches(node, ancestors, position, is_visited)
-                {
-                    record_declarations(
-                        &mut winners,
-                        &rule.declarations,
-                        selector.specificity,
-                        &mut order,
-                    );
-                }
-            }
-        }
-    }
+    cascade.collect(
+        None, node, ancestors, position, is_visited, &mut winners, &mut order,
+    );
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
             record_declarations(&mut winners, &declarations, Specificity::INLINE, &mut order);
         }
     }
-    apply_declaration_winners(style, winners, context);
+    apply_declaration_winners(style, winners, cascade.context);
 }
 
 fn style_for_pseudo<F>(
@@ -1484,7 +1678,7 @@ fn style_for_pseudo<F>(
     inherited: &HtmlComputedStyle,
     ancestors: &[&BrowserRenderNode],
     position: Option<NodePosition>,
-    context: &HtmlStyleContext,
+    cascade: &Cascade<'_>,
     is_visited: &F,
 ) -> HtmlComputedStyle
 where
@@ -1506,26 +1700,16 @@ where
     style.counter_increment.clear();
     let mut winners = HashMap::new();
     let mut order = 0;
-    for stylesheet in author_stylesheets(context) {
-        for rule in &stylesheet.rules {
-            if !rule_media_applies(rule, context) {
-                continue;
-            }
-            for selector in &rule.selectors {
-                if selector.pseudo_element() == Some(pseudo)
-                    && selector.matches(node, ancestors, position, is_visited)
-                {
-                    record_declarations(
-                        &mut winners,
-                        &rule.declarations,
-                        selector.specificity,
-                        &mut order,
-                    );
-                }
-            }
-        }
-    }
-    apply_declaration_winners(&mut style, winners, context);
+    cascade.collect(
+        Some(pseudo),
+        node,
+        ancestors,
+        position,
+        is_visited,
+        &mut winners,
+        &mut order,
+    );
+    apply_declaration_winners(&mut style, winners, cascade.context);
     style
 }
 
@@ -1553,6 +1737,34 @@ fn record_declarations(
     }
 }
 
+/// Every descendant's style holds a copy of these, so their total size is
+/// limited. A property that does not fit is left unset.
+fn set_custom_properties(
+    properties: &mut HashMap<String, Vec<String>>,
+    declared: Vec<(String, Vec<String>)>,
+) {
+    if declared.is_empty() {
+        return;
+    }
+    let size = |name: &str, value: &[String]| {
+        name.len() + value.iter().map(|token| token.len() + 1).sum::<usize>()
+    };
+    let mut total: usize = properties
+        .iter()
+        .map(|(name, value)| size(name, value))
+        .sum();
+    for (name, value) in declared {
+        if let Some(old) = properties.remove(&name) {
+            total -= size(&name, &old);
+        }
+        let grown = total + size(&name, &value);
+        if grown <= MAX_CUSTOM_PROPERTY_BYTES {
+            total = grown;
+            properties.insert(name, value);
+        }
+    }
+}
+
 fn apply_declaration_winners(
     style: &mut HtmlComputedStyle,
     winners: HashMap<String, (CascadePriority, Vec<String>)>,
@@ -1565,9 +1777,7 @@ fn apply_declaration_winners(
         .map(|(property, (_, value))| (property.clone(), value.clone()))
         .collect::<Vec<_>>();
     custom_winners.sort_by(|left, right| left.0.cmp(&right.0));
-    for (property, value) in custom_winners {
-        style.custom_properties.insert(property, value);
-    }
+    set_custom_properties(&mut style.custom_properties, custom_winners);
     if let Some((_, raw_value)) = winners.get("font-size") {
         if let Some(value) = resolve_css_value(raw_value, &style.custom_properties) {
             if let Some(size) = parse_css_length_in_context(
@@ -4059,15 +4269,27 @@ fn image_map_ext(
         .filter(|id| !id.is_empty())
         .map(|id| format!("id:{id}"))
         .unwrap_or_else(|| format!("index:{image_index}"));
-    let areas = map
-        .areas
-        .iter()
-        .enumerate()
-        .filter_map(|(index, area)| {
-            let href = area.resolved_href.as_deref().or(area.href.as_deref())?;
-            if href.is_empty() {
-                return None;
+    let mut areas = Vec::new();
+    let mut omitted = false;
+    for &(index, area) in &map.areas {
+        if !state.image_areas_exhausted {
+            let records = state.image_area_records + 1;
+            let bytes = state
+                .image_area_bytes
+                .saturating_add(area_record_bytes(area, &image_key, name));
+            if records > MAX_IMAGE_MAP_AREAS || bytes > MAX_IMAGE_MAP_BYTES {
+                state.image_areas_exhausted = true;
+            } else {
+                (state.image_area_records, state.image_area_bytes) = (records, bytes);
             }
+        }
+        if state.image_areas_exhausted {
+            omitted = true;
+            break;
+        }
+        state.stats.area_steps += 1;
+        let href = area_href(area).unwrap_or_default();
+        areas.push({
             let mut values = HashMap::new();
             values.insert(
                 "shape".into(),
@@ -4132,9 +4354,9 @@ fn image_map_ext(
                 "relNoreferrer".into(),
                 ExtValue::Bool(area.rel_tokens.iter().any(|token| token == "noreferrer")),
             );
-            Some(ExtValue::Map(values))
-        })
-        .collect();
+            ExtValue::Map(values)
+        });
+    }
     let mut values = HashMap::from([
         ("name".into(), ExtValue::Str(map.name.into())),
         ("imageIndex".into(), ExtValue::Int(image_index as i64)),
@@ -4146,14 +4368,21 @@ fn image_map_ext(
     if let Some(height) = parse_dimension(node.height.as_deref()).filter(|height| *height > 0.0) {
         values.insert("coordinateHeight".into(), ExtValue::Float(height));
     }
+    if omitted {
+        values.insert("areasOmitted".into(), ExtValue::Bool(true));
+    }
     Some(ExtValue::Map(values))
 }
 
-fn root_html_ext() -> ExtValue {
-    ExtValue::Map(HashMap::from([(
+fn root_html_ext(style_budget_exhausted: bool) -> ExtValue {
+    let mut values = HashMap::from([(
         "role".into(),
         ExtValue::Str("document".into()),
-    )]))
+    )]);
+    if style_budget_exhausted {
+        values.insert("styleBudgetExhausted".into(), ExtValue::Bool(true));
+    }
+    ExtValue::Map(values)
 }
 
 fn display_ext(display: &str) -> ExtValue {
@@ -4239,6 +4468,7 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
 mod tests {
     mod behaviour;
     mod cascade;
+    mod complexity;
     mod limit_boundaries;
     mod sat_bounds;
 

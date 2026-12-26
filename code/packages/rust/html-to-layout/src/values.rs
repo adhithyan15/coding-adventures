@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::limits::{MAX_VALUE_TOKENS, MAX_VAR_DEPTH, MAX_VAR_SUBSTITUTIONS};
+use crate::limits::{MAX_VAR_EXPANSION_BYTES, MAX_VALUE_TOKENS, MAX_VAR_DEPTH, MAX_VAR_SUBSTITUTIONS};
 
 /// A finite number. Rust's `f64` parser also reads `inf`, `infinity` and
 /// `nan`, which CSS does not: to CSS those are identifiers.
@@ -20,7 +20,8 @@ pub(crate) fn resolve_css_value(
 ) -> Option<Vec<String>> {
     let mut substitutions = 0;
     let mut out = Vec::new();
-    substitute(value, custom_properties, 0, &mut substitutions, &mut out)?;
+    let mut expanded = 0;
+    substitute(value, custom_properties, 0, &mut substitutions, &mut expanded, &mut out)?;
     Some(out)
 }
 
@@ -29,6 +30,8 @@ fn substitute(
     custom_properties: &HashMap<String, Vec<String>>,
     depth: usize,
     substitutions: &mut usize,
+    // Bytes copied out of custom properties and fallbacks.
+    expanded: &mut usize,
     out: &mut Vec<String>,
 ) -> Option<()> {
     let mut index = 0;
@@ -36,6 +39,12 @@ fn substitute(
         if !value[index].eq_ignore_ascii_case("var(") {
             if out.len() >= MAX_VALUE_TOKENS {
                 return None;
+            }
+            if depth > 0 {
+                *expanded += value[index].len();
+                if *expanded > MAX_VAR_EXPANSION_BYTES {
+                    return None;
+                }
             }
             out.push(value[index].clone());
             index += 1;
@@ -57,11 +66,11 @@ fn substitute(
         };
         let mark = out.len();
         let resolved = custom_properties.get(name).and_then(|replacement| {
-            substitute(replacement, custom_properties, depth + 1, substitutions, out)
+            substitute(replacement, custom_properties, depth + 1, substitutions, expanded, out)
         });
         if resolved.is_none() {
             out.truncate(mark);
-            substitute(fallback?, custom_properties, depth + 1, substitutions, out)?;
+            substitute(fallback?, custom_properties, depth + 1, substitutions, expanded, out)?;
         }
         index = close + 1;
     }

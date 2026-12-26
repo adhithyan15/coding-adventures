@@ -20,7 +20,7 @@ fn context_for(css: &str) -> HtmlStyleContext {
 
 fn style_in(context: &HtmlStyleContext, node: &BrowserRenderNode) -> HtmlComputedStyle {
     let root = root_computed_style(context);
-    style_for_node(node, context, &root, &[], None, &never_visited)
+    style_for_node(node, &Cascade::new(context, u64::MAX), &root, &[], None, &never_visited)
 }
 
 /// The computed style of a paragraph carrying `declarations`.

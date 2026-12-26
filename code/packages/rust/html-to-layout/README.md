@@ -93,6 +93,10 @@ stylesheet or `style` attribute that is too big is refused.
 | `var()` | depth 16, 1024 substitutions | declaration dropped |
 | `content` | 256 parts, 64 KiB of text | no generated box |
 | Element nesting | 128 | descendants are flattened into one level |
+| Custom properties on one element | 128 KiB | the property is unset |
+| Text `var()` copies into a value | 128 KiB | declaration dropped |
+| Selector matching, whole document | 2^27 units | no further author rules; the root's `ext["html"]` has `styleBudgetExhausted` |
+| Image-map area records, whole document | 16384, 4 MiB of text | later areas omitted; that `imageMap` has `areasOmitted` |
 | Grid tracks and lines | 1000 | clamped |
 | Length, font size, line height | 2^25 px, 10000 px, 1000 | clamped |
 

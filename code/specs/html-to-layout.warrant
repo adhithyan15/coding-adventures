@@ -45,6 +45,15 @@ warrant html_to_layout v1
   model max_font_size() -> U64 = 10000u64
   model max_line_height() -> U64 = 1000u64
 
+  -- One unit is a simple selector tried against an element; long class lists,
+  -- attribute values and declaration values cost more.  When the units run out
+  -- no further author rule is applied to the document.
+  model max_match_work() -> U64 = 134217728u64
+  model max_image_map_areas() -> U64 = 16384u64
+  model max_image_map_bytes() -> U64 = 4194304u64
+  model max_custom_property_bytes() -> U64 = 131072u64
+  model max_var_expansion_bytes() -> U64 = 131072u64
+
   model smaller(a: U64, b: U64) -> U64 = if a < b then a else b
 
   -- ---- operations -----------------------------------------------------------
@@ -62,6 +71,11 @@ warrant html_to_layout v1
   op clamp_grid_span(start: U64 | start >= 1u64 and start <= 1000u64, span: U64 | span >= 1u64) -> U64
   op track_count(repeat: U64 | repeat >= 1u64) -> U64
   op font_weight(weight: U64) -> Option<U64>
+  op match_is_complete(work: U64) -> Bool
+  op area_records_emitted(areas: U64, images: U64 | areas <= 1000000u64 and images <= 1000000u64) -> U64
+  op area_bytes_fit(bytes: U64) -> Bool
+  op custom_property_is_set(total_bytes: U64) -> Bool
+  op var_copy_is_kept(bytes: U64) -> Bool
   op add_specificity(total: U32, more: U32) -> U32
   op clamp_length(px: U64) -> U64
   op clamp_font_size(px: U64) -> U64
@@ -105,6 +119,17 @@ warrant html_to_layout v1
     repeat public
   labels font_weight:
     weight public
+  labels match_is_complete:
+    work public
+  labels area_records_emitted:
+    areas public
+    images public
+  labels area_bytes_fit:
+    bytes public
+  labels custom_property_is_set:
+    total_bytes public
+  labels var_copy_is_kept:
+    bytes public
   labels add_specificity:
     total public
     more public
@@ -190,3 +215,14 @@ warrant html_to_layout v1
     forall px: U64. clamp_font_size(px) == smaller(px, max_font_size())
   claim line_heights_are_clamped:
     forall multiple: U64. clamp_line_height(multiple) == smaller(multiple, max_line_height())
+  claim matching_stops_at_the_budget:
+    forall work: U64. match_is_complete(work) == (work <= max_match_work())
+  -- Cost is areas plus images; the output of areas times images is capped.
+  claim area_records_are_bounded:
+    forall areas: U64, images: U64 | areas <= 1000000u64 and images <= 1000000u64. area_records_emitted(areas, images) == smaller(areas * images, max_image_map_areas())
+  claim area_bytes_are_bounded:
+    forall bytes: U64. area_bytes_fit(bytes) == (bytes <= max_image_map_bytes())
+  claim custom_properties_are_bounded:
+    forall total_bytes: U64. custom_property_is_set(total_bytes) == (total_bytes <= max_custom_property_bytes())
+  claim var_copies_are_bounded:
+    forall bytes: U64. var_copy_is_kept(bytes) == (bytes <= max_var_expansion_bytes())
