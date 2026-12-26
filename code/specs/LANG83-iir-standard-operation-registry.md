@@ -948,7 +948,7 @@ because a `legacy` row may both read and write.
 **`legacy` is an allow-list, not a class for new work.** It is what keeps a program that prints or
 reads running once engines take `Core` modules (LANG108 §17.5). Each row records its arity, operand
 kinds and capability set from the code that serves it today. The names equal the union in the MG05
-ratchet baseline, over engines and in-repository embedders, and only shrink (LANG108 MG07). A row leaves it for every engine at once. A `legacy` row is outside HL16 and the
+ratchet baseline, over engines and in-repository embedders, and only shrink (LANG108 MG05 and MG07). A row leaves it for every engine at once. A `legacy` row is outside HL16 and the
 oracle lockstep: an engine may refuse it with a typed error, and the oracle answers `Unsupported`. Those gaps are counted
 against the LANG107 §9 pause lift (LANG108 MG08).
 
