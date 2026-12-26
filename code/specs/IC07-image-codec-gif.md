@@ -116,7 +116,8 @@ The last rule follows what browsers render. Chromium decodes GIF with Skia's
 slot the file does not define to opaque black; it does not enable
 `QUIRK_REJECT_EMPTY_PALETTE`. Pillow 13.0.0 gives the same pixel, and
 Pillow and giflib 5.2.2 accept both files. Firefox (`nsGIFDecoder2`) differs:
-it masks the index to the table's bit depth, so it wraps to an earlier entry.
+it masks the index to the table's bit depth (widened, when needed, to cover
+the transparent index), so without that widening it wraps to an earlier entry.
 We follow Chromium.
 
 ---
