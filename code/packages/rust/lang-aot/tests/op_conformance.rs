@@ -73,6 +73,8 @@ use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use lang_aot::{check_module_for, Backend, LangAotError, Language};
 
 mod common;
+#[path = "common/jvm_notice.rs"]
+mod jvm_notice;
 
 // ===========================================================================
 // Expected outcomes and observed results
@@ -2646,8 +2648,10 @@ fn run_process(mut cmd: Command) -> RunResult {
         let stderr = String::from_utf8_lossy(&out.stderr);
         // `trap: Trap.DivZero` (native, LLVM) or
         // `java.lang.RuntimeException: Trap.DivZero` (JVM): the first word that
-        // names a kind, without surrounding punctuation.
-        let kind = stderr
+        // names a kind, without surrounding punctuation. A JVM's leading
+        // `Picked up ..._OPTIONS:` notices echo the host's option text, so they
+        // are not searched.
+        let kind = jvm_notice::strip_jvm_notices(&stderr)
             .split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | ',' | '{' | '}' | '(' | ')'))
             .find(|w| w.starts_with("Trap."))
             .map(str::to_string);

@@ -273,6 +273,8 @@ use Backend::{Beam, Clr, Jit, Jvm, Llvm, NativeAot, Vm, Wasm};
 #[path = "clr_support/mod.rs"]
 mod clr_support;
 mod common;
+#[path = "common/jvm_notice.rs"]
+mod jvm_notice;
 
 /// The cross-language battery. Each program is deliberately tiny but exercises real
 /// computation (arithmetic, calls, comparisons, loops, I/O) — not just constants —
@@ -14467,7 +14469,11 @@ fn run_jvm(p: &Prog) -> Option<RunResult> {
         cell_failed("Jvm", p, "running `java`", "could not spawn/collect");
     };
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    // `raw_stderr` keeps everything for failure diagnostics; `stderr` is what
+    // the program (and its launcher) wrote, without the JVM's leading
+    // `Picked up ..._OPTIONS:` notices, and is the only text we parse.
+    let raw_stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = jvm_notice::strip_jvm_notices(&raw_stderr).trim().to_string();
     if matches!(&p.expect, Expect::Trap) && !out.status.success() {
         return Some(RunResult::Trapped);
     }
@@ -14482,7 +14488,7 @@ fn run_jvm(p: &Prog) -> Option<RunResult> {
     // trace and yields `code: None`, which reads as "no result" instead of "the JVM
     // backend emitted a broken class".
     if !out.status.success() {
-        cell_failed("Jvm", p, "`java` execution of the emitted class", &stderr);
+        cell_failed("Jvm", p, "`java` execution of the emitted class", &raw_stderr);
     }
     if prints {
         // The program wrote its result to stdout via `env.BasicRuntime.println`.
@@ -14497,7 +14503,7 @@ fn run_jvm(p: &Prog) -> Option<RunResult> {
                 "Jvm",
                 p,
                 "parsing the entry result the launcher printed to stderr",
-                format!("stderr was {stderr:?}, stdout was {stdout:?}"),
+                format!("stderr was {raw_stderr:?}, stdout was {stdout:?}"),
             );
         };
         Some(RunResult::Completed { code: Some(code), stdout })
