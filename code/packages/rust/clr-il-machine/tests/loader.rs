@@ -181,6 +181,19 @@ fn valid_but_unsupported_declarations_are_unmodelled() {
     assert_eq!(rejected(&wrong), LoadCode::BadEntryPoint);
 }
 
+/// As `ilasm` 9: a bare `[A]T` is an instruction operand, not a signature type.
+#[test]
+fn a_library_type_in_a_signature_needs_class() {
+    let sys = "[System.Runtime]System";
+    let locals = |t: &str| {
+        module("ret", &format!(".method public static void m() cil managed {{ .locals init ({t} s)\n ret }}"))
+    };
+    assert!(load(&locals(&format!("class {sys}.String[]"))).is_ok());
+    assert_eq!(rejected(&locals(&format!("{sys}.String"))), LoadCode::Syntax);
+    assert!(load(&module(&format!("ldc.i4 1;newarr {sys}.Object;pop;ret"), "")).is_ok());
+    assert_eq!(code(&format!("ldc.i4 1;newarr {sys}.Object[];pop;ret")), LoadCode::Syntax);
+}
+
 #[test]
 fn errors_name_the_method_and_line() {
     let text = refused("add;ret").to_string();

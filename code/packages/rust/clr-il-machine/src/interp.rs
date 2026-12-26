@@ -459,6 +459,37 @@ fn parse_integer(text: &[u16]) -> Parsed {
     s.parse().map_or(Parsed::Overflow, Parsed::Value)
 }
 
+/// `String.CompareOrdinal`'s value on .NET 9, x86-64.
+///
+/// Where the strings differ inside the shorter length, it is the difference of
+/// those chars. Where one is a prefix of the other, .NET compares several chars
+/// at a time and, for an empty or odd-length prefix, reads the shorter string's
+/// NUL terminator: the result is then the longer string's next char, not the
+/// length difference.
+///
+/// | a      | b     | value                 |
+/// |--------|-------|-----------------------|
+/// | `abcd` | `a`   | `'b'` = 98            |
+/// | `abc`  | `ab`  | 1 (the length)        |
+/// | `abcd` | `abc` | `'d'` = 100           |
+///
+/// `lang-aot`'s differential checks this against real `dotnet`.
+fn ordinal_difference(a: &[u16], b: &[u16]) -> i32 {
+    if let Some((&x, &y)) = a.iter().zip(b).find(|(x, y)| x != y) {
+        return i32::from(x) - i32::from(y);
+    }
+    let prefix = a.len().min(b.len());
+    if prefix == 0 || prefix % 2 == 1 {
+        let next = |s: &[u16]| s.get(prefix).copied().map_or(0, i32::from);
+        let difference = next(a) - next(b);
+        if difference != 0 {
+            return difference;
+        }
+    }
+    // Strings are far shorter than `i32::MAX` under any memory ceiling.
+    a.len() as i32 - b.len() as i32
+}
+
 pub(crate) fn run(module: &Module, host: Host<'_>, limits: Limits) -> Report {
     let mut m = Machine {
         module,
@@ -1132,9 +1163,8 @@ impl Machine<'_, '_> {
                 };
                 self.push(Val::I4(same.into()))?;
             }
-            // What .NET returns, not just its sign: the difference of the first
-            // differing chars, else the difference of the lengths. Null sorts
-            // before every string (-1 or 1).
+            // Only the sign is documented; `ordinal_difference` gives the value
+            // .NET 9 returns. Null sorts before every string (-1 or 1).
             Shim::StringCompareOrdinal => {
                 let b = self.pop()?;
                 let a = self.pop()?;
@@ -1142,13 +1172,7 @@ impl Machine<'_, '_> {
                     (Val::Null, Val::Null) => 0,
                     (Val::Null, _) => -1,
                     (_, Val::Null) => 1,
-                    _ => {
-                        let (a, b) = (self.units(a)?, self.units(b)?);
-                        match a.iter().zip(b.iter()).find(|(x, y)| x != y) {
-                            Some((&x, &y)) => i32::from(x) - i32::from(y),
-                            None => a.len() as i32 - b.len() as i32,
-                        }
-                    }
+                    _ => ordinal_difference(&self.units(a)?, &self.units(b)?),
                 };
                 self.push(Val::I4(n))?;
             }

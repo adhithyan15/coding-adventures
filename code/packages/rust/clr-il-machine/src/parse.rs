@@ -566,10 +566,25 @@ impl Parser {
         Ok(())
     }
 
+    /// An instruction's type operand. Here, and only here, `ilasm` also takes
+    /// a bare `[A]T`; it takes no `[]` after one (that needs `class [A]T[]`).
+    fn type_spec(&mut self) -> Result<Ty, LoadError> {
+        if !matches!(self.peek(), Some(Tok::Punct("["))) {
+            return self.ty();
+        }
+        let name = self.external_name()?;
+        let ty = self.named_type(&name)?;
+        if matches!(self.peek(), Some(Tok::Punct("[" | "&"))) {
+            return Err(self.syntax("`[A]T[]` and `[A]T&` need `class`"));
+        }
+        Ok(ty)
+    }
+
     fn ty(&mut self) -> Result<Ty, LoadError> {
         let mut ty = if matches!(self.peek(), Some(Tok::Punct("["))) {
-            let name = self.external_name()?;
-            self.named_type(&name)?
+            // A signature names a library class as `class [A]T`; `ilasm`
+            // rejects the bare form.
+            return Err(self.syntax("a library type here needs `class`"));
         } else {
             match self.word()?.as_str() {
                 "void" => Ty::Void,
@@ -996,7 +1011,7 @@ impl Parser {
                 Op::NewException
             }
             "box" | "unbox.any" => {
-                let ty = self.ty()?;
+                let ty = self.type_spec()?;
                 if ty != Ty::Int32 {
                     return Err(
                         self.unmodelled(format!("{mnemonic} of a type other than System.Int32"))
@@ -1009,7 +1024,7 @@ impl Parser {
                 }
             }
             "castclass" | "isinst" => {
-                let ty = self.ty()?;
+                let ty = self.type_spec()?;
                 if ty != Ty::Array(Box::new(Ty::Object)) {
                     return Err(
                         self.unmodelled(format!("{mnemonic} to a type other than object[]"))
@@ -1022,7 +1037,7 @@ impl Parser {
                 }
             }
             "newarr" => {
-                let ty = self.ty()?;
+                let ty = self.type_spec()?;
                 if matches!(ty, Ty::Void | Ty::ByRef(_) | Ty::Class(_)) {
                     return Err(self.unmodelled("newarr of this type"));
                 }

@@ -169,7 +169,7 @@ fn try_parse_follows_number_styles_integer() {
     }
 }
 
-/// The values .NET returns, not only their signs.
+/// The values .NET 9 returns, not only their signs.
 #[test]
 fn compare_ordinal_returns_the_difference() {
     let cmp = |a: &str, b: &str| {
@@ -181,12 +181,14 @@ fn compare_ordinal_returns_the_difference() {
         cmp(&s("d"), &s("a")),
         cmp(&s("abcd"), &s("a")),
         cmp(&s("a"), &s("abc")),
+        cmp(&s("abc"), &s("ab")),
+        cmp(&s("abcd"), &s("abc")),
         cmp(&s("x"), &s("x")),
         cmp("ldnull", &s("abc")),
         cmp(&s("abc"), "ldnull"),
     ]
     .join(";");
-    assert_eq!(out(&body), "-3\n3\n3\n-2\n0\n-1\n1\n");
+    assert_eq!(out(&body), "-3\n3\n98\n-98\n1\n100\n0\n-1\n1\n");
 }
 
 #[test]
