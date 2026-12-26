@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added: `NetlistBuilder::module` (ING05 B9, #21584)
+
+`module(name)` returns the body of a defined module, so a block that reuses a module by name can
+check that it is the circuit it expects (`hnl-bricks-io`'s `reset_sync_module` does).
+
 ### Changed: the `datapath` module moved out (ING05 slice K2)
 
 `hnl_builder::datapath` is deleted; this crate keeps only `NetlistBuilder` and the core builder API.  The

@@ -667,3 +667,22 @@ fn child_error_propagates() {
     });
     assert!(matches!(err_of(b), BuildError::ZeroWidth(_)));
 }
+
+#[test]
+fn a_defined_module_can_be_read_back_from_here_and_from_a_child() {
+    let mut b = NetlistBuilder::new("top");
+    assert!(b.module("inv").is_none());
+    b.define_module("inv", |m| {
+        let a = m.input_bit("a");
+        let y = m.not(a);
+        m.output_sig("y", y);
+    });
+    let body = b.module("inv").expect("just defined").clone();
+    assert_eq!(body.name, "inv");
+    assert_eq!(body.ports.len(), 2);
+    assert_eq!(body.instances.len(), 1);
+    b.define_module("outer", |m| {
+        assert_eq!(m.module("inv"), Some(&body));
+    });
+    assert!(b.module("nothing").is_none());
+}
