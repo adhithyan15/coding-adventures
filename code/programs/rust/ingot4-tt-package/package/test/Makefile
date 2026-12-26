@@ -15,7 +15,7 @@ SIM_BUILD := sim_build
 
 ifneq ($(GATES),yes)
 IVFLAGS := -g2001
-SOURCES := ../src/ingot4_top_w8.v ../src/tt_um_ingot4.v
+SOURCES := ../src/ingot4_top_w8.v ../src/tt_um_adhithyan15_ingot4.v
 else
 IVFLAGS := -g2012 -DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DSIM -DUNIT_DELAY=\#1
 SOURCES := $(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v \
