@@ -295,4 +295,26 @@ mod tests {
         let json = parse_to_json("p{a:\"}{@media;\"}").unwrap();
         assert_eq!(json.matches("\"block\"").count(), 1, "{json}");
     }
+
+    #[test]
+    fn cwe_130_openers_without_closers_are_refused() {
+        for source in ["a{", "a{b:f(", "@media{a{}", "a[b", "a{b:\"c", "a{}/*"] {
+            assert!(parse_to_json(source).is_err(), "{source:?}");
+        }
+        assert!(parse_to_json("a{b:f()}").is_ok());
+    }
+
+    #[test]
+    fn cwe_682_huge_numbers_stay_text() {
+        let json = parse_to_json("p{a:1e999999}").unwrap();
+        assert!(json.contains("\"1e999999\""), "{json}");
+    }
+
+    #[test]
+    fn cwe_776_references_and_imports_are_not_expanded() {
+        let source = "@import \"file:///etc/passwd\"; :root{--a:var(--b) var(--b)}";
+        let json = parse_to_json(source).unwrap();
+        assert!(json.contains("file:///etc/passwd") && json.contains("var("));
+        assert!(json.len() < 400 * source.len());
+    }
 }

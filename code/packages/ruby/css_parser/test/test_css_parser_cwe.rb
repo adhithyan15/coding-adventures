@@ -27,7 +27,7 @@ class TestCssParserCwe < Minitest::Test
     end
   end
 
-  def test_cwe_400_the_nesting_limit_is_exact
+  def test_cwe_674_the_nesting_limit_is_exact
     limit = CodingAdventures::CssParser::MAX_NESTING
     [limit - 1, limit].each do |depth|
       assert_equal :parsed, outcome("a{" * depth + "}" * depth), depth.to_s
@@ -35,6 +35,12 @@ class TestCssParserCwe < Minitest::Test
     assert_equal :refused, outcome("a{" * (limit + 1) + "}" * (limit + 1))
     # Braces inside a string nest nothing.
     assert_equal :parsed, outcome("a{b:\"#{"{(" * 200}\"}")
+  end
+
+  def test_cwe_400_a_source_over_the_byte_limit_is_refused
+    limit = CodingAdventures::CssLexer::MAX_SOURCE_BYTES
+    assert_equal :parsed, outcome(" " * limit)
+    assert_equal :refused, outcome(" " * (limit + 1))
   end
 
   def test_cwe_20_something_that_is_not_a_string_is_a_type_error
