@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-kit",
+  "capabilities": [],
+  "justification": "A trait and its data types, plus a pure function from a caller's string to a name. No filesystem, network, process, environment, clock, randomness, thread, FFI or stdio access, and no unsafe code. The dispatch sink is supplied by the caller."
+}
