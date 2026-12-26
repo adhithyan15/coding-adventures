@@ -1013,15 +1013,16 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     // When anything was cut, the last pair kept may be a fragment: of a name,
     // or of a serial number which then matches nothing.
     let whole_pairs = raw.pairs().len().saturating_sub(usize::from(cut));
-    // The first pair with one of these keys, unless it may be cut.
+    // The first pair with one of these keys, unless it may be cut. An empty
+    // model value names nothing and is passed over.
     let whole = |names: [&str; 2]| {
         names
             .iter()
             .find_map(|name| {
-                raw.pairs()
-                    .iter()
-                    .enumerate()
-                    .find(|(_, (key, _))| key.eq_ignore_ascii_case(name))
+                raw.pairs().iter().enumerate().find(|(_, (key, value))| {
+                    key.eq_ignore_ascii_case(name)
+                        && !(is_model_key(key) && value.trim().is_empty())
+                })
             })
             .filter(|(at, _)| *at < whole_pairs)
     };
@@ -1090,6 +1091,10 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     }
 }
 
+fn is_model_key(key: &str) -> bool {
+    key.eq_ignore_ascii_case("MDL") || key.eq_ignore_ascii_case("MODEL")
+}
+
 /// Do the model pairs name more than one model? Every `MDL` and `MODEL` pair
 /// is read, not only the first. Empty values name nothing. The pair a cut ran
 /// through (at `whole_pairs` or later) may be half a name, so it disagrees only
@@ -1105,8 +1110,7 @@ fn models_disagree(raw: &usb_wire::DeviceId, whole_pairs: usize) -> bool {
     let mut named: Option<&str> = None;
     for (at, (key, value)) in raw.pairs().iter().enumerate() {
         let value = value.trim();
-        let names_model = key.eq_ignore_ascii_case("MDL") || key.eq_ignore_ascii_case("MODEL");
-        if !names_model || value.is_empty() {
+        if !is_model_key(key) || value.is_empty() {
             continue;
         }
         match named {
