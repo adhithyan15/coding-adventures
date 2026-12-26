@@ -78,3 +78,16 @@ The hardware rows of `hw-claims.json` still list all three ids among their assum
 minimum-assumption rule requires them on every sequential and refinement row. The boundary receipt is a separate
 file that binds to the same netlists by their `hnlf-sha256` digest, and `check-boundary` requires the set of
 netlists it checks to equal the set the proof receipts cite.
+
+## Addendum: partial evidence for `gate.isa-model.rust-not-warrant` (A6 slice 1, #22229)
+
+The id stays `assumed`: a proposal cannot say `discharged`, and the gap is not closed. Only its `discharge_plan`
+text changed.
+
+| Part of the gap | State | Evidence |
+|---|---|---|
+| The ISA exists as a Warrant `machine` | done | `ingot4-warrant/warrant/ingot4-isa.warrant` (`Ingot4Isa`) |
+| Its `step` equals the Rust model's on every input, `W = 12` | `checked` (DRAT and LRAT accepted) | `ingot4-warrant/receipts/isa-equiv.txt`, `ingot4-warrant check` |
+| `init` and `inv` | tested only | `ingot4-warrant/tests/lockstep.rs` |
+| `W = 8` | no evidence | the Warrant machine is written at 12 bits (VER04y decision 11) |
+| The whole-CPU refinement names the Warrant machine and is bound to the netlist SHA-256 | open | #22229 slice 2, needs #20812 |

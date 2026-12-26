@@ -41,7 +41,7 @@
       "title": "The specification machine of these claims is a Rust model, not a Warrant machine",
       "statement": "The specification machine in these claims is a Rust model (interim, #20805), not a Warrant `machine` (Rust-lane profile, #20811, #21020). Until it is, the refinement is to a model whose own fidelity to the oracles is by lock-step, not proof.",
       "depends_on": [],
-      "discharge_plan": "Discharge when the model is the Warrant machine and bound to the netlist digest (#20812).",
+      "discharge_plan": "Discharge when the model is the Warrant machine and bound to the netlist digest (#20812). Partial evidence, rung `checked` (#22229 slice 1, `code/programs/rust/ingot4-warrant/receipts/isa-equiv.txt`): the Warrant machine `Ingot4Isa` and the Rust model give the same step for every state, both ROM bytes and `TEST` at `W = 12`. It does not discharge this id: the `refine` rows still name the Rust model, and no claim binds the Warrant machine to a netlist.",
       "used_by": "`refine` and `step-equiv` rows"
     },
     {
