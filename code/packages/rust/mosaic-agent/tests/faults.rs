@@ -227,9 +227,10 @@ fn a_broken_clock_is_recorded_once() {
             assert_eq!(ui.snapshot(&mut all), Err(SnapshotRefusal::Clock));
         }
         clock.broken.set(false);
-        assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
-        // The next outage is a window later.
+        // A window passes before the clock is read again, so the next outage
+        // is a window after this one.
         clock.now.set(clock.now.get() + 1_000);
+        assert_eq!(ui.act(&mut all, save, Invoke), Ok(ActOutcome::Done));
         assert_eq!(audit.records.borrow().len(), 2 * (round + 1));
         assert_eq!(suppressed(&audit)[2 * round + 1], 199);
     }
