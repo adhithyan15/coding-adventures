@@ -141,9 +141,6 @@ stop and ask the user for guidance. Don't loop forever.
 
 ### Step 5: Push
 
-**Warehouse work** (a branch with no open PR, see `code/specs/CI-S19-warehouse-pattern.md`):
-this skill does not push. Add the review record first, then push and release through CI-S19.
-
 Once the security review passes:
 
 ```
