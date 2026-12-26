@@ -30,6 +30,16 @@ It is three things:
 
 The core imports nothing from `node:`. It uses `Uint8Array`, not `Buffer`.
 
+### 1.1 Prerequisites
+
+- **Plain `.tar` needs nothing new.**
+- **Streaming `.tar.gz` needs a standard (RFC 1951) streaming inflate. TypeScript
+  has none today:** `@coding-adventures/zip`'s inflate is capped and
+  non-streaming, and `@coding-adventures/deflate` uses its own wire format.
+  gzip support is therefore a **separate, later package** (§10), and is not part
+  of this one's first release.
+- **Extraction needs Linux with procfs** (§4.2, D5).
+
 ## 2. The format
 
 ### 2.1 Blocks
@@ -95,8 +105,8 @@ it is not authentication.
 |---|---|---|---|
 | `0`, NUL | regular file | yes (a NUL-typed name ending in `/` is refused) | `0` |
 | `5` | directory | yes | yes |
-| `2` | symbolic link | yielded; extraction refuses by default | yes |
-| `1` | hard link | yielded; extraction refuses by default | yes |
+| `2` | symbolic link | yielded; extraction refuses | yes |
+| `1` | hard link | yielded; extraction refuses | yes |
 | `x` | PAX extended header, next entry | yes | when needed |
 | `g` | PAX global header | yes, restricted | never |
 | `L`, `K` | GNU long name, long link | yes | never (PAX instead) |
@@ -127,7 +137,7 @@ appear once per header.
 | `mtime`, `atime`, `ctime` | `-?[0-9]+(\.[0-9]+)?`, finite; fraction truncated |
 | `uname`, `gname` | UTF-8 text without NUL |
 | `GNU.sparse.*` | **refused** (it changes what the data bytes mean) |
-| any other key | ignored, but counted against the metadata limits (§8 Q4) |
+| any other key | ignored, but still counted toward `maxMetaBytes`, `maxTotalMetaBytes` and `maxMetaRecords` (§8 D4) |
 
 Values stay strings until the key's own rule converts them. `Infinity`, `NaN`,
 hex and exponent forms never match. Records live in a `Map`, never in a plain
@@ -198,8 +208,6 @@ interface TarHeader {
 
 interface ExtractOptions {
   readonly limits?: TarLimits;
-  readonly links?: "refuse" | "contained";  // default "refuse"
-  readonly executableBit?: "ignore" | "apply"; // default "ignore"
   readonly mtime?: "ignore" | "apply";      // default "ignore"
 }
 ```
@@ -249,7 +257,7 @@ A name is accepted only if all of these hold.
 3. No backslash. It is a separator on Windows and a letter elsewhere, and that
    difference is itself an attack.
 4. No colon. This covers `C:\x`, drive-relative `C:x` and NTFS alternate
-   streams (§8 Q3).
+   streams (§8 D3).
 5. Does not start with `/` (so no absolute or UNC path).
 6. Split on `/`: no empty component, no `.`, no `..`. A directory may end in one
    `/`. A *trailing* `/.` is therefore an error too.
@@ -258,12 +266,12 @@ A name is accepted only if all of these hold.
 
 One concession for real archives: `tar -C dir .` writes `./` and `./a`. A
 single leading `./` is removed before the rules apply, and the entry `./` itself
-denotes the root (§8 Q2). Nothing else is normalised.
+denotes the root (§8 D2). Nothing else is normalised.
 
 `extractTo` adds rules that depend on the destination, not on the format: no
 component may end in a dot or space, or be a Windows device name (`CON`, `PRN`,
 `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, with or without an extension)
-(§8 Q6).
+(§8 D6).
 
 All path work is iterative. Nothing recurses on attacker-chosen depth.
 
@@ -273,29 +281,35 @@ The extractor never sees a path string. It sees directory handles and single
 component names.
 
 ```ts
-/** Authority to add new things inside exactly one directory. */
+/** Authority to add new directories and files inside exactly one directory. */
 interface ExtractionDirectory {
-  isEmpty(): Promise<boolean>;
   createDirectory(name: string): Promise<void>;                  // fails if present
   openDirectory(name: string): Promise<ExtractionDirectory>;     // never follows a link
-  createFile(name: string, executable: boolean): Promise<ExtractionFile>; // exclusive, no follow
-  createSymlink(name: string, target: string): Promise<void>;    // fails if present
-  createHardLink(name: string, sourceDir: ExtractionDirectory,
-                 sourceName: string, identity: FileIdentity): Promise<void>;
+  createFile(name: string): Promise<ExtractionFile>;             // exclusive, no follow
   close(): Promise<void>;
 }
 
 interface ExtractionFile {
-  readonly identity: FileIdentity;          // opaque; e.g. device and inode
   write(chunk: Uint8Array): Promise<void>;
   setModifiedTime(seconds: number): Promise<void>;
   close(): Promise<void>;
 }
 ```
 
-The interface has **no** delete, rename, truncate-existing, read, list, chown,
-chmod or parent operation. What is absent cannot be abused. A handle names a
-directory object, not a path prefix, and cannot be turned back into its parent.
+The interface has **no** link, delete, rename, truncate-existing, read, list,
+chown, chmod or parent operation. What is absent cannot be abused. A handle
+names a directory object, not a path prefix, and cannot be turned back into its
+parent.
+
+**The root handle is empty by construction.** A handle passed to `extractTo`
+must name a directory that was just created, exclusively, for this extraction.
+There is no listing operation to check this afterwards. The adapter package
+therefore mints a root handle only by creating a new directory; it has no way to
+wrap an existing one. That step runs at the application boundary, with the
+consumer's wider authority, which is attenuated to the one new root before it is
+passed in (CLAUDE.md rule 18). The in-memory implementation does the same. A
+handle is accepted by one `extractTo` call only; a second use is refused with
+`root-not-empty`.
 
 Implementations **must** reject any name containing `/`, `\`, NUL, or equal to
 `.` or `..`, even though the core never sends one, and must perform each
@@ -313,8 +327,8 @@ a directory descriptor and address a child as `/proc/self/fd/<fd>/<name>` with
 against the held directory even if its old path is renamed or replaced. This is
 the technique [VER35c](VER35c-artifact-inspection.md) already relies on. macOS
 and Windows have no equivalent in `node:fs`; the adapter **refuses** there
-rather than fall back to path strings (§8 Q5). This relies on a trusted host and
-procfs, and the adapter must prove both facilities before the first write.
+rather than fall back to path strings (§8 D5). This relies on a trusted host and
+procfs. Any failure on the procfs route is fatal; there is no fallback.
 
 ### 4.3 Extraction policy
 
@@ -322,12 +336,12 @@ procfs, and the adapter must prove both facilities before the first write.
 concurrency, no job count, no path reservation table and no directory cache that
 grants permission.
 
-1. The root must be empty, otherwise `root-not-empty`. Nothing that existed
-   before can be overwritten or followed (§8 Q1).
+1. The root is new and empty (§4.2), so nothing that existed before can be
+   overwritten or followed (§8 D1).
 2. It keeps an in-memory tree of what **it** created. The tree can only cause a
    refusal; it never replaces a check by the capability.
-3. A parent that the tree records as a file or link is refused. Missing parents
-   are created, then opened with `openDirectory`.
+3. A parent that the tree records as a file is refused. Missing parents are
+   created, then opened with `openDirectory`.
 4. Every file and directory is created exclusively. "Already exists" is fatal.
 5. A repeated path is refused. The one exception is an explicit directory entry
    for a directory already implied by an earlier path (same spelling), once.
@@ -339,32 +353,34 @@ grants permission.
    is the backstop**: the filesystem itself reports what the key missed.
 7. `setuid`, `setgid` and sticky bits refuse the entry (`privileged-mode`). No
    option applies them. Devices and FIFOs never reach extraction (§2.3).
-8. Mode is not applied: files are `0666` and directories `0777` less the
-   process umask, as an ordinary create. `executableBit: "apply"` may mark a
-   file executable. Owner, group, ACLs and xattrs are never applied. mtime is
-   applied to files only if `mtime: "apply"`.
+8. **No archive mode bit is applied**, including the executable bit: files are
+   `0666` and directories `0777` less the process umask, as an ordinary create.
+   Owner, group, ACLs and xattrs are never applied. mtime is applied to files
+   only if `mtime: "apply"`.
+9. **Links are refused.** Any symlink or hard link entry fails with
+   `link-refused` (§8 D7). No option changes this in v1.
 
-**Links.** By default any symlink or hard link fails with `link-refused`. With
-`links: "contained"`:
+**Failure.** The first violation stops extraction and throws. Partial output
+remains, because the capability cannot delete. Callers extract into a fresh
+staging directory and publish it only on success.
 
-- a **symlink target** passes §4.1 (relative, no `..`, no `.`). Symlinks are
-  held back and created only after every file and directory exists, so nothing
-  is ever written through one;
-- a **hard link target** must name a regular file that this extraction already
-  created. Not a directory, not a link, not a forward or self reference. The
-  adapter checks the linked object's identity against the recorded one.
+#### Future work: contained links (not in v1)
 
-*Why link chains cannot escape.* The root started empty, so every link under it
-is ours. Each symlink target only names something **below the directory that
-holds the link**. Following one therefore moves downward, inside the root, and
-any link met on the way again moves downward. No chain of downward steps leaves
-the root. This is why `..` is refused outright rather than checked
-lexically: `s1 -> .` followed by `s2 -> s1/../x` passes a lexical check and
-escapes on disk.
+A later `links: "contained"` option is a new decision and needs its own threat
+model, tests and capability review. Notes for it:
 
-**Failure.** The first violation stops extraction and throws. Deferred symlinks
-are not created. Partial output remains, because the capability cannot delete.
-Callers extract into a fresh staging directory and publish it only on success.
+- A symlink target would pass §4.1 (relative, no `..`, no `.`), and symlinks
+  would be created only after every file and directory, so that nothing is
+  written through one.
+- A hard link target would have to be a regular file this extraction already
+  created, checked by identity; never a directory, a link, a forward or a self
+  reference.
+- *Containment argument.* With an empty root every link is ours, and a target
+  with no `..` names only something below the directory holding the link, so any
+  chain moves downward inside the root. `..` cannot be checked lexically:
+  `s1 -> .` then `s2 -> s1/../x` passes such a check and escapes on disk.
+- `..` targets, as in `node_modules/.bin`, would still be refused.
+- It widens the adapter's authority (link creation).
 
 ### 4.4 Threat model
 
@@ -375,9 +391,9 @@ differs only in the hostile detail and must be accepted.
 |---|---|---|---|---|
 | T1 | 22 | `../x`, `a/../../x`, `/etc/x`, `//host/share`, `C:\x`, `C:x`, `a\..\x`, trailing `/.` | §4.1 | each form via name, prefix, `L`, PAX `path`, and linkPath; twin |
 | T2 | 158 | NUL in a ustar, GNU or PAX name | §2.2, §2.4, §4.1: error, never truncation | all three encodings |
-| T3 | 59, 61 | symlink or hard link pointing outside | links refused; else §4.3 targets | absolute, `..`, drive, backslash targets |
-| T4 | 59 | a link, then a file written through it | links refused; else symlinks deferred, file-over-non-directory refused | `d -> x` then `d/f`; hard link then same name again |
-| T5 | 59 | link chains (`s1 -> .`, `s2 -> s1/..`) | no `..`; empty root; downward-only argument | property test over random link graphs on the fake filesystem: nothing resolves outside the root |
+| T3 | 59, 61 | symlink or hard link pointing outside | every link refused (§4.3 rule 9) | absolute, `..`, drive, backslash and harmless targets all refused |
+| T4 | 59 | a link, then a file written through it | the link is refused before anything follows it | `d -> x` then `d/f`; hard link then same name again |
+| T5 | 59 | link chains (`s1 -> .`, `s2 -> s1/..`) | no link is ever created; the capability has no link operation | property test over random link graphs: each is refused and the fake filesystem holds no link |
 | T6 | 367 | a directory swapped for a link during extraction | handle-relative, no-follow, exclusive operations; no authority cache; sequential | fake filesystem that mutates between any two calls; Linux adapter race test |
 | T7 | 409 | decompression bomb | core does not decompress; `maxArchiveBytes` counts every byte fed to the decoder and stops the source | endless zero source; endless entry source |
 | T8 | 400, 770 | many entries, huge files, long names, huge or many PAX headers, deep paths | §5, checked before allocation | one test at each limit and one past it |
@@ -387,7 +403,7 @@ differs only in the hostile detail and must be accepted.
 | T12 | 93 | newline injection forges a PAX record | length-delimited records | value containing `\n30 path=...` |
 | T13 | 176 | Unicode names that the filesystem merges | §4.3 rules 6 and 4 | `ß`/`ss`, ligature, NFC/NFD, ignorable |
 | T14 | 178 | case-insensitive collision, including between implied parents | same | `A/x` then `a/y`; `File`/`file` |
-| T15 | 732, 250 | devices, FIFOs, setuid, ownership | §2.3, §4.3 rules 7 and 8 | each type and bit; report no chmod or chown reaches the capability |
+| T15 | 732, 250 | devices, FIFOs, setuid, ownership | §2.3, §4.3 rules 7 and 8 | each type and bit; assert created files are not executable; the interface has no chmod or chown |
 | T16 | 1321 | PAX key `__proto__`, `constructor` | `Map`; fixed-shape headers | prototype unchanged, keys ignored |
 | T17 | 674, 407 | recursion or quadratic path work on deep names | iterative; tree with per-component lookup; `maxDepth` | longest legal path; many siblings |
 | T18 | 248, 835 | a crash that is not a `TarError`, a hang | total parser: every input ends in entries or `TarError`; every loop consumes input | fuzz harness |
@@ -427,9 +443,9 @@ Coverage: at least 95% of lines and of branches, per source file.
 - **Fuzzing** with `@coding-adventures/fuzz` against the push decoder, and
   against `extractTo` on the in-memory filesystem. Seeds are the fixtures. The
   oracle: only `TarError` escapes, limits hold, nothing exists outside the root.
-- **The fake filesystem** is an `ExtractionDirectory` that models inodes, hard
-  links, symlink resolution as a kernel does it, and optional case or
-  normalisation folding. It can inject a failure or a concurrent change before
+- **The fake filesystem** is an `ExtractionDirectory` that models inodes, symlink
+  resolution as a kernel does it (for links an adversary plants during a test),
+  and optional case or normalisation folding. It can inject a failure or a concurrent change before
   any call. It is passed in as an argument. No spies, no monkey patching
   ([CI-S16](CI-S16-no-monkey-patching.md)).
 - **Negative controls.** The escape oracle must report an escape when a test
@@ -461,22 +477,22 @@ advisory, add a regression fixture named after it, and correct this table.**
 | GHSA-5955-9wpr-37jh | Windows relative path | §4.1.3, §4.1.4 |
 | GHSA-8qq5-rm4j-mr97 | symlink poisoning, path sanitisation | §4.1 on linkPath; links refused |
 | GHSA-gfjr-3jmm-4g9v | symlink overwrite | links refused; exclusive create |
-| GHSA-j44m-qm6p-hp7m | overwrite through link | §4.3 rules 1, 4; hard link targets |
+| GHSA-j44m-qm6p-hp7m | overwrite through link | links refused; §4.3 rules 1, 4 |
 | GHSA-r628-mhmh-qjhw | directory cache poisoning | no authority cache; no replace or delete |
-| GHSA-9r2w-394v-53qc | cache poisoning via symlinks | same; symlinks deferred |
+| GHSA-9r2w-394v-53qc | cache poisoning via symlinks | same; links refused |
 | GHSA-qq89-hq3f-393p | cache poisoning via symlinks | same; collision key |
 | GHSA-r6q2-hw4h-h46w | ligature collision race, APFS | §4.3 rule 6; sequential |
-| GHSA-34x7-hfp2-rc4v | hard link traversal | hard link target must be our own file |
-| GHSA-83g3-92jg-28cx | hard link escape via symlink chain | same; symlinks deferred |
+| GHSA-34x7-hfp2-rc4v | hard link traversal | links refused |
+| GHSA-83g3-92jg-28cx | hard link escape via symlink chain | links refused |
 | GHSA-qffp-2rhf-9h96 | drive-relative hard link | §4.1.4 |
 | GHSA-9ppj-qmqm-q256 | drive-relative symlink | §4.1.4 |
-| GHSA-mhqm-9wj8-w7r4 | nested symlink plus `..` | no `..` in targets |
+| GHSA-mhqm-9wj8-w7r4 | nested symlink plus `..` | links refused |
 | GHSA-jmj2-9c5q-vw73 | entry path ending `/.` | §4.1.6 |
 | GHSA-hqgx-p3r3-2cfg | backslash differential | §4.1.3 |
-| GHSA-gvrf-jx37-rjv5 | lexical `..` after symlink | no `..` in targets |
-| GHSA-6wwr-g865-f46r | nested symlink target | downward-only links |
-| GHSA-4pf9-5fpx-xmr6 | in-archive symlink chain | downward-only links |
-| GHSA-3wwj-8j6r-q339 | chained symlinks | downward-only links |
+| GHSA-gvrf-jx37-rjv5 | lexical `..` after symlink | links refused |
+| GHSA-6wwr-g865-f46r | nested symlink target | links refused |
+| GHSA-4pf9-5fpx-xmr6 | in-archive symlink chain | links refused |
+| GHSA-3wwj-8j6r-q339 | chained symlinks | links refused |
 | GHSA-wpwg-r92p-fjjh | incomplete NUL truncation | §2.2: NUL is never truncated around |
 | GHSA-gvwx-54wh-qm9j | NUL in PAX path crashes | §2.4; `TarError` only |
 | GHSA-w8wr-v893-vjvp | PAX numeric path type confusion | values are strings; per-key rules |
@@ -499,27 +515,27 @@ advisory, add a regression fixture named after it, and correct this table.**
 | GHSA-343g-5v7x-x325 | uncapped linkpath | same |
 | GHSA-29xp-372q-xqph | uninitialised memory when file shrinks | stream input, no size from `stat`, short input is `truncated` |
 | GHSA-25mm-r35j-6hgm | sync extract never completes after failure | one awaited loop; first failure rejects |
-| GHSA-98v3-7xjr-fg83 | deadlock on self-related linkpath | no locks; self links refused |
+| GHSA-98v3-7xjr-fg83 | deadlock on self-related linkpath | no locks; links refused |
 | GHSA-72fp-85cc-g945 | crash on zstd magic | no compression detection |
 
-## 8. Open questions
+## 8. Decisions
 
-Each has a provisional rule above so the design is complete. The owner or
-coordinator decides; the recommendation is this spec author's.
+Decided by the coordinator on 2026-12-26. Changing one needs a new decision, not
+an implementation choice.
 
-| # | Question | Provisional / recommended |
-|---|---|---|
-| Q1 | May extraction target a non-empty directory? | No. The containment argument depends on it. |
-| Q2 | Accept a leading `./`? | Yes, that one form; common tar output is otherwise unreadable. |
-| Q3 | Refuse every colon, including POSIX-legal names? | Yes at first. |
-| Q4 | Unknown PAX keys (xattrs from bsdtar, `SCHILY.*`): ignore or refuse? | Ignore; none are applied. VER35c refuses them for release artifacts. |
-| Q5 | macOS and Windows extraction adapter? | Refuse until a handle-relative native binding exists. A weaker path-based profile would need its own review. |
-| Q6 | Windows-reserved names on Linux (`aux.c` is real)? | Refuse on extract at first; relax only with a named use. |
-| Q7 | Is `links: "contained"` needed in the first release? `..` targets (as in `node_modules/.bin`) are refused. | Ship `"refuse"` only; add `"contained"` with a consumer. |
-| Q8 | Issue #22979 says GNU long names are read-only; "read and write" was also requested. | Read only; the writer uses PAX. |
-| Q9 | Should a repeated path mean "last one wins", as `tar -r` produces? | No; refuse. |
-| Q10 | Should `parse` (listing) reject unsafe names, or report them? | Reject, so no consumer of `parse` can join a hostile path by accident. |
-| Q11 | What `fs` target does the adapter manifest declare? The root is chosen by the caller. | Needs capability-review; hand-written bridge, to be generated from Warrant contracts. |
+| # | Decision | Rationale | Reverse if |
+|---|---|---|---|
+| D1 | Extraction targets an empty directory only. | No existing file or link can be overwritten or followed; containment does not depend on inspecting prior contents. | A named consumer must merge into an existing tree and brings a reviewed overwrite and link policy. |
+| D2 | One leading `./` is accepted and removed; nothing else is normalised. | `tar -C dir .` output is otherwise unreadable. | The removal is shown to create a parser differential, or producers in use need no `./`. |
+| D3 | Every colon in a name is refused. | Covers drive letters, drive-relative names and NTFS streams with one rule. | A real archive a consumer must read has POSIX names with colons. |
+| D4 | Unknown PAX keys are ignored, but still count toward the PAX header size and record limits. `GNU.sparse.*` stays refused. | Common writers add xattr and vendor keys; none are applied; limits stop them being used to exhaust memory. | An ignored key is found to change framing or names in another reader, or a consumer needs strict refusal (VER35c does). |
+| D5 | macOS and Windows extraction is refused. | `node:fs` offers no handle-relative operations there, and path strings reopen TOCTOU. | A handle-relative native binding exists and passes the same race tests. |
+| D6 | Windows-reserved names are refused on extract on every platform. | One behaviour everywhere; output stays portable. | A consumer must extract such a name (for example `aux.c`) on Linux. |
+| D7 | Links are refused in v1. `links: "contained"` is future work with its own threat notes (§4.3). | Link handling is where most npm `tar` escapes were; no consumer needs it. | A consumer needs links. That is a new decision, with its own review. |
+| D8 | GNU long names are read only; the writer uses PAX. | One write format; matches #22979. | A consumer's reader handles GNU long names but not PAX. |
+| D9 | A repeated path is refused; there is no "last one wins". | Replacement needs delete or truncate authority and helps smuggling. | A consumer must read appended (`tar -r`) archives. |
+| D10 | `parse` rejects unsafe names rather than reporting them. | No consumer of `parse` can join a hostile path by accident. | A consumer needs to inspect hostile archives; then as a separate, clearly unsafe surface. |
+| D11 | The native adapter's `required_capabilities.json` declares filesystem write and mkdir only (`fs` `write` and `create`), scoped to the single extraction-root handle. No read, list, delete, rename, chmod or chown. The consumer attenuates its wider authority to that root before passing it in (rule 18). | Smallest authority that can extract. | A consumer needs mode bits or links, or the analyzer or platform shows another operation is unavoidable. Either is a new decision. |
 
 ## 9. Migration
 
@@ -541,6 +557,8 @@ design rejects. That is not recommended. The consequence: npm `tar` stays in
 those development dependency trees, and must be kept on a patched version, until
 each app stops using Electron's build tooling. Those packages do not ship `tar`
 in the built app as far as the lockfiles show (every entry is `dev`).
+
+**The npm `tar` copies inside node-gyp and the Electron builders stay, kept on patched versions, until each app leaves Electron (UI93 / D-tar).**
 
 Other archive code in the repository, none of it npm `tar`:
 
@@ -569,9 +587,18 @@ Other archive code in the repository, none of it npm `tar`:
 
 ```
 code/packages/typescript/tar/           capabilities: []   (pure)
-code/packages/typescript/tar-node-fs/   fs create, write, list, read (procfs);
-                                        hand-written bridge
+code/packages/typescript/tar-node-fs/   fs write, fs create (mkdir), on the one
+                                        extraction root; hand-written bridge
 ```
+
+Two gaps to record in the adapter's README, not to paper over:
+
+- the manifest schema expresses an `fs` target as a path or glob, not as a
+  runtime handle. The bridge is hand-written, to be generated from Warrant
+  capability contracts;
+- holding a directory descriptor and going through `/proc/self/fd` is how D11 is
+  implemented. If the capability analyzer classes either as `fs` `read`, the
+  adapter does not quietly declare it: that goes back for a new decision.
 
 The core has no runtime dependencies. Each package has `BUILD`, `README.md`,
 `CHANGELOG.d/_meta.md` and `required_capabilities.json`, written in literate
