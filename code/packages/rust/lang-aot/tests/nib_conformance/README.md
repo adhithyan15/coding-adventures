@@ -63,9 +63,11 @@ so the whole operator table is compared at full width.
 
 ## Classes
 
-`pass`, `pass-8bit`, `wrong-result`, `compile-error`, `crash`, `interpreted` and
-`partial-jit` (JIT only), `refused-ok`, `refused-wrong-reason`,
-`accepted-but-should-refuse`, and `not-run (tool missing: X)`. See `ledger.rs`.
+`pass`, `pass-8bit`, `wrong-result`, `compile-error`, `crash`,
+`budget-exhausted` (WASM; the harness stopped a run that used up its step
+budget, and no defect rule matches it), `interpreted` and `partial-jit` (JIT
+only), `refused-ok`, `refused-wrong-reason`, `accepted-but-should-refuse`, and
+`not-run (tool missing: X)`. See `ledger.rs`.
 Failure details are normalised reasons (`timeout`, `signal`, the exception class,
 the head of our own diagnostic), never a path or a timestamp.
 

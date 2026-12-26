@@ -107,6 +107,10 @@ pub enum RunOutcome {
     /// The program built and then died: a signal, an uncaught exception, a
     /// VM error, a timeout, or a panic inside the compiler.
     Crash { stage: &'static str, message: String },
+    /// The harness stopped the run because it used up its step budget.  That
+    /// is *not* a crash of the program: it is kept apart so that no known
+    /// defect about crashes can explain away a program that loops.
+    BudgetExhausted { stage: &'static str, message: String },
 }
 
 /// How the JIT column ran the program: the honesty record of issue #21482.
@@ -548,11 +552,33 @@ fn run_wasm(src: &str) -> Run {
             return Run::of(RunOutcome::CompileError { stage: "wasm-emit", message: first_line(&format!("{e:?}")) })
         }
     };
-    // Nib has no output, so the module imports nothing and no host is needed.
-    // LANG110 SM18: a looping module ends as a typed `wasm-run` crash, not a hang.
+    run_wasm_bytes(&wasm, WASM_STEP_BUDGET)
+}
+
+/// A failed instantiation or call of a Wasm module.  `TrapError::limit` is
+/// read first: a spent step budget is [`RunOutcome::BudgetExhausted`], and
+/// only an error of the program itself gets `otherwise`.
+fn wasm_failure(
+    stage: &'static str,
+    error: &wasm_execution::TrapError,
+    otherwise: fn(&'static str, String) -> RunOutcome,
+) -> Run {
+    let message = first_line(&format!("{error}"));
+    Run::of(match error.limit {
+        Some(_) => RunOutcome::BudgetExhausted { stage, message },
+        None => otherwise(stage, message),
+    })
+}
+
+/// Load, validate, instantiate and call `main` of a compiled module under
+/// `step_budget` instructions.  Nib has no output, so the module imports
+/// nothing and no host is needed.  The budget is a parameter so that the tests
+/// can stop a looping module quickly.
+fn run_wasm_bytes(wasm: &[u8], step_budget: u64) -> Run {
+    // LANG110 SM18: a looping module ends as a typed outcome, not a hang.
     let rt = wasm_runtime::WasmRuntime::new()
-        .with_step_budget(wasm_runtime::StepBudget::Limited(WASM_STEP_BUDGET));
-    let module = match rt.load(&wasm) {
+        .with_step_budget(wasm_runtime::StepBudget::Limited(step_budget));
+    let module = match rt.load(wasm) {
         Ok(m) => m,
         Err(e) => return Run::of(RunOutcome::CompileError { stage: "wasm-load", message: first_line(&e) }),
     };
@@ -565,7 +591,7 @@ fn run_wasm(src: &str) -> Run {
     let mut instance = match rt.instantiate(&validated) {
         Ok(i) => i,
         Err(e) => {
-            return Run::of(RunOutcome::CompileError { stage: "wasm-instantiate", message: first_line(&format!("{e}")) })
+            return wasm_failure("wasm-instantiate", &e, |stage, message| RunOutcome::CompileError { stage, message })
         }
     };
     match rt.call(&mut instance, "main", &[]) {
@@ -573,7 +599,7 @@ fn run_wasm(src: &str) -> Run {
             Some(v) => Run::of(RunOutcome::Value(*v)),
             None => Run::of(RunOutcome::Void),
         },
-        Err(e) => Run::of(RunOutcome::Crash { stage: "wasm-run", message: first_line(&format!("{e}")) }),
+        Err(e) => wasm_failure("wasm-run", &e, |stage, message| RunOutcome::Crash { stage, message }),
     }
 }
 
@@ -943,5 +969,48 @@ fn run_jit(src: &str) -> Run {
             outcome: RunOutcome::Crash { stage: "jit-run", message: first_line(&format!("{e:?}")) },
             jit: Some(info),
         },
+    }
+}
+
+#[cfg(test)]
+mod step_budget_outcome {
+    use super::{run_wasm_bytes, RunOutcome};
+    use crate::nib_conformance::corpus;
+    use crate::nib_conformance::ledger::{self, Class};
+
+    /// `(module (func (export "main") (loop (br 0))))`, assembled by hand
+    /// (Nib has no unbounded loop, so no Nib source can produce it).
+    const SPIN: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, // "\0asm", version 1
+        0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // types: one `[] -> []`
+        0x03, 0x02, 0x01, 0x00, // functions: one, of type 0
+        0x07, 0x08, 0x01, 0x04, b'm', b'a', b'i', b'n', 0x00, 0x00, // export "main"
+        0x0A, 0x09, 0x01, 0x07, 0x00, // code: one body, 7 bytes, no locals
+        0x03, 0x40, 0x0C, 0x00, 0x0B, 0x0B, // loop (br 0) end end
+    ];
+
+    #[test]
+    fn a_looping_module_is_budget_exhausted_and_no_known_defect_absorbs_it() {
+        let outcome = run_wasm_bytes(SPIN, 1_000).outcome;
+        let RunOutcome::BudgetExhausted { stage, message } = &outcome else {
+            panic!("want budget-exhausted, got {outcome:?}");
+        };
+        assert_eq!(*stage, "wasm-run");
+        assert!(message.contains("step budget of 1000 instructions"), "{message}");
+
+        // The reproducers of #21476 and #21480, on a cell that was already
+        // failing: the rules apply, and still must not explain a hang.
+        let entries = corpus::load();
+        for id in ["issue21476-void-call-stmt", "issue21480-main-void-empty"] {
+            let entry = entries.iter().find(|e| e.id.ends_with(id)).expect("reproducer row");
+            let mut cell = ledger::outcome_to_cell(&outcome).expect("a failing cell");
+            assert_eq!(cell.class, Class::BudgetExhausted);
+            ledger::attribute(entry, "wasm", &mut cell, true);
+            assert_eq!(cell.issues, vec!["NEW".to_string()], "{id}");
+            // Control: the same cell as a crash is what those rules accept.
+            cell.class = Class::Crash;
+            ledger::attribute(entry, "wasm", &mut cell, true);
+            assert_ne!(cell.issues, vec!["NEW".to_string()], "{id}");
+        }
     }
 }
