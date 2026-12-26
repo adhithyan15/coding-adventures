@@ -411,7 +411,7 @@ Every test uses fakes and, where air is involved, [RAD01](RAD01-simulated-air.md
 | RAD-I12 | lose an acknowledgement: second transmission is byte-identical and delivered once | frame secured again on retry |
 | RAD-I13 | tear every store write: the next counter sent is past a skipped block. Damage the last ceiling record, then replay: rejected. Roll the store back to an older generation while the fake keeps its anchor: the keys are retired | resumes at the last recorded value; recovered ceiling used as is; rollback accepted; anchor stored in the same generation as the store |
 | RAD-F1 | source off or stuck output: key generation fails, and still fails after good samples return | register returned without checking; health failure not latched |
-| RAD-F2 | store unreadable or full: nothing secured is sent. Corrupt a non-tail ceiling record, then replay an accepted frame: it is rejected, and nothing is sent | carries on from memory; only the send path is stopped |
+| RAD-F2 | store unreadable or full: nothing secured is sent. Corrupt a non-tail ceiling record, then replay an accepted frame: it is rejected, and nothing is sent. Clear the fault: still nothing is accepted until freshness or new keys, then traffic flows | carries on from memory; only the send path is stopped; resumes as soon as the store reads cleanly |
 | RAD-F3 | counter at the last block: rekey, else stop | counter wraps |
 | RAD-F4 | off-curve, identity and reflected keys abort | curve check skipped |
 | RAD-F5 | WPA3-recorded network offering only WPA2 is not joined | falls back to WPA2 |
@@ -541,7 +541,7 @@ row below is tested in two halves: **handling** while the fault lasts, and
 | Thread routing and MLE | X1 X7 X10 X11 X12, node churn, partition | stale neighbors expire; leader loss handled; no permanent loop; key rotation accepts only the current and next key; storage or entropy fault stops attach | partitions merge; nodes reattach on the new key |
 | Zigbee NWK and APS | X1 X4 X8 X10 X11 X12, churn | route failure reported; duplicate APS frames dropped; network key switch applied once; storage or entropy fault stops joining and sending | route rediscovered; rejoin works |
 | radio adapter | X7 X9 X12 | every wait on the chip has a deadline; reset detected and reported; a call that never returns is ended by the watchdog | adapter reopened |
-| bond and counter store | X7 X8 X12: torn write, full, rollback | old or new record, never mixed; full refuses; after log recovery a counter block is skipped and every replay ceiling advances a block or freshness is re-established; detected rollback retires keys (RAD-I13) | sending resumes above every value used before; frames accepted before are still rejected |
+| bond and counter store | X7 X8 X12: torn write, full, rollback, corruption | old or new record, never mixed; full refuses; after log recovery a counter block is skipped and every replay ceiling advances a block or freshness is re-established; detected rollback retires keys (RAD-I13); corrupt: nothing sent or accepted (RAD-F2) | sending resumes above every value used before; frames accepted before are still rejected; after freshness is re-established or keys are replaced, traffic flows |
 
 ## 11. Conformance and evidence
 
