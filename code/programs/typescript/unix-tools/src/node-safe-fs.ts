@@ -1,0 +1,183 @@
+/**
+ * node-safe-fs -- `SafeFs` on Linux. The one file here that imports `fs` for
+ * the tools that change files.
+ *
+ * === Holding a directory without openat(2) ===
+ *
+ * Node has no `openat`, but Linux offers the same thing as a path:
+ *
+ *     fd = open("out", O_PATH | O_DIRECTORY)
+ *     "/proc/self/fd/<fd>/a"      the entry `a` of *that* directory,
+ *                                 wherever "out" points by now
+ *
+ * `O_PATH` opens a handle that only names an object: it needs no read
+ * permission (so `chmod u+r` works on a mode-000 file), and with
+ * `O_NOFOLLOW` it can name a symbolic link itself. Changing
+ * "/proc/self/fd/<fd>" changes exactly the object held.
+ *
+ * Where there is no /proc there is no safe version of these operations, so
+ * the adapter refuses to be built.
+ *
+ * @module node-safe-fs
+ */
+
+import * as fs from "node:fs";
+import type { Dir, File, Info, Kind, Pinned, SafeFs } from "./safe-fs.js";
+
+/** Linux `O_PATH`; the same value on x86, arm and arm64. Node omits it. */
+const O_PATH = 0o10000000;
+
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_DIRECTORY, O_NONBLOCK } = fs.constants;
+
+function kindOf(stat: fs.BigIntStats): Kind {
+  if (stat.isFile()) return "file";
+  if (stat.isDirectory()) return "dir";
+  if (stat.isSymbolicLink()) return "symlink";
+  return "other";
+}
+
+function toInfo(stat: fs.BigIntStats): Info {
+  return {
+    kind: kindOf(stat),
+    dev: stat.dev,
+    ino: stat.ino,
+    mode: Number(stat.mode) & 0o7777,
+    uid: Number(stat.uid),
+    gid: Number(stat.gid),
+    mtimeNs: stat.mtimeNs,
+    atimeNs: stat.atimeNs,
+  };
+}
+
+const fdPath = (fd: number): string => `/proc/self/fd/${fd}`;
+const infoOfFd = (fd: number): Info => toInfo(fs.fstatSync(fd, { bigint: true }));
+
+/** A `Dir` name must stay inside its directory (CWE-22). */
+function component(name: string): string {
+  if (name === "" || name === ".." || name.includes("/") || name.includes("\0")) {
+    throw new Error(`invalid file name: ${JSON.stringify(name)}`);
+  }
+  return name;
+}
+
+/**
+ * Errors from a /proc path would name "/proc/self/fd/7/x", which tells the
+ * user nothing. Keep the code, say the entry name.
+ */
+function named<T>(name: string, body: () => T): T {
+  try {
+    return body();
+  } catch (err) {
+    const { code, message } = err as NodeJS.ErrnoException;
+    const reason = message.replace(/^\w+: /, "").replace(/, \w+( '.*)?$/, "");
+    throw Object.assign(new Error(`'${name}': ${reason}`), { code });
+  }
+}
+
+function fileFrom(fd: number): File {
+  return {
+    info: () => infoOfFd(fd),
+    read: (buffer) => fs.readSync(fd, buffer),
+    write(data) {
+      for (let done = 0; done < data.length; ) done += fs.writeSync(fd, data, done);
+    },
+    truncate: () => fs.ftruncateSync(fd, 0),
+    chmod: (mode) => fs.fchmodSync(fd, mode),
+    close: () => fs.closeSync(fd),
+  };
+}
+
+function pinnedFrom(fd: number, name: string): Pinned {
+  return {
+    info: () => infoOfFd(fd),
+    chmod: (mode) => named(name, () => fs.chmodSync(fdPath(fd), mode)),
+    // For a held link, /proc resolves to the link itself and goes no further.
+    chown: (uid, gid) => named(name, () => fs.chownSync(fdPath(fd), uid, gid)),
+    setTimes: (atimeNs, mtimeNs) =>
+      named(name, () => fs.utimesSync(fdPath(fd), Number(atimeNs) / 1e9, Number(mtimeNs) / 1e9)),
+    openDir: () => named(name, () => dirFrom(fs.openSync(`${fdPath(fd)}/.`, O_PATH | O_DIRECTORY))),
+    close: () => fs.closeSync(fd),
+  };
+}
+
+/** The descriptor behind each Dir we made, for two-directory operations. */
+const descriptors = new WeakMap<Dir, number>();
+
+function dirFrom(fd: number): Dir {
+  const at = (name: string): string => `${fdPath(fd)}/${component(name)}`;
+  const entry = (name: string): string => (name === "." ? `${fdPath(fd)}/.` : at(name));
+  const other = (dir: Dir): number => {
+    const found = descriptors.get(dir);
+    if (found === undefined) throw new Error("directory from another filesystem");
+    return found;
+  };
+  const statOf = (name: string, follow: boolean): Info | null => {
+    try {
+      const stat = named(name, () =>
+        (follow ? fs.statSync : fs.lstatSync)(entry(name), { bigint: true }),
+      );
+      return toInfo(stat);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw err;
+    }
+  };
+
+  const dir: Dir = {
+    info: () => infoOfFd(fd),
+    parent: () => dirFrom(fs.openSync(`${fdPath(fd)}/..`, O_PATH | O_DIRECTORY)),
+    list: () => named(".", () => fs.readdirSync(`${fdPath(fd)}/.`)),
+    lstat: (name) => statOf(name, false),
+    stat: (name) => statOf(name, true),
+    pin: (name, follow) =>
+      named(name, () =>
+        pinnedFrom(fs.openSync(entry(name), O_PATH | (follow ? 0 : O_NOFOLLOW)), name),
+      ),
+    openDir: (name) =>
+      named(name, () => dirFrom(fs.openSync(at(name), O_PATH | O_DIRECTORY | O_NOFOLLOW))),
+    openRead(name, follow) {
+      // O_NONBLOCK: opening a FIFO must not hang before we can refuse it.
+      const flags = O_RDONLY | O_NONBLOCK | (follow ? 0 : O_NOFOLLOW);
+      return named(name, () => fileFrom(fs.openSync(at(name), flags)));
+    },
+    openWrite(name) {
+      return named(name, () => {
+        const flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK;
+        try {
+          return { file: fileFrom(fs.openSync(at(name), flags | O_CREAT | O_EXCL, 0o600)), created: true };
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+          return { file: fileFrom(fs.openSync(at(name), flags)), created: false };
+        }
+      });
+    },
+    mkdir: (name, mode) => named(name, () => fs.mkdirSync(at(name), mode)),
+    readlink: (name) => named(name, () => fs.readlinkSync(at(name))),
+    symlink: (target, name) => named(name, () => fs.symlinkSync(target, at(name))),
+    chownLink: (name, uid, gid) => named(name, () => fs.lchownSync(at(name), uid, gid)),
+    link: (name, to, toName) =>
+      named(toName, () => fs.linkSync(at(name), `${fdPath(other(to))}/${component(toName)}`)),
+    rename: (name, to, toName) =>
+      named(toName, () => fs.renameSync(at(name), `${fdPath(other(to))}/${component(toName)}`)),
+    unlink: (name) => named(name, () => fs.unlinkSync(at(name))),
+    rmdir: (name) => named(name, () => fs.rmdirSync(at(name))),
+    close: () => fs.closeSync(fd),
+  };
+  descriptors.set(dir, fd);
+  return Object.freeze(dir);
+}
+
+/**
+ * Build the capability.
+ *
+ * @param platform  Injected so that the refusal can be tested anywhere.
+ */
+export function createNodeFs(platform: string): SafeFs {
+  if (platform !== "linux") {
+    throw new Error(`not supported on ${platform}: safe file operations need Linux /proc (see #23066)`);
+  }
+  return Object.freeze({
+    // The user's own path: links in it are theirs to follow.
+    openDir: (path: string) => named(path, () => dirFrom(fs.openSync(path, O_PATH | O_DIRECTORY))),
+  });
+}

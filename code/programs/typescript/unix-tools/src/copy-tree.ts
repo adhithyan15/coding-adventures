@@ -1,0 +1,220 @@
+/**
+ * copy-tree -- the one recursive copier, shared by cp and by mv across devices.
+ *
+ * It walks two held directories in step, so nothing it reads or writes can be
+ * redirected by a link that appears part way through:
+ *
+ *     source Dir ──list──> entry ──lstat──> file    open, compare, write
+ *     target Dir                            dir     mkdir, open, recurse
+ *                                           link    copy the link's text
+ *                                           other   refuse
+ *
+ * Nothing here removes a directory. The only removals are of a single
+ * non-directory entry that is about to be replaced (-f, or a link).
+ *
+ * @module copy-tree
+ */
+
+import { type Dir, type File, type Info, hasCode, identity, referent, sameFile, using } from "./safe-fs.js";
+
+export interface CopyPolicy {
+  force: boolean;
+  noClobber: boolean;
+  update: boolean;
+  /** Keep owner, mode and times exactly, as a move must. */
+  preserve: boolean;
+  umask: number;
+}
+
+export interface CopyRun {
+  readonly policy: CopyPolicy;
+  /** Files this run wrote: a later operand must not overwrite them. */
+  readonly written: Set<string>;
+  /** Source objects copied, so that mv removes those and nothing else. */
+  readonly copied: Set<string>;
+  /** Source directories that must not be entered (the destination). */
+  readonly forbidden: Set<string>;
+}
+
+export function newRun(policy: CopyPolicy): CopyRun {
+  return { policy, written: new Set(), copied: new Set(), forbidden: new Set() };
+}
+
+/** One entry to copy: where it is, where it goes, and how to speak of it. */
+export interface Entry {
+  from: Dir;
+  fromName: string;
+  to: Dir;
+  toName: string;
+  /** As the user would write them, for messages. */
+  label: string;
+  toLabel: string;
+  /** Follow a source link (cp without -R). */
+  follow: boolean;
+}
+
+const join = (dir: string, name: string): string => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
+
+/** May this existing destination be replaced? false means "skip quietly". */
+function mayReplace(run: CopyRun, source: Info, target: Info, entry: Entry): boolean {
+  if (sameFile(source, target)) {
+    throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
+  }
+  if (run.policy.noClobber) return false;
+  if (run.written.has(identity(target))) {
+    throw new Error(`will not overwrite just-created '${entry.toLabel}' with '${entry.label}'`);
+  }
+  return !(run.policy.update && target.mtimeNs >= source.mtimeNs);
+}
+
+/** Copy one entry, and all below it if it is a directory. */
+export function copyEntry(run: CopyRun, entry: Entry): void {
+  const { from, fromName, follow } = entry;
+  const info = follow ? from.stat(fromName) : from.lstat(fromName);
+  if (info === null) throw new Error(`cannot stat '${entry.label}': No such file or directory`);
+  if (info.kind === "dir") copyDirectory(run, info, entry);
+  else if (info.kind === "symlink") copyLink(run, info, entry);
+  else if (info.kind === "file") copyContents(run, entry);
+  else throw new Error(`'${entry.label}' is not a regular file, directory or link`);
+}
+
+function copyContents(run: CopyRun, entry: Entry): void {
+  const { to, toName } = entry;
+  using(entry.from.openRead(entry.fromName, entry.follow), (source) => {
+    // Ask the open file, not the name: this is what will be read.
+    const info = source.info();
+    if (info.kind !== "file") throw new Error(`'${entry.label}' is not a regular file`);
+    const existing = to.lstat(toName);
+    if (existing !== null) {
+      // `stat` too: a destination link may lead back to the source.
+      if (sameFile(info, to.stat(toName))) mayReplace(run, info, info, entry);
+      if (!mayReplace(run, info, existing, entry)) return;
+      if (existing.kind === "symlink") {
+        throw new Error(`not writing through symbolic link '${entry.toLabel}'`);
+      }
+      if (existing.kind !== "file") {
+        throw new Error(`cannot overwrite '${entry.toLabel}': not a regular file`);
+      }
+    }
+    writeFile(run, source, info, entry);
+  });
+}
+
+function writeFile(run: CopyRun, source: File, info: Info, entry: Entry): void {
+  const { to, toName } = entry;
+  let opened;
+  try {
+    opened = to.openWrite(toName);
+  } catch (err) {
+    if (!run.policy.force || !hasCode(err, "EACCES", "EPERM")) throw err;
+    to.unlink(toName);
+    opened = to.openWrite(toName);
+  }
+  const { file, created } = opened;
+  using(file, () => {
+    // The last word on "same file": compare the two *open* files, and only
+    // then truncate. Nothing can change between this check and the write.
+    const target = file.info();
+    if (sameFile(info, target)) {
+      throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
+    }
+    if (target.kind !== "file") {
+      throw new Error(`cannot overwrite '${entry.toLabel}': not a regular file`);
+    }
+    file.truncate();
+    const buffer = new Uint8Array(65536);
+    for (let n = source.read(buffer); n > 0; n = source.read(buffer)) file.write(buffer.subarray(0, n));
+    run.written.add(identity(target));
+    run.copied.add(identity(info));
+    if (run.policy.preserve) preserve(to, toName, info);
+    else if (created) file.chmod(info.mode & 0o777 & ~run.policy.umask);
+  });
+}
+
+/**
+ * Give the copy the original's owner, mode and times. If the owner cannot be
+ * kept (we are not root), the set-id bits are dropped: a set-uid file must not
+ * silently become set-uid *to whoever ran mv*.
+ */
+function preserve(dir: Dir, name: string, info: Info): void {
+  using(dir.pin(name, false), (pinned) => {
+    let mode = info.mode;
+    try {
+      pinned.chown(info.uid, info.gid);
+    } catch (err) {
+      if (!hasCode(err, "EPERM", "EINVAL")) throw err;
+      mode &= 0o1777;
+    }
+    pinned.chmod(mode);
+    pinned.setTimes(info.atimeNs, info.mtimeNs);
+  });
+}
+
+function copyLink(run: CopyRun, info: Info, entry: Entry): void {
+  const { to, toName } = entry;
+  const existing = to.lstat(toName);
+  if (existing !== null) {
+    const pointedAt = referent(entry.from, entry.fromName);
+    if (sameFile(pointedAt, existing)) mayReplace(run, existing, existing, entry); // throws
+    if (!mayReplace(run, info, existing, entry)) return;
+    if (existing.kind === "dir") {
+      throw new Error(`cannot overwrite directory '${entry.toLabel}' with non-directory`);
+    }
+    to.unlink(toName);
+  }
+  // The text is copied unchanged, so a relative link stays relative.
+  to.symlink(entry.from.readlink(entry.fromName), toName);
+  const made = to.lstat(toName)!;
+  if (run.policy.preserve) {
+    try {
+      to.chownLink(toName, info.uid, info.gid);
+    } catch (err) {
+      if (!hasCode(err, "EPERM", "EINVAL")) throw err;
+    }
+  }
+  run.written.add(identity(made));
+  run.copied.add(identity(info));
+}
+
+function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
+  if (run.forbidden.has(identity(info))) {
+    throw new Error(`cannot copy a directory, '${entry.label}', into itself`);
+  }
+  // "." means "merge into the destination directory itself".
+  const existing = entry.toName === "." ? entry.to.info() : entry.to.lstat(entry.toName);
+  if (existing !== null && existing.kind !== "dir") {
+    throw new Error(`cannot overwrite non-directory '${entry.toLabel}' with directory '${entry.label}'`);
+  }
+  if (sameFile(info, existing)) {
+    throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
+  }
+  if (existing === null) entry.to.mkdir(entry.toName, 0o700);
+
+  using(entry.from.pin(entry.fromName, entry.follow), (held) =>
+    using(held.openDir(), (from) =>
+      using(entry.to.pin(entry.toName, false), (made) =>
+        using(made.openDir(), (to) => {
+          run.forbidden.add(identity(to.info()));
+          for (const name of from.list()) {
+            copyEntry(run, {
+              from,
+              fromName: name,
+              to,
+              toName: name,
+              label: join(entry.label, name),
+              toLabel: join(entry.toLabel, name),
+              follow: false,
+            });
+          }
+        }),
+      ),
+    ),
+  );
+
+  run.copied.add(identity(info));
+  // Permissions last: a read-only source must not stop us filling the copy.
+  if (run.policy.preserve) preserve(entry.to, entry.toName, info);
+  else if (existing === null) {
+    using(entry.to.pin(entry.toName, false), (made) => made.chmod(info.mode & 0o777 & ~run.policy.umask));
+  }
+}
