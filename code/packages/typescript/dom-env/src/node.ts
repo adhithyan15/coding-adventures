@@ -24,8 +24,19 @@
  * ## How the links are stored
  *
  * Children form a doubly linked list, so inserting and removing cost the
- * same wherever they happen. `childNodes[i]` needs an array, which is built
- * when first asked for and dropped on the next change.
+ * same wherever they happen. `childNodes[i]` walks sibling links from the
+ * nearest of three places: the head, the tail, and a **cursor**, the child
+ * last read by index.
+ *
+ * ```text
+ *   head ── … ── [cursor, index 20 000] ── … ── tail
+ *   childNodes[20 001]: one step from the cursor
+ * ```
+ *
+ * A change next to the cursor or at either end moves the cursor's index with
+ * it, so reading and removing in a loop stays linear (CWE-407). A change
+ * elsewhere cannot be placed relative to the cursor without a walk, so the
+ * cursor is dropped.
  *
  * ## Bounded, atomic, and without recursion
  *
@@ -71,8 +82,17 @@ export let budgetOf: (node: Node) => DomEnvBudget;
  * changes if its tree would pass `maxTreeBytes`.
  */
 export let charge: (node: Node, delta: number) => void;
+/**
+ * Sibling links followed, subtree nodes walked and class characters split in
+ * one document. Tests bound this instead of timing anything.
+ */
+export let workDone: (node: Node) => number;
+/** Add to that count. */
+export let work: (node: Node, amount: number) => void;
 /** Remove every child of a node. */
 let removeAllChildren: (node: Node) => void;
+/** A text node's stored data. */
+let textOf: (node: Node) => string;
 /**
  * The node after `node` in document order, staying inside `root`: first
  * child, else next sibling, else an ancestor's next sibling.
@@ -95,7 +115,13 @@ export class Node extends EventTarget {
   #own = 0;
   /** Those bytes for the whole subtree rooted here. */
   #bytes = 0;
-  #array: Node[] | null = null;
+  /** The child last read by index, and that index. */
+  #cursor: Node | null = null;
+  #cursorIndex = 0;
+  /** Levels in this subtree when last measured; 0 once anything below changes. */
+  #height = 0;
+  /** Kept on the document only; see {@link workDone}. */
+  #work = 0;
   #list: NodeList | null = null;
 
   static {
@@ -107,9 +133,13 @@ export class Node extends EventTarget {
       return null;
     };
     budgetOf = (node) => node.#budget;
+    workDone = (node) => node.#document.#work;
+    work = (node, amount) => {
+      node.#document.#work += amount;
+    };
     charge = (node, delta) => {
       const { maxTreeBytes } = node.#budget;
-      if (delta > 0 && node.getRootNode().#bytes + delta > maxTreeBytes) {
+      if (delta > 0 && Node.#rootOf(node).#bytes + delta > maxTreeBytes) {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       }
       node.#own += delta;
@@ -172,42 +202,59 @@ export class Node extends EventTarget {
   get childNodes(): NodeList {
     this.#list ??= makeLive(new NodeList(), {
       length: () => this.#count,
-      item: (index: number) => {
-        if (index >= this.#count) return undefined;
-        // The two ends need no array: `childNodes[0]` in a removal loop
-        // would otherwise rebuild it on every turn (CWE-407).
-        if (index === 0) return this.#first!;
-        if (index === this.#count - 1) return this.#last!;
-        return this.#children()[index];
-      },
+      item: (index: number) => (index < this.#count ? this.#seek(index) : undefined),
     });
     return this.#list;
   }
 
-  #children(): Node[] {
-    if (this.#array === null) {
-      this.#array = [];
-      for (let child = this.#first; child !== null; child = child.#next) this.#array.push(child);
+  /** The child at `index`, which the caller has checked is in range. */
+  #seek(index: number): Node {
+    let node = this.#first!;
+    let at = 0;
+    if (this.#count - 1 - index < index) {
+      node = this.#last!;
+      at = this.#count - 1;
     }
-    return this.#array;
+    if (this.#cursor !== null && Math.abs(this.#cursorIndex - index) < Math.abs(at - index)) {
+      node = this.#cursor;
+      at = this.#cursorIndex;
+    }
+    work(this, Math.abs(index - at));
+    for (; at < index; at++) node = node.#next!;
+    for (; at > index; at--) node = node.#previous!;
+    this.#cursor = node;
+    this.#cursorIndex = index;
+    return node;
   }
 
   get firstElementChild(): Node | null {
-    for (let child = this.#first; child !== null; child = child.#next) {
+    return Node.#firstElementOf(this);
+  }
+
+  // The rules and budgets below read private fields through these two, never
+  // a public getter: an instance can be given its own `getRootNode`, and a
+  // limit must not ask the object it limits (CWE-693).
+
+  static #firstElementOf(node: Node): Node | null {
+    for (let child = node.#first; child !== null; child = child.#next) {
       if (child.#type === ELEMENT) return child;
     }
     return null;
   }
 
+  static #rootOf(node: Node): Node {
+    let at = node;
+    while (at.#parent !== null) at = at.#parent;
+    return at;
+  }
+
   /** The top of this node's tree: itself, if it has no parent. */
   getRootNode(): Node {
-    let node: Node = this;
-    while (node.#parent !== null) node = node.#parent;
-    return node;
+    return Node.#rootOf(this);
   }
 
   get isConnected(): boolean {
-    return this.getRootNode().#type === DOCUMENT;
+    return Node.#rootOf(this).#type === DOCUMENT;
   }
 
   /** Is `other` this node, or somewhere below it? */
@@ -271,14 +318,17 @@ export class Node extends EventTarget {
       depth++;
     }
     if (this.#type === DOCUMENT) {
-      const element = this.firstElementChild;
+      const element = Node.#firstElementOf(this);
       if (child.#type === TEXT || (element !== null && element !== child)) {
         throw new DomError("HierarchyRequestError", operation);
       }
     }
     const { maxDepth, maxNodes } = this.#budget;
-    if (!child.#fitsIn(maxDepth - depth)) throw new DomBudgetError("maxDepth", maxDepth);
-    if (child.getRootNode() !== root) {
+    // Every tree already fits, so a move that goes no deeper needs no check.
+    let oldDepth = 0;
+    for (let node = child.#parent; node !== null; node = node.#parent) oldDepth++;
+    if (depth > oldDepth && !child.#fitsIn(maxDepth - depth)) throw new DomBudgetError("maxDepth", maxDepth);
+    if (Node.#rootOf(child) !== root) {
       // Moving within a tree adds nothing to it.
       if (root.#size + child.#size > maxNodes) throw new DomBudgetError("maxNodes", maxNodes);
       const { maxTreeBytes } = this.#budget;
@@ -293,26 +343,38 @@ export class Node extends EventTarget {
 
   /**
    * Is this subtree at most `levels` deep? A subtree can be no deeper than it
-   * has nodes, which answers almost every call without a walk.
+   * has nodes, which answers most calls without a walk. A walk's answer is
+   * kept until something below changes, so moving a large subtree again and
+   * again measures it once (CWE-407).
    */
   #fitsIn(levels: number): boolean {
     if (this.#size <= levels) return true;
+    if (this.#height === 0) this.#height = this.#measure();
+    return this.#height <= levels;
+  }
+
+  /** Levels in this subtree, counted without recursion. */
+  #measure(): number {
     let level = 1;
+    let deepest = 1;
+    let visited = 1;
     let node: Node = this;
     for (;;) {
-      if (level > levels) return false;
       if (node.#first !== null) {
         node = node.#first;
-        level++;
-        continue;
+        deepest = Math.max(deepest, ++level);
+      } else {
+        while (node !== this && node.#next === null) {
+          node = node.#parent!;
+          level--;
+        }
+        if (node === this) break;
+        node = node.#next!;
       }
-      while (node !== this && node.#next === null) {
-        node = node.#parent!;
-        level--;
-      }
-      if (node === this) return true;
-      node = node.#next!;
+      visited++;
     }
+    work(this, visited);
+    return deepest;
   }
 
   #attach(child: Node, before: Node | null): void {
@@ -324,10 +386,35 @@ export class Node extends EventTarget {
     else previous.#next = child;
     if (before === null) this.#last = child;
     else before.#previous = child;
+    this.#shiftCursorForInsert(previous, before);
     this.#changed(1, child.#size, child.#bytes);
   }
 
+  /** A child was linked in between `previous` and `before`. */
+  #shiftCursorForInsert(previous: Node | null, before: Node | null): void {
+    const cursor = this.#cursor;
+    if (cursor === null || before === null || previous === cursor) return; // after it
+    if (previous === null || before === cursor) this.#cursorIndex++; // before it
+    else this.#cursor = null;
+  }
+
+  /** `child` is about to be unlinked; its siblings are still in place. */
+  #shiftCursorForRemove(child: Node): void {
+    const cursor = this.#cursor;
+    if (cursor === null) return;
+    if (child === cursor) {
+      // The next child takes the index; at the tail, step back.
+      this.#cursor = child.#next ?? child.#previous;
+      if (child.#next === null) this.#cursorIndex--;
+    } else if (child.#previous === null || child === cursor.#previous) {
+      this.#cursorIndex--;
+    } else if (child.#next !== null && child !== cursor.#next) {
+      this.#cursor = null;
+    }
+  }
+
   #detach(child: Node): void {
+    this.#shiftCursorForRemove(child);
     if (child.#previous === null) this.#first = child.#next;
     else child.#previous.#next = child.#next;
     if (child.#next === null) this.#last = child.#previous;
@@ -338,8 +425,8 @@ export class Node extends EventTarget {
 
   #changed(children: number, nodes: number, bytes: number): void {
     this.#count += children;
-    this.#array = null;
     for (let node: Node | null = this; node !== null; node = node.#parent) {
+      node.#height = 0;
       node.#size += nodes;
       node.#bytes += bytes;
     }
@@ -367,7 +454,7 @@ export class Node extends EventTarget {
     let bytes = 0;
     for (let node = following(this, this); node !== null; node = following(node, this)) {
       if (node.#type !== TEXT) continue;
-      const data = node.nodeValue!;
+      const data = textOf(node);
       bytes += utf8LengthUpTo(data, maxTextOutputBytes - bytes);
       if (bytes > maxTextOutputBytes) throw new DomBudgetError("maxTextOutputBytes", maxTextOutputBytes);
       parts.push(data);
@@ -408,6 +495,10 @@ export class Node extends EventTarget {
 export class Text extends Node {
   #data = "";
 
+  static {
+    textOf = (node) => (node as Text).#data;
+  }
+
   constructor(key: typeof CONSTRUCT, document: Node, budget: DomEnvBudget, data: string) {
     super(key, TEXT, document, budget);
     this.#write(data);
@@ -445,6 +536,8 @@ reserve(EventTarget.prototype, 3, ["addEventListener", "removeEventListener", "d
 
 Object.freeze(following);
 Object.freeze(charge);
+Object.freeze(work);
+Object.freeze(workDone);
 Object.freeze(budgetOf);
 for (const exported of [EventTarget, NodeList, Node, Text]) {
   Object.freeze(exported.prototype);

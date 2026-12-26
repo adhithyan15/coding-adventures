@@ -76,6 +76,13 @@ differences known by design.
 | Members of later slices throw | until those slices |
 | `maxNodes` and `maxTreeBytes` are per tree, not per document lifetime | live nodes cannot be counted |
 
+The reservations guard against mistakes, not intent: `Object.defineProperty`
+on an instance can shadow a reserved member (React does this to `value`), though
+no limit reads a shadowable member.
+
+The limits apply to each name and each tree, not to the whole environment: any
+number of detached nodes and trees can be held, so total memory is not bounded.
+
 ## What this does not prove
 
 It is not a sandbox: test code still has Node's authority. The tests show

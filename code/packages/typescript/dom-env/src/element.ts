@@ -19,7 +19,7 @@ import type { Attr, DOMTokenList, NamedNodeMap } from "./attributes.js";
 import type { DomEnvBudget } from "./budget.js";
 import { EVENT_HANDLERS, reserve } from "./later.js";
 import { asciiUpper } from "./names.js";
-import { budgetOf, charge, CONSTRUCT, Node } from "./node.js";
+import { budgetOf, charge, CONSTRUCT, Node, work } from "./node.js";
 
 export const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -30,7 +30,7 @@ export class Element extends Node {
   readonly #localName: string;
   readonly #tagName: string;
   readonly #attributes: AttributeStore;
-  #classList: DOMTokenList | null = null;
+  #classList: { list: DOMTokenList; forget: () => void } | null = null;
 
   constructor(
     key: typeof CONSTRUCT,
@@ -43,8 +43,13 @@ export class Element extends Node {
     this.#namespace = namespace;
     this.#localName = localName;
     this.#tagName = namespace === HTML_NAMESPACE ? asciiUpper(localName) : localName;
-    this.#attributes = new AttributeStore(budgetOf(this), namespace === HTML_NAMESPACE, (delta) =>
-      charge(this, delta),
+    this.#attributes = new AttributeStore(
+      budgetOf(this),
+      namespace === HTML_NAMESPACE,
+      (delta) => charge(this, delta),
+      (name) => {
+        if (name === "class") this.#classList?.forget();
+      },
     );
   }
 
@@ -111,9 +116,10 @@ export class Element extends Node {
       Object.freeze({
         read: () => this.getAttribute("class"),
         write: (value: string) => this.setAttribute("class", value),
+        worked: (characters: number) => work(this, characters),
       }),
     );
-    return this.#classList;
+    return this.#classList.list;
   }
 }
 

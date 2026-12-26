@@ -30,7 +30,8 @@ import {
   HTML_NAMESPACE,
   SVG_NAMESPACE,
 } from "../src/index.js";
-import type { DomEnvBudget, Element } from "../src/index.js";
+import type { DomEnvBudget, Element, Node } from "../src/index.js";
+import { workDone } from "../src/node.js";
 import { env, outline } from "./support.js";
 
 /** The limit a `DomBudgetError` names, or what else happened. */
@@ -261,6 +262,115 @@ describe("CWE-400 and CWE-770 wide trees, attribute floods and huge strings", ()
     expect(list.firstChild).toBeNull();
   });
 
+  it("keeps indexed reads cheap while children are removed (CWE-407)", () => {
+    for (const at of [1, 10_000]) {
+      const { document } = env();
+      const list = document.createElement("ul");
+      for (let i = 0; i < 20_000; i++) list.appendChild(document.createElement("li"));
+      const before = workDone(list);
+      while (list.childNodes.length > at) list.removeChild(list.childNodes[at]);
+      expect(list.childNodes.length).toBe(at);
+      expect(workDone(list) - before).toBeLessThanOrEqual(20_000);
+    }
+  });
+
+  it("property: an indexed read is right after any mix of changes", () => {
+    assertProperty(
+      Gen.list(20, 120, Gen.u8()),
+      (bytes) => {
+        const { document } = env();
+        const parent = document.createElement("ul");
+        const model: Node[] = [];
+        for (let i = 0; i < 12; i++) model.push(parent.appendChild(document.createElement("li")));
+        for (let i = 0; i + 2 < bytes.length; i += 3) {
+          const [op, x, y] = [Number(bytes[i]) % 3, Number(bytes[i + 1]), Number(bytes[i + 2])];
+          if (op === 0 && model.length > 0) {
+            parent.removeChild(model.splice(x % model.length, 1)[0]);
+          } else if (op === 1) {
+            const at = x % (model.length + 1);
+            const made = document.createElement("li");
+            parent.insertBefore(made, model[at] ?? null);
+            model.splice(at, 0, made);
+          }
+          const read = y % (model.length + 1);
+          if (parent.childNodes[read] !== model[read]) return false;
+        }
+        return true;
+      },
+      { numTests: 400, seed: 0x407n },
+    );
+  });
+
+  it("measures a wide subtree once, however often it moves (CWE-407)", () => {
+    const { document } = env();
+    const wide = document.createElement("ul");
+    for (let i = 0; i < 50_000; i++) wide.appendChild(document.createElement("li"));
+    const shallow = document.body!.appendChild(document.createElement("div"));
+    const deep = shallow.appendChild(document.createElement("div")).appendChild(document.createElement("div"));
+    const before = workDone(document);
+    for (let i = 0; i < 500; i++) {
+      deep.appendChild(wide);
+      shallow.appendChild(wide);
+      shallow.removeChild(wide);
+    }
+    expect(workDone(document) - before).toBeLessThanOrEqual(100_000);
+  });
+
+  it("measures again once a moved subtree has grown deeper", () => {
+    const { document } = env({ maxDepth: 6 });
+    const wide = document.createElement("ul");
+    for (let i = 0; i < 8; i++) wide.appendChild(document.createElement("li"));
+    const holder = document.body!.appendChild(document.createElement("div"));
+    holder.appendChild(wide); // levels 5 and 6
+    holder.removeChild(wide);
+    (wide.firstChild as Element).appendChild(document.createElement("b"));
+    expect(limit(() => holder.appendChild(wide))).toBe("maxDepth");
+    expect(limit(() => document.body!.appendChild(wide))).toBe("nothing thrown");
+    expect(limit(() => holder.appendChild(wide))).toBe("maxDepth");
+    expect(wide.parentNode).toBe(document.body);
+  });
+
+  it("remembers a short class split until class is set or removed (CWE-770)", () => {
+    const { document } = env();
+    const div = document.createElement("div");
+    const cost = (read: () => unknown): number => {
+      const before = workDone(document);
+      read();
+      return workDone(document) - before;
+    };
+    div.className = "a b";
+    expect(cost(() => div.classList.length)).toBe(3);
+    expect(cost(() => div.classList.length)).toBe(0);
+    div.removeAttribute("CLASS");
+    div.setAttribute("class", "a b");
+    expect(cost(() => div.classList.length)).toBe(3);
+    div.setAttribute("class", "a b");
+    expect(cost(() => div.classList.length)).toBe(3);
+  });
+
+  it("does not keep the split of a class value over 4 KiB", () => {
+    const { document } = env();
+    const div = document.createElement("div");
+    const cost = (read: () => unknown): number => {
+      const before = workDone(document);
+      read();
+      return workDone(document) - before;
+    };
+    for (const [size, again] of [[4096, 0], [4097, 4097]]) {
+      div.className = "x".repeat(size);
+      expect(cost(() => div.classList.length)).toBe(size);
+      expect(cost(() => div.classList.length)).toBe(again);
+    }
+    // Iterating a large list still splits it once.
+    const names = Array.from({ length: 2000 }, (_, i) => `c${i}`);
+    div.className = names.join(" ");
+    const size = div.className.length;
+    expect(cost(() => expect([...div.classList]).toEqual(names))).toBe(size);
+    const seen: string[] = [];
+    expect(cost(() => div.classList.forEach((name) => seen.push(name)))).toBe(size);
+    expect(seen).toEqual(names);
+  });
+
   it("bounds attributes per element", () => {
     const { document } = env();
     const div = document.createElement("div");
@@ -430,6 +540,40 @@ describe("CWE-79, 94 and 95: nothing runs", () => {
   });
 });
 
+describe("CWE-693: an instance cannot talk its way past a limit", () => {
+  const shadow = (node: object, member: string, value: unknown): void => {
+    Object.defineProperty(node, member, { get: () => value, configurable: true });
+  };
+
+  it("ignores a shadowed getRootNode, firstElementChild or nodeValue", () => {
+    const { document } = env({ maxTreeBytes: 10, maxTextOutputBytes: 10, maxNodes: 12 });
+    const body = document.body!;
+    const text = body.appendChild(document.createTextNode("12345"));
+    body.appendChild(document.createTextNode("12345"));
+    const fake = document.createElement("i");
+    for (const node of [document, body, text]) shadow(node, "getRootNode", () => fake);
+    expect(limit(() => (text.data = "123456"))).toBe("maxTreeBytes");
+    expect(limit(() => body.setAttribute("a", ""))).toBe("maxTreeBytes");
+    expect(limit(() => (body.textContent = "12345678901"))).toBe("maxTreeBytes");
+    const extra = document.createTextNode("x");
+    shadow(extra, "getRootNode", () => document);
+    expect(limit(() => body.appendChild(extra))).toBe("maxTreeBytes");
+    expect(body.textContent).toBe("1234512345");
+
+    shadow(document, "firstElementChild", null);
+    expect(limit(() => document.appendChild(fake))).toBe("HierarchyRequestError");
+    expect(document.childNodes.length).toBe(1);
+
+  });
+
+  it("measures textContent from the stored data, not from a shadowed nodeValue", () => {
+    const { document } = env({ maxTextOutputBytes: 6 });
+    const div = document.createElement("div");
+    for (let i = 0; i < 2; i++) shadow(div.appendChild(document.createTextNode("abcd")), "nodeValue", "");
+    expect(limit(() => div.textContent)).toBe("maxTextOutputBytes");
+  });
+});
+
 describe("CWE-117: error messages never echo input", () => {
   it("names the rule or the limit, not the hostile string", () => {
     const marker = "FORGED";
@@ -449,6 +593,11 @@ describe("CWE-117: error messages never echo input", () => {
       () => createDomEnvBudget({ [hostile]: 1 } as Partial<DomEnvBudget>),
       () => createDomEnvBudget({ maxDepth: hostile as unknown as number }),
       () => div.appendChild(hostile as unknown as Element),
+      () => ((div.childNodes as unknown as Record<string, unknown>)[hostile] = 1),
+      () => ((div.classList as unknown as Record<string, unknown>)[hostile] = 1),
+      () => ((div.attributes as unknown as Record<string, unknown>).length = hostile),
+      () => Object.defineProperty(div.childNodes, hostile, { value: 1 }),
+      () => delete (div.childNodes as unknown as Record<string, unknown>)[hostile],
     ];
     for (const attempt of attempts) {
       let caught: Error | null = null;

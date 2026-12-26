@@ -97,6 +97,23 @@ describe("classList", () => {
     expect(div.getAttribute("class")).toBe("");
   });
 
+  it("is live while being iterated, and empty without a class", () => {
+    const { document } = env();
+    const div = document.createElement("div");
+    expect([...div.classList]).toEqual([]);
+    div.className = "a";
+    const seen: string[] = [];
+    for (const name of div.classList) {
+      seen.push(name);
+      if (name !== "c") div.classList.add(name === "a" ? "b" : "c");
+    }
+    expect(seen).toEqual(["a", "b", "c"]);
+    const thisArg = {};
+    div.classList.forEach(function (this: unknown, name, index, list) {
+      expect([this === thisArg, list === div.classList, list[index]]).toEqual([true, true, name]);
+    }, thisArg);
+  });
+
   it("toggles and replaces", () => {
     const { document } = env();
     const { classList } = document.createElement("div");

@@ -10,8 +10,11 @@
  * ```text
  *   list[3]       ──► proxy get trap ──► source.item(3)
  *   list.length   ──► prototype getter ─► source.length()
- *   list[0] = x   ──► refused (TypeError in strict code)
+ *   list[0] = x   ──► refused (a fixed-text TypeError)
  * ```
+ *
+ * The traps throw rather than return `false`: the engine's own message for a
+ * `false` quotes the property key, which the caller chose (CWE-117).
  *
  * The source is held in a `WeakMap`, so nothing on the list itself can be
  * redirected.
@@ -32,6 +35,10 @@ function indexOf(key: string | symbol): number {
   return Number.isSafeInteger(index) && index >= 0 && String(index) === key ? index : -1;
 }
 
+function refuse(): never {
+  throw new TypeError("dom-env: a live list is read-only");
+}
+
 const HANDLER: ProxyHandler<object> = Object.freeze({
   get(target: object, key: string | symbol, receiver: unknown): unknown {
     const index = indexOf(key);
@@ -47,12 +54,14 @@ const HANDLER: ProxyHandler<object> = Object.freeze({
   set(target: object, key: string | symbol, value: unknown, receiver: unknown): boolean {
     for (let at: object | null = target; at !== null; at = Object.getPrototypeOf(at)) {
       const found = Object.getOwnPropertyDescriptor(at, key);
-      if (found !== undefined) return found.set !== undefined && Reflect.set(target, key, value, receiver);
+      if (found === undefined) continue;
+      if (found.set === undefined) refuse();
+      return Reflect.set(target, key, value, receiver);
     }
-    return false;
+    return refuse();
   },
-  defineProperty: () => false,
-  deleteProperty: () => false,
+  defineProperty: refuse,
+  deleteProperty: refuse,
   preventExtensions: () => false,
   setPrototypeOf: () => false,
 });
@@ -88,6 +97,7 @@ export function makeLive<L extends object>(list: L, source: ListSource<unknown>)
   return proxy;
 }
 
+Object.freeze(refuse);
 Object.freeze(makeLive);
 Object.freeze(LiveList.prototype);
 Object.freeze(LiveList);

@@ -55,14 +55,24 @@ export class AttributeStore {
   readonly #budget: DomEnvBudget;
   readonly #foldsCase: boolean;
   readonly #charge: (delta: number) => void;
+  readonly #changed: (name: string) => void;
   #array: Attr[] | null = null;
   #map: NamedNodeMap | null = null;
 
-  /** `charge` counts bytes against the tree, and throws if it is full. */
-  constructor(budget: DomEnvBudget, foldsCase: boolean, charge: (delta: number) => void) {
+  /**
+   * `charge` counts bytes against the tree, and throws if it is full.
+   * `changed` hears the name of each attribute set or removed.
+   */
+  constructor(
+    budget: DomEnvBudget,
+    foldsCase: boolean,
+    charge: (delta: number) => void,
+    changed: (name: string) => void,
+  ) {
     this.#budget = budget;
     this.#foldsCase = foldsCase;
     this.#charge = charge;
+    this.#changed = changed;
   }
 
   /** The stored size of a name or value that is already within its limit. */
@@ -95,6 +105,7 @@ export class AttributeStore {
     if (existing !== undefined) {
       this.#charge(this.#size(data) - this.#size(existing.value));
       Attr.write(CONSTRUCT, existing, data);
+      this.#changed(key);
       return;
     }
     const { maxAttributesPerElement } = this.#budget;
@@ -104,6 +115,7 @@ export class AttributeStore {
     this.#charge(this.#size(key) + this.#size(data));
     this.#byName.set(key, new Attr(CONSTRUCT, key, data));
     this.#array = null;
+    this.#changed(key);
   }
 
   remove(name: string): void {
@@ -112,6 +124,7 @@ export class AttributeStore {
     this.#byName.delete(found.name);
     this.#charge(-this.#size(found.name) - this.#size(found.value));
     this.#array = null;
+    this.#changed(found.name);
   }
 
   get map(): NamedNodeMap {
@@ -137,17 +150,47 @@ function token(value: unknown): string {
 export interface TokenHost {
   read(): string | null;
   write(value: string): void;
+  /** Told how many characters each split scanned. */
+  worked(characters: number): void;
 }
+
+/** The largest `class` value, in UTF-8 bytes, whose split is remembered. */
+const MAX_CACHED_CLASS_BYTES = 4 * 1024;
 
 const hosts = new WeakMap<object, { host: TokenHost; tokens: () => string[] }>();
 
 /**
  * `classList`: the `class` attribute seen as a set of words. The attribute is
  * the only store, so `className`, `setAttribute` and `classList` cannot
- * disagree. The split is remembered until the attribute's text changes, so
- * reading a long list item by item stays linear (CWE-407).
+ * disagree. The split of a short value is remembered until the attribute is
+ * set or removed, so reading it item by item stays linear (CWE-407). A value
+ * over 4 KiB is split again on each call and never kept: no budget would
+ * count the copy (CWE-770). Iteration and `forEach` hold one split for their
+ * own duration, so they stay linear at any size.
  */
 export class DOMTokenList extends LiveList<string> {
+  override *[Symbol.iterator](): IterableIterator<string> {
+    const { host, tokens } = hosts.get(this)!;
+    let text: string | null = null;
+    let list: string[] = [];
+    // Live: a change to the attribute during the loop is seen. The same
+    // string is not split again.
+    const current = (): string[] => {
+      const now = host.read() ?? "";
+      if (now !== text) {
+        text = now;
+        list = tokens();
+      }
+      return list;
+    };
+    for (let i = 0; i < current().length; i++) yield list[i];
+  }
+
+  override forEach(callback: (value: string, index: number, list: this) => void, thisArg?: unknown): void {
+    let index = 0;
+    for (const value of this) Reflect.apply(callback, thisArg, [value, index++, this]);
+  }
+
   contains(value: string): boolean {
     return hosts.get(this)!.tokens().includes(`${value}`);
   }
@@ -207,23 +250,31 @@ function update(host: TokenHost, tokens: Set<string>): void {
   host.write([...tokens].join(" "));
 }
 
-export function createTokenList(host: TokenHost): DOMTokenList {
-  let text = "";
+/** A live token list, and the way to drop what it remembers. */
+export function createTokenList(host: TokenHost): { list: DOMTokenList; forget: () => void } {
+  let text: string | null = null;
   let split: string[] = [];
+  const forget = Object.freeze((): void => {
+    text = null;
+    split = [];
+  });
   const tokens = (): string[] => {
     const now = host.read() ?? "";
-    if (now !== text) {
+    if (now === text) return split;
+    host.worked(now.length);
+    const found = words(now);
+    if (utf8LengthUpTo(now, MAX_CACHED_CLASS_BYTES) <= MAX_CACHED_CLASS_BYTES) {
       text = now;
-      split = words(now);
+      split = found;
     }
-    return split;
+    return found;
   };
   const list = makeLive(new DOMTokenList(), {
     length: () => tokens().length,
     item: (index: number) => tokens()[index],
   });
   hosts.set(list, { host, tokens });
-  return list;
+  return Object.freeze({ list, forget });
 }
 
 for (const exported of [Attr, NamedNodeMap, AttributeStore, DOMTokenList]) {
