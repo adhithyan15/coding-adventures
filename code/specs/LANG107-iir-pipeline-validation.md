@@ -1253,7 +1253,8 @@ features. A new op, type or trap kind is a new feature.
 - fixes for ranked findings;
 - platform-interface migrations (§6.3);
 - ops and LANG83 amendments required by an owner decision on #22579 (amendment A1 is one);
-- the Tetrad front end, under the owner exemption on #22854.
+- the Tetrad front end, under the owner exemption on #22854;
+- the Nib port I/O built-ins `port_read`, `port_write` and `ram_port_write` (N18, #22963), which are owner-approved and exempt. They lower to the existing IIR `io_in` / `io_out` ops, so they add no new IIR op.
 
 **The pause lifts when all of these hold:**
 
