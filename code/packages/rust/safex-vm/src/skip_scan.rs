@@ -254,7 +254,9 @@ pub struct Scanned {
 /// `hay` is UTF-8; `from` is a character boundary of it. It ends at the last
 /// boundary that is within the search and at most `from + max_bytes`. A
 /// scanner's work is **not metered**: what bounds it is the bytes handed over,
-/// so no implementation can read further than the budget pays. A call passes from `from` towards the first character whose
+/// so no call can read further than the budget left can pay for. That bounds
+/// each call, not their sum: stopping early means being asked again at the
+/// next position, so do not read far past where you land. A call passes from `from` towards the first character whose
 /// lead byte is in `set`, and no more than `max_bytes` bytes. It must answer
 /// with:
 ///

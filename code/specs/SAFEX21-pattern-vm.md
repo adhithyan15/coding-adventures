@@ -448,8 +448,13 @@ and no host authority. An application may inject another one.
 **Scanner work is not metered. It is bounded by the bytes handed over.** The
 text given to a scanner ends at the last character boundary at or below the
 offset plus the limit (and no later than the search's window), so that even a
-scanner that reads everything it is given reads no more than the budget can
-pay for. This holds for the built-in scan and for an injected one.
+scanner that reads everything it is given reads, **in each call**, no more
+than the budget can still pay for. This holds for the built-in scan and for an
+injected one. It bounds a call to the scanner, not their sum: a scanner may
+stop early, and one that always stops at once is asked again at the next
+position, so one that also reads all it is given does unmetered work of up to
+that bound at every position walked. The built-in scan reads at most one
+32-byte chunk past where it stops.
 
 The contract of an implementation:
 - the landing is at or after the offset, at most the limit beyond it, not past
@@ -1231,8 +1236,8 @@ For the start skip (§5.2):
 |---|---|---|
 | The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts. The first of each case's three texts, and the long-run texts, are also run under every smaller step, decode-step and live-thread limit (a sample of them when the use is above 800); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
 | The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
-| An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit |
-| A scanner is handed no more than the budget pays for | A recording scanner under a small step budget, on both routes; a skip that ignores the budget and one that hands over the whole window as negative controls | `tested` (`skip_tests.rs`, `conformance`) |
+| An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit | `tested` (`skip_tests.rs`, `conformance`) |
+| A scanner is handed no more than the budget pays for | A recording scanner under a small step budget, on both routes; a skip that ignores the budget and one that hands over the whole window as negative controls | `tested` (`skip_tests.rs`, `hostile.rs`) |
 
 The sweep does not take the workspace, output or result budgets, which the
 skip cannot move: the workspace is admitted before the search; the one charge
