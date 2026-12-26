@@ -387,6 +387,14 @@ non-durable state this spec replaces.
   barely affects depth (Q1), but it distorts the oldest age that back
   pressure compares (Q3). Should the cutoff be shorter, or should Q3 look
   at when runs last *started* instead?
+- Shared-commit detection compares only branch refs present in the
+  clone. If a merged branch was deleted on GitHub and the clone has
+  pruned it, a carried copy of its commits goes unnoticed. The damage is
+  limited, because `release` requires the branch to contain `origin/main`:
+  once main is merged in, changes already on main drop out of the PR's
+  diff, and only history is duplicated. Asking GitHub about every own
+  commit would close the gap, at a cost that grows with commit count. Is
+  that worth it?
 - Should F1 be enforced by the metadata contracts on PRs that touch
   `.github/workflows/`? That check is local to such PRs, not global.
 - If the owner later pays for Actions, the room threshold changes; §2's
