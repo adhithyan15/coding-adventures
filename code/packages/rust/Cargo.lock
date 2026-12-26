@@ -6450,6 +6450,14 @@ name = "device-driver-framework"
 version = "0.1.0"
 
 [[package]]
+name = "device-identity"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "usb-wire",
+]
+
+[[package]]
 name = "device-physics"
 version = "0.1.0"
 

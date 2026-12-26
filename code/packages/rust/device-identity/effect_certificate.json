@@ -1,0 +1,72 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/device-identity",
+  "source_digest": "b1b79c8223e4c54dc28d55acff9a0f65c10bd7642d6fd7940585a8d2539ec65a",
+  "manifest_digest": "c7e2e2a05bc1f3790345a17bc727074b2a5e333fc4a2bdbaff9de1960cbd1337",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new(text: &str) -> Result<Self, TextError>",
+      "effects": []
+    },
+    {
+      "name": "cut",
+      "signature": "pub fn cut(text: &str) -> Self",
+      "effects": []
+    },
+    {
+      "name": "as_str",
+      "signature": "pub fn as_str(&self) -> &str",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(serial: BoundedText) -> Self",
+      "effects": []
+    },
+    {
+      "name": "expose",
+      "signature": "pub fn expose(&self) -> &str",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(address: DeviceAddress) -> Self",
+      "effects": []
+    },
+    {
+      "name": "apply_device_id",
+      "signature": "pub fn apply_device_id(&mut self, id: &DeviceId1284)",
+      "effects": []
+    },
+    {
+      "name": "bytes",
+      "signature": "pub fn bytes(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "fingerprint",
+      "signature": "pub fn fingerprint(&self, key: &dyn KeyedHash) -> Option<DeviceFingerprint>",
+      "effects": []
+    },
+    {
+      "name": "parse_device_id",
+      "signature": "pub fn parse_device_id(text: &[u8]) -> Result<DeviceId1284, IdError>",
+      "effects": []
+    },
+    {
+      "name": "parse_truncated_device_id",
+      "signature": "pub fn parse_truncated_device_id(text: &[u8]) -> Result<DeviceId1284, IdError>",
+      "effects": []
+    },
+    {
+      "name": "parse_device_id_response",
+      "signature": "pub fn parse_device_id_response(response: &[u8]) -> Result<DeviceId1284, IdError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

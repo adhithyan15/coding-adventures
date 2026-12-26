@@ -1,0 +1,12 @@
+[package]
+name = "device-identity"
+version = "0.1.0"
+edition = "2021"
+description = "What a device says it is: identity, bounded text, a redacted serial and IEEE 1284 fields"
+license = "MIT"
+
+[dependencies]
+usb-wire = { path = "../usb-wire" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
