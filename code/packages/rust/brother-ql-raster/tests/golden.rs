@@ -51,9 +51,12 @@ fn the_observed_idle_reply_is_ready_on_62mm() {
     let status = parse_status(&observed).unwrap();
     assert_eq!(status, idle_status(62));
     assert_eq!(encode_status(&status), observed);
-    let common = to_printer_status(&status);
+    let common = to_printer_status(&status, &ModelLimits::QL_800);
     assert!(common.is_ready());
-    assert_eq!(common.loaded_media, media_continuous(62));
+    assert_eq!(
+        common.loaded_media,
+        media_continuous(62, &ModelLimits::QL_800)
+    );
 }
 
 #[test]

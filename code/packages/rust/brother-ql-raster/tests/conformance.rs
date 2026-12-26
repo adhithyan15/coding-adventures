@@ -141,3 +141,25 @@ fn all_six_media_are_published() {
     ];
     assert_eq!(got, want);
 }
+
+/// The loaded roll is described in the given model's lengths, by the free
+/// functions and by the dialect alike, so that the two can be compared.
+#[test]
+fn a_non_default_model_describes_the_roll_its_way() {
+    let model = ModelLimits {
+        min_lines: 200,
+        max_lines: 2_000,
+        ..ModelLimits::QL_800
+    };
+    let published = Ql800::new(model).capabilities(&identity()).media.resolved;
+    let mine = media_continuous(62, &model).unwrap();
+    assert!(published.iter().any(|r| r.media == mine));
+    assert_ne!(
+        Some(&mine),
+        media_continuous(62, &ModelLimits::QL_800).as_ref()
+    );
+    let loaded = to_printer_status(&idle_status(62), &model).loaded_media;
+    assert_eq!(loaded, Some(mine));
+    let report = Ql800::new(model).interpret(&idle_status(62), JobPhase::Preflight);
+    assert_eq!(report.status.loaded_media, loaded);
+}

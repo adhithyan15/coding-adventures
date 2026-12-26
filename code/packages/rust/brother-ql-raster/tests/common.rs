@@ -46,7 +46,7 @@ pub fn media(width_mm: u8) -> printer_dialect::ResolvedMedia {
         .media
         .resolved
         .into_iter()
-        .find(|r| Some(&r.media) == media_continuous(width_mm).as_ref())
+        .find(|r| Some(&r.media) == media_continuous(width_mm, &ModelLimits::QL_800).as_ref())
         .unwrap()
 }
 

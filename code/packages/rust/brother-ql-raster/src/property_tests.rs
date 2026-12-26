@@ -694,7 +694,7 @@ fn ql_p6_every_error_value_stops() {
             let mut s = idle_status(62);
             s.errors = ErrorSet(bits);
             let parsed = parse_status(&encode_status(&s)).unwrap();
-            parsed.errors.0 != bits || to_printer_status(&parsed).is_ready()
+            parsed.errors.0 != bits || to_printer_status(&parsed, &MODEL).is_ready()
         })
     }
     assert_eq!(lost(), None);

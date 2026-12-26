@@ -226,8 +226,8 @@ fn a_medium_the_printer_does_not_have_is_refused() {
             Err(DialectError::UnsupportedMedia)
         ));
     }
-    assert_eq!(media_continuous(0), None);
-    assert_eq!(media_continuous(255), None);
+    assert_eq!(media_continuous(0, &ModelLimits::QL_800), None);
+    assert_eq!(media_continuous(255, &ModelLimits::QL_800), None);
 }
 
 #[test]
@@ -424,7 +424,9 @@ fn every_status_field_value_round_trips() {
         }
     }
     assert!(idle_status(0).media.is_none());
-    assert!(to_printer_status(&idle_status(0)).loaded_media.is_none());
+    assert!(to_printer_status(&idle_status(0), &ModelLimits::QL_800)
+        .loaded_media
+        .is_none());
 }
 
 /// A reply cut at any offset, and another right behind it: the second is

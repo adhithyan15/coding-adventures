@@ -20,7 +20,7 @@ let mut reply = encode_status(&idle_status(62));
 let framed = dialect.frame_status(&reply);
 assert_eq!(framed.consumed, 32);
 reply[8] = 0x01; // no media
-assert!(!to_printer_status(&parse_status(&reply).unwrap()).is_ready());
+assert!(!to_printer_status(&parse_status(&reply).unwrap(), &ModelLimits::QL_800).is_ready());
 ```
 
 `QlGate` is the matching `ValidatorFactory`: `brother-ql-lang`'s validator,

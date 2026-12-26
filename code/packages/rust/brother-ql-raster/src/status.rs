@@ -3,7 +3,7 @@
 //! The byte-level parser is `brother-ql-lang`'s (one parser of untrusted
 //! device bytes, not two); this module names the fields.
 
-use brother_ql_lang::parse_status as parse_bytes;
+use brother_ql_lang::{parse_status as parse_bytes, ModelLimits};
 use printer_model::{DeviceState, PrinterStatus, Reason, ReasonKind, Severity, VendorStatus};
 
 use crate::media_continuous;
@@ -212,7 +212,7 @@ pub fn idle_status(width_mm: u8) -> QlStatus {
 
 /// The common status. A cooling notification adds a warning only for this
 /// reply; the dialect remembers it until the printer says it has finished.
-pub fn to_printer_status(s: &QlStatus) -> PrinterStatus {
+pub fn to_printer_status(s: &QlStatus, model: &ModelLimits) -> PrinterStatus {
     let mut status = PrinterStatus::default();
     for (bit, &kind) in REASONS.iter().enumerate() {
         let unused = [3, 6, 7, 11, 13].contains(&bit) && flawed!(unused_bits_masked);
@@ -245,7 +245,7 @@ pub fn to_printer_status(s: &QlStatus) -> PrinterStatus {
     status.loaded_media = s
         .media
         .filter(|m| m.kind == MediaKind::Continuous)
-        .and_then(|m| media_continuous(m.width_mm));
+        .and_then(|m| media_continuous(m.width_mm, model));
     status.vendor = VendorStatus::new("brother-ql", &s.raw);
     status
 }

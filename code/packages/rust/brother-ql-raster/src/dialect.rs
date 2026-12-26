@@ -18,7 +18,7 @@ use printer_model::{
 };
 
 use crate::encoder::{padded, Layout, QlEncoder, INVALIDATE};
-use crate::status::{to_printer_status, MediaKind, Notification, Phase, QlStatus, StatusKind};
+use crate::status::{to_printer_status, Notification, Phase, QlStatus, StatusKind};
 use crate::{parse_status, DPI, LINE_BYTES, MODEL_QL800, STATUS_BYTES, WIDTHS};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -71,9 +71,10 @@ fn roll(width_mm: u8, model: &ModelLimits) -> Option<(Media, u16, u16)> {
     })
 }
 
-/// A continuous roll of a width the QL-800 takes.
-pub fn media_continuous(width_mm: u8) -> Option<Media> {
-    roll(width_mm, &ModelLimits::QL_800).map(|r| r.0)
+/// A continuous roll of this width, in the lengths of `model`; `None` if the
+/// model, or this encoder, does not take it.
+pub fn media_continuous(width_mm: u8, model: &ModelLimits) -> Option<Media> {
+    roll(width_mm, model).map(|r| r.0)
 }
 
 /// The status request: flush, reset, ask.
@@ -338,13 +339,7 @@ impl StreamDialect for Ql800 {
             Notification::CoolingFinished => self.cooling = false,
             _ => {}
         }
-        let mut status = to_printer_status(frame);
-        // The loaded roll in this model's lengths, to compare with its media.
-        status.loaded_media = frame
-            .media
-            .filter(|m| m.kind == MediaKind::Continuous)
-            .and_then(|m| roll(m.width_mm, &self.model))
-            .map(|r| r.0);
+        let mut status = to_printer_status(frame, &self.model);
         if self.cooling {
             status.reasons.insert(Reason {
                 kind: ReasonKind::Cooling,
