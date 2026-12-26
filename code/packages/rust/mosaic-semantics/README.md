@@ -67,17 +67,22 @@ U+E0080 to U+E00FF, U+E01F0 to U+E0FFF), U+034F, U+17B4, U+17B5 and U+16FE4;
 every private-use character (an icon is named by its own label, never by a
 font glyph); a
 leading mark; a ninth mark in a row; a variation selector that is not the only
-one, directly after a visible non-mark; and a Hangul filler or blank braille
-cell next to another character that shows nothing.
+one, directly after a visible non-mark; a Hangul filler, blank braille cell or
+blank note head next to another character that shows nothing, marks aside;
+U+FFFC; white space at either end; and two white space characters in a row.
 
 **What a name can still carry unseen.** A name is not proof that nothing is
 hidden in it:
 
-- each place a joiner is allowed has three states (none, ZWJ or ZWNJ);
+- each place a joiner is allowed has three states (none, ZWJ or ZWNJ), and
+  where it stands within a run of marks is another choice;
 - each visible character may carry one variation selector, up to eight bits,
   so a long name can still spell a long message;
-- unassigned code points, and the different widths of space, are accepted
-  after a visible character.
+- each base may carry up to eight marks, some of which draw next to nothing;
+- one blank letter (Hangul filler, blank braille cell, blank note head) may
+  stand between visible characters;
+- unassigned code points, and the different widths of a single space, are
+  accepted between visible characters.
 
 Narrowing the joiners or selectors to particular scripts would refuse honest
 names. A surface that shows names to an agent must treat them as untrusted
