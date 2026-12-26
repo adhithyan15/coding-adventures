@@ -22,8 +22,17 @@ pub struct ParsedSkill {
     /// Generated typed agent manifest.
     pub manifest: AgentManifest,
     /// Sorted and deduplicated Deno permission arguments. `--allow-net` names
-    /// only the `net:connect` targets, each an exact `name:port`. A `~/` path
-    /// is in the manifest but in no flag, because Deno does not expand `~`.
+    /// only the `net:connect` targets, each an exact `name:port`.
+    ///
+    /// A `~/` path is accepted and is in the manifest, but gets no flag,
+    /// because Deno does not expand `~`. A launcher that wants to grant it
+    /// must:
+    ///
+    /// 1. expand `~` from the operator's home, never from a value the agent or
+    ///    the skill can set;
+    /// 2. then re-validate the result: refuse a comma in the expanded path,
+    ///    which would split Deno's list, and refuse a home of `/`, which would
+    ///    grant the whole disk.
     pub deno_permissions: Vec<String>,
 }
 
@@ -89,6 +98,15 @@ pub enum SkillParseError {
     DuplicateTool(String),
     /// The same capability was declared more than once.
     DuplicateCapability(String),
+    /// Two capabilities that are acceptable alone but not in one skill.
+    ConflictingCapabilities {
+        /// The capability that cannot be granted, as `category:action:target`.
+        refused: String,
+        /// The capability it conflicts with.
+        other: String,
+        /// Why the two cannot be held together.
+        reason: &'static str,
+    },
 }
 
 impl Display for SkillParseError {
@@ -164,11 +182,12 @@ impl Display for SkillParseError {
                 write!(formatter, "invalid SKILL.md capability: {value}")
             }
             Self::UnsupportedCapability(value) => {
-                let mut parts = value.split(':');
+                let mut parts = value.splitn(3, ':');
                 let category = parts.next().unwrap_or_default();
                 let action = parts.next().unwrap_or_default();
+                let target = parts.next().unwrap_or_default();
                 write!(formatter, "unsupported SKILL.md capability: {value}")?;
-                match unsupported_reason(category, action) {
+                match unsupported_reason(category, action, target) {
                     Some(reason) => write!(formatter, " ({reason})"),
                     None => Ok(()),
                 }
@@ -176,6 +195,14 @@ impl Display for SkillParseError {
             Self::DuplicateCapability(value) => {
                 write!(formatter, "duplicate SKILL.md capability: {value}")
             }
+            Self::ConflictingCapabilities {
+                refused,
+                other,
+                reason,
+            } => write!(
+                formatter,
+                "conflicting SKILL.md capabilities: {refused} with {other} ({reason})"
+            ),
         }
     }
 }
@@ -654,7 +681,7 @@ fn parse_capabilities(
         }
         // Refused, not silently dropped: a declaration that grants nothing
         // would mislead its author and whoever signs the manifest.
-        if unsupported_reason(category, action).is_some() {
+        if unsupported_reason(category, action, target).is_some() {
             return Err(SkillParseError::UnsupportedCapability(format!(
                 "{category}:{action}:{target}"
             )));
@@ -681,7 +708,72 @@ fn parse_capabilities(
         });
     }
     capabilities.sort();
+    refuse_conflicts(&capabilities)?;
     Ok(capabilities)
+}
+
+/// Refuse grants that are only dangerous together.
+///
+/// ```text
+///   env:read:X  + any proc:exec        Deno lets X be set, and the program
+///                                      inherits it, so X steers the program
+///   fs:write:D  + proc:exec:D/...      the skill can replace the program
+/// ```
+///
+/// The second rule sees only absolute paths as written. It cannot resolve a
+/// bare program name, a `~/` directory or a symbolic link.
+fn refuse_conflicts(capabilities: &[Capability]) -> Result<(), SkillParseError> {
+    let holding = |category: &'static str, action: &'static str| {
+        capabilities.iter().filter(move |capability| {
+            capability.category == category && capability.action == action
+        })
+    };
+    let conflict = |refused: &Capability, other: &Capability, reason| {
+        let name = |c: &Capability| format!("{}:{}:{}", c.category, c.action, c.target);
+        Err(SkillParseError::ConflictingCapabilities {
+            refused: name(refused),
+            other: name(other),
+            reason,
+        })
+    };
+    // No list of dangerous variable names: any of them may steer some program.
+    if let (Some(variable), Some(program)) = (
+        holding("env", "read").next(),
+        holding("proc", "exec").next(),
+    ) {
+        return conflict(
+            variable,
+            program,
+            "the environment grant would also steer the programs it runs",
+        );
+    }
+    for program in holding("proc", "exec") {
+        if let Some(directory) =
+            holding("fs", "write").find(|write| path_contains(&write.target, &program.target))
+        {
+            return conflict(
+                program,
+                directory,
+                "the skill could replace the program it runs",
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Whether the absolute `path` is `directory` or lies below it, comparing whole
+/// components, so that `/srv/tools` does not contain `/srv/toolsmith`.
+fn path_contains(directory: &str, path: &str) -> bool {
+    let (Some(directory), Some(path)) = (directory.strip_prefix('/'), path.strip_prefix('/'))
+    else {
+        return false;
+    };
+    let mut below = path.split('/');
+    directory
+        .strip_suffix('/')
+        .unwrap_or(directory)
+        .split('/')
+        .all(|component| below.next() == Some(component))
 }
 
 fn valid_capability(category: &str, action: &str) -> bool {
@@ -698,7 +790,7 @@ fn valid_capability(category: &str, action: &str) -> bool {
     )
 }
 
-/// Why a skill cannot be granted `category:action`, or `None` if it can.
+/// Why a skill cannot be granted `category:action:target`, or `None` if it can.
 ///
 /// Every pair here is in the taxonomy, so a hand-written manifest may still
 /// name it. A skill may not, because the only Deno flag for it grants more
@@ -710,14 +802,19 @@ fn valid_capability(category: &str, action: &str) -> bool {
 ///   proc:signal   --allow-run              executing the program
 ///   proc:fork     --allow-run              executing the program
 ///   env:write     --allow-env              reading the variable
+///   env:read:LD_* --allow-env              setting what the dynamic loader
+///   env:read:DYLD_*                        of a child process will load
 ///   fs:list       --allow-read             reading file contents
 ///   fs:create     --allow-write            overwriting and removing
 ///   fs:delete     --allow-write            creating and overwriting
 ///   ffi:*         --allow-ffi              anything at all: native code runs
 ///                                          outside Deno's sandbox
 /// ```
-fn unsupported_reason(category: &str, action: &str) -> Option<&'static str> {
+fn unsupported_reason(category: &str, action: &str, target: &str) -> Option<&'static str> {
     match (category, action) {
+        ("env", "read") if target.starts_with("LD_") || target.starts_with("DYLD_") => {
+            Some("the dynamic loader reads it, and the grant also lets it be set")
+        }
         ("net", "listen") => Some("skills cannot listen yet"),
         ("proc", "fork" | "signal") => Some("Deno can only grant executing a program"),
         ("env", "write") => Some("Deno cannot grant writing a variable without reading it"),
@@ -745,13 +842,40 @@ fn valid_skill_target(category: &str, target: &str) -> bool {
 }
 
 /// Characters that could turn one name into a pattern or a list, or that a
-/// reader cannot see. `\` is refused because Windows reads it as a separator,
-/// which would hide a `..` component from the check below.
+/// reader cannot see. Exactly these are refused:
+///
+/// - `* ? [ ] { }` (patterns), `,` (a list) and `\` (Windows reads it as a
+///   separator, which would hide a `..` component from the check below);
+/// - control characters (Unicode category Cc);
+/// - the invisible format and separator characters in [`is_invisible`].
+///
+/// Other non-ASCII text passes, including look-alike letters, so this is not a
+/// defence against every name that reads like another.
 fn has_pattern_or_control(target: &str) -> bool {
     target.chars().any(|character| {
         matches!(character, '*' | '?' | '[' | ']' | '{' | '}' | ',' | '\\')
             || character.is_control()
+            || is_invisible(character)
     })
+}
+
+/// Characters that draw nothing or reorder what is around them, so that the
+/// name a reviewer sees is not the name that is granted. `char::is_control`
+/// covers none of them.
+fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{ad}'                     // soft hyphen
+        | '\u{61c}'                  // Arabic letter mark
+        | '\u{180e}'                 // Mongolian vowel separator
+        | '\u{200b}'..='\u{200f}'     // zero width, left and right marks
+        | '\u{2028}'..='\u{202e}'     // line separators, bidi embed and override
+        | '\u{2060}'..='\u{2064}'     // word joiner, invisible operators
+        | '\u{2066}'..='\u{206f}'     // bidi isolates, deprecated formats
+        | '\u{feff}'                 // zero width no-break space
+        | '\u{fff9}'..='\u{fffb}'     // interlinear annotation
+        | '\u{e0000}'..='\u{e007f}'   // tags
+    )
 }
 
 /// Whether every `/`-separated component names something: none is empty, `.`
@@ -768,11 +892,13 @@ fn plain_components(path: &str) -> bool {
 ///   *, git*                          NO    more than one program
 ///   ./run.sh, bin/git, ~/bin/git     NO    relative: depends on where it runs
 ///   git status                       NO    a command line, not a program
+///   g\u{456}t (Cyrillic)               NO    not printable ASCII
 ///   /usr/bin/, /usr/../bin/sh        NO    not one plain file path
 /// ```
 fn valid_program(target: &str) -> bool {
+    // `is_ascii_graphic` is printable ASCII without the space.
     if has_pattern_or_control(target)
-        || target.chars().any(char::is_whitespace)
+        || !target.bytes().all(|byte| byte.is_ascii_graphic())
         || target.contains("..")
     {
         return false;
@@ -805,11 +931,15 @@ fn valid_variable_name(target: &str) -> bool {
 ///   cache, ./cache, ~alice/x              NO    relative to something unstated
 ///   /a/../b, /a/./b, /a//b                NO    spells some other path
 ///   /var/*.log                            NO    a pattern
+///   /proc, /sys/x, /dev/sda               NO    kernel and device interfaces
 /// ```
 ///
 /// A grant on a directory covers everything below it. The parser has no
-/// filesystem, so it cannot tell that an absolute path happens to be a home
-/// directory, or where a symbolic link leads.
+/// filesystem, so it cannot tell that an absolute path such as `/home/alice`
+/// is a home directory, or where a symbolic link leads.
+///
+/// `/proc`, `/sys` and `/dev` are not files: through them a process reaches
+/// the whole disk (`/proc/self/root`), other processes and raw devices.
 fn valid_fs_path(target: &str) -> bool {
     let Some(path) = target
         .strip_prefix('/')
@@ -817,7 +947,11 @@ fn valid_fs_path(target: &str) -> bool {
     else {
         return false;
     };
-    !has_pattern_or_control(target) && plain_components(path.strip_suffix('/').unwrap_or(path))
+    let system =
+        target.starts_with('/') && matches!(path.split('/').next(), Some("proc" | "sys" | "dev"));
+    !system
+        && !has_pattern_or_control(target)
+        && plain_components(path.strip_suffix('/').unwrap_or(path))
 }
 
 /// Lower the declared capabilities into Deno permission flags.
@@ -837,9 +971,14 @@ fn valid_fs_path(target: &str) -> bool {
 ///                                 port, and a connect grant already resolves
 ///                                 its own host name
 ///   proc:exec:git                 --allow-run=git
-///   env:read:HOME                 --allow-env=HOME (Deno also lets it be set)
+///   env:read:HOME                 --allow-env=HOME (Deno also lets it be set
+///                                 and deleted, and child processes inherit
+///                                 the value)
 ///   anything else                 nothing
 /// ```
+///
+/// The duties of a launcher that grants a `~/` path are listed on
+/// [`ParsedSkill::deno_permissions`].
 fn deno_permissions(capabilities: &[Capability]) -> Vec<String> {
     let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for capability in capabilities {
@@ -1107,12 +1246,11 @@ mod tests {
     #[test]
     fn taxonomy_permissions_cover_every_mapped_category() {
         let source = skill_with_capabilities(
-            "- fs:read:/srv/data\n- fs:write:/srv/out\n- net:connect:example.com:443\n- proc:exec:git\n- env:read:HOME\n- stdin:read:stdin\n- stdout:write:stdout\n- time:sleep:clock\n",
+            "- fs:read:/srv/data\n- fs:write:/srv/out\n- net:connect:example.com:443\n- proc:exec:git\n- stdin:read:stdin\n- stdout:write:stdout\n- time:sleep:clock\n",
         );
         assert_eq!(
             parse_skill(&source).unwrap().deno_permissions,
             [
-                "--allow-env=HOME",
                 "--allow-net=example.com:443",
                 "--allow-read=/srv/data",
                 "--allow-run=git",
@@ -1364,6 +1502,154 @@ mod tests {
                 SkillParseError::UnsupportedCapability(capability.to_string()).to_string(),
                 format!("unsupported SKILL.md capability: {capability} ({reason})")
             );
+        }
+    }
+
+    /// The message of the refusal for a skill that declares `bullets`.
+    fn refusal(bullets: &str) -> String {
+        match parse_skill(&skill_with_capabilities(bullets)) {
+            Ok(skill) => panic!("{bullets:?} was accepted: {:?}", skill.deno_permissions),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_dynamic_loader_variable_is_never_granted() {
+        for name in ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES"] {
+            assert_eq!(
+                refusal(&format!("- `env:read:{name}`\n")),
+                format!(
+                    "unsupported SKILL.md capability: env:read:{name} (the dynamic loader reads it, and the grant also lets it be set)"
+                )
+            );
+        }
+        // Only the prefix is special.
+        assert_eq!(flags_for("env:read:OLD_PATH"), ["--allow-env=OLD_PATH"]);
+    }
+
+    #[test]
+    fn a_skill_that_runs_programs_gets_no_environment_grant() {
+        // In either order: the rule is about the skill, not the line.
+        for bullets in [
+            "- env:read:HOME\n- proc:exec:git\n",
+            "- proc:exec:/usr/bin/git\n- env:read:HOME\n",
+        ] {
+            let message = refusal(bullets);
+            assert!(
+                message.starts_with(
+                    "conflicting SKILL.md capabilities: env:read:HOME with proc:exec:"
+                ),
+                "{message}"
+            );
+            assert!(
+                message.ends_with("(the environment grant would also steer the programs it runs)")
+            );
+        }
+        assert_eq!(flags_for("env:read:HOME"), ["--allow-env=HOME"]);
+        assert_eq!(flags_for("proc:exec:git"), ["--allow-run=git"]);
+    }
+
+    #[test]
+    fn a_kernel_or_device_path_is_refused() {
+        for path in [
+            "/proc",
+            "/proc/",
+            "/proc/self/root",
+            "/sys",
+            "/sys/x",
+            "/dev",
+            "/dev/sda",
+        ] {
+            assert_invalid_target("fs:read", path);
+            assert_invalid_target("fs:write", path);
+        }
+        // Whole components are compared, and only from the root.
+        for path in ["/procfoo", "/system", "/devices/a", "/srv/dev", "~/dev"] {
+            parse_skill(&skill_with_capabilities(&format!("- fs:read:{path}\n")))
+                .unwrap_or_else(|error| panic!("{path}: {error}"));
+        }
+    }
+
+    #[test]
+    fn an_invisible_character_is_refused() {
+        for character in [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{180e}',
+            '\u{200b}',
+            '\u{200d}',
+            '\u{200e}',
+            '\u{2028}',
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{feff}',
+            '\u{e0041}',
+        ] {
+            let path = format!("/srv/a{character}b");
+            assert_invalid_target("fs:read", &path);
+            assert_invalid_target("fs:write", &path);
+            assert_invalid_target("proc:exec", &format!("gi{character}t"));
+        }
+        // Visible non-ASCII stays a legal file name.
+        assert_eq!(
+            flags_for("fs:read:/srv/caf\u{e9}"),
+            ["--allow-read=/srv/caf\u{e9}"]
+        );
+    }
+
+    #[test]
+    fn an_exec_target_is_printable_ascii() {
+        for target in ["g\u{456}t", "/usr/bin/caf\u{e9}", "\u{ff47}it"] {
+            assert_invalid_target("proc:exec", target);
+        }
+    }
+
+    #[test]
+    fn a_skill_cannot_write_over_a_program_it_runs() {
+        for (directory, program) in [
+            ("/srv/tools", "/srv/tools/run"),
+            ("/srv/tools/", "/srv/tools/bin/run"),
+            ("/srv/tools/run", "/srv/tools/run"),
+        ] {
+            let message = refusal(&format!("- fs:write:{directory}\n- proc:exec:{program}\n"));
+            assert_eq!(
+                message,
+                format!(
+                    "conflicting SKILL.md capabilities: proc:exec:{program} with fs:write:{directory} (the skill could replace the program it runs)"
+                )
+            );
+        }
+        // A sibling that shares a prefix, a read grant and a bare name are not
+        // caught by this rule.
+        for bullets in [
+            "- fs:write:/srv/tools\n- proc:exec:/srv/toolsmith\n",
+            "- fs:write:/srv/tools/out\n- proc:exec:/srv/tools/run\n",
+            "- fs:read:/srv/tools\n- proc:exec:/srv/tools/run\n",
+            "- fs:write:/srv/tools\n- proc:exec:git\n",
+        ] {
+            parse_skill(&skill_with_capabilities(bullets))
+                .unwrap_or_else(|error| panic!("{bullets:?}: {error}"));
+        }
+    }
+
+    #[test]
+    fn a_skill_with_only_home_paths_gets_no_flags() {
+        let source = skill_with_capabilities("- fs:read:~/notes\n- fs:write:~/notes/out\n");
+        let skill = parse_skill(&source).unwrap();
+        assert!(skill.deno_permissions.is_empty());
+        assert_eq!(skill.manifest.capabilities.len(), 2);
+    }
+
+    #[test]
+    fn a_capability_is_case_sensitive() {
+        for capability in ["FS:read:/x", "fs:READ:/x"] {
+            assert!(matches!(
+                parse_skill(&skill_with_capabilities(&format!("- {capability}\n"))),
+                Err(SkillParseError::InvalidCapability(_))
+            ));
         }
     }
 

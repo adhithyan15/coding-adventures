@@ -211,13 +211,30 @@ flag that fits it, or is refused.
 | `fs:read` | an absolute path, or a path below `~/` | `--allow-read` |
 | `fs:write` | the same | `--allow-write` |
 | `proc:exec` | one program name, or its absolute path | `--allow-run` |
-| `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*` | `--allow-env` |
+| `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*`, not starting `LD_` or `DYLD_` | `--allow-env` |
 
-An `fs` target may not be `/` or `~`, may not have an empty, `.` or `..`
-component, and may not contain a wildcard. A `proc:exec` target may not contain
-a wildcard, `..` or whitespace, and is not a relative path. No target may hold a
-comma, a backslash or a control character. A `~/` path stays in the manifest but
-reaches no flag: Deno does not expand `~`, so a launcher has to expand it first.
+An `fs` target may not be `/` or a bare `~`, may not have an empty, `.` or `..`
+component, may not contain a wildcard, and may not be at or below `/proc`,
+`/sys` or `/dev`. The parser cannot detect that an absolute path such as
+`/home/alice` is a home directory. A `proc:exec` target is printable ASCII,
+may not contain a wildcard, `..` or whitespace, and is not a relative path. No
+target may hold a comma, a backslash, a control character or an invisible format
+character (bidi controls, zero-width characters and the like).
+
+A `~/` path is accepted and stays in the manifest but reaches no flag, because
+Deno does not expand `~`. A launcher that wants to grant it must:
+
+- expand `~` from the operator's home, never from a value the agent or skill can
+  set;
+- then re-validate the result: refuse a comma in the expanded path, which would
+  split Deno's list, and refuse a home of `/`, which would grant the whole disk.
+
+Two combinations are refused, though each half is acceptable alone:
+
+| Refused together | Because |
+|---|---|
+| any `env:read` and any `proc:exec` | the variable can be set, and the program inherits it |
+| `fs:write:<dir>` and `proc:exec:<path at or below dir>` | the skill could replace the program it runs |
 
 These are refused, each because its only flag grants more:
 
@@ -232,12 +249,17 @@ These are refused, each because its only flag grants more:
 Deno limits remain that no projection can remove, and a launcher must not treat
 the flags as the whole boundary:
 
-- `env:read` also lets the agent set the variable inside its process.
+- `env:read` also lets the agent set and delete the variable, and child
+  processes inherit the value.
 - `fs:write` also allows removing and renaming.
 - A directory grant covers everything below it, and the parser cannot tell that
   a path is a home directory or a symbolic link.
-- `proc:exec` runs the program with its own authority, not the agent's, and the
-  parser does not check that the skill cannot write to that program.
+- `proc:exec` runs the program with its own authority, not the agent's. The
+  parser does not resolve a bare program name, a `~/` directory or a symbolic
+  link, so it cannot always tell that the skill can write to that program.
+- Naming a shell, an interpreter or a general-purpose tool (`sh`, `bash`,
+  `env`, `deno`, `git`, `find`) in `proc:exec` effectively grants unrestricted
+  execution, so reviewers must treat such a skill as fully trusted.
 
 Time and standard-stream capabilities remain manifest declarations but do not
 widen Deno OS permissions.

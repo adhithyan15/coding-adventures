@@ -29,19 +29,34 @@ Each target names one thing:
 
 | Capability | Target | Flag |
 |---|---|---|
-| `fs:read`, `fs:write` | an absolute path or a `~/` path; not `/`, not the home directory, no `.`, `..` or empty component, no wildcard | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
-| `proc:exec` | a program name or an absolute path; no wildcard, `..` or whitespace | `--allow-run` |
-| `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*` | `--allow-env` |
+| `fs:read`, `fs:write` | an absolute path or a `~/` path; no `.`, `..` or empty component, no wildcard, nothing at or below `/proc`, `/sys` or `/dev` | `--allow-read`, `--allow-write`; a `~/` path gets no flag |
+| `proc:exec` | a program name or an absolute path, printable ASCII; no wildcard, `..` or whitespace | `--allow-run` |
+| `env:read` | one variable name, `[A-Za-z_][A-Za-z0-9_]*`, not starting `LD_` or `DYLD_` | `--allow-env` |
 
-No target may hold a comma, a backslash or a control character.
+No target may hold a comma, a backslash, a control character or an invisible
+format character (bidi controls, zero-width characters and the like).
+
+A bare `~` is refused and `/` is refused, but the parser cannot detect that an
+absolute path such as `/home/alice` is a home directory.
+
+Two combinations are refused (`ConflictingCapabilities`): any `env:read` in a
+skill that declares `proc:exec`, and a `proc:exec` absolute path that is equal
+to or below one of the skill's `fs:write` directories.
+
+A `~/` path is accepted but gets no Deno flag. A launcher that wants to grant
+it must expand `~` from the operator's home, never from a value the agent or
+skill can set, and then re-validate the result: refuse a comma in the expanded
+path, which would split Deno's list, and refuse a home of `/`, which would
+grant the whole disk.
 
 `proc:fork`, `proc:signal`, `env:write`, `fs:list`, `fs:create`, `fs:delete` and
 every `ffi` action are refused (`UnsupportedCapability`), because the only Deno
 flag for each grants more than it says (D18 lists what).
 
 Some grants are still wider than their words, because Deno cannot narrow them:
-`env:read` also lets the variable be set, `fs:write` also allows removing and
-renaming, and a directory grant covers everything below it.
+`env:read` also lets the variable be set and deleted, and child processes
+inherit the value; `fs:write` also allows removing and renaming; and a
+directory grant covers everything below it.
 
 In the derived flags, `--allow-net` names the `net:connect` targets only. A
 `net:dns` declaration adds nothing, because a port-less entry would allow every
