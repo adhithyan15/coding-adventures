@@ -1166,33 +1166,47 @@ fn every_rewritten_builtin_name_is_refused() {
 }
 
 /// A call the specialiser leaves a call still compiles. The builtin is one the
-/// embedder gives to both engines.
+/// embedder gives to both engines, and each must call it once.
 #[test]
 fn a_builtin_left_as_a_call_still_compiles() {
-    fn with_noop() -> VMCore {
-        let mut vm = VMCore::new();
-        vm.builtins_mut().register("noop", |_| Ok(Value::Null));
-        vm
-    }
     let mut f = IIRFunction::new(
         "main",
         vec![],
         "void",
         vec![
-            ins("call_builtin", None, vec![v("noop")], "void"),
+            ins("call_builtin", None, vec![v("tick")], "void"),
             ins("ret_void", None, vec![], "void"),
         ],
     );
     f.type_status = FunctionTypeStatus::FullyTyped;
     let mut module = module_of(vec![f]);
-    let interpreted = ending(with_noop().execute(&mut module.clone(), "main", &[]));
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let tick = |ticks: &Arc<AtomicUsize>| {
+        let ticks = Arc::clone(ticks);
+        move || {
+            ticks.fetch_add(1, Ordering::SeqCst);
+            Value::Null
+        }
+    };
+    let on_vm = |vm: &mut VMCore| {
+        let call = tick(&ticks);
+        vm.builtins_mut().register("tick", move |_| Ok(call()));
+    };
+
+    let mut reference = VMCore::new();
+    on_vm(&mut reference);
+    let interpreted = ending(reference.execute(&mut module.clone(), "main", &[]));
+    assert_eq!((interpreted.as_str(), ticks.swap(0, Ordering::SeqCst)), ("Ok(Some(Null))", 1));
+
     let backend = GenericCirJit::new();
-    backend.register_builtin("noop", |_| Value::Null);
-    let mut vm = with_noop();
+    let call = tick(&ticks);
+    backend.register_builtin("tick", move |_| call());
+    let mut vm = VMCore::new();
+    on_vm(&mut vm);
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let compiled = ending(jit.execute_with_jit(&mut vm, &mut module, "main", &[]));
-    assert_eq!(interpreted, "Ok(Some(Null))");
     assert_eq!(compiled, interpreted);
+    assert_eq!(ticks.load(Ordering::SeqCst), 1);
     assert_eq!(jit.report().tier(), ExecutionTier::Compiled);
 }
 
