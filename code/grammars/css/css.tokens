@@ -85,6 +85,16 @@ STRING_SQ = /'([^'\\\n]|\\.)*'/ -> STRING
 # Not an escape (an error): a backslash before a newline, or at end of input.
 #
 # Escapes stay as written in the token value. Consumers decode them.
+#
+# KEEP THE ESCAPE LINEAR (CWE-1333). Do not write "1-6 hex digits, optional
+# whitespace" as hex{1,6}ws? where name characters follow: every split of the
+# digits between the escape and the name characters then matches, and a failing
+# match tries them all, exponentially, in backtracking engines. So after the
+# first digit the escape takes more digits only if whitespace ends them; bare
+# digits are read as name characters, which yields the same token. A DIMENSION
+# unit holds no bare digits, so there the escape takes them greedily; nothing
+# follows the unit, so it never backtracks. The digits are spelled out, not
+# written {0,5}, because Ruby's Regexp.linear_time? rejects bounded repetition.
 
 # ============================================================================
 # Numeric Literals and Dimensions
@@ -112,7 +122,7 @@ STRING_SQ = /'([^'\\\n]|\\.)*'/ -> STRING
 # code points and escapes (see "Identifier Code Points and Escapes"), so the
 # old Internet Explorer hack `10px\9` lexes as one (unknown) dimension.
 
-DIMENSION   = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?(?:[a-zA-Z]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))+/
+DIMENSION   = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?(?:[a-zA-Z]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))+/
 PERCENTAGE  = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?%/
 NUMBER      = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/
 
@@ -127,7 +137,7 @@ NUMBER      = /-?[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/
 # Both are tokenized as HASH. The grammar disambiguates based on context.
 # The regex allows any name-char after #.
 
-HASH = /#(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))+/
+HASH = /#(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))+/
 
 # ============================================================================
 # At-Keyword Token
@@ -141,7 +151,7 @@ HASH = /#(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])
 # All at-keywords are tokenized as AT_KEYWORD. The grammar handles the
 # different structures of each at-rule.
 
-AT_KEYWORD = /@-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*/
+AT_KEYWORD = /@-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))*/
 
 # ============================================================================
 # URL Token
@@ -167,7 +177,7 @@ URL_TOKEN = /url\([^)'"]*\)/
 # closing paren and arguments. Must come before IDENT (which would match
 # just the identifier without the paren).
 
-FUNCTION = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*\(/
+FUNCTION = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))*\(/
 
 # ============================================================================
 # CDO / CDC (Legacy HTML Comment Delimiters)
@@ -210,8 +220,8 @@ CDC = "-->"
 
 UNICODE_RANGE = /[Uu]\+[0-9a-fA-F?]{1,6}(-[0-9a-fA-F]{1,6})?/
 
-CUSTOM_PROPERTY = /--(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*/
-IDENT           = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f]))*/
+CUSTOM_PROPERTY = /--(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))*/
+IDENT           = /-?(?:[a-zA-Z_]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))(?:[a-zA-Z0-9_-]|[^\x00-\x7F]|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f]))*/
 
 # ============================================================================
 # Multi-Character Operators

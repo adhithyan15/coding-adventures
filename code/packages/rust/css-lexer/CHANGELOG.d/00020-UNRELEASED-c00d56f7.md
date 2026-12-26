@@ -13,3 +13,7 @@
 - Input that is plain ASCII with no backslash is lexed without the escape and
   non-ASCII branches, so it costs what it did before them.
 
+- Security (CWE-1333): the hex escape pattern first written for this change
+  backtracked exponentially in Ruby and Python. It is now unambiguous, with the
+  same matches. Rust was not affected.
+- A backslash before a raw NUL decodes to U+FFFD.

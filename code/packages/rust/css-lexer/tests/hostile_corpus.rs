@@ -137,6 +137,7 @@ fn escapes_decode_to_code_points() {
         ("a\\\nb", "a\\\nb"),
         ("a\\\rb", "a\\\rb"),
         ("a\\\u{c}b", "a\\\u{c}b"),
+        ("a\\\u{0}b", "a\u{fffd}b"),
     ] {
         assert_eq!(decode_css_escapes(written), decoded, "{written:?}");
     }
@@ -217,5 +218,39 @@ fn property_escaped_identifiers_round_trip() {
         let found = tokens(&written);
         assert_eq!(found.len(), 1, "{written:?}: {found:?}");
         assert_eq!(decode_css_escapes(&found[0].2), name, "{written:?}");
+    }
+}
+
+/// CWE-1333. In a backtracking engine these took exponential time, because a
+/// hex escape could end after any digit. Rust's engine never backtracks, but
+/// the grammar is shared, so the input stays in every port's corpus.
+#[test]
+fn cwe_1333_many_hex_escapes_before_a_failure() {
+    for prefix in ["", "@", "#", "--", "1"] {
+        for unit in ["\\aaaaaa", "\\aaaaaa ", "\\111111"] {
+            let source = format!("{prefix}{}$(", unit.repeat(1_000));
+            assert!(try_tokenize_css(&source).is_err(), "{prefix:?} {unit:?}");
+        }
+    }
+}
+
+/// Where a hex escape ends does not change which token it belongs to.
+#[test]
+fn hex_escapes_of_every_length_stay_in_one_token() {
+    for digits in 1..=8 {
+        for tail in ["", "x", " x", "\r\nx", "1"] {
+            for prefix in ["", "#", "@", "--a", "1"] {
+                let source = format!("{prefix}\\{}{tail}", &"31313131"[..digits]);
+                // A unit cannot hold a bare digit, so a seventh one splits it.
+                if prefix == "1" && digits + usize::from(tail == "1") > 6 {
+                    continue;
+                }
+                // Whitespace ends a token unless the escape consumes it.
+                if digits > 6 && tail.starts_with([' ', '\r']) {
+                    continue;
+                }
+                assert_eq!(tokens(&source).len(), 1, "{source:?}");
+            }
+        }
     }
 }

@@ -41,7 +41,9 @@ pub fn create_css_lexer(source: &str) -> GrammarLexer<'_> {
 /// The two alternatives in `css.tokens` that widen identifiers: one only ever
 /// matches a non-ASCII code point, the other only a backslash.
 const NON_ASCII_BRANCH: &str = r"|[^\x00-\x7F]";
-const ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f])";
+const ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f]))?|[^0-9a-fA-F\n\r\f])";
+/// The same, as written in a DIMENSION unit, which cannot hold a bare digit.
+const UNIT_ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F](?:[0-9a-fA-F])?)?)?)?)?(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f])";
 
 /// The token grammar, without the branches that cannot match `source`.
 ///
@@ -63,7 +65,8 @@ fn narrow_to_ascii(grammar: &mut TokenGrammar) {
         definition.pattern = definition
             .pattern
             .replace(NON_ASCII_BRANCH, "")
-            .replace(ESCAPE_BRANCH, "");
+            .replace(ESCAPE_BRANCH, "")
+            .replace(UNIT_ESCAPE_BRANCH, "");
     }
 }
 
@@ -86,6 +89,7 @@ pub fn try_tokenize_css(source: &str) -> Result<Vec<Token>, LexerError> {
 /// | `\31 23`       | `123`      | hex digits, then one space ends them     |
 /// | `\0000e9x`     | `éx`       | at most six hex digits                   |
 /// | `\0`, `\d800`  | U+FFFD     | zero, surrogates and values > U+10FFFF   |
+/// | `\` then NUL   | U+FFFD     | a raw NUL is replaced too                |
 ///
 /// Text without a backslash is borrowed unchanged. A backslash before a
 /// newline, or at the end, is not an escape and is kept.
@@ -128,7 +132,12 @@ pub fn decode_css_escapes(text: &str) -> Cow<'_, str> {
                 );
             }
             Some(next) => {
-                decoded.push(next);
+                // Input preprocessing turns a NUL into U+FFFD.
+                decoded.push(if next == '\0' {
+                    char::REPLACEMENT_CHARACTER
+                } else {
+                    next
+                });
                 chars.next();
             }
         }
