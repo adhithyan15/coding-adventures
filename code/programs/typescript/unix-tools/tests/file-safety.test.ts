@@ -1054,6 +1054,22 @@ describe.runIf(linux)("split pieces and sizes", () => {
   });
 });
 
+describe.runIf(linux)("R1: the name of a new directory now leads to a file", () => {
+  it("CWE-367/732: cp -R refuses before changing that file's mode", () => {
+    mkdir("src");
+    write("src/a", "a");
+    // Between mkdir and taking hold, swap in a file of ours that is private
+    // already, so that only its kind gives it away.
+    const swapped = faulty(once("pin", "dest", () => {
+      fs.rmdirSync(at("dest"));
+      write("dest", "mine");
+      fs.chmodSync(at("dest"), 0o600);
+    }));
+    expect(() => copyFile(swapped, at("src"), at("dest"), cp({ recursive: true }))).toThrow(/tampered/);
+    expect([mode("dest"), read("dest")]).toEqual([0o600, "mine"]);
+  });
+});
+
 describe.runIf(linux)("a restrictive umask on a directory cp has just made", () => {
   /**
    * The real filesystem, except that the new directory behaves as one made

@@ -242,7 +242,9 @@ const tampered = (label: string): Error =>
  * the caller checks that it is empty before filling it.
  */
 function claim(euid: number, made: Pinned, label: string): void {
-  const { uid, mode } = made.info();
-  if (uid !== euid || (mode & 0o077) !== 0) throw tampered(label);
+  // The kind comes first: the name may by now hold a swapped-in file, and a
+  // chmod would change *that* file's mode before anything else failed.
+  const { kind, uid, mode } = made.info();
+  if (kind !== "dir" || uid !== euid || (mode & 0o077) !== 0) throw tampered(label);
   made.chmod(0o700 | (mode & 0o2000));
 }

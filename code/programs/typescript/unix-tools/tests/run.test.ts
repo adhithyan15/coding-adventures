@@ -487,7 +487,7 @@ describe("a chmod mode that starts with '-'", () => {
     }
     // Remove whatever the owner has, from everyone, then add execute.
     expect(calculateMode("-u+x", 0o754, false)).toBe(0o111);
-    expect(calculateMode("=700", 0o2755, true)).toBe(0o2700);
+    expect(calculateMode("=700", 0o2755, true)).toBe(0o700);
     expect(() => calculateMode("u+ux", 0, false)).toThrow(/invalid mode/);
     expect(() => calculateMode("u+7", 0, false)).toThrow(/invalid mode/);
   });

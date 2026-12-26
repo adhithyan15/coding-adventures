@@ -130,7 +130,7 @@ export interface SymbolicClause {
 /**
  * Parse an octal mode string into a numeric file mode.
  *
- * Octal modes can be 1-4 digits:
+ * Octal modes are 1-4 digits, after any number of leading zeros:
  *
  *     "755"  =>  0o755  (rwxr-xr-x)
  *     "0644" =>  0o644  (rw-r--r--)
@@ -146,8 +146,8 @@ export interface SymbolicClause {
  * ```
  */
 export function parseOctalMode(modeStr: string): number | null {
-  // An octal mode is all digits 0-7, with length 1-4.
-  if (!/^[0-7]{1,4}$/.test(modeStr)) {
+  // Digits 0-7 only, and no more than 07777 once leading zeros are dropped.
+  if (!/^0*[0-7]{1,4}$/.test(modeStr)) {
     return null;
   }
 
@@ -192,27 +192,32 @@ export function parseSymbolicMode(modeStr: string): SymbolicClause[] {
   const invalid = (): Error => new Error(`chmod: invalid mode: '${modeStr}'`);
 
   return modeStr.split(",").flatMap((part): SymbolicClause[] => {
-    // An operator with an octal number: "+111", "-022", "=755".
-    const octal = part.match(/^([+\-=])([0-7]{1,4})$/);
-    if (octal) {
-      const operator = octal[1] as SymbolicClause["operator"];
-      return [{ who: ["u", "g", "o"], operator, permissions: [], numeric: parseInt(octal[2], 8) }];
-    }
-
-    // Who (optional), then one or more actions: "go-w+x", "g=u".
-    // An action copies one of u, g, o, or lists permission letters.
-    const match = part.match(/^([ugoa]*)((?:[+\-=](?:[ugo]|[rwxXst]*))+)$/);
-    if (!match) throw invalid();
+    // Who (optional), then one or more actions: "go-w+x", "g=u". An action
+    // copies one of u, g, o, or lists permission letters. The last one may
+    // instead be an operator with an octal number: "+111", "=755", "+x-022".
+    const match = part.match(/^([ugoa]*)((?:[+\-=](?:[ugo]|[rwxXst]*))*?)([+\-=][0-7]+)?$/);
+    if (!match || (match[2] === "" && match[3] === undefined)) throw invalid();
+    const [, letters, actions, octal] = match;
 
     // Expand 'a', or no who at all, into ['u', 'g', 'o'].
-    const who =
-      match[1] === "" || match[1].includes("a") ? ["u", "g", "o"] : [...new Set(match[1])];
+    const who = letters === "" || letters.includes("a") ? ["u", "g", "o"] : [...new Set(letters)];
 
-    return match[2].match(/[+\-=](?:[ugo]|[rwxXst]*)/g)!.map((action) => ({
-      who,
-      operator: action[0] as SymbolicClause["operator"],
-      permissions: [...action.slice(1)],
-    }));
+    const clauses = (actions.match(/[+\-=](?:[ugo]|[rwxXst]*)/g) ?? []).map(
+      (action): SymbolicClause => ({
+        who,
+        operator: action[0] as SymbolicClause["operator"],
+        permissions: [...action.slice(1)],
+      }),
+    );
+
+    if (octal !== undefined) {
+      // A number names every bit itself, so it takes no "who".
+      const numeric = parseInt(octal.slice(1), 8);
+      if (letters !== "" || numeric > 0o7777) throw invalid();
+      const operator = octal[0] as SymbolicClause["operator"];
+      clauses.push({ who, operator, permissions: [], numeric });
+    }
+    return clauses;
   });
 }
 
@@ -250,7 +255,7 @@ export function applySymbolicClause(
   if (clause.numeric !== undefined) {
     if (clause.operator === "+") return mode | clause.numeric;
     if (clause.operator === "-") return mode & ~clause.numeric;
-    return clause.numeric | (isDirectory ? currentMode & 0o6000 : 0);
+    return clause.numeric; // "=" means exactly this, directory or not
   }
 
   // --- Step 1: Calculate the permission bits to modify -----------------
@@ -307,8 +312,9 @@ export function applySymbolicClause(
           break;
 
         case "t":
-          // Sticky bit -- only meaningful for "other" or "all".
-          bits |= 0o1000;
+          // The sticky bit belongs to "others": "u+t" and "g=t" do nothing
+          // with it, while "o+t", "a+t" and "+t" set it.
+          if (target === "o") bits |= 0o1000;
           break;
       }
     }
@@ -330,15 +336,16 @@ export function applySymbolicClause(
         mode &= ~bits;
         break;
 
-      case "=":
-        // Set exactly: clear the target's bits, then set new ones.
-        // First, clear all permission bits for this target.
-        if (target === "u") mode &= ~0o4700;
-        else if (target === "g") mode &= ~0o2070;
-        else if (target === "o") mode &= ~0o1007;
-        // Then set the new bits.
+      case "=": {
+        // Set exactly: clear the target's bits, then set new ones. A
+        // directory's set-id bits are the exception: they decide who owns
+        // what is created inside, so GNU keeps them unless "s" or "-s" names
+        // them, and "u=rwx" says nothing about them.
+        const owned = { u: 0o4700, g: 0o2070, o: 0o1007 }[target as "u" | "g" | "o"];
+        mode &= ~(isDirectory ? owned & ~0o6000 : owned);
         mode |= bits;
         break;
+      }
     }
   }
 
@@ -377,8 +384,9 @@ export function calculateMode(
   // Try octal first -- it's simpler.
   const octal = parseOctalMode(modeStr);
   if (octal !== null) {
-    // GNU keeps a directory's set-id bits unless the mode spells them out.
-    return isDirectory ? octal | (currentMode & 0o6000) : octal;
+    // GNU keeps a directory's set-id bits unless the mode spells them out,
+    // which a fifth digit does: "755" keeps them, "00755" clears them.
+    return isDirectory && modeStr.length < 5 ? octal | (currentMode & 0o6000) : octal;
   }
 
   // Parse as symbolic mode, all of it, before applying any.

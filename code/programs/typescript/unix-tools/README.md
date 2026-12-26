@@ -112,6 +112,11 @@ The first `--` ends the options even after `chmod`'s mode or `chown`'s owner.
 `chmod -x f` and other modes starting with `-` work, as in GNU: `-R -c -f -v`
 are options, `-r` is the mode "remove read".
 
+`chmod`'s mode arithmetic is compared with a recording of GNU chmod
+(`tests/fixtures/chmod-gnu-oracle.json`); the tests never run the host's chmod.
+To record again on a Linux machine with GNU coreutils:
+`node scripts/record-chmod-oracle.mjs > tests/fixtures/chmod-gnu-oracle.json`.
+
 Those two read options only before that first operand, so a later word starting
 with `-` (before any `--`) is refused: put options first, or write `./-name`.
 `cp`, `mv` and `split` read options anywhere, as GNU does; protect glob results

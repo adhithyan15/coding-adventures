@@ -235,6 +235,37 @@ describe("calculateMode", () => {
   it("should throw for invalid mode strings", () => {
     expect(() => calculateMode("invalid", 0o644, false)).toThrow();
   });
+
+  it("CWE-732: an octal after '=' clears a directory's set-id bits, as GNU does", () => {
+    expect(calculateMode("=755", 0o6755, true)).toBe(0o755);
+    expect(calculateMode("+2542,=624", 0o755, true)).toBe(0o624);
+    // A plain octal mode of four digits or fewer still keeps them...
+    expect(calculateMode("755", 0o6755, true)).toBe(0o6755);
+    // ...and a fifth digit says that the zeros are meant.
+    expect(calculateMode("00755", 0o6755, true)).toBe(0o755);
+  });
+
+  it("CWE-732: a symbolic '=' keeps a directory's set-id bits unless 's' names them", () => {
+    expect(calculateMode("u=rwx,g=rx", 0o6700, true)).toBe(0o6750);
+    expect(calculateMode("u=rwx,g=rx", 0o6700, false)).toBe(0o750);
+    expect(calculateMode("g-s", 0o2755, true)).toBe(0o755);
+  });
+
+  it("sets the sticky bit only when 'who' is empty or includes o or a", () => {
+    for (const word of ["u+t", "g=t", "ug+t"]) {
+      expect([word, calculateMode(word, 0o644, true) & 0o1000]).toEqual([word, 0]);
+    }
+    for (const word of ["+t", "o+t", "a=t", "uo+t"]) {
+      expect([word, calculateMode(word, 0o644, true) & 0o1000]).toEqual([word, 0o1000]);
+    }
+  });
+
+  it("accepts an octal action only without 'who' and at the end of its clause", () => {
+    expect(calculateMode("+x+022", 0o600, false)).toBe(0o733);
+    for (const word of ["u+x+022", "+022+x", "=10000", "a,u"]) {
+      expect(() => calculateMode(word, 0o600, false)).toThrow(/invalid mode/);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
