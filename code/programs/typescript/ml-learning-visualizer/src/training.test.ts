@@ -103,8 +103,10 @@ import { TrainingStabilizersWorkbench } from "./TrainingStabilizersWorkbench.js"
 import { traceTrainingStabilizers } from "./training-stabilizers-lab.js";
 import { TensorBroadcastingWorkbench } from "./TensorBroadcastingWorkbench.js";
 import { traceBroadcastAdd, traceTensorBroadcasting } from "./tensor-broadcasting-lab.js";
-// The CSS the page ships: compiled by the same plugin the build uses.
-import productionCss from "./styles/app.lattice";
+import { join } from "node:path";
+// The CSS the page ships, read from what `vite build` wrote (BUILD runs the
+// build before these tests).
+import { builtStylesheet } from "./built-stylesheet.js";
 import { forwardLayered } from "./layered-network.js";
 import {
   CELSIUS_DATASET,
@@ -182,6 +184,8 @@ import {
   multiHeadAttentionRow,
   traceMultiHeadAttention,
 } from "./multi-head-attention-lab.js";
+
+const productionCss = builtStylesheet(join(__dirname, "../dist"));
 
 describe("training helpers", () => {
   it("reduces MSE loss for a small learning rate", () => {

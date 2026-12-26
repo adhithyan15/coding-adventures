@@ -187,7 +187,9 @@ register("data:text/javascript," + encodeURIComponent(hook));
 // transformer.  (Earlier templates compiled the stylesheet on every page load,
 // which shipped the whole Lattice toolchain to every visitor.)
 //
-//   src/styles/app.lattice --> vite-plugin-lattice (Node) --> CSS in the bundle
+//   src/styles/app.lattice --> vite-plugin-lattice (Node) --> dist/assets/*.css
+//
+// The built page links that file, so it works under a strict CSP.
 //
 // The plugin and the compiler it loads are source packages in this repository,
 // so whoever runs `vite build` must install them first.  They are listed leaf

@@ -26,4 +26,5 @@ cd ../../../packages/typescript/vite-plugin-lattice && npm ci --quiet
 cd ../../../packages/typescript/test-bootstrap && npm ci --quiet && npm run build
 cd ../../../programs/typescript/todo-app && npm ci --quiet
 npm run build
+node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 npm test

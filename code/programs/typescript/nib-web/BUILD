@@ -25,4 +25,4 @@ cd ../../../packages/typescript/intel-4004-assembler && npm ci --quiet
 cd ../../../packages/typescript/intel-4004-packager && npm ci --quiet
 cd ../../../packages/typescript/simulator-protocol && npm ci --quiet
 cd ../../../packages/typescript/intel4004-simulator && npm ci --quiet
-cd ../../../programs/typescript/nib-web && npm ci --quiet && npm run build && npm test
+cd ../../../programs/typescript/nib-web && npm ci --quiet && npm run build && node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist && npm test

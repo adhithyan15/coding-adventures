@@ -1,10 +1,9 @@
 /// <reference types="vite/client" />
 
-/** vite-plugin-lattice compiles the file; the default export is its CSS. */
-declare module "*.lattice" {
-  const css: string;
-  export default css;
-}
+// Lattice stylesheets are imported for their effect only:
+//     import "./styles/app.lattice";
+// `vite build` emits a .css file for them, so there is no string to import.
+declare module "*.lattice" {}
 
 declare module "*.csv?raw" {
   const content: string;
