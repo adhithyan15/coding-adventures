@@ -157,7 +157,7 @@ fn a_shrinker_that_returns_a_passing_value_cannot_forge_the_witness() {
         !message.contains("minimal=0"),
         "reported a non-counterexample as minimal: {message}"
     );
-    assert!(message.contains("minimal="), "{message}");
+    assert!(message.contains("best="), "{message}");
 }
 
 #[test]

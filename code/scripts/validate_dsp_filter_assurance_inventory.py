@@ -140,7 +140,7 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/rust/test-bootstrap/src/pbt.rs": (
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "42243737267f17539ab18e97c75c79b28111567e",
+        "c816eef07be32ab555f548cda29d77c4cedd8c8c",
         "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)",
     ),
 }

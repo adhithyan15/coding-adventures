@@ -192,7 +192,8 @@ nothing.
 `check_property_with` takes the same `Limits` and honours `PbtOptions`:
 `max_retries` redraws a case the generator rejected, `max_shrink_steps` caps
 accepted shrink candidates, and a property that exceeds its budget fails with
-`property-timeout`.
+`property-timeout`. In a verdict message `minimal=` means the shrinker stopped by
+itself; `best=` means the budget cut it or it aborted.
 
 ```rust
 let verdict = check_property_with(

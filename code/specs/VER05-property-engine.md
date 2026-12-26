@@ -207,7 +207,10 @@ from a caller. A run that passed before draws the same cases and still passes.)
   `0` means the shrinker is not called. The reported step
   count never exceeds the budget. Once the budget is spent the witness is not
   known to be minimal: the message names it `best=`, not `minimal=`, and says
-  that shrinking was cut.
+  that shrinking was cut. `minimal=` means the shrinker stopped by itself: a
+  shrinker that panicked or returned a passing value also gives `best=`, with
+  "shrinking aborted". Stopping by itself does not prove that no smaller input
+  fails.
 - **`property-timeout`.** `check_property_with` gives the property a
   cooperative `Budget` (steps and, with an injected clock, a deadline; same
   semantics as VER06 §10.2). An evaluation that trips it fails with

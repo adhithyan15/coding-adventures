@@ -669,7 +669,7 @@ where
         let Shrunk {
             value: shrunk,
             steps,
-            cut,
+            end,
         } = shrink_bounded(
             &candidate,
             options.max_shrink_steps,
@@ -686,10 +686,10 @@ where
             // Privacy-preserving mode: redact raw values, emit digest (VER05 §5.2)
             let repro_str = format!("iter:{iteration};steps:{steps};shrunk:{shrunk:?}");
             let digest = fnv1a64(repro_str.as_bytes());
-            let note = if cut {
-                ", shrinking cut at the budget"
-            } else {
-                ""
+            let note = match end {
+                ShrinkEnd::Stopped => "",
+                ShrinkEnd::Budget => ", shrinking cut at the budget",
+                ShrinkEnd::Aborted => ", shrinking aborted",
             };
             Verdict::fail(
                 failure_id,
@@ -698,15 +698,19 @@ where
                 ),
             )
         } else {
-            // A witness found on a spent budget is only the best so far.
-            // Calling it minimal would send its reader after the wrong input.
-            let (label, note) = if cut {
-                (
+            // `minimal=` means the shrinker stopped by itself. A witness it
+            // was stopped at is only the best so far, and calling that minimal
+            // would send its reader after the wrong input.
+            let (label, note) = match end {
+                ShrinkEnd::Stopped => ("minimal", ""),
+                ShrinkEnd::Budget => (
                     "best",
                     " (shrinking was cut at the max_shrink_steps budget, so a smaller input may fail)",
-                )
-            } else {
-                ("minimal", "")
+                ),
+                ShrinkEnd::Aborted => (
+                    "best",
+                    " (shrinking aborted: the shrinker panicked or returned a passing value, so a smaller input may fail)",
+                ),
             };
             Verdict::fail(
                 failure_id,
@@ -729,14 +733,25 @@ enum Evaluation {
     TimedOut,
 }
 
+/// Why shrinking ended.
+#[derive(Clone, Copy)]
+enum ShrinkEnd {
+    /// The shrinker returned a failing value with budget to spare.
+    Stopped,
+    /// `max_shrink_steps` was spent.
+    Budget,
+    /// The shrinker panicked, or returned a value that no longer fails.
+    Aborted,
+}
+
 /// What shrinking arrived at.
 struct Shrunk<T> {
     /// The smallest verified counterexample found.
     value: T,
     /// Accepted candidates that led to it, at most the budget.
     steps: usize,
-    /// The budget was spent, so `value` is not known to be minimal.
-    cut: bool,
+    /// Why the search stopped there.
+    end: ShrinkEnd,
 }
 
 /// Run a caller's shrinker inside `max_steps`.
@@ -759,13 +774,13 @@ fn shrink_bounded<T: Clone + std::fmt::Debug, S>(
 where
     S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
 {
-    let unshrunk = |cut| Shrunk {
+    let unshrunk = |end| Shrunk {
         value: candidate.clone(),
         steps: 0,
-        cut,
+        end,
     };
     if max_steps == 0 {
-        return unshrunk(true);
+        return unshrunk(ShrinkEnd::Budget);
     }
     let accepted = std::cell::Cell::new(0usize);
     // The witness is the last candidate accepted, starting with the original.
@@ -811,13 +826,15 @@ where
         false
     };
     let returned = catch_unwind(AssertUnwindSafe(|| shrink(candidate.clone(), &holds)));
-    let cut = accepted.get() >= max_steps;
+    // A spent budget explains the end however the shrinker then behaved.
+    let spent = accepted.get() >= max_steps;
+    let end = |otherwise| if spent { ShrinkEnd::Budget } else { otherwise };
     match returned {
         Ok((value, steps)) if still_fails(&value) => {
             return Shrunk {
                 value,
                 steps: steps.min(max_steps),
-                cut,
+                end: end(ShrinkEnd::Stopped),
             };
         }
         Ok(_) => {}
@@ -828,10 +845,10 @@ where
         Shrunk {
             value,
             steps: accepted.get(),
-            cut,
+            end: end(ShrinkEnd::Aborted),
         }
     } else {
-        unshrunk(cut)
+        unshrunk(end(ShrinkEnd::Aborted))
     }
 }
 

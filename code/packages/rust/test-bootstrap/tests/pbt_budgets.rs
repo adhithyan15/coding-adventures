@@ -274,10 +274,7 @@ fn fault_hostile_panic_payloads_give_typed_verdicts() {
         |_, _| std::panic::panic_any(Bomb),
     ));
     assert_eq!(id, FID_COUNTEREXAMPLE);
-    assert!(
-        message.contains("minimal=9 after 0 shrink steps"),
-        "{message}"
-    );
+    assert!(message.contains("best=9 after 0 shrink steps"), "{message}");
 }
 
 /// A shrinker may return a value it never asked the predicate about. If the
@@ -296,10 +293,7 @@ fn fault_a_shrinker_returning_an_unvetted_panicking_value_is_contained() {
         |_, _| (1, 1),
     ));
     assert_eq!(id, FID_COUNTEREXAMPLE);
-    assert!(
-        message.contains("minimal=9 after 0 shrink steps"),
-        "{message}"
-    );
+    assert!(message.contains("best=9 after 0 shrink steps"), "{message}");
 }
 
 /// A shrinker for a pair restarts `shrink_int` on each half, and each restart
@@ -503,7 +497,7 @@ fn fault_a_broken_shrinker_keeps_the_last_accepted_candidate() {
             },
         ));
         assert!(
-            message.contains("minimal=7 after 1 shrink steps"),
+            message.contains("best=7 after 1 shrink steps"),
             "{panics}: {message}"
         );
     }
@@ -528,4 +522,36 @@ fn ci_mode_says_when_shrinking_was_cut() {
     };
     assert!(ci(1).contains("cut at the budget"), "{}", ci(1));
     assert!(!ci(1000).contains("cut at the budget"), "{}", ci(1000));
+}
+
+/// A property that panics part way down stops the shrinker before it is done,
+/// so what it had reached is the best so far and not a minimum.
+#[test]
+fn a_shrink_aborted_by_a_panic_is_not_called_minimal() {
+    for is_ci in [false, true] {
+        let opts = PbtOptions {
+            is_ci,
+            ..options(0, 1000)
+        };
+        let (_, message) = failure(check_property(
+            1,
+            &opts,
+            |_| Ok(100i128),
+            |&v| {
+                assert!(v != 60, "panics at 60");
+                v <= 50
+            },
+            |mut value, holds| {
+                let mut steps = 0;
+                while !holds(&(value - 1)) {
+                    value -= 1;
+                    steps += 1;
+                }
+                (value, steps)
+            },
+        ));
+        assert!(message.contains("shrinking aborted"), "{message}");
+        assert!(!message.contains("minimal="), "{message}");
+        assert_eq!(message.contains("best=61 after 39"), !is_ci, "{message}");
+    }
 }
