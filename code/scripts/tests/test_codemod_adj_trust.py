@@ -59,6 +59,24 @@ class RewriteTests(unittest.TestCase):
         self.assertEqual(text, "trust consensus\n@trust(inferred)\n")
         self.assertEqual((count, held), (1, 1))
 
+    def test_multi_society_renames_only_consensus(self) -> None:
+        text, count, held = codemod.rewrite(
+            'source "trust consensus" trust consensus}  % trust consensus\n'
+            "trust authoritative\n@trust(consensus)\n",
+            multi_society=True,
+        )
+        self.assertEqual(
+            text,
+            'source "trust consensus" @multi_society}  % trust consensus\n'
+            "@trust(authoritative)\n@trust(consensus)\n",
+        )
+        self.assertEqual((count, held), (2, 0))
+        self.assertEqual(codemod.rewrite(text, multi_society=True), (text, 0, 0))
+
+    def test_consensus_cannot_be_both_held_and_marked(self) -> None:
+        with self.assertRaises(codemod.Refused):
+            codemod.rewrite("trust consensus", hold_consensus=True, multi_society=True)
+
     def test_refuses_what_it_cannot_parse(self) -> None:
         for text in (
             "trust",
@@ -118,6 +136,23 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(run("--hold", str(self.root / "nope.adj"), str(path)), 2)
         self.assertEqual(run(str(self.root / "nope")), 2)
         self.assertEqual(path.read_bytes(), b"trust consensus\n")
+
+    def test_multi_society_applies_to_the_named_files_only(self) -> None:
+        named = self.write("a.adj", b"trust consensus\n")
+        other = self.write("b.adj", b"trust consensus\n")
+        self.assertEqual(run("--multi-society", str(named), str(self.root)), 0)
+        self.assertEqual(named.read_bytes(), b"@multi_society\n")
+        self.assertEqual(other.read_bytes(), b"@trust(secondary)\n")
+
+    def test_a_bad_multi_society_name_writes_nothing(self) -> None:
+        path = self.write("a.adj", b"trust consensus\n")
+        for argv in (
+            ("--multi-society", str(self.root / "nope.adj")),
+            ("--multi-society", str(path), "--hold", str(path)),
+        ):
+            with self.subTest(argv=argv):
+                self.assertEqual(run(*argv, str(path)), 2)
+                self.assertEqual(path.read_bytes(), b"trust consensus\n")
 
 
 if __name__ == "__main__":

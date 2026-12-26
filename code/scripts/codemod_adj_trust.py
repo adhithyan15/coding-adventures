@@ -26,14 +26,21 @@ The tool refuses instead of guessing. A character the lexer does not know, or a
 ``trust`` that is not followed, on the same line, by one word, stops the whole
 run before any file is written.
 
-Some ``consensus`` clauses may mean "several authorities agree" and not
-"secondary reference"; those need a person. ``--hold FILE`` leaves every
-``trust consensus`` in that file exactly as it is (its other tiers are still
-rewritten).
+Some ``consensus`` clauses mean "several independent authorities agree" and
+not "secondary reference". The tool cannot tell which; a person does, file by
+file, and names those files::
+
+    trust consensus        ->  @multi_society        (in a --multi-society FILE)
+
+``@multi_society`` is an ordinary author annotation (ADJ-ANNOTATIONS 7.1); the
+file's other tiers are still rewritten to ``@trust(X)``. ``--hold FILE`` leaves
+every ``trust consensus`` in that file exactly as it is, for a file nobody has
+decided about yet. A file cannot be given both.
 
 Usage::
 
-    codemod_adj_trust.py [--check] [--hold FILE]... [--skip PATH]... PATH...
+    codemod_adj_trust.py [--check] [--hold FILE]... [--multi-society FILE]...
+                         [--skip PATH]... PATH...
 
 Exit status: 0 done (or nothing to do), 1 ``--check`` found pending rewrites,
 2 refused.
@@ -62,6 +69,8 @@ TOKEN_RE = re.compile(
 )
 
 RENAMED = {"consensus": "secondary"}
+# A bare key: ADJ reads it as ``@multi_society("true")``.
+MULTI_SOCIETY = "@multi_society"
 
 
 class Refused(Exception):
@@ -101,8 +110,16 @@ def _is_annotation_word(significant: list[Token], at: int) -> bool:
     return False
 
 
-def rewrite(text: str, *, hold_consensus: bool = False) -> tuple[str, int, int]:
-    """Return ``(new_text, clauses_rewritten, consensus_held)``."""
+def rewrite(
+    text: str, *, hold_consensus: bool = False, multi_society: bool = False
+) -> tuple[str, int, int]:
+    """Return ``(new_text, clauses_rewritten, consensus_held)``.
+
+    ``multi_society`` says that a person has decided that every
+    ``trust consensus`` in this text means "several authorities agree".
+    """
+    if hold_consensus and multi_society:
+        raise Refused("consensus clauses cannot be both held and marked multi_society")
     tokens = tokenize(text)
     # Positions, in ``tokens``, of everything that is not layout.
     places = [i for i, t in enumerate(tokens) if t.kind not in ("space", "comment")]
@@ -130,7 +147,10 @@ def rewrite(text: str, *, hold_consensus: bool = False) -> tuple[str, int, int]:
         if value.text == "consensus" and hold_consensus:
             held += 1
             continue
-        out[start] = f"@trust({RENAMED.get(value.text, value.text)})"
+        if value.text == "consensus" and multi_society:
+            out[start] = MULTI_SOCIETY
+        else:
+            out[start] = f"@trust({RENAMED.get(value.text, value.text)})"
         out[start + 1] = out[start + 2] = ""
         rewritten += 1
     return "".join(out), rewritten, held
@@ -160,23 +180,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--check", action="store_true", help="report, write nothing")
     parser.add_argument("--hold", action="append", default=[], type=Path)
+    parser.add_argument("--multi-society", action="append", default=[], type=Path)
     parser.add_argument("--skip", action="append", default=[], type=Path)
     options = parser.parse_args(argv)
 
     try:
         files = collect(options.paths, options.skip)
         held_files = {path.resolve() for path in options.hold}
-        unused = held_files - {path.resolve() for path in files}
-        if unused:
-            # A misspelled --hold would silently rename what it meant to keep.
-            raise Refused(f"--hold names no processed file: {sorted(map(str, unused))}")
+        multi_files = {path.resolve() for path in options.multi_society}
+        processed = {path.resolve() for path in files}
+        # A misspelled name would silently turn the file's clauses into
+        # ``secondary``, which is what the option is there to prevent.
+        for option, named in (("--hold", held_files), ("--multi-society", multi_files)):
+            unused = named - processed
+            if unused:
+                raise Refused(f"{option} names no processed file: {sorted(map(str, unused))}")
+        both = held_files & multi_files
+        if both:
+            raise Refused(
+                f"named by both --hold and --multi-society: {sorted(map(str, both))}"
+            )
         pending: list[tuple[Path, str]] = []
         clauses = held = 0
         for path in files:
             try:
                 text = path.read_bytes().decode("utf-8")
                 new, count, kept = rewrite(
-                    text, hold_consensus=path.resolve() in held_files
+                    text,
+                    hold_consensus=path.resolve() in held_files,
+                    multi_society=path.resolve() in multi_files,
                 )
             except (Refused, UnicodeDecodeError) as error:
                 raise Refused(f"{path}: {error}") from error
