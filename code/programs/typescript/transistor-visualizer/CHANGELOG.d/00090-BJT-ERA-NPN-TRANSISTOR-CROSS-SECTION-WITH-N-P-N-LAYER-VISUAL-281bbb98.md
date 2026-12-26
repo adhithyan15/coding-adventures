@@ -1,0 +1,1 @@
+- **BJT era**: NPN transistor cross-section with N-P-N layer visualization, depletion regions, base-emitter voltage slider, region/current/beta readouts

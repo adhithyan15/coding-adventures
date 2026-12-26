@@ -1,0 +1,1 @@
+- **Shared components**: EraHeader, EducationalNarrative (collapsible), ParticleLayer, VoltageReadout

@@ -1,0 +1,1 @@
+- **Accessibility**: All SVGs have dynamic aria-labels, readouts use aria-live="polite", full keyboard navigation via TabList, focus indicators, reduced motion support

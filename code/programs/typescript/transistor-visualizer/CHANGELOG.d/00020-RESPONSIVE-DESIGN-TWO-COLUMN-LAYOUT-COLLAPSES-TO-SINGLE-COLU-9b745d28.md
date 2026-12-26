@@ -1,0 +1,1 @@
+- **Responsive design**: Two-column layout collapses to single column on mobile

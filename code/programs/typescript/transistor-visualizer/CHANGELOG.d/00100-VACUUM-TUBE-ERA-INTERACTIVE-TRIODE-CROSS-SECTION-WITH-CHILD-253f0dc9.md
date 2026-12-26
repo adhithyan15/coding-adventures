@@ -1,0 +1,1 @@
+- **Vacuum Tube era**: Interactive triode cross-section with Child-Langmuir simulation, grid voltage slider, particle system for electron flow, plate current readout

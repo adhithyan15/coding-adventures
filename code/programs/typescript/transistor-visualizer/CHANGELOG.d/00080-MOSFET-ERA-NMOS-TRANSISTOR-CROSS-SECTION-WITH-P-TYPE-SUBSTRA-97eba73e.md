@@ -1,0 +1,1 @@
+- **MOSFET era**: NMOS transistor cross-section with P-type substrate, N-type wells, SiO2 oxide layer, gate metal, dopant atoms, inversion channel formation, gate voltage slider
