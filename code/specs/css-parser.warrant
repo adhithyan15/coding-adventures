@@ -7,7 +7,7 @@
 -- per-rule recovery (issue #23091) and nothing is truncated.
 --
 -- Recorded, not faked:
---   * the depth limit counts grammar rules (170), so it is not a predicate on
+--   * the depth limit counts grammar rules (128), so it is not a predicate on
 --     the input; rust/css-parser tests it at limit and limit+1 for all five
 --     recursive shapes;
 --   * the grammar refuses some valid CSS (issue #23270); no claim says that a
@@ -52,7 +52,7 @@ warrant css_parser v1
 
   bound parse_css:
     steps <= 4096 * len(source) + 1048576
-    depth <= 170
+    depth <= 128
 
   example empty_stylesheet:
     parse_css(b"") == Ok(Summary(0, 0))

@@ -206,7 +206,12 @@ impl HtmlStyleContext {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HtmlComputedStyle {
     pub font: FontSpec,
+    /// The text colour history does not affect. `currentColor` in a shadow
+    /// means this one.
     pub color: Color,
+    /// What text and borders without a colour of their own are painted in
+    /// when history says so.
+    pub visited_color: Option<Color>,
     pub decoration: Option<TextDecoration>,
     pub display: Option<String>,
     pub background: Option<Color>,
@@ -251,6 +256,20 @@ pub struct HtmlComputedStyle {
     pub counter_set: Vec<CounterChange>,
     pub counter_increment: Vec<CounterChange>,
     pub custom_properties: HashMap<String, Vec<String>>,
+}
+
+impl HtmlComputedStyle {
+    /// Give the element a colour of its own, which drops an inherited
+    /// visited one.
+    fn set_color(&mut self, color: Color) {
+        self.color = color;
+        self.visited_color = None;
+    }
+
+    /// The colour put on screen.
+    fn painted_color(&self) -> Color {
+        self.visited_color.unwrap_or(self.color)
+    }
 }
 
 /// Fully resolved visual defaults applied before a future CSS cascade exists.
@@ -462,24 +481,16 @@ impl<'a> Cascade<'a> {
     /// A page must not learn which links were visited, so the one thing an
     /// `is_visited` answer may change is a colour. That is more than dropping
     /// the other declarations: the work budget is shared by the whole document,
-    /// and when it runs out later rules are not applied. If the answer changed
+    /// and when it runs out later rules are not applied. If an answer changed
     /// what matching cost, it would change *where* the budget ran out, and a
     /// visited link could move an unrelated box.
     ///
-    /// So a selector that says `:visited` is matched twice:
-    ///
-    /// 1. **The metered match** pretends every link is visited. It charges the
-    ///    shared budget, and its outcome and cost depend on the document and
-    ///    the sheets alone. `:visited` cannot be negated here, so this match
-    ///    succeeds whenever any real answer could.
-    /// 2. **The real match** asks `is_visited`, on a private budget no larger
-    ///    than what the metered match was charged. It can neither stop nor skip
-    ///    another rule. Over all rules these private budgets add up to at most
-    ///    the shared limit, so a page gains no more than a factor of two.
-    ///
-    /// A real match that needs more than the metered one (a "no" from the
-    /// nearest candidate sends the search further up) stops at the cap and the
-    /// link is painted unvisited.
+    /// So matching never asks. It takes every link to be visited (`:visited`
+    /// cannot be negated here, so nothing is missed by that), and notes which
+    /// links the successful match stands on, as Chromium's link match mask
+    /// does. Afterwards each of those links is asked about once, all of them
+    /// whatever the earlier answers, and the rule paints if all say yes. The
+    /// questions, their number and the work are the same for every history.
     #[allow(clippy::too_many_arguments)]
     fn collect<F>(
         &self,
@@ -499,7 +510,7 @@ impl<'a> Cascade<'a> {
             }
             let selector = active.selector;
             if !selector.uses_history() {
-                if selector.matches(node, ancestors, position, is_visited, &self.work)
+                if selector.matches(node, ancestors, position, &self.work, &mut |_, _| {})
                     && self.work.charge(active.cost)
                 {
                     record_declarations(
@@ -515,12 +526,24 @@ impl<'a> Cascade<'a> {
             if !self.work.charge(active.cost) {
                 break;
             }
-            let before = self.work.spent();
-            if !selector.matches(node, ancestors, position, &|_: &str| true, &self.work) {
+            // At most one link per compound.
+            let mut links = vec![None; selector.compound_count()];
+            let mut note = |index: usize, element| {
+                if let Some(link) = links.get_mut(index) {
+                    *link = selector.history_link(index, element);
+                }
+            };
+            if !selector.matches(node, ancestors, position, &self.work, &mut note) {
                 continue;
             }
-            let private = WorkBudget::new(self.work.spent().saturating_sub(before));
-            if selector.matches(node, ancestors, position, is_visited, &private) {
+            let mut links = links.into_iter().flatten().collect::<Vec<_>>();
+            links.sort_unstable();
+            links.dedup();
+            // `&` and not `&&`: every link is asked about.
+            let visited = links
+                .into_iter()
+                .fold(true, |all, link| is_visited(link) & all);
+            if visited {
                 record_history_declarations(
                     &mut winners.history,
                     active.declarations,
@@ -1247,7 +1270,7 @@ fn text_leaf(value: &str, style: &HtmlComputedStyle) -> LayoutNode {
     LayoutNode::leaf_text(TextContent {
         value: value.to_string(),
         font: style.font.clone(),
-        color: style.color,
+        color: style.painted_color(),
         decoration: style.decoration,
         max_lines: None,
         wrap: !matches!(style.white_space.as_str(), "nowrap" | "pre"),
@@ -1539,14 +1562,14 @@ fn apply_control_ua_defaults(style: &mut HtmlComputedStyle, node: &BrowserRender
     style.border_color = [Some(rgb(96, 96, 96)); 4];
     style.border_style = std::array::from_fn(|_| "solid".into());
     if node.value.as_deref().unwrap_or_default().is_empty() && node.placeholder.is_some() {
-        style.color = rgb(112, 112, 112);
+        style.set_color(rgb(112, 112, 112));
     }
     if node.control_focused {
         style.border_width = edges_all(2.0);
         style.border_color = [Some(rgb(0, 95, 204)); 4];
     }
     if node.disabled || node.aria_disabled.as_deref() == Some("true") {
-        style.color = rgb(112, 112, 112);
+        style.set_color(rgb(112, 112, 112));
         style.background = Some(rgb(235, 235, 235));
     }
 }
@@ -1606,7 +1629,7 @@ where
         if let Some(font) = theme.heading_fonts.get(usize::from(level.saturating_sub(1))) {
             style.font = font.clone();
         }
-        style.color = theme.heading_color;
+        style.set_color(theme.heading_color);
     } else if node.role == "preformatted" {
         style.font = theme.code_font.clone();
     }
@@ -1626,11 +1649,10 @@ where
     }
     if node.role == "link" {
         let href = node.resolved_href.as_deref().or(node.href.as_deref());
-        style.color = if href.is_some_and(is_visited) {
-            repaint(theme.link_color, theme.visited_link_color)
-        } else {
-            theme.link_color
-        };
+        style.set_color(theme.link_color);
+        if href.is_some_and(is_visited) {
+            style.visited_color = Some(repaint(theme.link_color, theme.visited_link_color));
+        }
         style.decoration = theme.link_decoration;
     }
     apply_author_cascade(&mut style, node, ancestors, position, cascade, is_visited);
@@ -1670,6 +1692,7 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
     let mut style = HtmlComputedStyle {
         font: context.theme.body_font.clone(),
         color: context.theme.text_color,
+        visited_color: None,
         decoration: None,
         display: Some("block".into()),
         background: Some(context.theme.page_background),
@@ -1928,7 +1951,7 @@ fn paint_history(style: &mut HtmlComputedStyle, history: Winners) {
         };
         let side = match property.as_str() {
             "color" => {
-                style.color = repaint(style.color, colour);
+                style.visited_color = Some(repaint(style.color, colour));
                 continue;
             }
             "background" | "background-color" => {
@@ -1942,7 +1965,7 @@ fn paint_history(style: &mut HtmlComputedStyle, history: Winners) {
             _ => continue,
         };
         // An unset border colour is the text colour, opacity included.
-        let old = side.of(&style.border_color).unwrap_or(style.color);
+        let old = side.of(&style.border_color).unwrap_or(style.painted_color());
         *side.of_mut(&mut style.border_color) = Some(repaint(old, colour));
     }
 }
@@ -2014,7 +2037,7 @@ fn apply_declaration_winners(
         match property.as_str() {
             "color" => {
                 if let Some(color) = parse_color(&value) {
-                    style.color = color;
+                    style.set_color(color);
                 }
             }
             "background-color" => style.background = parse_color(&value),
@@ -4658,7 +4681,7 @@ fn box_paint_ext(style: &HtmlComputedStyle) -> ExtValue {
             values.insert(format!("border{name}Width"), ExtValue::Float(width));
             values.insert(
                 format!("border{name}Color"),
-                color_ext(side.of(&style.border_color).unwrap_or(style.color)),
+                color_ext(side.of(&style.border_color).unwrap_or(style.painted_color())),
             );
             values.insert(
                 format!("border{name}Style"),

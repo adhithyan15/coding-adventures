@@ -182,7 +182,7 @@ stray `` ` `` or `$`, `#{`) is returned as an error:
 |---|---|---|
 | `MAX_CSS_SOURCE_BYTES` | 2,097,152 (2 MiB) | the source is longer, counted before the byte order mark is removed |
 | `MAX_CSS_TOKENS` | 262,144 | the source lexes to more tokens, not counting EOF |
-| `MAX_RULE_DEPTH` | 170 | grammar recursion goes deeper (parse error) |
+| `MAX_RULE_DEPTH` | 128 | grammar recursion goes deeper (parse error) |
 
 A source at a limit is accepted; one past it is rejected with a `LexerError`
 whose message is `SOURCE_TOO_LARGE_MESSAGE` or `TOO_MANY_TOKENS_MESSAGE`, at
@@ -201,7 +201,10 @@ memory cost can raise them:
 `Default` for both option types is the table above, and the functions without
 options use it. Raising `max_tokens` raises peak parser memory by about 1.6 KB
 per token; the default stays low for that reason until the per-token cost falls.
-The depth limit is not configurable: it protects the native stack.
+The depth limit is not configurable: it protects the native stack. It is set so
+that reaching it fits a 1 MiB stack, the `wasm32` default, in debug builds
+(about 890 KiB measured) as well as release (about 180 KiB). It allows 24
+nested qualified rules or 29 nested `@media` blocks.
 
 There is no panicking wrapper. A consumer drops the stylesheet or `style`
 attribute that failed and keeps rendering the page. Recovery that drops only

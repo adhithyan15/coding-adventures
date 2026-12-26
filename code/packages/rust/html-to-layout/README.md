@@ -121,10 +121,13 @@ cargo clippy -p html-to-layout --all-targets -- -D warnings
   longhands and the colour inside a `background` shorthand. As in Chromium it
   repaints what the unvisited style already has, at the unvisited opacity: it
   cannot add a background. A value with no readable colour is ignored.
-- Such a selector is charged to the shared work budget by a match that treats
-  every link as visited, so the budget runs out at the same place whatever the
-  history. The real question is asked on a private budget no larger than that
-  charge; if it runs out, the link is painted unvisited.
+- Matching never asks: it takes every link to be visited and notes which
+  links the match stands on. Each of those is then asked about once, whatever
+  the other answers, and the rule paints if all say yes. The questions and the
+  work are the same for every history.
+- Shadows drawn in `currentColor` keep the unvisited colour.
+
+A compound that says both `:link` and `:visited` matches nothing.
 
 Open dialogs sit above any `z-index` a page can write.
 

@@ -50,24 +50,25 @@ mod _grammar;
 ///    `at_rule -> block -> block_contents -> block_item -> at_rule -> …`
 ///    — the **binding** shape. Safe at **247**, crashes at **248**.
 ///
-/// `MAX_RULE_DEPTH` is set to **170** — about 31% below the binding
-/// nested-`@media` floor of 247 (comparable margin to `apl-parser`'s own
-/// ~26.5%, `j-parser`'s ~30%, `reduce-parser`'s ~28.5%), and therefore
-/// safely below all four other floors (248, 248, 289, 289) as well.
+/// # The cap: 1 MiB of stack, in debug and release
 ///
-/// Measured real-input headroom at `170` (using the CAPPED parser, so no
-/// crash risk at all — confirmed directly, not extrapolated from the
-/// floors above, since different shapes cost different amounts of native
-/// stack per rule-frame and headroom does not scale uniformly with the
-/// floor ratios): nested qualified rules parse cleanly to 33 levels (34
-/// trips); nested `@media` at-rules parse cleanly to 39 levels (40 trips);
-/// `@supports` paren nesting parses cleanly to 55 levels (56 trips);
-/// `calc()` nesting parses cleanly to 79 levels (80 trips); `:not()`
-/// nesting parses cleanly to 81 levels (82 trips) — all comfortably
-/// beyond anything a hand-written stylesheet needs, and all five
-/// independently confirmed not to crash a default-stack thread even
-/// thousands of levels/links past the cap (see this crate's tests).
-const MAX_RULE_DEPTH: usize = 170;
+/// The floors above are for a 2 MiB thread. A `wasm32` build and many worker
+/// threads have 1 MiB, so the cap is chosen for that. Stack needed to reach
+/// the cap, over every shape above (x86-64, default profiles):
+///
+/// ```text
+///   cap   debug     release
+///   170   1179 KiB  235 KiB     debug overflows 1 MiB
+///   128    891 KiB  179 KiB     about 6.9 KiB per rule level in debug
+/// ```
+///
+/// `MAX_RULE_DEPTH` is **128**, leaving about 13% of 1 MiB spare in the
+/// larger profile. The `cwe_674` test runs on exactly 1 MiB in both.
+///
+/// What that accepts: nested qualified rules to 24 levels, nested `@media`
+/// to 29, `@supports` parentheses to 41, `calc()` to 58 and `:not()` to 60,
+/// all far beyond hand-written stylesheets. One level more is a parse error.
+const MAX_RULE_DEPTH: usize = 128;
 
 // ---------------------------------------------------------------------------
 // The descendant combinator

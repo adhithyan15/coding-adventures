@@ -235,12 +235,11 @@ fn cwe_200_budget_exhaustion_does_not_reveal_history() {
 }
 
 
-/// The real match may cost no more than the metered one, which stops at the
-/// nearest link. HTML cannot nest links, but a hand-built tree can: with only
-/// the outer one visited the search would have to go on, so it stops and the
-/// text stays unvisited.
+/// Only the links the match stands on are asked about, and the match takes the
+/// nearest one. HTML cannot nest links, but a hand-built tree can: with only
+/// the outer one visited the text stays unvisited.
 #[test]
-fn cwe_200_the_private_match_cannot_outspend_the_metered_one() {
+fn cwe_200_only_the_links_the_match_stands_on_are_asked() {
     let mut tree = parse_browser_render_tree(
         "<a href=https://e.test/outer><span>Target</span></a>",
     )
@@ -269,7 +268,59 @@ fn cwe_200_the_private_match_cannot_outspend_the_metered_one() {
         }
         find(&layout).unwrap()
     };
+    // A selector standing on two links asks about both, even after a "no".
+    let both = HtmlStyleContext::with_author_stylesheets(
+        mosaic_html_theme(),
+        ["a:visited a:visited{color:red}"],
+    )
+    .unwrap();
+    let asked = |answer: bool| {
+        let calls = Cell::new(0u32);
+        convert_tree(
+            &tree,
+            &both,
+            &|_: &str| {
+                calls.set(calls.get() + 1);
+                answer
+            },
+            u64::MAX,
+        );
+        calls.get()
+    };
+    assert_eq!(asked(true), asked(false));
+
     // Control: when the nearest link answers yes, the rule paints.
     assert_eq!(colour("/inner"), rgb(255, 0, 0));
     assert_ne!(colour("/outer"), rgb(255, 0, 0));
+}
+
+/// Every question, and every unit of work, is the same whatever the answers:
+/// otherwise timing tells them apart.
+#[test]
+fn cwe_200_history_changes_neither_questions_nor_work() {
+    let html = format!(
+        "<base href='https://e.test/'>{}<a href=x><span>one</span></a><a href=y>two</a>",
+        "<div>".repeat(8)
+    );
+    let tree = parse_browser_render_tree(&html).unwrap();
+    let context = context(
+        "a:visited{color:red} div a:visited span{color:red} q a:visited{color:red} \
+         a:visited > span::before{color:red} a:visited span a:visited{color:red}",
+    );
+    let run = |answer: bool| {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let (_, stats) = convert_tree(
+            &tree,
+            &context,
+            &|url: &str| {
+                asked.borrow_mut().push(url.to_string());
+                answer
+            },
+            u64::MAX,
+        );
+        (asked.into_inner(), stats.match_work)
+    };
+    let (asked, work) = run(true);
+    assert!(asked.len() > 2, "{asked:?}");
+    assert_eq!((asked, work), run(false));
 }

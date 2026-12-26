@@ -17,7 +17,7 @@ use language_parser::{describe_parse_error, try_create_css_parser};
 use wasm_bindgen::prelude::*;
 
 /// Parse `source` and serialize the tree.
-fn parse_to_json(source: &str) -> Result<String, String> {
+pub fn parse_to_json(source: &str) -> Result<String, String> {
     let mut parser =
         try_create_css_parser(source).map_err(|e| format!("CSS tokenization failed: {e}"))?;
     let ast = parser

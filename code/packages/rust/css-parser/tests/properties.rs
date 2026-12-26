@@ -274,11 +274,11 @@ fn cwe_400_over_limit_stylesheets_are_refused_whole() {
 #[test]
 fn cwe_674_the_depth_limit_is_exact_for_every_shape() {
     let shapes: [(&str, &str, &str, &str, usize); 5] = [
-        ("", ".a{", "color:red", "}", 33),
-        ("", "@media{", "a{color:red}", "}", 39),
-        ("@supports ", "(", "a:1", ")", 55),
-        ("a{width:", "calc(", "1", ")", 79),
-        ("", ":not(", "a", ")", 81),
+        ("", ".a{", "color:red", "}", 24),
+        ("", "@media{", "a{color:red}", "}", 29),
+        ("@supports ", "(", "a:1", ")", 41),
+        ("a{width:", "calc(", "1", ")", 58),
+        ("", ":not(", "a", ")", 60),
     ];
     for (prefix, open, middle, close, limit) in shapes {
         for levels in [limit - 1, limit, limit + 1] {

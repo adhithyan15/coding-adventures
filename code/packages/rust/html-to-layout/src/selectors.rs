@@ -101,6 +101,11 @@ enum StructuralPseudo {
     Nth(usize),
 }
 
+/// Where a link leads: what history is asked about.
+fn link_target(node: &BrowserRenderNode) -> Option<&str> {
+    node.resolved_href.as_deref().or(node.href.as_deref())
+}
+
 /// Where an element sits among its element siblings, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NodePosition {
@@ -230,8 +235,8 @@ impl Builder {
                 weight.classes = 1;
                 let name = tokens.get(1)?.value.to_ascii_lowercase();
                 match name.as_str() {
-                    "visited" => compound.link_state = Some(LinkState::Visited),
-                    "link" => compound.link_state = Some(LinkState::Link),
+                    "visited" => compound.set_link_state(LinkState::Visited)?,
+                    "link" => compound.set_link_state(LinkState::Link)?,
                     "root" => compound.root = true,
                     "first-child" => compound.structural.push(StructuralPseudo::First),
                     "last-child" => compound.structural.push(StructuralPseudo::Last),
@@ -330,29 +335,33 @@ impl Selector {
     /// Match right to left: the last compound against `node`, the others
     /// against its `ancestors` (outermost first).
     ///
+    /// Matching never asks about history: `:visited` matches every link, and
+    /// `chosen` is told which element each compound took (its index, then the
+    /// element), so the caller can ask about exactly those links afterwards.
+    /// A compound tried again after backtracking is reported again; the last
+    /// report per index is the one the match stands on.
+    ///
     /// A descendant step may have several candidate ancestors. Taking the
     /// nearest is right unless a later `>` step then fails, so the matcher
     /// remembers the last descendant choice and retries one level higher, the
     /// way a glob matcher backtracks to its last `*`. Only the latest choice
     /// ever needs retrying, so the work is at most
     /// `compounds x ancestors`.
-    pub(crate) fn matches<F>(
+    pub(crate) fn matches<'n>(
         &self,
-        node: &BrowserRenderNode,
-        ancestors: &[&BrowserRenderNode],
+        node: &'n BrowserRenderNode,
+        ancestors: &[&'n BrowserRenderNode],
         position: Option<NodePosition>,
-        is_visited: &F,
         work: &WorkBudget,
-    ) -> bool
-    where
-        F: Fn(&str) -> bool + ?Sized,
-    {
+        chosen: &mut impl FnMut(usize, &'n BrowserRenderNode),
+    ) -> bool {
         let Some((last, rest)) = self.compounds.split_last() else {
             return false;
         };
-        if !last.matches(node, position, is_visited, work) {
+        if !last.matches(node, position, work) {
             return false;
         }
+        chosen(rest.len(), node);
         // `pending` compounds of `rest` are still unmatched, and only the
         // first `limit` ancestors are available to them.
         let mut pending = rest.len();
@@ -371,18 +380,21 @@ impl Selector {
                     .rev()
                     .find(|at| {
                         ancestor(*at)
-                            .is_some_and(|node| compound.matches(node, None, is_visited, work))
+                            .is_some_and(|node| compound.matches(node, None, work))
                     })
             } else {
                 limit
                     .checked_sub(1)
                     .filter(|at| {
                         ancestor(*at)
-                            .is_some_and(|node| compound.matches(node, None, is_visited, work))
+                            .is_some_and(|node| compound.matches(node, None, work))
                     })
             };
             match found {
                 Some(at) => {
+                    if let Some(node) = ancestor(at) {
+                        chosen(below, node);
+                    }
                     if descendant {
                         retry = Some((pending, at));
                     }
@@ -399,6 +411,25 @@ impl Selector {
             }
         }
         true
+    }
+
+    /// The number of compounds, which is one past the largest index
+    /// [`Selector::matches`] reports.
+    pub(crate) fn compound_count(&self) -> usize {
+        self.compounds.len()
+    }
+
+    /// The link whose history `element`, taken by compound `index`, depends
+    /// on. `None` for a compound that does not say `:visited`.
+    pub(crate) fn history_link<'n>(
+        &self,
+        index: usize,
+        element: &'n BrowserRenderNode,
+    ) -> Option<&'n str> {
+        let compound = self.compounds.get(index)?;
+        (compound.link_state == Some(LinkState::Visited))
+            .then(|| link_target(element))
+            .flatten()
     }
 
     /// Whether matching this selector asks which links were visited.
@@ -444,16 +475,19 @@ impl CompoundSelector {
         (units(comparisons) >> 6).saturating_add(units(parts.max(1)))
     }
 
-    fn matches<F>(
+    /// `:link` and `:visited` exclude each other, so a compound asking for
+    /// both is one that can never match: `None`.
+    fn set_link_state(&mut self, state: LinkState) -> Option<()> {
+        let other = self.link_state.replace(state);
+        other.is_none_or(|other| other == state).then_some(())
+    }
+
+    fn matches(
         &self,
         node: &BrowserRenderNode,
         position: Option<NodePosition>,
-        is_visited: &F,
         work: &WorkBudget,
-    ) -> bool
-    where
-        F: Fn(&str) -> bool + ?Sized,
-    {
+    ) -> bool {
         // Each test of a compound against an element is paid for first, by
         // its size.
         if !work.charge(self.cost(node)) {
@@ -494,14 +528,8 @@ impl CompoundSelector {
         }
         match self.link_state {
             Some(LinkState::Link) => node.role == "link",
-            Some(LinkState::Visited) => {
-                node.role == "link"
-                    && node
-                        .resolved_href
-                        .as_deref()
-                        .or(node.href.as_deref())
-                        .is_some_and(is_visited)
-            }
+            // Whether it *was* visited is asked by the caller, afterwards.
+            Some(LinkState::Visited) => node.role == "link" && link_target(node).is_some(),
             None => true,
         }
     }
