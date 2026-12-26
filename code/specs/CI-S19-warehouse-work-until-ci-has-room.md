@@ -367,6 +367,32 @@ checked.
 It then opens a ready-for-review PR (W2), enables squash auto-merge and
 prints the PR number. `--dry-run` makes no GitHub write.
 
+If the new PR's head is not the tip that was checked (someone pushed in
+between), auto-merge is **not** enabled and the script exits 2.
+
+**Which PRs count.** PRs are found by branch name, and names get reused.
+
+- A branch "already has a PR" if a PR for it is open, or is closed or merged
+  with its head at the branch's current tip. Older PRs of a reused name do
+  not block it. A branch that still carries the head of its own merged PR
+  must be replayed (O4).
+- For a base, a shared commit or `Warehouse-After: <branch>`, a merged PR
+  counts only if its head is the branch's tip or one of its own commits.
+  If the branch is no longer on `origin`, any PR of that name merged into
+  `main` counts.
+
+**Limits**, so that one pushed branch cannot use up the shared API rate
+limit or crash the run:
+
+| Limit | Beyond it |
+|---|---|
+| 20 distinct `Warehouse-After` entries per branch | blocked, and GitHub is not asked about that branch |
+| 300 branches under the prefix, in name order | not listed, and reported as "N more branches not examined"; commits shared with one block |
+| 2000 own commits | blocked |
+
+A branch that git cannot read is listed as blocked ("unreadable"), and the
+others still list. An author date that is not a number sorts last.
+
 **What stays manual:** O4 (merge or replay onto `main`, backup tag, shard
 ranks), O5 (re-verification, which differs per package), V3, pushing the
 result, and `/babysit-pr`. The script checks only the outcome of O4, that
