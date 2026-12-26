@@ -36,6 +36,7 @@ use wasm_types::{
     Global, GlobalType, Import, ImportTypeInfo, Limits, MemoryType, StructType, TableType,
     ValueType, WasmModule,
 };
+use wasm_types::{AbstractHeapType, HeapType};
 
 pub const WASM_MAGIC: [u8; 4] = [0x00, 0x61, 0x73, 0x6D];
 pub const WASM_VERSION: [u8; 4] = [0x01, 0x00, 0x00, 0x00];
@@ -694,9 +695,10 @@ pub enum GcInstruction {
 
     /// `ref.null none` — push a typed null reference.
     ///
-    /// Encoding: `0xD0 0x0F`
+    /// Encoding: `0xD0 0x71`
     ///
-    /// The `none` heap type (`0x0F`) is the bottom type of the GC reference
+    /// The `none` heap type (`0x71`, Core Specification 3.0, Binary Format,
+    /// "Heap Types") is the bottom type of the GC reference
     /// hierarchy — it is a subtype of all reference types, so `ref.null none`
     /// is assignment-compatible with any nullable reference type including
     /// `anyref`, `(ref null $LispyPair)`, etc.
@@ -736,7 +738,7 @@ pub enum GcInstruction {
     /// `ref.test (ref $t)` — test whether a reference is an instance of the
     /// (non-null) concrete type `$t`, pushing an `i32` boolean.
     ///
-    /// Encoding: `0xFB 0x14 <typeidx: LEB>`
+    /// Encoding: `0xFB 0x14 <heaptype: s33>`
     ///
     /// Stack effect: `[anyref] → [i32]`
     ///
@@ -748,7 +750,7 @@ pub enum GcInstruction {
     /// `ref.test (ref null $t)` — the **nullable** variant: like [`Self::RefTest`]
     /// but the null reference also matches.
     ///
-    /// Encoding: `0xFB 0x15 <typeidx: LEB>`
+    /// Encoding: `0xFB 0x15 <heaptype: s33>`
     ///
     /// Stack effect: `[anyref] → [i32]`
     RefTestNull(u32),
@@ -779,7 +781,7 @@ pub enum GcInstruction {
 ///
 /// code.clear();
 /// encode_gc_instruction(&mut code, &GcInstruction::RefNull);
-/// assert_eq!(code, vec![0xD0, 0x0F]);
+/// assert_eq!(code, vec![0xD0, 0x71]);
 ///
 /// code.clear();
 /// encode_gc_instruction(&mut code, &GcInstruction::RefIsNull);
@@ -826,14 +828,14 @@ pub fn encode_gc_instruction(code: &mut Vec<u8>, instr: &GcInstruction) {
 
         // ── ref.null none ────────────────────────────────────────────────────
         //
-        // 0xD0 0x0F
+        // 0xD0 0x71
         //
-        // Push a typed null.  Heap type `none` (0x0F) is a subtype of all
+        // Push a typed null.  Heap type `none` (0x71) is a subtype of all
         // nullable reference types; assigning `ref.null none` to any
         // `(ref null X)` local is always valid.
         GcInstruction::RefNull => {
             code.push(0xD0);
-            code.push(0x0F); // heap type: none
+            code.extend(HeapType::Abstract(AbstractHeapType::None).encode());
         }
 
         // ── ref.is_null ──────────────────────────────────────────────────────
@@ -867,24 +869,24 @@ pub fn encode_gc_instruction(code: &mut Vec<u8>, instr: &GcInstruction) {
 
         // ── ref.test (ref $t) ────────────────────────────────────────────────
         //
-        // 0xFB 0x14 <typeidx: LEB>
+        // 0xFB 0x14 <heaptype: s33>
         //
         // Test whether a reference is a (non-null) instance of concrete type $t.
         GcInstruction::RefTest(type_idx) => {
             code.push(0xFB);
             code.push(0x14);
-            code.extend(encode_unsigned(*type_idx as u64));
+            code.extend(HeapType::Concrete(*type_idx).encode());
         }
 
         // ── ref.test (ref null $t) ───────────────────────────────────────────
         //
-        // 0xFB 0x15 <typeidx: LEB>
+        // 0xFB 0x15 <heaptype: s33>
         //
         // As above, but the null reference also matches.
         GcInstruction::RefTestNull(type_idx) => {
             code.push(0xFB);
             code.push(0x15);
-            code.extend(encode_unsigned(*type_idx as u64));
+            code.extend(HeapType::Concrete(*type_idx).encode());
         }
 
         // ── any.convert_extern ───────────────────────────────────────────────
@@ -923,6 +925,15 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn ref_test_writes_its_heap_type_as_s33() {
+        // Index 64 is `C0 00`: a lone `0x40` would be s33 -64.
+        let mut code = Vec::new();
+        encode_gc_instruction(&mut code, &GcInstruction::RefTest(64));
+        encode_gc_instruction(&mut code, &GcInstruction::RefTestNull(110));
+        assert_eq!(code, vec![0xFB, 0x14, 0xC0, 0x00, 0xFB, 0x15, 0xEE, 0x00]);
     }
 
     #[test]
@@ -1244,8 +1255,8 @@ mod tests {
     fn encode_gc_ref_null() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::RefNull);
-        // 0xD0 0x0F
-        assert_eq!(code, vec![0xD0, 0x0F]);
+        // 0xD0 0x71
+        assert_eq!(code, vec![0xD0, 0x71]);
     }
 
     // GC Test 6: ref.is_null

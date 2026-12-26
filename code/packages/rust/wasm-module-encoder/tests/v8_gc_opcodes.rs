@@ -78,9 +78,10 @@ fn cons_cell_module() -> WasmModule {
 
     code.extend([0x20, 0x00]); // local.get 0
     gc(&mut code, GcInstruction::StructGet(PAIR, 0));
-    // ref.test with the abstract heap type `i31` (0x6C). Its single LEB byte
-    // reads the same as an unsigned type index or a signed heap type.
-    gc(&mut code, GcInstruction::RefTest(0x6C));
+    // ref.test with the abstract heap type `i31` (0x6C), written by hand:
+    // `GcInstruction::RefTest` takes a type index, which is encoded as s33
+    // (index 0x6C would be the two bytes `EC 00`, not the type `i31`).
+    code.extend([0xFB, 0x14, 0x6C]);
     code.push(0x0B); // end
 
     WasmModule {
