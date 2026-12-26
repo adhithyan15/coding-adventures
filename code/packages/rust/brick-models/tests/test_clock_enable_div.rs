@@ -91,10 +91,10 @@ fn the_machine_agrees_with_the_timestamp_oracle_on_random_streams() {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            if seed % 11 == 0 {
+            if seed.is_multiple_of(11) {
                 div = (seed >> 20) % 9;
             }
-            let rst = seed % 101 == 0;
+            let rst = seed.is_multiple_of(101);
             let (tick, next) = run(&m, u64::from(rst), div, state);
             assert_eq!(tick == 1, oracle.tick(rst, div), "{div_w} t={t} div={div}");
             oracle.clock(rst, div);

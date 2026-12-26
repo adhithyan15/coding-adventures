@@ -340,10 +340,10 @@ fn simulate_from_reset(p: &Params) -> Result<u64, String> {
         seed ^= seed << 17;
         if t >= random {
             div = max;
-        } else if seed % 29 == 0 {
-            div = (seed >> 20) % 12 & max;
+        } else if seed.is_multiple_of(29) {
+            div = ((seed >> 20) % 12) & max;
         }
-        let rst = t == 0 || t == random || (t < random && seed % 997 == 0);
+        let rst = t == 0 || t == random || (t < random && seed.is_multiple_of(997));
         let mut inputs = vec![false, rst];
         inputs.extend((0..p.div_w).map(|i| (div >> i) & 1 == 1));
         let out = machine

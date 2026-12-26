@@ -31,6 +31,7 @@
 //!
 //! Ports.  Inputs, in order: `clk`, `rst`, `div[div_w]`.  Outputs: `tick`.
 
+use crate::refuse_foreign_modules;
 use hnl_bricks_comb::incrementer;
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
@@ -134,19 +135,28 @@ pub fn clock_enable_div(
     Some(tick)
 }
 
-/// Defines the module for `cfg` (once) and returns its name.
+/// Define this brick's module for `cfg`.
+fn define(b: &mut NetlistBuilder, cfg: ClockEnableDivCfg) {
+    b.define_module(&module_name(&cfg), move |m| {
+        let clk = m.input_bit("clk");
+        let rst = m.input_bit("rst");
+        let div = m.input("div", cfg.div_w);
+        if let Some(tick) = clock_enable_div(m, &cfg, &div, clk, rst) {
+            m.output_sig("tick", tick);
+        }
+    });
+}
+
+/// Defines the module for `cfg` (once) and returns its name.  A module already under that name is
+/// reused only if it is this brick's circuit; anything else records [`BuildError::ModuleExists`].
 pub fn clock_enable_div_module(b: &mut NetlistBuilder, cfg: &ClockEnableDivCfg) -> String {
     let name = module_name(cfg);
-    if !b.has_module(&name) && check(b, cfg) {
-        let cfg = *cfg;
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let div = m.input("div", cfg.div_w);
-            if let Some(tick) = clock_enable_div(m, &cfg, &div, clk, rst) {
-                m.output_sig("tick", tick);
-            }
-        });
+    if check(b, cfg) {
+        if !b.has_module(&name) {
+            define(b, *cfg);
+        } else {
+            refuse_foreign_modules(b, |r| define(r, *cfg));
+        }
     }
     name
 }

@@ -2,6 +2,9 @@
 
 ## 0.4.0
 
+- `timer_module` and `clock_enable_div_module` refuse (`ModuleExists`) a module of a name they
+  use whose body is not theirs.
+
 - ING05 slice B6 (#21582): `timer`, `timer_module`, `timer_inst`, `TimerCfg`, `TimerIn`, `TimerOut`,
   `TIMER_MAX_CNT_W`, `TIMER_MAX_PRE_W`: a prescaled counter with compare, reload mode and a sticky
   flag (set wins over clear, a write wins over the count).  It instantiates `port-latch` and the

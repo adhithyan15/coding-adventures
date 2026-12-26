@@ -104,7 +104,7 @@ fn stream(mut seed: u64) -> impl FnMut() -> u64 {
 
 fn random_input(p: &Params, r: u64) -> TimerIn {
     TimerIn {
-        rst: r % 97 == 0,
+        rst: r.is_multiple_of(97),
         en: (r >> 8) & 7 != 0,
         wr_ctl: (r >> 11) & 15 == 0,
         ctl_d: (r >> 15) & ((1 << p.ctl_bits()) - 1) | ((r >> 40) & 1),

@@ -155,7 +155,7 @@ fn a_long_random_run_matches_the_in_test_reference() {
                 seed ^= seed << 17;
                 let max = (1u64 << c.cnt_w) - 1;
                 let d = Drive {
-                    rst: u64::from(t == 0 || seed % 331 == 0),
+                    rst: u64::from(t == 0 || seed.is_multiple_of(331)),
                     en: u64::from((seed >> 8) & 7 != 0),
                     wr_ctl: u64::from((seed >> 11) & 31 == 0),
                     ctl_d: ((seed >> 16) | 1) & ((1 << c.ctl_bits()) - 1),
@@ -295,4 +295,65 @@ fn module_names_are_injective_and_defined_once() {
     assert_eq!(names[0], "timer_w4_p2_c1_r1");
     assert!(b.has_module("up_counter_w4") && b.has_module("up_counter_w2"));
     assert!(b.has_module("port_latch_w2_r0"));
+}
+
+#[test]
+fn a_foreign_module_of_a_name_the_timer_uses_is_refused() {
+    // the timer itself, then each module it instantiates
+    for name in [
+        "timer_w4_p2_c1_r1",
+        "port_latch_w2_r0",
+        "up_counter_w2",
+        "up_counter_w4",
+    ] {
+        let cfg = TimerCfg {
+            cnt_w: 4,
+            pre_w: 2,
+            compare: true,
+            reload: true,
+        };
+        let mut b = NetlistBuilder::new("top");
+        b.define_module(name, |m| {
+            let a = m.input_bit("a");
+            m.output_sig("y", a);
+        });
+        assert!(b.is_ok());
+        timer_module(&mut b, &cfg);
+        assert!(b.finish().is_err(), "{name}");
+        // the inline form instantiates the children too
+        if name.starts_with("timer_") {
+            continue;
+        }
+        let mut b = NetlistBuilder::new("top");
+        b.define_module(name, |m| {
+            let a = m.input_bit("a");
+            m.output_sig("y", a);
+        });
+        let (clk, rst) = (b.input_bit("clk"), b.input_bit("rst"));
+        let io = TimerIn {
+            en: b.input_bit("en"),
+            wr_ctl: b.input_bit("wr_ctl"),
+            ctl_d: b.input("ctl_d", 2),
+            wr_cnt: b.input_bit("wr_cnt"),
+            wdata: b.input("wdata", 4),
+            cmp: Some(b.input("cmp", 4)),
+            clear_flag: b.input_bit("clear_flag"),
+        };
+        assert!(timer(&mut b, &cfg, &io, clk, rst).is_none(), "{name}");
+        assert_eq!(
+            b.error(),
+            Some(&hnl_builder::BuildError::ModuleExists(name.to_string()))
+        );
+    }
+    // its own modules, already there, are reused
+    let cfg = TimerCfg {
+        cnt_w: 4,
+        pre_w: 2,
+        compare: true,
+        reload: true,
+    };
+    let mut b = NetlistBuilder::new("top");
+    let first = timer_module(&mut b, &cfg);
+    assert_eq!(timer_module(&mut b, &cfg), first);
+    assert!(b.is_ok(), "{:?}", b.error());
 }

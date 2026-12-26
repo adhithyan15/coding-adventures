@@ -7,7 +7,7 @@ use hnl_bricks_io::{
     clock_enable_div, clock_enable_div_inst, clock_enable_div_module, ClockEnableDivCfg,
     CLOCK_DIV_MAX_W,
 };
-use hnl_builder::NetlistBuilder;
+use hnl_builder::{BuildError, NetlistBuilder};
 
 fn netlist(div_w: usize, instance: bool) -> Netlist {
     let cfg = ClockEnableDivCfg { div_w };
@@ -62,7 +62,7 @@ fn a_changing_divisor_matches_the_rule_and_the_wide_divider_counts_far() {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            if seed % 17 == 0 {
+            if seed.is_multiple_of(17) {
                 div = (seed >> 20) % 8;
             }
             sim.set_input("div", div).unwrap();
@@ -133,4 +133,24 @@ fn module_names_are_injective_and_defined_once() {
         clock_enable_div_module(&mut b, &ClockEnableDivCfg { div_w: 4 })
     );
     assert_eq!(a, "clock_enable_div_w4");
+}
+
+#[test]
+fn a_foreign_module_of_the_dividers_name_is_refused() {
+    let cfg = ClockEnableDivCfg { div_w: 4 };
+    let mut b = NetlistBuilder::new("top");
+    b.define_module("clock_enable_div_w4", |m| {
+        let a = m.input_bit("a");
+        m.output_sig("y", a);
+    });
+    assert!(b.is_ok());
+    clock_enable_div_module(&mut b, &cfg);
+    assert_eq!(
+        b.error(),
+        Some(&BuildError::ModuleExists("clock_enable_div_w4".to_string()))
+    );
+    let mut b = NetlistBuilder::new("top");
+    let first = clock_enable_div_module(&mut b, &cfg);
+    assert_eq!(clock_enable_div_module(&mut b, &cfg), first);
+    assert!(b.is_ok(), "{:?}", b.error());
 }

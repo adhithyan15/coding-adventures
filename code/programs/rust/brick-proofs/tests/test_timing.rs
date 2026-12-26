@@ -11,9 +11,12 @@ use brick_proofs::kit::{self, BrickProof, Role, Rung};
 use hnl_flat::{Cell, CellKind, FlatNetlist, FlopKind};
 use hw_proof::{BrickKind, Claim, Failure, Job, Spec};
 
+/// A brick, its name, its registered parameter strings and its module names.
+type Case<'a> = (&'a dyn BrickProof, &'a str, [&'a str; 2], [&'a str; 2]);
+
 #[test]
 fn registration() {
-    let cases: [(&dyn BrickProof, &str, [&str; 2], [&str; 2]); 2] = [
+    let cases: [Case<'_>; 2] = [
         (
             &Timer,
             "timer",

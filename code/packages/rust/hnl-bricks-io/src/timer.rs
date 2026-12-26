@@ -50,9 +50,9 @@
 //! mode when `reload`), `wr_cnt`, `wdata[cnt_w]`, `cmp[cnt_w]` (when `compare`), `clear_flag`.
 //! Outputs: `cnt[cnt_w]`, `overflow`, `match` (when `compare`), `flag`.
 
-use crate::{port_latch_inst, PortLatchCfg};
+use crate::{port_latch_inst, port_latch_module, refuse_foreign_modules, PortLatchCfg};
 use hnl_bricks_comb::equal;
-use hnl_bricks_mem::up_counter_inst;
+use hnl_bricks_mem::{up_counter_inst, up_counter_module};
 use hnl_builder::{BuildError, Bus, NetlistBuilder, Sig};
 
 /// The widest counter.
@@ -176,6 +176,18 @@ pub fn timer(
         width: cfg.ctl_bits(),
         readback: false,
     };
+    // The timer can be built inline, so the guard on the modules it instantiates is here and not
+    // only in `timer_module`.
+    refuse_foreign_modules(b, |r| {
+        port_latch_module(r, &latch);
+        if cfg.pre_w > 0 {
+            up_counter_module(r, cfg.pre_w);
+        }
+        up_counter_module(r, cfg.cnt_w);
+    });
+    if !b.is_ok() {
+        return None;
+    }
     let ctl = port_latch_inst(b, "u0_ctl", &latch, &io.ctl_d, io.wr_ctl, clk, rst)?.q;
     let run = b.and(*ctl.first()?, io.en);
     let tick = if cfg.pre_w == 0 {
@@ -228,33 +240,43 @@ pub fn timer(
     })
 }
 
+/// Define this brick's module (and the modules it instantiates) for `cfg`.
+fn define(b: &mut NetlistBuilder, cfg: TimerCfg) {
+    b.define_module(&module_name(&cfg), move |m| {
+        let clk = m.input_bit("clk");
+        let rst = m.input_bit("rst");
+        let io = TimerIn {
+            en: m.input_bit("en"),
+            wr_ctl: m.input_bit("wr_ctl"),
+            ctl_d: m.input("ctl_d", cfg.ctl_bits()),
+            wr_cnt: m.input_bit("wr_cnt"),
+            wdata: m.input("wdata", cfg.cnt_w),
+            cmp: cfg.compare.then(|| m.input("cmp", cfg.cnt_w)),
+            clear_flag: m.input_bit("clear_flag"),
+        };
+        if let Some(o) = timer(m, &cfg, &io, clk, rst) {
+            m.output_bus("cnt", &o.cnt);
+            m.output_sig("overflow", o.overflow);
+            if let Some(x) = o.matched {
+                m.output_sig("match", x);
+            }
+            m.output_sig("flag", o.flag);
+        }
+    });
+}
+
 /// Defines the module for `cfg` (once) and returns its name.  An invalid `cfg` records a failure
-/// on `b` and still returns the name.
+/// on `b` and still returns the name.  A module already under this name, or under the name of a
+/// module the timer instantiates, is reused only if it is the circuit the timer would have built;
+/// anything else records [`BuildError::ModuleExists`].
 pub fn timer_module(b: &mut NetlistBuilder, cfg: &TimerCfg) -> String {
     let name = module_name(cfg);
-    if !b.has_module(&name) && check(b, cfg) {
-        let cfg = *cfg;
-        b.define_module(&name, move |m| {
-            let clk = m.input_bit("clk");
-            let rst = m.input_bit("rst");
-            let io = TimerIn {
-                en: m.input_bit("en"),
-                wr_ctl: m.input_bit("wr_ctl"),
-                ctl_d: m.input("ctl_d", cfg.ctl_bits()),
-                wr_cnt: m.input_bit("wr_cnt"),
-                wdata: m.input("wdata", cfg.cnt_w),
-                cmp: cfg.compare.then(|| m.input("cmp", cfg.cnt_w)),
-                clear_flag: m.input_bit("clear_flag"),
-            };
-            if let Some(o) = timer(m, &cfg, &io, clk, rst) {
-                m.output_bus("cnt", &o.cnt);
-                m.output_sig("overflow", o.overflow);
-                if let Some(x) = o.matched {
-                    m.output_sig("match", x);
-                }
-                m.output_sig("flag", o.flag);
-            }
-        });
+    if check(b, cfg) {
+        // before defining: a child name taken by another circuit must not be instantiated
+        refuse_foreign_modules(b, |r| define(r, *cfg));
+        if b.is_ok() && !b.has_module(&name) {
+            define(b, *cfg);
+        }
     }
     name
 }

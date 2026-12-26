@@ -369,7 +369,7 @@ fn simulate_from_reset(p: &Params) -> Result<u64, String> {
         // Writes are rare enough for long counting stretches; `cmp` changes every 4096 clocks.
         let mask = (1u64 << p.cnt_w) - 1;
         let i = TimerIn {
-            rst: t == 0 || seed % 9973 == 0,
+            rst: t == 0 || seed.is_multiple_of(9973),
             en: (seed >> 8) & 15 != 0,
             wr_ctl: t == 1 || (seed >> 12) & 1023 == 0,
             ctl_d: if t == 1 { 3 } else { ((seed >> 22) & 3) | 1 },
