@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import io
 import sys
-from typing import Any
+from typing import Any, BinaryIO
 
 from interpreter_ir import IIRModule
 from vm_core import VMCore, VMMetrics
@@ -48,8 +48,19 @@ class TwigVM:
         but bounds runaway recursion.
     """
 
-    def __init__(self, *, max_frames: int = 256) -> None:
+    def __init__(
+        self,
+        *,
+        max_frames: int = 256,
+        stdin: BinaryIO | None = None,
+        stdout: BinaryIO | None = None,
+    ) -> None:
+        # ``stdin`` and ``stdout`` are the byte streams behind the
+        # ``host/read-byte`` and ``host/write-byte`` calls.  ``None`` means the
+        # process's own streams, looked up at the time of each call.
         self._max_frames = max_frames
+        self._stdin = stdin
+        self._stdout = stdout
         self._last_metrics: VMMetrics | None = None
         self._last_heap: Heap | None = None
         self._last_globals: dict[str, Any] | None = None
@@ -246,11 +257,13 @@ class TwigVM:
             num = _int(args[0])
             if num == 1:   # write-byte
                 b = _int(args[1]) & 0xFF
-                sys.stdout.buffer.write(bytes([b]))
-                sys.stdout.buffer.flush()
+                sink = sys.stdout.buffer if self._stdout is None else self._stdout
+                sink.write(bytes([b]))
+                sink.flush()
                 return NIL
             if num == 2:   # read-byte
-                raw = sys.stdin.buffer.read(1)
+                source = sys.stdin.buffer if self._stdin is None else self._stdin
+                raw = source.read(1)
                 return -1 if not raw else raw[0]
             if num == 10:  # exit
                 raise TwigExitRequest(_int(args[1]))

@@ -14,7 +14,6 @@ Covers:
 from __future__ import annotations
 
 import io
-from unittest.mock import patch
 
 from _harness import raises
 
@@ -145,45 +144,26 @@ class TestCompilerSyscallEmission:
 class TestVMSyscall:
     """The TwigVM must route ``call_builtin 'syscall'`` to the real host ops."""
 
-    @staticmethod
-    def _fake_stdout() -> tuple[io.BytesIO, io.TextIOWrapper]:
-        """Build a (buf, stdout) pair where ``stdout.buffer`` is ``buf``."""
-        buf = io.BytesIO()
-        return buf, io.TextIOWrapper(buf, encoding="utf-8", write_through=True)
-
-    @staticmethod
-    def _fake_stdin(data: bytes) -> io.TextIOWrapper:
-        """Build a fake stdin whose ``buffer`` contains ``data``."""
-        return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
-
     def test_write_byte_65_outputs_A(self) -> None:
         """SYSCALL 1 with argument 65 must write byte 0x41 (ASCII 'A')."""
-        vm = TwigVM()
-        buf, fake = self._fake_stdout()
-        with patch("sys.stdout", fake):
-            vm.run("(host/write-byte 65)")
+        buf = io.BytesIO()
+        TwigVM(stdout=buf).run("(host/write-byte 65)")
         assert buf.getvalue() == b"A"
 
     def test_write_byte_masks_to_unsigned_byte(self) -> None:
         """Values larger than 255 should be masked to the low byte."""
-        vm = TwigVM()
-        buf, fake = self._fake_stdout()
-        with patch("sys.stdout", fake):
-            vm.run("(host/write-byte 321)")  # 321 & 0xFF = 65 = 'A'
+        buf = io.BytesIO()
+        TwigVM(stdout=buf).run("(host/write-byte 321)")  # 321 & 0xFF = 65 = 'A'
         assert buf.getvalue() == b"A"
 
     def test_read_byte_returns_byte_from_stdin(self) -> None:
         """SYSCALL 2 reads one byte and returns it as an integer."""
-        vm = TwigVM()
-        with patch("sys.stdin", self._fake_stdin(b"Z")):
-            _, result = vm.run("(host/read-byte)")
+        _, result = TwigVM(stdin=io.BytesIO(b"Z")).run("(host/read-byte)")
         assert result == ord("Z")
 
     def test_read_byte_returns_minus_one_on_eof(self) -> None:
         """SYSCALL 2 returns −1 when stdin is at EOF."""
-        vm = TwigVM()
-        with patch("sys.stdin", self._fake_stdin(b"")):
-            _, result = vm.run("(host/read-byte)")
+        _, result = TwigVM(stdin=io.BytesIO(b"")).run("(host/read-byte)")
         assert result == -1
 
     def test_exit_raises_twig_exit_request(self) -> None:
