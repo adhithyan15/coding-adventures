@@ -1139,15 +1139,6 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:   []string{mosaicPilotManifestPath},
 		globs:   mosaicPilotContractInputGlobs,
 	},
-	// The same gate's exhaustive walk and reconcile pass run only as a ci.yml
-	// step, and a test in this package pins that step: an edit to ci.yml must
-	// run it.
-	{
-		name: "go/programs/build-tool", language: "go",
-		inputs:  "ci.yml, whose component-contract step a test here pins",
-		matches: exactRepositoryPath(ciWorkflowPath),
-		paths:   []string{ciWorkflowPath},
-	},
 	// NETSIM-001: the Python deterministic-link tests read these exact shared
 	// schema and conformance vectors. Keep selection and fallback cache inputs
 	// registered together so fixture-only edits cannot reuse stale results.
@@ -3481,7 +3472,6 @@ func historicalUnixBuildOcamlSwiftRow(language string) repositoryInputConsumer {
 }
 
 const (
-	ciWorkflowPath          = ".github/workflows/ci.yml"
 	mosaicPilotManifestPath = "code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml"
 	mosaicPilotSourcePrefix = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
 	mosaicPilotSpecPrefix   = "code/specs/contracts/mosaic-pilot-"

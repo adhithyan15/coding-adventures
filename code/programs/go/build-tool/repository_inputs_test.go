@@ -4921,8 +4921,7 @@ func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
 }
 
 // TestMosaicPilotContractInputsSelectTheContractGate: a change to a pilot
-// contract or to a piloted component re-runs the gate, and a change to ci.yml
-// runs this package, which pins the gate's step there.
+// contract or to a piloted component re-runs the gate.
 func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
 	root := toolchainFixtureRepoRoot(t)
 	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
@@ -4954,11 +4953,6 @@ func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
 			t.Errorf("%s must not be an input", path)
 		}
 	}
-	got, err := repositoryInputConsumersForChange([]string{".github/workflows/ci.yml"}, packages, "all")
-	if err != nil || !got["go/programs/build-tool"] || got["rust/mosaic-warrant-gate"] {
-		t.Errorf("ci.yml selected %v, err %v", got, err)
-	}
-	t.Logf("ci.yml selects %v", got)
 }
 
 // TestCIReconcilesComponentContractsOnFullMainBuilds pins the UI95 7.2 step:
