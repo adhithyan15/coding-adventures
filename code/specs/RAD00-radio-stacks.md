@@ -295,8 +295,12 @@ form, which does not exist yet and is part of C5.
 
 ## 7. Security invariants and fail-closed rules
 
-These hold in every configuration. Section 7.3 names, for each one, the test
-that checks it and the mutant that test must fail.
+Where a chip performs a step, the rules for that step are the vendor's. The
+adapter lists them as `not-ours` in its assurance report, never as passed.
+RAD-F12 and RAD-F19 are checked against what the chip reports, and `Unknown`
+fails. Test: a full-MAC fake reporting `Unknown` is refused; mutant: the adapter
+assumes the requested level. Section 7.3 names, for each rule, the test that
+checks it and the mutant that test must fail.
 
 ### 7.1 Invariants and rules
 
@@ -340,6 +344,8 @@ that checks it and the mutant that test must fail.
   anchor mismatch) retires the keys. A rollback nothing can detect, such as
   restoring an old flash image on a part with no monotonic counter, is a stated
   residual risk.
+  After recovery, every replay ceiling also advances by one block, or freshness
+  is re-established before anything is accepted.
 
 **Fail-closed rules**
 
@@ -356,7 +362,7 @@ that checks it and the mutant that test must fail.
 | RAD-F9 | An unexpected controller or firmware reset kills the epoch: every handle returns `Disconnected`; nothing is resumed or retried above the link |
 | RAD-F10 | A failed integrity check drops the frame. It is never delivered "for diagnosis" on a data path |
 | RAD-F11 | Buffer exhaustion rejects new work with `Busy` or drops with a counter; it never overwrites live state or grows |
-| RAD-F12 | Every secured service is built with a policy that states its minimum security level; there is no default. A connection below it, or `Unknown`, is ended; a connectionless frame below it, or `Unknown`, is dropped. Where security is required, 802.15.4 levels 0 (none) and 4 (encryption without integrity) are refused |
+| RAD-F12 | Every secured service is built with a policy that states its minimum security level; there is no default. A connection below it, or `Unknown`, is ended; a connectionless frame below it, or `Unknown`, is dropped. Where security is required, 802.15.4 levels 0 (none) and 4 (encryption without integrity) are refused. The minimum applies to application data. Establishment traffic (pairing, handshake, join, beacons) is delivered only to its own state machine, under a deadline, never to the application |
 | RAD-F13 | Zigbee permit-join is off by default and, when turned on, closes by itself after at most 254 seconds. A request for unlimited joining is refused |
 | RAD-F14 | The well-known default Zigbee trust-centre link key is refused unless the caller's policy names it |
 | RAD-F15 | Unauthenticated "Just Works" pairing happens only when the caller's policy allows it for that service |
@@ -396,7 +402,7 @@ Every test uses fakes and, where air is involved, [RAD01](RAD01-simulated-air.md
 | RAD-I10 | fill the table, add a peer, replay an old peer's frame: peer refused, frame rejected | least-recently-used eviction |
 | RAD-I11 | group key with `rsc = n`: frame `n` dropped, `n + 1` delivered | replay counter starts at 0 |
 | RAD-I12 | lose an acknowledgement: second transmission is byte-identical and delivered once | frame secured again on retry |
-| RAD-I13 | tear every store write: the next counter sent is past a skipped block | resumes at the last recorded value |
+| RAD-I13 | tear every store write: the next counter sent is past a skipped block. Damage the last ceiling record, then replay: rejected. Restore an older store generation: the keys are retired | resumes at the last recorded value; recovered ceiling used as is; rollback accepted |
 | RAD-F1 | source off or stuck output: key generation fails, and still fails after good samples return | register returned without checking; health failure not latched |
 | RAD-F2 | store unreadable or full: nothing secured is sent | carries on from memory |
 | RAD-F3 | counter at the last block: rekey, else stop | counter wraps |
@@ -408,7 +414,7 @@ Every test uses fakes and, where air is involved, [RAD01](RAD01-simulated-air.md
 | RAD-F9 | reset in mid-operation: `Disconnected`, no resend | handle silently reconnects |
 | RAD-F10 | bad integrity tag: nothing delivered | delivered with a warning flag |
 | RAD-F11 | flood: `Busy` or counted drop, live state unchanged | oldest live entry overwritten |
-| RAD-F12 | required link offered `Unknown`, level 0 and level 4: ended or dropped | `Unknown` treated as sufficient; test for "not level 0" only |
+| RAD-F12 | required link offered `Unknown`, level 0 and level 4: ended or dropped. Pairing from an unencrypted link succeeds, while application data sent before it completes is dropped | `Unknown` treated as sufficient; test for "not level 0" only; data delivered during establishment |
 | RAD-F13 | join refused by default and after expiry; unlimited duration refused | window never closes |
 | RAD-F14 | default key refused without the policy entry; an R23 dynamic-key request is `Unsupported` | key built in as a fallback |
 | RAD-F15 | no-input peer refused under default policy | Just Works accepted when offered |
@@ -451,9 +457,12 @@ always a typed result or a counted drop.
 | RFCOMM receive credits outstanding per channel | 7 | 255 |
 | 6LoWPAN reassembly buffers per source | 1 | 4 |
 
-The failed-pairing delay is global as well as per peer, and is **persisted**, so
-neither a new address nor a reset clears it (test: reset during the delay, the
-next attempt still waits; mutant: delay held in memory). A source at its
+The failed-pairing delay is global as well as per peer. The failure count and
+delay duration are persisted, never a deadline ([DIO01](DIO01-mono-clock.md):
+`Ticks` are never persisted); after a reset the full delay starts again, so
+neither a new address nor a reset clears it (test: reset partway through the
+delay, the next attempt waits the full duration; mutant: delay held in memory,
+or a stored deadline reused). A source at its
 6LoWPAN quota cannot take another source's buffer (test: one source floods, a
 second still reassembles; mutant: one shared pool).
 
@@ -520,12 +529,12 @@ row below is tested in two halves: **handling** while the fault lasts, and
 | MLME and join | X1 X2 X9 X10 (forged deauthentication) | deadline per step; reason reported; protected frames checked when negotiated | join succeeds after the fault clears |
 | supplicant | X1 X3 X4 X7 X10 X11 X12 | replayed message rejected, no key reinstallation; group rekey applied once; reset discards session keys; entropy fault stops the handshake | traffic flows on a new key |
 | 802.15.4 MAC | X1 to X5, X8, X9, X10 | bounded retries with backoff; duplicate suppression by sequence and source; busy channel reported; forged acknowledgements and association floods bounded | delivery resumes when the channel clears |
-| 802.15.4 security | X4 X5 X11 X12 | RAD-I1, RAD-I2; counter store fault stops sending | store repaired: sending resumes with higher counters |
+| 802.15.4 security | X4 X5 X7 X11 X12 | RAD-I1, RAD-I2; after reset, old frames rejected (RAD-I9); counter store fault stops sending | store repaired: sending resumes with higher counters |
 | 6LoWPAN | X1 X3 X4 X6 X8 | overlapping or lying fragments discard the datagram; reassembly deadline | next datagram reassembles |
 | Thread routing and MLE | X1 X7 X10 X11 X12, node churn, partition | stale neighbors expire; leader loss handled; no permanent loop; key rotation accepts only the current and next key; storage or entropy fault stops attach | partitions merge; nodes reattach on the new key |
 | Zigbee NWK and APS | X1 X4 X8 X10 X11 X12, churn | route failure reported; duplicate APS frames dropped; network key switch applied once; storage or entropy fault stops joining and sending | route rediscovered; rejoin works |
 | radio adapter | X7 X9 X12 | every wait on the chip has a deadline; reset detected and reported; a call that never returns is ended by the watchdog | adapter reopened |
-| bond and counter store | X7 X8 X12: torn write, full, rollback | old or new record, never mixed; full refuses; after log recovery a counter block is skipped (RAD-I13) | sending resumes above every value used before |
+| bond and counter store | X7 X8 X12: torn write, full, rollback | old or new record, never mixed; full refuses; after log recovery a counter block is skipped and every replay ceiling advances a block or freshness is re-established; detected rollback retires keys (RAD-I13) | sending resumes above every value used before; frames accepted before are still rejected |
 
 ## 11. Conformance and evidence
 

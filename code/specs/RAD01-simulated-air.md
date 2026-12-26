@@ -133,6 +133,9 @@ the next round, after everything already queued. Within a round:
 | 1 | delivery or transmission end | `(sequence, copy_index, receiver id)` |
 | 2 | timer | `(device id, timer number for that device)` |
 
+A transmission end sorts before the deliveries of the same `sequence`, which
+matters when the propagation delay is zero.
+
 So a script action at an instant takes effect before a delivery or timer at the
 same instant.
 
@@ -484,7 +487,7 @@ layer.
 | AIR-P12 | a script action that did not fire is reported | unfired actions forgotten |
 | AIR-P13 | every transmission is accounted for at every radio in range | a loss path with no record |
 | AIR-P14 | device local time never decreases across any sequence of `DriftChange` and `ClockJump` | clock recomputed as `offset + t + t * drift` |
-| AIR-P15 | events at one instant run in the key order of section 4.1, whatever order actors are listed in | ties broken by insertion into a hash map |
+| AIR-P15 | events at one instant run in the key order of section 4.1, whatever order actors are listed in; with zero propagation delay, a transmission end runs before the deliveries of the same sequence | ties broken by insertion into a hash map; delivery handled before its transmission end |
 | AIR-P16 | golden values of the draw, the dB table, partial overlap, back-to-back frames and airtime with the 2.4 GHz signal extension | words mixed in another order; closed intervals |
 | AIR-P17 | after `until` or `Clear`, the port behaves normally again; an effect without `until` is refused | effect never cleared |
 | AIR-P18 | `EntropyStuck` and a torn or rolled-back store are visible to the code under test | fake returns fresh bytes, or the newest record |
