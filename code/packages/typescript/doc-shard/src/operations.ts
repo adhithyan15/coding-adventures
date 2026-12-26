@@ -312,6 +312,35 @@ export function nextBacklogId(files: DocShardFiles, root: string, subject: strin
  * 0 clean, 1 a check failed, 2 a usage error.
  */
 export function runDocShardCli(host: DocShardCliHost): number {
+  // A refusal is a sentence for the person who ran the tool, not a crash.
+  // Before REPO01 1b a malformed shard escaped as an uncaught exception, and
+  // Node printed a source excerpt and a stack around the one line that
+  // mattered. Every failure now ends here as `doc-shard-cli: <message>` and
+  // exit code 1. `--check` also catches per document (below), so one broken
+  // document does not hide the state of the others.
+  try {
+    return runDocShardCliUnguarded(host);
+  } catch (cause) {
+    host.stderr.write(`doc-shard-cli: ${oneLine(cause)}\n`);
+    return 1;
+  }
+}
+
+/**
+ * A thrown value reduced to one printable line.
+ *
+ * Only the message, never `stack`: the stack names this package's files and
+ * line numbers, which helps nobody running `--check`, and a message is all a
+ * caller may rely on. Newlines inside a message are kept as `\n` escapes so
+ * the report stays one line per failure and cannot forge a second report
+ * line from text that came out of a contributor-written file.
+ */
+function oneLine(cause: unknown): string {
+  const text = cause instanceof Error ? cause.message : String(cause);
+  return text.replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+}
+
+function runDocShardCliUnguarded(host: DocShardCliHost): number {
   const { args, root, stdout, stderr } = host;
   const usage =
     "usage: doc-shard-cli (--shard <path> | --unshard <path> | --check [<path>] | --backlog-id <subject>" +
@@ -369,6 +398,15 @@ export function runDocShardCli(host: DocShardCliHost): number {
 
   let failed = false;
   for (const plan of plans) {
+    if (mode === "--check") {
+      try {
+        if (checkPlan(host, plan)) failed = true;
+      } catch (cause) {
+        stderr.write(`doc-shard-cli: ${oneLine(cause)}\n`);
+        failed = true;
+      }
+      continue;
+    }
     const files = scopeForPlan(host.files, root, plan);
     if (mode === "--shard") {
       const written = shardDocument(files, root, plan);
@@ -381,88 +419,100 @@ export function runDocShardCli(host: DocShardCliHost): number {
       continue;
     }
 
-    // --check: can the committed shards produce one structurally complete
-    // document? The rendered monolith is optional and deliberately untracked.
-    const monolith = safeDocumentPath(files, root, plan.path);
-    if (!isDocSharded(files, monolith)) {
-      stderr.write(`${plan.path}: ${docShardDirectoryFor(plan.path)} is missing\n`);
-      failed = true;
-      continue;
-    }
-    const expected = unshardDocContents(files, root, plan);
-    if (plan.path === BACKLOG_PATH) {
-      const shards = readDocShards(files, monolith, plan)!;
-      for (const error of backlogIdentityErrors(shards)) {
-        stderr.write(`${plan.path}: ${error}\n`);
-        failed = true;
-      }
-    }
-    const shardCount = listDocShardNames(files, monolith, plan).length - 1; // `_meta.md`
-    const sectionCount = docShardContents(expected, plan).size - 1;
-    if (sectionCount !== shardCount) {
-      // `docSplitAt`, not `plan.headingLevel`: the gate above is already
-      // shape-aware, so only the MESSAGE would lie. For a bullet plan it would
-      // report "exactly one level-2 section" about a document that has no
-      // level-2 sections, sending the reader to hunt for `##` headings in a
-      // file with one. The last surviving `headingLevel` read outside
-      // `docSplitAt`, and exactly the divergence `entryStartPattern` exists to
-      // stop.
-      const at = docSplitAt(plan);
-      stderr.write(
-        `${plan.path}: ${shardCount} section shard(s) rebuild as ${sectionCount} section(s). ` +
-          `Each non-meta shard must contain exactly one ` +
-          `${at === "bullet" ? "top-level bullet entry" : `level-${at} section`}.\n`,
-      );
+  }
+  return failed ? 1 : 0;
+}
+
+/**
+ * `--check` for one document. Returns true when a check failed. A thrown
+ * refusal (a malformed shard name, a symbolic link where a file belongs) is
+ * caught by the caller and reported as one more failed check.
+ */
+function checkPlan(host: DocShardCliHost, plan: DocShardPlan): boolean {
+  const { root, stderr } = host;
+  const files = scopeForPlan(host.files, root, plan);
+  let failed = false;
+  // --check: can the committed shards produce one structurally complete
+  // document? The rendered monolith is optional and deliberately untracked.
+  const monolith = safeDocumentPath(files, root, plan.path);
+  if (!isDocSharded(files, monolith)) {
+    stderr.write(`${plan.path}: ${docShardDirectoryFor(plan.path)} is missing\n`);
+    return true;
+  }
+  const expected = unshardDocContents(files, root, plan);
+  if (plan.path === BACKLOG_PATH) {
+    const shards = readDocShards(files, monolith, plan)!;
+    for (const error of backlogIdentityErrors(shards)) {
+      stderr.write(`${plan.path}: ${error}\n`);
       failed = true;
     }
+  }
+  const shardCount = listDocShardNames(files, monolith, plan).length - 1; // `_meta.md`
+  const sectionCount = docShardContents(expected, plan).size - 1;
+  if (sectionCount !== shardCount) {
+    // `docSplitAt`, not `plan.headingLevel`: the gate above is already
+    // shape-aware, so only the MESSAGE would lie. For a bullet plan it would
+    // report "exactly one level-2 section" about a document that has no
+    // level-2 sections, sending the reader to hunt for `##` headings in a
+    // file with one. The last surviving `headingLevel` read outside
+    // `docSplitAt`, and exactly the divergence `entryStartPattern` exists to
+    // stop.
+    const at = docSplitAt(plan);
+    stderr.write(
+      `${plan.path}: ${shardCount} section shard(s) rebuild as ${sectionCount} section(s). ` +
+        `Each non-meta shard must contain exactly one ` +
+        `${at === "bullet" ? "top-level bullet entry" : `level-${at} section`}.\n`,
+    );
+    failed = true;
+  }
 
-    // If a developer rendered a local aggregate, validate it rather than letting
-    // a stale ignored file masquerade as current history. Its absence is the
-    // normal state of a clean checkout and is not an error.
-    //
-    // The port's no-follow `kind`, not an `existsSync`-style probe: a dangling
-    // link is invisible to `existsSync`, so the guard behind one never runs.
-    if (files.kind(monolith) !== "absent") {
-      assertRealDocFile(files, monolith);
-      const actual = files.readText(monolith);
-      if (actual !== expected) {
-        stderr.write(
-          `${plan.path}: local rendered monolith is stale. ` +
-            `Run 'npm run unshard:docs -- ${plan.path}'. Do not commit the result.\n`,
-        );
-        failed = true;
-      }
-    }
-
-    // And the reverse direction: a file in the shard directory that the join
-    // silently ignored.
-    //
-    // This deliberately does NOT compare filenames against what `--shard` would
-    // emit today, which is what the JSON `--check` does. Filenames here carry an
-    // ordinal that authors are expected to choose by hand — an entry wedged in
-    // as `00155-…` is a legitimate, conflict-free way to insert between two
-    // others, and HL21 §2.2 explicitly promises that passes without a renumber.
-    // Requiring canonical names would break that promise, and would also fail
-    // any shard whose heading was edited without its file being renamed.
-    //
-    // A missing or corrupted `.md` shard needs no separate check: the rebuilt
-    // document IS the shards, so losing one shows up immediately in the byte
-    // comparison above. What that comparison cannot see is a file the join never
-    // looked at. `listDocShardNames` takes only `*.md`, so an entry saved as
-    // `.markdown`, `.txt` or `.md.orig` — the last being what a botched merge
-    // leaves behind — sits in the directory looking like content and contributes
-    // nothing. The document still rebuilds cleanly, which is exactly why nobody
-    // would notice.
-    const ignored = files.list(docShardDirectoryFor(monolith))
-      .filter((entry) => entry.kind !== "directory" && !entry.name.endsWith(".md"))
-      .map((entry) => entry.name);
-    for (const name of ignored) {
+  // If a developer rendered a local aggregate, validate it rather than letting
+  // a stale ignored file masquerade as current history. Its absence is the
+  // normal state of a clean checkout and is not an error.
+  //
+  // The port's no-follow `kind`, not an `existsSync`-style probe: a dangling
+  // link is invisible to `existsSync`, so the guard behind one never runs.
+  if (files.kind(monolith) !== "absent") {
+    assertRealDocFile(files, monolith);
+    const actual = files.readText(monolith);
+    if (actual !== expected) {
       stderr.write(
-        `${plan.path}: ${reportableFilename(name)} is in ${docShardDirectoryFor(plan.path)} but is not ` +
-          `a *.md shard, so its contents are not in the document. Rename it or remove it.\n`,
+        `${plan.path}: local rendered monolith is stale. ` +
+          `Run 'npm run unshard:docs -- ${plan.path}'. Do not commit the result.\n`,
       );
       failed = true;
     }
   }
-  return failed ? 1 : 0;
+
+  // And the reverse direction: a file in the shard directory that the join
+  // silently ignored.
+  //
+  // This deliberately does NOT compare filenames against what `--shard` would
+  // emit today, which is what the JSON `--check` does. Filenames here carry an
+  // ordinal that authors are expected to choose by hand — an entry wedged in
+  // as `00155-…` is a legitimate, conflict-free way to insert between two
+  // others, and HL21 §2.2 explicitly promises that passes without a renumber.
+  // Requiring canonical names would break that promise, and would also fail
+  // any shard whose heading was edited without its file being renamed.
+  //
+  // A missing or corrupted `.md` shard needs no separate check: the rebuilt
+  // document IS the shards, so losing one shows up immediately in the byte
+  // comparison above. What that comparison cannot see is a file the join never
+  // looked at. `listDocShardNames` takes only `*.md`, so an entry saved as
+  // `.markdown`, `.txt` or `.md.orig` — the last being what a botched merge
+  // leaves behind — sits in the directory looking like content and contributes
+  // nothing. The document still rebuilds cleanly, which is exactly why nobody
+  // would notice.
+  const ignored = files.list(docShardDirectoryFor(monolith))
+    .filter((entry) => entry.kind !== "directory" && !entry.name.endsWith(".md"))
+    .map((entry) => entry.name);
+  for (const name of ignored) {
+    stderr.write(
+      `${plan.path}: ${reportableFilename(name)} is in ${docShardDirectoryFor(plan.path)} but is not ` +
+        `a *.md shard, so its contents are not in the document. Rename it or remove it.\n`,
+    );
+    failed = true;
+  }
+  return failed;
 }
+
