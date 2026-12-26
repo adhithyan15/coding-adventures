@@ -1439,8 +1439,24 @@ impl<R: Resolver, T: Transport> NetFetch<R, T> {
         request: &FetchRequest,
         credentials: Option<&dyn CredentialSource>,
     ) -> Result<FetchResponse, FetchError> {
+        self.execute_within(allowlist, request, credentials, None)
+    }
+
+    /// [`NetFetch::execute`] for a caller that has its own deadline: the
+    /// fetch gets the shorter of `within` and [`Limits::total_timeout`]. A
+    /// caller can only tighten the limit, never extend it.
+    pub fn execute_within(
+        &self,
+        allowlist: &NetAllowlist,
+        request: &FetchRequest,
+        credentials: Option<&dyn CredentialSource>,
+        within: Option<Duration>,
+    ) -> Result<FetchResponse, FetchError> {
         // V-R5: one deadline for the whole fetch, fixed before any work.
-        let deadline = Deadline::after(Arc::clone(&self.clock), self.limits.total_timeout);
+        let total = within.map_or(self.limits.total_timeout, |within| {
+            within.min(self.limits.total_timeout)
+        });
+        let deadline = Deadline::after(Arc::clone(&self.clock), total);
         let target = allowlist.authorize(&request.url)?;
         let address = checked_address(&self.resolver, &target)?;
         // The system resolver cannot be interrupted, but its time counts. A
@@ -1498,12 +1514,13 @@ impl<R: Resolver, T: Transport> NetFetch<R, T> {
 /// that wants a different network passes a [`Resolver`] and a [`Transport`]
 /// to [`NetFetch::new`] instead.
 pub trait Fetcher: Send + Sync + sealed::Sealed {
-    /// See [`NetFetch::execute`].
+    /// See [`NetFetch::execute_within`].
     fn fetch(
         &self,
         allowlist: &NetAllowlist,
         request: &FetchRequest,
         credentials: Option<&dyn CredentialSource>,
+        within: Option<Duration>,
     ) -> Result<FetchResponse, FetchError>;
 }
 
@@ -1520,8 +1537,9 @@ impl<R: Resolver, T: Transport> Fetcher for NetFetch<R, T> {
         allowlist: &NetAllowlist,
         request: &FetchRequest,
         credentials: Option<&dyn CredentialSource>,
+        within: Option<Duration>,
     ) -> Result<FetchResponse, FetchError> {
-        self.execute(allowlist, request, credentials)
+        self.execute_within(allowlist, request, credentials, within)
     }
 }
 

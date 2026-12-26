@@ -2,6 +2,7 @@ cargo fmt --package ingotg1-netlist -- --check
 cargo clippy --locked -p ingotg1-netlist --all-targets -- -D warnings
 set RUSTDOCFLAGS=-D warnings&& cargo doc --locked -p ingotg1-netlist --no-deps
 cargo test --locked -q -p ingotg1-netlist
+cargo test --locked --release -q -p ingotg1-netlist --test test_top -- --ignored full_frame
 cargo run --locked -q -p ingotg1-netlist --example cell_counts
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
