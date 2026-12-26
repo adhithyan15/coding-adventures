@@ -1,0 +1,16 @@
+[package]
+name = "hnl-bricks-bus"
+version = "0.1.0"
+edition = "2021"
+description = "Bus brick family for the HNL netlist builder (ING05): the cbus4 protocol monitor and the structural checks of its masters and slaves (B-cbus)."
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+hnl-builder = { path = "../hnl-builder" }
+hnl-flat = { path = "../hnl-flat" }
+
+[dev-dependencies]
+gate-netlist-format = { path = "../gate-netlist-format" }
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }
+intel4004-simulator = { path = "../intel4004-simulator" }
