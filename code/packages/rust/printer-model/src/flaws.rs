@@ -10,36 +10,36 @@
 
 use std::cell::Cell;
 
-/// One way to get it wrong.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Flaw {
-    SwapSidesOrientation,
-    TrustLength,
-    LastSeverityWins,
-    NoCleared,
-    LowercaseAlias,
-    DeltaByAge,
-    ApplyDropsSystem,
-    ReadyWhenStale,
-    DropUnmapped,
-    DecodeKeepsReserved,
-    ReportAddsInputs,
-    FixedLoadedWins,
-    LoadedByWidthOnly,
-    SkipValidation,
+/// One field per way to get it wrong. All false is the code as built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Flaws {
+    pub(crate) swap_sides_orientation: bool,
+    pub(crate) trust_length: bool,
+    pub(crate) last_severity_wins: bool,
+    pub(crate) no_cleared: bool,
+    pub(crate) lowercase_alias: bool,
+    pub(crate) delta_by_age: bool,
+    pub(crate) apply_drops_system: bool,
+    pub(crate) ready_when_stale: bool,
+    pub(crate) drop_unmapped: bool,
+    pub(crate) decode_keeps_reserved: bool,
+    pub(crate) report_adds_inputs: bool,
+    pub(crate) fixed_loaded_wins: bool,
+    pub(crate) loaded_by_width_only: bool,
+    pub(crate) skip_validation: bool,
 }
 
 std::thread_local! {
-    static ON: Cell<Option<Flaw>> = const { Cell::new(None) };
+    static ON: Cell<Flaws> = Cell::new(Flaws::default());
 }
 
-/// Is `flaw` the one switched on in this thread?
-pub(crate) fn is_on(flaw: Flaw) -> bool {
-    ON.with(|on| on.get() == Some(flaw))
+/// What is switched on in this thread.
+pub(crate) fn current() -> Flaws {
+    ON.with(Cell::get)
 }
 
 /// Puts the previous setting back, also when the closure panics.
-struct Restore(Option<Flaw>);
+struct Restore(Flaws);
 
 impl Drop for Restore {
     fn drop(&mut self) {
@@ -47,8 +47,8 @@ impl Drop for Restore {
     }
 }
 
-/// Runs `body` with `flaw` switched on.
-pub(crate) fn with_flaw<R>(flaw: Flaw, body: impl FnOnce() -> R) -> R {
-    let _restore = Restore(ON.with(|on| on.replace(Some(flaw))));
+/// Runs `body` with these defects switched on.
+pub(crate) fn with_flaws<R>(flaws: Flaws, body: impl FnOnce() -> R) -> R {
+    let _restore = Restore(ON.with(|on| on.replace(flaws)));
     body()
 }

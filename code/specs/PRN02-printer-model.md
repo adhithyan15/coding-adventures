@@ -15,7 +15,7 @@ The dependencies below are built in waves, so the crate is too.
 | Slice | Content | Needs | State |
 |---|---|---|---|
 | 1 | common status, `diff_status`, `LabelId`, `JobTag`, `JobTicket` codec, the DIO09 `compact` module | `print-media` | built |
-| 2 | capabilities, job data, the seam, outcomes, driver factory, events, `ScriptedDevice` | `print-raster`, `device-link`, `device-identity` | built 2026-12-23, except `merge`, `can_print_media`, `DeviceKey`, `PrintEvent`/`JobKind` (with the queue) |
+| 2 | capabilities, job data, the seam, outcomes, driver factory, events, `ScriptedDevice` | `print-raster`, `device-link`, `device-identity` | built |
 
 The DIO09 codec and the derivation of a printer word from `PrinterStatus` live
 here (`printer_model::compact`), so there is one derivation to test.
@@ -54,7 +54,7 @@ pub use device_identity::{BoundedText, DeviceAddress, DeviceIdentity, DeviceMode
                           Redacted, UsbIds};
 /// Stable name of one device, used for queue lanes and events. 1..=32 bytes,
 /// assigned by the application (PRN12 gives a default derivation).
-pub struct DeviceKey(/* bounded bytes */);
+pub struct DeviceKey(/* bounded bytes; Debug hides them */);
 ```
 
 ## Label identifier and confirmation
@@ -127,8 +127,30 @@ pub struct PrinterCapabilities {
 }
 ```
 
-`can_print_media(&Media) -> bool` and `merge(static, discovered, live)` are pure:
-later sources narrow or fill in earlier ones, and never add an `InputForm`.
+```rust
+impl PrinterCapabilities { pub fn can_print_media(&self, media: &Media) -> bool; }
+pub struct CapabilityReport {            // None: the source says nothing
+    pub inputs: Option<Vec<InputForm>>,
+    pub supported: Option<Vec<Media>>,
+    pub loaded: Option<Media>,
+    pub features: Option<FeatureSet>,
+}
+pub fn merge(fixed: &PrinterCapabilities, discovered: Option<&CapabilityReport>,
+             live: Option<&CapabilityReport>) -> PrinterCapabilities;
+```
+
+Both are pure. **As built (diverges from the first draft, which said later
+sources "narrow or fill in"):** inputs, media and features are only narrowed,
+so a wrong report can refuse a job and never send what the model cannot take;
+only `loaded` is filled in, and follows the latest source that says anything
+(a medium that breaks a rule reads as unknown). A driver whose table knows
+nothing puts what it discovered into `fixed`. `custom` and `status_model` are
+the fixed table's. `can_print_media` takes a valid medium that is supported
+(margins and name aside) or a rectangle inside the custom range, black or in a
+supported colorant.
+
+`resolve` leaves out entries that fail `ResolvedMedia::validate`; `Loaded`
+means the same width to 1 mm and the same kind of length.
 
 ### `StatusModel`
 
@@ -393,11 +415,17 @@ feature also has `ScriptedJob`, a `DeviceJob` whose pages fail on demand.
 
 ## Fake
 
+The DIO09 system word is defined by its bits only: deriving it needs journal,
+disk, clock, budget and queue facts that belong to the application, so this
+crate has no such function.
+
 `ScriptedDevice` in `printer_model::testing` (feature `testing`): a
 `PrintDevice` driven by a script of `(StartError | Vec<Step result and
 signals>)`, used by PRN09 and PRN11. It can inject every outcome, a panic-free
 "never finishes", a status sequence, `Reconcile` answers, and it records every
-call and every page opened.
+call and every page opened: it opens a page before reporting it done, and a
+page that will not open ends the job as `Failed(JobSource)`, or
+`InDoubt(JobSource)` after a page.
 
 ## Properties
 
@@ -407,7 +435,7 @@ call and every page opened.
 | PM-P2 | `decode` of any bytes returns, within 4 KiB of allocation | trusts a length field |
 | PM-P3 | `ReasonList` keeps the highest severity per kind and reports overflow | keeps the last severity |
 | PM-P4 | replaying `diff_status` over a status sequence reconstructs the reason set | omits `ReasonCleared` |
-| PM-P5 | `merge` never adds an input form and `loaded` follows the latest source | static table overrides live media |
+| PM-P5 | `merge` never adds an input form, medium or feature, and `loaded` follows the latest source | static table overrides live media |
 | PM-P8 | `from_mime(f.mime()) == Some(f)` for every format | two variants share a string |
 | PM-P7 | `LabelId::parse(to_text(x)) == x`, and any one-character change either fails or yields another id | accepts lower case or look-alike letters as aliases |
 | PM-P9 | applying a full frame and then each change set reproduces the sender's words | a delta drops the system word |
@@ -415,10 +443,13 @@ call and every page opened.
 | PM-P11 | `READY` is never beside a fault, `STALE` or `PRINTING` | a stale status may be ready |
 | PM-P12 | a status with an error always sets some fault bit | reasons without a bit are dropped |
 | PM-P13 | reserved bits are ignored on input | kept |
+| PM-P14 | `resolve` returns only valid entries, of the loaded medium's kind of length | matches width only; skips validation |
+| PM-P15 | `can_print_media` is true only for a valid medium that is supported or in the custom range | skips validation |
 
 ## Fuzz, hostile, proofs, coverage
 
-- E4: `JobTicket::decode` and `LabelId::parse`; 10,000 iterations,
+- E4: `JobTicket::decode`, `LabelId::parse`, the DIO09 frame and the seam's
+  text constructors; at least 10,000 iterations,
   4 KiB input, 1 MiB heap, 1,000,000 steps.
 - Hostile: truncation at every offset; unknown version; copies 0 and 65535; 17
   vendor pairs; non-UTF-8 and control bytes; 17 distinct reasons.
@@ -426,3 +457,4 @@ call and every page opened.
   `(effect_started, device_error)`. Fallback: exhaustive tests, labelled
   `not-yet-provable` for collection code.
 - Coverage target 95%.
+- Mutant switches exist under `cfg(test)` only (`tests/no_test_hooks.rs`).

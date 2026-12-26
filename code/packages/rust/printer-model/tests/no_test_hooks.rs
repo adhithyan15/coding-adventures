@@ -35,10 +35,7 @@ const SOURCES: [(&str, Allowed); 11] = [
     (
         "lib.rs",
         &[
-            (
-                "#[cfg(test)]",
-                "let on = crate::flaws::is_on(crate::flaws::Flaw::$name);",
-            ),
+            ("#[cfg(test)]", "let on = crate::flaws::current().$name;"),
             ("#[cfg(not(test))]", "let on = false;"),
             ("#[cfg(test)]", "extern crate std;"),
             ("#[cfg(feature = \"testing\")]", "pub mod testing;"),
@@ -135,7 +132,7 @@ fn squeeze(text: &str) -> String {
 
 /// `flawed!`, whole, without space: outside `cfg(test)` it is `false`.
 const FLAWED: &str = "macro_rules!flawed{($name:ident)=>{{\
-#[cfg(test)]leton=crate::flaws::is_on(crate::flaws::Flaw::$name);\
+#[cfg(test)]leton=crate::flaws::current().$name;\
 #[cfg(not(test))]leton=false;\
 on}};}";
 

@@ -4,7 +4,7 @@
 |---|---|
 | Subject | a small, versioned, fixed-layout encoding of box and printer status |
 | Parent | DIO08. Uses [DIO07](DIO07-edge-uplinks.md), [PRN02](PRN02-printer-model.md), [PRN04](PRN04-brother-ql-raster.md) |
-| Status | Codec and printer-word derivation built in `printer_model::compact` (PRN02). No server, no heartbeat sender, no system-word derivation |
+| Status | Codec and printer-word derivation built in `printer_model::compact` (PRN02). No server, no heartbeat sender, no system-word derivation (its facts belong to the application, PRN02) |
 
 > References to PRN15, PRN16, PRN25, PRN28 to PRN31 and DIO08, DIO11, DIO12 are
 > to application-level specs that are not part of this set.

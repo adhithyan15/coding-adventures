@@ -131,7 +131,7 @@ impl ReasonList {
         match self.items.binary_search_by_key(&reason.kind, |r| r.kind) {
             Ok(i) => {
                 let held = &mut self.items[i].severity;
-                *held = if flawed!(LastSeverityWins) {
+                *held = if flawed!(last_severity_wins) {
                     reason.severity
                 } else {
                     (*held).max(reason.severity)
@@ -293,7 +293,7 @@ pub fn diff_status(old: &PrinterStatus, new: &PrinterStatus) -> Vec<DeviceKind> 
     }
     // Cleared first: with a full list, applying in order never overflows.
     for r in old.reasons.as_slice() {
-        if new.reasons.severity(r.kind).is_none() && !flawed!(NoCleared) {
+        if new.reasons.severity(r.kind).is_none() && !flawed!(no_cleared) {
             out.push(DeviceKind::ReasonCleared(r.kind));
         }
     }

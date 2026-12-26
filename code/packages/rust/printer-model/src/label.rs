@@ -75,7 +75,7 @@ impl LabelId {
         }
         let mut value: u64 = 0;
         for (i, &byte) in bytes[1..].iter().enumerate() {
-            let byte = if flawed!(LowercaseAlias) {
+            let byte = if flawed!(lowercase_alias) {
                 byte.to_ascii_uppercase()
             } else {
                 byte

@@ -206,7 +206,7 @@ impl JobTicket {
             Sides::TwoLongEdge => 1,
             Sides::TwoShortEdge => 2,
         };
-        if flawed!(SwapSidesOrientation) {
+        if flawed!(swap_sides_orientation) {
             out.extend_from_slice(&[sides, orientation]);
         } else {
             out.extend_from_slice(&[orientation, sides]);
@@ -286,7 +286,7 @@ impl JobTicket {
         };
         let count = usize::from(r.u8()?);
         let mut vendor = VendorOptions::default();
-        if flawed!(TrustLength) {
+        if flawed!(trust_length) {
             vendor.0.reserve(count * 1024);
         }
         if count > MAX_VENDOR_OPTIONS {

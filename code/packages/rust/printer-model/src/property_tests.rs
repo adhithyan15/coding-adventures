@@ -19,7 +19,7 @@ use print_media::{
 use print_raster::{PixelLayout, Resolution};
 
 use crate::compact::{self, printer, printer_word, Entry, Frame, Observed};
-use crate::flaws::{with_flaw, Flaw};
+use crate::flaws::{with_flaws, Flaws};
 use crate::*;
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -47,13 +47,13 @@ where
 
 /// The property holds for the code as built, and is falsified once the one
 /// named defect is switched on.
-fn holds_and_kills<T>(gen: fn(&mut SplitMix64) -> T, prop: fn(&T) -> bool, defect: Flaw)
+fn holds_and_kills<T>(gen: fn(&mut SplitMix64) -> T, prop: fn(&T) -> bool, defect: Flaws)
 where
     T: std::fmt::Debug + Clone + 'static + std::panic::RefUnwindSafe,
 {
     let sound = check(gen, prop);
     assert!(matches!(sound, Verdict::Pass), "{sound:?}");
-    let killed = with_flaw(defect, || check(gen, prop));
+    let killed = with_flaws(defect, || check(gen, prop));
     assert!(!matches!(killed, Verdict::Pass), "{defect:?} survived");
 }
 
@@ -160,7 +160,10 @@ fn pm_p1_a_ticket_survives_encoding() {
             t.encode(&mut bytes);
             JobTicket::decode(&bytes).as_ref() == Ok(t)
         },
-        Flaw::SwapSidesOrientation,
+        Flaws {
+            swap_sides_orientation: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -186,7 +189,10 @@ fn pm_p2_decoding_allocates_little_whatever_the_input() {
             });
             stats.is_some_and(|a| a.bytes_allocated <= 4 * 1024)
         },
-        Flaw::TrustLength,
+        Flaws {
+            trust_length: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -231,7 +237,10 @@ fn pm_p3_the_worst_severity_wins_and_overflow_is_reported() {
                         .iter()
                         .all(|r| Some(r.severity) == worst(r.kind)))
         },
-        Flaw::LastSeverityWins,
+        Flaws {
+            last_severity_wins: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -284,7 +293,10 @@ fn pm_p4_replaying_differences_rebuilds_the_status() {
                 quiet && seen == pair[1]
             })
         },
-        Flaw::NoCleared,
+        Flaws {
+            no_cleared: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -310,7 +322,10 @@ fn pm_p7_label_text_is_one_to_one() {
             LabelId::parse(text.as_str()) == Ok(LabelId(id))
                 && (same || LabelId::parse(&changed) != Ok(LabelId(id)))
         },
-        Flaw::LowercaseAlias,
+        Flaws {
+            lowercase_alias: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -358,7 +373,10 @@ fn pm_p9_full_plus_changes_reproduces_the_senders_words() {
                 words(&receiver) == words(&pair[1])
             })
         },
-        Flaw::ApplyDropsSystem,
+        Flaws {
+            apply_drops_system: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -384,7 +402,10 @@ fn pm_p10_a_delta_lists_exactly_the_changed_words() {
             });
             listed == changed
         },
-        Flaw::DeltaByAge,
+        Flaws {
+            delta_by_age: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -423,7 +444,10 @@ fn pm_p11_ready_is_never_beside_a_fault_stale_or_printing() {
                     && word & blocked == 0
                     && f.1.as_ref().is_some_and(PrinterStatus::is_ready))
         },
-        Flaw::ReadyWhenStale,
+        Flaws {
+            ready_when_stale: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -435,7 +459,10 @@ fn pm_p12_an_error_is_never_dropped_from_the_word() {
             let word = printer_word(&observed(f));
             !f.1.as_ref().is_some_and(PrinterStatus::has_error) || word & printer::FAULTS != 0
         },
-        Flaw::DropUnmapped,
+        Flaws {
+            drop_unmapped: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -453,7 +480,10 @@ fn pm_p13_reserved_bits_are_ignored_on_input() {
             f.system() == system & compact::system::KNOWN
                 && f.printers()[0].word == word & printer::KNOWN
         },
-        Flaw::DecodeKeepsReserved,
+        Flaws {
+            decode_keeps_reserved: true,
+            ..Flaws::default()
+        },
     );
 }
 
@@ -618,7 +648,7 @@ fn latest_loaded_wins((fixed, discovered, live): &Layers) -> bool {
         .into_iter()
         .flatten()
         .filter_map(|r| r.loaded.as_ref())
-        .last();
+        .next_back();
     let want = match said {
         Some(m) => m.validate().is_ok().then(|| m.clone()),
         None => fixed.media.loaded.clone(),
@@ -631,8 +661,22 @@ fn latest_loaded_wins((fixed, discovered, live): &Layers) -> bool {
 
 #[test]
 fn pm_p5_merge_never_adds_and_loaded_follows_the_latest_source() {
-    holds_and_kills(layers, never_adds, Flaw::ReportAddsInputs);
-    holds_and_kills(layers, latest_loaded_wins, Flaw::FixedLoadedWins);
+    holds_and_kills(
+        layers,
+        never_adds,
+        Flaws {
+            report_adds_inputs: true,
+            ..Flaws::default()
+        },
+    );
+    holds_and_kills(
+        layers,
+        latest_loaded_wins,
+        Flaws {
+            fixed_loaded_wins: true,
+            ..Flaws::default()
+        },
+    );
 }
 
 fn resolved_of(media: Media, fits: bool) -> ResolvedMedia {
@@ -700,8 +744,22 @@ fn pm_p14_resolve_returns_only_valid_entries_for_the_loaded_medium() {
                 })
         })
     }
-    holds_and_kills(table, prop, Flaw::LoadedByWidthOnly);
-    holds_and_kills(table, prop, Flaw::SkipValidation);
+    holds_and_kills(
+        table,
+        prop,
+        Flaws {
+            loaded_by_width_only: true,
+            ..Flaws::default()
+        },
+    );
+    holds_and_kills(
+        table,
+        prop,
+        Flaws {
+            skip_validation: true,
+            ..Flaws::default()
+        },
+    );
 }
 
 #[test]
@@ -733,5 +791,12 @@ fn pm_p15_only_a_valid_supported_or_in_range_medium_is_printable() {
             && (!listed || media.validate().is_err() || yes)
             && (!yes || listed || *custom)
     }
-    holds_and_kills(gen, prop, Flaw::SkipValidation);
+    holds_and_kills(
+        gen,
+        prop,
+        Flaws {
+            skip_validation: true,
+            ..Flaws::default()
+        },
+    );
 }

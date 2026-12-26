@@ -61,7 +61,7 @@ fn apply(out: &mut PrinterCapabilities, report: &CapabilityReport) {
             .iter()
             .filter_map(|held| narrow_form(held, inputs))
             .collect();
-        if flawed!(ReportAddsInputs) {
+        if flawed!(report_adds_inputs) {
             out.inputs.extend(inputs.iter().cloned());
         }
     }
@@ -74,7 +74,7 @@ fn apply(out: &mut PrinterCapabilities, report: &CapabilityReport) {
     if let Some(loaded) = &report.loaded {
         // The latest word wins, even when it is unusable: keeping an older,
         // well-formed medium would print on a guess.
-        if !(flawed!(FixedLoadedWins) && out.media.loaded.is_some()) {
+        if !(flawed!(fixed_loaded_wins) && out.media.loaded.is_some()) {
             out.media.loaded = loaded.validate().is_ok().then(|| loaded.clone());
         }
     }
@@ -141,7 +141,7 @@ impl PrinterCapabilities {
     /// supported media (margins and name aside) or be a rectangle inside the
     /// custom range, in a colour some supported medium has, or black.
     pub fn can_print_media(&self, media: &Media) -> bool {
-        if media.validate().is_err() && !flawed!(SkipValidation) {
+        if media.validate().is_err() && !flawed!(skip_validation) {
             return false;
         }
         let same = |held: &Media| {

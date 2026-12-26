@@ -13,9 +13,13 @@ What every printer looks like from above. Specs:
 
 `no_std + alloc`, no capabilities.
 
-**This is the first slice.** Status, identifiers, the ticket and the compact
-frame are here. Capabilities, job data and the `PrintDevice` seam wait for
-`print-raster`, `device-link` and `device-identity`.
+It holds the status, identifiers, the job ticket, the compact frame, the
+capabilities and their layering, the `PrintDevice` and `DeviceJob` seam, the
+driver factory contract and the names of the published events. Feature
+`testing` adds the fakes.
+
+Not here: the DIO09 **system word** has its bits and no derivation. Its facts
+(journal, disk, clock, budget, queue) belong to the application.
 
 ## Usage
 
@@ -47,48 +51,65 @@ The specification's proof candidates are `not-yet-provable`.
 | PM-P2 | decoding any bytes allocates at most 4 KiB | trusts a count | sampled |
 | PM-P3 | the worst severity per kind is kept and overflow reported | last severity wins | sampled |
 | PM-P4 | replaying `diff_status` rebuilds the status | no `ReasonCleared` | sampled |
+| PM-P5 | `merge` never adds an input form, medium or feature; `loaded` follows the latest source | a report adds inputs; the fixed table overrides live media | sampled |
 | PM-P7 | label text is one-to-one; a changed character never names the same job | accepts lower case | sampled |
 | PM-P9 | a full frame plus changes reproduces the sender's words | delta drops the system word | sampled |
 | PM-P10 | a delta lists exactly the changed words | an age change counts | sampled |
 | PM-P11 | `READY` never beside a fault, `STALE` or `PRINTING` | stale may be ready | sampled |
 | PM-P12 | an error never vanishes from the word | unmapped reasons dropped | sampled; exhaustive over kind and severity |
 | PM-P13 | reserved bits are ignored on input | kept | sampled |
+| PM-P14 | `resolve` returns only valid entries, of the loaded medium's kind of length | matches the width only; skips `validate` | sampled |
+| PM-P15 | only a valid medium that is supported, or inside the custom range, is printable | skips `validate` | sampled |
 
-PM-P5 and PM-P8 belong to the part not built yet.
+PM-P8 is in `tests/seam.rs` with the other seam properties (below). The
+defects are in `src/flaws.rs`, compiled for unit tests only;
+`tests/no_test_hooks.rs` fails on any way to switch one on in another build.
+
+## Capabilities
+
+```text
+ fixed (model table) ─▶ narrowed by discovered ─▶ narrowed by live
+```
+
+Reports only take away (inputs, media, features); the loaded medium follows the
+latest source that says anything, and one that breaks a media rule reads as
+unknown. A driver whose table knows nothing puts what it discovered into the
+`fixed` argument itself.
+
+## The device seam
+
+`PrintDevice`, `DeviceJob`, outcomes, capabilities and `DriverFactory` are the
+contract between whoever owns a job and a driver.
+
+| ID | Property | Mutant it rejects | Evidence |
+|---|---|---|---|
+| PM-P8 | `from_mime(f.mime()) == Some(f)` for every format `from_mime` returns | two formats share a string | sampled |
+
+`Other` holding one of the seven named MIME strings can be built by hand; its
+string reads back as the named format.
 
 ## Faults
 
-This slice calls no collaborator (its one dependency, `print-media`, is plain
-values and pure functions) and so has no fake; the `ScriptedDevice` of the
-specification comes with the seam. What can be wrong is the input:
+The crate calls collaborators only through the seam. The fakes are
+`ScriptedDevice` (every outcome, never finishing, status, reconcile and cancel
+answers, the in-doubt latch, pages pulled from the job) and `ScriptedJob`.
 
 | Fault | Answer | Recovery |
 |---|---|---|
 | truncated, over-long or unknown-version ticket or frame | typed error, nothing read | decoding is stateless |
 | lost delta frame | receiver keeps the old words | next full frame replaces them |
 | delta for an unknown slot | ignored | next full frame |
-| status never read or stale | `STALE`, never `READY` | a fresh status clears it |
+| status never read, stale or query failed | `STALE`, never `READY` | a fresh status clears it |
 | every printer reason | its bit, or `OTHER_FAULT` | bit clears when the reason does |
+| every job outcome | reported once, then `Idle` | next job starts |
+| in-doubt outcome | `start` refuses | after `acknowledge_in_doubt` |
+| status, reconcile or cancel error | the typed error | the next call |
+| page will not open | `JobSource` failure, or in doubt after a page | next opening is whole |
+| page row source fails, ends early or changes shape | typed error to the consumer | next opening is whole |
+| hostile capability report | things are only taken away | the next report is read against the fixed table |
 
-Fuzzing: ticket, label and frame decoders, 200,000 cases each in release.
-
-## The device seam (slice 2)
-
-`PrintDevice`, `DeviceJob`, outcomes, capabilities and `DriverFactory` are the
-contract between whoever owns a job and a driver. Feature `testing` has
-`ScriptedDevice` (every outcome, never-finishing, status and reconcile answers,
-the in-doubt latch) and `ScriptedJob` (pages that fail to open, fail or end
-mid-page, or change shape). `merge`, `DeviceKey` and the timed `PrintEvent`
-types are not built yet.
-
-| ID | Property | Mutant it rejects | Evidence |
-|---|---|---|---|
-| PM-P8 | `from_mime(f.mime()) == Some(f)` | two formats share a string | tested (E3) |
-
-Job-source faults (`tests/seam.rs`, `job_fault_matrix`): open fails, row source
-fails, ends early, spec changes; each is a typed error to the consumer, and the
-next opening is whole again. The seam adds no parser of untrusted bytes, so
-the matrix below is unchanged by it.
+Fuzzing: ticket, label, frame and seam text constructors, 200,000 cases each
+in release (20,000 in debug).
 
 ## Weakness matrix
 
@@ -126,7 +147,7 @@ One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 | 330 | Use of Insufficiently Random Values | excluded | no cryptography, keys or random numbers in the crate |
 | 327 | Use of Broken or Risky Cryptographic Algorithm | excluded | no cryptography, keys or random numbers in the crate |
 | 326 | Inadequate Encryption Strength | excluded | no cryptography, keys or random numbers in the crate |
-| 362 | Concurrent Execution Race Condition | excluded | values only; no shared state |
+| 362 | Concurrent Execution Race Condition | excluded | values only; no shared state (the fakes are single-owner) |
 | 367 | Time-of-check Time-of-use (TOCTOU) Race Condition | excluded | values only; no outside state |
 | 502 | Deserialization of Untrusted Data | tested | ticket, label-id and frame decoders are typed and canonical; every truncation and byte change in `tests/hostile.rs`; 200,000 inputs each in `tests/fuzz_targets.rs` |
 | 1321 | Prototype Pollution | excluded | Rust has no prototype chain |

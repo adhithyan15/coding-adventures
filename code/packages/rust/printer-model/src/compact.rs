@@ -210,7 +210,7 @@ fn fault_bit(kind: ReasonKind, severity: Severity) -> u32 {
     };
     match (own, severity) {
         (_, Severity::Report) => 0,
-        (0, Severity::Error) if !flawed!(DropUnmapped) => OTHER_FAULT,
+        (0, Severity::Error) if !flawed!(drop_unmapped) => OTHER_FAULT,
         _ => own,
     }
 }
@@ -238,7 +238,7 @@ pub fn printer_word(o: &Observed<'_>) -> u32 {
         idle = status.is_ready();
     }
     let mut blockers = FAULTS | PRINTING | STALE;
-    if flawed!(ReadyWhenStale) {
+    if flawed!(ready_when_stale) {
         blockers &= !STALE;
     }
     if idle && word & CONNECTED != 0 && word & blockers == 0 {
@@ -349,7 +349,7 @@ impl Frame {
             return Err(FrameError::Length);
         }
         let mask = |word: u32, known: u32| {
-            if flawed!(DecodeKeepsReserved) {
+            if flawed!(decode_keeps_reserved) {
                 word
             } else {
                 word & known
@@ -389,7 +389,7 @@ impl Frame {
             .iter()
             .filter(|e| {
                 find(e.slot)
-                    .is_some_and(|p| p.word != e.word || (flawed!(DeltaByAge) && p.age != e.age))
+                    .is_some_and(|p| p.word != e.word || (flawed!(delta_by_age) && p.age != e.age))
             })
             .copied()
             .collect();
@@ -413,7 +413,7 @@ impl Frame {
             self.clone_from(later);
             return;
         }
-        if !flawed!(ApplyDropsSystem) {
+        if !flawed!(apply_drops_system) {
             self.system = later.system;
         }
         for update in &later.printers {

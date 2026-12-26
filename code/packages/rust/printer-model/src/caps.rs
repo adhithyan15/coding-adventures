@@ -113,7 +113,7 @@ impl MediaSupport {
             },
         });
         let wanted = |r: &ResolvedMedia| match request {
-            MediaRequest::Loaded if flawed!(LoadedByWidthOnly) => self
+            MediaRequest::Loaded if flawed!(loaded_by_width_only) => self
                 .loaded
                 .as_ref()
                 .is_some_and(|m| m.width == r.media.width),
@@ -130,7 +130,7 @@ impl MediaSupport {
         };
         self.resolved
             .iter()
-            .filter(|r| wanted(r) && (r.validate().is_ok() || flawed!(SkipValidation)))
+            .filter(|r| wanted(r) && (r.validate().is_ok() || flawed!(skip_validation)))
             .cloned()
             .collect()
     }

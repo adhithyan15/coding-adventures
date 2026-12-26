@@ -51,7 +51,7 @@ pub mod capabilities;
 macro_rules! flawed {
     ($name:ident) => {{
         #[cfg(test)]
-        let on = crate::flaws::is_on(crate::flaws::Flaw::$name);
+        let on = crate::flaws::current().$name;
         #[cfg(not(test))]
         let on = false;
         on
