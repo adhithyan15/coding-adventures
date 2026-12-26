@@ -7,7 +7,7 @@
 
 #![deny(unsafe_code)]
 
-use coding_adventures_aes::encrypt_block;
+use coding_adventures_aes::aes128_encrypt_block_fixed;
 use coding_adventures_ct_compare::ct_eq;
 use coding_adventures_zeroize::{Zeroize, Zeroizing};
 use ieee802154_core::{
@@ -541,7 +541,6 @@ pub enum SecurityError {
     UnsupportedMicLength(usize),
     MessageTooLong { len: usize },
     AuthenticatedDataTooLong { len: usize },
-    CryptoFailed(String),
     AuthenticationFailed,
     OutgoingFrameCounterExhausted,
 }
@@ -582,7 +581,6 @@ impl fmt::Display for SecurityError {
             Self::AuthenticatedDataTooLong { len } => {
                 write!(f, "authenticated data is too long for this encoder: {len}")
             }
-            Self::CryptoFailed(message) => write!(f, "crypto operation failed: {message}"),
             Self::AuthenticationFailed => write!(f, "authentication failed"),
             Self::OutgoingFrameCounterExhausted => {
                 write!(f, "outgoing frame counter space is exhausted")
@@ -615,6 +613,18 @@ fn authenticated_data_without_payload(frame: &MacFrame) -> Result<Vec<u8>, Secur
         .map_err(|err| SecurityError::FrameEncodingFailed(err.to_string()))
 }
 
+/// The one door from this crate into AES. It takes the fixed-work entry point
+/// (no secret-indexed table lookups, no allocation) and wipes its output when
+/// the caller is done with it: keystream and CBC-MAC state are secrets too.
+fn encrypt_secret_block(
+    key: &Aes128Key,
+    block: &[u8; AES_BLOCK_LEN],
+) -> Zeroizing<[u8; AES_BLOCK_LEN]> {
+    let mut output = Zeroizing::new([0u8; AES_BLOCK_LEN]);
+    aes128_encrypt_block_fixed(block, key.expose_for_crypto(), &mut output);
+    output
+}
+
 fn encrypted_mic(
     key: &Aes128Key,
     nonce: CcmStarNonce,
@@ -631,8 +641,7 @@ fn encrypted_mic(
         security_level,
         mic_len,
     )?;
-    let s0 = encrypt_block(&counter_block(nonce, 0), key.expose_for_crypto())
-        .map_err(SecurityError::CryptoFailed)?;
+    let s0 = encrypt_secret_block(key, &counter_block(nonce, 0));
     Ok(tag
         .iter()
         .zip(s0.iter())
@@ -654,7 +663,7 @@ fn cbc_mac(
         });
     }
 
-    let mut x = [0u8; AES_BLOCK_LEN];
+    let mut x = Zeroizing::new([0u8; AES_BLOCK_LEN]);
     for block in ccm_mac_blocks(
         nonce,
         authenticated_data,
@@ -663,7 +672,7 @@ fn cbc_mac(
         mic_len,
     )? {
         let xored = xor_block(&x, &block);
-        x = encrypt_block(&xored, key.expose_for_crypto()).map_err(SecurityError::CryptoFailed)?;
+        x = encrypt_secret_block(key, &xored);
     }
 
     Ok(x[..mic_len].to_vec())
@@ -762,8 +771,7 @@ fn ctr_crypt(key: &Aes128Key, nonce: CcmStarNonce, input: &[u8]) -> Result<Vec<u
     let mut output = Vec::with_capacity(input.len());
     for (block_index, chunk) in input.chunks(AES_BLOCK_LEN).enumerate() {
         let counter = (block_index + 1) as u16;
-        let stream = encrypt_block(&counter_block(nonce, counter), key.expose_for_crypto())
-            .map_err(SecurityError::CryptoFailed)?;
+        let stream = encrypt_secret_block(key, &counter_block(nonce, counter));
         for (i, byte) in chunk.iter().enumerate() {
             output.push(byte ^ stream[i]);
         }
