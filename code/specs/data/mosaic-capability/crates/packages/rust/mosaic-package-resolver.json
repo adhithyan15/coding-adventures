@@ -1,11 +1,17 @@
 {
   "findings": {
-    "CAP001:fs:create:*": 43,
-    "CAP001:fs:write:*": 4
+    "CAP001:fs:create:*": 46,
+    "CAP001:fs:delete:*": 1,
+    "CAP001:fs:write:*": 30,
+    "CAP001:proc:exec:*": 2,
+    "CAP001:thread:spawn:*": 2,
+    "CAP001:time:sleep:*": 2
   },
   "capabilities": [
     "fs:list:*",
-    "fs:read:*"
+    "fs:read:*/mosaic-package.toml",
+    "fs:read:*/src/*.mil",
+    "fs:read:*/src/*.mll"
   ],
   "exceptions": []
 }
