@@ -1,0 +1,67 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/effect-machine",
+  "source_digest": "6dd8e0eeb56ac7c42402fc8ce98c54e36e770179717c5ef31146161717bf1d02",
+  "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "starting_after",
+      "signature": "pub fn starting_after(last: u64) -> Self",
+      "effects": []
+    },
+    {
+      "name": "effect",
+      "signature": "pub fn effect(&mut self, effect: Effect) -> EffectId",
+      "effects": []
+    },
+    {
+      "name": "event",
+      "signature": "pub fn event(&mut self, event: Event)",
+      "effects": []
+    },
+    {
+      "name": "wake_at",
+      "signature": "pub fn wake_at(&mut self, at: Ticks)",
+      "effects": []
+    },
+    {
+      "name": "next_effect",
+      "signature": "pub fn next_effect(&mut self) -> Option<(EffectId, Effect)>",
+      "effects": []
+    },
+    {
+      "name": "take_effects",
+      "signature": "pub fn take_effects(&mut self) -> Vec<(EffectId, Effect)>",
+      "effects": []
+    },
+    {
+      "name": "take_events",
+      "signature": "pub fn take_events(&mut self) -> Vec<Event>",
+      "effects": []
+    },
+    {
+      "name": "wake",
+      "signature": "pub fn wake(&self) -> Option<Ticks>",
+      "effects": []
+    },
+    {
+      "name": "take_wake",
+      "signature": "pub fn take_wake(&mut self) -> Option<Ticks>",
+      "effects": []
+    },
+    {
+      "name": "run_blocking",
+      "signature": "pub fn run_blocking<M: Machine, D: Driver<M> + ?Sized>( machine: &mut M, driver: &mut D, out: &mut Outbox<M::Effect, M::Event>, first: M::Input, max_steps: usize, ) -> End",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

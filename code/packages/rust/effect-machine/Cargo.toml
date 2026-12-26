@@ -1,0 +1,14 @@
+[package]
+name = "effect-machine"
+version = "0.1.0"
+edition = "2021"
+description = "Sans-IO state machines: inputs in, effects and events out, plus the tiny blocking driver"
+license = "MIT"
+
+[dependencies]
+mono-clock = { path = "../mono-clock" }
+state-machine = { path = "../state-machine", default-features = false }
+
+[dev-dependencies]
+mono-clock = { path = "../mono-clock", features = ["sim"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

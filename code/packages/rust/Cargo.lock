@@ -6805,6 +6805,15 @@ name = "edsac-simulator"
 version = "0.1.0"
 
 [[package]]
+name = "effect-machine"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mono-clock",
+ "state-machine",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
