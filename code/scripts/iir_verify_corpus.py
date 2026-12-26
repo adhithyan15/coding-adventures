@@ -29,12 +29,15 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
 RUST = Path(__file__).resolve().parents[1] / "packages" / "rust"
 TEST_NAME = "zz_iir_verify_corpus_tmp"
+# One crate's build and report. Generous for a cold build of ``lang-aot``.
+CARGO_TIMEOUT_SECONDS = 3600
 
 FRONT_ENDS = [
     "algol", "axiom", "brainfuck", "cobol", "dartmouth-basic", "derive",
@@ -75,6 +78,21 @@ fn corpus_tally(
                             let builtin = i.srcs.first().and_then(|s| s.as_var()).filter(|_| i.op == "call_builtin");
                             names.insert(format!("op:{}", builtin.unwrap_or(&i.op)));
                         }
+                    }
+                    // Where a string literal sits in a slot that may not hold one:
+                    // the ops on which the engines would disagree.
+                    E::WrongOperandKind { at, operand, got, .. }
+                        if matches!(got, interpreter_ir::verify::OperandKind::Str) =>
+                    {
+                        let builtin = module
+                            .functions
+                            .iter()
+                            .find(|f| f.name == at.function.as_str())
+                            .and_then(|f| f.instructions.get(at.index))
+                            .filter(|i| i.op == "call_builtin")
+                            .and_then(|i| i.srcs.first().and_then(|s| s.as_var()));
+                        let op = builtin.unwrap_or(at.op.as_str());
+                        names.insert(format!("str:{op}[{operand}]"));
                     }
                     E::BadTypeHint { hint, .. } => {
                         names.insert(format!("hint:{}", hint.as_str()));
@@ -208,6 +226,29 @@ fn iir_verify_corpus_report() {{
 """
 
 
+def run_bounded(command: list[str]) -> tuple[int, str, str]:
+    """Run ``command`` in the workspace, stopping it after the time budget.
+
+    ``cargo`` starts the test binary as a child, which keeps the output pipes
+    open. So the whole process group is killed, not only ``cargo``.
+    """
+    with subprocess.Popen(
+        command, cwd=RUST, text=True, start_new_session=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"},
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=CARGO_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+            return 1, stdout, f"{stderr}\ntimed out after {CARGO_TIMEOUT_SECONDS}s"
+        except BaseException:
+            os.killpg(process.pid, signal.SIGKILL)
+            raise
+    return process.returncode, stdout, stderr
+
+
 def run(crate_dir: str, body: str) -> bool:
     """Write the test into ``crate_dir``, run it, and always remove it."""
     tests = RUST / crate_dir / "tests"
@@ -218,22 +259,20 @@ def run(crate_dir: str, body: str) -> bool:
     package = re.search(r'^name\s*=\s*"([^"]+)"', manifest, re.MULTILINE).group(1)
     try:
         path.write_text(body)
-        result = subprocess.run(
+        returncode, stdout, stderr = run_bounded(
             ["cargo", "test", "-q", "-p", package, "--test", TEST_NAME, "--",
              "--exact", "iir_verify_corpus_report", "--nocapture"],
-            cwd=RUST, capture_output=True, text=True, check=False,
-            env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"},
         )
     finally:
         path.unlink(missing_ok=True)
         if created:
             tests.rmdir()
-    for line in result.stdout.splitlines():
+    for line in stdout.splitlines():
         if line.startswith(("CORPUS|", "RULE|", "NAMES|", "PANIC|", "PANICS|", "HANG|", "COMPILEFAIL|")):
             print(line, flush=True)
-    if result.returncode:
-        print(f"ERROR|{crate_dir}|{result.stderr[-3000:]}", flush=True)
-    return result.returncode == 0
+    if returncode:
+        print(f"ERROR|{crate_dir}|{stderr[-3000:]}", flush=True)
+    return returncode == 0
 
 
 def main() -> int:
