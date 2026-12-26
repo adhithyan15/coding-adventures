@@ -35,7 +35,7 @@ const INVALID: bool = false;
 
 fn bytes(hex: &str) -> Vec<u8> {
     let digits: String = hex.split_whitespace().collect();
-    assert!(digits.len() % 2 == 0, "odd number of hex digits: {hex}");
+    assert!(digits.len().is_multiple_of(2), "odd number of hex digits: {hex}");
     (0..digits.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).expect("hex digit pair"))
