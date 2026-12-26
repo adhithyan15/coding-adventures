@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency
@@ -10,6 +8,3 @@
 - Replace the broad missing-import suppression with sound response-value and
   decoded-AOF narrowing while preserving runtime behavior.
 
-## 0.1.0 - 2026-07-14
-
-- Add RESP composition and append-only persistence for the Python data store.
