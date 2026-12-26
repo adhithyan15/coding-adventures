@@ -195,7 +195,8 @@ impl FlatTarget {
             Self::Z80 => vec![z80_encoder::HALT],
             Self::Mos6502 => vec![mos6502_encoder::HALT_BYTE],
             Self::M68000 => m68k_encoder::HALT_BYTES.to_vec(),
-            Self::MipsR2000 => mips_r2000_encoder::RET_WORD.to_be_bytes().to_vec(),
+            // `SYSCALL`: `JR $ra` would jump back to byte 0.
+            Self::MipsR2000 => 0x0000_000Cu32.to_be_bytes().to_vec(),
             Self::SparcV8 => sparc_v8_encoder::HALT_WORD.to_be_bytes().to_vec(),
             Self::Arm1 => arm1_encoder::HALT_WORD.to_le_bytes().to_vec(),
             Self::Armv7 => Vec::new(),

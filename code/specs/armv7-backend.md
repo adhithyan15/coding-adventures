@@ -7,12 +7,16 @@ Mirror of `ge225-backend` / `intel4004-backend` / `aarch64-backend` for ARMv7-A.
 
 ## v0.1.0 scope — minimal viable migration
 
-Covers the AAPCS32-conforming trivial-ROM case (`const_*` immediate + `ret_*` → `BX LR`).  Enough to keep the existing lang-aot ARMv7 e2e smoke test (`MOV r0, #42; BX LR`) passing byte-for-byte through the new pipeline.
+Covers the AAPCS32-conforming trivial-ROM case (`const_*` immediate + `ret_*` → `SWI 0`).
+
+`ret_*` lowered to `BX LR` until #23041.  The output is a flat image started
+at byte 0 with `LR` = 0 and no caller, so that restarted the program.  `call`
+is not lowered; once it is, a non-entry `ret` must be `BX LR` again.
 
 | CIR family | Status |
 |------------|--------|
 | `const_*` (8-bit immediate) | ✓ → `MOV r0, #imm` |
-| `ret_*`, `ret_void` | ✓ → `BX LR` |
+| `ret_*`, `ret_void` | ✓ → `SWI 0` (halt) |
 | Anything else | returns `None` (graceful AOT/JIT fallback) |
 
 ## What's intentionally NOT ported
@@ -28,7 +32,7 @@ Emit-only target per the migration spec.  Bytes go to `arm-simulator`, `qemu-arm
 ## Tests
 
 10 unit tests pin canonical bytes:
-- `MOV r0, #42; BX LR` = `[0x2A, 0x00, 0xA0, 0xE3, 0x1E, 0xFF, 0x2F, 0xE1]` (the e2e regression invariant)
+- `MOV r0, #42; SWI 0` = `[0x2A, 0x00, 0xA0, 0xE3, 0x00, 0x00, 0x00, 0xEF]` (the e2e regression invariant)
 - Edge cases: zero, max 8-bit (255), overflow (256 errors), bool
 - Multi-var-ret falls through to `UnsupportedOp` (until a real allocator lands)
 - Unsupported op (`add_i64`) returns `None`

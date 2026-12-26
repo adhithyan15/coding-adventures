@@ -15,10 +15,10 @@ fn ci(op: &str, dest: Option<&str>, srcs: Vec<CIROperand>, ty: &str) -> CIRInstr
 }
 
 #[test]
-fn empty_cir_emits_bx_lr() {
+fn empty_cir_emits_halt() {
     let bytes = compile(&ctx("empty", &[], "void"), &[]).expect("lowering");
     // BX LR = 0xE12F_FF1E, little-endian = 1E FF 2F E1
-    assert_eq!(bytes, vec![0x1E, 0xFF, 0x2F, 0xE1]);
+    assert_eq!(bytes, vec![0x00, 0x00, 0x00, 0xEF]);
 }
 
 #[test]
@@ -32,11 +32,11 @@ fn backend_run_panics_per_spec() {
     Armv7Backend.run(&[], &[]);
 }
 
-/// `const_i64 v=42; ret_i64 v` → `MOV r0, #42; BX LR` =
-/// `0xE3A0_002A 0xE12F_FF1E`.  Little-endian: `2A 00 A0 E3 1E FF 2F E1`.
+/// `const_i64 v=42; ret_i64 v` → `MOV r0, #42; SWI 0` =
+/// `0xE3A0_002A 0xEF00_0000`.  Little-endian: `2A 00 A0 E3 00 00 00 EF`.
 ///
 /// This is the EXACT byte sequence the lang-aot ARMv7 e2e smoke
-/// test pins.  Byte-for-byte parity with iir-to-armv7 v0.4.6.
+/// test pins.  The return differs from iir-to-armv7 v0.4.6 (#23041).
 #[test]
 fn canonical_const_42_then_ret() {
     let cir = vec![
@@ -48,7 +48,7 @@ fn canonical_const_42_then_ret() {
         bytes,
         vec![
             0x2A, 0x00, 0xA0, 0xE3, // MOV r0, #42  (LE)
-            0x1E, 0xFF, 0x2F, 0xE1, // BX LR        (LE)
+            0x00, 0x00, 0x00, 0xEF, // SWI 0        (LE)
         ]
     );
 }
@@ -62,7 +62,7 @@ fn const_zero_then_ret_emits_eight_bytes() {
     let bytes = compile(&ctx("zero", &[], "i64"), &cir).expect("lowering");
     assert_eq!(bytes.len(), 8);
     assert_eq!(bytes[0..4], [0x00, 0x00, 0xA0, 0xE3], "MOV r0, #0");
-    assert_eq!(bytes[4..8], [0x1E, 0xFF, 0x2F, 0xE1], "BX LR");
+    assert_eq!(bytes[4..8], [0x00, 0x00, 0x00, 0xEF], "SWI 0");
 }
 
 #[test]
@@ -86,10 +86,10 @@ fn const_out_of_range_errors() {
 }
 
 #[test]
-fn ret_void_alone_emits_just_bx_lr() {
+fn ret_void_alone_emits_just_halt() {
     let cir = vec![ci("ret_void", None, vec![], "void")];
     let bytes = compile(&ctx("noop", &[], "void"), &cir).expect("lowering");
-    assert_eq!(bytes, vec![0x1E, 0xFF, 0x2F, 0xE1]);
+    assert_eq!(bytes, vec![0x00, 0x00, 0x00, 0xEF]);
 }
 
 #[test]

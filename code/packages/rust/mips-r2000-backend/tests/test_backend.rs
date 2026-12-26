@@ -16,10 +16,10 @@ fn ci(op: &str, dest: Option<&str>, srcs: Vec<CIROperand>, ty: &str) -> CIRInstr
 }
 
 #[test]
-fn empty_cir_emits_jr_ra() {
+fn empty_cir_emits_halt() {
     let bytes = compile(&ctx("empty", &[], "void"), &[]).expect("lowering");
-    // JR $ra = 0x03E0_0008, big-endian = 03 E0 00 08
-    assert_eq!(bytes, vec![0x03, 0xE0, 0x00, 0x08]);
+    // SYSCALL = 0x0000_000C, big-endian = 00 00 00 0C
+    assert_eq!(bytes, vec![0x00, 0x00, 0x00, 0x0C]);
 }
 
 #[test]
@@ -33,8 +33,8 @@ fn backend_run_panics_per_spec() {
     MipsR2000Backend.run(&[], &[]);
 }
 
-/// `const_i64 v=42; ret_i64 v` -> `ADDIU $v0, $zero, 42; JR $ra` =
-/// `0x2402_002A 0x03E0_0008`.  Big-endian: `24 02 00 2A 03 E0 00 08`.
+/// `const_i64 v=42; ret_i64 v` -> `ADDIU $v0, $zero, 42; SYSCALL` =
+/// `0x2402_002A 0x0000_000C`.  Big-endian: `24 02 00 2A 00 00 00 0C`.
 ///
 /// This is the EXACT byte sequence `lang-aot --emit=mips-r2000` produces
 /// for the trivial IIR program `const 42; ret`.
@@ -49,7 +49,7 @@ fn canonical_const_42_then_ret() {
         bytes,
         vec![
             0x24, 0x02, 0x00, 0x2A, // ADDIU $v0, $zero, 42  (BE)
-            0x03, 0xE0, 0x00, 0x08, // JR $ra                (BE)
+            0x00, 0x00, 0x00, 0x0C, // SYSCALL               (BE)
         ]
     );
 }
@@ -67,12 +67,10 @@ fn canonical_const_42_then_ret_actually_executes_to_v0_equals_42() {
 
     let mut sim = MipsR2000Simulator::new(65536);
     sim.load_program(&bytes);
-    // Two instructions: ADDIU (materialises 42 into $v0) then JR $ra
-    // (jumps back to address 0 since $ra was never set by a caller —
-    // JR is not a halt instruction).  Run exactly two steps and check
-    // the register state directly, mirroring
-    // `mips_r2000_simulator::simulator::tests::load_immediate_then_jump_register_return`.
-    let result = sim.run_loaded_with_limit(2);
+    // The unmodified bytes run to completion: ADDIU materialises 42 into
+    // $v0 and SYSCALL halts.
+    let result = sim.run_loaded_with_limit(64);
+    assert!(result.halted);
     assert_eq!(result.steps, 2);
     assert_eq!(sim.regs.read(2 /* $v0 */), 42);
 }
@@ -86,7 +84,7 @@ fn const_zero_then_ret_emits_eight_bytes() {
     let bytes = compile(&ctx("zero", &[], "i64"), &cir).expect("lowering");
     assert_eq!(bytes.len(), 8);
     assert_eq!(bytes[0..4], [0x24, 0x02, 0x00, 0x00], "ADDIU $v0, $zero, 0");
-    assert_eq!(bytes[4..8], [0x03, 0xE0, 0x00, 0x08], "JR $ra");
+    assert_eq!(bytes[4..8], [0x00, 0x00, 0x00, 0x0C], "SYSCALL");
 }
 
 #[test]
@@ -120,10 +118,10 @@ fn const_out_of_range_errors() {
 }
 
 #[test]
-fn ret_void_alone_emits_just_jr_ra() {
+fn ret_void_alone_emits_just_halt() {
     let cir = vec![ci("ret_void", None, vec![], "void")];
     let bytes = compile(&ctx("noop", &[], "void"), &cir).expect("lowering");
-    assert_eq!(bytes, vec![0x03, 0xE0, 0x00, 0x08]);
+    assert_eq!(bytes, vec![0x00, 0x00, 0x00, 0x0C]);
 }
 
 #[test]
