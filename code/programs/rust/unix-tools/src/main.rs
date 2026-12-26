@@ -44,7 +44,7 @@
 use std::path::PathBuf;
 use std::process;
 
-use cli_builder::{load_spec_from_file, write_output, Parser, ParserOutput};
+use cli_builder::{load_spec_from_file, utf8_args, write_output, Parser, ParserOutput};
 use unix_tools::{get_logical_pwd, get_physical_pwd};
 
 // ---------------------------------------------------------------------------
@@ -137,9 +137,10 @@ fn main() {
     //   - Help(result)    — user passed --help
     //   - Version(result) — user passed --version
     let parser = Parser::new(spec);
-    let args: Vec<String> = std::env::args().collect();
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let parsed = utf8_args(std::env::args_os()).and_then(|args| parser.parse(&args));
 
-    let output = match parser.parse(&args) {
+    let output = match parsed {
         Ok(o) => o,
         Err(e) => {
             eprintln!("pwd: {}", e);

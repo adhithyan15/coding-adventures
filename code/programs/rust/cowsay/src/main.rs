@@ -1,5 +1,5 @@
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_file, write_output, Parser};
+use cli_builder::{load_spec_from_file, utf8_args, write_output, Parser};
 // `layout_ir` is a pure-data crate that builds on every target, so the pieces
 // used to *describe* the PNG scene stay un-gated on purpose — see the note on
 // `cowsay_text_content` below for why that matters. Only the imports that pull
@@ -225,9 +225,15 @@ fn main() {
     let spec = load_spec_from_file(spec_path.to_str().unwrap()).expect("Failed to load spec");
 
     let parser = Parser::new(spec);
-    let (args, render_options) = extract_paint_render_options(env::args().collect());
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let mut render_options = PaintRenderOptions::default();
+    let parsed = utf8_args(env::args_os()).and_then(|raw| {
+        let (args, options) = extract_paint_render_options(raw);
+        render_options = options;
+        parser.parse(&args)
+    });
 
-    match parser.parse(&args) {
+    match parsed {
         Ok(ParserOutput::Parse(result)) => handle_parse_result(result, &root, &render_options),
         Ok(ParserOutput::Help(h)) => {
             // Build the whole text first, then write it once: `print!` would
@@ -459,7 +465,7 @@ fn build_cowsay_output(
         .get("think")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    if let Some(exe) = env::args().next() {
+    if let Some(exe) = env::args_os().next().and_then(|exe| exe.into_string().ok()) {
         if exe.ends_with("cowthink") {
             is_think = true;
         }

@@ -68,7 +68,7 @@
 )]
 
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, write_output, Parser, OUTPUT_OK};
+use cli_builder::{load_spec_from_str, utf8_args, write_output, Parser, OUTPUT_OK};
 use std::process::ExitCode;
 
 // CLOC11.01 added these three modules to give the previously-empty
@@ -265,7 +265,15 @@ pub fn parse_and_run_with_streams(args: &[String]) -> (String, String, ExitCode)
 /// args. cli-builder will re-add the canonical program name from
 /// the spec.
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Not `args()`: that panics on an argument that is not UTF-8.
+    let args: Vec<String> = match utf8_args(std::env::args_os()) {
+        Ok(args) => args.into_iter().skip(1).collect(),
+        // Status 1, as for every other parse error.
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+    };
     // CLOC11.75 — use the streaming variant so the CV summary
     // line can land on stderr when
     // `--correlation_vector_summary_stderr` is set; without
