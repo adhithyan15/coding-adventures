@@ -815,10 +815,26 @@ may declare, under these terms:
   The failures are `contract-unreadable` and `contract-untested`, in fixed
   text that carries nothing from the file.
 
-One consequence: **the gate passes no change that removes or renames a block**
-of a declared contract, since base's copy still asks for the old name and the
-head's run-time check (§10.4) refuses a test that the head's copy does not
-name. Doing that needs a further rule, which is not written yet.
+**A test may be named by either copy (D-KILN22-contract-removal).** The union
+applies both ways: the tests must stand for every block of both copies, and the
+run-time name check (§10.4) accepts a test that stands for a block of either.
+The gate hands base's copy to the run for that; base's copy is never staged or
+run. So a block is removed in two changes, as specs come before code:
+
+1. A change to the contract alone removes the block. Base's copy still names its
+   test, so the test stays and the change passes.
+2. A second change removes the test. Neither copy asks for it, so it passes.
+
+A rename is the new block with its test, then the two steps for the old one. One
+change removing a block and its test is refused: base's copy still requires the
+name (`contract-untested`).
+
+**What this costs between the two steps.** Once step 1 is on `main`, neither
+copy names the leftover test, so the gate refuses every change that does not
+remove it (`warrant-names`), whatever that change touches, and a head-only run
+of Kiln (`kiln pilot run`, and Kiln's own tests that use it) fails on `main`
+too. Step 2 itself passes. So step 2 is prepared before step 1 merges and
+follows it at once; pull requests checked in between are run again afterwards.
 
 ### 5.2 The engine digest
 

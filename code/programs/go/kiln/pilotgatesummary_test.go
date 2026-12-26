@@ -70,7 +70,7 @@ func TestCWE117_ABuildLineCannotForgeOrHideTheSummary(t *testing.T) {
 					Head: strings.Repeat("2", 40)}, nil, nil
 			},
 			older: func(string) pilotgate.Older { return hostileBuild{t, summary, plant(dir), &ran} },
-			pilot: func(_ context.Context, pkg string, _ pilotgate.Tree) (pilot.Report, error) {
+			pilot: func(_ context.Context, pkg string, _ pilotgate.Tree, _ map[string][]byte) (pilot.Report, error) {
 				return pilot.Report{Schema: pilot.ReportSchema, Package: pkg, Pack: "npm"}, nil
 			},
 		}
