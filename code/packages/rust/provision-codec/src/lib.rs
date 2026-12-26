@@ -1,4 +1,4 @@
-//! The bytes of device provisioning (PRV00 sections 5.1, 5.3 to 5.5 and 12).
+//! The bytes of device provisioning (PRV00 sections 5.1, 5.3 to 5.5, 12 and 20).
 //!
 //! A new device is given its network name and passphrase over a serial cable,
 //! a Bluetooth bridge or a temporary access point. This crate is the part that
@@ -30,12 +30,11 @@
 //! *optional*, and an unknown one is skipped. Each decoder says how many it
 //! skipped; when that is zero, encoding the value again gives the same bytes.
 //!
-//! # What is not here
+//! # Reserved means refused
 //!
-//! PRV00 gives no number for several things (error codes, the types of the
-//! responses, the values inside a status). This crate carries those fields as
-//! the raw integers of their stated widths and gives them no meaning; the
-//! README lists each one.
+//! Every number on the wire is in PRV00's registry (section 20); [`values`]
+//! and [`ProvisionError`] are that registry as types. A type byte, value
+//! or bit it does not assign is refused, never read as something else.
 //!
 //! [fragment]: fragment
 //! [handshake]: handshake::Handshake
@@ -65,8 +64,10 @@ pub mod fragment;
 pub mod handshake;
 pub mod reply;
 pub mod request;
+pub mod scan;
 pub mod sealed;
 mod tlv;
+pub mod values;
 
 #[cfg(test)]
 mod example_tests;

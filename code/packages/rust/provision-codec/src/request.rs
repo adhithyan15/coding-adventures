@@ -15,6 +15,7 @@
 use core::fmt;
 
 use crate::tlv::{byte, fixed, parse, required, Writer};
+use crate::values::{assigned, RequiredChecks};
 use crate::{CodecError, Decoded, MAX_MESSAGE_LEN};
 
 /// The whole plaintext length of `SetCredentials`.
@@ -49,12 +50,8 @@ pub enum Security {
 
 impl Security {
     fn from_wire(value: u8) -> Result<Self, CodecError> {
-        match value {
-            0 => Ok(Self::Open),
-            1 => Ok(Self::Wpa2Personal),
-            2 => Ok(Self::Wpa3Personal),
-            _ => Err(CodecError::Malformed),
-        }
+        let all = [Self::Open, Self::Wpa2Personal, Self::Wpa3Personal];
+        assigned(&all, |v| v as u8, value)
     }
 
     /// Whether a passphrase suits this security: none for `Open`; else 8 to 63
@@ -86,9 +83,8 @@ pub struct SetCredentials<'a> {
     pub passphrase: &'a [u8],
     /// Whether the network hides its name.
     pub hidden: bool,
-    /// The checks that must pass, as bits. PRV00 does not say which bit is
-    /// which, so they are not interpreted here.
-    pub required_checks: u8,
+    /// The checks that must pass before the network is kept.
+    pub required_checks: RequiredChecks,
 }
 
 impl fmt::Debug for SetCredentials<'_> {
@@ -101,7 +97,12 @@ impl fmt::Debug for SetCredentials<'_> {
 }
 
 impl SetCredentials<'_> {
+    /// A broken rule of section 5.5 is `Malformed`, whatever the rule;
+    /// `TooLarge` is only for a message over 2,048 bytes (section 20.6).
     fn check(&self) -> Result<(), CodecError> {
+        if (self.passphrase.len() > 64) & flawed!(long_passphrase_is_too_large) {
+            return Err(CodecError::TooLarge);
+        }
         let ssid = (1..=32).contains(&self.ssid.len());
         let sound = ssid && self.security.accepts(self.passphrase);
         match (sound) | flawed!(values_unchecked) {
@@ -207,7 +208,7 @@ impl<'a> Request<'a> {
                     security: Security::from_wire(byte(security)?)?,
                     passphrase: required(passphrase)?,
                     hidden,
-                    required_checks: byte(checks)?,
+                    required_checks: RequiredChecks::from_bits(byte(checks)?)?,
                 };
                 credentials.check()?;
                 (Self::SetCredentials(credentials), f.skipped)
@@ -266,7 +267,7 @@ impl<'a> Request<'a> {
                 w.field(3, &[c.security as u8])?;
                 w.field(4, c.passphrase)?;
                 w.field(5, &[u8::from(c.hidden)])?;
-                w.field(6, &[c.required_checks])?;
+                w.field(6, &[c.required_checks.bits()])?;
                 // The padding field has three bytes of header of its own.
                 let mut padding = SET_CREDENTIALS_LEN.saturating_sub(w.len() + 3);
                 if flawed!(padding_from_passphrase) {

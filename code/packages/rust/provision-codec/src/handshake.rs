@@ -10,13 +10,15 @@
 //! | `0x05` | `ConfirmP` | the installer's confirmation |
 //! | `0x0F` | `Refuse` | error code, and seconds to wait when rate limited |
 //!
-//! This layer checks sizes. Whether a share is a point of the curve, and
+//! This layer checks sizes and the numbers of the registry (section 20.2).
+//! Whether a share is a point of the curve, and
 //! whether an iteration count is acceptable, are the key exchange's to check.
 
 use core::fmt;
 
 use crate::tlv::{byte, fixed, parse, required, short, word, Writer};
-use crate::{CodecError, Decoded, MAX_MESSAGE_LEN};
+use crate::values::CodeClass;
+use crate::{CodecError, Decoded, ProvisionError, MAX_MESSAGE_LEN};
 
 const HELLO: u8 = 0x01;
 const HELLO_REPLY: u8 = 0x02;
@@ -25,8 +27,12 @@ const SHARE_V: u8 = 0x04;
 const CONFIRM_P: u8 = 0x05;
 const REFUSE: u8 = 0x0F;
 
+/// The longest wait a `Refuse` may ask for.
+pub const MAX_RETRY_AFTER_SECONDS: u32 = 3600;
+
 /// A list of 16-bit numbers as it is on the wire: 2 to 16 bytes, so one to
-/// eight entries, each big-endian. The order is kept as given.
+/// eight entries, each big-endian, strictly ascending and never 0 (section
+/// 20.2). A number this crate has never heard of is carried.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct U16List<'a>(&'a [u8]);
 
@@ -37,7 +43,16 @@ impl<'a> U16List<'a> {
         if (!sized) & !flawed!(values_unchecked) {
             return Err(CodecError::Malformed);
         }
-        Ok(Self(bytes))
+        let list = Self(bytes);
+        // Each number above the one before it; above 0 for the first.
+        let mut below = 0;
+        for number in list.iter() {
+            if (number <= below) & !flawed!(lists_unchecked) {
+                return Err(CodecError::Malformed);
+            }
+            below = number;
+        }
+        Ok(list)
     }
 
     /// The bytes on the wire.
@@ -66,9 +81,9 @@ pub struct Hello<'a> {
 /// The device's answer to `Hello`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct HelloReply<'a> {
-    /// The chosen version.
+    /// The chosen version, never 0.
     pub version: u16,
-    /// The chosen suite.
+    /// The chosen suite, never 0.
     pub suite: u16,
     /// Names this session in sealed records.
     pub session_id: &'a [u8; 8],
@@ -82,18 +97,53 @@ pub struct HelloReply<'a> {
     pub device_versions: U16List<'a>,
     /// All suites the device speaks.
     pub device_suites: U16List<'a>,
-    /// 1 for a static code, 2 for a per-arming code. No other value.
-    pub code_class: u8,
+    /// Whether the code is static or new at each arming.
+    pub code_class: CodeClass,
 }
 
 /// The device says no. **Unauthenticated.**
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Refuse {
-    /// The error's number. PRV00 assigns none yet.
-    pub code: u16,
-    /// Seconds to wait. The specification allows it only with `RateLimited`;
-    /// without error numbers that cannot be checked here.
+    /// Why: one of the codes of [`refuse_may_carry`].
+    pub code: ProvisionError,
+    /// Seconds to wait, 1 to 3600: present with `RateLimited` and only then.
     pub retry_after_seconds: Option<u32>,
+}
+
+/// The allow-list of section 20.2: the codes a `Refuse` may carry.
+pub fn refuse_may_carry(code: ProvisionError) -> bool {
+    use ProvisionError as E;
+    matches!(
+        code,
+        E::UnsupportedVersion
+            | E::UnsupportedSuite
+            | E::Malformed
+            | E::TooLarge
+            | E::NotArmed
+            | E::Busy
+            | E::RateLimited
+            | E::AuthFailed
+            | E::StorageFailed
+            | E::StorageCorrupt
+            | E::EntropyFailed
+            | E::ClockFault
+            | E::Internal
+    )
+}
+
+impl Refuse {
+    fn check(&self) -> Result<(), CodecError> {
+        let listed = refuse_may_carry(self.code) | flawed!(any_code_in_refuse);
+        let waits = self.retry_after_seconds.is_some();
+        let paired = waits == (self.code == ProvisionError::RateLimited);
+        let ranged = self
+            .retry_after_seconds
+            .is_none_or(|s| (1..=MAX_RETRY_AFTER_SECONDS).contains(&s));
+        match listed && ((paired && ranged) | flawed!(retry_unchecked)) {
+            true => Ok(()),
+            false => Err(CodecError::Malformed),
+        }
+    }
 }
 
 // `Debug` of each of these names the type and shows none of its bytes: they are
@@ -170,8 +220,15 @@ fn salt_ok(salt: &[u8]) -> bool {
     (16..=32).contains(&salt.len()) | flawed!(values_unchecked)
 }
 
-fn class_ok(class: u8) -> bool {
-    matches!(class, 1 | 2) | flawed!(values_unchecked)
+impl HelloReply<'_> {
+    fn check(&self) -> Result<(), CodecError> {
+        // 0 is no version and no suite.
+        let chosen = (self.version != 0 && self.suite != 0) | flawed!(lists_unchecked);
+        match salt_ok(self.salt) && chosen {
+            true => Ok(()),
+            false => Err(CodecError::Malformed),
+        }
+    }
 }
 
 impl<'a> Handshake<'a> {
@@ -205,11 +262,9 @@ impl<'a> Handshake<'a> {
                     iterations: word(iterations)?,
                     device_versions: U16List::from_be_bytes(required(versions)?)?,
                     device_suites: U16List::from_be_bytes(required(suites)?)?,
-                    code_class: byte(class)?,
+                    code_class: CodeClass::from_wire(byte(class)?)?,
                 };
-                if !salt_ok(reply.salt) || !class_ok(reply.code_class) {
-                    return Err(CodecError::Malformed);
-                }
+                reply.check()?;
                 (Self::HelloReply(reply), f.skipped)
             }
             SHARE_P => {
@@ -235,12 +290,13 @@ impl<'a> Handshake<'a> {
                 let f = parse(body, [1, 2])?;
                 let [code, retry] = f.value;
                 let refuse = Refuse {
-                    code: short(code)?,
+                    code: ProvisionError::from_wire_code(short(code)?)?,
                     retry_after_seconds: match retry {
                         Some(_) => Some(word(retry)?),
                         None => None,
                     },
                 };
+                refuse.check()?;
                 (Self::Refuse(refuse), f.skipped)
             }
             _ => return Err(CodecError::Malformed),
@@ -260,9 +316,7 @@ impl<'a> Handshake<'a> {
                 w.field(3, h.nonce)?;
             }
             Self::HelloReply(r) => {
-                if !salt_ok(r.salt) || !class_ok(r.code_class) {
-                    return Err(CodecError::Malformed);
-                }
+                r.check()?;
                 w.raw(&[HELLO_REPLY])?;
                 w.field(1, &r.version.to_be_bytes())?;
                 w.field(2, &r.suite.to_be_bytes())?;
@@ -272,7 +326,7 @@ impl<'a> Handshake<'a> {
                 w.field(6, &r.iterations.to_be_bytes())?;
                 w.field(7, r.device_versions.0)?;
                 w.field(8, r.device_suites.0)?;
-                w.field(9, &[r.code_class])?;
+                w.field(9, &[r.code_class as u8])?;
             }
             Self::ShareP { share_p } => {
                 w.raw(&[SHARE_P])?;
@@ -288,8 +342,10 @@ impl<'a> Handshake<'a> {
                 w.field(1, confirm_p)?;
             }
             Self::Refuse(r) => {
+                r.check()?;
+                let code = r.code.wire_code().ok_or(CodecError::Malformed)?;
                 w.raw(&[REFUSE])?;
-                w.field(1, &r.code.to_be_bytes())?;
+                w.field(1, &code.to_be_bytes())?;
                 if let Some(seconds) = r.retry_after_seconds {
                     w.field(2, &seconds.to_be_bytes())?;
                 }

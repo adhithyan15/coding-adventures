@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/provision-codec",
-  "source_digest": "fae825d72c1913ecc69bf6be9f05b71bc9eb984f45bc5491b20baaae34f4b62f",
+  "source_digest": "0a0c728eb8a3f709a8265eb5976e7e959763493b47094c98e36587157602d1cc",
   "manifest_digest": "850046408d23b93373aa9bc162b1ec7397707fab6af804dfe416e0f915703bbc",
   "declared_effects": [],
   "entry_points": [],

@@ -3,7 +3,7 @@
 The bytes of device provisioning, as [PRV00](../../../specs/PRV00-device-provisioning.md)
 lays them out: fragments and reassembly (5.1), the canonical field encoding
 (5.3), the handshake messages (5.4), the sealed envelope and the messages inside
-it (5.5), and the error names (12).
+it (5.5), the errors (12) and every number on the wire (20).
 
 `no_std`, no heap, no I/O, no cryptography. Nothing has been run on hardware.
 
@@ -19,6 +19,7 @@ it (5.5), and the error names (12).
 
 ```rust
 use coding_adventures_provision_codec::request::{Request, Security, SetCredentials};
+use coding_adventures_provision_codec::values::{RequiredCheck, RequiredChecks};
 
 let request = Request::SetCredentials(SetCredentials {
     txn: &[7; 16],
@@ -26,7 +27,7 @@ let request = Request::SetCredentials(SetCredentials {
     security: Security::Wpa2Personal,
     passphrase: b"an example one",
     hidden: false,
-    required_checks: 0,
+    required_checks: RequiredChecks::NONE.with(RequiredCheck::Dns),
 });
 let mut plaintext = [0u8; 192];
 let length = request.encode(&mut plaintext).unwrap();
@@ -55,23 +56,17 @@ One byte string per value, with one freedom PRV00 itself gives: an unknown
 optional field (tag `0x80` and up) is skipped. `Decoded::skipped` counts them;
 when it is zero, encoding the value again gives the bytes that were read.
 
-## Open questions in PRV00
+## Numbers on the wire
 
-Where the specification is silent, nothing was made up. These need an answer
-before `provision-session` can use every message.
+All of them are in [PRV00 section 20](../../../specs/PRV00-device-provisioning.md#20-wire-registry),
+the wire registry; `values`, `ProvisionError`, `request`, `reply` and `scan`
+are that registry as types. A reserved type, value or bit is refused with
+`Malformed`, never read as another value or a default. A version or suite
+number this crate does not know is carried in its list, and an unknown optional
+tag is skipped.
 
-| # | question | what this crate does meanwhile |
-|---|---|---|
-| 1 | the numbers of the errors (section 12) | error fields are a raw `u16`; `ProvisionError` has names only |
-| 2 | the type bytes of `Ok`, `Info`, `Status`, `ScanPage` | the first three are read and written as bodies, without a type byte |
-| 3 | how the list in `ScanPage` is encoded, and the tags inside an entry | `ScanPage` is **not implemented** |
-| 4 | the values of phase, stage, confidence, network state, scan state; the bits of capability, warnings and required checks | carried raw |
-| 5 | "retry after" only with `RateLimited` needs question 1 | accepted with any code |
-| 6 | "versions, 2 to 16": bytes or entries; may a list repeat a value | bytes (one to eight entries), since v1 has one version; order and repeats kept |
-| 7 | may a fragment be empty; what if `count` changes under one `msg_seq` | empty ones are accepted, an empty message is not; a changed count discards the message |
-| 8 | the error for a passphrase or security rule broken | `Malformed`; `TooLarge` only past 2,048 bytes |
-| 9 | the stages of `Timeout(stage)` | the join stages of section 9, and `Response` |
-| 10 | is every field of `Status` required when there is no error | yes (rule 8) |
+A scan page is built entry by entry into the caller's buffer
+(`ScanEntry::encode`), then checked and sent as `ScanEntries`.
 
 ## Properties
 
@@ -85,11 +80,21 @@ PRV00's own (section 15).
 | PRV-P3 | unknown critical tags refused, unknown optional skipped |
 | PRV-P4 | reassembly gives the sent message in any order, or nothing |
 | PRV-P39 | every `SetCredentials` is 192 bytes |
+| PRV-P46 | a reserved type, number or bit is refused, never read as another |
 | PC-1 | values outside their bounds are refused |
 | PC-2 | nothing longer than a message is read or cut up |
 | PC-3 | a partial message expires after 5 s |
 | PC-4 | discarded bytes are wiped |
 | PC-5 | `Debug` shows no name, passphrase or held byte |
+| PC-6 | seconds to wait come with `RateLimited` and only then, 1 to 3600 |
+| PC-7 | `Refuse` and `Error` carry only their codes |
+| PC-8 | version and suite lists ascend and never hold 0 |
+| PC-9 | an empty fragment and a changed count are dropped |
+| PC-10 | a broken passphrase rule is `Malformed`, not `TooLarge` |
+| PC-11 | `Timeout(Response)` is never sent nor read; every other stage is |
+| PC-12 | all seven fields of `Status` are required |
+| PC-13 | the fields of `Status` agree with its phase |
+| PC-14 | a scan page keeps its bounds, and its entries come out as put in |
 
 PRV00 publishes no byte vectors; `src/example_tests.rs` holds examples written from
 its layouts, which are not an independent check.

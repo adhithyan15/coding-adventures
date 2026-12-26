@@ -73,8 +73,11 @@ impl<'a> Fragment<'a> {
     }
 
     fn check(&self) -> Result<(), CodecError> {
-        // `index < count` also refuses a count of 0.
-        if (self.index >= self.count) & !flawed!(values_unchecked) {
+        // `index < count` also refuses a count of 0. A part with nothing in it
+        // is no part (section 5.1).
+        let numbered = (self.index < self.count) | flawed!(values_unchecked);
+        let filled = !self.payload.is_empty() | flawed!(keeps_empty_fragments);
+        if !(numbered && filled) {
             Err(CodecError::Malformed)
         } else if (self.payload.len() > MAX_MESSAGE_LEN) & !flawed!(no_size_limit) {
             Err(CodecError::TooLarge)
@@ -213,7 +216,7 @@ impl Reassembler {
     ///
     /// | the datagram | the partial message |
     /// |---|---|
-    /// | not a fragment, or index not below count | kept |
+    /// | not a fragment, index not below count, or no payload | kept |
     /// | of another `msg_seq` | discarded; this one is started |
     /// | same `msg_seq`, another count | discarded, and the datagram dropped |
     /// | a repeat with the same bytes | kept |
@@ -225,7 +228,7 @@ impl Reassembler {
         let fragment = Fragment::decode(datagram)?;
         match self.partial {
             Some((seq, count, _)) if seq == fragment.msg_seq => {
-                if count != fragment.count {
+                if (count != fragment.count) & !flawed!(accepts_a_changed_count) {
                     self.discard_partial();
                     return Err(CodecError::Malformed);
                 }
@@ -267,9 +270,6 @@ impl Reassembler {
             length += part.len();
         }
         self.discard_partial();
-        if length == 0 {
-            return Err(CodecError::Malformed);
-        }
         Ok(Some(&self.whole[..length]))
     }
 }

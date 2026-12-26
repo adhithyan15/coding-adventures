@@ -24,7 +24,7 @@ type Allowed = &'static [(&'static str, &'static str)];
 
 /// Every production source, each with its conditional lines and what each
 /// guards.
-const SOURCES: [(&str, Allowed); 9] = [
+const SOURCES: [(&str, Allowed); 11] = [
     ("capabilities.rs", &[]),
     ("error.rs", &[]),
     ("fragment.rs", &[]),
@@ -44,8 +44,10 @@ const SOURCES: [(&str, Allowed); 9] = [
     ),
     ("reply.rs", &[]),
     ("request.rs", &[]),
+    ("scan.rs", &[]),
     ("sealed.rs", &[]),
     ("tlv.rs", &[]),
+    ("values.rs", &[]),
 ];
 /// Read only by the crate's own unit tests.
 const TEST_ONLY: [&str; 4] = [

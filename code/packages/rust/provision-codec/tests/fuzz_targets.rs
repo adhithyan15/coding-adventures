@@ -9,8 +9,9 @@
 
 use coding_adventures_provision_codec::fragment::{split, Fragment, Reassembler};
 use coding_adventures_provision_codec::handshake::Handshake;
-use coding_adventures_provision_codec::reply::{decode_ok_body, ErrorReply, Info, Status};
+use coding_adventures_provision_codec::reply::Reply;
 use coding_adventures_provision_codec::request::Request;
+use coding_adventures_provision_codec::scan::ScanEntries;
 use coding_adventures_provision_codec::sealed::Sealed;
 use coding_adventures_provision_codec::MAX_MESSAGE_LEN;
 use coding_adventures_test_bootstrap::prng::SplitMix64;
@@ -27,7 +28,7 @@ fn field(m: &mut Vec<u8>, tag: u8, value: &[u8]) {
     m.extend(value);
 }
 
-/// A message built field by field with sizes near the right ones.
+/// A message built field by field with sizes and values near the right ones.
 fn plausible(r: &mut SplitMix64) -> Vec<u8> {
     let (kind, sizes): (u8, &[usize]) = [
         (0x01, &[2, 4, 16][..]),
@@ -47,26 +48,61 @@ fn plausible(r: &mut SplitMix64) -> Vec<u8> {
         (0x27, &[16]),
         (0x28, &[16]),
         (0x29, &[]),
+        (0x30, &[]),
+        (0x31, &[6, 3, 4, 1]),
+        (0x32, &[1, 1, 0]),
+        (0x33, &[16, 1, 1, 2, 2, 1, 2]),
         (0x3f, &[2]),
-        // Bodies of Info and Status, after a stand-in type byte.
-        (0x00, &[6, 3, 4, 1]),
-        (0x00, &[16, 1, 1, 2, 2, 1, 2]),
-    ][below(r, 20)];
+    ][below(r, 22)];
     let mut m = vec![kind];
     for (tag, &size) in (1u8..).zip(sizes) {
-        let value: Vec<u8> = (0..size)
+        // Mostly the small numbers the registry assigns.
+        let mut value: Vec<u8> = (0..size)
             .map(|_| match below(r, 8) {
                 0 => r.next_u64() as u8,
                 1..=3 => 1,
                 _ => b'1',
             })
             .collect();
-        // Security is one of three values.
-        match kind == 0x24 && tag == 3 {
-            true => field(&mut m, tag, &[below(r, 3) as u8]),
-            false if kind == 0x24 && tag == 5 => field(&mut m, tag, &[below(r, 2) as u8]),
-            false => field(&mut m, tag, &value),
+        let number = |r: &mut SplitMix64, n: u64| vec![below(r, n) as u8];
+        match (kind, tag) {
+            // Lists of versions and suites, ascending more often than not.
+            (0x01, 1 | 2) | (0x02, 7 | 8) => {
+                value = (1..=size as u16 / 2)
+                    .flat_map(|i| (i + below(r, 2) as u16).to_be_bytes())
+                    .collect();
+            }
+            (0x02, 1 | 2) => value = vec![0, below(r, 3) as u8],
+            (0x02, 9) | (0x32, 1) => value = number(r, 5),
+            (0x0f | 0x3f, 1) => value = vec![below(r, 5) as u8, below(r, 26) as u8],
+            (0x0f, 2) => value = vec![0, 0, below(r, 2) as u8, r.next_u64() as u8],
+            (0x24, 3 | 5) => value = number(r, 3),
+            (0x24, 6) | (0x31, 4) => value = number(r, 9),
+            (0x31, 3) => value = vec![0, 0, 0, below(r, 33) as u8],
+            (0x32, 2) => value = number(r, 3),
+            (0x32, 3) => {
+                value.clear();
+                for _ in 0..below(r, 3) {
+                    let mut group = Vec::new();
+                    field(&mut group, 1, &vec![b'n'; below(r, 4)]);
+                    field(&mut group, 2, &number(r, 4));
+                    field(&mut group, 3, &[r.next_u64() as u8]);
+                    if below(r, 8) == 0 {
+                        field(&mut group, 0x90, b"later");
+                    }
+                    value.extend((group.len() as u16).to_be_bytes());
+                    value.extend(group);
+                }
+            }
+            (0x33, 2) => value = number(r, 7),
+            (0x33, 3) => value = number(r, 2),
+            (0x33, 4) => value = vec![0, 0],
+            (0x33, 5) => value = vec![0, below(r, 16) as u8],
+            (0x33, 6) => value = number(r, 2),
+            (0x33, 7) => value = vec![0, number(r, 2)[0]],
+            _ => {}
         }
+        field(&mut m, tag, &value);
     }
     if kind == 0x24 {
         let padding = vec![0; 192 - m.len() - 3];
@@ -106,32 +142,16 @@ fn input(r: &mut SplitMix64) -> Vec<u8> {
     }
 }
 
-/// Check one accepted value against its input.
-fn same<T: PartialEq + std::fmt::Debug>(
-    input: &[u8],
-    value: T,
-    skipped: u8,
-    encode: impl Fn(&T, &mut [u8]) -> usize,
-    decode: impl Fn(&[u8]) -> T,
-) {
-    let mut out = [0u8; MAX_MESSAGE_LEN];
-    let n = encode(&value, &mut out);
-    match skipped {
-        0 => assert_eq!(&out[..n], input),
-        _ => assert_eq!(decode(&out[..n]), value),
-    }
-}
-
 #[test]
 fn accepted_input_has_one_encoding() {
     let mut r = SplitMix64::new(0x23383);
-    let mut accepted = [0u32; 6];
+    // Handshake, request, and each of the five replies; then entry lists.
+    let mut accepted = [0u32; 8];
     for _ in 0..CASES {
         let m = input(&mut r);
+        let mut out = [0u8; MAX_MESSAGE_LEN];
         if let Ok(d) = Handshake::decode(&m) {
             accepted[0] += 1;
-            // Borrowed values are compared through their bytes.
-            let mut out = [0u8; MAX_MESSAGE_LEN];
             let n = d.value.encode(&mut out).expect("accepted");
             match d.skipped {
                 0 => assert_eq!(out[..n], m[..]),
@@ -140,7 +160,6 @@ fn accepted_input_has_one_encoding() {
         }
         if let Ok(d) = Request::decode(&m) {
             accepted[1] += 1;
-            let mut out = [0u8; MAX_MESSAGE_LEN];
             let n = d.value.encode(&mut out).expect("accepted");
             match d.skipped {
                 0 => assert_eq!(out[..n], m[..]),
@@ -148,37 +167,31 @@ fn accepted_input_has_one_encoding() {
                 _ => assert_eq!(Request::decode(&out[..n]).unwrap().value, d.value),
             }
         }
-        if let Ok(d) = ErrorReply::decode(&m) {
-            accepted[2] += 1;
-            same(
-                &m,
-                d.value,
-                d.skipped,
-                |v, o| v.encode(o).unwrap(),
-                |b| ErrorReply::decode(b).unwrap().value,
-            );
-        }
-        let body = m.get(1..).unwrap_or_default();
-        if let Ok(d) = Info::decode_body(body) {
-            accepted[3] += 1;
-            let mut out = [0u8; MAX_MESSAGE_LEN];
-            let n = d.value.encode_body(&mut out).expect("accepted");
+        if let Ok(d) = Reply::decode(&m) {
+            accepted[match d.value {
+                Reply::Ok => 2,
+                Reply::Info(_) => 3,
+                Reply::ScanPage(_) => 4,
+                Reply::Status(_) => 5,
+                Reply::Error(_) => 6,
+            }] += 1;
+            let n = d.value.encode(&mut out).expect("accepted");
             match d.skipped {
-                0 => assert_eq!(out[..n], body[..]),
-                _ => assert_eq!(Info::decode_body(&out[..n]).unwrap().value, d.value),
+                0 => assert_eq!(out[..n], m[..]),
+                _ => assert_eq!(Reply::decode(&out[..n]).unwrap().value, d.value),
             }
         }
-        if let Ok(d) = Status::decode_body(body) {
-            accepted[4] += 1;
-            let mut out = [0u8; MAX_MESSAGE_LEN];
-            let n = d.value.encode_body(&mut out).expect("accepted");
-            match d.skipped {
-                0 => assert_eq!(out[..n], body[..]),
-                _ => assert_eq!(Status::decode_body(&out[..n]).unwrap().value, d.value),
+        // The list of a page, on its own: after its twelve bytes of headers.
+        let list = m.get(12..).unwrap_or_default();
+        if let Ok(entries) = ScanEntries::from_bytes(list) {
+            assert_eq!(entries.iter().count(), entries.len());
+            accepted[7] += u32::from(!entries.is_empty());
+            if entries.skipped() == 0 {
+                let n: usize = entries
+                    .iter()
+                    .fold(0, |n, e| n + e.encode(&mut out[n..]).expect("accepted"));
+                assert_eq!(out[..n], *list);
             }
-        }
-        if decode_ok_body(body).is_ok() {
-            accepted[5] += 1;
         }
     }
     assert!(accepted.iter().all(|&n| n >= 100), "{accepted:?}");

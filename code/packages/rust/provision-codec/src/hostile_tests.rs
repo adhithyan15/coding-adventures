@@ -5,7 +5,7 @@ use std::vec::Vec;
 
 use crate::fragment::{split, Fragment, Reassembler};
 use crate::handshake::Handshake;
-use crate::reply::{ErrorReply, Info, Status};
+use crate::reply::Reply;
 use crate::request::Request;
 use crate::sealed::Sealed;
 use crate::CodecError::{Malformed, TooLarge};
@@ -31,15 +31,90 @@ fn hostile_messages_are_refused() {
         assert_eq!(Request::decode(input), Err(Malformed), "{why}");
         assert_eq!(Handshake::decode(input), Err(Malformed), "{why}");
     }
-    assert_eq!(ErrorReply::decode(&[]), Err(Malformed));
-    assert_eq!(ErrorReply::decode(&[0x3e, 1, 0, 2, 0, 1]), Err(Malformed));
-    assert_eq!(ErrorReply::decode(&[0x3f, 1, 0, 1, 0]), Err(Malformed));
-    assert_eq!(Info::decode_body(&[]), Err(Malformed));
-    assert_eq!(Status::decode_body(&[1, 0, 0]), Err(Malformed));
+}
+
+/// Answers that break one rule of the registry each (section 20).
+#[test]
+fn hostile_replies_are_refused() {
+    let entry: &[u8] = &[0, 11, 1, 0, 0, 2, 0, 1, 0, 3, 0, 1, 0];
+    let page = |state: u8, pages: u8, list: &[u8]| {
+        let mut m = vec![0x32, 1, 0, 1, state, 2, 0, 1, pages, 3];
+        m.extend((list.len() as u16).to_be_bytes());
+        m.extend(list);
+        m
+    };
+    assert!(Reply::decode(&page(2, 1, entry)).is_ok());
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("empty", vec![]),
+        ("reserved type", vec![0x34]),
+        ("a request type", vec![0x20]),
+        ("Ok with a critical field", vec![0x30, 1, 0, 0]),
+        ("Info with no field", vec![0x31]),
+        ("Status with no field", vec![0x33]),
+        ("Error with no code", vec![0x3f]),
+        ("Error code too narrow", vec![0x3f, 1, 0, 1, 1]),
+        ("Error code 0", vec![0x3f, 1, 0, 2, 0, 0]),
+        ("Error code unassigned", vec![0x3f, 1, 0, 2, 5, 0]),
+        ("Error Timeout(Response)", vec![0x3f, 1, 0, 2, 4, 0x17]),
+        ("Error Timeout(0)", vec![0x3f, 1, 0, 2, 4, 0x10]),
+        ("Error AuthFailed", vec![0x3f, 1, 0, 2, 1, 8]),
+        ("scan state 0", page(0, 0, &[])),
+        ("scan state 4", page(4, 0, &[])),
+        ("5 pages", page(2, 5, entry)),
+        ("pages while running", page(1, 1, &[])),
+        ("entries with no page", page(2, 0, entry)),
+        ("half an entry length", page(2, 1, &[0])),
+        ("entry past the end", page(2, 1, &[0, 12, 1, 0, 0])),
+        ("byte after an entry", page(2, 1, &[entry, &[0]].concat())),
+        ("empty group", page(2, 1, &[0, 0])),
+        ("17 entries", page(2, 1, &entry.repeat(17))),
+        (
+            "entry security 4",
+            page(2, 1, &[0, 11, 1, 0, 0, 2, 0, 1, 4, 3, 0, 1, 0]),
+        ),
+        ("no entries field", vec![0x32, 1, 0, 1, 2, 2, 0, 1, 0]),
+    ];
+    for (why, input) in &cases {
+        assert_eq!(Reply::decode(input), Err(Malformed), "{why}");
+    }
+}
+
+#[test]
+fn hostile_handshake_values_are_refused() {
+    for (why, input) in [
+        ("list of 0", &[0x01, 1, 0, 2, 0, 0][..]),
+        ("list repeated", &[0x01, 1, 0, 4, 0, 1, 0, 1]),
+        ("list descending", &[0x01, 1, 0, 4, 0, 2, 0, 1]),
+        ("Refuse 0", &[0x0f, 1, 0, 2, 0, 0]),
+        ("Refuse unassigned", &[0x0f, 1, 0, 2, 0, 0x99]),
+        ("Refuse not allowed", &[0x0f, 1, 0, 2, 2, 1]),
+        ("Refuse RateLimited, no wait", &[0x0f, 1, 0, 2, 1, 7]),
+        (
+            "Refuse Busy with a wait",
+            &[0x0f, 1, 0, 2, 1, 6, 2, 0, 4, 0, 0, 0, 1],
+        ),
+        (
+            "Refuse wait of an hour and a second",
+            &[0x0f, 1, 0, 2, 1, 7, 2, 0, 4, 0, 0, 0x0e, 0x11],
+        ),
+    ] {
+        assert_eq!(Handshake::decode(input), Err(Malformed), "{why}");
+    }
 }
 
 /// Builds `SetCredentials` by hand so that single rules can be broken.
 fn credentials(ssid: &[u8], security: &[u8], passphrase: &[u8], hidden: u8, pad: u8) -> Vec<u8> {
+    credentials_with_checks(ssid, security, passphrase, hidden, pad, 0)
+}
+
+fn credentials_with_checks(
+    ssid: &[u8],
+    security: &[u8],
+    passphrase: &[u8],
+    hidden: u8,
+    pad: u8,
+    checks: u8,
+) -> Vec<u8> {
     let mut m = vec![0x24];
     let field = |m: &mut Vec<u8>, tag: u8, value: &[u8]| {
         m.push(tag);
@@ -51,7 +126,7 @@ fn credentials(ssid: &[u8], security: &[u8], passphrase: &[u8], hidden: u8, pad:
     field(&mut m, 3, security);
     field(&mut m, 4, passphrase);
     field(&mut m, 5, &[hidden]);
-    field(&mut m, 6, &[0]);
+    field(&mut m, 6, &[checks]);
     let padding = vec![pad; 192 - m.len() - 3];
     field(&mut m, 0x80, &padding);
     m
@@ -82,6 +157,10 @@ fn hostile_credentials_are_refused() {
             "padding not zero",
             credentials(b"n", &[1], b"12345678", 0, 1),
         ),
+        (
+            "reserved check bit",
+            credentials_with_checks(b"n", &[1], b"12345678", 0, 0, 8),
+        ),
         ("one byte short", good[..191].to_vec()),
         ("one byte long", [&good[..], &[0]].concat()),
     ] {
@@ -98,6 +177,7 @@ fn hostile_datagrams_are_dropped() {
         &[0x50, 0, 0, 0, 0],
         &[0x50, 0, 0, 1, 1],
         &[0x50, 0, 0, 255, 255],
+        &[0x50, 0, 0, 0, 1],
     ] {
         assert_eq!(Fragment::decode(input), Err(Malformed), "{input:?}");
     }
@@ -128,10 +208,9 @@ fn hostile_sequences_are_bounded() {
         r.push(&part(2, 8), 0).map(|m| m.map(<[u8]>::len)),
         Ok(Some(2048))
     );
-    // Parts with nothing in them make no message.
-    assert_eq!(r.push(&part(0, 0), 0), Ok(None));
-    assert_eq!(r.push(&part(1, 0), 0), Ok(None));
-    assert_eq!(r.push(&part(2, 0), 0), Err(Malformed));
+    // A part with nothing in it is dropped and starts no message.
+    assert_eq!(r.push(&part(0, 0), 0), Err(Malformed));
+    assert_eq!(r.deadline(), None);
     // A new message number abandons the old one.
     assert_eq!(r.push(&[0x50, 0, 2, 0, 2, 1], 0), Ok(None));
     assert_eq!(r.push(&[0x50, 0, 3, 0, 1, 5], 0), Ok(Some(&[5u8][..])));
@@ -144,44 +223,52 @@ fn encoders_refuse_what_decoders_refuse() {
     use crate::handshake::{HelloReply, U16List};
     use crate::reply::Info;
     use crate::request::{Security, SetCredentials};
+    use crate::values::{Capabilities, CodeClass, NetworkState, RequiredChecks};
 
     let mut out = [0u8; 256];
     let list = U16List::from_be_bytes(&[0, 1]).unwrap();
-    let reply = |salt: &'static [u8], code_class: u8| {
+    let reply = |salt: &'static [u8], version: u16, suite: u16| {
         Handshake::HelloReply(HelloReply {
-            version: 1,
-            suite: 1,
+            version,
+            suite,
             session_id: &[0; 8],
             nonce: &[0; 16],
             salt,
             iterations: 1,
             device_versions: list,
             device_suites: list,
-            code_class,
+            code_class: CodeClass::Static,
         })
     };
-    for bad in [reply(&[0; 15], 1), reply(&[0; 33], 1), reply(&[0; 16], 3)] {
+    for bad in [
+        reply(&[0; 15], 1, 1),
+        reply(&[0; 33], 1, 1),
+        reply(&[0; 16], 0, 1),
+        reply(&[0; 16], 1, 0),
+    ] {
         assert_eq!(bad.encode(&mut out), Err(Malformed));
     }
-    assert!(reply(&[0; 16], 1).encode(&mut out).is_ok());
+    assert!(reply(&[0; 16], 1, 1).encode(&mut out).is_ok());
 
-    let info = |kind: &'static [u8], version: &'static [u8]| Info {
-        device_kind: kind,
-        firmware_version: version,
-        capability_bits: 0,
-        network_state: 0,
+    let info = |kind: &'static [u8], version: &'static [u8]| {
+        Reply::Info(Info {
+            device_kind: kind,
+            firmware_version: version,
+            capabilities: Capabilities::default(),
+            network_state: NetworkState::Connected,
+        })
     };
     for bad in [info(b"", b"1"), info(b"k", b""), info(&[0; 33], b"1")] {
-        assert_eq!(bad.encode_body(&mut out), Err(Malformed));
+        assert_eq!(bad.encode(&mut out), Err(Malformed));
     }
     // The same, read from bytes.
     for (kind, version) in [(0, 1), (1, 0), (33, 1), (1, 33)] {
-        let mut body = vec![1, 0, kind];
+        let mut body = vec![0x31, 1, 0, kind];
         body.extend(vec![b'k'; usize::from(kind)]);
         body.extend([2, 0, version]);
         body.extend(vec![b'v'; usize::from(version)]);
-        body.extend([3, 0, 4, 0, 0, 0, 0, 4, 0, 1, 0]);
-        assert_eq!(Info::decode_body(&body), Err(Malformed));
+        body.extend([3, 0, 4, 0, 0, 0, 0, 4, 0, 1, 2]);
+        assert_eq!(Reply::decode(&body), Err(Malformed));
     }
 
     assert_eq!(
@@ -195,7 +282,7 @@ fn encoders_refuse_what_decoders_refuse() {
             security: Security::Wpa2Personal,
             passphrase,
             hidden: false,
-            required_checks: 0,
+            required_checks: RequiredChecks::NONE,
         })
     };
     for bad in [
