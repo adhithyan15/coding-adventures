@@ -2,13 +2,15 @@
 name = "hnl-bricks-bus"
 version = "0.1.0"
 edition = "2021"
-description = "Bus brick family for the HNL netlist builder (ING05): the cbus4 protocol monitor and the structural checks of its masters and slaves (B-cbus)."
+description = "Bus brick family for the HNL netlist builder (ING05): the cbus4 protocol monitor, the structural checks of its masters and slaves (B-cbus), and the port and MMIO address decoders (B5)."
 license = "MIT"
 readme = "README.md"
 
 [dependencies]
 hnl-builder = { path = "../hnl-builder" }
 hnl-flat = { path = "../hnl-flat" }
+# The table digest in a decoder module name (ING05 2.3).
+coding_adventures_sha256 = { path = "../sha256" }
 
 [dev-dependencies]
 gate-netlist-format = { path = "../gate-netlist-format" }

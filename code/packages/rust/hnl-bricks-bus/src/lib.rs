@@ -1,8 +1,9 @@
 //! # hnl-bricks-bus: bus bricks
 //!
 //! The family of bricks that sit on a chip's internal buses.  ING05 section 3 plans
-//! `port-decoder`, `rom-port-chip`, `ram-reg-chip` and more.  So far (slice B-cbus) it holds the
-//! **`cbus4` protocol monitor** and the two structural checks that go with it.
+//! `rom-port-chip`, `ram-reg-chip` and more.  So far it holds the **`cbus4` protocol monitor** and
+//! the two structural checks that go with it (slice B-cbus), and the **address decoders**
+//! `port-decoder` and `mmio-decoder` (slice B5).
 //!
 //! ```text
 //!   master (core) ── src_strobe src cm_rom cm_ram opa wdata exec ──► slaves (ROM port, RAM)
@@ -25,7 +26,9 @@
 pub mod capabilities;
 
 mod check;
+mod decoder;
 mod monitor;
 
 pub use check::*;
+pub use decoder::*;
 pub use monitor::*;

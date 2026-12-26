@@ -7962,6 +7962,7 @@ dependencies = [
 name = "hnl-bricks-bus"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_sha256",
  "gate-netlist-format",
  "hnl-builder",
  "hnl-flat",
