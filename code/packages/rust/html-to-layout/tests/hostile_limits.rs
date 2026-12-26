@@ -1,15 +1,30 @@
 //! Resource-exhaustion corpus: CSS a page controls that once aborted the
 //! process or overflowed (CWE-190, CWE-674, CWE-770, CWE-789).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
-#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#![allow(
+    clippy::let_underscore_must_use,
+    clippy::integer_division_remainder_used,
+    clippy::cast_precision_loss
+)]
 
 mod common;
 
-use layout_ir::ExtValue;
-use common::{render, color_of, find_text};
+use common::{color_of, find_text, render};
 use layout_block::layout_block;
+use layout_ir::ExtValue;
 use layout_ir::{constraints_width, FontSpec, MeasureResult, TextMeasurer};
 
 struct Measurer;
@@ -153,6 +168,10 @@ fn cwe_789_control_an_ordinary_span_is_honoured_and_a_huge_one_clamped() {
 /// The specificity count as it was: a `u16` of classes.
 #[test]
 fn cwe_190_control_a_sixteen_bit_count_wraps() {
-    let unguarded = (0..80_000).fold(0u16, |count, _| count.wrapping_add(1));
+    let selector = ".a".repeat(80_000);
+    let unguarded = selector
+        .split('.')
+        .skip(1)
+        .fold(0u16, |count, _| count.wrapping_add(1));
     assert!(u32::from(unguarded) < 80_000);
 }
