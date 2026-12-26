@@ -13,10 +13,14 @@
 //! asks for it with [`Tokenizer::with_trace`], and is then capped. A
 //! [`WorkMeter`] can be injected to count the work done, which is how the
 //! tests show linearity without reading a clock.
+//!
+//! [`TokenizerLimits`] bounds the input a tokenizer accepts and the
+//! diagnostics it keeps, which are what a hostile page would otherwise turn
+//! into hundreds of heap bytes per input byte.
 
 #![forbid(unsafe_code)]
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
@@ -27,12 +31,51 @@ mod program;
 
 use program::{Op, Program, RunTarget, StateId, StateRef};
 
+/// The most input, in UTF-8 bytes, a tokenizer accepts unless told otherwise:
+/// the same 64 MiB that the HTTP client accepts as a response body.
+pub const DEFAULT_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The most diagnostics a tokenizer keeps unless told otherwise. Far more
+/// than anyone reads, and about a mebibyte of heap when full.
+pub const DEFAULT_MAX_DIAGNOSTICS: usize = 4096;
+
+/// Bounds on what one stream of input may cost. Any value is valid, zero and
+/// `usize::MAX` included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenizerLimits {
+    /// Total UTF-8 bytes [`Tokenizer::push`] accepts between resets. A chunk
+    /// that would pass it is refused whole, with
+    /// [`TokenizerError::LimitExceeded`].
+    pub max_input_bytes: usize,
+    /// Diagnostics kept. Later ones are counted (see
+    /// [`Tokenizer::diagnostics_dropped`] and
+    /// [`Tokenizer::diagnostic_count`]) but not stored.
+    pub max_diagnostics: usize,
+}
+
+impl Default for TokenizerLimits {
+    fn default() -> Self {
+        Self {
+            max_input_bytes: DEFAULT_MAX_INPUT_BYTES,
+            max_diagnostics: DEFAULT_MAX_DIAGNOSTICS,
+        }
+    }
+}
+
 /// Counts the units of work a tokenizer does.
 ///
 /// A unit is one transition step, one effect, one transition candidate
-/// examined for a non-ASCII character, one input byte copied by a run, or one
-/// element touched when a tag's attribute index is updated or cleared. The
-/// total grows linearly with the input.
+/// examined for a non-ASCII character in a step, one input byte copied by a
+/// run (finding where a run ends is not charged separately), or one element
+/// touched when a tag's attribute index is updated or cleared. The total grows
+/// linearly with the input.
+///
+/// # If `charge` panics
+///
+/// The panic reaches the caller of the tokenizer. The tokenizer stays safe to
+/// use and its duplicate-attribute index stays consistent, but the step that
+/// was under way may be half applied, so tokens and diagnostics may be
+/// missing or partial. Call [`Tokenizer::reset`] before relying on results.
 pub trait WorkMeter {
     /// Charge `units` of work. Called from the tokenizer's inner loop, so it
     /// should be cheap.
@@ -313,6 +356,12 @@ pub enum TokenizerError {
     },
     /// Input was pushed after `finish`.
     AlreadyFinished,
+    /// A chunk would have taken the stream past
+    /// [`TokenizerLimits::max_input_bytes`]. None of it was processed.
+    LimitExceeded {
+        /// The configured limit, in bytes.
+        max_input_bytes: usize,
+    },
 }
 
 impl fmt::Display for TokenizerError {
@@ -350,6 +399,9 @@ impl fmt::Display for TokenizerError {
                 position.char_offset
             ),
             Self::AlreadyFinished => write!(f, "cannot push input after tokenizer finish"),
+            Self::LimitExceeded { max_input_bytes } => {
+                write!(f, "input exceeds the limit of {max_input_bytes} bytes")
+            }
         }
     }
 }
@@ -385,6 +437,13 @@ pub struct Tokenizer<M: WorkMeter = NoMeter> {
     last_start_tag: Option<String>,
     tokens: VecDeque<PositionedToken>,
     diagnostics: Vec<Diagnostic>,
+    /// Every diagnostic reported, stored or not, by code. The codes come from
+    /// the definition, so this stays small.
+    diagnostic_counts: BTreeMap<String, usize>,
+    diagnostics_dropped: usize,
+    limits: TokenizerLimits,
+    /// Bytes accepted by `push` since the last reset.
+    input_bytes: usize,
     trace: Vec<TokenizerTraceEntry>,
     trace_limit: usize,
     trace_dropped: usize,
@@ -421,6 +480,10 @@ impl<M: WorkMeter> Tokenizer<M> {
             last_start_tag: None,
             tokens: VecDeque::new(),
             diagnostics: Vec::new(),
+            diagnostic_counts: BTreeMap::new(),
+            diagnostics_dropped: 0,
+            limits: TokenizerLimits::default(),
+            input_bytes: 0,
             trace: Vec::new(),
             trace_limit: 0,
             trace_dropped: 0,
@@ -430,6 +493,18 @@ impl<M: WorkMeter> Tokenizer<M> {
             skip_line_feed_after_carriage_return: false,
             finished: false,
         }
+    }
+
+    /// Replace the limits. They apply to input pushed and diagnostics
+    /// reported from now on.
+    pub fn with_limits(mut self, limits: TokenizerLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// The limits in force.
+    pub fn limits(&self) -> TokenizerLimits {
+        self.limits
     }
 
     /// The injected work meter.
@@ -630,6 +705,12 @@ impl<M: WorkMeter> Tokenizer<M> {
         if self.finished {
             return Err(TokenizerError::AlreadyFinished);
         }
+        // Checked before anything is looked at or allocated.
+        let max_input_bytes = self.limits.max_input_bytes;
+        if chunk.len() > max_input_bytes.saturating_sub(self.input_bytes) {
+            return Err(TokenizerError::LimitExceeded { max_input_bytes });
+        }
+        self.input_bytes = self.input_bytes.saturating_add(chunk.len());
 
         let program = Arc::clone(&self.program);
         let mut chars = chunk.chars();
@@ -719,9 +800,21 @@ impl<M: WorkMeter> Tokenizer<M> {
         self.position
     }
 
-    /// Recoverable diagnostics.
+    /// Recoverable diagnostics, at most
+    /// [`TokenizerLimits::max_diagnostics`] of them, oldest first.
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
+    }
+
+    /// How many diagnostics were reported but not kept.
+    pub fn diagnostics_dropped(&self) -> usize {
+        self.diagnostics_dropped
+    }
+
+    /// How many diagnostics with `code` have been reported, kept or not.
+    /// Use this, not [`Self::diagnostics`], to decide anything.
+    pub fn diagnostic_count(&self, code: &str) -> usize {
+        self.diagnostic_counts.get(code).copied().unwrap_or(0)
     }
 
     /// Recorded transitions. Empty unless [`Self::with_trace`] asked for them.
@@ -740,6 +833,9 @@ impl<M: WorkMeter> Tokenizer<M> {
         self.last_start_tag = None;
         self.tokens.clear();
         self.diagnostics.clear();
+        self.diagnostic_counts.clear();
+        self.diagnostics_dropped = 0;
+        self.input_bytes = 0;
         self.trace.clear();
         self.trace_dropped = 0;
         self.forget_attribute_names();
@@ -1258,12 +1354,23 @@ impl<M: WorkMeter> Tokenizer<M> {
         Ok(())
     }
 
+    /// Record one diagnostic, or only count it once the cap is reached.
     fn diagnose(&mut self, code: &str, position: SourcePosition, state: &str) {
-        self.diagnostics.push(Diagnostic {
-            code: code.to_string(),
-            position,
-            state: state.to_string(),
-        });
+        match self.diagnostic_counts.get_mut(code) {
+            Some(count) => *count = count.saturating_add(1),
+            None => {
+                self.diagnostic_counts.insert(code.to_string(), 1);
+            }
+        }
+        if self.diagnostics.len() < self.limits.max_diagnostics {
+            self.diagnostics.push(Diagnostic {
+                code: code.to_string(),
+                position,
+                state: state.to_string(),
+            });
+        } else {
+            self.diagnostics_dropped = self.diagnostics_dropped.saturating_add(1);
+        }
     }
 
     /// Empty the duplicate-attribute index, in time proportional to what the
@@ -1272,10 +1379,12 @@ impl<M: WorkMeter> Tokenizer<M> {
         if self.attribute_names.capacity() > REUSABLE_ATTRIBUTE_INDEX {
             self.attribute_names = HashSet::new();
         }
-        // Clearing a hash table touches its whole capacity.
-        self.meter.charge(self.attribute_names.capacity());
+        // Clearing a hash table touches its whole capacity. The meter is
+        // charged last, so a panic in it cannot leave old names behind.
+        let touched = self.attribute_names.capacity();
         self.attribute_names.clear();
         self.indexed_attributes = 0;
+        self.meter.charge(touched);
     }
 
     fn flush_text(&mut self, position: SourcePosition) {
@@ -1407,11 +1516,7 @@ impl<M: WorkMeter> Tokenizer<M> {
             }
         };
         if duplicate {
-            self.diagnostics.push(Diagnostic {
-                code: "duplicate-attribute".to_string(),
-                position,
-                state: state.to_string(),
-            });
+            self.diagnose("duplicate-attribute", position, state);
         }
         Ok(())
     }
@@ -1514,12 +1619,9 @@ impl<M: WorkMeter> Tokenizer<M> {
         position: SourcePosition,
         state: &str,
     ) {
-        self.diagnostics
-            .extend(diagnostics.into_iter().map(|code| Diagnostic {
-                code: code.to_string(),
-                position,
-                state: state.to_string(),
-            }));
+        for code in diagnostics {
+            self.diagnose(code, position, state);
+        }
     }
 
     fn emit_current_token(&mut self, action: &str, position: SourcePosition) -> Result<()> {
@@ -1646,11 +1748,7 @@ impl<M: WorkMeter> Tokenizer<M> {
         };
 
         if self.last_start_tag.as_deref() == Some(candidate.as_str()) {
-            self.diagnostics.push(Diagnostic {
-                code: "end-tag-with-trailing-solidus".to_string(),
-                position,
-                state: state.to_string(),
-            });
+            self.diagnose("end-tag-with-trailing-solidus", position, state);
             self.flush_text(position);
             self.emit_current_token("emit_current_token", position)?;
             self.switch_to_data_state_after_matching_end_tag()?;
@@ -1689,11 +1787,7 @@ impl<M: WorkMeter> Tokenizer<M> {
         };
 
         if self.last_start_tag.as_deref() == Some(candidate.as_str()) {
-            self.diagnostics.push(Diagnostic {
-                code: "unexpected-whitespace-after-end-tag-name".to_string(),
-                position,
-                state: state.to_string(),
-            });
+            self.diagnose("unexpected-whitespace-after-end-tag-name", position, state);
             self.flush_text(position);
             self.emit_current_token("emit_current_token", position)?;
             self.switch_to_data_state_after_matching_end_tag()?;
@@ -1732,11 +1826,7 @@ impl<M: WorkMeter> Tokenizer<M> {
         };
 
         if self.last_start_tag.as_deref() == Some(candidate.as_str()) {
-            self.diagnostics.push(Diagnostic {
-                code: "end-tag-with-attributes".to_string(),
-                position,
-                state: state.to_string(),
-            });
+            self.diagnose("end-tag-with-attributes", position, state);
             self.flush_text(position);
             self.emit_current_token("emit_current_token", position)?;
             self.switch_to_data_state_after_matching_end_tag()?;

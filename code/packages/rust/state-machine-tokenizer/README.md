@@ -171,8 +171,23 @@ The input is untrusted, so the work is linear in it (issue #23619):
   transitions and counts the rest in `trace_dropped()`.
 - `Tokenizer::with_meter` takes a `WorkMeter` that is charged for every unit of
   work; the tests use it to show linear growth without reading a clock.
-- There is no built-in limit on total input. A caller that needs one bounds
-  what it pushes, and drains tokens as it goes.
+- `TokenizerLimits`, set with `with_limits`, bounds the stream. By default
+  `push` accepts 64 MiB between resets and refuses a chunk past that with
+  `TokenizerError::LimitExceeded`, and 4096 diagnostics are kept; the rest are
+  counted by `diagnostics_dropped()` and `diagnostic_count(code)`. Decide
+  things from the count, never from the stored list.
+- Queued tokens are the largest cost that remains (for the HTML machine, up to
+  about 350 bytes of heap per input byte on a page of bare `<`). A caller that
+  drains tokens as it goes does not hold them.
+
+```rust
+use state_machine_tokenizer::{Tokenizer, TokenizerLimits};
+
+let mut tokenizer = Tokenizer::new(machine).with_limits(TokenizerLimits {
+    max_input_bytes: 1024 * 1024,
+    ..TokenizerLimits::default()
+});
+```
 
 Weakness classes and their exploit tests are declared in
 [`state-machine-tokenizer.hardening.json`](../../../specs/state-machine-tokenizer.hardening.json);

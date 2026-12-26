@@ -223,14 +223,11 @@ fn feed(source: &str, lexer: &mut HtmlLexer, builder: &mut TreeBuilder) -> Resul
     Ok(())
 }
 
-/// How many `<![CDATA[` the lexer has turned into bogus comments so far, and
-/// how many of those comments the builder has been handed.
-/// Diagnostics are scanned once each, so the tally stays linear however many
-/// comments look like CDATA.
+/// How many `<![CDATA[` comments the builder has been handed as CDATA
+/// sections. The lexer counts its own diagnostics, including those past its
+/// storage cap, so this needs no scan of them.
 #[derive(Default)]
 struct CdataTally {
-    scanned: usize,
-    seen: usize,
     handed: usize,
 }
 
@@ -249,17 +246,11 @@ fn drain(
         // any other token. So a comment is a CDATA section exactly when more
         // of those diagnostics exist than such comments were handed on.
         if let Token::Comment(data) = &positioned.token {
-            if data.starts_with("[CDATA[") {
-                let diagnostics = lexer.diagnostics();
-                cdata.seen += diagnostics[cdata.scanned..]
-                    .iter()
-                    .filter(|diagnostic| diagnostic.code == "cdata-in-html-content")
-                    .count();
-                cdata.scanned = diagnostics.len();
-                if cdata.seen > cdata.handed {
-                    cdata.handed += 1;
-                    builder.next_comment_is_cdata();
-                }
+            if data.starts_with("[CDATA[")
+                && lexer.diagnostic_count("cdata-in-html-content") > cdata.handed
+            {
+                cdata.handed += 1;
+                builder.next_comment_is_cdata();
             }
         }
         builder.process(positioned.token, positioned.position);

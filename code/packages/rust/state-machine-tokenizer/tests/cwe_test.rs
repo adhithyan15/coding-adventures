@@ -23,7 +23,9 @@ mod support;
 use std::collections::HashSet;
 
 use state_machine::{EffectfulMatcher, EffectfulStateMachine, EffectfulTransition};
-use state_machine_tokenizer::{Attribute, StartTagSeed, Token, Tokenizer, TokenizerError};
+use state_machine_tokenizer::{
+    Attribute, StartTagSeed, Token, Tokenizer, TokenizerError, TokenizerTraceEntry,
+};
 use support::{
     buffer_machine, hostile_inputs, markup_machine, random_machine, Rng, Work, INPUT_CHARS,
 };
@@ -271,6 +273,10 @@ fn cwe_129_named_reference_prefixes_split_on_character_boundaries() {
 /// front.
 #[test]
 fn cwe_789_an_enormous_trace_cap_allocates_nothing_up_front() {
+    // Control: reserving the cap up front cannot succeed.
+    let mut reserved: Vec<TokenizerTraceEntry> = Vec::new();
+    assert!(reserved.try_reserve(usize::MAX).is_err());
+
     let tokenizer = Tokenizer::new(markup_machine()).with_trace(usize::MAX);
     assert!(tokenizer.trace().is_empty());
     let tokenizer = lex(tokenizer, "ab");

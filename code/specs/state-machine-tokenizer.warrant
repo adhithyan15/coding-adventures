@@ -4,10 +4,15 @@
 -- document states what holds of that execution whatever the text is. The
 -- machine definition is trusted code: the constants below are those of the
 -- markup machine in the crate's tests (tests/support/mod.rs), and a definition
--- with more effects per transition has larger ones.
+-- with more effects per transition has larger ones. The heap constants are
+-- those of the shipped HTML machine (html-lexer), with the default limits and
+-- every token still queued; the worst shape is a page of bare `<`, one text
+-- token per byte. They do not include the machine, which is built before.
 --
 -- Exercised by tests/cwe_test.rs (cwe_407_*, cwe_834_*, cwe_248_*) and
--- tests/cwe_memory_test.rs (cwe_400_*). No evidence is generated from this
+-- tests/cwe_memory_test.rs (cwe_400_*) and, for the HTML machine,
+-- html-lexer/tests/cwe_heap_test.rs. Input past the default 64 MiB limit is
+-- refused (tests/cwe_limits_test.rs). No evidence is generated from this
 -- file yet: Warrant has no construct for a stateful tokenizer, so `tokenize`
 -- stands for `push` of the whole input followed by `finish`, and its result
 -- is the number of input bytes consumed. "steps" are work-meter units.
@@ -32,7 +37,7 @@ warrant state_machine_tokenizer v1
 
   bound tokenize:
     steps <= 8 * len(data) + 64
-    heap <= 256 * len(data) + 131072
+    heap <= 384 * len(data) + 2097152
     depth <= 8
 
   example tokenize_empty:

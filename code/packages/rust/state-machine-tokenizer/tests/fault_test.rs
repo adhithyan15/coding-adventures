@@ -23,7 +23,7 @@ use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
-use state_machine_tokenizer::{PositionedToken, Tokenizer, WorkMeter};
+use state_machine_tokenizer::{PositionedToken, Token, Tokenizer, WorkMeter};
 use support::{hostile_inputs, markup_machine, Rng};
 
 /// Panics on report number `at`, counting from 0. The test can re-arm it.
@@ -154,6 +154,49 @@ fn fault_work_meter_seeded_schedules() {
             tokenizer.reset();
         }
     }
+}
+
+/// Once armed, panics at the next report of more than one unit.
+struct PanicsOnAClear {
+    armed: Rc<Cell<bool>>,
+}
+
+impl WorkMeter for PanicsOnAClear {
+    fn charge(&mut self, units: usize) {
+        assert!(
+            units <= 1 || !self.armed.replace(false),
+            "the meter gives up"
+        );
+    }
+}
+
+/// A panic while the duplicate-attribute index is being emptied must not leave
+/// the old tag's names in it, even for a caller who does not `reset`.
+#[test]
+fn fault_work_meter_a_panic_while_forgetting_names_keeps_dedup_right() {
+    let names: String = (0..10).map(|n| format!(" k{n}")).collect();
+    let armed = Rc::new(Cell::new(false));
+    let meter = PanicsOnAClear {
+        armed: Rc::clone(&armed),
+    };
+    let mut tokenizer = Tokenizer::with_meter(markup_machine(), meter);
+    tokenizer.push(&format!("<a{names}>")).expect("accepted");
+
+    // The next clear is the one for this new tag.
+    armed.set(true);
+    assert!(catch_unwind(AssertUnwindSafe(|| tokenizer.push("<b"))).is_err());
+    assert!(!armed.get());
+
+    let (tokens, _) = lex(&mut tokenizer, &format!("{names} k9>"));
+    let attributes = tokens
+        .iter()
+        .rev()
+        .find_map(|positioned| match &positioned.token {
+            Token::StartTag { attributes, .. } => Some(attributes.len()),
+            _ => None,
+        });
+    assert_eq!(attributes, Some(10));
+    assert_eq!(tokenizer.diagnostic_count("duplicate-attribute"), 1);
 }
 
 /// Lexes another document from inside every report.

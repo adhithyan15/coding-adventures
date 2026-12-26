@@ -707,6 +707,11 @@ Tokenizer input is untrusted, so a runtime must be linear in it (issue #23619):
   run of characters at once. The result, including source positions, must be
   the same as taking them one at a time, and runs are not used while tracing.
 - The per-input step budget still stops non-consuming loops.
+- A runtime bounds the input one stream may hold (default 64 MiB) and the
+  diagnostics it keeps (default 4096). A chunk past the input limit is refused
+  whole. Diagnostics past the cap are counted, in total and by code, and not
+  stored, so a parser that decides anything from a diagnostic asks for the
+  count.
 - A runtime lets the caller inject a work meter (`WorkMeter` in Rust), so tests
   can show linearity by counting instead of timing.
 
