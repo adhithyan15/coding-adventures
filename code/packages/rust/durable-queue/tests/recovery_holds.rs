@@ -98,6 +98,9 @@ fn a_person_resolves_each_held_delivery_and_work_goes_on() {
     assert_eq!(c.view.id, one);
     q.ack(&c.token).unwrap();
     assert_eq!(claim(&mut q), Claim::Empty, "the other stays held");
+    // Withdrawing what may have gone out is not offered; decide first.
+    assert_eq!(q.cancel(two), Err(QueueError::NotAllowed));
+    q.unhold(two, &reader()).unwrap();
     q.cancel(two).unwrap();
     // New work is not held.
     let three = publish(&mut q, 3);

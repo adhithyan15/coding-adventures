@@ -734,7 +734,8 @@ impl<S: RecordStore> Queue<S> {
         })
     }
 
-    /// Re-addresses an undelivered message, keeping its id.
+    /// Re-addresses an undelivered message, keeping its id, and its attempts,
+    /// hold and fence.
     pub fn transfer(&mut self, id: MessageId, to: &TopicId) -> Result<(), S> {
         self.enter()?;
         let id = self.number(id)?;

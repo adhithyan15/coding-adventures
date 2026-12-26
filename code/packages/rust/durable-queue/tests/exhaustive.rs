@@ -88,9 +88,11 @@ fn expected(from: From_, op: Op) -> Then {
         (S::Waiting, O::Unhold) => Goes(S::Waiting),
         (S::Held, O::Unhold) => Goes(S::Waiting),
         (S::Owned | S::Acked, O::Complete) => Goes(S::Acked),
-        (S::Waiting | S::Held, O::Cancel) => Goes(S::Cancelled),
+        // A held one here was given back: it has been out, so it is not
+        // reported withdrawn, and moving it keeps the hold.
+        (S::Waiting, O::Cancel) => Goes(S::Cancelled),
         (S::Waiting | S::Held | S::Owned | S::Dead, O::Reprioritize) => Goes(from),
-        (S::Waiting | S::Held, O::Transfer) => Goes(S::Waiting),
+        (S::Waiting | S::Held, O::Transfer) => Goes(from),
         (S::Dead, O::Replay | O::Discard) => Goes(S::Discarded),
         _ => Refused,
     }

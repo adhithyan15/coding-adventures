@@ -101,6 +101,11 @@ delivery is `Waiting`; `reprioritize` is refused while any is `Leased`.
 `transfer` gives the message the new topic's subscriptions, and refuses a
 keyed message older than the new topic has seen. `cancel` of the newest of a
 key does not revive an older one.
+A delivery given back is still undelivered for `transfer`, but what happened to
+it travels: every new delivery starts with the most failed attempts, the
+strongest hold and the latest fence of the old ones, so a move is not a way
+round `max_attempts`. `cancel` is refused once any delivery has been leased (or
+may have been): the message is then not reported withdrawn.
 
 ## Subscribing
 

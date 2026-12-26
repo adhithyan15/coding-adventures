@@ -231,3 +231,41 @@ fn an_in_doubt_delivery_is_not_redelivered_by_itself() {
     q.unhold(MessageId::first(1), &reader()).unwrap();
     assert!(matches!(claim(&mut q), Claim::Message(c) if c.view.id.number == 1));
 }
+
+/// Moving a message keeps what is known about it, and one that was out once is
+/// not reported withdrawn.
+#[test]
+fn a_returned_message_keeps_its_attempts_and_is_not_reported_withdrawn() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let mut q = open(&mut medium);
+    q.subscribe(&topic(), &reader()).unwrap();
+    let id = publish(&mut q, 1);
+    let Claim::Message(c) = claim(&mut q) else {
+        panic!()
+    };
+    q.release(&c.token, Some(HoldReason::Backoff)).unwrap();
+    assert_eq!(q.cancel(id), Err(QueueError::NotAllowed));
+    let elsewhere = TopicId::new(b"u").unwrap();
+    q.transfer(id, &elsewhere).unwrap();
+    let delivery = &q.get(id).unwrap().deliveries[0];
+    assert_eq!(delivery.hold, Some(HoldReason::Backoff));
+    assert_eq!(delivery.fence, 1);
+    assert_eq!(q.cancel(id), Err(QueueError::NotAllowed));
+}
+
+/// The same for attempts that ran out of time: a transfer is not a way round
+/// `max_attempts`.
+#[test]
+fn a_transfer_does_not_reset_the_attempts() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let mut q = open(&mut medium);
+    q.subscribe(&topic(), &reader()).unwrap();
+    publish(&mut q, 1);
+    claim(&mut q);
+    drop(q);
+    let mut q = open(&mut medium);
+    let id = now(&q, MessageId::first(1));
+    let elsewhere = TopicId::new(b"u").unwrap();
+    q.transfer(id, &elsewhere).unwrap();
+    assert_eq!(q.get(id).unwrap().deliveries[0].failures, 1);
+}

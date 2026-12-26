@@ -146,6 +146,14 @@ impl Message {
         self.deliveries.values().any(Delivery::maybe_delivered)
     }
 
+    /// Whether no delivery has ever been out, or may have been: only then is
+    /// withdrawing it the whole truth.
+    pub(crate) fn never_out(&self) -> bool {
+        self.undelivered()
+            && !self.maybe_delivered()
+            && self.deliveries.values().all(|d| d.fence == 0)
+    }
+
     /// Whether every delivery is still only waiting.
     pub(crate) fn undelivered(&self) -> bool {
         self.deliveries
@@ -233,6 +241,22 @@ fn fresh() -> Delivery {
         failures: 0,
         fence: 0,
         hold: None,
+    }
+}
+
+/// A moved message keeps what happened to it: every new delivery starts with
+/// the most attempts, the strongest hold and the latest fence of the old ones.
+fn carry_history(
+    old: &BTreeMap<Option<SubscriptionId>, Delivery>,
+    new: &mut BTreeMap<Option<SubscriptionId>, Delivery>,
+) {
+    let failures = old.values().map(|d| d.failures).max().unwrap_or(0);
+    let hold = old.values().filter_map(|d| d.hold).max();
+    let fence = old.values().map(|d| d.fence).max().unwrap_or(0);
+    for d in new.values_mut() {
+        d.failures = failures;
+        d.hold = hold;
+        d.fence = fence;
     }
 }
 
@@ -368,7 +392,7 @@ impl State {
             Record::Exhaust {
                 id, subscription, ..
             } => delivery(*id, subscription, &|s| s == WAITING),
-            Record::Cancel { id, .. } => match self.live(*id)?.undelivered() {
+            Record::Cancel { id, .. } => match self.live(*id)?.never_out() {
                 true => Ok(()),
                 false => Err(Illegal::State),
             },
@@ -605,7 +629,8 @@ impl State {
             } => {
                 let latest = self.live(id)?.env.latest.clone();
                 self.advance(&topic, &latest, when)?;
-                let deliveries = self.fan_out(&topic);
+                let mut deliveries = self.fan_out(&topic);
+                carry_history(&self.live(id)?.deliveries, &mut deliveries);
                 self.change_message(id, |m| {
                     m.env.topic = topic;
                     m.deliveries = deliveries;

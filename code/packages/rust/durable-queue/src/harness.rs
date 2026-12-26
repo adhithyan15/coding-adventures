@@ -1046,7 +1046,12 @@ impl Model {
             }
             Act::Cancel { n } => {
                 let id = self.id(n);
-                if !self.live(id)?.undelivered() {
+                let m = self.live(id)?;
+                if !m.undelivered()
+                    || m.deliveries
+                        .values()
+                        .any(|d| d.fence != 0 || in_doubt(d.hold))
+                {
                     return Err(Answer::NotAllowed);
                 }
                 self.finish(id, MessageState::Cancelled);
@@ -1080,8 +1085,16 @@ impl Model {
                         return Err(Answer::Full);
                     }
                     self.advance(topic, latest);
-                    let deliveries = self.fan_out(topic);
+                    let mut deliveries = self.fan_out(topic);
                     let m = self.messages.get_mut(&id).unwrap();
+                    let failures = m.deliveries.values().map(|d| d.failures).max();
+                    let hold = m.deliveries.values().filter_map(|d| d.hold).max();
+                    let fence = m.deliveries.values().map(|d| d.fence).max();
+                    for d in deliveries.values_mut() {
+                        d.failures = failures.unwrap_or(0);
+                        d.hold = hold;
+                        d.fence = fence.unwrap_or(0);
+                    }
                     m.topic = topic;
                     m.deliveries = deliveries;
                 }
