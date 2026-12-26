@@ -306,26 +306,20 @@ impl<D: StreamDialect, V: ValidatorFactory> Fixture<D, V> {
             Check::Gate,
             "the gate counts something else",
         )?;
-        // It holds the job to what was expected, not to what the job says.
-        let mut more = vec![Expectations {
+        // It holds the job to the expected pages, not to what the job says.
+        // (Lines are not required here: not every gate counts them.)
+        let other = Expectations {
             pages: expect.pages + 1,
             ..expect
-        }];
-        more.extend(expect.raster_lines.map(|n| Expectations {
-            raster_lines: Some(n + 1),
-            ..expect
-        }));
-        for other in more {
-            let accepted = self
+        };
+        ensure(
+            !self
                 .gate
                 .for_job(&other)
-                .is_ok_and(|mut v| v.push(&bytes).is_ok() && v.finish().is_ok());
-            ensure(
-                !accepted,
-                Check::Gate,
-                "the gate accepts a job that is not the expected one",
-            )?;
-        }
+                .is_ok_and(|mut v| v.push(&bytes).is_ok() && v.finish().is_ok()),
+            Check::Gate,
+            "the gate accepts a job with other than the expected pages",
+        )?;
         let mut short = bytes.clone();
         short.pop();
         let mut long = bytes.clone();

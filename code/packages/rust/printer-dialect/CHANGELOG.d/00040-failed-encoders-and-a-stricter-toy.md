@@ -2,7 +2,7 @@
 
 - `JobEncoder` contract (DI-P6): a failed encoder stays failed and a finished
   one stays finished. `check_dialect` now rejects dialects that do not, and a
-  gate that accepts a job other than the expected pages and lines.
+  gate that accepts a job with other than the expected pages.
 
 ### Fixed
 

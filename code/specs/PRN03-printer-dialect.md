@@ -215,7 +215,7 @@ first `Violation`. A fixture with nothing to check is a violation. The kit also
 checks that each sample reply means what is claimed, that completion replies
 exist exactly when the status model says `Reported`, that another model is told
 apart, that impossible jobs are refused, that the gate accepts the encoder's
-job and refuses damaged ones and expectations the job does not meet, that a page
+job and refuses damaged ones and another page count, that a page
 that changes stops the encoder, and contract item 7.
 `ToyDialect` and `Ql800` pass it; broken dialects, one per check, are rejected.
 
