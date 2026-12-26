@@ -19,11 +19,28 @@ const (
 	oneExample  = "warrant lz77 v1\n  example one:\n    f(1) == 1\n"
 )
 
+// undeclared is the repository with no action declaring the contract, whatever
+// the real declarations hold today.
+func undeclared(t *testing.T) tree {
+	t.Helper()
+	tr := repository(t)
+	for key, value := range state(t, tr).Values {
+		action, ok := strings.CutPrefix(key, "@actions:action:")
+		if !ok || value == nil || !slices.Contains(value.(map[string]any)["inputs"].([]any), any(declaredAs)) {
+			continue
+		}
+		redeclare(t, tr, action, func(value map[string]any) {
+			value["inputs"] = slices.DeleteFunc(value["inputs"].([]any), func(x any) bool { return x == declaredAs })
+		})
+	}
+	return tr
+}
+
 // contracted is the repository with a small contract that unit declares and
 // has one test for each block of.
 func contracted(t *testing.T, contract string, names ...string) tree {
 	t.Helper()
-	tr := repository(t)
+	tr := undeclared(t)
 	tr[contractFile] = contract
 	redeclare(t, tr, "unit", func(value map[string]any) {
 		value["inputs"] = append(value["inputs"].([]any), declaredAs)
@@ -51,7 +68,7 @@ func TestAContractWithItsTestsPasses(t *testing.T) {
 		t.Fatal(v.Failures)
 	}
 	// New at head: base has no declaration of it, and may not have the file.
-	bare := repository(t)
+	bare := undeclared(t)
 	delete(bare, contractFile)
 	if v := validate(t, base.clone(), bare); len(v.Failures) != 0 {
 		t.Fatal(v.Failures)
@@ -84,8 +101,8 @@ func TestCWE693_ABlockAddedWithoutATestIsRefused(t *testing.T) {
 	if strings.Contains(codes(v.Failures), "contract-unreadable") {
 		t.Error(v.Failures)
 	}
-	// A claim is met only by property's tests, and there is no property action.
-	head[contractFile] = oneExample + "  claim all:\n    true\n"
+	// A claim is met only by property's tests, and none is named for this one.
+	head[contractFile] = oneExample + "  claim no_test_has_this:\n    true\n"
 	refused(t, validate(t, head, base), "contract-untested", "the head copy")
 }
 
