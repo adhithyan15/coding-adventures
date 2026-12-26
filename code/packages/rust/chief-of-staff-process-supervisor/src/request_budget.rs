@@ -1,4 +1,5 @@
-//! Per-agent request rate limits (D18S S-K5, step 6 P2.6b).
+//! Per-agent rate limits: requests (D18S S-K5, step 6 P2.6b) and frames
+//! (issue 22506).
 //!
 //! The supervisor acts on every data-plane request a host sends. A host that
 //! loops as fast as it can would otherwise get as much of the daemon's time
@@ -42,6 +43,55 @@ impl RequestBudget {
 impl Default for RequestBudget {
     fn default() -> Self {
         Self::DEFAULT
+    }
+}
+
+/// How many frames of any kind the pump reads from a host: `burst` at once,
+/// `per_second` after that (issue 22506).
+///
+/// The request budget above decides what a host is *served*. This one decides
+/// how fast it is *listened to*: a heartbeat or a refused request still costs
+/// a decryption, and a refusal an encryption too. A frame over this budget is
+/// not refused. The pump waits for its token, the bounded record queue fills,
+/// then the pipe does, and the host's own write blocks:
+///
+/// ```text
+///   host ──write──▶ pipe ──▶ reader ──▶ queue (64) ──▶ pump ── token? ──▶ decrypt
+///    ▲               full       blocked       full        waits
+///    └────────────── blocks ◀─────────────────────────────────┘
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameBudget {
+    /// Frames read at once, from a full bucket.
+    pub burst: u32,
+    /// Frames a second the bucket refills by, up to `burst`.
+    pub per_second: u32,
+}
+
+impl FrameBudget {
+    /// The default: twice the request budget, so a host over its request
+    /// budget is still refused promptly rather than slowed first, and there is
+    /// as much room again for heartbeats. A legitimate host sends far less:
+    /// idle, four polls and about one heartbeat a second.
+    pub const DEFAULT: Self = Self {
+        burst: 256,
+        per_second: 128,
+    };
+}
+
+impl Default for FrameBudget {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl From<FrameBudget> for RequestBudget {
+    /// Both are a token bucket's two numbers.
+    fn from(budget: FrameBudget) -> Self {
+        Self {
+            burst: budget.burst,
+            per_second: budget.per_second,
+        }
     }
 }
 
@@ -92,6 +142,19 @@ impl TokenBucket {
             false
         }
     }
+
+    /// How long after the last [`Self::take`] until a whole token is there, or
+    /// `None` if one never will be (a zero `burst` or `per_second`).
+    pub(crate) fn ns_until_token(&self) -> Option<u64> {
+        if self.budget.burst == 0 || self.budget.per_second == 0 {
+            return None;
+        }
+        // Rounded up: waiting a nanosecond short would mean waiting again.
+        let ns = TOKEN
+            .saturating_sub(self.units)
+            .div_ceil(u128::from(self.budget.per_second));
+        Some(u64::try_from(ns).unwrap_or(u64::MAX))
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +194,19 @@ mod tests {
         let later = 3600 * SECOND;
         assert!(bucket.take(later) && bucket.take(later));
         assert!(!bucket.take(later));
+    }
+
+    #[test]
+    fn the_wait_for_the_next_token_is_exact_and_rounds_up() {
+        let mut bucket = budget(1, 3);
+        assert!(bucket.take(0));
+        assert!(!bucket.take(0));
+        // A third of a second, rounded up to the next nanosecond.
+        assert_eq!(bucket.ns_until_token(), Some(333_333_334));
+        assert!(bucket.take(333_333_334));
+        // Never, for a bucket that cannot hold or cannot gain a token.
+        assert_eq!(budget(0, 1).ns_until_token(), None);
+        assert_eq!(budget(1, 0).ns_until_token(), None);
     }
 
     #[test]

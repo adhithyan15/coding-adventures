@@ -702,7 +702,6 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
       ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
-      ["code/programs/typescript/engram-electron/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
@@ -712,6 +711,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       entryShape: "bullet",
     }),
   ),
+  // 4 `##` version sections, sharded on main by the semver fix (#22960). Below
+  // the usual entry floor, see SMALL_DOCUMENT_FLOORS in the tests.
+  {
+    path: "code/programs/typescript/engram-electron/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";
