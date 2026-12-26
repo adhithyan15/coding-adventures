@@ -196,12 +196,12 @@ scratch and is re-fetchable with `fetch_cases.py fetch`.
 
 ## Frozen artifacts and hashes
 
-* Manifest sha256: `b758d1e90e7254d91880b35245784284acf04fe0764080956b9e5df3d30152bd` (hash of the committed
+* Manifest sha256: `c33089736937525aa36081a6d313b187bde606d7f556999bd01877f07af7aae7` (hash of the committed
   `MANIFEST.json`; it does not contain its own hash). **This is the widened freeze (97 cases).**
 * Superseded manifest sha256: `05100f40f6298c29e163336ee0486097e07df3996be90ad6fffb4f5d66411fd9` (38-case first freeze), **superseded (pre-widening), no arm had run**.
 * **Scored fields:** ACS yes/no at first assessment; `final_dx` text is kept for error analysis only. `disposition` is recorded metadata, **not scored (degenerate in case reports)**; each case carries `disposition_scored: false`.
 * Frozen pre-test rulebook: `code/specs/data/adj48/rulebook.adj`, sha256
-  `d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6` (also in the manifest; not edited).
+  `bfcff5fd8576a671b56a11dd4246c18db63dc4ff0f2da84d55d355f950a89154` (also in the manifest; not edited).
 
 ## Known limitations
 
@@ -238,3 +238,19 @@ scratch and is re-fetchable with `fetch_cases.py fetch`.
 * A reviewer should note one possible circularity: the ADJ48 vignette format and
   rulebook vocabulary were read before curation; presentations were cut by clinical
   timing, not by what the rulebook can parse.
+
+## Syntax rewrite, 2026-12-25
+
+The frozen pre-test rulebook was rewritten by the ADJ trust codemod (`trust X` to
+`@trust(X)`; its seven multi-society `consensus` clauses to `@multi_society`) and
+re-pinned:
+
+* `adj48/rulebook.adj`: `d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6`
+  to `bfcff5fd8576a671b56a11dd4246c18db63dc4ff0f2da84d55d355f950a89154`.
+* `MANIFEST.json` (only its rulebook digest changed):
+  `b758d1e90e7254d91880b35245784284acf04fe0764080956b9e5df3d30152bd`
+  to `c33089736937525aa36081a6d313b187bde606d7f556999bd01877f07af7aae7`.
+
+The training dataset under `training/` was built from the old bytes and still
+records them.
+ Meaning is unchanged: see [ADJ-ANNOTATIONS](../../ADJ-ANNOTATIONS.md) section 13.

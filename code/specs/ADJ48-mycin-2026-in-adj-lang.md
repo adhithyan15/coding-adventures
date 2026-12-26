@@ -123,3 +123,10 @@ The framework spec's promises, as of ADJ48:
   rulebook + vignettes + output captured.
 - Next: **ADJ49** — M&A deal demo answering the investment-banker
   objection. Same architecture, different domain rulebook.
+
+## Syntax rewrite, 2026-12-25
+
+`data/adj48/rulebook.adj`, which ADJ105 froze, was rewritten by the ADJ trust
+codemod (`trust X` to `@trust(X)`; seven `consensus` clauses to `@multi_society`):
+`d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6` to
+`bfcff5fd8576a671b56a11dd4246c18db63dc4ff0f2da84d55d355f950a89154`. Meaning is unchanged: see [ADJ-ANNOTATIONS](ADJ-ANNOTATIONS.md) section 13.

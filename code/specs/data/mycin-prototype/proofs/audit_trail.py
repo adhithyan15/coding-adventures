@@ -25,6 +25,19 @@ def sigmoid(x):
     return 1 / (1 + math.exp(-x)) if x >= 0 else math.exp(x) / (1 + math.exp(x))
 
 
+def label(step):
+    """What the clause's author wrote about it. A cited clause with neither
+    annotation is an error, not an empty cell."""
+    if not step.get("source"):
+        return ""
+    notes = step["annotations"]
+    if "trust" in notes:
+        return notes["trust"]
+    if "multi_society" in notes:
+        return "multi_society"
+    raise KeyError(f"cited step has neither @trust nor @multi_society: {step['source']}")
+
+
 def render(cid, rb, findings, cli):
     ir = json.load(open(os.path.join(ROOT, "ir", f"{cid}.json")))
     case_adj, _ = I.ir_to_adj(ir, findings)
@@ -44,7 +57,7 @@ def render(cid, rb, findings, cli):
         run += s["logit"]
         ev = s.get("evidence", "—") if isinstance(s.get("evidence"), str) else ", ".join(s.get("evidence", []))
         src = (s.get("source") or "")[:48]
-        lines.append(f"| {s['kind']} | {ev} | {s['logit']:+.3f} | {sigmoid(run):.4f} | {src} | {s['annotations']['trust'] if s.get('source') else ''} |")
+        lines.append(f"| {s['kind']} | {ev} | {s['logit']:+.3f} | {sigmoid(run):.4f} | {src} | {label(s)} |")
     lines.append(f"\n**Final P({lead}) = {r['posterior']:.4f}** — every step traces to a cited "
                  f"source clause; no model was consulted to produce or to audit this.\n")
     return "\n".join(lines)

@@ -248,3 +248,10 @@ extend itself.
   diagnosable when not.
 - [ADJ46](ADJ46-acs-rulebook-on-logic-engine-toolchain-shakedown.md)
   — the awkwardness catalogue that ADJ47 closed.
+
+## Syntax rewrite, 2026-12-25
+
+The as-shipped rulebook, `data/adj50/rulebook-as-shipped.adj` (the same bytes as
+ADJ48's), was rewritten by the ADJ trust codemod:
+`d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6` to
+`bfcff5fd8576a671b56a11dd4246c18db63dc4ff0f2da84d55d355f950a89154`. Meaning is unchanged: see [ADJ-ANNOTATIONS](ADJ-ANNOTATIONS.md) section 13.

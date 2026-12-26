@@ -24,7 +24,7 @@
  },
  "rulebook": {
   "path": "code/specs/data/adj48/rulebook.adj",
-  "sha256": "d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6",
+  "sha256": "bfcff5fd8576a671b56a11dd4246c18db63dc4ff0f2da84d55d355f950a89154",
   "status": "frozen pre-test rulebook; not edited by ADJ105 phase 0"
  },
  "cases": [

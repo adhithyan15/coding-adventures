@@ -137,12 +137,12 @@
       "sha256": "8779d93d7c3571a07daf1d0beafec1c30e247cd0b9c13516434cc5aa7aef9620"
     },
     "diagnostics/native/current_medication/program.adj": {
-      "bytes": 50222,
-      "sha256": "8e4e2b5586d07085e1ed64ce51de7ed3190bad323a78dc33ac870934c1f33cca"
+      "bytes": 50314,
+      "sha256": "4d6c6c771f2a9595c7c4eb31020b2a19cc38e64e0430974ef61eed60b26444f2"
     },
     "diagnostics/native/current_medication/record.json": {
       "bytes": 4541,
-      "sha256": "06182134d49497f08033bc7c7e13717b42a9319b7bebf69c5c70c8cc599d5d76"
+      "sha256": "4dcda6792ffefdac48e9e427d003ab9ecf1d0a6eaabc3554c1d194df91282c4c"
     },
     "diagnostics/native/current_medication/result.json": {
       "bytes": 9788,
@@ -177,12 +177,12 @@
       "sha256": "9530c9024ed1c772773bbdfac95fc140fe21d9134d49c3e82499c8f84a664e28"
     },
     "diagnostics/native/denied_medication/program.adj": {
-      "bytes": 50224,
-      "sha256": "2dfbfa401c1dbddc5f79509533f7c6fd3694de8b9cd17c9655700d56b5d04c42"
+      "bytes": 50316,
+      "sha256": "c5466e2262abba64fde2a03a883434859ff2c7a08e92e77d6703c3f657f5ce2a"
     },
     "diagnostics/native/denied_medication/record.json": {
       "bytes": 4541,
-      "sha256": "00e83a03ee729271ba77fbcf70e56049cc616a0ea49f4c496f8be25a32de4b6d"
+      "sha256": "bb5b610220aea310ae45cedba03eb9eb9300c6f0b4b11765cb0aee1910603e83"
     },
     "diagnostics/native/denied_medication/result.json": {
       "bytes": 7012,
@@ -217,12 +217,12 @@
       "sha256": "ae707e312b7e4fd27b321cf1acd52792fa91fa531e82f6cf623da7ed7023eba7"
     },
     "diagnostics/native/family_medication/program.adj": {
-      "bytes": 50228,
-      "sha256": "4f91bf77eff5cbf52618af97305a331d2cea6be79a2ce7e06faf195b31e0f250"
+      "bytes": 50320,
+      "sha256": "2549768960a7647929aa2fa50c21edb83d26fcf9d7e0d28bf0f53178ba61653c"
     },
     "diagnostics/native/family_medication/record.json": {
       "bytes": 4541,
-      "sha256": "13fb6157d8dfe7482c24c0643b41bce04cd7011441260b3d15e76212c359bbf6"
+      "sha256": "6360b89a2a49bb3a8facda47dee58e12c65f78ca8c89a21a8fbb79e46f92c9e8"
     },
     "diagnostics/native/family_medication/result.json": {
       "bytes": 7021,
@@ -257,12 +257,12 @@
       "sha256": "926d0ff130b89f9607cf44bb7ab8e9fe91864e917d971b6fe06588b0ac96cb8e"
     },
     "diagnostics/native/historical_medication/program.adj": {
-      "bytes": 50231,
-      "sha256": "3a63efff91d67070017e744db9a410d9c55c10d6973488ff8423c08f57f21ca6"
+      "bytes": 50323,
+      "sha256": "6cff54844979488eeccac7759e7b83c011ac42ed25ad672a81765032f8980648"
     },
     "diagnostics/native/historical_medication/record.json": {
       "bytes": 4541,
-      "sha256": "9fd00b10161da122024b2cadcae4bc9e6b371256d6464da9eab0cadd7c636968"
+      "sha256": "7db7cd9c5737b4c2fe5e027a6a760ab971939970cf4a8a10999a4a211e6d7dbf"
     },
     "diagnostics/native/historical_medication/result.json": {
       "bytes": 7031,
@@ -297,12 +297,12 @@
       "sha256": "016f8bdc166c5f7e3340ff498e02efea56ac3296667acd6acbb102941d40f406"
     },
     "diagnostics/native/original_known_demo/program.adj": {
-      "bytes": 50226,
-      "sha256": "912dff5200da3d3e24fcdfc97534e75c2771795efa0bcf4d8d018ca27bb9853a"
+      "bytes": 50318,
+      "sha256": "f5d3bd85e54ea409710ac666a0a2ee79258007c55fa5b317e4d2c27dbda4b42f"
     },
     "diagnostics/native/original_known_demo/record.json": {
       "bytes": 4541,
-      "sha256": "409199a06494fc7ff94a6d5f421130ac721df26406d819b87dfbf3801d601575"
+      "sha256": "d66410dfb7173cc1912420056fa325cad39e3422ebaf298d1739c8b66cd51178"
     },
     "diagnostics/native/original_known_demo/result.json": {
       "bytes": 9804,
@@ -322,7 +322,7 @@
     },
     "diagnostics/native/summary.json": {
       "bytes": 4340,
-      "sha256": "e655d2af08de5bea7beed8c1cccbd7fd55cb4f4c78de06f6ddd04eb182975110"
+      "sha256": "7f5f223e7ee11e02f39d08d2f1414906f2a4bd4b899db0f4d06eb9033db626d7"
     },
     "diagnostics/native/uncertain_medication/compiler-pair.json": {
       "bytes": 55640,
@@ -341,12 +341,12 @@
       "sha256": "bfcccf031437880d92773f482b42a15048aea07223f205b0e42e12e4cf08ee4e"
     },
     "diagnostics/native/uncertain_medication/program.adj": {
-      "bytes": 50232,
-      "sha256": "5e12e5e3e9441820a09f8eed469ae23a869e60b1fde65016c6e31ea0a2baf71c"
+      "bytes": 50324,
+      "sha256": "afc43dea310ca6e3644b23a14480f1ff1f127db999a29464f56f33a09d2997e5"
     },
     "diagnostics/native/uncertain_medication/record.json": {
       "bytes": 4541,
-      "sha256": "1e1541e10520fc27c878c9f9092297361e38bdee28dd90b2cb8ac57ff662548e"
+      "sha256": "c1b02e16b0a1876ad98d76a16d06c40ca7ad489cf9bf7e64d468215ce2d56c5d"
     },
     "diagnostics/native/uncertain_medication/result.json": {
       "bytes": 8162,
@@ -645,12 +645,12 @@
       "sha256": "7d6000dd294b6e55900509f5c3300ce5dc6bf6c825b314179b9733447191ed08"
     },
     "native/case-000/program.adj": {
-      "bytes": 50246,
-      "sha256": "2c91d8c23b3635a47149f91171ec2e6eee7bc182d21a84e49696cf8f78609983"
+      "bytes": 50338,
+      "sha256": "52770fc1fbf5db159d2fdba66e8102c2b7b1cc8e6b2f3f2f0e422974d1d1edbf"
     },
     "native/case-000/record.json": {
       "bytes": 4448,
-      "sha256": "35a30d06204be757641ce3aea9d2c78b7f3016244bde7725958d7b26ec6b7f3a"
+      "sha256": "67956b2ca16ef60a6456131f0609c35b041287c42c3c22aea0633459c4aeb6f5"
     },
     "native/case-000/result.json": {
       "bytes": 6921,
@@ -685,12 +685,12 @@
       "sha256": "938e8115b0c8e36cdb77487806ce6699ffe20b6a3bb8bc1d55b37b7a27431492"
     },
     "native/case-001/program.adj": {
-      "bytes": 49969,
-      "sha256": "4569b949e22a32dd761870f8eb0460b67b354b81a9614827da827bbdc8b871dd"
+      "bytes": 50059,
+      "sha256": "65931491677f8a227169c243ace28b84f0518da0f0eec8b377af33cbc1a41fdf"
     },
     "native/case-001/record.json": {
       "bytes": 4448,
-      "sha256": "779beb9d6fbd331022f7c855f827b91d0cfe26061e3be2920769505baf7143e6"
+      "sha256": "17c077fa8b5d6b15746dafd45b7af9e7437e41ea0b50131a8866338d073f7fe5"
     },
     "native/case-001/result.json": {
       "bytes": 8358,
@@ -725,12 +725,12 @@
       "sha256": "43f81742ee47c094aab0bb17fddd8e100ea7a11964a8b8783a36135c72c4f304"
     },
     "native/case-002/program.adj": {
-      "bytes": 50245,
-      "sha256": "f35c5aaecfee07467f5ed306903f2e2b5e76b79418e70b1cf824e24be979682d"
+      "bytes": 50337,
+      "sha256": "6cc613ef721e748370270648032bcf825701e935b1705b3138380b80a1c06a04"
     },
     "native/case-002/record.json": {
       "bytes": 4448,
-      "sha256": "b835480d6d625c510ed5c8144fb5688438202e895d14f111057ed4be02f98ff4"
+      "sha256": "4e2206af2d8ea09c75729942874dc02b62e4ed717da5b9f43144a84e653cb268"
     },
     "native/case-002/result.json": {
       "bytes": 8151,
@@ -765,12 +765,12 @@
       "sha256": "4d713bac484bbc22835d8ecea235bbede751df0bfcc047617ec9325dae85f0c1"
     },
     "native/case-003/program.adj": {
-      "bytes": 49708,
-      "sha256": "a9e26eca8b27df6386eab25bda42b096ac83b2447193b00bdcb14adda1c0fcb0"
+      "bytes": 49796,
+      "sha256": "2dfcf16a421c82171a9b7fe7614531c00cf64348dade5173a84439c730201062"
     },
     "native/case-003/record.json": {
       "bytes": 4448,
-      "sha256": "8a8818ae2bccd254323432131c1655ab3d140669e5aae7dccea42c4ff3f253d3"
+      "sha256": "4dd0acb9c1f852247e1247db9e6851031ee2bddf120f62b92565a993222bd4f1"
     },
     "native/case-003/result.json": {
       "bytes": 4826,
@@ -790,7 +790,7 @@
     },
     "native/summary.json": {
       "bytes": 2927,
-      "sha256": "80d71806db95d01f564efd5e5ab43a9db2a0a2782e6ddaa5fd2822a9ef15ea4f"
+      "sha256": "9ebbc4e96e40af2faed694e509c8345db9b3be440b2f32eea951f10f99d05e92"
     },
     "prior-runs/assistant-diagnostic-cpu-v1-summary.json": {
       "bytes": 4213,

@@ -230,9 +230,36 @@ renamed in the codemod of stage 4: `trust consensus` becomes
 `@trust(secondary)`, which is what `adj-facts-stdlib/README.md` already says it means
 there. About 230 uses, 138 of them in the facts stdlib. Each package checks that its `consensus` uses mean "secondary
 reference"; where one means "several societies agree" (the engine's doc comment,
-`provenance.rs:333`), it writes `@trust(multi_society)`. From stage 5 the word
+`provenance.rs:333`), it writes the annotation `@multi_society`, with no `trust`
+value (owner, 2026-12-25; see below). From stage 5 the word
 `consensus` is no longer a tier keyword; it only starts the construct, and
 `@trust(consensus)` gets no special treatment.
+
+**Why a separate annotation (owner, 2026-12-25).** This section first proposed
+`@trust(multi_society)`. "Several independent authorities agree" is not a rung on
+the same scale as "secondary" or "authoritative": a file such as `mycin-prototype`
+ranked it *above* authoritative, the facts stdlib ranks `consensus` below. Writing
+it as its own key keeps the claim the author made and asserts no rank. The codemod
+cannot tell the two meanings apart, so a person names the files:
+
+| Source spelling | Rewritten to | Where |
+|---|---|---|
+| `trust X` | `@trust(X)` | everywhere |
+| `trust consensus` meaning a secondary reference | `@trust(secondary)` | the default |
+| `trust consensus` meaning several authorities agree | `@multi_society` | `--multi-society FILE`, one flag per file |
+
+`@multi_society` is the bare-key form of section 3, so it reaches output as
+`"annotations":{"multi_society":"true"}` and prints as `@multi_society("true")`.
+A reader of the label must accept it where it accepted `consensus`
+(`mycin-prototype/cas_write_gate.py` and `proofs/audit_trail.py` do).
+
+The 44 clauses marked this way are in these 13 files under `specs/data/`:
+`adj48/rulebook.adj`, `adj49/rulebook.adj`, `adj50/rulebook-as-shipped.adj`,
+`adj50/rulebook-extended.adj`, `adj51/experiment/03-derived-rulebook.adj`,
+`adj51/experiment/03a-derived-rulebook-as-logits.adj`,
+`adj51/experiment2/03-derived-rulebook.adj`,
+`mycin-prototype/rulebook/{meningitis,meningitis_v2}.adj` and
+`mycin-prototype/cases/MEN-{1,2,3,4}.linked.adj`.
 
 ### 7.2 Readers and writers outside Rust
 
@@ -337,6 +364,8 @@ value.
    the annotation `kind`.
 6. **Annotation values are scalars only.** No lists or terms.
 7. **The `consensus` tier value is renamed to `secondary`. The key stays `trust`.**
+   Amended 2026-12-25: where it meant "several authorities agree" the clause
+   writes `@multi_society` instead (section 7.1).
 
 ## 13. Implementation status
 
@@ -345,19 +374,39 @@ Stages 1 and 2 are implemented (one change, so the output format breaks once):
 is sugar, and the default, closed set, ordering and weakest-link line are gone.
 The 63 clauses that had relied on the default tier now write it out.
 
-Stage 4 is done by `scripts/codemod_adj_trust.py`, with three deliberate gaps.
-Stage 5 (removing the sugar) must close them first.
+Stage 4 is done by `scripts/codemod_adj_trust.py`. The `consensus` clauses that
+needed a person were decided on 2026-12-25 (section 7.1).
 
-- `trust consensus` stays in `adj49`, `adj50/rulebook-extended.adj`, both `adj51`
-  experiments and `mycin-prototype`. Those files use the word for "several
-  authorities agree", or rank it as the top tier, so a person has to choose
-  `secondary` or `multi_society`.
-- Frozen records keep the old spelling, because other records pin their bytes:
-  `medical-shorthand/evidence/`, `adj48/rulebook.adj` and
-  `adj50/rulebook-as-shipped.adj`. Stage 5 has to say how they stay readable.
-- Records of past runs (`adj109`/`adj110` equivalence results, the
-  `mycin-prototype` CAS object and proof results, one `medical-shorthand`
-  provenance file) name the old hashes. They describe what ran, and are left.
+**Frozen records were rewritten and re-pinned (2026-12-25).** The files under
+`medical-shorthand/evidence/`, `adj48/rulebook.adj` and
+`adj50/rulebook-as-shipped.adj` changed syntax only. The same CLI binary gives the
+same JSON and `--explain` output before and after for every rewritten file and for
+the vignette-linked programs, except that `trust: consensus` reads
+`multi_society: true`. (`adj51/experiment/03a-...` does not lower, before or after,
+because of a negative likelihood ratio; for it only the token-level check applies:
+reversing the substitution reproduces the old text.) Old and new SHA-256 digests
+of every changed data file are in `data/adj-trust-resyntax-2026-12-25.tsv`.
+
+What was re-pinned, and what was not:
+
+- Re-pinned: content manifests that identify files as they are now
+  (`record.json`, `manifest.json`, `ARTIFACTS.json` and the references to them in
+  `medical-shorthand/evidence/`), ADJ105's frozen-rulebook pin and manifest
+  digest, and ADJ105's phrase-bank `exclusions.json`, which a test regenerates.
+  Outputs those records captured (`result.json`, `explanation.txt`,
+  `verification.json`, scores, binary hashes) are from the original runs on the
+  original bytes; nothing was re-run.
+- Left as written, because they say what a past run used: ADJ105's training
+  dataset and its build records (`training/schema.json`, `data/`, `samples/`,
+  `dataset_manifest.json`), `adj106-pv-causality/training/phrasebank/exclusions.json`
+  (which names the ADJ105 manifest it was built from),
+  `medical-shorthand/evidence/live-v2-original-manifest.json`,
+  `synthetic-bootstrap-v1/prior-runs/record-hashes.json`, the `adj109`/`adj110`
+  equivalence results, and the `mycin-prototype` CAS object, gate and proof
+  results.
+
+One gap remains before stage 5:
+
 - The `adj-stdlib-provenance` store and `adj-stdlib-coverage/manifest.json` still
   pin the old bytes of the rewritten formula libraries. Rebuilding them needs
   Linux, as does updating `PROPORTION_POSITIVE_QUERY_SHA256` in

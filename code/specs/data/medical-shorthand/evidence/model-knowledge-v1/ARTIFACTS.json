@@ -10,7 +10,7 @@
     },
     "RESULTS.json": {
       "bytes": 2280,
-      "sha256": "0b0266577c6ff722d427fc401ffc8940a3e5f7f34508db6b48cd63fa130026ca"
+      "sha256": "388f5c196e11b6c1d609ea21a633069e6c3cd58197412718038abb846e8f6877"
     },
     "REVIEW.md": {
       "bytes": 1671,
@@ -37,12 +37,12 @@
       "sha256": "476f2bf740f558db3f0722874f5d0c7344942f1f6f000947257aae7198b8a2d8"
     },
     "after-correction/program.adj": {
-      "bytes": 50681,
-      "sha256": "9a264db00dfad2669b27bbb75412e228df78ef9e36e9eee183d967d971e5b4e5"
+      "bytes": 50773,
+      "sha256": "69ff7bbed3d47e83fa041b0e82482806500c521ae3110ef3afa8f9f49219378e"
     },
     "after-correction/record.json": {
       "bytes": 2669,
-      "sha256": "1acc6ef94eae4c05a555b29a980069e27463593ed30b7d791a8a2fd25e632984"
+      "sha256": "97d20ed1b02e0edb1e77f0ddbea3bb58fc45040f4e85994a338fee12ecc6e484"
     },
     "after-correction/result.json": {
       "bytes": 11646,
@@ -81,12 +81,12 @@
       "sha256": "476f2bf740f558db3f0722874f5d0c7344942f1f6f000947257aae7198b8a2d8"
     },
     "before-correction/program.adj": {
-      "bytes": 46886,
-      "sha256": "21f246aab4b5b9fac1758996033df91cf20080da8e29bee30dcb933f63209fb1"
+      "bytes": 46972,
+      "sha256": "1f0cc93d1c6f83a0a1bed77e5694e23501d92fb30141163a19285cb47e8d9379"
     },
     "before-correction/record.json": {
       "bytes": 2416,
-      "sha256": "ef8c4d364a98f43d3b70dc39203993a1b41eeac41580678b432b59a177f03024"
+      "sha256": "75d121d78a97daa8726ed00fd4fcfcf33932a7429c0f0c7a729089769bdb261a"
     },
     "before-correction/result.json": {
       "bytes": 7873,
@@ -1213,12 +1213,12 @@
       "sha256": "a26cb45b87b5d27ab16dde4e02e6a53d36b9b58a772475e02fa0d4328d1ec918"
     },
     "checks/interactions/r01_tmp_mtx_p2_denied/program.adj": {
-      "bytes": 24499,
-      "sha256": "91bec316b6af797c9bdab6869c0555411a5a2b663463353171b795e389ce4c62"
+      "bytes": 24549,
+      "sha256": "f853f4ef417d2547791ff8c8089abfd145e1172d15b68831c76c52fd8cd8a5c9"
     },
     "checks/interactions/r01_tmp_mtx_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "5f71122a7286b57095ccd78df099a70999719a4a47818ad087342eb905f2f4e9"
+      "sha256": "d6d3dd9ec2fdce6b4422e3fe25eb04dc8a6a3008ae517edc9fe2c52a011e929f"
     },
     "checks/interactions/r01_tmp_mtx_p2_denied/result.json": {
       "bytes": 6940,
@@ -1253,12 +1253,12 @@
       "sha256": "41d51f12f26d9e512db4ac7b6e5ff1cb1037f7ac2a60b4614aa7c72afd76cd6e"
     },
     "checks/interactions/r01_tmp_mtx_positive/program.adj": {
-      "bytes": 24503,
-      "sha256": "5bf15576ea9244a2717fa2321cfa5e270547766ff9d799b035d732d47a031880"
+      "bytes": 24553,
+      "sha256": "b9f7238c4542b5146d9ce0e0a1a308e5ad8f98857a8aafb76acd49293fb5e415"
     },
     "checks/interactions/r01_tmp_mtx_positive/record.json": {
       "bytes": 2337,
-      "sha256": "d58e4820a8ebd222d83a69681a42cab4221fadd1cd8c25382dba184ab951a0d1"
+      "sha256": "aee62b7ae72abc780f9f643e72132e207005543faed198f8504c6b7a8d304f7c"
     },
     "checks/interactions/r01_tmp_mtx_positive/result.json": {
       "bytes": 10754,
@@ -1293,12 +1293,12 @@
       "sha256": "612e0e00bf1fbdda469a3a5320e32141a8007a87443e40e397733ce40f3d3ddf"
     },
     "checks/interactions/r02_clarithro_simvastatin_p2_denied/program.adj": {
-      "bytes": 24467,
-      "sha256": "2d63e509216d7ef127848f94c89f44c532f64cb067e6582186851e6e11ddba58"
+      "bytes": 24517,
+      "sha256": "201d6aea12e4f8bd7653606581ba778049103f5fcc64cced11f482b717ef8584"
     },
     "checks/interactions/r02_clarithro_simvastatin_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "34a831c45b650a5eef25f916fe3a081ea1a7d33930ef4cbe0b03e9969be9f89d"
+      "sha256": "c4d30ed3cb881eceba8acca8f8b5fbb0125e4224bf53862e47e941a259a29a3f"
     },
     "checks/interactions/r02_clarithro_simvastatin_p2_denied/result.json": {
       "bytes": 6860,
@@ -1333,12 +1333,12 @@
       "sha256": "35ca0b497c1f542fd79b673322da747ded3c93730400fc2f1b0f587beb62d5be"
     },
     "checks/interactions/r02_clarithro_simvastatin_positive/program.adj": {
-      "bytes": 24471,
-      "sha256": "e41bf0e3b561a6e80cff88f07233f3d118efb98c5c2409ebfaccb8f9724fb34e"
+      "bytes": 24521,
+      "sha256": "2f55428a522b8aaf778ddcf2ce071d85f649c22b4462ff69a54f35d9fc19088b"
     },
     "checks/interactions/r02_clarithro_simvastatin_positive/record.json": {
       "bytes": 2337,
-      "sha256": "f61b973fcb4e79e05fe1db85930756c92a5702b615f4dfed8dfd90b4e29be410"
+      "sha256": "2d042be187caf9fd60cc6527c459cfea97305649cc9054d06df8de623ccbfbd4"
     },
     "checks/interactions/r02_clarithro_simvastatin_positive/result.json": {
       "bytes": 10584,
@@ -1373,12 +1373,12 @@
       "sha256": "610e562161e110fa1494e45df4495e830715087b0b3be482aa67888e90d9c3fa"
     },
     "checks/interactions/r03_cipro_tizanidine_p2_denied/program.adj": {
-      "bytes": 24463,
-      "sha256": "e74fc0c8a4bfb1199bd74473a4dd57e301c44cee765de95a96c4be43efacefdc"
+      "bytes": 24513,
+      "sha256": "1135ca701ada5736ac5ae73dc981106f4581e796fa76e9d1b19a77a857e6f3eb"
     },
     "checks/interactions/r03_cipro_tizanidine_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "33265a222b8ef94f21a3b2df7656e4a6e01e7a90cc31eeb19492ff19b04cf043"
+      "sha256": "de6035a12c049fc013d8d71e27e1258dda113050b18c74235880c48b25a2dfb9"
     },
     "checks/interactions/r03_cipro_tizanidine_p2_denied/result.json": {
       "bytes": 6850,
@@ -1413,12 +1413,12 @@
       "sha256": "49a72e67b236665dc8e873a297a6838412f9e31546fa00b7b6fe0a99b81f197b"
     },
     "checks/interactions/r03_cipro_tizanidine_positive/program.adj": {
-      "bytes": 24467,
-      "sha256": "c56a75084c1ed561f5bddcb67d641298b2caf3018c9800689a3df68c69527b90"
+      "bytes": 24517,
+      "sha256": "e6b55e105cbc987a6afb397e7087cd1e4bc603fdbc7a202999f2a839679662c0"
     },
     "checks/interactions/r03_cipro_tizanidine_positive/record.json": {
       "bytes": 2337,
-      "sha256": "97faa8e993a05e423b6c7602580469c9041a9b0e7ede6b2bd9af5397434208a5"
+      "sha256": "e3c876b226aab64e743cfc2c2b2d61ca222fb3c1d0d68f3c994d5a700879b313"
     },
     "checks/interactions/r03_cipro_tizanidine_positive/result.json": {
       "bytes": 10553,
@@ -1453,12 +1453,12 @@
       "sha256": "0858d4b433d105b2830560fbdeb02db6d4e9253c9d4ef24e409b2e9ddeea303a"
     },
     "checks/interactions/r04_linezolid_sertraline_p2_denied/program.adj": {
-      "bytes": 24455,
-      "sha256": "27e4cc42b5f9f09c457a6097b829c881d6640b4ee25ba9837730b2cc5a827e05"
+      "bytes": 24505,
+      "sha256": "28537ec0cc85832248c4aff8cd8b8700dd73fdfe83402e2f94bd60b4494a2c77"
     },
     "checks/interactions/r04_linezolid_sertraline_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "8a3e30fe57384a919086f17c504383b052ec5548b842c55c9bb9b9831d3ab37f"
+      "sha256": "79f3dd37d89aec930676acdb8cc819b7de88d7950975512fe428ea7f149e9127"
     },
     "checks/interactions/r04_linezolid_sertraline_p2_denied/result.json": {
       "bytes": 6830,
@@ -1493,12 +1493,12 @@
       "sha256": "42d2bdb97e4efa50b843a7d94709cda5d85f736cc0a2559b0ceeb18f972e8fde"
     },
     "checks/interactions/r04_linezolid_sertraline_positive/program.adj": {
-      "bytes": 24459,
-      "sha256": "dc6904f82534a9feca8598b8ed470f0056e9e1a594c75456f3c17418ddea4546"
+      "bytes": 24509,
+      "sha256": "fd0a89056d5d6a706e83ae1b2c8637d128d9f5942307b284166965c337e52952"
     },
     "checks/interactions/r04_linezolid_sertraline_positive/record.json": {
       "bytes": 2337,
-      "sha256": "1a13f7c76e37dd62e1deb4bc9936e878d4f129b59011ba28c3c251796b5f8691"
+      "sha256": "add85e32cf709b42420142ee5930a6783341c317a336080866e7d4686569c00d"
     },
     "checks/interactions/r04_linezolid_sertraline_positive/result.json": {
       "bytes": 10553,
@@ -1533,12 +1533,12 @@
       "sha256": "d6a2229242d21d9612403b3951ddd0a3ddd77b4132487b571199478a194f8537"
     },
     "checks/interactions/r05_tmp_spironolactone_p2_denied/program.adj": {
-      "bytes": 24503,
-      "sha256": "8f0e11b3caf35bd189283c0d33939f7c22713b48c7a25dd5dc380b21b8473e4a"
+      "bytes": 24553,
+      "sha256": "ccb83745f05239c7d0e55410b3ea308cd14e94adbdd5ff907046c1cbb1cb261a"
     },
     "checks/interactions/r05_tmp_spironolactone_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "9bd30d7817ce3bc3fb030e171ccd6d6fe8950c080ad8b4fc6c31df36f6169b31"
+      "sha256": "2a35570d979730a84bc658ee4917db723221841c6f02bc40558ba2eaef0c2a26"
     },
     "checks/interactions/r05_tmp_spironolactone_p2_denied/result.json": {
       "bytes": 6950,
@@ -1573,12 +1573,12 @@
       "sha256": "f171fac556b2e93f5340946d006024f029d4dba31857ae1a44c242ed6c8b0674"
     },
     "checks/interactions/r05_tmp_spironolactone_positive/program.adj": {
-      "bytes": 24507,
-      "sha256": "9c1410c4cb46d6d7e630b231762a98b93c8d558d7cd70a4f2397ae61c8218fdc"
+      "bytes": 24557,
+      "sha256": "b067bf55bd13a3f3f4309fe1ff4e8ec1b012a3752cc2f9b98dbb9046ecfc891d"
     },
     "checks/interactions/r05_tmp_spironolactone_positive/record.json": {
       "bytes": 2337,
-      "sha256": "b839805b60cf4c235a51a2af7deaf6b9f8e4a9a52d8de4f0c94bad58a98a126f"
+      "sha256": "f49a11989b785d31d28e73ad1bc0c024f6f8b23b6399ad9c03f6566da5d7076f"
     },
     "checks/interactions/r05_tmp_spironolactone_positive/result.json": {
       "bytes": 10784,
@@ -1613,12 +1613,12 @@
       "sha256": "c0664705816befa49b29f79e5c270baa0cbe77ce81501968e664e29766a8b352"
     },
     "checks/interactions/r06_metro_warfarin_p2_denied/program.adj": {
-      "bytes": 24459,
-      "sha256": "366a9260011ceb9f64373fa6f1e2a16787ee3f83e3b86f9949ae92090ff09f52"
+      "bytes": 24509,
+      "sha256": "2c4f7c87378195ef89f524d9cbc092681294680f6552071da8844a0445524b40"
     },
     "checks/interactions/r06_metro_warfarin_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "c600cd20f15d307496623388ab7df20c4670e42ce280cfd3df69b8978cbe1938"
+      "sha256": "44ea9e861190f14d3169835c6712f3c5042d0c9ba91db56e606a8e1ebebe15e5"
     },
     "checks/interactions/r06_metro_warfarin_p2_denied/result.json": {
       "bytes": 6840,
@@ -1653,12 +1653,12 @@
       "sha256": "a4baaa3ea406b502b00ad938a3f894f597c027bd0dd89b6eca9a7b4c2ce5db44"
     },
     "checks/interactions/r06_metro_warfarin_positive/program.adj": {
-      "bytes": 24463,
-      "sha256": "8e7b2d7cab81c087f1b54cca797a28d51d8f9d15f2f73e30d87a60d26489afc8"
+      "bytes": 24513,
+      "sha256": "308b69b38e4d3fbc065bf73b895bb0d535c8d0d5fe71106f3c1e04a5b3070313"
     },
     "checks/interactions/r06_metro_warfarin_positive/record.json": {
       "bytes": 2337,
-      "sha256": "1ad8697b0b5009406ae792cca3cb9cc22465a61b95bbd2b42940346d8cb253c5"
+      "sha256": "e5cc85f591cf812b3f767cb4384f6298e4f3c5fef25f4bac6b79e032b41b2155"
     },
     "checks/interactions/r06_metro_warfarin_positive/result.json": {
       "bytes": 10492,
@@ -1693,12 +1693,12 @@
       "sha256": "9bdb98a8c20f61e5dd87b84da0f5901a8bf1580a7bb9319340b81718597f4b1c"
     },
     "checks/precautions/r07_azithro_longqt_p2_denied/program.adj": {
-      "bytes": 29056,
-      "sha256": "36742a65c89fae7c7a11f2211a1f4497765ba193f3eb268fdcefe095119140c4"
+      "bytes": 29112,
+      "sha256": "53d6c1dcd3de8ce573d2878c1aeefed8c31111b6b2838f54170b4a0de53fad51"
     },
     "checks/precautions/r07_azithro_longqt_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "0e56bdc8395730cd923c9cef3fea62e4d9c4828e5b45a31570484398593de8e6"
+      "sha256": "7ca97ff02213c706f723b6738c3f4b052c9aa53f03d7cc61ace52778482dd4ea"
     },
     "checks/precautions/r07_azithro_longqt_p2_denied/result.json": {
       "bytes": 6862,
@@ -1733,12 +1733,12 @@
       "sha256": "b06b55e3cd9cc2d54514be49c83744092f94e0335ca1af2c007fbbefd47005b8"
     },
     "checks/precautions/r07_azithro_longqt_positive/program.adj": {
-      "bytes": 29060,
-      "sha256": "c401d14f9162b9dfbab74525bed1a0e0135a7f359f6a12de504a324c5609f07b"
+      "bytes": 29116,
+      "sha256": "e40c6da10866197d14bf5e2f2569c306349e5231daf35ab87ce8f02c01ead37b"
     },
     "checks/precautions/r07_azithro_longqt_positive/record.json": {
       "bytes": 2337,
-      "sha256": "6c969b4b3b613137725fce9186ba055ab84e66d87fa2031f464cde470d1e3559"
+      "sha256": "de99374998d3a857cd73fe2e83194c1392b03ff0d9aad6b1cbbf9d89cc2f2e8a"
     },
     "checks/precautions/r07_azithro_longqt_positive/result.json": {
       "bytes": 10545,
@@ -1773,12 +1773,12 @@
       "sha256": "c24b8ff3045e6884140a4556a2197932dad79aea8dce63eb940255bcc670ab84"
     },
     "checks/precautions/r08_nitro_pyelo_p2_denied/program.adj": {
-      "bytes": 29056,
-      "sha256": "6198d5ca8a85d395efe7848ea34aaa6d756e4eeb59013eaf44852332eeead297"
+      "bytes": 29112,
+      "sha256": "efa6b3e1fc5c14cfe5c32ae8d5538a277233b84cd565013898fe35ea1bfe0c66"
     },
     "checks/precautions/r08_nitro_pyelo_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "cb452acce77d213c682cc55ef9958ee28439611dad395546da3d77d30419b9d2"
+      "sha256": "b25da8ce9c65d0993567657aebf0317f87f6976429f150b2b24330b53d3c9cdb"
     },
     "checks/precautions/r08_nitro_pyelo_p2_denied/result.json": {
       "bytes": 6862,
@@ -1813,12 +1813,12 @@
       "sha256": "90be382f34a2253dd19bffe41492b6a8ab6fa3dea2cbd55f81ad1f229e492cc1"
     },
     "checks/precautions/r08_nitro_pyelo_positive/program.adj": {
-      "bytes": 29060,
-      "sha256": "2adfdc6ba53026d5eb398dae99f8371aef3b3be30296bfebbe2bf873d1d9cc01"
+      "bytes": 29116,
+      "sha256": "4139afdaf3454c1c259961bccf6d86a593effaf9dd9a306afee1f05a16a0e3b3"
     },
     "checks/precautions/r08_nitro_pyelo_positive/record.json": {
       "bytes": 2337,
-      "sha256": "69d702b13c26a493b572b2b491ac4d73d3f373508c2d217f9c855721ad9c832f"
+      "sha256": "1990eede49f793654914cf93e0a6e980c6e9d1451a7723c032f0a75c920ac30a"
     },
     "checks/precautions/r08_nitro_pyelo_positive/result.json": {
       "bytes": 10618,
@@ -1853,12 +1853,12 @@
       "sha256": "c101f8ab13dca2096236327b442642e83a7704bca92c63cf227fb86df3ea581e"
     },
     "checks/precautions/r09_doxy_pregnancy_p2_denied/program.adj": {
-      "bytes": 29040,
-      "sha256": "1907bc576f6fe90acb302819d70c25e0c48938cc25dfd43e33eff9d2c691e786"
+      "bytes": 29096,
+      "sha256": "6f448daea5a25d49b80d10d55af1095eab39533522a22ef9da1e7b460e3b2811"
     },
     "checks/precautions/r09_doxy_pregnancy_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "1ce0595eb3c41de4c7026e3a9b6dd10e69c1c0e9dfeb6f59c4326e1ae2ac812f"
+      "sha256": "5e8e2093b7005312ecc39ff45ebeaa3bc350bf47d9413d1fb7badcba07eec558"
     },
     "checks/precautions/r09_doxy_pregnancy_p2_denied/result.json": {
       "bytes": 6822,
@@ -1893,12 +1893,12 @@
       "sha256": "9526de5338fd134c5dd75dab62f64909c9e19799a4f2fcafe7ffcaf809130f46"
     },
     "checks/precautions/r09_doxy_pregnancy_positive/program.adj": {
-      "bytes": 29044,
-      "sha256": "f01a22903deb935c91531ac4be2ea6953eac6b82d91f47a39e7ccfec51b27390"
+      "bytes": 29100,
+      "sha256": "15db469d484be7181760a721e61b1c4ac2f84035c4c0b4aa558d7774f049fc8a"
     },
     "checks/precautions/r09_doxy_pregnancy_positive/record.json": {
       "bytes": 2337,
-      "sha256": "db3ca7658b0eccfe48bd2813e31f53b012c8020d7fce6bd196f762eb912c2a18"
+      "sha256": "27f4377fd73216e2ba2e1f0b33fbebe41db67c9bbb9a03fab9ca9fc419589271"
     },
     "checks/precautions/r09_doxy_pregnancy_positive/result.json": {
       "bytes": 10530,
@@ -1933,12 +1933,12 @@
       "sha256": "c5cb241754cbd6f0897d93e8c40eb41281306d6f4cfd882f846c2c263eec3248"
     },
     "checks/precautions/r10_levo_mg_p2_denied/program.adj": {
-      "bytes": 29058,
-      "sha256": "22413b8fb89e0c8e12fff6a1deff5e43ae037071b0d711b179a4099d96b04ce0"
+      "bytes": 29114,
+      "sha256": "bdf27f79f29fe03e62640dc2b725d48d67179db5da164ae8a9579a36098bc0cf"
     },
     "checks/precautions/r10_levo_mg_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "7be805a07969ce4ea0ea603ca9858397ffa5b62ffd3209a082deef40ec549800"
+      "sha256": "5905f99498b05af8af8d359b181ce86d05aa5ce17f86a19f3748cd1bdd94fc15"
     },
     "checks/precautions/r10_levo_mg_p2_denied/result.json": {
       "bytes": 6867,
@@ -1973,12 +1973,12 @@
       "sha256": "805fc34943fd6b45534387fc66d21a3f61af92b7772de5219d7aafa315731c28"
     },
     "checks/precautions/r10_levo_mg_positive/program.adj": {
-      "bytes": 29062,
-      "sha256": "7c4b6addbb3625accbed5262d7d5ea073f37d4c98e0c0ffb987ad21bdd2b477c"
+      "bytes": 29118,
+      "sha256": "bff3be79f9a5442f4fbe21e5f1b9e4ca477960397018740f77771826a8ffd6ca"
     },
     "checks/precautions/r10_levo_mg_positive/record.json": {
       "bytes": 2337,
-      "sha256": "ef302492e2ad8112e0791f26dd87fb5b8788c5d1d4eb16e35bcf35e91ddfb60e"
+      "sha256": "6f910e136da43ebaa8270f48cc7d4ca6f0ec23ddc0ff558d11ee499a03c24269"
     },
     "checks/precautions/r10_levo_mg_positive/result.json": {
       "bytes": 10518,
@@ -2013,12 +2013,12 @@
       "sha256": "40720ded93c17fda8301a6109d0d91882889ec027c64739146a6f17c2269f09b"
     },
     "checks/precautions/r11_amox_allergy_p2_denied/program.adj": {
-      "bytes": 29040,
-      "sha256": "268a043f1bbc1b0889ba883cc7f940b98d82760ea043d4d2e183489bca15dfb3"
+      "bytes": 29096,
+      "sha256": "d892b50427360c07874d8bcfe7cd2a7b9feac92f6bb10a55332912fdb931c07e"
     },
     "checks/precautions/r11_amox_allergy_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "7690f44aad0d249dfb7c0429fb7ed6ebede39cf88af19993c87b9be53d9a7080"
+      "sha256": "1df341d022fccae1083cd48103a8f34f043a9639bfd73fa96c2e5d6380905e9a"
     },
     "checks/precautions/r11_amox_allergy_p2_denied/result.json": {
       "bytes": 6822,
@@ -2053,12 +2053,12 @@
       "sha256": "37715c7ca9eadfed4bcaaa20fff11f409a5b6f5096490003a3b83c97a6c9aecc"
     },
     "checks/precautions/r11_amox_allergy_positive/program.adj": {
-      "bytes": 29044,
-      "sha256": "dee796a51d79086dfb3c4610334108a9073bc84c3042b847af60208df56e5812"
+      "bytes": 29100,
+      "sha256": "ed917e498d87bb613b4a2bd07b11757a7b60ccdb371d9b471a21fe40ed53b978"
     },
     "checks/precautions/r11_amox_allergy_positive/record.json": {
       "bytes": 2337,
-      "sha256": "92b2f0ca398e0c6c53037fe873b604e0c5071d629cfe84b56e8959b1bde39a84"
+      "sha256": "b28d9ac769fddcc2f0d183557b517e815f9fe1b335f5b0d3eb628aed7bf4defb"
     },
     "checks/precautions/r11_amox_allergy_positive/result.json": {
       "bytes": 10592,
@@ -2093,12 +2093,12 @@
       "sha256": "2b952d815dd15c73297ee3e4ea2d7da22a60a9be43961beedec398b95f1fa011"
     },
     "checks/precautions/r12_ctx_hepatorenal_p2_denied/program.adj": {
-      "bytes": 29477,
-      "sha256": "f91bb9272209de31a8ee899b57269385056a71f691c33f1d9b8005aab4625190"
+      "bytes": 29535,
+      "sha256": "22c0e36c8861c8cc79e2027e046cfefc444bb7828af9328ad353092846c9690f"
     },
     "checks/precautions/r12_ctx_hepatorenal_p2_denied/record.json": {
       "bytes": 2337,
-      "sha256": "7c0680e071c8f7c428a85ff4f6dadba928d509398f02a19a93d6de647e6728f2"
+      "sha256": "926b3cdda316aec8fe5c27f0b1358b2eb4aac617cfd64b3ffad94e0aa3e7eaf6"
     },
     "checks/precautions/r12_ctx_hepatorenal_p2_denied/result.json": {
       "bytes": 8229,
@@ -2133,12 +2133,12 @@
       "sha256": "068ea636807da8e8e78d2e7c0c994a3a2f75b05257ce00211f0b096aaa24d020"
     },
     "checks/precautions/r12_ctx_hepatorenal_positive/program.adj": {
-      "bytes": 29481,
-      "sha256": "cfc66929339049ab2e94361de5449cb10cd10e533a6c0e55c17f727abede5ae2"
+      "bytes": 29539,
+      "sha256": "07da9134c29564ab311c771dbbb30bc38c1ae96d050c9ba727966aba6f3baf35"
     },
     "checks/precautions/r12_ctx_hepatorenal_positive/record.json": {
       "bytes": 2337,
-      "sha256": "170c9d1c8a8b2e9ee0c57851a0570a9272204a00956ef6d3845980f5a216e07d"
+      "sha256": "0a96b1e4e02ae959c34bed8d46e7648b2ea82a57d9fb2961922a371320f33091"
     },
     "checks/precautions/r12_ctx_hepatorenal_positive/result.json": {
       "bytes": 13028,
@@ -2178,7 +2178,7 @@
     },
     "full-local-case-record-hashes.json": {
       "bytes": 30661,
-      "sha256": "145902223a101b218039eccd562cfc4b53e6d792bb9aea99caf8b60302188651"
+      "sha256": "db5ac0712344c24933e174674535dec3ade9e4f0a89e68beed25ca6a5976b656"
     },
     "live-question/decision/compiler-pair.json": {
       "bytes": 55730,
@@ -2197,12 +2197,12 @@
       "sha256": "d82d4e9edba1ca456bbcd7fc65a797479f3048a384bd375c5e1107fbafe437f6"
     },
     "live-question/decision/program.adj": {
-      "bytes": 50330,
-      "sha256": "86ec7134b6631a09d8f9fcf178a048afb6d6263e4dd4f636eeeab25126dce48d"
+      "bytes": 50422,
+      "sha256": "86b8b3de073e4b0c5c925dfaba0ea4af16c0bdc82e43dcebc8eac53c757a8806"
     },
     "live-question/decision/record.json": {
       "bytes": 3534,
-      "sha256": "d982e75f66cccdc816456b2e1b4a6812d1a8a6fa8a32419c814e289332916eeb"
+      "sha256": "db14c944f804f2fed5ddb3c5f06920a956d3cc03d00bc46082f13762aaf65745"
     },
     "live-question/decision/result.json": {
       "bytes": 7919,
@@ -2238,7 +2238,7 @@
     },
     "live-question/report.json": {
       "bytes": 1204,
-      "sha256": "61e21edbe963540a929df771ba4d89408b17c24d3da0fd041e353186451e785c"
+      "sha256": "592d0494a1847107eb011b91817d9afc9505dfb46dfa06153775a09e59e03e2b"
     },
     "live-question/schema.json": {
       "bytes": 3316,
@@ -2254,7 +2254,7 @@
     },
     "live-question-retry/cold-replay.json": {
       "bytes": 392,
-      "sha256": "c056856d478cd639e9ad3f61e62f222d4ece30df69fb6e7d38e629c38428a619"
+      "sha256": "d78a469338c9de383277304c0e29bd20302462a92dcae5034c8e199f67658238"
     },
     "live-question-retry/decision/compiler-pair.json": {
       "bytes": 55632,
@@ -2273,12 +2273,12 @@
       "sha256": "6e8ded03b8226fefbb319dc34f2b08f7c216aa56f62deeea786078dfd837afea"
     },
     "live-question-retry/decision/program.adj": {
-      "bytes": 50234,
-      "sha256": "4593809ca410790070d6978b3dcf03f28e40ae966f278412a58153d7c2626210"
+      "bytes": 50326,
+      "sha256": "43699d0e6f06e41ea3123ba85575d13928dcbdc25fc566c0eb4619453b4778ec"
     },
     "live-question-retry/decision/record.json": {
       "bytes": 3611,
-      "sha256": "d63dad401880fdc77f35e63c0955efe6e9f2ea4ee1e2cb70e4bf77c96ec7138b"
+      "sha256": "2cb6b565f2a46d83bb64bf3c66dbc27f9d0023c130c3d7d0181d58c9f468e95f"
     },
     "live-question-retry/decision/result.json": {
       "bytes": 7042,
@@ -2314,7 +2314,7 @@
     },
     "live-question-retry/report.json": {
       "bytes": 1200,
-      "sha256": "b8fb9fcaf83191e60f65b951d0ca581952897ef472954c8a2496325d34b8805b"
+      "sha256": "678cdf1aa998729da9410454d2224b6a45580038ace0dea6b13f1fa1a4f40872"
     },
     "live-question-retry/schema.json": {
       "bytes": 3316,
@@ -2334,7 +2334,7 @@
     },
     "reference-case-report.json": {
       "bytes": 1149,
-      "sha256": "0356a845e4388b95fabccd9dedc84856abfc8bfa06271e72934f9710b651b283"
+      "sha256": "b05ae73244d3aba4cc2739ec1b54f16d666968cb817fcdcd795a2afb8eb1b5cb"
     },
     "reference-interpretation-case/compiler-pair.json": {
       "bytes": 55616,
@@ -2353,12 +2353,12 @@
       "sha256": "016f8bdc166c5f7e3340ff498e02efea56ac3296667acd6acbb102941d40f406"
     },
     "reference-interpretation-case/program.adj": {
-      "bytes": 50226,
-      "sha256": "912dff5200da3d3e24fcdfc97534e75c2771795efa0bcf4d8d018ca27bb9853a"
+      "bytes": 50318,
+      "sha256": "f5d3bd85e54ea409710ac666a0a2ee79258007c55fa5b317e4d2c27dbda4b42f"
     },
     "reference-interpretation-case/record.json": {
       "bytes": 2440,
-      "sha256": "4ecdc8b870e8def87eec92a33dba4a09edd3bbad5ef90886fa6bbdf97f62ea2a"
+      "sha256": "5455aff68fd5bfdf358a83d99587da96ff5140941d37b3ab99a2ad747401c7e0"
     },
     "reference-interpretation-case/result.json": {
       "bytes": 9804,
@@ -2394,7 +2394,7 @@
     },
     "summary.json": {
       "bytes": 1904,
-      "sha256": "ce36eac0bda453389f91fcabb79cc6f5e924ff032674fd32caec961856919067"
+      "sha256": "66a0eb0ab70c4e7dbd08b6e2e8417722737b2ae79dc1e01b8eac4fb350776fa7"
     },
     "tests_interactions.json": {
       "bytes": 60178,

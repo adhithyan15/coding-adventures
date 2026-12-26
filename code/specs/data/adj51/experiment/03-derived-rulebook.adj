@@ -63,13 +63,13 @@ contributes 1.4918 from age(middle_aged_adult) to diagnosis(acute_coronary_syndr
   % Mid-40s confers modestly elevated ACS risk vs younger adults but is
   % well below the >65 risk band. LR ~1.5.
   source "Diamond GA, Forrester JS. Analysis of probability as an aid in the clinical diagnosis of CAD. NEJM 1979;300:1350-8."
-  trust consensus
+  @multi_society
 
 contributes 1.6487 from age(middle_aged_adult) to diagnosis(stable_angina)
   % Stable CAD prevalence rises through middle age. Diamond-Forrester
   % tables: 40-49 male typical angina ~87% PTP vs 30-39 ~76%.
   source "Diamond GA, Forrester JS. NEJM 1979;300:1350-8."
-  trust consensus
+  @multi_society
 
 contributes 1.6487 from sex(male) to diagnosis(acute_coronary_syndrome)
   % Male sex roughly doubles ACS odds at middle age (Framingham, INTERHEART).
@@ -417,7 +417,7 @@ contributes 1.0000 from high_sensitivity_troponin_i_second(normal) to diagnosis(
   % Normal troponin does NOT rule out stable angina; by definition
   % stable angina has no myocyte necrosis. Net-zero diagnostic weight.
   source "Fihn SD et al. Circulation 2012;126:e354-471."
-  trust consensus
+  @multi_society
 
 
 % ---------- IMAGING / ECG ----------

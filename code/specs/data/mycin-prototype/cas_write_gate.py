@@ -37,20 +37,27 @@ GATE = os.path.join(HERE, "gate")
 CLAUSES = os.path.join(GATE, "clauses")
 CAS_OBJ = os.path.join(HERE, "cas", "objects")
 
-# `@trust(x)`, or the `trust x` sugar the held clauses still use.
+# `@trust(x)`, or the `trust x` sugar ADJ still reads.
 _TIER_RE = re.compile(r"(?:@\s*trust\s*\(\s*([a-z_]\w*)\s*\)|(?<![@\w$])trust\s+([a-z_]\w*))")
+
+
+# "Several independent authorities agree" is its own annotation, not a trust value.
+_MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])")
 
 
 def declared_tier(body):
     """The trust value of one clause, read outside strings and comments.
 
+    A clause with no trust value but `@multi_society` reads as "multi_society".
     A `trust` this cannot read is an error, never "unattributed".
     """
     code = re.sub(r'"(?:[^"\\]|\\.)*"|%[^\n]*', " ", body)
     if re.search(r"(?<![\w$])trust(?!\w)", _TIER_RE.sub(" ", code)):
         raise ValueError("unreadable trust annotation in a clause")
     found = _TIER_RE.search(code)
-    return (found.group(1) or found.group(2)) if found else "unattributed"
+    if found:
+        return found.group(1) or found.group(2)
+    return "multi_society" if _MULTI_SOCIETY_RE.search(code) else "unattributed"
 
 
 def parse_declared_tiers():

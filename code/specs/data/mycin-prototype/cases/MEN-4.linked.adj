@@ -19,7 +19,7 @@ prior 0.037 for bacterial_meningitis
   source "Nigrovic 2007 JAMA (PMID 17200475), n=3295" @trust(authoritative)
 
 contributes 85 from csf_gram_stain(positive) to bacterial_meningitis
-  source "WHO 2025 guideline NBK614844 (pooled Straus 2006); sens 85% spec 99%" trust consensus
+  source "WHO 2025 guideline NBK614844 (pooled Straus 2006); sens 85% spec 99%" @multi_society
 
 contributes 15 from csf_neutrophilic_pleocytosis(high) to bacterial_meningitis
   source "Straus 2006 JAMA (PMID 17062865); CSF WBC >=500/uL LR 15" @trust(authoritative)

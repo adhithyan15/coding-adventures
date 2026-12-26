@@ -49,7 +49,7 @@
     ],
     "model_calls": 0,
     "neural_runtime_loaded": false,
-    "record_sha256": "1acc6ef94eae4c05a555b29a980069e27463593ed30b7d791a8a2fd25e632984"
+    "record_sha256": "97d20ed1b02e0edb1e77f0ddbea3bb58fc45040f4e85994a338fee12ecc6e484"
   },
   "model_authoring": "actual Codex pretrained-knowledge draft; not an API generation replay",
   "full_cases_local": "/workspace/medical-extractor-design/model-knowledge-v2/checks",

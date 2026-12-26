@@ -123,7 +123,7 @@
   "benchmark": {
    "cases_open_files": 64,
    "manifest": "MANIFEST.json",
-   "manifest_sha256": "b758d1e90e7254d91880b35245784284acf04fe0764080956b9e5df3d30152bd",
+   "manifest_sha256": "c33089736937525aa36081a6d313b187bde606d7f556999bd01877f07af7aae7",
    "n_pmcids": 97
   },
   "real_tier": {

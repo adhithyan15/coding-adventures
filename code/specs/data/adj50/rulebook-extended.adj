@@ -97,11 +97,11 @@ contributes 1.3 from associated_symptom(dyspnea) to acs
 
 contributes 2.5 from precipitator(exertional) to acs
   source "Diamond GA, Forrester JS. NEJM 1979;300(24):1350-8 — typical-angina pillar"
-  trust consensus
+  @multi_society
 
 contributes 0.6 from precipitator(rest) to acs
   source "Diamond/Forrester NEJM 1979 — rest pain mildly protective in undifferentiated ED population"
-  trust consensus
+  @multi_society
 
 contributes 0.8 from precipitator(positional) to acs
   source "[empirical] positional pain is often MSK or pleuritic"
@@ -133,15 +133,15 @@ contributes 0.4 from denied(ecg_acute_st_changes) to acs
 
 contributes 5.0 from ecg(new_st_elevation) to acs
   source "Antman EM et al., ACC/AHA STEMI Guidelines 2013 update"
-  trust consensus
+  @multi_society
 
 contributes 3.5 from ecg(new_st_depression) to acs
   source "Amsterdam EA et al., 2014 AHA/ACC NSTE-ACS Guideline"
-  trust consensus
+  @multi_society
 
 contributes 3.0 from ecg(new_t_wave_inversion) to acs
   source "Amsterdam EA et al., 2014 AHA/ACC NSTE-ACS Guideline"
-  trust consensus
+  @multi_society
 
 contributes 4.0 from ecg(new_q_waves) to acs
   source "Antman EM et al., 2013 STEMI Guidelines"
@@ -153,11 +153,11 @@ contributes 4.0 from ecg(new_q_waves) to acs
 
 contributes 8.0 from biomarker(troponin_dynamic_rise) to acs
   source "Roffi M et al., 2015 ESC NSTE-ACS Guidelines — dynamic troponin change >20%"
-  trust consensus
+  @multi_society
 
 contributes 4.0 from biomarker(troponin_elevated_static) to acs
   source "Roffi M et al., 2015 ESC NSTE-ACS Guidelines — single elevated value"
-  trust consensus
+  @multi_society
 
 contributes 0.2 from biomarker(troponin_undetectable_serial) to acs
   source "Sandoval Y et al., 2019 hs-cTn rule-out pathways"
@@ -214,7 +214,7 @@ contributes 0.3 from imaging(cacs_zero) to acs
 
 contributes 2.0 from history(progressive_worsening_over_weeks) to acs
   source "Braunwald E, Circulation 1989;80:410-4 — original unstable angina classification places progressive worsening at the head of high-risk presentation"
-  trust consensus
+  @multi_society
 
 % Former smoker — distinct from current smoker but still confers
 % residual risk per Mendis et al. The ADJ48 rulebook had

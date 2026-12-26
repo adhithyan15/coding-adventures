@@ -51,7 +51,7 @@ def override(rulebook):
             removed.append(line.strip())
             i += 1
             while i < len(lines) and (lines[i].lstrip().startswith("source")
-                                      or lines[i].lstrip().startswith(("trust", "@trust"))
+                                      or lines[i].lstrip().startswith(("trust", "@trust", "@multi_society"))
                                       or lines[i].lstrip().startswith("locator")):
                 i += 1
             continue
