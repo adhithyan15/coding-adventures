@@ -691,10 +691,12 @@ mod tests {
                 other => panic!("a looping module ran to {other:?}"),
             }
         }
-        // Compiler output gets exactly its own size's worth, and runs.
+        // Compiler output gets its own size's worth, plus the allowance for
+        // each of its two `print` forms, and runs.
         let module = compile("print(1)\nprint(-1.7976931348623157e308)\n");
         let main_len = module.get_function("main").unwrap().instructions.len() as u64;
-        assert_eq!(step_budget(&module), main_len + 1 + MAX_STEPS_PER_FLOAT_PRINT);
+        let forms = 2 * MAX_STEPS_PER_OUTPUT_FORM;
+        assert_eq!(step_budget(&module), main_len + 1 + MAX_STEPS_PER_FLOAT_PRINT + forms);
         assert_eq!(run_module(module).unwrap().stdout, "1\n-1.7976931348623157e+308\n");
     }
 }

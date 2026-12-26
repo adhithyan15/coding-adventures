@@ -473,13 +473,14 @@ fn hand_built(body: Vec<interpreter_ir::IIRInstr>) -> IIRModule {
 }
 
 /// The compiler's own output is straight-line, so its budget is its
-/// length plus one, and that is enough for it to run to the end: the
-/// program sits exactly on its budget.
+/// length plus one, plus the fixed allowance for each output form (which
+/// runs a core prelude function), and that is enough to run to the end.
 #[test]
 fn compiled_output_runs_on_a_budget_of_its_own_length() {
     let module = compile_source("puts(1)\nputs(2 * 3, 7 / -2)", "t").unwrap();
     let main_len = module.get_function("main").unwrap().instructions.len() as u64;
-    assert_eq!(step_budget(&module), main_len + 1);
+    // Three `print_i64` forms: one per printed argument.
+    assert_eq!(step_budget(&module), main_len + 1 + 3 * MAX_STEPS_PER_OUTPUT_FORM);
     assert_eq!(run_module(module).unwrap().stdout, "1\n6\n-4\n");
 }
 
