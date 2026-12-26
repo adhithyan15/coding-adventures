@@ -1037,6 +1037,61 @@ class TestGitExec < Minitest::Test
     end
   end
 
+  # A submodule: the root has a ".git" file, the checkout around it a ".git"
+  # directory. The outer checkout's git is as planted as its own.
+  def test_resolve_git_refuses_a_git_elsewhere_in_the_outer_checkout
+    layout do |_dir, repo, outside|
+      outer = File.dirname(repo)
+      FileUtils.mkdir_p(File.join(outer, ".git"))
+      File.write(File.join(repo, ".git"), "gitdir: ../.git/modules/repo\n")
+      fake_git(File.join(outer, "tools"))
+      program = fake_git(outside)
+      assert_nil GitExec.resolve_git(repo, File.join(outer, "tools"))
+      assert_equal File.realpath(program), GitExec.resolve_git(repo, outside)
+    end
+  end
+
+  # --root names a directory with no ".git" of its own.
+  def test_resolve_git_refuses_for_a_subdirectory_root
+    layout do |_dir, repo, outside|
+      FileUtils.mkdir_p([File.join(repo, ".git"), File.join(repo, "code")])
+      root = File.join(repo, "code")
+      fake_git(File.join(repo, "tools"))
+      program = fake_git(outside)
+      assert_nil GitExec.resolve_git(root, File.join(repo, "tools"))
+      assert_equal File.realpath(program), GitExec.resolve_git(root, outside)
+    end
+  end
+
+  # The root is a symlink inside another checkout: a git in that checkout is
+  # refused although the resolved root is elsewhere.
+  def test_resolve_git_refuses_the_checkout_around_the_root_as_given
+    layout do |dir, repo, outside|
+      holder = File.join(dir, "holder")
+      FileUtils.mkdir_p(File.join(holder, ".git"))
+      link = File.join(holder, "link")
+      symlink_or_skip(repo, link)
+      fake_git(File.join(holder, "tools"))
+      program = fake_git(outside)
+      assert_nil GitExec.resolve_git(link, File.join(holder, "tools"))
+      assert_equal File.realpath(program), GitExec.resolve_git(link, outside)
+    end
+  end
+
+  def test_repositories_above
+    Dir.mktmpdir do |dir|
+      base = File.realpath(dir)
+      outer = File.join(base, "outer")
+      inner = File.join(outer, "inner")
+      FileUtils.mkdir_p(inner)
+      assert_equal [inner], GitExec.repositories_above(inner)
+      FileUtils.mkdir_p(File.join(outer, ".git"))
+      assert_equal [outer], GitExec.repositories_above(inner)
+      File.write(File.join(inner, ".git"), "gitdir: elsewhere\n")
+      assert_equal [inner, outer], GitExec.repositories_above(inner)
+    end
+  end
+
   def test_resolve_git_refuses_when_nothing_resolves
     layout do |dir, repo, outside|
       assert_nil GitExec.resolve_git(repo, outside)
@@ -1171,6 +1226,44 @@ class TestGitExec < Minitest::Test
           refute_nil GitExec.resolve_git(repo, tools)
         end
       end
+    end
+  end
+
+  # The walk asks the identity question again at the file it reaches, so with
+  # the walk in place no real layout shows whether the check on the program
+  # still runs. Switch the walk off and answer "inside" for one path at a
+  # time.
+  def test_identity_check_on_each_path_refuses_on_its_own
+    layout do |_dir, repo, outside|
+      program = File.realpath(fake_git(outside))
+      stub_singleton(GitExec, :walks_outside?, true) do
+        [program, File.dirname(program)].each do |only|
+          stub_singleton(GitExec, :shares_dir_with?, ->(path, _root) { path == only }) do
+            assert_nil GitExec.resolve_git(repo, outside), only
+          end
+        end
+        stub_singleton(GitExec, :shares_dir_with?, false) do
+          assert_equal program, GitExec.resolve_git(repo, outside), "control"
+        end
+      end
+    end
+  end
+
+  # A search directory whose name differs from the repository's only in case,
+  # and is a symlink elsewhere: the walk reads no name from a directory that
+  # looks like the repository and the resolved file is outside, so only the
+  # check on the path as found refuses.
+  def test_spelling_check_on_the_found_path_refuses_on_its_own
+    layout do |_dir, repo, outside|
+      program = fake_git(outside)
+      alias_dir = File.join(File.dirname(repo), "Repo")
+      # A case-insensitive disk cannot hold "repo" and "Repo" side by side.
+      skip "case-insensitive file system" if File.exist?(alias_dir)
+      symlink_or_skip(outside, alias_dir)
+      assert_nil GitExec.resolve_git(repo, alias_dir)
+      other = File.join(File.dirname(repo), "other")
+      symlink_or_skip(outside, other)
+      assert_equal File.realpath(program), GitExec.resolve_git(repo, other), "control"
     end
   end
 

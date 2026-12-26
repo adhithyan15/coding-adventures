@@ -33,6 +33,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,7 +136,9 @@ func newChangeSource(git gitexec.Git, repoRoot string, diagnostics io.Writer) gi
 // normalisation, bind mounts and Windows subst drives all give one
 // directory several spellings, and the old check compared spellings. So
 // the check now works in four layers, and refuses if any one says
-// "inside":
+// "inside". "The repository" is every enclosing work tree of repoRoot, not
+// the root alone (repositoriesAbove): a submodule, a nested worktree or a
+// --root subdirectory leaves no part of the outer checkout trusted.
 //
 //  1. Spellings, case ignored (insideDir): the program as found and as
 //     resolved, against the root as given and as resolved. Cheap, and it
@@ -212,32 +215,94 @@ func resolveGit(repoRoot string) (string, bool) {
 	if home, err = filepath.Abs(home); err != nil {
 		return "", false
 	}
-	for _, p := range []string{spelled, program, home} {
-		for _, dir := range []string{givenRoot, root} {
-			if insideDir(p, dir) {
-				return "", false
+	// Every enclosing work tree, found from the resolved root (compared by
+	// spelling and identity) and from the root as given (spelling only: a
+	// PATH entry written through the same alias is inside).
+	trees := repositoriesAbove(root)
+	spellings := append(repositoriesAbove(givenRoot), trees...)
+	spelledInside := func(path string) bool {
+		return slices.ContainsFunc(spellings, func(dir string) bool { return insideDir(path, dir) })
+	}
+	sameAsInside := func(path string) (bool, error) {
+		for _, tree := range trees {
+			if inside, err := sharesDirWith(path, tree); err != nil || inside {
+				return inside, err
 			}
 		}
+		return false, nil
 	}
-	for _, p := range []string{program, home} {
-		if inside, err := sharesDirWith(p, root); err != nil || inside {
-			return "", false
-		}
+	if !endsOutside(spelled, program, home, spelledInside, sameAsInside) {
+		return "", false
 	}
 	// Layer 4: every directory the lookup reads a name from, one symlink
 	// hop at a time. A chain may pass through the repository part-way
 	// (/opt/bin/git → /work/repo/tools/git → /tmp/x) and end outside it;
 	// the repository then chose the program, so it is refused too.
 	insideRoot := func(dir string) (bool, error) {
-		if insideDir(dir, givenRoot) || insideDir(dir, root) {
+		if spelledInside(dir) {
 			return true, nil
 		}
-		return sharesDirWith(dir, root)
+		return sameAsInside(dir)
 	}
 	if !walksOutside(spelled, insideRoot) {
 		return "", false
 	}
 	return program, true
+}
+
+// endsOutside is layers 1 to 3 on the three paths the lookup ends at: the
+// file as found on PATH, the program it resolves to, and home, the found
+// file's directory resolved.
+//
+//	spelledInside(found | program | home)     → false  (layers 1 and 2)
+//	sameAsInside(program | home), or an error → false  (layer 3)
+//	otherwise                                 → true
+//
+// The two questions are passed in so a test can make exactly one of them
+// say "inside" for exactly one path. Against a real file system the walk
+// (layer 4) asks them again at the file it reaches, so a test through
+// resolveGit alone could not tell whether this check still ran.
+func endsOutside(found, program, home string, spelledInside func(string) bool, sameAsInside func(string) (bool, error)) bool {
+	if slices.ContainsFunc([]string{found, program, home}, spelledInside) {
+		return false
+	}
+	for _, p := range []string{program, home} {
+		if inside, err := sameAsInside(p); err != nil || inside {
+			return false
+		}
+	}
+	return true
+}
+
+// repositoriesAbove is every work tree holding start (absolute), innermost
+// first: each directory with a .git entry (a directory, or the file a
+// submodule or linked worktree has), or start alone when none has one. The
+// repository being built can be nested (a submodule, a worktree inside
+// another checkout, a --root subdirectory), and a build step there can
+// write the outer checkout too. The same walk as the TypeScript tool's
+// repositoriesAbove.
+//
+//	/work/outer/.git, /work/outer/sub/.git   (start /work/outer/sub)
+//	  → [/work/outer/sub /work/outer]
+//	/work/plain                              (no .git above it)
+//	  → [/work/plain]
+func repositoriesAbove(start string) []string {
+	var found []string
+	for dir := start; ; {
+		// Stat follows symlinks, so a dangling .git link marks nothing.
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			found = append(found, dir)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	if len(found) == 0 {
+		return []string{start}
+	}
+	return found
 }
 
 // maxSymlinkHops bounds walksOutside, as the kernel bounds a lookup (Linux

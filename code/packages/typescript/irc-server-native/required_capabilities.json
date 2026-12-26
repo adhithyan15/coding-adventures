@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/irc-server-native",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "irc_native_node",
+      "justification": "Loads the compiled Rust N-API addon that holds the whole IRC engine."
+    },
+    {
+      "category": "net",
+      "action": "listen",
+      "target": "*",
+      "justification": "The engine listens on the host and port the application chooses when it constructs IrcServer."
+    }
+  ],
+  "justification": "Control surface for the Rust IRC server. GENERATION GAP: the load parameter of IrcServer (returning NativeModule) is a hand-written interim bridge; its default still loads the addon with createRequire inside the library module. Replace it with the D21a generated capability when available."
+}
