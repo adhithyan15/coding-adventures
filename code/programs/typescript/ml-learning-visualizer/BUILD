@@ -19,6 +19,7 @@ npm run build --prefix ../../../packages/typescript/test-bootstrap
 (cd ../../../packages/typescript/lattice-parser && npm ci)
 (cd ../../../packages/typescript/lattice-ast-to-css && npm ci)
 (cd ../../../packages/typescript/lattice-transpiler && npm ci)
+(cd ../../../packages/typescript/vite-plugin-lattice && npm ci)
 npm ci
 npm run build
 npx vitest run

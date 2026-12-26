@@ -12,7 +12,6 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@coding-adventures/lattice-transpiler": "file:../../../packages/typescript/lattice-transpiler",
     "@coding-adventures/neural-graph-vm": "file:../../../packages/typescript/neural-graph-vm",
     "@coding-adventures/neural-network": "file:../../../packages/typescript/neural-network",
     "@coding-adventures/paint-instructions": "file:../../../packages/typescript/paint-instructions",
@@ -24,6 +23,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@coding-adventures/vite-plugin-lattice": "file:../../../packages/typescript/vite-plugin-lattice",
     "@testing-library/jest-dom": "^6.0.0",
     "@testing-library/react": "^16.0.0",
     "@types/react": "^19.0.0",
