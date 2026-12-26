@@ -11,6 +11,8 @@ script fails when
 
 * a row names a crate or test that does not exist;
 * a listed test does not look like it runs that back end on that simulator;
+* a row's optional ``entry_point_test`` does not look like it lays the image
+  out with ``lang-aot`` and runs it on that simulator (#23023);
 * a ``*-backend`` crate that emits machine code has no row;
 * the gap list grew, or a closed gap is still on the baseline;
 * there are gaps, or more of them, than in the table at ``--base-ref``
@@ -50,6 +52,10 @@ ROW_KEYS = {
     "status",
     "reason",
 }
+# Optional: the test that runs a multi-function flat image on the simulator and
+# proves execution starts in the entry function.  It goes through ``lang-aot``,
+# which does the layout, rather than through the back end alone.
+ENTRY_TEST = "entry_point_test"
 # A back end with more than one ABI needs a row for each; "the crate has a row"
 # would otherwise let one be dropped unnoticed.
 REQUIRED_ABI_ROWS = {
@@ -121,9 +127,14 @@ def _crate_manifest(root: Path, crate: str) -> str | None:
     return path.read_text("utf-8") if path.is_file() else None
 
 
-def _check_test(root: Path, row: dict) -> list[str]:
-    """Does the row's execution test run this back end on this simulator?"""
-    label, test = row["id"], row["execution_test"]
+def _check_test(root: Path, row: dict, key: str = "execution_test") -> list[str]:
+    """Does the test named by ``key`` run generated code on this simulator?
+
+    ``execution_test`` must use the back end and the simulator.  An
+    ``entry_point_test`` must use ``lang-aot`` and either the simulator or the
+    back end's own simulator runner (RV32I's ``run_binary``).
+    """
+    label, test = row["id"], row[key]
     path = root / test
     parts = Path(test).parts
     if (
@@ -133,9 +144,9 @@ def _check_test(root: Path, row: dict) -> list[str]:
         or ".." in parts
         or not test.endswith(".rs")
     ):
-        return [f"{label}: execution_test must be {CRATES}/<crate>/tests/<name>.rs"]
+        return [f"{label}: {key} must be {CRATES}/<crate>/tests/<name>.rs"]
     if not path.is_file():
-        return [f"{label}: execution_test {test} does not exist"]
+        return [f"{label}: {key} {test} does not exist"]
 
     owner = parts[3]
     owner_manifest = _crate_manifest(root, owner)
@@ -149,16 +160,35 @@ def _check_test(root: Path, row: dict) -> list[str]:
         problems.append(f"{label}: {test} has no #[test]")
     if not RUNS.search(code):
         problems.append(f"{label}: {test} never runs or steps anything")
-    for crate in (row["backend"], row["simulator"]):
+    if key == ENTRY_TEST:
+        used = [
+            c
+            for c in (row["simulator"], row["backend"])
+            if _used(root, c, code)
+        ]
+        if not used:
+            problems.append(f"{label}: {test} uses neither the simulator nor back end")
+        required = ["lang-aot", *used[:1]]
+    else:
+        required = [row["backend"], row["simulator"]]
+    for crate in required:
         manifest = _crate_manifest(root, crate)
         if manifest is None:
-            continue  # reported by the caller
+            continue  # a missing back end or simulator is reported by the caller
         package, ident = _names(manifest)
-        if not re.search(rf"\b{re.escape(ident)}\b", code):
+        if not _used(root, crate, code):
             problems.append(f"{label}: {test} does not use {ident}")
         if crate != owner and package not in declared:
             problems.append(f"{label}: {owner} does not depend on {package}")
     return problems
+
+
+def _used(root: Path, crate: str, code: str) -> bool:
+    """Does ``code`` name the library of ``crate``?"""
+    manifest = _crate_manifest(root, crate)
+    if manifest is None:
+        return False
+    return bool(re.search(rf"\b{re.escape(_names(manifest)[1])}\b", code))
 
 
 class BaseTableError(Exception):
@@ -237,7 +267,7 @@ def check(
     problems: list[str] = []
     seen: set[str] = set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != ROW_KEYS:
+        if not isinstance(row, dict) or set(row) - {ENTRY_TEST} != ROW_KEYS:
             problems.append(f"row {row!r}: keys must be exactly {sorted(ROW_KEYS)}")
             continue
         label = row["id"]
@@ -264,6 +294,8 @@ def check(
             problems.extend(_check_test(root, row))
         elif row["status"] == "verified":
             problems.append(f"{label}: verified without an execution_test")
+        if row.get(ENTRY_TEST) is not None:
+            problems.extend(_check_test(root, row, ENTRY_TEST))
 
     missing = machine_backends(root) - {
         row.get("backend") for row in rows if isinstance(row, dict)
@@ -301,10 +333,11 @@ def test_targets(root: Path, table: dict) -> list[tuple[str, str]]:
     """``(cargo package, integration test name)`` for every listed test."""
     found = set()
     for row in table["targets"]:
-        if row["execution_test"] is not None:
-            path = Path(row["execution_test"])
-            manifest = _crate_manifest(root, path.parts[3]) or ""
-            found.add((_names(manifest)[0], path.stem))
+        for test in (row["execution_test"], row.get(ENTRY_TEST)):
+            if test is not None:
+                path = Path(test)
+                manifest = _crate_manifest(root, path.parts[3]) or ""
+                found.add((_names(manifest)[0], path.stem))
     return sorted(found)
 
 

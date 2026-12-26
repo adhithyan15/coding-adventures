@@ -688,7 +688,8 @@ listing the recognised ones.
 `--emit=intel8008`, `armv7` and the other bare-machine targets write a flat
 image that the CPU starts at byte 0, so the entry function (`main`) is laid out
 first. `lower_iir_to_flat_image` returns the image with its entry offset, and
-`tests/entry_point_on_simulator.rs` runs each target on its simulator.
+[`flat-image-conformance`](../flat-image-conformance) runs each target on its
+simulator.
 
 ## Example
 
