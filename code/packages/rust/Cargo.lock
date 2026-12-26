@@ -13059,6 +13059,7 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "regex",
  "regex-automata",
+ "regex-syntax",
  "safex-lang",
  "safex-regex",
  "safex-std",

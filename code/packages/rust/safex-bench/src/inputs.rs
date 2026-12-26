@@ -38,6 +38,85 @@ pub fn miss_text(bytes: usize) -> String {
     })
 }
 
+/// One piece after another, chosen by `rng`, until the text is long enough.
+fn pick(bytes: usize, rng: &mut Rng, pieces: &[&str]) -> String {
+    fill(bytes, || pieces[rng.below(pieces.len())].to_owned())
+}
+
+/// Text in which the named workload has **no** match, but in which a search
+/// keeps having to start matching. `None` for a name that is not a workload.
+///
+/// For most workloads [`miss_text`] holds nothing a match could begin with
+/// (`email-like` and `suffix`, which may begin with any letter, are the
+/// exceptions). An engine that can
+/// scan ahead to a possible start (the PikeVM with its prefilter, SafeX with a
+/// start-character skip) then runs only that scan, and timing it compares two
+/// scanners. Here the text is full of **near misses**: stretches that begin
+/// like a match, run some way into the pattern, and then fail. An engine has
+/// to start its machine there.
+///
+/// Four patterns do not allow all of that:
+///
+/// - `literal` and `keywords`: the PikeVM's prefilter looks for the whole
+///   words, so whatever it reports **is** a match. A text with no match gives
+///   it no candidate, and its VM never runs. The near misses still make SafeX
+///   start, since they begin with the right letters.
+/// - `digits`: one digit is already a match, so there is no near miss at all.
+/// - `quoted`: any two quotes are a match. The text has one quote, at the
+///   start, and the search stays inside the unclosed string to the end.
+///
+/// The pieces end in a space or a newline that the pattern cannot cross, so
+/// joining two pieces makes no match, and neither does cutting the last one
+/// short: a match of these patterns in a part would be a match in the whole.
+pub fn dense_miss_text(workload: &str, bytes: usize) -> Option<String> {
+    let mut rng = Rng::new(0x5AFE_0003);
+    let text = match workload {
+        // `needle`: the word without its last letter, or with a wrong one.
+        "literal" => pick(bytes, &mut rng, &["needl ", "needlx ", "needl-needl "]),
+        // Each of the five names, cut off before its last letter.
+        "keywords" => pick(
+            bytes,
+            &mut rng,
+            &["Sherloc ", "Holme ", "Watso ", "Iren ", "Adle "],
+        ),
+        // `\d{4}-\d{2}-\d{2}`: a letter where the last digit of the day
+        // should be. (The pattern accepts any digits, so a month of 99 would
+        // still be a match; only a non-digit makes a field impossible.)
+        "date" => fill(bytes, || {
+            format!("2026-{:02}-{}x ", 1 + rng.below(12), rng.below(10))
+        }),
+        // Three octets and their dots, then a letter for the fourth.
+        "ipv4" => fill(bytes, || {
+            format!("10.{}.{}.x ", rng.below(256), rng.below(256))
+        }),
+        // An address whose last part has one letter; it needs two.
+        "email-like" => fill(bytes, || format!("u{}@ex.c ", rng.below(100))),
+        // Five hex digits; a colour needs six.
+        "hex-colour" => fill(bytes, || format!("#{:05x} ", rng.below(0x0010_0000))),
+        // A whole log line but for the number: a letter stands in its place.
+        "log-captures" => pick(bytes, &mut rng, &["ERROR disk: x\n", "WARN net: x\n"]),
+        // `[a-z]+ing` with the `g` missing.
+        "suffix" => pick(bytes, &mut rng, &["runnin ", "sittin ", "walkin "]),
+        // One opening quote and never a closing one.
+        "quoted" => {
+            let mut opened = false;
+            fill(bytes, || {
+                if opened {
+                    ["said ", "and ", "then "][rng.below(3)].to_owned()
+                } else {
+                    opened = true;
+                    "\"".to_owned()
+                }
+            })
+        }
+        // No digit anywhere. `/` and `:` are the ASCII characters on either
+        // side of `0`..=`9`, so a range test is at least tried at its edges.
+        "digits" => pick(bytes, &mut rng, &["a/ ", "b: ", "c/: "]),
+        _ => return None,
+    };
+    Some(text)
+}
+
 /// Log-like text in which every workload pattern matches somewhere.
 pub fn hit_text(bytes: usize) -> String {
     const WORDS: &[&str] = &[

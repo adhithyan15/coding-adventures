@@ -26,11 +26,109 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 
 | | Question | Method |
 |---|---|---|
-| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over PikeVM time at most 1.5 |
+| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, over the rows on the dense miss text and `find_all` where the PikeVM runs its VM, at most 1.5 (see below) |
 | H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
-Medians carry 95% intervals from order statistics.
+Medians carry 95% intervals from order statistics. PCRE2 is not among the H1
+engines; it is H2's.
+
+### The H1 baseline
+
+The PikeVM of the 1.5 bar has a prefilter: a fast scan to the next place a
+match can begin. SafeX is to skip to possible start characters, and the
+comparison should be like for like. The prefilter comes from the same
+`prefixes()` extraction `regex`'s meta engine uses (literal prefixes under
+leftmost-first), though the meta engine builds none for anchored patterns and
+runs no engine at all for pure literals. A pattern with no usable prefix, or
+one anchored at the start of the text (the PikeVM never calls its prefilter
+there), counts as having none.
+
+`results.json` says so in `h1.baseline` (`regex-pikevm+prefilter`), says per
+workload whether there was one (`pikevm_prefilter`), and counts the corpus
+patterns that had one (`corpus.measured_with_prefilter`). Each workload also
+has `safex_start_skip`, whether SafeX could skip too; it is `null` until
+SafeX has that skip and can be asked. Result files without
+`h1.baseline`, including `results/m8-a489b93/`, were measured against a PikeVM
+with **no** prefilter. Their ratios are not comparable with new ones.
+The `regex_pikevm` compile time includes building the prefilter, and nothing
+else is added to it: it is parsing, the prefilter, the NFA and the PikeVM with
+its cache. Classifying the prefilter is done outside the timed call.
+
+### The two miss texts
+
+`is_match` and `find` need a text with no match, and H1 times them on two.
+
+- **Sparse** (`is_match`, `find`): no digits, capitals or punctuation, so for
+  most workloads nothing a match could begin with. A PikeVM with a prefilter
+  runs one SIMD literal scan, finds no candidate and stops, so its VM never
+  runs. SafeX's start-character skip, where it applies, is a scan too. A ratio
+  there compares scanners, not regex engines. The exceptions are `email-like`
+  and `suffix`: a match of either may begin with any letter, and neither has a
+  prefilter, so the PikeVM's VM does run on this text. No sparse row is
+  judged.
+- **Dense** (`is_match_dense`, `find_dense`): near misses throughout, such as a
+  colour one hex digit short or a log line with no number, so that an engine
+  has to start matching again and again.
+
+`results.json` names the headline texts in `h1.headline_texts`: the dense miss
+text, and the hit text `find_all` runs on. Results without it judged the sparse
+text. Corpus patterns have no dense text (none can be built for an arbitrary
+pattern), so they add only `find_all`.
+
+### Judged rows
+
+A **row** is one operation of one pattern. The bar is to compare VM with VM, so
+each row is classified on its own (`h1.schema` 2), and recorded under the
+pattern's `rows` with `pikevm_candidates`, `pikevm_vm_bytes`, `pikevm_work`
+and `judged`.
+
+**VM bytes** are the bytes of the text the PikeVM steps with its VM, rather
+than skipping in the prefilter's scan; matched bytes count. If it runs the VM
+on a fraction `f` of a text, a SafeX with an equally fast machine and no skip
+shows a ratio of about `1/f`, so `f` is what decides
+(`h1.vm_fraction_threshold`, 0.5, the same for every text).
+
+| The PikeVM's prefilter | VM bytes | `pikevm_work` |
+|---|---|---|
+| exact for the pattern (`literal`, `keywords`, `digits`) | not consulted | `scan` |
+| any other | half the text or more | `vm` |
+| inexact | under half | `scan` |
+| none | under half | `idle` |
+
+`idle` is the anchored case. `^abc$` has no prefilter in use and the PikeVM
+gives up within a few bytes, so there is neither a VM nor a scan to compare
+with. Such rows are not judged, but have their own median, `unjudged_idle`, so
+that a SafeX which walks the whole text there is still seen.
+
+Counting the places the prefilter reports would not do, and fails both ways.
+`r\d` has one at every `r` of English-like text, and each is over a byte later:
+many places, a scan. A place every 40 bytes that starts a 30-byte run is three
+quarters VM; `quoted`'s dense text is the extreme, one place and every byte.
+
+The bytes are found by walking the PikeVM's own NFA as a set of states
+(`Pike::simulate`), calling the prefilter when the set is empty, as the PikeVM
+does. It is exact on a text with no match and off by a few bytes per match
+otherwise. It is never inside a timed call.
+
+A prefilter is **exact** if every place it reports is a match. That is worked
+out from the pattern, not listed by name: no look-around, and a match at the
+start of each literal the prefilter looks for.
+
+`judged` is true for `vm` rows on the headline texts. The verdict is on the
+median over all judged rows (`all_searches`); the workload-only and corpus-only
+medians are published beside it, and `corpus.rows_judged` and
+`corpus.rows_dropped_as_scan` and `rows_dropped_as_idle` say what the corpus
+added. The other rows are in `unjudged_scan`, `unjudged_sparse_vm` and
+`unjudged_idle`. Each median says how many rows and
+patterns it covers. Its interval resamples whole patterns, because a pattern's
+rows move together.
+
+Each workload's `dense_kind` labels what its dense text does; no row is
+classified by it. `quoted` matches any two quotes, so its text has one, at the
+start, and both engines stay inside the unclosed string to the end: a
+`single-run`. It measures sustained stepping, not restarts. `digits` has a
+`no-start` text; the others are `restarts`.
 
 ## Controls
 
@@ -38,7 +136,7 @@ A number counts only if its control passed; the program exits with status 1
 otherwise.
 
 - H1: every engine gives the same matches on the exact text before it is
-  timed; the miss text has no match and the hit text has some; the build
+  timed; both miss texts have no match and the hit text has some; the build
   "without the ambiguity check" reports that it was not analysed.
 - H2: the screen finds `^(a+)+$` and not `^a+$`; no step count exceeds its
   bound.

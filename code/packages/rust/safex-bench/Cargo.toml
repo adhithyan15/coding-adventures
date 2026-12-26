@@ -19,6 +19,9 @@ safex-std = { path = "../safex-std" }
 safex-lang = { path = "../safex-lang" }
 regex = "1"
 regex-automata = "0.4"
+# For the literal extraction behind a prefilter, which `regex-automata` does
+# not expose.
+regex-syntax = "0.8"
 serde_json = "1.0"
 
 [dev-dependencies]

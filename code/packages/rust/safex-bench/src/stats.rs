@@ -7,7 +7,9 @@
 //!   Below 6 samples no interval reaches 95%, and none is given.
 //! - **Proportion with a 95% interval.** Wilson's, which behaves at 0 and 1.
 //! - **Median of ratios** across patterns: a percentile bootstrap with a fixed
-//!   seed, so a report can be made again from the same numbers.
+//!   seed, so a report can be made again from the same numbers. One pattern
+//!   gives several rows that move together, so whole patterns are resampled
+//!   (a **cluster bootstrap**); resampling rows would claim too much.
 
 /// A median and, when there are enough samples, its 95% interval.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,6 +87,32 @@ pub fn bootstrap_median(values: &[f64], rounds: usize) -> Option<Summary> {
         .map(|_| {
             let mut draw: Vec<f64> = (0..values.len())
                 .map(|_| values[rng.below(values.len())])
+                .collect();
+            draw.sort_by(f64::total_cmp);
+            middle(&draw)
+        })
+        .collect();
+    medians.sort_by(f64::total_cmp);
+    summary.ci = Some((medians[rounds / 40], medians[rounds - 1 - rounds / 40]));
+    Some(summary)
+}
+
+/// The median of all the values in `clusters`, with a 95% interval from
+/// resampling whole clusters with replacement. `n` is the number of values.
+/// There is no interval for fewer than 6 non-empty clusters.
+pub fn cluster_bootstrap_median(clusters: &[Vec<f64>], rounds: usize) -> Option<Summary> {
+    let clusters: Vec<&Vec<f64>> = clusters.iter().filter(|c| !c.is_empty()).collect();
+    let all: Vec<f64> = clusters.iter().flat_map(|c| c.iter().copied()).collect();
+    let mut summary = summarise(&all)?;
+    summary.ci = None;
+    if clusters.len() < 6 || rounds < 100 {
+        return Some(summary);
+    }
+    let mut rng = crate::inputs::Rng::new(0x5AFE_BE7C);
+    let mut medians: Vec<f64> = (0..rounds)
+        .map(|_| {
+            let mut draw: Vec<f64> = (0..clusters.len())
+                .flat_map(|_| clusters[rng.below(clusters.len())].iter().copied())
                 .collect();
             draw.sort_by(f64::total_cmp);
             middle(&draw)

@@ -47,6 +47,43 @@ fn pairs(out: &mut String, v: &Value) {
     }
 }
 
+/// The parts of schema 2 after the judged medians: the two pools apart, the
+/// rows that are not judged, and how each row was classified.
+fn rows_by_row(out: &mut String, h: &Value) {
+    let ratios = &h["safex_time_over_pikevm"];
+    for key in ["all_searches_workloads", "all_searches_corpus"] {
+        let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+    }
+    let _ = writeln!(out, "\n### Not judged\n");
+    for key in ["unjudged_scan", "unjudged_sparse_vm", "unjudged_idle"] {
+        let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+    }
+    let _ = writeln!(
+        out,
+        "\n| pattern | prefilter | dense text | operation | PikeVM work | candidates | VM bytes | judged |\
+         \n|---|---|---|---|---|---|---|---|"
+    );
+    for p in list(&h["patterns"]) {
+        let Some(rows) = p["rows"].as_object() else {
+            continue;
+        };
+        for (operation, row) in rows {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {operation} | {} | {} | {} | {} |",
+                text(&p["name"]),
+                text(&p["stratum_reason"]),
+                text(&p["dense_kind"]),
+                text(&row["pikevm_work"]),
+                text(&row["pikevm_candidates"]),
+                text(&row["pikevm_vm_bytes"]),
+                text(&row["judged"])
+            );
+        }
+    }
+    let _ = writeln!(out);
+}
+
 fn h1(out: &mut String, h: &Value) {
     let _ = writeln!(out, "\n## H1: speed\n");
     let _ = writeln!(
@@ -55,7 +92,64 @@ fn h1(out: &mut String, h: &Value) {
          Medians with 95% confidence intervals.\n",
         text(&h["haystack_bytes"])
     );
-    for operation in ["is_match", "find", "find_all"] {
+    // Old result files have no `baseline` field. Say what they measured, so
+    // that a re-rendered report cannot be taken for a new one.
+    let _ = writeln!(
+        out,
+        "Baseline: {}.\n",
+        h["baseline"]
+            .as_str()
+            .unwrap_or("regex-pikevm without a prefilter (an earlier run)")
+    );
+    // Old result files have no `headline_texts`: their judged ratio was taken
+    // over the sparse miss text.
+    let dense = !h["headline_texts"].is_null();
+    // Schema 2 judges row by row. A file without the field is rendered as
+    // what it measured.
+    let by_row = h["schema"].as_u64().is_some_and(|s| s >= 2);
+    if by_row {
+        let _ = writeln!(
+            out,
+            "`is_match` and `find` are timed on a sparse miss text, which holds \
+             no digits, capitals or punctuation, and `is_match_dense` and \
+             `find_dense` on a dense one of near misses. Each row (one pattern, \
+             one operation) is classified on its own: `scan` if the PikeVM's \
+             prefilter is exact for the pattern, else `vm` if it steps at least \
+             half of the text's bytes with its VM. Below that, a row with a \
+             prefilter is `scan` and one without is `idle` (an anchored pattern, \
+             given up at once). \
+             A `single-run` dense text measures sustained stepping, not \
+             restarts. Only `vm` rows of the dense and hit texts are judged. \
+             Intervals resample whole patterns.\n"
+        );
+    } else if dense {
+        let _ = writeln!(
+            out,
+            "`is_match` and `find` are timed on a sparse miss text, which holds \
+             no digits, capitals or punctuation, and `is_match_dense` and \
+             `find_dense` on a dense one of near misses. On the sparse text a \
+             PikeVM with a prefilter runs only a literal scan, and SafeX's \
+             start-character skip, where it has one, is a scan too, so those \
+             rows compare scanners. (`email-like` and `suffix` may begin with \
+             any letter and have no prefilter, so their VM does run there.) The \
+             sparse rows are not judged. The bar is judged on the dense rows and \
+             `find_all` of the headline stratum. A pattern whose prefilter \
+             finds only real matches makes the PikeVM only scan on any text \
+             with no match, so all its rows are in the scan stratum.\n"
+        );
+    }
+    let operations: &[&str] = if dense {
+        &[
+            "is_match",
+            "find",
+            "find_all",
+            "is_match_dense",
+            "find_dense",
+        ]
+    } else {
+        &["is_match", "find", "find_all"]
+    };
+    for operation in operations {
         let _ = writeln!(out, "### {operation}, MB/s\n");
         let _ = writeln!(out, "| pattern | engine | MB/s |\n|---|---|---|");
         for p in list(&h["patterns"]) {
@@ -67,7 +161,7 @@ fn h1(out: &mut String, h: &Value) {
                     out,
                     "| {} | {engine} | {} |",
                     text(&p["name"]),
-                    with_ci(&m[operation], "median_mb_s")
+                    with_ci(&m[*operation], "median_mb_s")
                 );
             }
         }
@@ -101,8 +195,36 @@ fn h1(out: &mut String, h: &Value) {
     }
     let ratios = &h["safex_time_over_pikevm"];
     let _ = writeln!(out, "\n### SafeX time over PikeVM time, median of ratios\n");
-    for key in ["is_match", "find", "find_all", "all_searches"] {
-        let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+    let judged: &[&str] = if dense {
+        &["is_match_dense", "find_dense", "find_all", "all_searches"]
+    } else {
+        &["is_match", "find", "find_all", "all_searches"]
+    };
+    for key in judged {
+        let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[*key], "median"));
+    }
+    if by_row {
+        rows_by_row(out, h);
+    } else if dense {
+        let _ = writeln!(
+            out,
+            "\nScan stratum, not judged (`is_match` and `find` are on the sparse \
+             miss text):\n"
+        );
+        for key in ["is_match", "find", "scan"] {
+            let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+        }
+        let _ = writeln!(out, "\n| pattern | stratum | reason |\n|---|---|---|");
+        for p in list(&h["patterns"]) {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} |",
+                text(&p["name"]),
+                text(&p["stratum"]),
+                text(&p["stratum_reason"])
+            );
+        }
+        let _ = writeln!(out);
     }
     let _ = writeln!(
         out,
@@ -114,6 +236,24 @@ fn h1(out: &mut String, h: &Value) {
     let c = &h["corpus"];
     for key in ["available", "tried", "not_expressible_by_all", "measured"] {
         let _ = writeln!(out, "- {key}: {}", text(&c[key]));
+    }
+    if !c["measured_with_prefilter"].is_null() {
+        let _ = writeln!(
+            out,
+            "- measured_with_prefilter: {}",
+            text(&c["measured_with_prefilter"])
+        );
+    }
+    for key in [
+        "measured_in_scan_stratum",
+        "measured_in_headline_stratum",
+        "rows_judged",
+        "rows_dropped_as_scan",
+        "rows_dropped_as_idle",
+    ] {
+        if !c[key].is_null() {
+            let _ = writeln!(out, "- {key}: {}", text(&c[key]));
+        }
     }
     let _ = writeln!(out, "- failures: {}", list(&c["failures"]).len());
     for f in list(&h["failures"]) {
