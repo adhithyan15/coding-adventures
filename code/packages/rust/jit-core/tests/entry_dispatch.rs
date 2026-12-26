@@ -12,7 +12,7 @@
 use interpreter_ir::function::FunctionTypeStatus;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use jit_core::core::JITCore;
-use jit_core::{ExecutionTier, GenericCirJit, RefusalReason};
+use jit_core::{ExecutionTier, GenericCirJit, RefusalReason, TierLimit};
 use vm_core::core::VMCore;
 use vm_core::errors::VMError;
 use vm_core::value::Value;
@@ -275,4 +275,150 @@ fn a_cold_entry_says_it_is_not_promoted_and_runs_compiled_once_hot() {
     let main = report.function("main").unwrap();
     assert_eq!((main.interpreted_entries, main.compiled_entries), (10, 1));
     assert_eq!(main.interpreted_after_compile, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Limits: swapping engines must not change what a program is allowed to do
+// ---------------------------------------------------------------------------
+
+/// How one run ended, comparable across tiers.
+fn ending(result: Result<Option<Value>, VMError>) -> String {
+    format!("{result:?}")
+}
+
+/// What the plain interpreter, given `fuel` instructions, does with `module`.
+fn interpreted_with_fuel(module: &IIRModule, fuel: u64) -> String {
+    let mut vm = VMCore::new();
+    vm.max_instructions = Some(fuel);
+    ending(vm.execute(&mut module.clone(), "main", &[]))
+}
+
+/// The compiled tier has no fuel counter, so under `max_instructions` a
+/// looping entry must not run on it: same ending as the interpreter.
+#[test]
+fn an_instruction_limit_ends_a_looping_entry_the_same_way_with_the_jit() {
+    let mut module = module_of(vec![sum_loop(100_000)]);
+    let want = interpreted_with_fuel(&module, 500);
+    assert!(want.contains("step limit"), "{want}");
+    let (mut vm, mut jit) = engine();
+    vm.max_instructions = Some(500);
+    assert_eq!(ending(jit.execute_with_jit(&mut vm, &mut module, "main", &[])), want);
+    let report = jit.report();
+    assert_eq!(report.function("main").unwrap().refusal, Some(RefusalReason::LimitsNotEnforcedByTier));
+    assert_eq!(report.tier(), ExecutionTier::Interpreted);
+}
+
+/// Code compiled while there was no limit must not answer once there is one,
+/// whether it is the entry or a callee reached through a JIT handler.
+#[test]
+fn a_limit_set_after_compiling_withdraws_the_compiled_code() {
+    let mut callee = sum_loop(100_000);
+    callee.name = "work".into();
+    let caller = IIRFunction::new(
+        "main",
+        vec![],
+        "i64",
+        vec![
+            ins("call", Some("r"), vec![v("work")], "i64"),
+            ins("ret", None, vec![v("r")], "i64"),
+        ],
+    );
+    for mut module in [module_of(vec![sum_loop(100_000)]), module_of(vec![callee, caller])] {
+        let (mut vm, mut jit) = engine();
+        jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+        vm.max_instructions = Some(500);
+        // The VM counts instructions over its life, so the message's number
+        // grows with each run; the outcome is what has to match.
+        for result in [
+            jit.execute_with_jit(&mut vm, &mut module, "main", &[]),
+            jit.execute(&mut vm, &mut module, "main", &[]),
+        ] {
+            assert!(ending(result).contains("step limit"));
+        }
+
+        // Lift the limit and the compiled tier is used again.
+        vm.max_instructions = None;
+        let before: u64 = jit.report().functions.values().map(|f| f.compiled_entries).sum();
+        jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+        let after: u64 = jit.report().functions.values().map(|f| f.compiled_entries).sum();
+        assert_eq!(after, before + 1);
+    }
+}
+
+/// Call depth and heap limits count as limits too.
+#[test]
+fn a_tightened_depth_or_heap_limit_keeps_the_entry_interpreted() {
+    type Tighten = fn(&mut VMCore);
+    let limits: [Tighten; 4] = [
+        |vm| vm.max_frames = 4,
+        |vm| vm.max_register_slots = 4_096,
+        |vm| vm.max_memory_entries = 10,
+        |vm| vm.max_gc_heap_bytes = 1_024,
+    ];
+    for tighten in limits {
+        let mut module = module_of(vec![sum_loop(10)]);
+        let (mut vm, mut jit) = engine();
+        tighten(&mut vm);
+        jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+        let report = jit.report();
+        assert_eq!(report.tier(), ExecutionTier::Interpreted);
+        assert_eq!(report.function("main").unwrap().refusal, Some(RefusalReason::LimitsNotEnforcedByTier));
+    }
+}
+
+fn engine_with_cap(cap: u64) -> (VMCore, JITCore) {
+    let mut vm = VMCore::new();
+    let backend = GenericCirJit::new().with_step_cap(Some(cap));
+    let jit = JITCore::new(&mut vm, Box::new(backend));
+    (vm, jit)
+}
+
+/// The interpreter has no loop cap unless a limit is set, so neither does the
+/// compiled tier: a cap a real program can reach would end it on one engine
+/// only.
+#[test]
+fn the_compiled_tier_has_no_backward_jump_cap_by_default() {
+    assert_eq!(GenericCirJit::new().step_cap(), None);
+}
+
+/// An opted-in cap is a budget per run, not per `JITCore` lifetime.
+#[test]
+fn a_backward_jump_cap_does_not_accumulate_across_runs() {
+    let mut module = module_of(vec![sum_loop(100)]);
+    let (mut vm, mut jit) = engine_with_cap(150);
+    for run in 0..3 {
+        let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+        assert_eq!(result.unwrap(), Some(Value::Int(4950)), "run {run}");
+    }
+    assert_eq!(jit.execute(&mut vm, &mut module, "main", &[]).unwrap(), Some(Value::Int(4950)));
+    assert_eq!(jit.report().function("main").unwrap().limit_hit, None);
+}
+
+/// Hitting it is an error, never a partial answer, and the report names it as
+/// the compiled tier's own limit — from the entry and from a callee.
+#[test]
+fn hitting_the_cap_is_an_error_and_a_reported_tier_limit() {
+    let mut callee = sum_loop(100);
+    callee.name = "work".into();
+    let caller = IIRFunction::new(
+        "main",
+        vec![],
+        "i64",
+        vec![
+            ins("call", Some("r"), vec![v("work")], "i64"),
+            ins("ret", None, vec![v("r")], "i64"),
+        ],
+    );
+    for (mut module, looping) in [
+        (module_of(vec![sum_loop(100)]), "main"),
+        (module_of(vec![callee, caller]), "work"),
+    ] {
+        let (mut vm, mut jit) = engine_with_cap(50);
+        let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(
+            jit.report().function(looping).unwrap().limit_hit,
+            Some(TierLimit::BackwardJumps { cap: 50 })
+        );
+    }
 }
