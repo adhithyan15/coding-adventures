@@ -3,6 +3,11 @@
 % already-cited NWS Glossary sentence names, decoded as its own row
 % (adj-facts-stdlib, METEOROLOGY).
 % ============================================================================
+% NOTE (#15199): `precipitation-types.adj` now cites NOAA NESDIS and NSSL. Where
+% this header says that table quotes the NWS Glossary or NWS, it means the
+% sentences recorded in its header comments, no longer its citations. This
+% table still cites weather.gov, which blocks automated access.
+%
 % A sibling to the already-shipped `precipitation-types.adj`
 % (`precip_form(precip, form)`, ONE defining physical form per precipitation
 % type — hail → balls_of_ice), `precipitation-minimum-diameter.adj`

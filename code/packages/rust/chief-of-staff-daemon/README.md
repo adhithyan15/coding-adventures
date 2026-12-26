@@ -52,6 +52,8 @@ unavailable service for existing control-plane-only deployments.
 
 When an Ollama model is configured, the daemon also restores the central durable
 smart-home controller and injects a bounded core `smart_home.*` D18D catalog.
+Each host sees only the part of it that its signed manifest admits (see below),
+and a grant is still needed to run any of it.
 Model-offered definitions must match that catalog exactly; returned calls run
 through D18D with the authenticated host identity and return structured results.
 Grant activation and expiry plus durable authorization audit records use an
@@ -168,8 +170,9 @@ process supervisor reaps every child still owned by this daemon instance.
 When `[data_plane] ollama_models` composes a model-tool surface, it has two
 sources.
 
-- **Smart home** offers the same tools to every host. It authorizes them by
-  capability grant when they are called.
+- **Smart home** offers each host the tools its signed manifest admits, out of
+  a fixed set of ten. Calling one also needs an operator capability grant for
+  the host name, and the Tier 2 pairing tools need an approval.
 - **Agent tools** (`src/agent_tools.rs`, D18V "Daemon composition") gives each
   host its own surface.
 
@@ -197,8 +200,36 @@ A lease is limited three times over:
 3. `consume_for` redeems the lease only for the host it was issued to, and
    only for a destination the record names.
 
-If a package fails verification, this source offers that host nothing. It
-leaves smart home alone.
+The smart-home source reads the manifest through the same verification and
+`check_registration` steps, and applies them when tools are listed and again
+when one is executed (D18V V-D2b):
+
+```text
+allowed_tools:     ["smart_home.list_devices"]   exact ids, no wildcard
+tool_capabilities: ["smart_home:read"]           required by the tool
+privilege_tier:    0                             at least the tool's tier
+```
+
+If a package fails verification, neither source offers that host any tool.
+
+### Tool deadlines
+
+Every model-tool call, from either source, has a deadline: the tool's declared
+`timeout_seconds`, or 60 s if it declares none. The handler sees it as
+`deadline_at`. The call runs on a bounded pool of tool workers
+(`src/tool_execution.rs`), 16 by default:
+
+```toml
+[data_plane]
+tool_workers = 16   # optional, 1 to 256
+```
+
+- A call that overruns is answered `ToolTimeout` and its result is discarded.
+  It is not stopped, so a side effect may still happen.
+- With every worker busy, a new call is refused at once with `ToolConflict`
+  (`tool_workers_busy`) and is not run.
+
+See D18S P2.6d-4 for the design and its residuals.
 
 At startup, `load_chief_vault_runtime` opens the vault and registers every
 sealed record before anything serves. One corrupt record stops startup. To

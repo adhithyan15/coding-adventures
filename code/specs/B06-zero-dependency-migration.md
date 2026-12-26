@@ -303,13 +303,18 @@ that contains a DOM.
 
 Two routes, and they are not exclusive:
 
+*Revised 2026-12-25 (owner decision "BR04 DomPort"):* the `jsdom` replacement
+is neither of these. It is the injected `DomPort` and its fakes,
+[BR04](BR04-repo-owned-dom.md). The first route below remains only as a way to
+run a real-browser tier (VER00 E6); the second is a question about React.
+
 *Drive a real browser over CDP.* Node 22 ships a global `WebSocket` and a
 global `fetch` (both verified present in this environment). The Chrome
 DevTools Protocol is a JSON-over-WebSocket protocol. A headless Chromium
 launched with `--remote-debugging-port` can be driven from `node:child_process`
-plus those two globals with no packages at all. This replaces Playwright *and*
-jsdom, and it tests against a real DOM rather than a simulation of one — which
-is strictly better fidelity. The cost is writing the CDP client, which is a
+plus those two globals with no packages at all. This could replace Playwright
+(it was also proposed for jsdom, see the note above), and it tests against a
+real DOM rather than a simulation of one — which is strictly better fidelity. The cost is writing the CDP client, which is a
 few hundred lines for the subset we need (navigate, evaluate, query, click,
 screenshot), plus the browser binary becoming a tool dependency.
 
@@ -547,8 +552,8 @@ are listed one file per manifest in `code/specs/data/vitest-legacy/` and
 that list may only shrink, so new packages cannot adopt the old tooling while
 migration waves proceed. B06b also adds the host-port rule (no direct
 filesystem, clock, environment or DOM access in reusable code, reached
-through the TypeScript capability lane of D21a) and the requirements the
-simulated DOM must meet to replace `jsdom`.
+through the TypeScript capability lane of D21a; for the DOM, BR04's `DomPort`)
+and the DOM usage that has to be covered to replace `jsdom`.
 
 **Phase 2 — Python, Ruby, Elixir test tooling.** `pytest` → `unittest`;
 `pytest-cov` → `trace`/`sys.monitoring`; `simplecov` → `Coverage`;
@@ -559,8 +564,9 @@ simulated DOM must meet to replace `jsdom`.
 first (small, total), then `toml`, then `serde_json`/`serde` as its own
 project.
 
-**Phase 4 — Browser and UI.** CDP client to replace `jsdom` and Playwright;
-React → mosaic.
+**Phase 4 — Browser and UI.** A real-browser tier without Playwright (a CDP
+client is one option); React → mosaic. Replacing `jsdom` is not part of this
+phase: it is [BR04](BR04-repo-owned-dom.md) (revised 2026-12-25).
 
 **Phase 5 — Tier 3 decisions.** Record the accepted set; revisit nothing
 unless an advisory forces it.

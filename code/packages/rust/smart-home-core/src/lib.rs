@@ -1490,6 +1490,13 @@ pub enum CommandStatus {
     Rejected,
     TimedOut,
     Failed,
+    /// The command was authorized and recorded, but nothing carried it to a
+    /// device: no integration is connected on the path that took it.
+    ///
+    /// This is neither "accepted" (no one accepted it) nor "failed" (no
+    /// device or bridge was asked). A reader must not infer that device state
+    /// changed, and it counts as a failure so that audits surface it.
+    NotDispatched,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1511,7 +1518,10 @@ impl CommandStatus {
     }
 
     pub fn is_failure(self) -> bool {
-        matches!(self, Self::Rejected | Self::TimedOut | Self::Failed)
+        matches!(
+            self,
+            Self::Rejected | Self::TimedOut | Self::Failed | Self::NotDispatched
+        )
     }
 
     pub fn timed_out(self) -> bool {
@@ -4172,6 +4182,8 @@ mod tests {
         assert!(timed_out.is_failure());
         assert!(timed_out.timed_out());
         assert!(CommandStatus::Failed.is_failure());
+        assert!(CommandStatus::NotDispatched.is_failure());
+        assert!(!CommandStatus::NotDispatched.is_accepted());
         assert!(!CommandStatus::Failed.timed_out());
     }
 

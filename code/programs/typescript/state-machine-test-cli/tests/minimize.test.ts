@@ -1,5 +1,5 @@
 /**
- * Tests for DFA minimization (Hopcroft's algorithm).
+ * Tests for DFA minimization (partition refinement).
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";

@@ -82,6 +82,9 @@ println!("{}", out.part_map_json);
   `ErrorKind::UnboundName` (UI29 §3.4). Literal positions (`true`/`false`,
   `KEYWORD_LITERAL_PROPS`), `For`/`If`/`Else` props and component call sites
   are exempt. Without an interface the check is skipped.
+- A `For` takes `each:`, `as:` and `index:` at most once each. A repeat is
+  `ErrorKind::InvalidPrimitiveUsage`, reported once per prop with its count
+  (UI29 §3.1, #22424).
 
 ## Running tests
 

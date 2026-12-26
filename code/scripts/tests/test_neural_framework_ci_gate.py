@@ -169,6 +169,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         env.update(
             EVENT_NAME="workflow_dispatch",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
@@ -247,6 +248,47 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                     completed.stdout + completed.stderr,
                 )
 
+        # A selected Windows split is held to the same rule on its own: every
+        # Windows shard is part of the aggregate, so a failed, cancelled or
+        # skipped shard must fail the gate even when Linux was not split.
+        env.update(PR_SHARDED="false")
+        for windows_sharded, build_result, accepted in build_cases:
+            with self.subTest(windows_pr_sharded=windows_sharded, build=build_result):
+                env.update(
+                    WINDOWS_PR_SHARDED=windows_sharded,
+                    BUILD_RESULT=build_result,
+                    NEURAL_FRAMEWORK_REQUIRED="false",
+                    NEURAL_FRAMEWORK_RESULT="skipped",
+                )
+                completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
+                    [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    completed.returncode == 0,
+                    accepted,
+                    completed.stdout + completed.stderr,
+                )
+
+        # The production shell has no default: a missing detector output is
+        # an unbound variable under `set -u`, never an implicit "false".
+        missing = {key: value for key, value in env.items() if key != "WINDOWS_PR_SHARDED"}
+        missing.update(BUILD_RESULT="success")
+        completed = subprocess.run(  # nosec B603: fixed shell, checked-in script
+            [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+            env=missing,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("WINDOWS_PR_SHARDED", completed.stderr)
+
     @unittest.skipUnless(shutil.which("bash"), "roll-up uses Bash, available on CI")
     def test_actual_rollup_requires_selected_safex_profile(self) -> None:
         script = textwrap.dedent(self.rollup.split("        run: |\n", 1)[1])
@@ -270,6 +312,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             SAFEX_PROFILE_REQUIRED="false",
             SAFEX_PROFILE_RESULT="skipped",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
@@ -353,6 +396,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             SAFEX_PROFILE_REQUIRED="false",
             SAFEX_PROFILE_RESULT="skipped",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
         )
         # (adj, conformance, source registry, consumer result, accepted)
         cases = (

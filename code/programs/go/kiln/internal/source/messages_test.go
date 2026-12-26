@@ -89,7 +89,7 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 		for _, u := range texts {
 			check(errUnsupportedMode(s, u).Error(), fmt.Errorf("%q: unsupported git mode %s", short(s), u).Error())
 			check(errReservedName(s, u).Error(), fmt.Errorf("path %q: reserved Windows device name %q", s, u).Error())
-			check(wrapGit(s, cause, u).Error(), fmt.Errorf("git %s: %w: %s", s, cause, u).Error())
+			check(wrapGit(s, cause, u).Error(), fmt.Errorf("git %s: %w: %q", s, cause, u).Error())
 		}
 		// The cause's own text may be anything; %w pastes it unquoted.
 		inner := errors.New(s)
@@ -127,7 +127,7 @@ func TestMessagesMatchTheFmtOutput(t *testing.T) {
 		check(wrapTimedOut(d, cause).Error(), fmt.Errorf("timed out after %v: %w", d, cause).Error())
 		// git.go wraps the timed-out error again: check the nested text.
 		check(wrapGit("fsck", wrapTimedOut(d, cause), "stderr: x").Error(),
-			fmt.Errorf("git %s: %w: %s", "fsck", fmt.Errorf("timed out after %v: %w", d, cause), "stderr: x").Error())
+			fmt.Errorf("git %s: %w: %q", "fsck", fmt.Errorf("timed out after %v: %w", d, cause), "stderr: x").Error())
 	}
 	t.Logf("%d byte-for-byte checks", checks)
 }
@@ -150,9 +150,9 @@ func TestWrappedUnwrapsLikeFmt(t *testing.T) {
 		{"wrapOpenRootComponent", wrapOpenRootComponent("x", syscall.ELOOP), fmt.Errorf("open root component %q: %w", "x", syscall.ELOOP)},
 		{"wrapOpenInput", wrapOpenInput("p", syscall.ENOENT), fmt.Errorf("open input %q: %w", "p", syscall.ENOENT)},
 		{"wrapTimedOut", timedOut, oldTimedOut},
-		{"wrapGit", wrapGit("status", inner, "e"), fmt.Errorf("git %s: %w: %s", "status", inner, "e")},
-		{"wrapGit(timedOut)", wrapGit("fsck", timedOut, "e"), fmt.Errorf("git %s: %w: %s", "fsck", oldTimedOut, "e")},
-		{"wrapGit(ctx)", wrapGit("fsck", wrapTimedOut(time.Second, context.DeadlineExceeded), ""), fmt.Errorf("git %s: %w: %s", "fsck", fmt.Errorf("timed out after %v: %w", time.Second, context.DeadlineExceeded), "")},
+		{"wrapGit", wrapGit("status", inner, "e"), fmt.Errorf("git %s: %w: %q", "status", inner, "e")},
+		{"wrapGit(timedOut)", wrapGit("fsck", timedOut, "e"), fmt.Errorf("git %s: %w: %q", "fsck", oldTimedOut, "e")},
+		{"wrapGit(ctx)", wrapGit("fsck", wrapTimedOut(time.Second, context.DeadlineExceeded), ""), fmt.Errorf("git %s: %w: %q", "fsck", fmt.Errorf("timed out after %v: %w", time.Second, context.DeadlineExceeded), "")},
 	} {
 		if c.got.Error() != c.old.Error() {
 			t.Errorf("%s: text %q, fmt's %q", c.name, c.got, c.old)

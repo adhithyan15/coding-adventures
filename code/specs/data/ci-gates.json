@@ -37,6 +37,7 @@
         "code/specs/SAFEX03-rust-checked-compilation.md",
         "code/specs/SAFEX04-rust-boolean-execution.md",
         "code/specs/SAFEX05-rust-language-evidence.md",
+        "code/specs/SAFEX09-source-bound-helper-receipts.md",
         "code/specs/SAFEX10-independent-source-language-oracle.md",
         "code/specs/SAFEX13-rust-compile-diagnostics.md",
         "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",

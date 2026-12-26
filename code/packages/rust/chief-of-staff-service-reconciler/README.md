@@ -13,7 +13,9 @@ network, clock, or random access itself.
 A stale heartbeat stops the host and marks it `Restarting`; the exit that
 follows is relaunched whatever its exit code (D18R R2b), so `on-failure` does not
 mistake the clean exit caused by the stop for a deliberate one. The relaunch is
-charged to the restart budget once, like any other restart.
+charged to the restart budget once, like any other restart. A supervisor may
+take several ticks to stop a host; the ticks that see it `Stopping` keep the
+`Restarting` mark.
 
 Each host tick performs at most one supervisor mutation. Transitional state is
 claimed with CAS before that mutation, making concurrent operator edits and

@@ -57,16 +57,19 @@ type ehOpt struct {
 
 // ehRun is what a run left.
 type ehRun struct {
-	t       *testing.T
-	f       *sandboxFixture
-	res     exechead.Result
-	file    *exechead.File
-	hdr     exechead.Header
-	stdout  string
-	stderr  string
-	exit    int
-	elapsed time.Duration
-	bin     string // the probe binary in the checkout ({bin} in a script)
+	t      *testing.T
+	f      *sandboxFixture
+	res    exechead.Result
+	file   *exechead.File
+	hdr    exechead.Header
+	stdout string
+	stderr string
+	exit   int
+	// straceStderr is the tracer's own standard error (the step's is stderr):
+	// how a test tells that strace itself failed.
+	straceStderr string
+	elapsed      time.Duration
+	bin          string // the probe binary in the checkout ({bin} in a script)
 }
 
 // ehKernel is `uname -r`.
@@ -207,6 +210,7 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 	outR.Close()
 	errR.Close()
 	r.elapsed = time.Since(start)
+	r.straceStderr = strErr.String()
 	if ee, ok := waitErr.(*exec.ExitError); ok {
 		r.exit = ee.ExitCode()
 	}

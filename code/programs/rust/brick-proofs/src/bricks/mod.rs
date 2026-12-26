@@ -6,11 +6,13 @@
 use crate::kit::BrickProof;
 
 pub mod ripple_adder;
+pub mod vga_timing;
 
 /// Every brick, in file-name order.
 #[rustfmt::skip]
 pub fn all() -> Vec<Box<dyn BrickProof>> {
     vec![
         Box::new(ripple_adder::Brick),
+        Box::new(vga_timing::Brick),
     ]
 }

@@ -83,8 +83,8 @@
 %   This page allows widening because its type-defining sentences are ordinary
 %   prose. Two tables probed alongside it are NOT convertible for exactly the
 %   opposite reason: `language/idiom-meaning.adj` and
-%   `physics/energy-form-family.adj` carry the grouping in a HEADING, which no
-%   widening can reach.
+%   `physics/energy-form-family.adj` carry the grouping in a HEADING or a list,
+%   which no widening can reach.
 %
 % THE OLD HEADER ALREADY CONTAINED THE DEFECT, IN PROSE. Its saddle entry quoted
 % "This joint allows the thumb to flex and extend..." and then explained, in a

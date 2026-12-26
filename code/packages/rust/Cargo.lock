@@ -123,6 +123,8 @@ dependencies = [
 name = "adjudication-audit-trail"
 version = "0.3.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "serde",
  "serde_json",
 ]
@@ -1877,6 +1879,7 @@ name = "cdcl-sat"
 version = "0.3.2"
 dependencies = [
  "drat-check",
+ "lrat-check",
 ]
 
 [[package]]
@@ -2302,6 +2305,7 @@ name = "chief-of-staff-daemon-credential"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-policy",
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_zeroize",
  "libc",
  "windows-sys 0.52.0",
@@ -6556,6 +6560,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialogue-quest-vm"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7958,6 +7971,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-io"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+]
+
+[[package]]
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
@@ -7986,6 +8009,14 @@ dependencies = [
  "hardware-vm",
  "hnl-bricks-mem",
  "hnl-builder",
+]
+
+[[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -8261,6 +8292,7 @@ dependencies = [
  "hnl-aig",
  "hnl-builder",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
@@ -8665,6 +8697,9 @@ dependencies = [
 name = "image-codec-gif"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "drat-check",
  "paint-instructions",
  "pixel-container",
 ]
@@ -8927,6 +8962,7 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-bricks-mem",
  "hnl-builder",
  "hw-proof",
@@ -10013,6 +10049,10 @@ name = "loss-functions"
 version = "0.1.0"
 
 [[package]]
+name = "lrat-check"
+version = "0.1.0"
+
+[[package]]
 name = "lsm-tree"
 version = "0.1.0"
 dependencies = [
@@ -10882,6 +10922,7 @@ dependencies = [
 name = "mosaic-package-manifest"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "regex",
  "regex-engine",
@@ -10970,6 +11011,7 @@ dependencies = [
  "directed-graph",
  "grammar-tools",
  "lexer",
+ "moslayout-compiler",
  "parser",
  "serde",
  "serde_json",
@@ -16382,6 +16424,7 @@ dependencies = [
  "iir-refinement-pass",
  "interpreter-ir",
  "jit-core",
+ "jit-loader-macos",
  "libc",
  "tempfile",
  "twig-ir-compiler",
@@ -16666,6 +16709,16 @@ dependencies = [
 [[package]]
 name = "udp-client"
 version = "0.1.0"
+
+[[package]]
+name = "ui2d-hud-layout"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-render-list",
+]
 
 [[package]]
 name = "unescaper"
