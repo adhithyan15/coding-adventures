@@ -44,10 +44,17 @@
  *     What:  r=read, w=write, x=execute, X=execute if directory or already executable,
  *            s=setuid/setgid, t=sticky bit
  *
+ * === Safety ===
+ *
+ * A link named on the command line is followed, as GNU chmod does. A link
+ * *found* while walking a tree is skipped: following it would change files
+ * outside the tree the user named (CWE-59). Each file is pinned, inspected
+ * and changed through one handle (`safe-fs.ts`), so it cannot be swapped for
+ * a link in between (CWE-367).
+ *
  * @module chmod
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -55,7 +62,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands, refuseWhileUnsafe } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { createNodeFs } from "./node-safe-fs.js";
+import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -88,6 +97,8 @@ export interface ChmodOptions {
   changes: boolean;
   /** Suppress most error messages (-f). */
   silent: boolean;
+  /** Bits a mode with no `ugoa` leaves alone, as in `chmod +w`. */
+  umask?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -237,7 +248,8 @@ export function parseSymbolicMode(modeStr: string): SymbolicClause[] {
 export function applySymbolicClause(
   currentMode: number,
   clause: SymbolicClause,
-  isDirectory: boolean
+  isDirectory: boolean,
+  umask = 0
 ): number {
   let mode = currentMode;
 
@@ -290,6 +302,10 @@ export function applySymbolicClause(
           break;
       }
     }
+
+    // With no "who", the umask says which permissions may not be touched:
+    // under umask 022, "+w" means "u+w", not world-writable.
+    bits &= ~(umask & 0o777);
 
     // --- Step 2: Apply the operation -----------------------------------
 
@@ -345,12 +361,14 @@ export function applySymbolicClause(
 export function calculateMode(
   modeStr: string,
   currentMode: number,
-  isDirectory: boolean
+  isDirectory: boolean,
+  umask = 0
 ): number {
   // Try octal first -- it's simpler.
   const octal = parseOctalMode(modeStr);
   if (octal !== null) {
-    return octal;
+    // GNU keeps a directory's set-id bits unless the mode spells them out.
+    return isDirectory ? octal | (currentMode & 0o6000) : octal;
   }
 
   // Parse as symbolic mode.
@@ -358,9 +376,11 @@ export function calculateMode(
 
   // Apply each clause in sequence.
   let mode = currentMode;
-  for (const clause of clauses) {
-    mode = applySymbolicClause(mode, clause, isDirectory);
-  }
+  const texts = modeStr.split(",");
+  clauses.forEach((clause, i) => {
+    const implicit = /^[+\-=]/.test(texts[i]);
+    mode = applySymbolicClause(mode, clause, isDirectory, implicit ? umask : 0);
+  });
 
   return mode;
 }
@@ -395,34 +415,47 @@ export function formatMode(mode: number): string {
   return "0" + (mode & 0o7777).toString(8).padStart(3, "0");
 }
 
-/**
- * Apply a mode change to a single file or directory.
- *
- * @param filePath  Path to the file.
- * @param modeStr   Mode specification (octal or symbolic).
- * @param opts      chmod options.
- * @returns         The result of the operation.
- * @throws          If the file doesn't exist or can't be modified.
- */
-export function chmodFile(
+/** Change the mode of one pinned object. */
+function chmodPinned(
+  pinned: Pinned,
   filePath: string,
   modeStr: string,
   opts: ChmodOptions
 ): ChmodResult {
-  const stat = fs.statSync(filePath);
-  const oldMode = stat.mode & 0o7777; // Extract just the permission bits.
-  const isDirectory = stat.isDirectory();
-
-  const newMode = calculateMode(modeStr, oldMode, isDirectory);
+  const info = pinned.info();
+  const oldMode = info.mode;
+  const newMode = calculateMode(modeStr, oldMode, info.kind === "dir", opts.umask ?? 0o022);
   const changed = oldMode !== newMode;
-
   if (changed) {
-    fs.chmodSync(filePath, newMode);
+    pinned.chmod(newMode);
   }
-
   const message = `mode of '${filePath}' changed from ${formatMode(oldMode)} to ${formatMode(newMode)}`;
-
   return { filePath, oldMode, newMode, changed, message };
+}
+
+/** Pin a command-line operand. Its own links are followed. */
+function pinOperand(fs: SafeFs, filePath: string): Pinned {
+  const { parent, name, mustBeDir } = splitOperand(filePath);
+  const pinned = using(fs.openDir(parent), (dir) => dir.pin(name, true));
+  if (mustBeDir && pinned.info().kind !== "dir") {
+    pinned.close();
+    throw new Error(`'${filePath}' is not a directory`);
+  }
+  return pinned;
+}
+
+/**
+ * Apply a mode change to a single file or directory.
+ *
+ * @throws  If the file doesn't exist or can't be modified.
+ */
+export function chmodFile(
+  fs: SafeFs,
+  filePath: string,
+  modeStr: string,
+  opts: ChmodOptions
+): ChmodResult {
+  return using(pinOperand(fs, filePath), (pinned) => chmodPinned(pinned, filePath, modeStr, opts));
 }
 
 // ---------------------------------------------------------------------------
@@ -430,48 +463,48 @@ export function chmodFile(
 // ---------------------------------------------------------------------------
 
 /**
- * Apply a mode change recursively to a directory tree.
+ * Apply a mode change to a tree, directory first, skipping every link found
+ * inside it.
  *
- * This walks the directory tree depth-first, applying the mode
- * change to every file and directory encountered.
- *
- * @param dirPath  Path to the directory.
- * @param modeStr  Mode specification.
- * @param opts     chmod options.
- * @returns        Array of results for each file/directory processed.
+ * @param onError  Told of each entry that fails. By default the first failure
+ *                 is thrown, unless `opts.silent`.
  */
 export function chmodRecursive(
+  fs: SafeFs,
   dirPath: string,
   modeStr: string,
-  opts: ChmodOptions
+  opts: ChmodOptions,
+  onError: (err: unknown) => void = (err) => {
+    if (!opts.silent) throw err;
+  }
 ): ChmodResult[] {
   const results: ChmodResult[] = [];
 
-  // Apply to the directory itself first.
-  try {
-    results.push(chmodFile(dirPath, modeStr, opts));
-  } catch (err) {
-    if (!opts.silent) throw err;
-  }
-
-  // Then recurse into contents.
-  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-
-    if (entry.isDirectory()) {
-      // Recurse into subdirectories.
-      results.push(...chmodRecursive(fullPath, modeStr, opts));
-    } else {
-      try {
-        results.push(chmodFile(fullPath, modeStr, opts));
-      } catch (err) {
-        if (!opts.silent) throw err;
-      }
+  const visit = (pinned: Pinned, label: string): void => {
+    try {
+      results.push(chmodPinned(pinned, label, modeStr, opts));
+    } catch (err) {
+      onError(err);
     }
-  }
+    if (pinned.info().kind !== "dir") return;
+    try {
+      using(pinned.openDir(), (dir) => {
+        for (const name of dir.list()) {
+          try {
+            using(dir.pin(name, false), (child) => {
+              if (child.info().kind !== "symlink") visit(child, path.posix.join(label, name));
+            });
+          } catch (err) {
+            onError(err);
+          }
+        }
+      });
+    } catch (err) {
+      onError(err);
+    }
+  };
 
+  using(pinOperand(fs, dirPath), (pinned) => visit(pinned, dirPath));
   return results;
 }
 
@@ -506,8 +539,12 @@ function main(): void {
     process.exit(0);
   }
 
-  // Switched off until its handling of files is safe.
-  if (refuseWhileUnsafe("chmod")) return;
+
+  const refused = unsupportedOption(givenFlags(result), { reference: "--reference" });
+  if (refused !== null) {
+    process.stderr.write(`chmod: ${refused}\n`);
+    process.exit(2);
+  }
 
   const flags = flagValues(result);
   const args = operands(result);
@@ -520,18 +557,32 @@ function main(): void {
     verbose: flags.verbose || false,
     changes: flags.changes || false,
     silent: flags.silent || false,
+    umask: process.umask(),
   };
 
   let exitCode = 0;
+  const report = (err: unknown): void => {
+    if (!opts.silent) process.stderr.write(`chmod: ${(err as Error).message}\n`);
+    exitCode = 1;
+  };
+  let fs: SafeFs;
+  try {
+    // A bad mode is reported once, before anything is changed.
+    calculateMode(modeStr, 0, false);
+    fs = createNodeFs(process.platform);
+  } catch (err: unknown) {
+    process.stderr.write(`chmod: ${(err as Error).message.replace(/^chmod: /, "")}\n`);
+    process.exit(1);
+  }
 
   for (const filePath of files) {
     try {
       let results: ChmodResult[];
 
       if (opts.recursive) {
-        results = chmodRecursive(filePath, modeStr, opts);
+        results = chmodRecursive(fs, filePath, modeStr, opts, report);
       } else {
-        results = [chmodFile(filePath, modeStr, opts)];
+        results = [chmodFile(fs, filePath, modeStr, opts)];
       }
 
       for (const r of results) {
@@ -542,12 +593,7 @@ function main(): void {
         }
       }
     } catch (err: unknown) {
-      if (!opts.silent) {
-        if (err instanceof Error) {
-          process.stderr.write(`chmod: ${err.message}\n`);
-        }
-      }
-      exitCode = 1;
+      report(err);
     }
   }
 

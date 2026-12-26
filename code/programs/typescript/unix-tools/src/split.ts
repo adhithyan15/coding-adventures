@@ -41,10 +41,20 @@
  *
  * These modes are mutually exclusive.
  *
+ * === Safety ===
+ *
+ *     split xaa            refused: output "xaa" is the input
+ *     split < xaa          refused the same way
+ *     xab -> ~/.profile    refused: an output is never a link
+ *
+ * Every output is checked before the first is written, and checked again on
+ * the open file before it is truncated. Files are reached through an injected
+ * `SafeFs` (`safe-fs.ts`).
+ *
  * @module split
  */
 
-import * as fs from "node:fs";
+import { readFileSync, fstatSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,7 +62,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands, refuseWhileUnsafe } from "./unix-parser.js";
+import { Parser, flagValues, operands } from "./unix-parser.js";
+import { createNodeFs } from "./node-safe-fs.js";
+import { type File, type Info, type SafeFs, sameFile, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -354,6 +366,127 @@ export function splitByChunks(
 }
 
 // ---------------------------------------------------------------------------
+// Business Logic: read the input, write the pieces.
+// ---------------------------------------------------------------------------
+
+/** The input: its bytes, and which file they came from. */
+export interface SplitInput {
+  readonly info: Pick<Info, "dev" | "ino">;
+  readonly content: Buffer;
+}
+
+/** Read a named input through the capability. */
+export function readInput(fs: SafeFs, filePath: string): SplitInput {
+  const { parent, name } = splitOperand(filePath);
+  return using(fs.openDir(parent), (dir) =>
+    using(dir.openRead(name, true), (file: File) => {
+      const info = file.info();
+      if (info.kind !== "file") throw new Error(`'${filePath}' is not a regular file`);
+      const parts: Buffer[] = [];
+      const buffer = new Uint8Array(65536);
+      for (let n = file.read(buffer); n > 0; n = file.read(buffer)) {
+        parts.push(Buffer.from(buffer.slice(0, n)));
+      }
+      return { info, content: Buffer.concat(parts) };
+    })
+  );
+}
+
+/**
+ * Write each chunk to its file, never over the input and never through a
+ * link.
+ *
+ * @param created  Told each name just before it is written.
+ */
+export function writeChunks(
+  fs: SafeFs,
+  input: SplitInput,
+  chunks: Array<[string, Uint8Array]>,
+  umask: number,
+  created: (filename: string) => void = () => {}
+): void {
+  const refuseInput = (info: Info | null, filename: string): void => {
+    if (info !== null && sameFile(info, input.info as Info)) {
+      throw new Error(`'${filename}' would overwrite input; aborting`);
+    }
+  };
+  const inDirectory = (filename: string, body: (dir: ReturnType<SafeFs["openDir"]>, name: string) => void) => {
+    const { parent, name, mustBeDir } = splitOperand(filename);
+    if (mustBeDir || name === ".") throw new Error(`'${filename}' is not a file name`);
+    using(fs.openDir(parent), (dir) => body(dir, name));
+  };
+
+  // First pass: look at every name, so a refusal leaves nothing half done.
+  for (const [filename] of chunks) {
+    inDirectory(filename, (dir, name) => {
+      const existing = dir.lstat(name);
+      if (existing === null) return;
+      refuseInput(dir.stat(name), filename);
+      if (existing.kind !== "file") throw new Error(`'${filename}' is not a regular file`);
+    });
+  }
+
+  for (const [filename, content] of chunks) {
+    created(filename);
+    inDirectory(filename, (dir, name) => {
+      const { file, created: isNew } = dir.openWrite(name);
+      using(file, () => {
+        const info = file.info();
+        refuseInput(info, filename);
+        if (info.kind !== "file") throw new Error(`'${filename}' is not a regular file`);
+        file.truncate();
+        file.write(content);
+        if (isNew) file.chmod(0o666 & ~umask);
+      });
+    });
+  }
+}
+
+/** A count on the command line: a whole, positive number. */
+export function parseCount(text: string, what: string): number {
+  const value = /^[0-9]+$/.test(text) ? Number(text) : 0;
+  if (!(value > 0 && Number.isSafeInteger(value))) {
+    throw new Error(`invalid ${what}: '${text}'`);
+  }
+  return value;
+}
+
+/**
+ * The chunks the flags ask for.
+ *
+ * Lines are cut as bytes (latin1 maps each byte to one character and back),
+ * so data that is not UTF-8 is not rewritten, and no newline is invented at
+ * the end of a file that had none.
+ */
+export function planChunks(
+  content: Buffer,
+  flags: Readonly<Record<string, any>>,
+  prefix: string,
+  suffixOpts: SuffixOptions
+): Array<[string, Buffer]> {
+  if (suffixOpts.additionalSuffix.includes("/")) {
+    throw new Error(`invalid suffix '${suffixOpts.additionalSuffix}', contains directory separator`);
+  }
+  parseCount(String(suffixOpts.suffixLength), "suffix length");
+  if (flags.bytes !== undefined && flags.bytes !== null) {
+    const byteCount = parseByteSize(flags.bytes);
+    parseCount(String(byteCount), "number of bytes");
+    return splitByBytes(content, byteCount, prefix, suffixOpts);
+  }
+  if (flags.number !== undefined && flags.number !== null) {
+    const numChunks = parseCount(flags.number, "number of chunks");
+    return splitByChunks(content, numChunks, prefix, suffixOpts);
+  }
+  const lineCount = parseCount(String(flags.lines ?? 1000), "number of lines");
+  const lines = splitByLines(content.toString("latin1"), lineCount, prefix, suffixOpts);
+  const unterminated = content.length > 0 && content[content.length - 1] !== 0x0a;
+  return lines.map(([name, text], i) => [
+    name,
+    Buffer.from(unterminated && i === lines.length - 1 ? text.slice(0, -1) : text, "latin1"),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
 // Main: parse args via CLI Builder, then split the file.
 // ---------------------------------------------------------------------------
 
@@ -384,9 +517,6 @@ function main(): void {
     process.exit(0);
   }
 
-  // Switched off until its handling of files is safe.
-  if (refuseWhileUnsafe("split")) return;
-
   const flags = flagValues(result);
   // The spec supplies both defaults, "-" and "x".
   const args = operands(result);
@@ -401,41 +531,20 @@ function main(): void {
   };
 
   try {
-    // Read input file (or stdin).
-    let content: Buffer;
-
-    if (filePath === "-") {
-      content = fs.readFileSync(0); // stdin
-    } else {
-      content = fs.readFileSync(filePath);
-    }
-
-    // Determine split mode and execute.
-    let chunks: Array<[string, Buffer | string]>;
-
-    if (flags.bytes) {
-      const byteCount = parseByteSize(flags.bytes);
-      chunks = splitByBytes(content, byteCount, prefix, suffixOpts);
-    } else if (flags.number) {
-      const numChunks = parseInt(flags.number, 10);
-      chunks = splitByChunks(content, numChunks, prefix, suffixOpts);
-    } else {
-      // Default: split by lines.
-      const lineCount = flags.lines ?? 1000;
-      const textContent = content.toString("utf-8");
-      chunks = splitByLines(textContent, lineCount, prefix, suffixOpts);
-    }
-
-    // Write output files.
-    for (const [filename, chunkContent] of chunks) {
-      if (flags.verbose) {
-        process.stderr.write(`creating file '${filename}'\n`);
-      }
-      fs.writeFileSync(filename, chunkContent);
-    }
+    const fs = createNodeFs(process.platform);
+    // Standard input is described by its descriptor, so that
+    // `split < xaa` still knows that xaa is its input.
+    const input: SplitInput =
+      filePath === "-"
+        ? { info: fstatSync(0, { bigint: true }), content: readFileSync(0) }
+        : readInput(fs, filePath);
+    const chunks = planChunks(input.content, flags, prefix, suffixOpts);
+    writeChunks(fs, input, chunks, process.umask(), (filename) => {
+      if (flags.verbose) process.stderr.write(`creating file '${filename}'\n`);
+    });
   } catch (err: unknown) {
     if (err instanceof Error) {
-      process.stderr.write(`split: ${err.message}\n`);
+      process.stderr.write(`split: ${err.message.replace(/^split: /, "")}\n`);
     }
     process.exit(1);
   }

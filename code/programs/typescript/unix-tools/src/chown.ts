@@ -41,10 +41,16 @@
  * files to a group they belong to. Our implementation handles the
  * permission errors gracefully.
  *
+ * === Safety ===
+ *
+ * Run as root, a chown that follows a link hands a stranger any file on the
+ * machine. So `-R` follows no link at all (it changes the owner of the link
+ * itself), and each object is pinned before it is inspected and changed
+ * (`safe-fs.ts`). IDs are matched whole: "12abc" is an error, not 12.
+ *
  * @module chown
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,7 +58,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands, refuseWhileUnsafe } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { createNodeFs } from "./node-safe-fs.js";
+import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -170,13 +178,14 @@ export function parseOwnerSpec(spec: string): OwnerSpec {
 /**
  * Parse a single ID string (numeric) into a number.
  *
- * @param idStr  The ID string to parse.
- * @returns      The numeric ID.
- * @throws       If the string is not a valid number.
+ * The whole string must be digits, and 4294967295 is refused because the
+ * kernel reads it as -1, "leave unchanged".
+ *
+ * @throws  If the string is not a valid ID.
  */
 function parseId(idStr: string): number {
-  const id = parseInt(idStr, 10);
-  if (isNaN(id) || id < 0) {
+  const id = /^[0-9]+$/.test(idStr) ? Number(idStr) : NaN;
+  if (!(id < 4294967295)) {
     throw new Error(`chown: invalid user or group: '${idStr}'`);
   }
   return id;
@@ -208,57 +217,29 @@ export interface ChownResult {
   error: boolean;
 }
 
-/**
- * Change the ownership of a single file.
- *
- * This function stats the file to get current ownership, calculates
- * the new ownership based on the spec (keeping unchanged values),
- * and applies the change using fs.chownSync or fs.lchownSync.
- *
- * @param filePath  Path to the file.
- * @param spec      Parsed ownership specification.
- * @param opts      chown options.
- * @returns         The result of the operation.
- */
-export function chownFile(
-  filePath: string,
-  spec: OwnerSpec,
-  opts: ChownOptions
-): ChownResult {
+/** Change the owner of one pinned object. */
+function chownPinned(pinned: Pinned, filePath: string, spec: OwnerSpec): ChownResult {
   // --- Step 1: Get current ownership -----------------------------------
 
-  const stat = opts.noDereference
-    ? fs.lstatSync(filePath)
-    : fs.statSync(filePath);
-
-  const oldUid = stat.uid;
-  const oldGid = stat.gid;
+  const { uid: oldUid, gid: oldGid } = pinned.info();
 
   // --- Step 2: Calculate new ownership ---------------------------------
   // If the spec doesn't specify a uid or gid, keep the current value.
 
   const newUid = spec.uid !== null ? spec.uid : oldUid;
   const newGid = spec.gid !== null ? spec.gid : oldGid;
-
   const changed = oldUid !== newUid || oldGid !== newGid;
+  const result = { filePath, oldUid, oldGid, newUid, newGid };
 
   // --- Step 3: Apply the change ----------------------------------------
 
   if (changed) {
     try {
-      if (opts.noDereference) {
-        fs.lchownSync(filePath, newUid, newGid);
-      } else {
-        fs.chownSync(filePath, newUid, newGid);
-      }
+      pinned.chown(newUid, newGid);
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
       return {
-        filePath,
-        oldUid,
-        oldGid,
-        newUid,
-        newGid,
+        ...result,
         changed: false,
         message: `chown: changing ownership of '${filePath}': ${errMsg}`,
         error: true,
@@ -270,16 +251,33 @@ export function chownFile(
     ? `changed ownership of '${filePath}' from ${oldUid}:${oldGid} to ${newUid}:${newGid}`
     : `ownership of '${filePath}' retained as ${oldUid}:${oldGid}`;
 
-  return {
-    filePath,
-    oldUid,
-    oldGid,
-    newUid,
-    newGid,
-    changed,
-    message,
-    error: false,
-  };
+  return { ...result, changed, message, error: false };
+}
+
+/** Pin a command-line operand, following its final link only if asked. */
+function pinOperand(fs: SafeFs, filePath: string, follow: boolean): Pinned {
+  const { parent, name, mustBeDir } = splitOperand(filePath);
+  const pinned = using(fs.openDir(parent), (dir) => dir.pin(name, follow || mustBeDir));
+  if (mustBeDir && pinned.info().kind !== "dir") {
+    pinned.close();
+    throw new Error(`'${filePath}' is not a directory`);
+  }
+  return pinned;
+}
+
+/**
+ * Change the ownership of a single file: of what a link points to, unless
+ * `opts.noDereference`.
+ */
+export function chownFile(
+  fs: SafeFs,
+  filePath: string,
+  spec: OwnerSpec,
+  opts: ChownOptions
+): ChownResult {
+  return using(pinOperand(fs, filePath, !opts.noDereference), (pinned) =>
+    chownPinned(pinned, filePath, spec)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -287,44 +285,51 @@ export function chownFile(
 // ---------------------------------------------------------------------------
 
 /**
- * Change ownership recursively for a directory tree.
- *
- * Walks the directory depth-first, applying ownership changes to
- * every file and directory encountered.
- *
- * @param dirPath  Path to the directory.
- * @param spec     Parsed ownership specification.
- * @param opts     chown options.
- * @returns        Array of results for each file/directory processed.
+ * Change ownership of a tree. No link is followed, neither the operand nor
+ * anything inside (GNU's -P, its default with -R).
  */
 export function chownRecursive(
+  fs: SafeFs,
   dirPath: string,
   spec: OwnerSpec,
-  opts: ChownOptions
+  _opts: ChownOptions
 ): ChownResult[] {
   const results: ChownResult[] = [];
 
-  // Apply to the directory itself.
-  results.push(chownFile(dirPath, spec, opts));
+  // Say so: an entry skipped in silence looks like success.
+  const failed = (label: string, err: unknown): void => {
+    results.push({
+      filePath: label,
+      oldUid: -1,
+      oldGid: -1,
+      newUid: -1,
+      newGid: -1,
+      changed: false,
+      message: `chown: cannot access '${label}': ${(err as Error).message}`,
+      error: true,
+    });
+  };
 
-  // Recurse into contents.
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dirPath, { withFileTypes: true });
-  } catch {
-    return results;
-  }
-
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-
-    if (entry.isDirectory()) {
-      results.push(...chownRecursive(fullPath, spec, opts));
-    } else {
-      results.push(chownFile(fullPath, spec, opts));
+  const visit = (pinned: Pinned, label: string): void => {
+    results.push(chownPinned(pinned, label, spec));
+    if (pinned.info().kind !== "dir") return;
+    try {
+      using(pinned.openDir(), (dir) => {
+        for (const name of dir.list()) {
+          const child = path.posix.join(label, name);
+          try {
+            using(dir.pin(name, false), (held) => visit(held, child));
+          } catch (err: unknown) {
+            failed(child, err);
+          }
+        }
+      });
+    } catch (err: unknown) {
+      failed(label, err);
     }
-  }
+  };
 
+  using(pinOperand(fs, dirPath, false), (pinned) => visit(pinned, dirPath));
   return results;
 }
 
@@ -359,10 +364,21 @@ function main(): void {
     process.exit(0);
   }
 
-  // Switched off until its handling of files is safe.
-  if (refuseWhileUnsafe("chown")) return;
 
   const flags = flagValues(result);
+  const given = givenFlags(result);
+  const refused =
+    unsupportedOption(given, { reference: "--reference" }) ??
+    (flags.recursive && flags.dereference
+      ? "--dereference with -R is not supported (see #23066)"
+      : null) ??
+    (/[^:.][:.]$/.test(String(operands(result).owner_group))
+      ? "'OWNER:' (the login group) is not supported (see #23066)"
+      : null);
+  if (refused !== null) {
+    process.stderr.write(`chown: ${refused}\n`);
+    process.exit(2);
+  }
   const args = operands(result);
 
   const ownerGroupStr = args.owner_group as string;
@@ -388,15 +404,22 @@ function main(): void {
   }
 
   let exitCode = 0;
+  let fs: SafeFs;
+  try {
+    fs = createNodeFs(process.platform);
+  } catch (err: unknown) {
+    process.stderr.write(`chown: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
 
   for (const filePath of files) {
     try {
       let results: ChownResult[];
 
       if (opts.recursive) {
-        results = chownRecursive(filePath, spec, opts);
+        results = chownRecursive(fs, filePath, spec, opts);
       } else {
-        results = [chownFile(filePath, spec, opts)];
+        results = [chownFile(fs, filePath, spec, opts)];
       }
 
       for (const r of results) {

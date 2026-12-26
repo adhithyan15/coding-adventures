@@ -20,10 +20,14 @@ import {
   ChownOptions,
   OwnerSpec,
 } from "../src/chown.js";
+import { createNodeFs } from "../src/node-safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Helpers: temp directory management and default options.
 // ---------------------------------------------------------------------------
+
+/** The real adapter: it exists on Linux only, like the tools. */
+const safeFs = process.platform === "linux" ? createNodeFs("linux") : (undefined as never);
 
 let tmpDir: string;
 
@@ -104,7 +108,7 @@ describe("parseOwnerSpec", () => {
 // chownFile: applying ownership changes.
 // ---------------------------------------------------------------------------
 
-describe("chownFile", () => {
+describe.runIf(process.platform === "linux")("chownFile", () => {
   it("should stat the file and return current ownership", () => {
     const filePath = path.join(tmpDir, "test.txt");
     fs.writeFileSync(filePath, "hello");
@@ -113,7 +117,7 @@ describe("chownFile", () => {
     const stat = fs.statSync(filePath);
     const spec: OwnerSpec = { uid: stat.uid, gid: stat.gid };
 
-    const result = chownFile(filePath, spec, defaultOpts());
+    const result = chownFile(safeFs, filePath, spec, defaultOpts());
 
     expect(result.filePath).toBe(filePath);
     expect(result.oldUid).toBe(stat.uid);
@@ -129,7 +133,7 @@ describe("chownFile", () => {
     const stat = fs.statSync(filePath);
     const spec: OwnerSpec = { uid: stat.uid, gid: stat.gid };
 
-    const result = chownFile(filePath, spec, defaultOpts());
+    const result = chownFile(safeFs, filePath, spec, defaultOpts());
 
     expect(result.message).toContain("retained");
   });
@@ -141,7 +145,7 @@ describe("chownFile", () => {
     const stat = fs.statSync(filePath);
     const spec: OwnerSpec = { uid: null, gid: stat.gid };
 
-    const result = chownFile(filePath, spec, defaultOpts());
+    const result = chownFile(safeFs, filePath, spec, defaultOpts());
 
     expect(result.newUid).toBe(stat.uid);
     expect(result.changed).toBe(false);
@@ -154,7 +158,7 @@ describe("chownFile", () => {
     const stat = fs.statSync(filePath);
     const spec: OwnerSpec = { uid: stat.uid, gid: null };
 
-    const result = chownFile(filePath, spec, defaultOpts());
+    const result = chownFile(safeFs, filePath, spec, defaultOpts());
 
     expect(result.newGid).toBe(stat.gid);
     expect(result.changed).toBe(false);
@@ -167,7 +171,7 @@ describe("chownFile", () => {
     // Try to change to a different UID -- should fail without root.
     const spec: OwnerSpec = { uid: 9999, gid: null };
 
-    const result = chownFile(filePath, spec, defaultOpts());
+    const result = chownFile(safeFs, filePath, spec, defaultOpts());
 
     // On non-root systems, this will fail with EPERM.
     expect(result.error).toBe(true);
@@ -181,7 +185,7 @@ describe("chownFile", () => {
     const stat = fs.lstatSync(filePath);
     const spec: OwnerSpec = { uid: stat.uid, gid: stat.gid };
 
-    const result = chownFile(filePath, spec, defaultOpts({ noDereference: true }));
+    const result = chownFile(safeFs, filePath, spec, defaultOpts({ noDereference: true }));
 
     expect(result.error).toBe(false);
   });
@@ -191,7 +195,7 @@ describe("chownFile", () => {
 // chownRecursive: recursive ownership changes.
 // ---------------------------------------------------------------------------
 
-describe("chownRecursive", () => {
+describe.runIf(process.platform === "linux")("chownRecursive", () => {
   it("should process directory and all contents", () => {
     // Create directory structure.
     const subDir = path.join(tmpDir, "subdir");
@@ -203,7 +207,7 @@ describe("chownRecursive", () => {
     const stat = fs.statSync(tmpDir);
     const spec: OwnerSpec = { uid: stat.uid, gid: stat.gid };
 
-    const results = chownRecursive(tmpDir, spec, defaultOpts());
+    const results = chownRecursive(safeFs, tmpDir, spec, defaultOpts());
 
     // Should have results for tmpDir, file1, subdir, file2.
     expect(results.length).toBeGreaterThanOrEqual(3);
@@ -216,7 +220,7 @@ describe("chownRecursive", () => {
     // Try to change to a different owner recursively.
     const spec: OwnerSpec = { uid: 9999, gid: null };
 
-    const results = chownRecursive(tmpDir, spec, defaultOpts());
+    const results = chownRecursive(safeFs, tmpDir, spec, defaultOpts());
 
     // Should have at least one result.
     expect(results.length).toBeGreaterThanOrEqual(1);
@@ -224,7 +228,7 @@ describe("chownRecursive", () => {
 
   it("should handle empty directories", () => {
     const spec: OwnerSpec = { uid: null, gid: null };
-    const results = chownRecursive(tmpDir, spec, defaultOpts());
+    const results = chownRecursive(safeFs, tmpDir, spec, defaultOpts());
 
     // Should have result for the directory itself.
     expect(results.length).toBe(1);

@@ -121,7 +121,7 @@
       "type": "string",
       "required": true,
       "variadic": true,
-      "variadic_min": 2
+      "variadic_min": 1
     }
   ],
   "commands": [],

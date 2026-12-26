@@ -178,44 +178,84 @@ function snapshot(dir: string = tmp): string[] {
   });
 }
 
-describe("tools that are not yet safe refuse to run (#23066)", { timeout: 60_000 }, () => {
-  /** Each of these changed the filesystem once operands reached the tool. */
-  const commands: Array<[string, string[]]> = [
-    ["chmod", ["444", "a"]],
-    ["chmod", ["-R", "000", "dir"]],
-    ["chown", ["0:0", "a"]],
-    ["chown", ["-R", "-h", "0:0", "dir"]],
-    ["cp", ["a", "b"]],
-    ["cp", ["-f", "a", "a"]],
-    ["cp", ["-R", "-f", "dir", "dir"]],
-    ["cp", ["-t", "dir", "a", "b"]],
-    ["mv", ["a", "b"]],
-    ["mv", ["-f", "a", "dir"]],
-    ["split", ["-l", "1", "a", "part-"]],
-    ["split", ["a"]],
-    // With no operand split reads standard input, and still writes files.
-    ["split", []],
+const linux = process.platform === "linux";
+
+describe.runIf(linux)("the file-changing tools act safely (#23066)", { timeout: 60_000 }, () => {
+  beforeEach(() => {
+    file("a", "one\ntwo\n");
+    file("b", "other\n");
+    fs.mkdirSync(path.join(tmp, "dir"));
+    file("dir/inside", "kept\n");
+  });
+
+  const succeed = (tool: string, args: string[]) => {
+    expect(run(tool, args)).toMatchObject({ code: 0, err: "" });
+  };
+
+  it("cp copies, with -t and after --", () => {
+    succeed("cp", ["a", "c"]);
+    succeed("cp", ["-t", "dir", "a"]);
+    succeed("cp", ["--", "b", "-rf"]);
+    expect([read("c"), read("dir/a"), read("-rf")]).toEqual(["one\ntwo\n", "one\ntwo\n", "other\n"]);
+  });
+
+  it("mv moves, with -t", () => {
+    succeed("mv", ["-t", "dir", "a", "b"]);
+    expect([exists("a"), read("dir/a"), read("dir/b")]).toEqual([false, "one\ntwo\n", "other\n"]);
+  });
+
+  it("chmod changes modes", () => {
+    succeed("chmod", ["-R", "700", "dir"]);
+    expect(fs.statSync(path.join(tmp, "dir/inside")).mode & 0o777).toBe(0o700);
+  });
+
+  it("chown to the current owner succeeds", () => {
+    succeed("chown", ["-R", "-h", `${process.getuid!()}:${process.getgid!()}`, "dir"]);
+  });
+
+  it("split writes pieces, also from standard input", () => {
+    succeed("split", ["-l", "1", "a", "part-"]);
+    expect([read("part-aa"), read("part-ab")]).toEqual(["one\n", "two\n"]);
+    succeed("split", []);
+  });
+
+  /** Commands that must change nothing: [tool, args, exit status, stderr]. */
+  const refused: Array<[string, string[], number, RegExp]> = [
+    ["cp", ["-f", "a", "a"], 1, /same file/],
+    ["cp", ["-R", "-f", "dir", "dir"], 1, /into itself/],
+    ["cp", ["a", "b", "c"], 1, /not a directory/],
+    ["cp", ["a"], 1, /missing destination/],
+    ["cp", ["-i", "a", "b"], 2, /-i is not supported/],
+    ["cp", ["-a", "dir", "d2"], 2, /-a is not supported/],
+    ["cp", ["-R", "-L", "dir", "d2"], 2, /-L with -R/],
+    ["cp", ["-T", "a", "b", "dir"], 1, /extra operand/],
+    ["mv", ["-i", "a", "b"], 2, /-i is not supported/],
+    ["mv", ["a", "a"], 1, /same file/],
+    ["mv", ["a", "b", "c"], 1, /not a directory/],
+    ["mv", ["a"], 1, /missing destination/],
+    ["chmod", ["--reference=a", "600", "b"], 2, /--reference is not supported/],
+    ["chmod", ["u+q", "a"], 1, /invalid mode/],
+    ["chown", ["12abc", "a"], 1, /invalid user/],
+    ["chown", ["0:", "a"], 2, /login group/],
+    ["chown", ["-R", "--dereference", "0", "dir"], 2, /--dereference with -R/],
+    ["split", ["-l", "0", "a"], 1, /number of lines/],
+    ["split", ["--additional-suffix=/x", "a"], 1, /separator/],
   ];
 
-  for (const [tool, args] of commands) {
+  for (const [tool, args, code, message] of refused) {
     it(`${[tool, ...args].join(" ")} changes nothing`, () => {
-      file("a", "one\ntwo\n");
-      file("b", "other\n");
-      fs.mkdirSync(path.join(tmp, "dir"));
-      file("dir/inside", "kept\n");
       const before = snapshot();
 
       const result = run(tool, args);
 
-      expect(result.code).toBe(2);
-      expect(result.err).toBe(
-        `${tool}: disabled pending safety fixes (see #23066)\n`,
-      );
-      expect(result.out).toBe("");
+      expect(result.code).toBe(code);
+      expect(result.err).toMatch(message);
       expect(snapshot()).toEqual(before);
     });
   }
+});
 
+describe("the file-changing tools answer --help and --version", { timeout: 60_000 }, () => {
   for (const tool of ["chmod", "chown", "cp", "mv", "split"]) {
     it(`${tool} still answers --help and --version`, () => {
       const help = run(tool, ["--help"]);

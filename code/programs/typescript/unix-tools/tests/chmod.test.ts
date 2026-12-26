@@ -21,10 +21,14 @@ import {
   ChmodOptions,
   SymbolicClause,
 } from "../src/chmod.js";
+import { createNodeFs } from "../src/node-safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Helpers: temp directory management and default options.
 // ---------------------------------------------------------------------------
+
+/** The real adapter: it exists on Linux only, like the tools. */
+const safeFs = process.platform === "linux" ? createNodeFs("linux") : (undefined as never);
 
 let tmpDir: string;
 
@@ -250,13 +254,13 @@ describe("formatMode", () => {
 // chmodFile: applying mode changes to files.
 // ---------------------------------------------------------------------------
 
-describe("chmodFile", () => {
+describe.runIf(process.platform === "linux")("chmodFile", () => {
   it("should change file mode with octal mode", () => {
     const filePath = path.join(tmpDir, "test.txt");
     fs.writeFileSync(filePath, "hello");
     fs.chmodSync(filePath, 0o644);
 
-    const result = chmodFile(filePath, "755", defaultOpts());
+    const result = chmodFile(safeFs, filePath, "755", defaultOpts());
 
     expect(result.changed).toBe(true);
     expect(result.newMode).toBe(0o755);
@@ -270,7 +274,7 @@ describe("chmodFile", () => {
     fs.writeFileSync(filePath, "hello");
     fs.chmodSync(filePath, 0o644);
 
-    const result = chmodFile(filePath, "u+x", defaultOpts());
+    const result = chmodFile(safeFs, filePath, "u+x", defaultOpts());
 
     expect(result.changed).toBe(true);
     expect(result.newMode).toBe(0o744);
@@ -281,7 +285,7 @@ describe("chmodFile", () => {
     fs.writeFileSync(filePath, "hello");
     fs.chmodSync(filePath, 0o644);
 
-    const result = chmodFile(filePath, "644", defaultOpts());
+    const result = chmodFile(safeFs, filePath, "644", defaultOpts());
 
     expect(result.changed).toBe(false);
     expect(result.oldMode).toBe(0o644);
@@ -293,7 +297,7 @@ describe("chmodFile", () => {
     fs.writeFileSync(filePath, "hello");
     fs.chmodSync(filePath, 0o644);
 
-    const result = chmodFile(filePath, "755", defaultOpts());
+    const result = chmodFile(safeFs, filePath, "755", defaultOpts());
 
     expect(result.message).toContain(filePath);
     expect(result.message).toContain("0644");
@@ -305,7 +309,7 @@ describe("chmodFile", () => {
 // chmodRecursive: recursive mode changes.
 // ---------------------------------------------------------------------------
 
-describe("chmodRecursive", () => {
+describe.runIf(process.platform === "linux")("chmodRecursive", () => {
   it("should change mode for directory and all contents", () => {
     // Create a directory structure.
     const subDir = path.join(tmpDir, "subdir");
@@ -316,7 +320,7 @@ describe("chmodRecursive", () => {
     fs.chmodSync(path.join(tmpDir, "file1.txt"), 0o644);
     fs.chmodSync(path.join(subDir, "file2.txt"), 0o644);
 
-    const results = chmodRecursive(tmpDir, "755", defaultOpts());
+    const results = chmodRecursive(safeFs, tmpDir, "755", defaultOpts());
 
     // Should have results for the directory, file1, subdir, and file2.
     expect(results.length).toBeGreaterThanOrEqual(3);
@@ -331,7 +335,7 @@ describe("chmodRecursive", () => {
 
   it("should suppress errors in silent mode", () => {
     // This should not throw even if a file can't be accessed.
-    const results = chmodRecursive(tmpDir, "755", defaultOpts({ silent: true }));
+    const results = chmodRecursive(safeFs, tmpDir, "755", defaultOpts({ silent: true }));
     expect(results).toBeDefined();
   });
 });

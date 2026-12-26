@@ -11,10 +11,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { copyFile, copyMultiple, CopyOptions } from "../src/cp.js";
+import { createNodeFs } from "../src/node-safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Helpers: temp directory management and default options.
 // ---------------------------------------------------------------------------
+
+/** The real adapter: it exists on Linux only, like the tools. */
+const safeFs = process.platform === "linux" ? createNodeFs("linux") : (undefined as never);
 
 let tmpDir: string;
 
@@ -40,13 +44,13 @@ afterEach(() => {
 // copyFile: basic file copy.
 // ---------------------------------------------------------------------------
 
-describe("copyFile", () => {
+describe.runIf(process.platform === "linux")("copyFile", () => {
   it("should copy a regular file to a new destination", () => {
     const src = path.join(tmpDir, "source.txt");
     const dst = path.join(tmpDir, "dest.txt");
     fs.writeFileSync(src, "hello world");
 
-    copyFile(src, dst, defaultOpts());
+    copyFile(safeFs, src, dst, defaultOpts());
 
     expect(fs.existsSync(dst)).toBe(true);
     expect(fs.readFileSync(dst, "utf-8")).toBe("hello world");
@@ -58,7 +62,7 @@ describe("copyFile", () => {
     const data = Buffer.from([0x00, 0x01, 0xff, 0xfe, 0x80]);
     fs.writeFileSync(src, data);
 
-    copyFile(src, dst, defaultOpts());
+    copyFile(safeFs, src, dst, defaultOpts());
 
     expect(Buffer.compare(fs.readFileSync(dst), data)).toBe(0);
   });
@@ -68,7 +72,7 @@ describe("copyFile", () => {
     const dst = path.join(tmpDir, "empty-copy.txt");
     fs.writeFileSync(src, "");
 
-    copyFile(src, dst, defaultOpts());
+    copyFile(safeFs, src, dst, defaultOpts());
 
     expect(fs.existsSync(dst)).toBe(true);
     expect(fs.readFileSync(dst, "utf-8")).toBe("");
@@ -78,7 +82,7 @@ describe("copyFile", () => {
     const src = path.join(tmpDir, "nonexistent.txt");
     const dst = path.join(tmpDir, "dest.txt");
 
-    expect(() => copyFile(src, dst, defaultOpts())).toThrow(
+    expect(() => copyFile(safeFs, src, dst, defaultOpts())).toThrow(
       /No such file or directory/
     );
   });
@@ -93,7 +97,7 @@ describe("copyFile", () => {
     fs.writeFileSync(src, "content");
     fs.mkdirSync(dstDir);
 
-    copyFile(src, dstDir, defaultOpts());
+    copyFile(safeFs, src, dstDir, defaultOpts());
 
     const expectedPath = path.join(dstDir, "file.txt");
     expect(fs.existsSync(expectedPath)).toBe(true);
@@ -110,7 +114,7 @@ describe("copyFile", () => {
     fs.writeFileSync(src, "new content");
     fs.writeFileSync(dst, "old content");
 
-    copyFile(src, dst, defaultOpts());
+    copyFile(safeFs, src, dst, defaultOpts());
 
     expect(fs.readFileSync(dst, "utf-8")).toBe("new content");
   });
@@ -125,7 +129,7 @@ describe("copyFile", () => {
     fs.writeFileSync(src, "new content");
     fs.writeFileSync(dst, "old content");
 
-    copyFile(src, dst, defaultOpts({ noClobber: true }));
+    copyFile(safeFs, src, dst, defaultOpts({ noClobber: true }));
 
     expect(fs.readFileSync(dst, "utf-8")).toBe("old content");
   });
@@ -135,7 +139,7 @@ describe("copyFile", () => {
     const dst = path.join(tmpDir, "dst.txt");
     fs.writeFileSync(src, "content");
 
-    copyFile(src, dst, defaultOpts({ noClobber: true }));
+    copyFile(safeFs, src, dst, defaultOpts({ noClobber: true }));
 
     expect(fs.readFileSync(dst, "utf-8")).toBe("content");
   });
@@ -150,7 +154,7 @@ describe("copyFile", () => {
     fs.writeFileSync(src, "new content");
     fs.writeFileSync(dst, "old content");
 
-    copyFile(src, dst, defaultOpts({ force: true }));
+    copyFile(safeFs, src, dst, defaultOpts({ force: true }));
 
     expect(fs.readFileSync(dst, "utf-8")).toBe("new content");
   });
@@ -164,7 +168,7 @@ describe("copyFile", () => {
     const dst = path.join(tmpDir, "dst.txt");
     fs.writeFileSync(src, "content");
 
-    const messages = copyFile(src, dst, defaultOpts({ verbose: true }));
+    const messages = copyFile(safeFs, src, dst, defaultOpts({ verbose: true }));
 
     expect(messages.length).toBe(1);
     expect(messages[0]).toContain("src.txt");
@@ -177,7 +181,7 @@ describe("copyFile", () => {
     const dst = path.join(tmpDir, "dst.txt");
     fs.writeFileSync(src, "content");
 
-    const messages = copyFile(src, dst, defaultOpts({ verbose: false }));
+    const messages = copyFile(safeFs, src, dst, defaultOpts({ verbose: false }));
 
     expect(messages).toEqual([]);
   });
@@ -192,7 +196,7 @@ describe("copyFile", () => {
     fs.mkdirSync(srcDir);
     fs.writeFileSync(path.join(srcDir, "file.txt"), "data");
 
-    expect(() => copyFile(srcDir, dst, defaultOpts())).toThrow(
+    expect(() => copyFile(safeFs, srcDir, dst, defaultOpts())).toThrow(
       /omitting directory/
     );
   });
@@ -207,7 +211,7 @@ describe("copyFile", () => {
     fs.mkdirSync(nestedDir);
     fs.writeFileSync(path.join(nestedDir, "b.txt"), "beta");
 
-    copyFile(srcDir, dstDir, defaultOpts({ recursive: true }));
+    copyFile(safeFs, srcDir, dstDir, defaultOpts({ recursive: true }));
 
     expect(fs.existsSync(path.join(dstDir, "a.txt"))).toBe(true);
     expect(fs.readFileSync(path.join(dstDir, "a.txt"), "utf-8")).toBe("alpha");
@@ -223,7 +227,7 @@ describe("copyFile", () => {
     fs.writeFileSync(path.join(srcDir, "a.txt"), "new");
     fs.writeFileSync(path.join(dstDir, "existing.txt"), "old");
 
-    copyFile(srcDir, dstDir, defaultOpts({ recursive: true, noClobber: true }));
+    copyFile(safeFs, srcDir, dstDir, defaultOpts({ recursive: true, noClobber: true }));
 
     // Destination should remain unchanged.
     expect(fs.existsSync(path.join(dstDir, "existing.txt"))).toBe(true);
@@ -235,7 +239,7 @@ describe("copyFile", () => {
 // copyMultiple: copy multiple sources into a directory.
 // ---------------------------------------------------------------------------
 
-describe("copyMultiple", () => {
+describe.runIf(process.platform === "linux")("copyMultiple", () => {
   it("should copy multiple files into a directory", () => {
     const dstDir = path.join(tmpDir, "dest");
     fs.mkdirSync(dstDir);
@@ -245,7 +249,7 @@ describe("copyMultiple", () => {
     fs.writeFileSync(src1, "alpha");
     fs.writeFileSync(src2, "beta");
 
-    copyMultiple([src1, src2], dstDir, defaultOpts());
+    copyMultiple(safeFs, [src1, src2], dstDir, defaultOpts());
 
     expect(fs.readFileSync(path.join(dstDir, "a.txt"), "utf-8")).toBe("alpha");
     expect(fs.readFileSync(path.join(dstDir, "b.txt"), "utf-8")).toBe("beta");
@@ -256,7 +260,7 @@ describe("copyMultiple", () => {
     fs.writeFileSync(src, "content");
 
     expect(() =>
-      copyMultiple([src], path.join(tmpDir, "nope"), defaultOpts())
+      copyMultiple(safeFs, [src], path.join(tmpDir, "nope"), defaultOpts())
     ).toThrow(/not a directory/);
   });
 
@@ -267,7 +271,7 @@ describe("copyMultiple", () => {
     fs.writeFileSync(target, "i am a file");
 
     expect(() =>
-      copyMultiple([src], target, defaultOpts())
+      copyMultiple(safeFs, [src], target, defaultOpts())
     ).toThrow(/not a directory/);
   });
 
@@ -280,7 +284,7 @@ describe("copyMultiple", () => {
     fs.writeFileSync(src1, "alpha");
     fs.writeFileSync(src2, "beta");
 
-    const messages = copyMultiple(
+    const messages = copyMultiple(safeFs, 
       [src1, src2],
       dstDir,
       defaultOpts({ verbose: true })

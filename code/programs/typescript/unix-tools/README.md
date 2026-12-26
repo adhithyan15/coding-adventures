@@ -85,11 +85,34 @@ Each tool has a corresponding `.json` spec file (e.g., `pwd.json`) that declarat
 3. Add a script entry in `package.json`.
 4. Update the BUILD file to run the new tool.
 
-### Switched off: chmod, chown, cp, mv, split
+### cp, mv, chmod, chown, split
 
-These refuse to run (exit 2) until their handling of files is safe; only
-`--help` and `--version` work. See #23066. `xargs` refuses `-p`, `-E`, `-L`,
-`-P`, `-s` and `-x`, and `grep` refuses `-e` and `-f`, rather than ignore them.
+These change files, so they follow the safety contract in
+`code/specs/unix-tools-roadmap.md` (#23066): a file is never copied or moved
+onto itself, no directory tree is removed to make way for another, traversal
+follows no symbolic link, and nothing is written through one.
+
+```bash
+npx tsx src/cp.ts -R docs backup       # merge; links are copied as links
+npx tsx src/mv.ts -n draft final       # never replaces "final"
+npx tsx src/chmod.ts -R u+w docs       # links inside the tree are skipped
+npx tsx src/chown.ts -R 1000:1000 docs # numeric IDs only
+npx tsx src/split.ts -l 100 log part-  # never overwrites "log"
+```
+
+They need Linux (`/proc/self/fd`); elsewhere they refuse with exit status 2
+after answering `--help` and `--version`. Options they do not implement are
+refused too: `cp -a -i -l -s --preserve --no-preserve` and `-R -L`, `mv -i`,
+`chmod --reference`, `chown --reference`, `-R --dereference` and `OWNER:`.
+`split` reads regular files and standard input, not named FIFOs or devices.
+Very deep trees can run out of file descriptors, which stops the run safely.
+
+The cores take a `SafeFs` (`src/safe-fs.ts`); `src/node-safe-fs.ts` is its one
+host implementation (a hand-written bridge, to be generated from capability
+contracts).
+
+`xargs` refuses `-p`, `-E`, `-L`, `-P`, `-s` and `-x`, and `grep` refuses `-e`
+and `-f`, rather than ignore them.
 
 `env` and `xargs` start programs directly, without a shell, so on Windows they
 cannot run shell built-ins or `.cmd` files (`xargs` still handles `echo`).

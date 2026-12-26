@@ -102,22 +102,21 @@ export function givenFlags(result: Parsed): ReadonlySet<string> {
 }
 
 // ---------------------------------------------------------------------------
-// Tools that are switched off.
+// Options a tool does not implement.
 // ---------------------------------------------------------------------------
 //
-// Some tools change files, and until their operands reached them nobody could
-// find out how: `cp -Rf` can delete its own source, and `chmod -R` follows
-// symbolic links out of the tree (issue #23066). Until that is fixed their
-// command lines refuse to run. --help and --version are answered first.
+// Accepting an option and ignoring it is how `cp -t DIR` once copied its
+// sources over each other. A tool that changes files lists what it does not
+// do, and says so before touching anything.
 
 /**
- * Say that `tool` is switched off, and set exit status 2.
- *
- * It returns true so that `main` can write `if (...) return;`, which keeps the
- * code after it type-checked. Re-enabling a tool is deleting that line.
+ * The first of `unsupported` (flag id -> how the user typed it) that was
+ * given, as a message; null if none was.
  */
-export function refuseWhileUnsafe(tool: string): boolean {
-  process.stderr.write(`${tool}: disabled pending safety fixes (see #23066)\n`);
-  process.exitCode = 2;
-  return true;
+export function unsupportedOption(
+  given: ReadonlySet<string>,
+  unsupported: Readonly<Record<string, string>>,
+): string | null {
+  const id = Object.keys(unsupported).find((key) => given.has(key));
+  return id === undefined ? null : `option ${unsupported[id]} is not supported (see #23066)`;
 }

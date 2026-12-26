@@ -16,17 +16,17 @@
  *
  * === rename vs copy+delete ===
  *
- * Under the hood, `mv` tries `rename(2)` first. This is an atomic
- * operation that just updates the directory entry -- the file data
- * doesn't move at all. It's instant regardless of file size.
+ * `mv` tries `rename(2)` first: it moves a directory entry, not data, and it
+ * never follows the final link on either side. It fails across filesystems
+ * (EXDEV), and then:
  *
- * But `rename(2)` fails across filesystem boundaries (EXDEV error).
- * In that case, mv falls back to:
- *   1. Copy the file to the destination.
- *   2. Delete the original.
+ *   1. make a private (0700) staging directory beside the destination;
+ *   2. copy the source into it, links kept as links;
+ *   3. rename the copy over the destination -- one atomic step;
+ *   4. remove from the source exactly what was copied.
  *
- * In Node.js, `fs.renameSync` wraps `rename(2)`. When it throws
- * EXDEV, we use `fs.copyFileSync` + `fs.unlinkSync` as the fallback.
+ * A failure before step 3 leaves the source untouched. A file created in the
+ * source during the copy is not in the list of copied files, so it survives.
  *
  * === Overwrite Semantics ===
  *
@@ -40,7 +40,6 @@
  * @module mv
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,7 +47,10 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands, refuseWhileUnsafe } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { copyEntry, newRun } from "./copy-tree.js";
+import { createNodeFs } from "./node-safe-fs.js";
+import { type Dir, type Info, type SafeFs, hasCode, identity, isWithin, referent, sameFile, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -74,137 +76,205 @@ export interface MoveOptions {
   verbose: boolean;
   /** Only move when source is newer than destination (-u). */
   update: boolean;
+  /** Treat the destination as the file itself (-T). */
+  noTargetDirectory?: boolean;
 }
 
 // ---------------------------------------------------------------------------
-// Business Logic: Move a single file.
+// Business Logic.
 // ---------------------------------------------------------------------------
 
 /**
- * Move (rename) a file or directory from `src` to `dst`.
+ * Move (rename) `src` to `dst`, or into `dst` if that is a directory.
  *
- * This function attempts `fs.renameSync` first for an atomic rename.
- * If that fails with EXDEV (cross-device), it falls back to copy +
- * delete. For directories, the fallback uses `fs.cpSync` + `fs.rmSync`.
- *
- * @param src     The source path.
- * @param dst     The destination path.
- * @param opts    Move options.
- * @returns       Array of verbose messages (empty if not verbose).
- * @throws        If the source doesn't exist or move fails.
- *
- * @example
- * ```ts
- * moveFile("/tmp/a.txt", "/tmp/b.txt", { force: false, noClobber: false, verbose: true, update: false });
- * // => ["renamed '/tmp/a.txt' -> '/tmp/b.txt'"]
- * ```
+ * @param written  Files this run has already put in place; they are not
+ *                 overwritten by a later source (`mv a/f b/f dir`).
+ * @returns        Verbose messages (empty unless `opts.verbose`).
  */
 export function moveFile(
+  fs: SafeFs,
   src: string,
   dst: string,
-  opts: MoveOptions
+  opts: MoveOptions,
+  written: Set<string> = new Set(),
 ): string[] {
-  const messages: string[] = [];
+  const source = splitOperand(src);
+  if (source.name === ".") throw new Error(`cannot move '${src}': Device or resource busy`);
+  return using(fs.openDir(source.parent), (from) => {
+    const info = from.lstat(source.name);
+    if (info === null) throw new Error(`cannot stat '${src}': No such file or directory`);
+    if (source.mustBeDir && info.kind !== "dir") throw new Error(`'${src}' is not a directory`);
 
-  // --- Step 1: Validate source exists ------------------------------------
-
-  if (!fs.existsSync(src)) {
-    throw new Error(
-      `mv: cannot stat '${src}': No such file or directory`
-    );
-  }
-
-  // --- Step 2: Determine the final destination path ----------------------
-  // If dst is an existing directory, move INTO it.
-
-  let finalDst = dst;
-  if (fs.existsSync(dst) && fs.statSync(dst).isDirectory()) {
-    finalDst = path.join(dst, path.basename(src));
-  }
-
-  // --- Step 3: No-clobber check ------------------------------------------
-  // If -n is set and destination exists, do nothing.
-
-  if (opts.noClobber && fs.existsSync(finalDst)) {
-    return messages;
-  }
-
-  // --- Step 4: Update check ----------------------------------------------
-  // If -u is set, only move when source is newer than destination.
-
-  if (opts.update && fs.existsSync(finalDst)) {
-    const srcMtime = fs.statSync(src).mtimeMs;
-    const dstMtime = fs.statSync(finalDst).mtimeMs;
-    if (srcMtime <= dstMtime) {
-      return messages;
-    }
-  }
-
-  // --- Step 5: Attempt the rename ----------------------------------------
-
-  try {
-    fs.renameSync(src, finalDst);
-  } catch (err: unknown) {
-    // Cross-device rename fails with EXDEV. Fall back to copy + delete.
-    if (err && typeof err === "object" && "code" in err && (err as NodeJS.ErrnoException).code === "EXDEV") {
-      const srcStat = fs.statSync(src);
-
-      if (srcStat.isDirectory()) {
-        fs.cpSync(src, finalDst, { recursive: true });
-        fs.rmSync(src, { recursive: true, force: true });
-      } else {
-        fs.copyFileSync(src, finalDst);
-        fs.unlinkSync(src);
+    const target = splitOperand(dst);
+    return using(fs.openDir(target.parent), (parent) => {
+      const there = parent.stat(target.name);
+      const into = !opts.noTargetDirectory && there?.kind === "dir";
+      if (target.mustBeDir && there?.kind !== "dir" && info.kind !== "dir") {
+        throw new Error(`'${dst}' is not a directory`);
       }
-    } else {
-      throw err;
-    }
-  }
-
-  if (opts.verbose) {
-    messages.push(`renamed '${src}' -> '${finalDst}'`);
-  }
-
-  return messages;
+      const use = (to: Dir, toName: string, label: string): string[] => {
+        if (!place(from, source.name, info, to, toName, opts, written, src, label)) return [];
+        return opts.verbose ? [`renamed '${src}' -> '${label}'`] : [];
+      };
+      if (!into) return use(parent, target.name, dst);
+      return using(parent.pin(target.name, true), (held) =>
+        using(held.openDir(), (to) => use(to, source.name, `${dst.replace(/\/+$/, "")}/${source.name}`)),
+      );
+    });
+  });
 }
 
-// ---------------------------------------------------------------------------
-// Business Logic: Move multiple files to a directory.
-// ---------------------------------------------------------------------------
+/** Do the move between two held directories. false means "skipped". */
+function place(
+  from: Dir,
+  fromName: string,
+  info: Info,
+  to: Dir,
+  toName: string,
+  opts: MoveOptions,
+  written: Set<string>,
+  src: string,
+  label: string,
+): boolean {
+  if (toName === ".") throw new Error(`cannot move '${src}' to '${label}': Device or resource busy`);
+  const existing = to.lstat(toName);
+  if (existing !== null) {
+    // Follow both: `mv link-to-f f` would replace f with a link to itself.
+    if (
+      sameFile(info, existing) ||
+      sameFile(info, referent(to, toName)) ||
+      sameFile(referent(from, fromName), existing)
+    ) {
+      throw new Error(`'${src}' and '${label}' are the same file`);
+    }
+    if (opts.noClobber) return false;
+    if (written.has(identity(existing))) {
+      throw new Error(`will not overwrite just-created '${label}' with '${src}'`);
+    }
+    if (opts.update && existing.mtimeNs >= info.mtimeNs) return false;
+    if ((info.kind === "dir") !== (existing.kind === "dir")) {
+      throw new Error(`cannot overwrite '${label}': one of it and '${src}' is a directory`);
+    }
+  }
+  if (info.kind === "dir" && isWithin(to, info)) {
+    throw new Error(`cannot move '${src}' to a subdirectory of itself, '${label}'`);
+  }
+
+  try {
+    if (opts.noClobber && info.kind !== "dir") {
+      // link(2) refuses to replace, so nothing that appeared meanwhile is lost.
+      from.link(fromName, to, toName);
+      from.unlink(fromName);
+    } else {
+      from.rename(fromName, to, toName);
+    }
+    written.add(identity(info));
+  } catch (err: unknown) {
+    if (!hasCode(err, "EXDEV")) throw err;
+    moveAcross(from, fromName, to, toName, opts, src, label);
+    written.add(identity(to.lstat(toName)!));
+  }
+  return true;
+}
+
+/** Copy, publish with one rename, then remove what was copied. */
+function moveAcross(
+  from: Dir,
+  fromName: string,
+  to: Dir,
+  toName: string,
+  opts: MoveOptions,
+  src: string,
+  label: string,
+): void {
+  const run = newRun({ force: false, noClobber: false, update: false, preserve: true, umask: 0o077 });
+  const stage = makeStage(to);
+  try {
+    using(to.openDir(stage), (staging) => {
+      try {
+        copyEntry(run, {
+          from, fromName, to: staging, toName, label: src, toLabel: label, follow: false,
+        });
+        if (opts.noClobber && to.lstat(toName) !== null) {
+          throw new Error(`'${label}' appeared while moving; not replacing it`);
+        }
+        publish(staging, toName, to);
+      } finally {
+        // Empty after a successful rename; our own partial copy otherwise.
+        removeTree(staging, toName, () => true, true);
+      }
+    });
+  } finally {
+    to.rmdir(stage);
+  }
+  removeTree(from, fromName, (info) => run.copied.has(identity(info)));
+}
 
 /**
- * Move multiple source files into a target directory.
- *
- * @param sources    Array of source paths.
- * @param targetDir  The target directory.
- * @param opts       Move options.
- * @returns          Array of verbose messages.
+ * Rename the staged copy into place. Moving a directory to a new parent needs
+ * write permission on the directory itself, so a read-only one is made
+ * writable for the one step.
  */
+function publish(staging: Dir, name: string, to: Dir): void {
+  using(staging.pin(name, false), (pinned) => {
+    const { kind, mode } = pinned.info();
+    if (kind !== "dir") return staging.rename(name, to, name);
+    pinned.chmod(mode | 0o700);
+    staging.rename(name, to, name);
+    pinned.chmod(mode);
+  });
+}
+
+/** A fresh directory only we can enter. `mkdir` fails if the name is taken. */
+function makeStage(dir: Dir): string {
+  for (let n = 0; ; n++) {
+    const name = `.mv-staging-${n}`;
+    try {
+      dir.mkdir(name, 0o700);
+      return name;
+    } catch (err) {
+      if (!hasCode(err, "EEXIST") || n >= 1000) throw err;
+    }
+  }
+}
+
+/**
+ * Remove an entry and what is below it, but only what `ours` approves.
+ *
+ * @param unlock  Make directories writable first (for our own staging copy).
+ */
+function removeTree(dir: Dir, name: string, ours: (info: Info) => boolean, unlock = false): void {
+  const info = dir.lstat(name);
+  if (info === null || !ours(info)) return;
+  if (info.kind !== "dir") {
+    dir.unlink(name);
+    return;
+  }
+  if (unlock) using(dir.pin(name, false), (pinned) => pinned.chmod(info.mode | 0o700));
+  using(dir.openDir(name), (inner) => {
+    for (const entry of inner.list()) removeTree(inner, entry, ours, unlock);
+  });
+  dir.rmdir(name); // fails, loudly, if something new is inside
+}
+
+/** Move several sources into a directory: `mv a b dir/`. */
 export function moveMultiple(
+  fs: SafeFs,
   sources: string[],
   targetDir: string,
-  opts: MoveOptions
+  opts: MoveOptions,
 ): string[] {
-  if (!fs.existsSync(targetDir)) {
-    throw new Error(
-      `mv: target '${targetDir}' is not a directory`
-    );
+  requireDirectory(fs, targetDir);
+  const written = new Set<string>();
+  return sources.flatMap((src) => moveFile(fs, src, targetDir, opts, written));
+}
+
+function requireDirectory(fs: SafeFs, dir: string): void {
+  try {
+    fs.openDir(dir).close();
+  } catch {
+    throw new Error(`target '${dir}' is not a directory`);
   }
-
-  if (!fs.statSync(targetDir).isDirectory()) {
-    throw new Error(
-      `mv: target '${targetDir}' is not a directory`
-    );
-  }
-
-  const allMessages: string[] = [];
-
-  for (const src of sources) {
-    const msgs = moveFile(src, targetDir, opts);
-    allMessages.push(...msgs);
-  }
-
-  return allMessages;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,44 +308,49 @@ function main(): void {
     process.exit(0);
   }
 
-  // Switched off until its handling of files is safe.
-  if (refuseWhileUnsafe("mv")) return;
-
   const flags = flagValues(result);
-  const args = operands(result).sources as string[];
+  const args = [...(operands(result).sources as string[])];
+  const refused = unsupportedOption(givenFlags(result), { interactive: "-i" });
+  if (refused !== null) {
+    process.stderr.write(`mv: ${refused}\n`);
+    process.exit(2);
+  }
 
   const opts: MoveOptions = {
     force: flags.force || false,
     noClobber: flags.no_clobber || false,
     verbose: flags.verbose || false,
     update: flags.update || false,
+    noTargetDirectory: flags.no_target_directory || false,
   };
 
-  if (args.length < 2) {
+  const directory: string | undefined = flags.target_directory || undefined;
+  const destination = directory ?? args.pop()!;
+  if (args.length === 0) {
     process.stderr.write("mv: missing destination file operand\n");
     process.exit(1);
   }
 
-  const sources = args.slice(0, -1);
-  const destination = args[args.length - 1];
-
+  let fs: SafeFs;
   try {
-    let messages: string[];
-
-    if (sources.length === 1) {
-      messages = moveFile(sources[0], destination, opts);
-    } else {
-      messages = moveMultiple(sources, destination, opts);
-    }
-
-    for (const msg of messages) {
-      process.stdout.write(msg + "\n");
-    }
+    fs = createNodeFs(process.platform);
+    if (directory !== undefined || args.length > 1) requireDirectory(fs, destination);
+    if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand '${args[1]}'`);
   } catch (err: unknown) {
-    if (err instanceof Error) {
-      process.stderr.write(err.message + "\n");
-    }
+    process.stderr.write(`mv: ${(err as Error).message}\n`);
     process.exit(1);
+  }
+
+  const written = new Set<string>();
+  for (const src of args) {
+    try {
+      for (const msg of moveFile(fs, src, destination, opts, written)) {
+        process.stdout.write(msg + "\n");
+      }
+    } catch (err: unknown) {
+      process.stderr.write(`mv: ${(err as Error).message}\n`);
+      process.exitCode = 1;
+    }
   }
 }
 

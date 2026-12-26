@@ -33,10 +33,20 @@
  *
  * === Recursive Copying ===
  *
- * Without -R (--recursive), cp refuses to copy directories. With -R,
- * it descends into directories and recreates the entire tree at the
- * destination. Node.js 16.7+ provides `fs.cpSync` which handles this
- * natively.
+ * Without -R (--recursive), cp refuses to copy directories. With -R it
+ * merges the source tree into the destination (see `copy-tree.ts`). It never
+ * removes a tree: `cp -Rf` once deleted its own source that way.
+ *
+ * === Safety ===
+ *
+ *     cp -f a a            "are the same file"   (device and inode compared)
+ *     cp -R d d/sub        "into itself"
+ *     cp -R p/o/p .        "overlap": ./p contains the source
+ *     cp f link            "not writing through symbolic link"
+ *     cp -R tree out       links are copied as links, never followed
+ *
+ * The full contract is in code/specs/unix-tools-roadmap.md. All file access
+ * goes through an injected `SafeFs` (`safe-fs.ts`).
  *
  * === Verbose Mode ===
  *
@@ -47,7 +57,6 @@
  * @module cp
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -55,7 +64,10 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands, refuseWhileUnsafe } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { type CopyRun, copyEntry, newRun } from "./copy-tree.js";
+import { createNodeFs } from "./node-safe-fs.js";
+import { type Dir, type SafeFs, isWithin, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -86,159 +98,143 @@ export interface CopyOptions {
   recursive: boolean;
   /** Print each file as it is copied (-v). */
   verbose: boolean;
+  /** Copy only over an older destination (-u). */
+  update?: boolean;
+  /** Copy source links as links (-d; implied by -R). */
+  noDereference?: boolean;
+  /** Treat the destination as the file itself (-T). */
+  noTargetDirectory?: boolean;
+  /** Bits to withhold from new files. */
+  umask?: number;
 }
 
 // ---------------------------------------------------------------------------
-// Business Logic: Copy a single file.
+// Business Logic.
 // ---------------------------------------------------------------------------
 
+/** A run remembers what it wrote, so two sources cannot clobber each other. */
+export function startCopy(opts: CopyOptions): CopyRun {
+  return newRun({
+    force: opts.force,
+    noClobber: opts.noClobber,
+    update: opts.update ?? false,
+    preserve: false,
+    umask: opts.umask ?? 0o022,
+  });
+}
+
 /**
- * Copy a single file from `src` to `dst`.
+ * Copy `src` to `dst`, or into `dst` if that is a directory.
  *
- * This function handles:
- * - Regular file-to-file copy.
- * - No-clobber mode: skip if destination exists.
- * - Force mode: remove existing destination before copying.
- * - Recursive mode: copy entire directory trees.
- * - Verbose mode: return a description of what was done.
- *
- * The function returns an array of verbose messages (empty if verbose
- * is false). This lets the caller decide how to display them, and
- * makes the function easy to test.
- *
- * @param src     The source path (file or directory).
- * @param dst     The destination path.
- * @param opts    Copy options controlling behavior.
- * @returns       Array of verbose messages (empty if not verbose).
- * @throws        If the source doesn't exist or copy fails.
- *
- * @example
- * ```ts
- * copyFile("/tmp/a.txt", "/tmp/b.txt", { force: false, noClobber: false, recursive: false, verbose: true });
- * // => ["'/tmp/a.txt' -> '/tmp/b.txt'"]
- * ```
+ * @returns  Verbose messages (empty unless `opts.verbose`).
+ * @throws   On any refusal or filesystem error.
  */
 export function copyFile(
+  fs: SafeFs,
   src: string,
   dst: string,
-  opts: CopyOptions
+  opts: CopyOptions,
+  run: CopyRun = startCopy(opts),
 ): string[] {
-  const messages: string[] = [];
+  const source = splitOperand(src);
+  return using(fs.openDir(source.parent), (from) => {
+    const follow = source.mustBeDir || source.name === "." || !(opts.recursive || opts.noDereference);
+    const info = follow ? from.stat(source.name) : from.lstat(source.name);
+    if (info === null) throw new Error(`cannot stat '${src}': No such file or directory`);
+    if (source.mustBeDir && info.kind !== "dir") throw new Error(`'${src}' is not a directory`);
+    if (info.kind === "dir" && !opts.recursive) {
+      throw new Error(`-r not specified; omitting directory '${src}'`);
+    }
 
-  // --- Step 1: Validate source exists ------------------------------------
+    const target = splitOperand(dst);
+    return using(fs.openDir(target.parent), (parent) => {
+      const there = parent.stat(target.name);
+      const into = !opts.noTargetDirectory && there?.kind === "dir";
+      if (target.mustBeDir && there?.kind !== "dir" && info.kind !== "dir") {
+        throw new Error(`'${dst}' is not a directory`);
+      }
+      const use = (to: Dir, toName: string, toLabel: string): string[] => {
+        if (info.kind === "dir") refuseOverlap(from, source.name, to, toName, src, toLabel);
+        copyEntry(run, { from, fromName: source.name, to, toName, label: src, toLabel, follow });
+        return opts.verbose ? [`'${src}' -> '${toLabel}'`] : [];
+      };
+      if (!into) return use(parent, target.name, dst);
 
-  if (!fs.existsSync(src)) {
-    throw new Error(`cp: cannot stat '${src}': No such file or directory`);
-  }
-
-  // --- Step 2: Determine the final destination path ----------------------
-  // If dst is an existing directory, copy INTO it (like `cp a.txt dir/`).
-
-  let finalDst = dst;
-  if (fs.existsSync(dst) && fs.statSync(dst).isDirectory()) {
-    finalDst = path.join(dst, path.basename(src));
-  }
-
-  // --- Step 3: Check if source is a directory ----------------------------
-  // Directories require -R (--recursive).
-
-  const srcStat = fs.statSync(src);
-
-  if (srcStat.isDirectory()) {
-    if (!opts.recursive) {
-      throw new Error(
-        `cp: -r not specified; omitting directory '${src}'`
+      // "src/." copies the contents; "src/.." has no last segment to keep.
+      if (source.name === "." && /(^|\/)\.\.\/*$/.test(src)) {
+        throw new Error(`refusing to copy '${src}': its name would leave '${dst}'`);
+      }
+      return using(parent.pin(target.name, true), (held) =>
+        using(held.openDir(), (to) =>
+          use(to, source.name, source.name === "." ? dst : `${dst.replace(/\/+$/, "")}/${source.name}`),
+        ),
       );
-    }
-
-    // No-clobber check: if the destination already exists as a file,
-    // skip in no-clobber mode.
-    if (opts.noClobber && fs.existsSync(finalDst)) {
-      return messages;
-    }
-
-    // Force mode: remove existing destination before copying.
-    if (opts.force && fs.existsSync(finalDst)) {
-      fs.rmSync(finalDst, { recursive: true, force: true });
-    }
-
-    // Use fs.cpSync for recursive directory copy (Node 16.7+).
-    fs.cpSync(src, finalDst, { recursive: true });
-
-    if (opts.verbose) {
-      messages.push(`'${src}' -> '${finalDst}'`);
-    }
-
-    return messages;
-  }
-
-  // --- Step 4: Handle regular file copy ----------------------------------
-
-  // No-clobber: skip if destination already exists.
-  if (opts.noClobber && fs.existsSync(finalDst)) {
-    return messages;
-  }
-
-  // Force: remove existing destination before copying.
-  if (opts.force && fs.existsSync(finalDst)) {
-    fs.unlinkSync(finalDst);
-  }
-
-  // Copy the file. `fs.copyFileSync` is the simplest and fastest
-  // approach for single files -- it uses OS-level copy-on-write
-  // where available.
-  fs.copyFileSync(src, finalDst);
-
-  if (opts.verbose) {
-    messages.push(`'${src}' -> '${finalDst}'`);
-  }
-
-  return messages;
+    });
+  });
 }
-
-// ---------------------------------------------------------------------------
-// Business Logic: Copy multiple files to a directory.
-// ---------------------------------------------------------------------------
 
 /**
- * Copy multiple source files into a target directory.
- *
- * When cp is invoked as `cp a.txt b.txt dir/`, the last argument is
- * the directory and all preceding arguments are sources. This function
- * handles that multi-source case.
- *
- * @param sources   Array of source paths.
- * @param targetDir The target directory.
- * @param opts      Copy options.
- * @returns         Array of verbose messages.
+ * Before writing anything: the destination must not lie inside the source, nor
+ * the source inside the destination.
+ */
+function refuseOverlap(
+  from: Dir,
+  fromName: string,
+  to: Dir,
+  toName: string,
+  label: string,
+  toLabel: string,
+): void {
+  using(from.pin(fromName, true), (held) =>
+    using(held.openDir(), (sourceDir) => {
+      const source = sourceDir.info();
+      const existing = toName === "." ? to.info() : to.lstat(toName);
+      if (existing !== null && existing.dev === source.dev && existing.ino === source.ino) {
+        throw new Error(`'${label}' and '${toLabel}' are the same file`);
+      }
+      if (isWithin(to, source)) {
+        throw new Error(`cannot copy a directory, '${label}', into itself, '${toLabel}'`);
+      }
+      if (existing?.kind === "dir" && isWithin(sourceDir, existing)) {
+        throw new Error(`'${label}' and '${toLabel}' overlap`);
+      }
+    }),
+  );
+}
+
+/**
+ * Copy several sources into a directory: `cp a b dir/`. Stops at the first
+ * error; `main` calls `copyFile` itself so that it can carry on.
  */
 export function copyMultiple(
+  fs: SafeFs,
   sources: string[],
   targetDir: string,
-  opts: CopyOptions
+  opts: CopyOptions,
 ): string[] {
-  // The target must exist and be a directory.
-  if (!fs.existsSync(targetDir)) {
-    throw new Error(
-      `cp: target '${targetDir}' is not a directory`
-    );
-  }
-
-  if (!fs.statSync(targetDir).isDirectory()) {
-    throw new Error(
-      `cp: target '${targetDir}' is not a directory`
-    );
-  }
-
-  const allMessages: string[] = [];
-
-  for (const src of sources) {
-    const msgs = copyFile(src, targetDir, opts);
-    allMessages.push(...msgs);
-  }
-
-  return allMessages;
+  requireDirectory(fs, targetDir);
+  const run = startCopy(opts);
+  return sources.flatMap((src) => copyFile(fs, src, targetDir, opts, run));
 }
+
+/** Fail unless `dir` names a directory (a link to one will do). */
+export function requireDirectory(fs: SafeFs, dir: string): void {
+  try {
+    fs.openDir(dir).close();
+  } catch {
+    throw new Error(`target '${dir}' is not a directory`);
+  }
+}
+
+/** Flags accepted by the spec file that this tool does not implement. */
+const UNSUPPORTED = {
+  archive: "-a",
+  interactive: "-i",
+  link: "-l",
+  symbolic_link: "-s",
+  preserve: "--preserve",
+  no_preserve: "--no-preserve",
+};
 
 // ---------------------------------------------------------------------------
 // Main: parse args via CLI Builder, then copy files.
@@ -275,49 +271,61 @@ function main(): void {
     process.exit(0);
   }
 
-  // Switched off until its handling of files is safe.
-  if (refuseWhileUnsafe("cp")) return;
-
-  // --- Step 3: Extract flags and arguments -------------------------------
+  // --- Step 3: Refuse what we do not do, before touching anything ---------
 
   const flags = flagValues(result);
-  const args = operands(result).sources as string[];
+  const args = [...(operands(result).sources as string[])];
+  const given = givenFlags(result);
+  const refused =
+    unsupportedOption(given, UNSUPPORTED) ??
+    (flags.recursive && flags.dereference ? "-L with -R is not supported (see #23066)" : null);
+  if (refused !== null) {
+    process.stderr.write(`cp: ${refused}\n`);
+    process.exit(2);
+  }
 
   const opts: CopyOptions = {
     force: flags.force || false,
     noClobber: flags.no_clobber || false,
     recursive: flags.recursive || false,
     verbose: flags.verbose || false,
+    update: flags.update || false,
+    noDereference: flags.no_dereference || false,
+    noTargetDirectory: flags.no_target_directory || false,
+    umask: process.umask(),
   };
 
   // --- Step 4: Copy files ------------------------------------------------
-  // The last argument is the destination, all others are sources.
+  // With -t the directory is named by the flag; otherwise it is last.
 
-  if (args.length < 2) {
+  const directory: string | undefined = flags.target_directory || undefined;
+  const destination = directory ?? args.pop()!;
+  if (args.length === 0) {
     process.stderr.write("cp: missing destination file operand\n");
     process.exit(1);
   }
 
-  const sources = args.slice(0, -1);
-  const destination = args[args.length - 1];
-
+  let fs: SafeFs;
   try {
-    let messages: string[];
-
-    if (sources.length === 1) {
-      messages = copyFile(sources[0], destination, opts);
-    } else {
-      messages = copyMultiple(sources, destination, opts);
-    }
-
-    for (const msg of messages) {
-      process.stdout.write(msg + "\n");
-    }
+    fs = createNodeFs(process.platform);
+    if (directory !== undefined || args.length > 1) requireDirectory(fs, destination);
+    if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand '${args[1]}'`);
   } catch (err: unknown) {
-    if (err instanceof Error) {
-      process.stderr.write(err.message + "\n");
-    }
+    process.stderr.write(`cp: ${(err as Error).message}\n`);
     process.exit(1);
+  }
+
+  // One failing source does not stop the others, as with GNU cp.
+  const run = startCopy(opts);
+  for (const src of args) {
+    try {
+      for (const msg of copyFile(fs, src, destination, opts, run)) {
+        process.stdout.write(msg + "\n");
+      }
+    } catch (err: unknown) {
+      process.stderr.write(`cp: ${(err as Error).message}\n`);
+      process.exitCode = 1;
+    }
   }
 }
 

@@ -1,0 +1,21 @@
+### [Unreleased] cp, mv, chmod, chown and split are back, safely (#23066)
+
+#### Changed
+
+- `cp`, `mv`, `chmod`, `chown` and `split` run again, on Linux. Their file
+  access goes through an injected `SafeFs` that holds directories and files
+  open instead of looking paths up twice. The exported `copyFile`, `moveFile`,
+  `chmodFile`, `chownFile` and their recursive and multiple forms now take that
+  capability as their first argument.
+
+#### Security
+
+- CWE-73: `cp` and `mv` refuse same-file and into-itself operands, `cp -Rf` no
+  longer removes a tree, `split` never overwrites its input, and a second
+  source no longer overwrites what the first one wrote.
+- CWE-59: `chmod -R` and `chown -R` follow no link; `cp`, `split` and
+  cross-device `mv` write through none; `cp -R` keeps relative links.
+- CWE-367: objects are pinned or opened before they are checked and changed.
+- CWE-22, CWE-88: split suffixes cannot contain `/`; IDs and counts are
+  matched whole; a mode such as `+w` respects the umask.
+- Options that were accepted and ignored are now honoured or refused.

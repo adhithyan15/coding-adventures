@@ -10,10 +10,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { moveFile, moveMultiple, MoveOptions } from "../src/mv.js";
+import { createNodeFs } from "../src/node-safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Helpers: temp directory management and default options.
 // ---------------------------------------------------------------------------
+
+/** The real adapter: it exists on Linux only, like the tools. */
+const safeFs = process.platform === "linux" ? createNodeFs("linux") : (undefined as never);
 
 let tmpDir: string;
 
@@ -39,13 +43,13 @@ afterEach(() => {
 // moveFile: basic rename.
 // ---------------------------------------------------------------------------
 
-describe("moveFile", () => {
+describe.runIf(process.platform === "linux")("moveFile", () => {
   it("should rename a file to a new name", () => {
     const src = path.join(tmpDir, "old.txt");
     const dst = path.join(tmpDir, "new.txt");
     fs.writeFileSync(src, "hello");
 
-    moveFile(src, dst, defaultOpts());
+    moveFile(safeFs, src, dst, defaultOpts());
 
     expect(fs.existsSync(src)).toBe(false);
     expect(fs.existsSync(dst)).toBe(true);
@@ -58,7 +62,7 @@ describe("moveFile", () => {
     const data = Buffer.from([0x00, 0xff, 0x80, 0x7f]);
     fs.writeFileSync(src, data);
 
-    moveFile(src, dst, defaultOpts());
+    moveFile(safeFs, src, dst, defaultOpts());
 
     expect(Buffer.compare(fs.readFileSync(dst), data)).toBe(0);
     expect(fs.existsSync(src)).toBe(false);
@@ -70,7 +74,7 @@ describe("moveFile", () => {
     fs.writeFileSync(src, "content");
     fs.mkdirSync(dstDir);
 
-    moveFile(src, dstDir, defaultOpts());
+    moveFile(safeFs, src, dstDir, defaultOpts());
 
     expect(fs.existsSync(src)).toBe(false);
     expect(fs.readFileSync(path.join(dstDir, "file.txt"), "utf-8")).toBe("content");
@@ -80,7 +84,7 @@ describe("moveFile", () => {
     const src = path.join(tmpDir, "nonexistent.txt");
     const dst = path.join(tmpDir, "dest.txt");
 
-    expect(() => moveFile(src, dst, defaultOpts())).toThrow(
+    expect(() => moveFile(safeFs, src, dst, defaultOpts())).toThrow(
       /No such file or directory/
     );
   });
@@ -95,7 +99,7 @@ describe("moveFile", () => {
     fs.writeFileSync(src, "new");
     fs.writeFileSync(dst, "old");
 
-    moveFile(src, dst, defaultOpts());
+    moveFile(safeFs, src, dst, defaultOpts());
 
     expect(fs.existsSync(src)).toBe(false);
     expect(fs.readFileSync(dst, "utf-8")).toBe("new");
@@ -111,7 +115,7 @@ describe("moveFile", () => {
     fs.writeFileSync(src, "new");
     fs.writeFileSync(dst, "old");
 
-    moveFile(src, dst, defaultOpts({ noClobber: true }));
+    moveFile(safeFs, src, dst, defaultOpts({ noClobber: true }));
 
     // Source should still exist, destination unchanged.
     expect(fs.existsSync(src)).toBe(true);
@@ -123,7 +127,7 @@ describe("moveFile", () => {
     const dst = path.join(tmpDir, "dst.txt");
     fs.writeFileSync(src, "content");
 
-    moveFile(src, dst, defaultOpts({ noClobber: true }));
+    moveFile(safeFs, src, dst, defaultOpts({ noClobber: true }));
 
     expect(fs.existsSync(src)).toBe(false);
     expect(fs.readFileSync(dst, "utf-8")).toBe("content");
@@ -146,7 +150,7 @@ describe("moveFile", () => {
     const pastTime = new Date(Date.now() - 10000);
     fs.utimesSync(src, pastTime, pastTime);
 
-    moveFile(src, dst, defaultOpts({ update: true }));
+    moveFile(safeFs, src, dst, defaultOpts({ update: true }));
 
     // Source should still exist, destination unchanged.
     expect(fs.existsSync(src)).toBe(true);
@@ -164,7 +168,7 @@ describe("moveFile", () => {
 
     fs.writeFileSync(src, "new content");
 
-    moveFile(src, dst, defaultOpts({ update: true }));
+    moveFile(safeFs, src, dst, defaultOpts({ update: true }));
 
     expect(fs.existsSync(src)).toBe(false);
     expect(fs.readFileSync(dst, "utf-8")).toBe("new content");
@@ -179,7 +183,7 @@ describe("moveFile", () => {
     const dst = path.join(tmpDir, "dst.txt");
     fs.writeFileSync(src, "content");
 
-    const messages = moveFile(src, dst, defaultOpts({ verbose: true }));
+    const messages = moveFile(safeFs, src, dst, defaultOpts({ verbose: true }));
 
     expect(messages.length).toBe(1);
     expect(messages[0]).toContain("renamed");
@@ -191,7 +195,7 @@ describe("moveFile", () => {
     const dst = path.join(tmpDir, "dst.txt");
     fs.writeFileSync(src, "content");
 
-    const messages = moveFile(src, dst, defaultOpts());
+    const messages = moveFile(safeFs, src, dst, defaultOpts());
 
     expect(messages).toEqual([]);
   });
@@ -206,7 +210,7 @@ describe("moveFile", () => {
     fs.mkdirSync(srcDir);
     fs.writeFileSync(path.join(srcDir, "file.txt"), "data");
 
-    moveFile(srcDir, dstDir, defaultOpts());
+    moveFile(safeFs, srcDir, dstDir, defaultOpts());
 
     expect(fs.existsSync(srcDir)).toBe(false);
     expect(fs.existsSync(dstDir)).toBe(true);
@@ -218,7 +222,7 @@ describe("moveFile", () => {
     const dst = path.join(tmpDir, "moved-empty.txt");
     fs.writeFileSync(src, "");
 
-    moveFile(src, dst, defaultOpts());
+    moveFile(safeFs, src, dst, defaultOpts());
 
     expect(fs.existsSync(src)).toBe(false);
     expect(fs.existsSync(dst)).toBe(true);
@@ -230,7 +234,7 @@ describe("moveFile", () => {
 // moveMultiple: move multiple sources into a directory.
 // ---------------------------------------------------------------------------
 
-describe("moveMultiple", () => {
+describe.runIf(process.platform === "linux")("moveMultiple", () => {
   it("should move multiple files into a directory", () => {
     const dstDir = path.join(tmpDir, "dest");
     fs.mkdirSync(dstDir);
@@ -240,7 +244,7 @@ describe("moveMultiple", () => {
     fs.writeFileSync(src1, "alpha");
     fs.writeFileSync(src2, "beta");
 
-    moveMultiple([src1, src2], dstDir, defaultOpts());
+    moveMultiple(safeFs, [src1, src2], dstDir, defaultOpts());
 
     expect(fs.existsSync(src1)).toBe(false);
     expect(fs.existsSync(src2)).toBe(false);
@@ -253,7 +257,7 @@ describe("moveMultiple", () => {
     fs.writeFileSync(src, "content");
 
     expect(() =>
-      moveMultiple([src], path.join(tmpDir, "nope"), defaultOpts())
+      moveMultiple(safeFs, [src], path.join(tmpDir, "nope"), defaultOpts())
     ).toThrow(/not a directory/);
   });
 
@@ -264,7 +268,7 @@ describe("moveMultiple", () => {
     fs.writeFileSync(target, "i am a file");
 
     expect(() =>
-      moveMultiple([src], target, defaultOpts())
+      moveMultiple(safeFs, [src], target, defaultOpts())
     ).toThrow(/not a directory/);
   });
 
@@ -277,7 +281,7 @@ describe("moveMultiple", () => {
     fs.writeFileSync(src1, "alpha");
     fs.writeFileSync(src2, "beta");
 
-    const messages = moveMultiple(
+    const messages = moveMultiple(safeFs, 
       [src1, src2],
       dstDir,
       defaultOpts({ verbose: true })
