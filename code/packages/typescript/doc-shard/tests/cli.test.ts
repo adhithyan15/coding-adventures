@@ -237,6 +237,20 @@ describe("scope", () => {
     expect(() => scoped.readText(`${directory}/x/../_meta.md`)).toThrow(/outside the granted scope/);
   });
 
+  it("refuses entry names that mean something else on some file system", () => {
+    const { root, directory } = storeRoot();
+    const scoped = scopeForPlan(files, root, STORE_PLAN);
+    for (const name of ["x.md.", "x.md ", "...", "CON", "nul.md", "Com1.txt", "lpt9", "a.md:stream"]) {
+      expect(() => scoped.kind(join(directory, name))).toThrow(/outside the granted scope/);
+    }
+    expect(() => scoped.kind(`${join(directory, "_meta.md")}/`)).toThrow(/outside the granted scope/);
+    // Negative controls: ordinary names, including ones that merely start
+    // like a device name, are still entries.
+    for (const name of ["_meta.md", "CONSOLE.md", "00010-NUL-12345678.md", "notes.txt"]) {
+      expect(() => scoped.kind(join(directory, name))).not.toThrow();
+    }
+  });
+
   it.skipIf(isWindows)("does not widen the scope to where a linked parent points", () => {
     const { root } = storeRoot();
     const outside = tempRoot("doc-shard-widen-");

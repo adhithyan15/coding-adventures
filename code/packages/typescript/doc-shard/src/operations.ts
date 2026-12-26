@@ -66,6 +66,9 @@ export interface DocShardCliHost {
  *   any op    the document (lexical or canonical), its `.d/` directory, and
  *             any path whose parent is that `.d/` directory
  */
+/** A Windows device name, which no extension makes an ordinary file. */
+const WINDOWS_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(?:\..*)?$/iu;
+
 export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardPlan): DocShardFiles {
   const lexical = resolve(root, plan.path);
   const lexicalParent = dirname(lexical);
@@ -95,10 +98,22 @@ export function scopeForPlan(files: DocShardFiles, root: string, plan: DocShardP
   // would pass as if they were shards. The exact-match clauses need no such
   // test, and must not get one: the caller's own root may legitimately be
   // spelled `.` or `./repo`.
+  //
+  // The name must also mean the same thing on every file system. Windows
+  // drops a trailing dot or space (`X.d\...` opens `X.d`), opens a device for
+  // `CON`, `NUL`, `COM1`... whatever the extension, and reads `a:b` as stream
+  // `b` of file `a`. A trailing separator makes `lstat` follow a final link.
   const isShardEntry = (path: string): boolean => {
     const name = basename(path);
     return (
-      path === normalize(path) && name !== "." && name !== ".." && shardDirectories.has(dirname(path))
+      path === normalize(path) &&
+      !/[\\/]$/u.test(path) &&
+      name !== "." &&
+      name !== ".." &&
+      !/[. ]$/u.test(name) &&
+      !name.includes(":") &&
+      !WINDOWS_DEVICE_NAME.test(name) &&
+      shardDirectories.has(dirname(path))
     );
   };
   const allowed = (operation: keyof DocShardFiles, path: string): boolean =>
