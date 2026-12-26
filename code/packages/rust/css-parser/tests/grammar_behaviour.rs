@@ -137,7 +137,8 @@ fn whitespace_between_compound_selectors_is_a_descendant() {
     for (source, expected) in [
         (".a.b{}", ".a.b"),
         (".a .b{}", ".a .b"),
-        (".a/**/.b{}", ".a .b"),
+        (".a/**/.b{}", ".a.b"),
+        (".a /**/.b{}", ".a .b"),
         (".a\n.b .c.d{}", ".a .b .c.d"),
         ("div .a{}", "div .a"),
         ("div.a{}", "div.a"),

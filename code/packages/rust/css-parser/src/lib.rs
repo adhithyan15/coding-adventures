@@ -83,8 +83,71 @@ const MAX_RULE_DEPTH: usize = 170;
 //
 // The lexer does remember the gap, as a flag on the token that follows it, so
 // after parsing we cut each compound wherever a part begins with that flag.
+// The lexer sets the flag for comments too, but CSS gives a comment no token,
+// so `.a/**/.b` is `.a.b`: before parsing, the flag is cleared where the gap
+// holds only comments.
 // Two adjacent compounds with no combinator between them already mean
 // "descendant", so nothing else in the tree has to change.
+
+/// Clear [`TOKEN_PRECEDED_BY_SPACE`] on each token separated from the one
+/// before it only by comments.
+///
+/// Tokens carry a line and a column (counted in characters, after the byte
+/// order mark the lexer drops), so one pass indexes every position. A token
+/// that is not written in the source as its value reads (a string, whose
+/// quotes are gone) leaves its successor's flag alone; no compound selector
+/// part ends in one.
+fn ignore_comment_only_gaps(source: &str, tokens: &mut [Token]) {
+    if !source.contains("/*") {
+        return;
+    }
+    let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut characters = Vec::with_capacity(text.len());
+    let mut lines = vec![0];
+    for (offset, character) in text.char_indices() {
+        characters.push(offset);
+        if character == '\n' {
+            lines.push(characters.len());
+        }
+    }
+    characters.push(text.len());
+    let offset = |token: &Token| {
+        let line = lines.get(token.line.checked_sub(1)?)?;
+        characters
+            .get(line.checked_add(token.column.checked_sub(1)?)?)
+            .copied()
+    };
+    let mut previous_end = None;
+    for token in tokens {
+        let start = offset(token);
+        let gap = previous_end
+            .zip(start)
+            .and_then(|(end, start)| text.get(end..start));
+        if gap.is_some_and(is_only_comments) {
+            token.flags = token.flags.map(|flags| flags & !TOKEN_PRECEDED_BY_SPACE);
+        }
+        previous_end = start
+            .filter(|&start| {
+                text.get(start..)
+                    .is_some_and(|rest| rest.starts_with(token.value.as_str()))
+            })
+            .map(|start| start + token.value.len());
+    }
+}
+
+/// Whether `gap` is empty or a run of `/* ... */` comments.
+fn is_only_comments(mut gap: &str) -> bool {
+    while !gap.is_empty() {
+        let Some((_, rest)) = gap
+            .strip_prefix("/*")
+            .and_then(|comment| comment.split_once("*/"))
+        else {
+            return false;
+        };
+        gap = rest;
+    }
+    true
+}
 
 /// The first and last token under `node`, if it has any.
 fn first_token(node: &ASTNodeOrToken) -> Option<&Token> {
@@ -186,7 +249,8 @@ pub fn try_create_css_parser_with_options(
     source: &str,
     options: &CssParserOptions,
 ) -> Result<GrammarParser, LexerError> {
-    let tokens = try_tokenize_css_with_options(source, options)?;
+    let mut tokens = try_tokenize_css_with_options(source, options)?;
+    ignore_comment_only_gaps(source, &mut tokens);
     let grammar = _grammar::parser_grammar();
     let mut parser = GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH);
     parser.add_post_parse(Box::new(split_descendant_compounds));
@@ -513,3 +577,50 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+mod comment_gap_tests {
+    use super::*;
+
+    fn compounds(source: &str) -> usize {
+        fn count(node: &GrammarASTNode) -> usize {
+            usize::from(node.rule_name == "compound_selector")
+                + node
+                    .children
+                    .iter()
+                    .map(|child| match child {
+                        ASTNodeOrToken::Node(node) => count(node),
+                        ASTNodeOrToken::Token(_) => 0,
+                    })
+                    .sum::<usize>()
+        }
+        count(&try_create_css_parser(source).unwrap().parse().unwrap())
+    }
+
+    /// CSS Syntax: a comment produces no token at all, so only whitespace
+    /// outside it separates compounds.
+    #[test]
+    fn a_comment_alone_is_not_a_descendant_combinator() {
+        for one in [
+            ".a/**/.b{}",
+            ".a/* x y */.b{}",
+            ".a/**//* */.b{}",
+            ".a/* /* */.b{}",
+            "p/*\n*/.b{}",
+            "\u{feff}.a/**/.b{}",
+            "@media screen{\r\n.é/**/.b{}}",
+        ] {
+            assert_eq!(compounds(one), 1, "{one:?}");
+        }
+        for two in [
+            ".a /**/.b{}",
+            ".a/**/ .b{}",
+            ".a/**/\n/**/.b{}",
+            ".a\r\n.b{}",
+            "[x='y'] .b{}",
+            "[x='y']/**/ .b{}",
+        ] {
+            assert_eq!(compounds(two), 2, "{two:?}");
+        }
+    }
+}

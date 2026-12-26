@@ -95,7 +95,7 @@ fn padding(random: &mut Seeded) -> &'static str {
 }
 
 fn required_space(random: &mut Seeded) -> &'static str {
-    random.pick(&[" ", "\n", "\t ", "/* c */"])
+    random.pick(&[" ", "\n", "\t ", " /* c */", "/* c */\n"])
 }
 
 fn compound(random: &mut Seeded) -> String {

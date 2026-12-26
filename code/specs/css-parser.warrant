@@ -65,8 +65,8 @@ warrant css_parser v1
     parse_css(b"2e612e627b7d") == Ok(Summary(1, 0))
   example a_space_is_a_descendant:
     parse_css(b"2e61202e627b7d") == Ok(Summary(2, 0))
-  example a_comment_is_a_gap_too:
-    parse_css(b"2e612f2a2a2f2e627b7d") == Ok(Summary(2, 0))
+  example a_comment_is_not_a_gap:
+    parse_css(b"2e612f2a2a2f2e627b7d") == Ok(Summary(1, 0))
   example declarations_need_a_separator:
     parse_css(b"617b623a6320643a657d") == Err(CssParseError.SYNTAX)
   example unclosed_block:

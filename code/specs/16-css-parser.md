@@ -222,8 +222,10 @@ stylesheet
    imply descendant relationship. The grammar alone cannot see the gap, so it
    reads `.a .b` as one compound, the same as `.a.b`. The Rust parser therefore
    splits every `compound_selector` wherever a simple or subclass selector has
-   trivia (whitespace or a comment) in front of its first token, using the
-   lexer's `TOKEN_PRECEDED_BY_SPACE` flag (spec F11). The split runs as a
+   whitespace in front of its first token, using the lexer's
+   `TOKEN_PRECEDED_BY_SPACE` flag (spec F11). That flag also covers comments,
+   which are not whitespace in CSS, so the parser first clears it where the gap
+   holds only comments: `.a/**/.b` is one compound. The split runs as a
    post-parse step, so the grammar stays usable by ports whose parser engines
    have no adjacency predicates. Those ports still merge the two.
    Selectors inside functional pseudo-class arguments (`:not(...)`) are kept

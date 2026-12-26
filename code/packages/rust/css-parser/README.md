@@ -50,7 +50,8 @@ The CSS grammar covers:
 ## What is accepted
 
 The last declaration of a block may omit its `;`. `.a .b` yields two
-`compound_selector` nodes (a descendant), `.a.b` one.
+`compound_selector` nodes (a descendant), `.a.b` one, and so does `.a/**/.b`:
+a comment is not whitespace.
 
 Any grammar error refuses the whole stylesheet: there is no per-rule recovery
 yet (#23091), and some valid CSS is still refused (#23270). The lexer's size
