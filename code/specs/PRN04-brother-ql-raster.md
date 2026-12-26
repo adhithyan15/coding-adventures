@@ -88,7 +88,8 @@ In `brother-ql-lang`, differing from the sketch above:
 | Above | Built |
 |---|---|
 | `QlDecoder::new()` | `new(ModelLimits)`: every per-model number is passed in |
-| — | `finish()` refuses a half command or half page; `reset()`; a failed decoder stays failed |
+| — | `finish()` refuses a half command or half page, and otherwise forgets raster mode, the cut flag and the offset count; `reset()`; a failed decoder stays failed |
+| `push -> Result<Vec<DecodedEvent>, DecodeError>` | `Result<Vec<DecodedEvent>, PushError>`: `PushError { events, error }` keeps what was decoded before the fault, so any chunking of a stream gives the same events and error |
 | `enum DecodeError` | `DecodeError { at, kind: DecodeErrorKind }`, with `rule()` giving the PRN26 rule id |
 | nine kinds | plus `OutOfOrder`, `Truncated`, `TooLarge`, `BadModel` |
 | `DecodedPage { raster: Raster, media_width_mm, .. }` | the lines as the head received them, plus `line_bytes`, `tape`; `dot(x, y)` and `to_mono1()` give the un-mirrored page. No `print-raster` dependency: an adapter builds a `Raster` from `to_mono1` |

@@ -6,7 +6,7 @@ use coding_adventures_test_bootstrap::prng::SplitMix64;
 use command_stream::validate::{JobValidator, RuleId};
 
 use crate::ast::{Job, Page, PrintInfo};
-use crate::decoder::{DecodeErrorKind, DecodedEvent, DecodedPage, QlDecoder};
+use crate::decoder::{DecodeError, DecodeErrorKind, DecodedEvent, DecodedPage, QlDecoder};
 use crate::flaw::{Flaw, Flaws};
 use crate::model::{ModelLimits, Tape};
 use crate::test_support::*;
@@ -183,7 +183,7 @@ fn decode(
     let mut d = QlDecoder::with_flaws(model, flaws);
     let mut events = Vec::new();
     for c in bytes.chunks(chunk.max(1)) {
-        events.extend(d.push(c).map_err(|e| e.kind)?);
+        events.extend(d.push(c).map_err(|e| e.error.kind)?);
     }
     d.finish().map_err(|e| e.kind)?;
     Ok(events)
@@ -311,4 +311,58 @@ fn the_writer_refuses_a_job_over_its_byte_budget() {
         let error = job.encode(&SMALL, len - 1, Flaws::default()).unwrap_err();
         assert_eq!(error.rule, RuleId::PARSE);
     }
+}
+
+/// Everything a decoder says of a stream cut at `cuts`: its events, in order,
+/// and the fault if there was one.
+fn story(
+    flaws: Flaws,
+    bytes: &[u8],
+    rng: &mut SplitMix64,
+    most: u64,
+) -> (Vec<DecodedEvent>, Option<DecodeError>) {
+    let mut d = QlDecoder::with_flaws(SMALL, flaws);
+    let mut events = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let take = (1 + below(rng, most) as usize).min(rest.len());
+        let (chunk, later) = rest.split_at(take);
+        rest = later;
+        match d.push(chunk) {
+            Ok(more) => events.extend(more),
+            Err(failed) => {
+                events.extend(failed.events);
+                return (events, Some(failed.error));
+            }
+        }
+    }
+    let end = d.finish().err();
+    (events, end)
+}
+
+/// QL-P2, with faults: any split of the same bytes gives the same events and
+/// the same error. Jobs are followed or edited by junk.
+#[test]
+fn ql_p2_any_split_tells_the_same_story_even_when_it_fails() {
+    property(Flaw::DropsEventsOnError, |rng, flaws| {
+        let mut bytes = any_job(rng, &SMALL).write(&SMALL).unwrap();
+        match below(rng, 4) {
+            0 => bytes.push(0xFF),
+            1 => {
+                let at = below(rng, bytes.len() as u64) as usize;
+                bytes[at] = rng.next_u64() as u8;
+            }
+            2 => bytes.truncate(below(rng, bytes.len() as u64) as usize),
+            _ => {}
+        }
+        let whole = story(flaws, &bytes, rng, 1);
+        let at_once = {
+            let mut d = QlDecoder::with_flaws(SMALL, flaws);
+            match d.push(&bytes) {
+                Ok(events) => (events, d.finish().err()),
+                Err(failed) => (failed.events, Some(failed.error)),
+            }
+        };
+        whole == at_once && story(flaws, &bytes, rng, 40) == at_once
+    });
 }

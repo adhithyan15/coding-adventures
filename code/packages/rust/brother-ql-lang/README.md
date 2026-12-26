@@ -73,7 +73,7 @@ cargo run -p brother-ql-lang --example decode -- capture.bin
 |---|---|---|
 | `QlValidator` | one command and a few counters | `ValidationError` (rule id, offset), sticky until `reset` |
 | `Job::parse` | the job given to it, which it copies | the same errors |
-| `QlDecoder` | one command and one page of the model's `max_lines` | `DecodeError` (offset, kind), sticky until `reset` |
+| `QlDecoder` | one command and one page of the model's `max_lines` | `PushError` (the events before the fault, then offset and kind), sticky until `reset` |
 
 A `ModelLimits` that contradicts itself is refused by all of them.
 

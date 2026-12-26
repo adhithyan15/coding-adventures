@@ -24,6 +24,8 @@ pub(crate) enum Flaw {
     ForgetsPartialCommand,
     /// Page columns are not mirrored onto head pins (QL-P1).
     Unmirrored,
+    /// A failing push throws away what it had decoded (QL-P2).
+    DropsEventsOnError,
     /// The decoder stores lines beyond the declared count (QL-P8).
     UnboundedPage,
     /// The injected model is ignored for a built-in one (QL-P9).

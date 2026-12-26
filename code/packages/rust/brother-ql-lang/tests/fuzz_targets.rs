@@ -187,13 +187,16 @@ fn decode(bytes: &[u8], chunk: usize) -> Decoded {
     for piece in bytes.chunks(chunk.max(1)) {
         match decoder.push(piece) {
             Ok(more) => events.extend(more),
-            Err(e) => return (Vec::new(), Some(e)),
+            Err(failed) => {
+                events.extend(failed.events);
+                return (events, Some(failed.error));
+            }
         }
         assert!(decoder.lines_buffered() <= MODEL.max_lines);
     }
     match decoder.finish() {
         Ok(()) => (events, None),
-        Err(e) => (Vec::new(), Some(e)),
+        Err(e) => (events, Some(e)),
     }
 }
 

@@ -14,7 +14,8 @@
 //!
 //! It fails closed. Anything unknown, unsupported, oversized or out of place is
 //! a typed [`DecodeError`], and a decoder that has failed stays failed until
-//! [`QlDecoder::reset`]. Events of the failing call are discarded. Between
+//! [`QlDecoder::reset`]. What was decoded before the fault is returned with it
+//! ([`PushError`]), so any chunking of a stream tells the same story. Between
 //! calls it holds one partial command and at most one page, whose size the
 //! injected [`ModelLimits`] bounds; a call returns events in proportion to its
 //! input.
@@ -93,6 +94,15 @@ impl From<Error> for DecodeError {
         };
         DecodeError { at: e.at, kind }
     }
+}
+
+/// A push that failed: what was decoded before the fault, and the fault. The
+/// events are kept so that the outcome does not depend on how the stream was
+/// cut into chunks.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PushError {
+    pub events: Vec<DecodedEvent>,
+    pub error: DecodeError,
 }
 
 /// One printed page, its lines as the head received them.
@@ -373,9 +383,10 @@ impl QlDecoder {
     }
 
     /// Feeds the next chunk, of any size.
-    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<DecodedEvent>, DecodeError> {
-        if let Some(e) = self.failure {
-            return Err(e);
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<DecodedEvent>, PushError> {
+        if let Some(error) = self.failure {
+            let events = Vec::new();
+            return Err(PushError { events, error });
         }
         let flaws = self.printer.flaws;
         flaws.when(Flaw::ForgetsPartialCommand, || self.parser.reset());
@@ -386,7 +397,11 @@ impl QlDecoder {
             .push(bytes, &mut sink(&mut self.printer, &mut out));
         match result {
             Ok(()) => Ok(out),
-            Err(e) => Err(self.fail(e)),
+            Err(e) => {
+                let events = flaws.pick(Flaw::DropsEventsOnError, Vec::new(), out);
+                let error = self.fail(e);
+                Err(PushError { events, error })
+            }
         }
     }
 

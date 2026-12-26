@@ -76,7 +76,7 @@ pub mod table;
 pub mod validator;
 
 pub use ast::{Job, Page, PrintInfo};
-pub use decoder::{DecodeError, DecodeErrorKind, DecodedEvent, DecodedPage, QlDecoder};
+pub use decoder::{DecodeError, DecodeErrorKind, DecodedEvent, DecodedPage, PushError, QlDecoder};
 pub use model::{ModelLimits, Tape};
 pub use status::{frame_status, parse_status, Status};
 pub use table::TABLE;

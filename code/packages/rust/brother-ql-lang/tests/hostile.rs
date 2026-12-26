@@ -28,8 +28,14 @@ fn small_job() -> Vec<u8> {
 
 /// Pushes and finishes; on failure checks stickiness and recovery.
 fn decode_error(d: &mut QlDecoder, bytes: &[u8]) -> Option<Kind> {
-    let error = d.push(bytes).err().or_else(|| d.finish().err())?;
-    assert_eq!(d.push(b"\0").unwrap_err(), error, "not sticky");
+    let pushed = d.push(bytes).err().map(|failed| failed.error);
+    let error = pushed.or_else(|| d.finish().err())?;
+    let again = d.push(b"\0").unwrap_err();
+    assert_eq!(
+        (again.error, again.events),
+        (error, Vec::new()),
+        "not sticky"
+    );
     assert_eq!(d.finish().unwrap_err(), error);
     assert!(!d.is_idle() && d.lines_buffered() == 0);
     assert!(!error.rule().0.is_empty());
@@ -206,7 +212,7 @@ fn every_first_byte_is_handled() {
         assert!(validate(HARDWARE, &[byte], 1).is_err());
         assert!(Job::parse(&[byte], &SMALL).is_err());
         let mut d = QlDecoder::new(SMALL);
-        let ok = d.push(&[byte]).and_then(|_| d.finish()).is_ok();
+        let ok = d.push(&[byte]).is_ok() && d.finish().is_ok();
         // A lone zero is an invalidate run; `0C` and `1A` have no page.
         assert_eq!(ok, byte == 0, "{byte:#x}");
     }
@@ -310,7 +316,7 @@ fn an_inconsistent_model_fails_closed() {
         );
         assert_eq!(tree.write(&model).unwrap_err().rule, MODEL_RULE);
         let mut d = QlDecoder::new(model);
-        let error = d.push(b"\0").unwrap_err();
+        let error = d.push(b"\0").unwrap_err().error;
         assert_eq!((error.kind, error.rule()), (Kind::BadModel, MODEL_RULE));
         d.reset();
         assert_eq!(d.finish().unwrap_err().kind, Kind::BadModel);
@@ -369,7 +375,7 @@ fn finish_forgets_the_mode_and_the_offsets() {
     let mut d = QlDecoder::new(SMALL);
     d.push(&bytes[..AT_INFO]).unwrap();
     d.finish().unwrap();
-    let error = d.push(&bytes[AT_INFO..AT_VARIOUS]).unwrap_err();
+    let error = d.push(&bytes[AT_INFO..AT_VARIOUS]).unwrap_err().error;
     assert_eq!(error.kind, Kind::NotRasterMode);
 
     let mut d = QlDecoder::new(SMALL);
@@ -399,7 +405,7 @@ fn settings_without_raster_mode_are_refused() {
     for (name, command) in settings {
         let mut bytes = good[..AT_SWITCH].to_vec();
         bytes.extend_from_slice(command);
-        let error = d.push(&bytes).unwrap_err();
+        let error = d.push(&bytes).unwrap_err().error;
         assert_eq!(
             (error.kind, error.at),
             (Kind::NotRasterMode, AT_SWITCH as u64),
@@ -407,4 +413,15 @@ fn settings_without_raster_mode_are_refused() {
         );
         d.reset();
     }
+}
+
+/// A good page followed by junk in one push is reported, then the junk.
+#[test]
+fn a_page_before_junk_is_not_lost() {
+    let mut bytes = small_job();
+    bytes.push(0xFF);
+    let mut d = QlDecoder::new(SMALL);
+    let failed = d.push(&bytes).unwrap_err();
+    assert_eq!(failed.error.kind, Kind::UnknownCommand);
+    assert!(matches!(failed.events.last(), Some(DecodedEvent::Page(_))));
 }
