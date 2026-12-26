@@ -789,6 +789,13 @@ commitment.**
  ena           IN    unused
 ```
 
+* **As packaged (G1-13).** The Tiny Tapeout top is `tt_um_adhithyan15_ingot_g1` (owner's
+  choice; `build_top` keeps the name `tt_um_ingot_g1`, and the package writes that core as
+  `ingot_g1_core`). The wrapper adds a **two-flop reset synchronizer** (asynchronous assert,
+  synchronous release, as for Ingot-4), which this section did not ask for before: `rst_n` is
+  asynchronous to `clk` and releases 229 flops. The chip therefore has 231 flops in the
+  package, and the first frame starts on the third edge after `rst_n` rises.
+
 * **The VGA output order** (two bits per channel, sync wires sharing the byte)
   is taken from two public sources: the `mole99/tiny-vga` README on GitHub (Pmod
   pins 1-4 are R1 G1 B1 VS, pins 7-10 are R0 G0 B0 HS, VCC 3V3) and the
@@ -1337,7 +1344,7 @@ image rotation.
 | G1-10 | Non-interference P5 (4 miters) and P5s (structural), budget P7, P6d simulation wired in | 4 miters UNSAT with DRAT accepted; cross-wire and `moff -> done` sabotage rejected; B1 enumerated | M | D |
 | G1-11 | `ingotg1-render`: frame renderer, reference images, VCD | pixel-exact against the closed-form image for S1..S6, T1, T2 at the listed frames; writes PPM; capability-limited | M | H |
 | G1-12 | Per-lane Warrant machine + `refines` (needs #20811) and P9 | the Warrant machine and the Rust `BvDomain` lane model checked equal by one miter; refinement `checked`; **or** P9 recorded `pending` | L | D |
-| G1-13 | Tiny Tapeout package `tt_um_ingot_g1` (after #21022 settles the test-bench choice, and after the O7 name clearance) | passes the template lint/test/harden CI; submission and payment remain owner actions | M | H |
+| G1-13 | Tiny Tapeout package `tt_um_adhithyan15_ingot_g1`, `code/programs/rust/ingotg1-tt-package` (after #21022 settles the test-bench choice, and after the O7 name clearance) | passes the template lint/test/harden CI; submission and payment remain owner actions | M | H |
 
 Dependencies: G1-02, G1-03 and the ING05 brick (G1-01) start together, with G1-02
 landing after G1-03; G1-04 needs G1-03 and G1-02; G1-05 needs G1-03; G1-06 needs
