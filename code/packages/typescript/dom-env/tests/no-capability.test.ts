@@ -71,7 +71,7 @@ describe("no capability in src/", () => {
       "fetch(url)",
       "new WebSocket(url)",
       "process.env",
-      "globalThis.x = 1",
+      "globalThis.document",
       "({}).constructor.constructor(code)",
     ]) {
       expect([bad, violations(bad).length > 0]).toEqual([bad, true]);
