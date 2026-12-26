@@ -1,0 +1,12 @@
+[package]
+name = "mosaic-semantics"
+version = "0.1.0"
+edition = "2021"
+description = "The one semantic tree behind Mosaic accessibility and agent control (UI96 section 5.1)"
+license = "MIT"
+
+[dependencies]
+
+[dev-dependencies]
+# In-repo property, fuzz and allocation harness (no third-party code).
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

@@ -1,0 +1,435 @@
+//! One element of the tree (UI96 section 5.1).
+//!
+//! A [`Node`] is built with a constructor that fixes its role and, for
+//! anything but pure structure, demands a [`Name`]. Fields are private.
+//!
+//! | Field | Changes in place? |
+//! |---|---|
+//! | value, states | yes: the element is the same element |
+//! | role, name, description, actions, sensitive | no: replace the node, which changes its generation, so an old reference is refused |
+
+use std::fmt;
+
+use crate::role::{ActionKind, ContainerRole, RiskClass, Role};
+use crate::roster::Primitive;
+use crate::text::{Name, Provenance, Text};
+
+/// A check mark, three ways.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checked {
+    /// Not checked.
+    Off,
+    /// Checked.
+    On,
+    /// Partly checked.
+    Mixed,
+}
+
+/// The states of an element. `None` means "this state does not apply".
+///
+/// `sensitive` is deliberately not here: it lives on the node, where no later
+/// state update can clear it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct States {
+    /// Cannot be operated now.
+    pub disabled: bool,
+    /// Selected or not.
+    pub selected: Option<bool>,
+    /// Expanded or collapsed.
+    pub expanded: Option<bool>,
+    /// Checked, unchecked or mixed.
+    pub checked: Option<Checked>,
+    /// Working; content may change.
+    pub busy: bool,
+    /// The value was rejected.
+    pub invalid: bool,
+    /// Can be read but not edited.
+    pub read_only: bool,
+    /// Must be filled in.
+    pub required: bool,
+    /// Not presented.
+    pub hidden: bool,
+    /// Has keyboard focus.
+    pub focused: bool,
+}
+
+/// Why a number was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumberError {
+    /// A part was NaN or infinite.
+    NotFinite,
+    /// The minimum was above the maximum.
+    EmptyRange,
+    /// The value was outside the range.
+    OutOfRange,
+    /// The step was zero or negative.
+    BadStep,
+}
+
+impl fmt::Display for NumberError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NumberError::NotFinite => "a number must be finite",
+            NumberError::EmptyRange => "the minimum is above the maximum",
+            NumberError::OutOfRange => "the value is outside the range",
+            NumberError::BadStep => "the step must be positive",
+        })
+    }
+}
+
+impl std::error::Error for NumberError {}
+
+/// A numeric value with its range and step.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Number {
+    value: f64,
+    min: f64,
+    max: f64,
+    step: f64,
+    provenance: Provenance,
+}
+
+impl Number {
+    /// `min <= value <= max`, `step > 0`, all finite.
+    pub fn new(
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+        provenance: Provenance,
+    ) -> Result<Number, NumberError> {
+        if ![value, min, max, step].iter().all(|n| n.is_finite()) {
+            return Err(NumberError::NotFinite);
+        }
+        if min > max {
+            return Err(NumberError::EmptyRange);
+        }
+        if value < min || value > max {
+            return Err(NumberError::OutOfRange);
+        }
+        if step <= 0.0 {
+            return Err(NumberError::BadStep);
+        }
+        Ok(Number {
+            value,
+            min,
+            max,
+            step,
+            provenance,
+        })
+    }
+
+    /// The value.
+    pub fn value(&self) -> f64 {
+        self.value
+    }
+
+    /// `(minimum, maximum, step)`.
+    pub fn range(&self) -> (f64, f64, f64) {
+        (self.min, self.max, self.step)
+    }
+
+    /// Who supplied it.
+    pub fn provenance(&self) -> Provenance {
+        self.provenance
+    }
+}
+
+/// A number can be a PIN or a salary, so it is not printed either.
+impl fmt::Debug for Number {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Number({:?}, <redacted>)", self.provenance)
+    }
+}
+
+/// The typed value of an element.
+#[derive(Clone, PartialEq)]
+pub enum Value {
+    /// Text, with who wrote it.
+    Text(Text),
+    /// A number with range and step.
+    Number(Number),
+    /// A toggle state. Not content, so it has no provenance.
+    Toggle(Checked),
+}
+
+impl Value {
+    pub(crate) fn text_bytes(&self) -> usize {
+        match self {
+            Value::Text(text) => text.as_str().len(),
+            Value::Number(_) | Value::Toggle(_) => 0,
+        }
+    }
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Text(text) => text.fmt(f),
+            Value::Number(number) => number.fmt(f),
+            Value::Toggle(_) => f.write_str("Toggle(<redacted>)"),
+        }
+    }
+}
+
+/// How urgently a live region is announced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Politeness {
+    /// At the next pause.
+    Polite,
+    /// Now.
+    Assertive,
+}
+
+/// Where an element is, for assistive technology. Never part of the agent
+/// view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bounds {
+    /// Left edge.
+    pub x: i32,
+    /// Top edge.
+    pub y: i32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+}
+
+/// The actions a node supports, one slot per [`ActionKind`].
+/// `Some(None)` is "supported, class not declared".
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Actions([Option<Option<RiskClass>>; ActionKind::ALL.len()]);
+
+/// An undeclared class counts as irreversible (UI96 section 5.5).
+fn effective(declared: Option<RiskClass>) -> RiskClass {
+    declared.unwrap_or(RiskClass::Irreversible)
+}
+
+/// One element of the semantic tree.
+#[derive(Clone, PartialEq)]
+pub struct Node {
+    role: Role,
+    name: Option<Name>,
+    description: Option<Text>,
+    value: Option<Value>,
+    states: States,
+    sensitive: bool,
+    decorative: bool,
+    actions: Actions,
+    live: Option<Politeness>,
+    modal: bool,
+    bounds: Option<Bounds>,
+}
+
+impl Node {
+    fn blank(role: Role, name: Option<Name>) -> Node {
+        Node {
+            role,
+            name,
+            description: None,
+            value: None,
+            states: States::default(),
+            sensitive: false,
+            decorative: false,
+            actions: Actions::default(),
+            live: None,
+            modal: false,
+            bounds: None,
+        }
+    }
+
+    /// Any role, with its name.
+    pub fn named(role: Role, name: Name) -> Node {
+        Node::blank(role, Some(name))
+    }
+
+    /// Pure structure, which may go unnamed.
+    pub fn container(role: ContainerRole) -> Node {
+        Node::blank(role.into(), None)
+    }
+
+    /// An image that carries no meaning. It is always hidden.
+    pub fn decorative_image() -> Node {
+        Node {
+            decorative: true,
+            ..Node::blank(Role::Image, None)
+        }
+    }
+
+    /// A kernel primitive with the role and actions of its semantics table.
+    pub fn primitive(primitive: Primitive, name: Name) -> Node {
+        let table = primitive.semantics();
+        let mut node = Node::named(table.role, name);
+        for &(kind, risk) in table.actions {
+            node.declare(kind, risk);
+        }
+        node
+    }
+
+    /// A `HostButton`.
+    pub fn button(name: Name) -> Node {
+        Node::primitive(Primitive::HostButton, name)
+    }
+
+    /// Add longer descriptive text.
+    pub fn with_description(mut self, description: Text) -> Node {
+        self.description = Some(description);
+        self
+    }
+
+    /// Set the value.
+    pub fn with_value(mut self, value: Value) -> Node {
+        self.value = Some(value);
+        self
+    }
+
+    /// Set the states.
+    pub fn with_states(mut self, states: States) -> Node {
+        self.states = states;
+        self
+    }
+
+    /// Mark the value as a secret. There is no way to unmark it.
+    pub fn sensitive(mut self) -> Node {
+        self.sensitive = true;
+        self
+    }
+
+    /// Support `kind` without declaring a class: it counts as irreversible.
+    pub fn with_action(mut self, kind: ActionKind) -> Node {
+        self.declare(kind, None);
+        self
+    }
+
+    /// Support `kind` with a declared class. Declaring the same action twice
+    /// keeps the riskier class, so a later caller cannot lower it.
+    pub fn with_declared_action(mut self, kind: ActionKind, risk: RiskClass) -> Node {
+        self.declare(kind, Some(risk));
+        self
+    }
+
+    fn declare(&mut self, kind: ActionKind, risk: Option<RiskClass>) {
+        let slot = &mut self.actions.0[kind as usize];
+        match *slot {
+            Some(old) if effective(old) >= effective(risk) => {}
+            _ => *slot = Some(risk),
+        }
+    }
+
+    /// Make this a live region.
+    pub fn live(mut self, politeness: Politeness) -> Node {
+        self.live = Some(politeness);
+        self
+    }
+
+    /// Contain interaction (a modal dialog).
+    pub fn modal(mut self) -> Node {
+        self.modal = true;
+        self
+    }
+
+    /// Set the geometry.
+    pub fn with_bounds(mut self, bounds: Bounds) -> Node {
+        self.bounds = Some(bounds);
+        self
+    }
+
+    /// The role.
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
+    /// The name. `None` only for containers and decorative images.
+    pub fn name(&self) -> Option<&Name> {
+        self.name.as_ref()
+    }
+
+    /// The description.
+    pub fn description(&self) -> Option<&Text> {
+        self.description.as_ref()
+    }
+
+    /// The value, for trusted readers. Agents get [`crate::AgentNode`].
+    pub fn value(&self) -> Option<&Value> {
+        self.value.as_ref()
+    }
+
+    /// The states. A decorative image always reads as hidden.
+    pub fn states(&self) -> States {
+        States {
+            hidden: self.states.hidden || self.decorative,
+            ..self.states
+        }
+    }
+
+    /// Whether the value is a secret.
+    pub fn is_sensitive(&self) -> bool {
+        self.sensitive
+    }
+
+    /// The class of `kind`, or `None` when the node does not support it.
+    pub fn risk(&self, kind: ActionKind) -> Option<RiskClass> {
+        self.actions.0[kind as usize].map(effective)
+    }
+
+    /// Every supported action with its class, in [`ActionKind::ALL`] order.
+    pub fn actions(&self) -> impl Iterator<Item = (ActionKind, RiskClass)> + '_ {
+        ActionKind::ALL
+            .iter()
+            .filter_map(move |&kind| self.risk(kind).map(|risk| (kind, risk)))
+    }
+
+    /// Live-region politeness.
+    pub fn politeness(&self) -> Option<Politeness> {
+        self.live
+    }
+
+    /// Whether it is modal.
+    pub fn is_modal(&self) -> bool {
+        self.modal
+    }
+
+    /// The geometry.
+    pub fn bounds(&self) -> Option<Bounds> {
+        self.bounds
+    }
+
+    pub(crate) fn set_value(&mut self, value: Option<Value>) {
+        self.value = value;
+    }
+
+    pub(crate) fn set_states(&mut self, states: States) {
+        self.states = states;
+    }
+
+    pub(crate) fn keep_secret(&mut self) {
+        self.sensitive = true;
+    }
+
+    /// Bytes of text this node holds, for the tree's budget.
+    pub(crate) fn text_bytes(&self) -> usize {
+        let name = self.name.as_ref().and_then(Name::text);
+        name.map_or(0, |t| t.as_str().len())
+            + self.description.as_ref().map_or(0, |t| t.as_str().len())
+            + self.value.as_ref().map_or(0, Value::text_bytes)
+    }
+}
+
+/// A sensitive node prints no trace of its value or check mark: not the
+/// content, the kind, the provenance or whether there is one.
+impl fmt::Debug for Node {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut states = self.states();
+        let mut out = f.debug_struct("Node");
+        out.field("role", &self.role)
+            .field("name", &self.name)
+            .field("description", &self.description)
+            .field("sensitive", &self.sensitive);
+        if self.sensitive {
+            states.checked = None;
+        } else {
+            out.field("value", &self.value);
+        }
+        out.field("states", &states).finish_non_exhaustive()
+    }
+}

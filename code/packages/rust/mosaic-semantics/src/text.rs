@@ -1,0 +1,388 @@
+//! Strings, who wrote them, and the one rule for what counts as a name.
+//!
+//! ## Provenance (UI96 section 5.1)
+//!
+//! | Provenance | Written by | How it gets in |
+//! |---|---|---|
+//! | `Authored` | the app's developer | only from a `&'static str`, a literal in the program |
+//! | `User` | typed or loaded by the user | a run-time constructor with [`Origin::User`] |
+//! | `Remote` | the network or a file | a run-time constructor with [`Origin::Remote`] |
+//!
+//! Run-time strings cannot claim to be authored: [`Origin`] has no `Authored`.
+//!
+//! ## What a name may contain
+//!
+//! | Input | Verdict | Why |
+//! |---|---|---|
+//! | `Save` | accepted | |
+//! | (empty) | [`TextError::Empty`] | a nameless element |
+//! | spaces, zero-width characters only | [`TextError::Invisible`] | looks and reads as nameless |
+//! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
+//! | U+2028, U+2029, U+202A to U+202E | [`TextError::Forbidden`] | line breaks and bidirectional overrides reorder what a person reads (CWE-451) |
+//! | more than [`NAME_MAX_BYTES`] bytes | [`TextError::TooLong`] | CWE-770 |
+//!
+//! [`Text`] (descriptions and values) is data, not a label. It is kept exactly
+//! as given, control characters included, and only its size is limited. It is
+//! never echoed by `Debug` or by any error.
+
+use std::borrow::Cow;
+use std::fmt;
+
+use crate::tree::NodeId;
+
+/// Longest accessible name, in bytes of UTF-8.
+pub const NAME_MAX_BYTES: usize = 1024;
+/// Longest description or text value, in bytes of UTF-8.
+pub const TEXT_MAX_BYTES: usize = 1024 * 1024;
+
+/// Who wrote a run of text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provenance {
+    /// Written by the app's developer.
+    Authored,
+    /// Typed or loaded by the user.
+    User,
+    /// From the network or a file.
+    Remote,
+}
+
+/// The provenance a run-time string may claim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// Typed or loaded by the user.
+    User,
+    /// From the network or a file.
+    Remote,
+}
+
+impl From<Origin> for Provenance {
+    fn from(origin: Origin) -> Self {
+        match origin {
+            Origin::User => Provenance::User,
+            Origin::Remote => Provenance::Remote,
+        }
+    }
+}
+
+/// Why a string was refused. No variant carries any of the input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextError {
+    /// The name was empty.
+    Empty,
+    /// The name had no visible character.
+    Invisible,
+    /// The name held a control, line separator or bidirectional override.
+    Forbidden {
+        /// Byte offset of the first refused character.
+        at: usize,
+    },
+    /// The string was longer than the limit.
+    TooLong {
+        /// The limit, in bytes.
+        limit: usize,
+    },
+}
+
+impl fmt::Display for TextError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TextError::Empty => f.write_str("a name cannot be empty"),
+            TextError::Invisible => f.write_str("a name needs a visible character"),
+            TextError::Forbidden { at } => {
+                write!(f, "a name cannot hold a control or override (byte {at})")
+            }
+            TextError::TooLong { limit } => write!(f, "text is longer than {limit} bytes"),
+        }
+    }
+}
+
+impl std::error::Error for TextError {}
+
+/// Characters no name may hold. `const` so that [`StaticName`] can check at
+/// compile time with the very same rule.
+const fn is_forbidden(c: u32) -> bool {
+    matches!(c, 0x00..=0x1F | 0x7F..=0x9F | 0x2028..=0x202E)
+}
+
+/// Characters that show nothing: white space and the default-ignorables.
+const fn is_invisible(c: u32) -> bool {
+    matches!(
+        c,
+        0x20 | 0xA0
+            | 0xAD
+            | 0x34F
+            | 0x61C
+            | 0x115F..=0x1160
+            | 0x1680
+            | 0x17B4..=0x17B5
+            | 0x180B..=0x180F
+            | 0x2000..=0x200F
+            | 0x202F
+            | 0x205F..=0x206F
+            | 0x2800
+            | 0x3000
+            | 0x3164
+            | 0xFE00..=0xFE0F
+            | 0xFEFF
+            | 0xFFA0
+            | 0xFFF0..=0xFFF8
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0000..=0xE0FFF
+    )
+}
+
+/// The name rule, written over bytes so it can run in a `const` context.
+/// The input is a `str`, so the UTF-8 decoding below is always well formed.
+const fn check_name(text: &str) -> Result<(), TextError> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        return Err(TextError::Empty);
+    }
+    if bytes.len() > NAME_MAX_BYTES {
+        return Err(TextError::TooLong {
+            limit: NAME_MAX_BYTES,
+        });
+    }
+    let mut at = 0;
+    let mut visible = false;
+    while at < bytes.len() {
+        let lead = bytes[at] as u32;
+        let (width, mut c) = match lead {
+            0x00..=0x7F => (1, lead),
+            0xC0..=0xDF => (2, lead & 0x1F),
+            0xE0..=0xEF => (3, lead & 0x0F),
+            _ => (4, lead & 0x07),
+        };
+        let mut i = 1;
+        while i < width {
+            c = (c << 6) | (bytes[at + i] as u32 & 0x3F);
+            i += 1;
+        }
+        if is_forbidden(c) {
+            return Err(TextError::Forbidden { at });
+        }
+        if !is_invisible(c) {
+            visible = true;
+        }
+        at += width;
+    }
+    if visible {
+        Ok(())
+    } else {
+        Err(TextError::Invisible)
+    }
+}
+
+/// A literal that has passed the name rule. Built by
+/// [`authored_name!`](crate::authored_name) at compile time.
+#[derive(Clone, Copy)]
+pub struct StaticName(&'static str);
+
+impl StaticName {
+    /// `Some` if `text` is a valid name.
+    pub const fn new(text: &'static str) -> Option<StaticName> {
+        match check_name(text) {
+            Ok(()) => Some(StaticName(text)),
+            Err(_) => None,
+        }
+    }
+}
+
+/// A [`Name`] from a literal, checked while compiling: an empty or invisible
+/// literal is a build error.
+#[macro_export]
+macro_rules! authored_name {
+    ($text:expr) => {{
+        const CHECKED: $crate::StaticName = match $crate::StaticName::new($text) {
+            Some(name) => name,
+            None => panic!("not a valid accessible name"),
+        };
+        $crate::Name::from(CHECKED)
+    }};
+}
+
+/// A string and who wrote it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Text {
+    content: Cow<'static, str>,
+    provenance: Provenance,
+}
+
+impl Text {
+    /// Developer text. Only a literal (`&'static str`) can be authored.
+    ///
+    /// ```compile_fail,E0597
+    /// use mosaic_semantics::Text;
+    /// let typed = String::from("from the user");
+    /// let text = Text::authored(&typed);
+    /// ```
+    pub const fn authored(content: &'static str) -> Text {
+        Text {
+            content: Cow::Borrowed(content),
+            provenance: Provenance::Authored,
+        }
+    }
+
+    /// Run-time text. The size is checked before anything is copied.
+    pub fn untrusted(content: &str, origin: Origin) -> Result<Text, TextError> {
+        if content.len() > TEXT_MAX_BYTES {
+            return Err(TextError::TooLong {
+                limit: TEXT_MAX_BYTES,
+            });
+        }
+        Ok(Text {
+            content: Cow::Owned(content.to_owned()),
+            provenance: origin.into(),
+        })
+    }
+
+    /// The content, for trusted readers (drawing, platform accessibility).
+    /// An agent never holds a `Text`; it gets an [`crate::AgentNode`].
+    pub fn as_str(&self) -> &str {
+        &self.content
+    }
+
+    /// Who wrote it.
+    pub fn provenance(&self) -> Provenance {
+        self.provenance
+    }
+}
+
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Text({:?}, <redacted>)", self.provenance)
+    }
+}
+
+/// A slot that a component declares as a source of names (UI96 section 5.2).
+/// Run-time names enter through one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NameSlot(&'static str);
+
+impl NameSlot {
+    /// Declare the slot called `slot`.
+    pub const fn declare(slot: &'static str) -> NameSlot {
+        NameSlot(slot)
+    }
+
+    /// The slot's declared identifier.
+    pub const fn slot(self) -> &'static str {
+        self.0
+    }
+
+    /// The name this slot holds now. Empty or hostile values are refused,
+    /// and nothing is copied unless the value is accepted.
+    pub fn name(self, value: &str, origin: Origin) -> Result<Name, TextError> {
+        check_name(value)?;
+        Ok(Name(NameRepr::Slot {
+            slot: self,
+            text: Text {
+                content: Cow::Owned(value.to_owned()),
+                provenance: origin.into(),
+            },
+        }))
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum NameRepr {
+    Authored(Text),
+    Slot { slot: NameSlot, text: Text },
+    LabelledBy(NodeId),
+}
+
+/// An accessible name. It has no empty value and no `Default`; it comes from
+/// authored text, a declared slot, or another node.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Name(pub(crate) NameRepr);
+
+impl From<StaticName> for Name {
+    fn from(name: StaticName) -> Name {
+        Name(NameRepr::Authored(Text::authored(name.0)))
+    }
+}
+
+impl Name {
+    /// The fallible form of [`authored_name!`](crate::authored_name).
+    pub fn authored(text: &'static str) -> Result<Name, TextError> {
+        check_name(text)?;
+        Ok(Name(NameRepr::Authored(Text::authored(text))))
+    }
+
+    /// Named by another node. The tree checks on insert that the node is live
+    /// and has a text name of its own.
+    pub fn labelled_by(label: NodeId) -> Name {
+        Name(NameRepr::LabelledBy(label))
+    }
+
+    /// The text, or `None` when another node supplies it (ask
+    /// [`crate::SemanticTree::resolve_name`]).
+    pub fn text(&self) -> Option<&Text> {
+        match &self.0 {
+            NameRepr::Authored(text) | NameRepr::Slot { text, .. } => Some(text),
+            NameRepr::LabelledBy(_) => None,
+        }
+    }
+
+    /// The labelling node, when the name comes from one.
+    pub fn label(&self) -> Option<NodeId> {
+        match self.0 {
+            NameRepr::LabelledBy(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Debug for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            NameRepr::Authored(text) => write!(f, "Name::Authored({text:?})"),
+            NameRepr::Slot { slot, text } => write!(f, "Name::Slot({:?}, {text:?})", slot.0),
+            NameRepr::LabelledBy(id) => write!(f, "Name::LabelledBy({id:?})"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Exhaustive: every Unicode scalar value, after a visible letter and on
+    /// its own. The byte-level `const` decoder must agree with `char`.
+    #[test]
+    fn every_scalar_value_is_classified_as_its_char_says() {
+        let mut buffer = String::new();
+        for c in (0..=0x10_FFFF).filter_map(char::from_u32) {
+            let code = u32::from(c);
+            buffer.clear();
+            buffer.push('a');
+            buffer.push(c);
+            let expected = if is_forbidden(code) {
+                Err(TextError::Forbidden { at: 1 })
+            } else {
+                Ok(())
+            };
+            assert_eq!(check_name(&buffer), expected, "U+{code:04X}");
+
+            let alone = check_name(&buffer[1..]);
+            if is_forbidden(code) {
+                assert_eq!(alone, Err(TextError::Forbidden { at: 0 }), "U+{code:04X}");
+            } else if is_invisible(code) {
+                assert_eq!(alone, Err(TextError::Invisible), "U+{code:04X}");
+            } else {
+                assert_eq!(alone, Ok(()), "U+{code:04X}");
+            }
+            // Independent cross-check against the standard library.
+            if c.is_control() {
+                assert!(is_forbidden(code), "U+{code:04X} is a control");
+            }
+            if c.is_whitespace() {
+                assert!(
+                    is_forbidden(code) || is_invisible(code),
+                    "U+{code:04X} is white space"
+                );
+            }
+        }
+    }
+}

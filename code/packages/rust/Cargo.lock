@@ -10951,6 +10951,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-semantics"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "mosaic-vm"
 version = "0.1.0"
 dependencies = [
