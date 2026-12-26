@@ -1,0 +1,5 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe fever(present)
+    quote "Chart of patient: fever; timing: now" at 0 snapshot "9094942fea50167b41450f2739a1d02d0364cd890be267d9570b14e23c3003c8" source "Interpreted local source, unconfirmed" trust inferred
+observe meningismus(present)
+    quote "Counterfactual only: meningismus(present)" at 0 snapshot "d31c67ab3547d934255504cf40f246216c9742099a67d108bbead7f4f6f9496c" source "Hypothetical branch, not patient evidence" trust inferred

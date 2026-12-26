@@ -1,0 +1,5 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe fever(absent)
+    quote "patient now: no FEVER" at 0 snapshot "72962b8b177489f5921f71194464637764aadd0490aca1c45848466dfc0ded75" source "Interpreted local source, unconfirmed" trust inferred
+observe seizure(present)
+    quote "Counterfactual only: seizure(present)" at 0 snapshot "1c8638efe3f165cb343f93c89fd76cde295795d91814c2ae32816f76909273e5" source "Hypothetical branch, not patient evidence" trust inferred

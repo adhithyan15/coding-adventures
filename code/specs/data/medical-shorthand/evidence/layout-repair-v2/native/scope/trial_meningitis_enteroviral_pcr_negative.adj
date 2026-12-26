@@ -1,0 +1,3 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe enteroviral_pcr(negative)
+    quote "Counterfactual only: enteroviral_pcr(negative)" at 0 snapshot "5095cf25086d40e11daaed0bc54823951383d06fa93596ac74497e835158d460" source "Hypothetical branch, not patient evidence" trust inferred

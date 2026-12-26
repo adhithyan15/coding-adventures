@@ -1,0 +1,7 @@
+import "cas/objects/36b90b2f105611212aeb8a08bda82add08f890587b7723559fdff16536092247"
+observe age_band(adult)
+    quote "adult" at 0 snapshot "16b732912b28c66fbb69f8dd9a07b72f94125aec377d3c58901edaf66b58d646" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_gram_morphology(gram_positive_diplococci)
+    quote "CSF GPC pairs" at 77 snapshot "16b732912b28c66fbb69f8dd9a07b72f94125aec377d3c58901edaf66b58d646" source "Interpreted local source, unconfirmed" trust inferred
+observe listeria_exposure(absent)
+    quote "Counterfactual only: listeria_exposure(absent)" at 0 snapshot "fcbb78f042f05d66c02e2ad282c08ad738c37958ece4905952b149e3036e85c5" source "Hypothetical branch, not patient evidence" trust inferred

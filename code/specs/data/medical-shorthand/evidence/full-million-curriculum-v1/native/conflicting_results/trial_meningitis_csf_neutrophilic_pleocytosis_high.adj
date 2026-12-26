@@ -1,0 +1,3 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe csf_neutrophilic_pleocytosis(high)
+    quote "Counterfactual only: csf_neutrophilic_pleocytosis(high)" at 0 snapshot "fdcb69121d793f8dae773d91bddd34eeeaf52ad24ba272b602ebbe0928283de3" source "Hypothetical branch, not patient evidence" trust inferred

@@ -1,0 +1,54 @@
+# Optional local numerical qualification
+
+Numerical packages are optional local research tools. Standard medical CI does
+not install them, and repository dependency allowlists are unchanged. See the
+[boundary specification](../../ADJ-LOCAL-NUMERICAL-TOOLS.md). The
+[pinned requirements](pointer/requirements-train.txt) describe the existing
+isolated research environment, not a package/runtime or standard-CI dependency.
+There is no automatic installation step.
+
+Fresh reader inference requires NumPy 2.2.6. Training additionally uses JAX and
+JAXlib 0.4.38, Optax 0.2.4 and Chex 0.1.90 plus their local transitive dependencies.
+Pytest, coverage and Ruff in the same file are development tools. The CPU ADJ
+reasoner, provenance checks and saved replay need no numerical package.
+
+Use an explicitly selected, already provisioned private virtual environment.
+For example, from this directory, set the executable to your own environment:
+
+```sh
+ADJ_LOCAL_PYTHON=/private/adj-research/bin/python
+"$ADJ_LOCAL_PYTHON" -c 'import numpy, jax, jaxlib, optax, chex; print(numpy.__version__, jax.__version__, jaxlib.__version__, optax.__version__, chex.__version__)'
+```
+
+The full original numerical and native-reader qualification commands remain:
+
+```sh
+"$ADJ_LOCAL_PYTHON" -m unittest mycin_session.test_domain mycin_session.test_engine mycin_session.test_native -v
+"$ADJ_LOCAL_PYTHON" -m unittest source_synth.test_source source_synth.test_training source_synth.test_refine -v
+"$ADJ_LOCAL_PYTHON" -m unittest source_curriculum.test_data source_curriculum.test_training -v
+"$ADJ_LOCAL_PYTHON" -m unittest layout_repair.test_data layout_repair.test_training -v
+```
+
+Build the existing ADJ binaries first for native tests; absent dependencies or
+binaries fail normally. Tests never silently skip to turn a missing local
+environment into qualification. Do not rebuild binaries used by saved case
+epochs in place: use a separate checkout/target directory or preserve those
+exact executables. Existing replay epochs pin binary hashes.
+
+Standard CI instead runs the following without Python site packages, using its
+own fresh native binary epoch:
+
+```sh
+python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source layout_repair.test_data -v
+```
+
+This verifies byte/data/domain/engine contracts and real native fixture replay.
+It does not run neural inference, gradient training, optimizer resume or the
+full native-reader consultation test. Those remain explicit local qualification.
+The [completed v2 experiment](evidence/layout-repair-v2/README.md) retains actual
+local training/resume and offline reader/replay evidence. Its admission-failure
+record is historical: this later boundary change removes the proposed standard-CI
+acquisition rather than approving numerical dependencies. Any future standard-CI
+installation requires a separate dependency review.
+
+Historical runtime trees are stored as verified archives; see [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) for exact materialization before historical continuation.

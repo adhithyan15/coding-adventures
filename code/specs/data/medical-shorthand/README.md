@@ -5,6 +5,50 @@ ADJ compiler, engine, explanation renderer and byte-citation verifier. Python
 validates and emits data; ADJ evaluates the rules. See the
 [specification](../../ADJ-MEDICAL-SHORTHAND.md).
 
+The bounded [MYCIN consultation](mycin_session/README.md) connects the compact
+reader to existing meningitis and bloodstream-infection rulebooks, grouped CPU
+follow-up questions, candidate coverage constraints and immutable offline replay.
+It is an unconfirmed research workflow; its clinical rules need review.
+
+The [saved v2 showcase](evidence/showcase-v2/README.md) presents actual shorthand
+extraction, byte evidence, emitted ADJ, CPU questions, a supplied answer, a CAS
+rule update and five cold replays. Its downloadable standalone viewer needs no
+model or server; the presenter guide includes real local rerun commands.
+
+The [first technical report](paper/README.md), v0.1, authored by Adhithya
+Rajasekaran as an independent researcher, records measured CPU results and the
+proposed GPU-free, data-local specialist architecture. It separates future
+private adaptation/PII-aware learning from demonstrated capabilities.
+
+Numerical reader/training dependencies stay in an explicitly selected local
+research environment. Standard CI installs no numerical Python packages and
+checks stdlib contracts plus native fixture replay. The complete numerical
+suite remains available as [local qualification](LOCAL_QUALIFICATION.md);
+passing the standard subset does not qualify model inference or training.
+
+The [source-informed synthetic pipeline](source_synth/README.md) adds licensed
+context/format sources, million-note compressed shards and CPU adaptation with
+bounded disk-backed batches. Its intended labels remain assistant-authored and
+unreviewed; raw and CPU-grounded test results are reported separately.
+
+The [full-corpus curriculum](source_curriculum/README.md) adds 100,000 targeted
+notes and requires complete coverage of the original million and all targets
+before a checkpoint is eligible for selection. It preserves exact numeric
+optimizer continuation and separate fresh/exposed-test comparisons. The
+[completed evidence](evidence/full-million-curriculum-v1/README.md) records all
+37,500 CPU updates, full coverage, fresh synthetic gains and substantial
+remaining layout regressions; its [review guide](evidence/full-million-curriculum-v1/REVIEW_GUIDE.md)
+explains the extraction, rulebook and replay boundaries.
+
+The [layout-repair follow-up](layout_repair/README.md) targets the measured
+metadata segmentation and scope/time weaknesses while preserving v1 evidence.
+It adds independently checked synthetic clauses, exact target TRAIN rehearsal,
+fresh stratified holdouts and explicitly exposed old regression endpoints.
+Its [completed v2 evidence](evidence/layout-repair-v2/README.md) records 43,750
+CPU updates, 200,000 new repair notes, complete 1.3-million-example coverage,
+matched-threshold layout repair, fresh synthetic results and raw-reader
+regressions alongside actual offline inference and zero-model replay.
+
 The first case preserves a complaint, explicit denial, possible condition,
 question and family history. CPU rules derive clarification needs and leave a
 diagnosis query unresolved when only uncertain evidence exists. These are
@@ -183,3 +227,5 @@ Linux offline test, not a filesystem sandbox or Mac deployment certification.
 output directories. Complete transitive native capability analysis, generated
 Python capability interfaces and OS filesystem confinement are not implemented.
 Keep notes, completions, caches and bundles in private local storage.
+
+Historical runtime trees are stored as verified archives; see [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) for exact materialization before historical continuation.

@@ -1,0 +1,71 @@
+{
+  "archives": {
+    "source-million-corpus-v1.zip": {
+      "bytes": 111696917,
+      "sha256": "a14043652b88647447e55372e6fd396a8b3f0a74127387b68356444fa67fbec0"
+    },
+    "source-million-cpu-training-kit-v1.zip": {
+      "bytes": 117761309,
+      "sha256": "c300fe21b36db40509614524967dcc7df3442b6e9fd4050371eef8dc4b79660a"
+    },
+    "source-million-mycin-showcase-v1.zip": {
+      "bytes": 7136619,
+      "sha256": "cdaac2ef0bdcbd860c741c12c3c7d6489636a8ae2f07d35c2684b11bd390d48b"
+    },
+    "source-million-reader-and-replay-v1.zip": {
+      "bytes": 5442004,
+      "sha256": "e1e0f2fbdc2bf064025e1338d30af3e32bbff0dffc267e98a64a4a5761707814"
+    }
+  },
+  "clinical_validation": false,
+  "corpus_manifest_sha256": "7a0d52f44b8df250cd7e415cbd3a7802ca885234481f2427728bbbf0e9681daa",
+  "generation_commit": "72343a4e61",
+  "inference_implementation_commit": "51c13074fe2fea6d155ec4522f4442b865ac6ed0",
+  "limitations": [
+    "Assistant-authored intended labels; no independent clinical validation or frontier comparison",
+    "58 concepts; 128-byte context; shared vocabulary/components and warm-start exposure",
+    "384000 of 1000000 training examples consumed; inference checkpoints lack optimizer state",
+    "Optional method designed on development data; 30 exact-note regressions retained",
+    "Native binaries are separately pinned and not included in ZIPs; no Mac benchmarks"
+  ],
+  "model_parameters": 233875,
+  "reader_cas_id": "0a5aac6822887e5867570acabbee6fab00b2de1599e84be705ff2a54a0d270a1",
+  "reference_output_substitutions": 0,
+  "run_distinct_examples_seen": 384000,
+  "selected_checkpoint": {
+    "dev": {
+      "attribute_correct_at_exact_spans": {
+        "certainty": 3452,
+        "kind": 3452,
+        "polarity": 3384,
+        "predicate": 3456,
+        "subject": 3381,
+        "time": 3359,
+        "value": 3431
+      },
+      "byte_valid": 2048,
+      "complete": 1865,
+      "correct": 3196,
+      "exact": 1787,
+      "exact_record_accuracy": 0.87255859375,
+      "exact_spans": 3456,
+      "f1": 0.9183908045977011,
+      "gold": 3472,
+      "precision": 0.9162844036697247,
+      "predicted": 3488,
+      "recall": 0.9205069124423964,
+      "records": 2048,
+      "seconds": 35.846894813999825,
+      "threshold": 0.0
+    },
+    "path": "step-000012000",
+    "step": 12000,
+    "weights_sha256": "0f791549be2444ef6b1477684de0c73caddd5e87592463bf9f279f09de562e03"
+  },
+  "selected_checkpoint_distinct_examples_seen": 384000,
+  "selected_checkpoint_manifest_sha256": "f45b2b49c729131bf68013bc8a368752b176f61351702c93ba98913b1c7ed96b",
+  "stage": "corpus_training_evaluation_and_replay_complete",
+  "training_report_sha256": "b63e65865073031a9d7c1a07bc80bf4eb6f2ce4f4510919553d56c390623bf78",
+  "wall_training_including_cache_and_evaluation": "85m14.506s",
+  "weights_bytes": 944596
+}

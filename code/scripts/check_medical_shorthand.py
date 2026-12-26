@@ -25,6 +25,7 @@ def main() -> int:
         [sys.executable, "-m", "unittest", "model_knowledge.test_knowledge.KnowledgeTests"],
         [sys.executable, "-m", "unittest", "synthetic_reader.test_data"],
         [sys.executable, "-m", "unittest", "synthetic_reader.test_normalization"],
+        [sys.executable, "-m", "unittest", "layout_repair.test_data"],
     ]
     failed = False
     for command in commands:

@@ -1,0 +1,3 @@
+import "cas/objects/36b90b2f105611212aeb8a08bda82add08f890587b7723559fdff16536092247"
+observe age_band(infant_child)
+    quote "Counterfactual only: age_band(infant_child)" at 0 snapshot "bf1275337ad22e4fa6d62613fa5ff0def276cd6621ad4fd7d0929ec39774b135" source "Hypothetical branch, not patient evidence" trust inferred

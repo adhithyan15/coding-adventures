@@ -1,0 +1,7 @@
+import "cas/objects/36b90b2f105611212aeb8a08bda82add08f890587b7723559fdff16536092247"
+observe age_band(adult)
+    quote "adult" at 0 snapshot "21dd350bcb2cb4e9b102ff701f71af6221164cfcb3b9ea76ea61f04b13b538fa" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_gram_morphology(gram_positive_diplococci)
+    quote "CSF GPC pairs" at 33 snapshot "21dd350bcb2cb4e9b102ff701f71af6221164cfcb3b9ea76ea61f04b13b538fa" source "Interpreted local source, unconfirmed" trust inferred
+observe immunocompromised(present)
+    quote "Counterfactual only: immunocompromised(present)" at 0 snapshot "5c37b564bfa1277c214351044faca02a1517c233b90827a7f58bffbdc604297e" source "Hypothetical branch, not patient evidence" trust inferred

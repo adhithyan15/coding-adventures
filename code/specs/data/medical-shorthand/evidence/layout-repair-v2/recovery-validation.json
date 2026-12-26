@@ -1,0 +1,35 @@
+{
+  "captured_manifest_sha256": "7e15dffebc5dc2da892e782c4b3ddd9250d92a4c4080615d8066a1e636355097",
+  "completed_shards_match_interrupted_attempt": [
+    {
+      "name": "train_00000.jsonl.gz",
+      "bytes": 3424140,
+      "sha256": "682cc714acaf5951354f8abda01a51e5930efdae2443f937eb29782cd8a993bb"
+    },
+    {
+      "name": "train_00001.jsonl.gz",
+      "bytes": 3421787,
+      "sha256": "87197756dd9f153065627bf1a84f4dd07467b05beb2fb7603167b84110eaecff"
+    },
+    {
+      "name": "train_00002.jsonl.gz",
+      "bytes": 2898424,
+      "sha256": "cf4390badb9b2517378fed57e75c87c05976f8ee9318787d432366d61dbbac90"
+    },
+    {
+      "name": "train_00003.jsonl.gz",
+      "bytes": 2921289,
+      "sha256": "9549210516fe54c0c7d2235c7d786e312d4e794ddd03c5fad7aff82bfde2907c"
+    },
+    {
+      "name": "train_00004.jsonl.gz",
+      "bytes": 2938917,
+      "sha256": "0e51599dff395b82075e30871d1c577a2e6873cd20b2d546498cd143fb231f56"
+    }
+  ],
+  "generation_exit": 0,
+  "training_records": 300000,
+  "new_train_count": 200000,
+  "retained_train_count": 100000,
+  "clinical_validation": false
+}

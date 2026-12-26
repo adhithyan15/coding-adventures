@@ -1,0 +1,27 @@
+{
+  "clinical_validation": false,
+  "new_dependencies": 0,
+  "new_model_calls": 0,
+  "pages": 8,
+  "pdf": "TECHNICAL_REPORT_V0_1.pdf",
+  "pdf_sha256": "c1f2a70fb13c671123de59e9b89300aa94a5d72cf721cce128c2ff959ccefd9c",
+  "producer": "pandoc 3.10.1 with XeLaTeX (XeTeX 3.141592653-2.6-0.999995, TeX Live 2023)",
+  "producer_command": "pandoc build.md -o TECHNICAL_REPORT_V0_1.pdf --pdf-engine=xelatex --shift-heading-level-by=-1 -V mainfont=Charter -V monofont=Menlo -V fontsize=11pt -V geometry:margin=1in -V colorlinks=true -V linkcolor=blue -V urlcolor=blue",
+  "producer_input_transform": [
+    "Title, author, date and abstract move from the manuscript head into YAML metadata; the body starts at section 1.",
+    "The appendix figure path points at a copy of evidence/layout-repair-v2/figures/results.png, with no alt-text caption, width 100% and float placement H; the manuscript's own Figure 1 paragraph remains the caption.",
+    "The results table separator row gets wider first-column dashes so its stratum names do not wrap.",
+    "Prose, numbers, tables and references are otherwise passed through unchanged."
+  ],
+  "source": "TECHNICAL_REPORT_V0_1.md",
+  "source_change": "Header line 7 changed from 'Technical report v0.1 - Author-review draft - 22 December 2026' to 'Technical report v0.1 - 22 December 2026'. ADJ is named in the abstract and defined in a new first paragraph of section 2; case epoch and content-addressed storage (CAS) are defined at first use; reference [4] pins the ADJ00 framework specification at commit a29fc2868f8cb061cd6eb6fb3684c70d60f8423e. No results or claims changed.",
+  "source_sha256": "6f268f626bc44e5bc19d48a216a88130a10bef37c458275fd006a24d99903483",
+  "superseded_rendering": {
+    "pages": 7,
+    "pdf_sha256": "63cac41aa65d493b0683dd03cb2f9a5afa0375c0f61e0506417cddc97af981f0",
+    "producer_sha256": "38e3bad4ea3607a752125297bd2931e25d0addaf48925e61ae3a4a7d09b644b0",
+    "reason": "Superseded at the author's request to remove the draft label and define the ADJ framework and other terms before external deposit.",
+    "source_sha256": "cc523d1be729c720bf04f7951997d49e960c30025fcdccf492b6b18a65fd759b"
+  },
+  "word_count": 3106
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "package": "python/medical-shorthand-layout-repair",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Explicit corpus/prior/parent/cache/resume roots and fixed captured implementation; pure renderer receives catalog values."},
+    {"category":"fs","action":"create","target":"*","justification":"Fresh private selected repair/training roots and invocation-owned SQLite scratch."},
+    {"category":"fs","action":"write","target":"*","justification":"Exclusive bounded shards, numeric checkpoints and signed mapped caches."},
+    {"category":"fs","action":"delete","target":"owned-audit-scratch","justification":"Remove only invocation-owned TemporaryDirectory SQLite scratch."},
+    {"category":"ffi","action":"load","target":"sqlite3,numpy,jaxlib,mmap","justification":"Local indices, bounded numeric assets/cache and CPU gradients."},
+    {"category":"ffi","action":"call","target":"sqlite3,numpy,jaxlib,mmap","justification":"Parameterized SQL and bounded numeric CPU operations, no pickle/eval."},
+    {"category":"thread","action":"spawn","target":"local-numeric-workers","justification":"CPU worker threads; not OS confinement."},
+    {"category":"env","action":"read","target":"*","justification":"Numerical runtime initialization and recorded CPU/thread configuration."},
+    {"category":"time","action":"read","target":"*","justification":"Progress/resource measurement, never labels or partitions."},
+    {"category":"rand","action":"read","target":"owned-scratch-names","justification":"Temporary names only; rendering/sampling use recorded deterministic seeds."},
+    {"category":"stdout","action":"write","target":"*","justification":"Local generation/training progress and evaluation summaries."}
+  ],
+  "justification":"Application adapters, not OS grants. Broad targets represent caller-selected paths. Generated scoped interfaces and complete native/transitive effect analysis remain gaps. No network or model download capability."
+}

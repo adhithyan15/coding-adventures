@@ -1,0 +1,7 @@
+import "cas/objects/36b90b2f105611212aeb8a08bda82add08f890587b7723559fdff16536092247"
+observe age_band(adult)
+    quote "adult" at 0 snapshot "21dd350bcb2cb4e9b102ff701f71af6221164cfcb3b9ea76ea61f04b13b538fa" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_gram_morphology(gram_positive_diplococci)
+    quote "CSF GPC pairs" at 33 snapshot "21dd350bcb2cb4e9b102ff701f71af6221164cfcb3b9ea76ea61f04b13b538fa" source "Interpreted local source, unconfirmed" trust inferred
+observe petechial_rash(absent)
+    quote "Counterfactual only: petechial_rash(absent)" at 0 snapshot "dc35c8d7e42697ad4b1c7dba351daa5cdad46a9cdbb724ff2546525a6df66122" source "Hypothetical branch, not patient evidence" trust inferred

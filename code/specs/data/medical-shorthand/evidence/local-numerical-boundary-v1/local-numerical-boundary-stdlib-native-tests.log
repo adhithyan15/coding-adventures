@@ -1,0 +1,91 @@
+test_adversarial_atoms_cannot_inject_adj (test_medical_adj.CoreTests.test_adversarial_atoms_cannot_inject_adj) ... ok
+test_boolean_and_negative_occurrences_rejected (test_medical_adj.CoreTests.test_boolean_and_negative_occurrences_rejected) ... ok
+test_changed_policy_is_not_silently_accepted (test_medical_adj.CoreTests.test_changed_policy_is_not_silently_accepted) ... ok
+test_discard_requires_a_reason_and_keeps_its_bytes (test_medical_adj.CoreTests.test_discard_requires_a_reason_and_keeps_its_bytes) ... ok
+test_fixture_preserves_every_semantic_distinction (test_medical_adj.CoreTests.test_fixture_preserves_every_semantic_distinction) ... ok
+test_invalid_utf8_is_rejected (test_medical_adj.CoreTests.test_invalid_utf8_is_rejected) ... ok
+test_overlapping_evidence_is_supported (test_medical_adj.CoreTests.test_overlapping_evidence_is_supported) ... ok
+test_query_markers_cannot_vanish_as_layout (test_medical_adj.CoreTests.test_query_markers_cannot_vanish_as_layout) ... ok
+test_questions_assert_neither_positive_nor_negative_polarity (test_medical_adj.CoreTests.test_questions_assert_neither_positive_nor_negative_polarity) ... ok
+test_quote_does_not_normalize_case_or_whitespace (test_medical_adj.CoreTests.test_quote_does_not_normalize_case_or_whitespace) ... ok
+test_repeated_quote_occurrence_is_explicit (test_medical_adj.CoreTests.test_repeated_quote_occurrence_is_explicit) ... ok
+test_same_scenario_family_never_crosses_splits (test_medical_adj.CoreTests.test_same_scenario_family_never_crosses_splits) ... ok
+test_shorthand_omission_is_an_explicit_grounded_gap (test_medical_adj.CoreTests.test_shorthand_omission_is_an_explicit_grounded_gap) ... ok
+test_source_size_and_item_count_are_bounded (test_medical_adj.CoreTests.test_source_size_and_item_count_are_bounded) ... ok
+test_spec_comparison_detects_scope_and_polarity_errors (test_medical_adj.CoreTests.test_spec_comparison_detects_scope_and_polarity_errors) ... ok
+test_uncertainty_and_question_cannot_become_certain_facts (test_medical_adj.CoreTests.test_uncertainty_and_question_cannot_become_certain_facts) ... ok
+test_unique_quotes_need_no_producer_arithmetic (test_medical_adj.CoreTests.test_unique_quotes_need_no_producer_arithmetic) ... ok
+test_unknown_fields_and_wrong_kinds_fail (test_medical_adj.CoreTests.test_unknown_fields_and_wrong_kinds_fail) ... ok
+test_utf8_offsets_are_bytes_and_preserve_line_endings (test_medical_adj.CoreTests.test_utf8_offsets_are_bytes_and_preserve_line_endings) ... ok
+test_binary_and_software_pins_are_required (test_medical_adj.NativeTests.test_binary_and_software_pins_are_required) ... ok
+test_clarification_does_not_cross_predicates (test_medical_adj.NativeTests.test_clarification_does_not_cross_predicates) ... ok
+test_cli_fixture_and_replay_need_no_installed_model (test_medical_adj.NativeTests.test_cli_fixture_and_replay_need_no_installed_model) ... ok
+test_current_question_cannot_be_answered_by_historical_finding (test_medical_adj.NativeTests.test_current_question_cannot_be_answered_by_historical_finding) ... ok
+test_current_question_does_not_link_historical_uncertainty (test_medical_adj.NativeTests.test_current_question_does_not_link_historical_uncertainty) ... ok
+test_existing_bundle_is_never_overwritten (test_medical_adj.NativeTests.test_existing_bundle_is_never_overwritten) ... ok
+test_explicitly_scoped_question_can_be_answered_by_matching_finding (test_medical_adj.NativeTests.test_explicitly_scoped_question_can_be_answered_by_matching_finding) ... ok
+test_long_running_producer_cannot_pin_different_application_code (test_medical_adj.NativeTests.test_long_running_producer_cannot_pin_different_application_code) ... ok
+test_missing_snapshot_and_manifest_traversal_rejected (test_medical_adj.NativeTests.test_missing_snapshot_and_manifest_traversal_rejected) ... ok
+test_missing_source_text_becomes_review_rule (test_medical_adj.NativeTests.test_missing_source_text_becomes_review_rule) ... ok
+test_private_outputs_ignore_a_permissive_umask (test_medical_adj.NativeTests.test_private_outputs_ignore_a_permissive_umask) ... ok
+test_question_can_retrieve_an_explicit_negative_finding (test_medical_adj.NativeTests.test_question_can_retrieve_an_explicit_negative_finding) ... ok
+test_real_engine_derives_workflow_and_preserves_unknown_answer (test_medical_adj.NativeTests.test_real_engine_derives_workflow_and_preserves_unknown_answer) ... ok
+test_rehashed_program_still_must_match_recorded_interpretation (test_medical_adj.NativeTests.test_rehashed_program_still_must_match_recorded_interpretation) ... ok
+test_rehashed_wrong_output_fails_execution_comparison (test_medical_adj.NativeTests.test_rehashed_wrong_output_fails_execution_comparison) ... ok
+test_replay_uses_no_model_and_leaves_bundle_unchanged (test_medical_adj.NativeTests.test_replay_uses_no_model_and_leaves_bundle_unchanged) ... ok
+test_source_program_policy_and_output_tampering_rejected (test_medical_adj.NativeTests.test_source_program_policy_and_output_tampering_rejected) ... ok
+test_declarative_teacher_pins_match_the_existing_registry (test_medical_adj.ModelAdapterTests.test_declarative_teacher_pins_match_the_existing_registry) ... ok
+test_invalid_extraction_gets_bounded_feedback_with_attempts_recorded (test_medical_adj.ModelAdapterTests.test_invalid_extraction_gets_bounded_feedback_with_attempts_recorded) ... ok
+test_long_input_is_rejected_before_a_model_call (test_medical_adj.ModelAdapterTests.test_long_input_is_rejected_before_a_model_call) ... ok
+test_omitted_text_is_reported_back_to_the_producer (test_medical_adj.ModelAdapterTests.test_omitted_text_is_reported_back_to_the_producer) ... ok
+test_renderer_does_not_assign_extraction_labels (test_medical_adj.ModelAdapterTests.test_renderer_does_not_assign_extraction_labels) ... ok
+test_retry_budget_is_finite (test_medical_adj.ModelAdapterTests.test_retry_budget_is_finite) ... ok
+test_schema_binds_kind_to_certainty_and_does_not_ask_for_offsets (test_medical_adj.ModelAdapterTests.test_schema_binds_kind_to_certainty_and_does_not_ask_for_offsets) ... ok
+test_unpinned_weights_fail_before_loading_llama (test_medical_adj.ModelAdapterTests.test_unpinned_weights_fail_before_loading_llama) ... ok
+test_capture_and_import_containment (mycin_session.test_domain.KnowledgeTests.test_capture_and_import_containment) ... ok
+test_catalog_and_binding_validation (mycin_session.test_domain.ProjectionTests.test_catalog_and_binding_validation) ... ok
+test_conflict_and_validated_correction (mycin_session.test_domain.ProjectionTests.test_conflict_and_validated_correction) ... ok
+test_contextual_answers_and_byte_provenance (mycin_session.test_domain.ProjectionTests.test_contextual_answers_and_byte_provenance) ... ok
+test_grouped_questions (mycin_session.test_domain.ProjectionTests.test_grouped_questions) ... ok
+test_negative_result_is_not_denied_positive (mycin_session.test_domain.ProjectionTests.test_negative_result_is_not_denied_positive) ... ok
+test_scope_unknown_requests_and_unavailable (mycin_session.test_domain.ProjectionTests.test_scope_unknown_requests_and_unavailable) ... ok
+test_constraints_and_feasibility (mycin_session.test_domain.TherapyTests.test_constraints_and_feasibility) ... ok
+test_invalid_context_and_blockers (mycin_session.test_domain.TherapyTests.test_invalid_context_and_blockers) ... ok
+test_bounded_assets_and_native_only_orchestration (mycin_session.test_engine.EngineTests.test_bounded_assets_and_native_only_orchestration) ... ok
+test_dataset_and_path_controls (mycin_session.test_engine.EngineTests.test_dataset_and_path_controls) ... {"bundle": "/workspace/coding-adventures/code/specs/data/medical-shorthand/out/tmpsj6ghax3/cli-bundle", "complete": true, "fully_verified": true, "items": 5, "manifest_sha256": "7411d99ae4cfd681cb2329e99c6b0b974e2e1a1fef18969836fa49c662609ead", "producer": "test_fixture", "uninterpreted": 0}
+{"manifest_sha256": "7411d99ae4cfd681cb2329e99c6b0b974e2e1a1fef18969836fa49c662609ead", "model_calls": 0, "outputs_identical": ["explanation.txt", "result.json", "verification.json"], "replayed": true}
+{"records": {"train": 128, "dev": 16, "test": 16}, "distinct_compositions": 160, "distinct_clauses": 386, "states": {"query:unknown": 86, "uncertainty:affirmed": 116, "fact:denied": 105, "fact:affirmed": 82}, "families": {"train": ["bracket_time", "phrase_bracket", "phrase_parenthetical", "pipe_fields", "postfix_time", "slash_fields", "subject_colon", "subject_paren_time", "subject_time", "time_colon", "time_subject", "unicode_dash"], "dev": ["dev_postfix_slash", "dev_time_dash"], "test": ["test_arrow", "test_phrase_dash"]}, "evaluation_scope": "synthetic realization-family holdout; shared slot vocabulary and phrase components"}
+ok
+test_meningitis_doses_and_unmapped_organisms (mycin_session.test_engine.EngineTests.test_meningitis_doses_and_unmapped_organisms) ... ok
+test_pass_accounting_rejects_boolean_or_contextless_roots (mycin_session.test_engine.EngineTests.test_pass_accounting_rejects_boolean_or_contextless_roots) ... ok
+test_typed_frames_and_transition_proofs (mycin_session.test_engine.EngineTests.test_typed_frames_and_transition_proofs) ... ok
+test_basis_license_authority_and_quotes (source_synth.test_source.SourceTests.test_basis_license_authority_and_quotes) ... ok
+test_meaning_splits_and_deterministic_utf8_spans (source_synth.test_source.SourceTests.test_meaning_splits_and_deterministic_utf8_spans) ... ok
+test_shards_exact_regeneration_and_fail_closed_drift (source_synth.test_source.SourceTests.test_shards_exact_regeneration_and_fail_closed_drift) ... {"split": "train", "written": 128, "target": 512, "shard": "train_00000.jsonl.gz"}
+{"split": "train", "written": 256, "target": 512, "shard": "train_00001.jsonl.gz"}
+{"split": "train", "written": 384, "target": 512, "shard": "train_00002.jsonl.gz"}
+{"split": "train", "written": 512, "target": 512, "shard": "train_00003.jsonl.gz"}
+{"split": "dev", "written": 16, "target": 16, "shard": "dev_00000.jsonl.gz"}
+{"split": "test", "written": 16, "target": 16, "shard": "test_00000.jsonl.gz"}
+ok
+test_sqlite_rollback_does_not_approve_partial_candidates (source_synth.test_source.SourceTests.test_sqlite_rollback_does_not_approve_partial_candidates) ... ok
+test_every_alias_state_and_full_metadata_span (layout_repair.test_data.DataTests.test_every_alias_state_and_full_metadata_span) ... ok
+test_rehearsal_exclusions_unique_generation_and_corruption (layout_repair.test_data.DataTests.test_rehearsal_exclusions_unique_generation_and_corruption) ... {"split": "train", "written": 128, "target": 128, "shard": "train_00000.jsonl.gz"}
+{"split": "dev", "written": 16, "target": 16, "shard": "dev_00000.jsonl.gz"}
+{"split": "test", "written": 16, "target": 16, "shard": "test_00000.jsonl.gz"}
+{"target_split": "train", "written": 16, "wanted": 16}
+{"target_split": "dev", "written": 16, "wanted": 16}
+{"target_split": "test", "written": 16, "wanted": 16}
+{"repair_split": "train", "new_written": 32, "wanted": 32}
+{"repair_split": "dev", "new_written": 16, "wanted": 16}
+{"repair_split": "test", "new_written": 16, "wanted": 16}
+{"repair_split": "train", "new_written": 16, "wanted": 16}
+{"repair_split": "dev", "new_written": 16, "wanted": 16}
+{"repair_split": "test", "new_written": 16, "wanted": 16}
+ok
+
+----------------------------------------------------------------------
+Ran 64 tests in 18.807s
+
+OK
+{"format": "layout_repair_v2", "tier": "assistant_synthetic_unreviewed", "clinical_validation": false, "base_manifest_sha256": "deef8f3ffa2cc0881fa97738442a56d94148907763c7890958a733561055e291", "prior_manifest_sha256": "defeee44c443ee013aea896dd9f2dddbabdb5a8ee0de1d14a460a8b7214d8141", "prior_seed": 229, "retained_train_count": 16, "new_train_count": 16, "catalog_sha256": "7e1f697d67c97d6cc37bc95e630d4a4fc54f43bc3a5eed52f986d49ea7f04424", "profile_sha256": "2f14303c15be99622a5bb53fce4a2bf7a483a9346e2f9ef2eefe0b42c018921f", "seed": 733, "context": 128, "code": {"source_synth/__init__.py": "3fb26637708f399ecfcf037439ab5540efff23db41d2d08ed708d4709b3d6c10", "source_synth/render.py": "918c902cde28314c812f77c23f57111397bdc59d00b71a283ae2381d255670a8", "source_synth/app.py": "e00a9da243594124e09a1c814ad2f59e498a7d18011ebf4c07fbf797381c4cff", "source_synth/train.py": "2fb4f3716f8581f47f07c332c5f0c2835f97729505c82655deb2dec679e646d4", "source_synth/catalog.json": "7e1f697d67c97d6cc37bc95e630d4a4fc54f43bc3a5eed52f986d49ea7f04424", "source_synth/development_cases.json": "51d954575ea1039ffa0e6a62311550c94fbd80a79fb85f97653e091fd2a76c7f", "core.py": "a256f148e85d999270bdf84e2ee3f2a99b7e6315d14bec59876042f00c8016e3", "runtime.py": "1f70d38f34e07e8bd428abc801410c10b4d8298910064f964656f2661b6655bd", "pointer/contract.py": "63c6dd9f45bbbb6bffec18bf699dfe37cdef84327ebf97f32e5fafdf269f715b", "pointer/network.py": "966d7e31f54ca2e3cfe64f05c418dafd9070958c504e6d0217df2856c60a7e95", "pointer/experiment.py": "c4c5f90ef730be0e044a0b91379f008a1790553f28394a32d4162556938c0cf5", "pointer/warmstart.py": "ed7b85eccaea1ca085e089a01575b825286ac6eac2dfeb0e16ec434791785ee6", "synthetic_reader/data.py": "359c3cae6e815906d0041eefc7bfd072bab65755fe21f509dac55c9ca991e386", "synthetic_reader/normalization.py": "2725f85712961a774442c9e4870bc1d14949e410bb00ae9543a46aa2deb5560d", "mycin_session/domain.py": "1c720618e80780b949acc07673962aff1575116172329bb5ff743f9a5795368c", "synthetic_reader/evaluate.py": "3b8c1f44e09339e12be4b5721bf705742e650db7f7d83acd42600bf61f9e0174", "source_synth/basis/PMC10103808.txt": "48a1fcb3147e7ee1bc2fba578ecda215fc665f8bd4a57dc4626074e1cb2a0eb8", "source_synth/basis/PMC10289492.txt": "8e7113d4688415ce1124fe7eab4166603a7084ae54e27e7fdd66531d569a7e92", "source_synth/basis/PMC11569407.txt": "2cd48f3cdf5179cb77f5a469347a1571898c5cc2febc013b91cf86fc16f64592", "source_synth/basis/PMC11975561.txt": "c00e551b0f938e83eec53e418735b1c7653704f13542cc27cbf4dbf374a67a9d", "source_synth/basis/PMC12166096.txt": "4ab330fcdfaa68295bb185f3e8429e28154b6103d81bd2ce62075447516b33d5", "source_synth/basis/PMC12533270.txt": "d80b520898cd56c9d27fd34003f3945eddb6fdfcf4b423ba4de682ee10eb5bb6", "source_synth/basis/PMC13179746.txt": "5e58e8b0838f66250200286f789d4151cf167fc77870f207e4f2cb3dfc2ce260", "source_synth/basis/PMC4210481.txt": "a5032c5d34fe1db97be1b27f33ccf0b7ddfcc67e43b5e899d12a26ecf5b3929a", "source_synth/basis/PMC9043708.txt": "868d9f595ba31f3d23e079a83e1f16e9770a9477b61ecfe4b707948d7b6935f5", "source_synth/basis/PMC9218361.txt": "015e387a8c654f919fbfeccc90abd871be7d85e46df6fc688dfe13c6e7e39c68", "source_synth/basis/PMC9300027.txt": "06c2d7c4ca21989269971052fb22b9318dc37bfe64a1a83ae87a8389217bce44", "source_synth/basis/PMC9621099.txt": "a2aecf47c1e1d7212142a9f2ef11e345571dfc8d9c93e86116a5b58968428c3d", "source_synth/basis/medspacy-LICENSE.txt": "80b1290359b935266e8bd343b2ed2eefc0d1996ed927811bc0972a32276c9a56", "source_synth/basis/medspacy.txt": "5a0096af3761232288475a2b1f8cfbcc1aa2b3eb50c92b8bd12f8032cafec7c2", "source_synth/basis/registry.json": "44f39dcce99c77f5d7969edc621f9d56c70fe2412cedb152dc00cec2c648cf64", "source_synth/basis/synthea-LICENSE.txt": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1", "source_synth/basis/synthea.txt": "1f046f55af7e1b63d7aad272895dd1a34d78f23670f8d9dc5670367464e6b59c", "source_curriculum/__init__.py": "029f48c475d4c6e104d4a20ba5ebc5fe21a77f1248db90c98d8c77e8e217a7e4", "source_curriculum/render.py": "13e34ec2cfeaa57e3c85865f04fe81b54568969f13170b87d1772cbfb6c1d24e", "source_curriculum/app.py": "21376f179e2e8ebf5a096219b8aff483b73a27d4b7e44746311d0245dbb10fc2", "layout_repair/__init__.py": "fc723dd54c36b389c90e38fdd5435c848c586ca795850000b0dd53ebcdf0ae04", "layout_repair/render.py": "b58697866ed9e711af8712f81acc0468f334b58fb978ea47c050cf0785d9d7e0", "layout_repair/app.py": "f640ee095c12b2516ed8f1d79c1d95c5fce6df08ae0fd0bc7874f4de4298e148", "layout_repair/train.py": "743753319deea6e709b9fec441d6942e74190ce65799d3d0a29beec27ca389bd", "layout_repair/required_capabilities.json": "0ea8812bb09d1845500d7d3da7334361a85b989bb0b68b76cd934afb5a279420"}, "files": {"train_00000.jsonl.gz": {"bytes": 1894, "raw_bytes": 12253, "rows": 16, "sha256": "0eef2b8beaba9476dd70af57f4e024b5560db37b0d2fc491075da72e1741dde7", "split": "train"}, "train_00001.jsonl.gz": {"sha256": "c488392ff5b589071d5af47f385f6528cfd4fce4ac57019e8e5b69bd671dc9b4", "bytes": 1814, "raw_bytes": 11693, "rows": 16, "split": "train"}, "dev_00000.jsonl.gz": {"sha256": "1fffeda5ce46d0d2e458e08a89b5a4be0b0dbecfb7a3a0022fe2ac4288b3da9a", "bytes": 1875, "raw_bytes": 11995, "rows": 16, "split": "dev"}, "test_00000.jsonl.gz": {"sha256": "228756cb867a608f857b8872f6037f9c892de79d8b62b152ec5e646f0c0df59c", "bytes": 1866, "raw_bytes": 11518, "rows": 16, "split": "test"}}, "counts": {"train": 32, "stratum:targeted": 16, "generator:target_curriculum_v1": 16, "multi_clause": 49, "kind:fact": 51, "subject:mother": 33, "time:current": 61, "polarity:affirmed": 56, "kind:query": 48, "subject:patient": 66, "time:historical": 54, "polarity:unknown": 48, "subject:father": 16, "kind:uncertainty": 16, "polarity:denied": 11, "stratum:repair_seen_layout": 29, "generator:layout_repair_v2": 41, "layout:seen_1": 15, "layout:seen_4": 2, "layout:seen_12": 3, "layout:seen_9": 2, "layout:seen_0": 12, "layout:seen_10": 3, "layout:seen_2": 5, "layout:seen_7": 3, "layout:seen_8": 2, "layout:seen_14": 1, "dev": 16, "layout:seen_3": 2, "stratum:repair_composed_layout": 12, "layout:novel_dev_0": 2, "stratum:fresh_original_grammar": 7, "generator:source_grammar_v1": 7, "layout:novel_dev_1": 3, "test": 16, "layout:novel_test_1": 2, "layout:novel_test_0": 8, "layout:seen_15": 1, "layout:novel_test_2": 4}, "combined_uniqueness": {"distinct_notes": 256, "distinct_clauses": 488}, "evaluation_scope": "new controlled scenarios; seen and novel composed layouts; all previous endpoints exposed", "independent_label_check": "finished repair clause regex fields and alias/state recovery; no clinical validation"}

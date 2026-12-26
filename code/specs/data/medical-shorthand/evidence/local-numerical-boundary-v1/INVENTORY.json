@@ -1,0 +1,29 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 1216,
+      "sha256": "6e32dae10617e33ef64c81ef46fef76051f52a7f97787da48636635b0d859140"
+    },
+    "local-numerical-boundary-dependency-policy.log": {
+      "bytes": 91,
+      "sha256": "d831ba64c670fa052f66de550a636277810df2444e7898e02bb6d86c2ad174d7"
+    },
+    "local-numerical-boundary-doc-shard-check.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "local-numerical-boundary-no-numeric-runtime.json": {
+      "bytes": 142,
+      "sha256": "004225340c82985624e27d482aee453abafc2e48784e7821e7108fa08c1aafa0"
+    },
+    "local-numerical-boundary-stdlib-native-tests.log": {
+      "bytes": 17871,
+      "sha256": "80a4a8acda628f5081827b502d8dea815c32628e5a7623c4ce4c1a8f135f7a77"
+    },
+    "report.json": {
+      "bytes": 1030,
+      "sha256": "edac552b71d92b315f39d08b1af1db1b5e75f9e1b0363d09dcb9b86c45eff5ff"
+    }
+  },
+  "role": "post-experiment local dependency boundary; inventory excludes itself"
+}
