@@ -140,6 +140,7 @@ use std::collections::{HashMap, HashSet};
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use wasm_module_encoder::{GcInstruction, encode_gc_instruction};
 use wasm_types::{
+    AbstractHeapType, HeapType,
     DataSegment, ExternalKind, Export, FieldType, FuncType, FunctionBody, Global, GlobalType,
     Import, ImportTypeInfo, StructType, ValueType, WasmModule,
 };
@@ -3366,6 +3367,7 @@ fn emit_instr(
             })?;
 
             code.extend(encode_local_get(pair_reg));
+            encode_cast_to_struct(code, type_idx);
             encode_gc_instruction(code, &GcInstruction::StructGet(type_idx, field_idx));
             code.extend(encode_local_set(rd));
         }
@@ -3407,6 +3409,7 @@ fn emit_instr(
             })?;
 
             code.extend(encode_local_get(pair_reg));
+            encode_cast_to_struct(code, type_idx);
             code.extend(encode_local_get(val_reg));
             encode_gc_instruction(code, &GcInstruction::StructSet(type_idx, field_idx));
         }
@@ -3496,7 +3499,7 @@ fn emit_instr(
             let src_reg = get_src_reg(&instr.srcs, 0, reg_map, fn_name)?;
 
             code.extend(encode_local_get(src_reg));
-            encode_gc_instruction(code, &GcInstruction::I31GetS);
+            encode_i31_unbox(code);
             // `i31.get_s` yields an i32. When the unboxed destination rides an
             // i64 register (E6d-2 dynamic arithmetic works in i64), sign-extend
             // it so the `local.set` types match.
@@ -4531,9 +4534,9 @@ fn emit_instr(
                     let a = get_src_reg(&instr.srcs, 1, reg_map, fn_name)?;
                     let b = get_src_reg(&instr.srcs, 2, reg_map, fn_name)?;
                     code.extend(encode_local_get(a));
-                    encode_gc_instruction(code, &GcInstruction::I31GetS);
+                    encode_i31_unbox(code);
                     code.extend(encode_local_get(b));
-                    encode_gc_instruction(code, &GcInstruction::I31GetS);
+                    encode_i31_unbox(code);
                     code.push(0x46); // i32.eq
                     widen_bool_to_slot(code, rd, &slot_is_i64);
                     code.extend(encode_local_set(rd));
@@ -4985,6 +4988,25 @@ fn module_uses_lispy_pair(module: &IIRModule) -> bool {
         }) || fn_.params.iter().any(|(_, t)| t == "ref<LispyPair>")
             || fn_.return_type == "ref<LispyPair>"
     })
+}
+
+/// Narrow the `anyref` on top of the stack to the struct type `type_idx`.
+///
+/// Lisp values all live in `anyref` locals, but `struct.get`/`struct.set`
+/// take `(ref null $t)`, so an engine rejects the module without this cast.
+fn encode_cast_to_struct(code: &mut Vec<u8>, type_idx: u32) {
+    encode_gc_instruction(code, &GcInstruction::RefCastNull(HeapType::Concrete(type_idx)));
+}
+
+/// Read the integer out of the `anyref` on top of the stack:
+///
+/// ```text
+/// ref.cast (ref null i31)   ;; anyref -> i31ref, traps if not an integer
+/// i31.get_s                 ;; i31ref -> i32
+/// ```
+fn encode_i31_unbox(code: &mut Vec<u8>) {
+    encode_gc_instruction(code, &GcInstruction::RefCastNull(HeapType::Abstract(AbstractHeapType::I31)));
+    encode_gc_instruction(code, &GcInstruction::I31GetS);
 }
 
 /// Build the canonical `$LispyPair` struct type definition.
