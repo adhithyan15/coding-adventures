@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from _harness import MonkeyPatch, raises
+from _harness import raises
 from pcm_audio import PCMBuffer, PCMFormat
 
 from virtual_dac import (
@@ -129,26 +129,37 @@ def test_rejects_invalid_inputs() -> None:
         dac.value_at(True)  # type: ignore[arg-type]
 
 
-def test_zero_order_hold_rejects_oversized_sample_count(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    import virtual_dac.virtual_dac as dac_mod
-
-    monkeypatch.setattr(dac_mod, "MAX_SAMPLES", 2)
+def test_zero_order_hold_rejects_oversized_sample_count() -> None:
     pcm = PCMBuffer((0, 10, 20), PCMFormat())
     with raises(ValueError, match="MAX_SAMPLES"):
-        ZeroOrderHoldDACSignal(pcm)
+        ZeroOrderHoldDACSignal(pcm, max_samples=2)
 
 
-def test_zero_order_hold_rejects_oversized_sample_rate(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    import virtual_dac.virtual_dac as dac_mod
-
-    monkeypatch.setattr(dac_mod, "MAX_SAMPLE_RATE_HZ", 100.0)
+def test_zero_order_hold_rejects_oversized_sample_rate() -> None:
     pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=200.0))
     with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
-        ZeroOrderHoldDACSignal(pcm)
+        ZeroOrderHoldDACSignal(pcm, max_sample_rate_hz=100)
+
+
+def test_larger_limits_cannot_loosen_the_builtin_caps() -> None:
+    pcm = PCMBuffer((0,), PCMFormat())
+    # Force a buffer past each cap; PCMBuffer itself would refuse to build it.
+    object.__setattr__(pcm, "samples", range(MAX_SAMPLES + 1))
+    with raises(ValueError, match=f"MAX_SAMPLES={MAX_SAMPLES}"):
+        ZeroOrderHoldDACSignal(pcm, max_samples=MAX_SAMPLES * 10)
+
+    fast = PCMBuffer((0,), PCMFormat())
+    object.__setattr__(fast.pcm_format, "sample_rate_hz", MAX_SAMPLE_RATE_HZ + 1)
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ=192000.0"):
+        ZeroOrderHoldDACSignal(fast, max_sample_rate_hz=10**9)
+
+
+def test_limits_must_be_positive_ints() -> None:
+    pcm = PCMBuffer((0,), PCMFormat())
+    for bad in (0, -1, 100.0, True):
+        for name in ("max_samples", "max_sample_rate_hz"):
+            with raises(ValueError, match="must be a positive int"):
+                ZeroOrderHoldDACSignal(pcm, **{name: bad})
 
 
 # =============================================================================

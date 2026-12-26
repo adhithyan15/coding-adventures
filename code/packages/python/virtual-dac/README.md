@@ -20,6 +20,13 @@ dac = ZeroOrderHoldDACSignal(pcm)
 print(dac.value_at(0.25))  # 1.0
 ```
 
+## Tightening the safety caps
+
+`ZeroOrderHoldDACSignal` takes optional `max_samples` and
+`max_sample_rate_hz` keywords.
+A value can only tighten a built-in cap: the limit in force is the smaller of
+the two. Zero, negative and non-`int` values raise `ValueError`.
+
 ## Development
 
 ```bash

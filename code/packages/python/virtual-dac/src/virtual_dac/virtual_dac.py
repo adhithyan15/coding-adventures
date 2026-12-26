@@ -6,7 +6,7 @@ becomes a voltage and that voltage is held until the next sample time.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from math import floor, isfinite
 from numbers import Integral, Real
 
@@ -44,6 +44,29 @@ def _safe_repr(value: object) -> str:
             return f"<str len={len(value)}>"
         return repr(value)
     return f"<{type(value).__name__}>"
+
+
+def _tightened(name: str, builtin: float, given: int | None) -> float:
+    """The limit in force when a caller asks for ``given``.
+
+    A caller may only *tighten* a built-in safety cap, never loosen it, so the
+    answer is the smaller of the two:
+
+    ======  =================
+    given   limit in force
+    ======  =================
+    None    ``builtin``
+    10      min(builtin, 10)
+    huge    ``builtin``
+    0, -1   error
+    2.5     error (not an int; neither is ``True``)
+    ======  =================
+    """
+    if given is None:
+        return builtin
+    if type(given) is not int or given <= 0:
+        raise ValueError(f"{name} must be a positive int")
+    return min(builtin, given)
 
 
 def _finite_float(name: str, value: Real) -> float:
@@ -91,19 +114,28 @@ class ZeroOrderHoldDACSignal:
     """Virtual DAC output using a simple zero-order hold staircase."""
 
     pcm_buffer: PCMBuffer
+    # Optional, tighter than the built-in caps; checked here and not stored.
+    max_samples: InitVar[int | None] = field(default=None, kw_only=True)
+    max_sample_rate_hz: InitVar[int | None] = field(default=None, kw_only=True)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self, max_samples: int | None, max_sample_rate_hz: int | None
+    ) -> None:
+        sample_limit = _tightened("max_samples", MAX_SAMPLES, max_samples)
+        rate_limit = _tightened(
+            "max_sample_rate_hz", MAX_SAMPLE_RATE_HZ, max_sample_rate_hz
+        )
         if not isinstance(self.pcm_buffer, PCMBuffer):
             raise ValueError("pcm_buffer must be a PCMBuffer")
-        if self.pcm_buffer.sample_count() > MAX_SAMPLES:
+        if self.pcm_buffer.sample_count() > sample_limit:
             raise ValueError(
                 f"pcm_buffer sample count {self.pcm_buffer.sample_count()} "
-                f"exceeds MAX_SAMPLES={MAX_SAMPLES}"
+                f"exceeds MAX_SAMPLES={sample_limit}"
             )
-        if self.pcm_buffer.pcm_format.sample_rate_hz > MAX_SAMPLE_RATE_HZ:
+        if self.pcm_buffer.pcm_format.sample_rate_hz > rate_limit:
             raise ValueError(
                 f"pcm_buffer sample rate {self.pcm_buffer.pcm_format.sample_rate_hz} "
-                f"exceeds MAX_SAMPLE_RATE_HZ={MAX_SAMPLE_RATE_HZ}"
+                f"exceeds MAX_SAMPLE_RATE_HZ={rate_limit}"
             )
 
     def value_at(self, time_seconds: Real) -> float:

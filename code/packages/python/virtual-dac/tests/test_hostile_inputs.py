@@ -7,12 +7,11 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from _harness import MonkeyPatch, parametrize, raises
+from _harness import parametrize, raises
 from pcm_audio import PCMBuffer, PCMFormat
 
 from virtual_dac import (
     MAX_SAMPLE_RATE_HZ,
-    MAX_SAMPLES,
     ZeroOrderHoldDACSignal,
     pcm16_to_voltage,
 )
@@ -94,20 +93,13 @@ class TestCwe190IntegerBoundsAndSafeRepr:
 
 
 class TestCwe400ResourceExhaustionBounds:
-    def test_rejects_oversized_sample_count_and_rate(
-        self, monkeypatch: MonkeyPatch
-    ) -> None:
-        import virtual_dac.virtual_dac as dac_mod
-
+    def test_rejects_oversized_sample_count_and_rate(self) -> None:
         pcm = PCMBuffer((0, 1, 2), PCMFormat(sample_rate_hz=100.0))
-        monkeypatch.setattr(dac_mod, "MAX_SAMPLES", 2)
         with raises(ValueError, match="MAX_SAMPLES"):
-            ZeroOrderHoldDACSignal(pcm)
+            ZeroOrderHoldDACSignal(pcm, max_samples=2)
 
-        monkeypatch.setattr(dac_mod, "MAX_SAMPLES", MAX_SAMPLES)
-        monkeypatch.setattr(dac_mod, "MAX_SAMPLE_RATE_HZ", 50.0)
         with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
-            ZeroOrderHoldDACSignal(pcm)
+            ZeroOrderHoldDACSignal(pcm, max_sample_rate_hz=50)
         assert MAX_SAMPLE_RATE_HZ == 192_000.0
 
 
