@@ -360,68 +360,42 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
         ));
     }
 
-    // Read the first actual code.
-    let mut prev_code = br
-        .read(code_size)
-        .ok_or("GIF LZW: truncated after first CLEAR")?;
-    if prev_code == eoi_code {
-        return Ok(output); // empty image
-    }
-    if prev_code >= next_code {
-        return Err(format!(
-            "GIF LZW: invalid first code {} (table has {} entries)",
-            prev_code, next_code
-        ));
-    }
-    let (s, _) = decode_string(prev_code, &parent, &code_byte);
-    output.extend_from_slice(&s);
-    if output.len() > max_output {
-        return Err("GIF LZW: decompressed output exceeds declared image size".into());
-    }
+    // The last data code since CLEAR, or `None` right after a CLEAR, when
+    // the next code starts a fresh run.
+    let mut previous: Option<u16> = None;
 
-    loop {
-        let code = match br.read(code_size) {
-            None => break,
-            Some(c) => c,
-        };
-
+    // A stream that simply stops (no EOI) ends the loop too.
+    while let Some(code) = br.read(code_size) {
         if code == eoi_code {
             break;
         }
 
         if code == clear_code {
-            // Reset table and code-width back to the initial state.
+            // Reset table and code-width back to the initial state. A CLEAR
+            // that follows a CLEAR resets an empty table again: harmless, and
+            // other decoders accept it (IC07 §7.5.1).
             next_code = first_dynamic;
             code_size = min_code_size + 1;
-            prev_code = match br.read(code_size) {
-                None => break,
-                Some(c) => {
-                    if c == eoi_code {
-                        break;
-                    }
-                    // Guard against "double CLEAR" or a dynamic code used as
-                    // the first literal after a reset — both would be invalid
-                    // because the table only contains literal codes 0..clear_code
-                    // right after a reset.
-                    if c == clear_code || c >= next_code {
-                        return Err(format!(
-                            "GIF LZW: invalid post-CLEAR code {} \
-                             (expected literal 0..{})",
-                            c, clear_code
-                        ));
-                    }
-                    c
-                }
-            };
-            let (s, _) = decode_string(prev_code, &parent, &code_byte);
-            output.extend_from_slice(&s);
-            if output.len() > max_output {
-                return Err(
-                    "GIF LZW: decompressed output exceeds declared image size".into(),
-                );
-            }
+            previous = None;
             continue;
         }
+
+        let Some(prev_code) = previous else {
+            // First code of a run: the table holds only literals, and there is
+            // no previous string to extend, so nothing is added.
+            if code >= clear_code {
+                return Err(format!(
+                    "GIF LZW: invalid first code {} (expected literal 0..{})",
+                    code, clear_code
+                ));
+            }
+            output.push(code as u8);
+            if output.len() > max_output {
+                return Err("GIF LZW: decompressed output exceeds declared image size".into());
+            }
+            previous = Some(code);
+            continue;
+        };
 
         // Normal code.
         let entry: Vec<u8>;
@@ -463,7 +437,7 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
         }
         // When table full we stop adding but keep decoding.
 
-        prev_code = code;
+        previous = Some(code);
     }
 
     Ok(output)

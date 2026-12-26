@@ -9,6 +9,9 @@
   GIF89a rule (IC07 §7.4), and the encoder widens before EOI when the decoder
   will have. **The bytes `encode_gif` produces change** for any image whose
   stream crosses a boundary.
+- **Repeated CLEAR (part of #23229).** A CLEAR straight after a CLEAR is a
+  second reset. At the start of a stream it used to decode as two extra pixels;
+  later in a stream it was rejected.
 
 ### Added
 

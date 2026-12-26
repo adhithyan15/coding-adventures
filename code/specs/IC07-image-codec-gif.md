@@ -285,8 +285,9 @@ Loop:
   prev_code = code
 ```
 
-The current implementation does not yet treat a second CLEAR immediately after
-a CLEAR this way; that is tracked separately (issue #23229).
+A CLEAR may follow a CLEAR (at the start of the stream or later). It resets the
+already empty table and outputs nothing; Pillow and giflib accept such streams.
+The first code that is not CLEAR or EOI must be a literal.
 
 ### 7.6 Bit packing
 

@@ -38,8 +38,7 @@ fn malformed_lzw_is_rejected() {
         (codes(&[1, 5]), "expected CLEAR_CODE"),
         (codes(&[4, 7]), "invalid first code"),
         (codes(&[4, 1, 7]), "invalid code"),
-        (codes(&[4, 1, 4, 6]), "invalid post-CLEAR code"),
-        (codes(&[4, 1, 4, 4]), "invalid post-CLEAR code"),
+        (codes(&[4, 1, 4, 6]), "invalid first code"),
         (codes(&[4, 1, 4, 5]), "decoded 1 indices"),
         // Four 3-bit and five 4-bit codes end exactly on a byte boundary.
         (wide(&[4, 1, 1, 1, 1, 1, 1, 1, 4]), "indices"),
@@ -59,7 +58,29 @@ fn malformed_lzw_is_rejected() {
     complete[13 + 768 + 5] = 8; // image width
     assert!(decode_gif(&complete).is_ok());
     // An 8-bit CLEAR and nothing after it.
-    assert!(error(&gif(2, 1, 7, &[128])).contains("after first CLEAR"));
+    assert!(error(&gif(2, 1, 7, &[128])).contains("decoded 0 indices"));
+}
+
+/// A repeated CLEAR resets an already empty table: it must not be read as a
+/// pixel (it used to decode as the two pixels `[0, 0]`).  Pillow 13.0.0 and
+/// giflib 5.2.2 give the same pixels for these three-bit streams, and reject
+/// the non-literal one.
+#[test]
+fn repeated_clear_is_a_reset_not_data() {
+    let pixels = |width: u16, list: &[u16]| {
+        let list: Vec<(u16, u8)> = list.iter().map(|&c| (c, 3)).collect();
+        let image = decode_gif(&gif(width, 1, 2, &pack(&list))).unwrap();
+        image.data.chunks(4).map(|p| p[0]).collect::<Vec<u8>>()
+    };
+    assert_eq!(pixels(1, &[4, 4, 1, 5]), [1]); // at the start
+    assert_eq!(pixels(2, &[4, 1, 4, 4, 1, 5]), [1, 1]); // mid-stream
+    assert_eq!(pixels(1, &[4, 4, 4, 4, 4, 4, 1, 5]), [1]);
+
+    // What follows the CLEARs must still be a literal (CWE-129).
+    for bad in [6, 7] {
+        let got = error(&codes(&[4, 4, bad, 5]));
+        assert!(got.contains("invalid first code"), "{got}");
+    }
 }
 
 /// CWE-409, CWE-789: output larger than the declared image, and declared sizes

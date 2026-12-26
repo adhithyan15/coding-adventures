@@ -34,6 +34,9 @@ fn compress(pixels: &[u8], min_code_size: u8, clear_every: Option<u32>) -> Vec<(
     let clear = 1u16 << min_code_size;
     let mut writer = Writer { codes: Vec::new(), clear, since_clear: 0 };
     writer.push(clear);
+    if clear_every.is_some() {
+        writer.push(clear); // a repeated CLEAR is legal
+    }
     let mut table: HashMap<(u16, u8), u16> = HashMap::new();
     let mut next = clear + 2;
     let mut prefix = u16::from(pixels[0]);
@@ -48,6 +51,7 @@ fn compress(pixels: &[u8], min_code_size: u8, clear_every: Option<u32>) -> Vec<(
             next += 1;
         }
         if clear_every.is_some_and(|n| writer.since_clear >= n) {
+            writer.push(clear);
             writer.push(clear);
             table.clear();
             next = clear + 2;
