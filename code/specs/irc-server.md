@@ -74,7 +74,8 @@ NICK and USER can arrive in either order. Registration completes when both have 
 ### Operator Model
 
 - The first user to join a channel is granted operator status (`mode +o`).
-- Operators can KICK users, set channel MODE, and use INVITE.
+- Operators can KICK users and set channel MODE. Any member can use INVITE,
+  except on an invite-only (`+i`) channel, where only operators can.
 - Server operators (OPER command) have global privileges.
 
 ---
@@ -119,7 +120,7 @@ class Channel:
     topic: str = ""
     members: dict[ConnId, ChannelMember] = field(default_factory=dict)
     modes: set[str] = field(default_factory=set)   # channel mode flags (e.g. 'n', 't', 'm')
-    invite_list: set[str] = field(default_factory=set)  # nicks invited (for +i channels)
+    invite_list: set[str] = field(default_factory=set)  # lowercase nicks invited by an operator
     ban_list: list[str] = field(default_factory=list)   # ban masks
 
 
@@ -233,7 +234,7 @@ class IRCServer:
 | `NAMES` | `[<channel>]` | List nicks in a channel (or all channels if no arg). 353 + 366. |
 | `LIST` | `[<channel>]` | List channels with member counts and topics. 321 + 322 rows + 323. |
 | `TOPIC` | `<channel> [:<topic>]` | Get or set channel topic. Get: 332 (topic) or 331 (no topic). Set: requires operator if +t mode. |
-| `INVITE` | `<nick> <channel>` | Invite nick to channel. Requires operator status. Sends INVITE to target. |
+| `INVITE` | `<nick> <channel>` | Invite nick to channel. See [INVITE](#invite-detail). |
 | `KICK` | `<channel> <nick> [:<reason>]` | Remove nick from channel. Requires operator status. Sends KICK to all. |
 | `MODE` | `<target> [<modestring> [params]]` | Get or set channel/user modes. See mode table below. |
 
@@ -331,6 +332,44 @@ Client: JOIN #general
 
 ---
 
+## INVITE (detail)
+
+This follows RFC 2812 §3.2.7. `INVITE <nick> <channel>` is checked in this
+order, and the first failure is the only reply:
+
+| Check | Reply on failure |
+|---|---|
+| the inviter is registered | `451 ERR_NOTREGISTERED` |
+| both params are present | `461 ERR_NEEDMOREPARAMS` |
+| the channel name is valid | `403 ERR_NOSUCHCHANNEL` |
+| if the channel exists, the inviter is a member | `442 ERR_NOTONCHANNEL` |
+| if the channel is `+i`, the inviter is a channel operator | `482 ERR_CHANOPRIVSNEEDED` |
+| the target is a registered nick (a connection still registering does not count) | `401 ERR_NOSUCHNICK` |
+| the target is not already on the channel | `443 ERR_USERONCHANNEL` |
+| if the invitation has to be recorded, the invite list has room | `478 ERR_BANLISTFULL` |
+
+On success the inviter gets `341 RPL_INVITING` and the target gets the
+`INVITE`. Both carry the target's nick as registered, not as typed. The channel
+need not exist (RFC 2812 §3.2.7); inviting to a missing channel creates and
+records nothing.
+
+### The invite list
+
+- An invitation is recorded only when the inviter is an operator of the
+  channel. A member who is not can still send `INVITE` on a channel that is not
+  `+i`, but that must not let the target in if an operator sets `+i` later.
+- A recorded nick may `JOIN` the channel while it is `+i`. Joining uses the
+  invitation up.
+- An invitation belongs to the client that received it. It is dropped when
+  that client disconnects or changes to a different nick, so that whoever takes
+  the nick next cannot use it. It is also dropped with the channel.
+- A channel holds at most 50 invitations (CWE-770). When it is full a new one
+  is refused with `478` and nothing is sent to the target. No entry is evicted.
+  Inviting a nick already on the list succeeds. RFC 2812 has no numeric for a
+  full invite list; `478` is its "channel list is full" reply.
+
+---
+
 ## Nick Validation Rules
 
 A valid nickname:
@@ -378,6 +417,8 @@ Tests live in `tests/`. Coverage target: 95%+.
 - PRIVMSG with no text → 412 ERR_NOTEXTTOSEND
 - PRIVMSG to non-existent channel → 403 ERR_NOSUCHCHANNEL
 - JOIN invalid channel name (no `#`) → 403 ERR_NOSUCHCHANNEL
+- INVITE: every reply in the [INVITE](#invite-detail) table, and JOIN to a `+i`
+  channel with and without an invitation (473)
 - KICK non-member → 441 ERR_USERNOTINCHANNEL
 - KICK without operator → 482 ERR_CHANOPRIVSNEEDED
 - MODE without operator → 482 ERR_CHANOPRIVSNEEDED
