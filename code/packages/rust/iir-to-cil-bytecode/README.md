@@ -320,6 +320,10 @@ as on the VM.
 | `print_i64`, `write_i64` | invariant-culture decimal (`print_i64` adds `\n`) |
 | `print_str`, `putchar` | one byte per char |
 
+Numbers never depend on the host's culture. `input_i64` parses with
+`NumberStyles.Integer` and the invariant culture, and the launcher formats the
+entry result on stderr the same way.
+
 `lang-aot/tests/clr_raw_stdio.rs` runs these on real `dotnet` and compares the
 exact bytes with the VM.
 
