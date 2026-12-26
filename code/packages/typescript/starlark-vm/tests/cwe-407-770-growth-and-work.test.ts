@@ -219,18 +219,6 @@ describe("CWE-770: nothing is built over the limit", () => {
           ],
         ),
     ],
-    [
-      "a huge local slot number",
-      () =>
-        run(
-          [1],
-          [
-            { opcode: Op.LOAD_CONST, operand: 0 },
-            { opcode: Op.STORE_LOCAL, operand: 100_000_000 },
-            { opcode: Op.HALT },
-          ],
-        ),
-    ],
   ];
   for (const [label, operation] of lists) {
     it(`CWE-770: ${label} is refused`, () => refused(operation, LIST));

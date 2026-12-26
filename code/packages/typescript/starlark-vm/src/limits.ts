@@ -49,6 +49,13 @@ export const MAX_TEXT_LENGTH = 1_000_000;
 export const MAX_LIST_LENGTH = 1_000_000;
 
 /**
+ * The most local variable slots a function may use. Slots are filled up to the
+ * highest one written and copied on every call, so this is well under
+ * {@link MAX_LIST_LENGTH}.
+ */
+export const MAX_LOCAL_SLOTS = 65_536;
+
+/**
  * The most steps one ``==``, ``in``, ``sorted``, ``min`` and so on may spend
  * comparing. A step is one pair of values, or 100 characters of a string.
  * Comparing two of the longest lists takes about a tenth of this.

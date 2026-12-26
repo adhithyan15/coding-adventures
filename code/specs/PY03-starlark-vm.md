@@ -180,7 +180,10 @@ is being fixed separately.
   checked before it is allocated.
 - These limits are per value and per operation; they are not a memory or time
   budget for a whole program.
-- Bytecode operands are not trusted. A jump target is the index of an
+- Substring search takes time linear in the two strings.
+- Bytecode operands are not trusted. An operand that selects a constant, name
+  or local slot is a whole number within that pool (or the slot limit), and a
+  name is a string. A jump target is the index of an
   instruction or the end of the code, and a function body is compiled code from the running code's
   constant pool.
 - **Host objects are never reachable from a program**, and no program value is

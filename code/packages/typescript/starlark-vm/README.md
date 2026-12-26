@@ -83,6 +83,8 @@ Starlark programs are treated as untrusted input. The rules are in
 - only dicts have keys; built-ins, functions, iterators, host functions and
   host class instances are opaque;
 - sequence indexes are integers;
+- an instruction operand that picks a constant, name or local slot is a whole
+  number in range, and a name is a string;
 - values are turned into text without calling methods found on them.
 
 What this does **not** cover:
@@ -110,7 +112,8 @@ checked before the result is allocated.
 |---|---|---|
 | `MAX_VALUE_DEPTH` | 1,000 | lists and dicts nested in one another |
 | `MAX_TEXT_LENGTH` | 1,000,000 | UTF-16 code units in a string built by `+`, `*`, `replace`, `join`, `format`, `%` or a case change, and text made from a list or dict (`str`, `repr`, `print`) |
-| `MAX_LIST_LENGTH` | 1,000,000 | items in a list made or grown by `+`, `*`, `range`, `split`, `append`, `insert`, `extend` or a comprehension; also the highest local slot |
+| `MAX_LIST_LENGTH` | 1,000,000 | items in a list made or grown by `+`, `*`, `range`, `split`, `append`, `insert`, `extend` or a comprehension |
+| `MAX_LOCAL_SLOTS` | 65,536 | local variable slots |
 | `MAX_COMPARE_STEPS` | 10,000,000 | work in one `==`, `!=`, `in`, `index`, `remove`, `sorted`, `min` or `max` (a step is one pair of values, or 100 characters) |
 
 A walk that turns a value into text also costs at least one unit of
@@ -118,6 +121,9 @@ A walk that turns a value into text also costs at least one unit of
 one operation over many values (`join`, `print`, `min`, `dict`) shares one
 allowance. A string the program already holds (a constant, or one the embedder
 injected) is passed through whatever its length.
+
+Substring search (`in`, `find`, `count`, `split`, `replace`) takes time linear
+in the two strings (`src/search.ts`).
 
 ## Known limitation
 

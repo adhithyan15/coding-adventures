@@ -86,6 +86,7 @@ import {
 import {
   CompareBudget,
   MAX_LIST_LENGTH,
+  MAX_LOCAL_SLOTS,
   TextBudget,
   Walk,
   checkDepth,
@@ -94,6 +95,7 @@ import {
   checkTextLength,
   joinText,
 } from "./limits.js";
+import { findAll, indexOfText, splitText } from "./search.js";
 import {
   checkMethodArity,
   requireInt,
@@ -121,6 +123,41 @@ function isNumeric(value: VMValue): value is number {
 // Stack Handlers (0x01-0x06)
 // =========================================================================
 
+// =========================================================================
+// Operands
+// =========================================================================
+
+/**
+ * The operand of ``instr`` as an index below ``size``.
+ *
+ * Bytecode is not trusted. An operand used as a property name can be
+ * ``"__proto__"``, and then ``locals[operand]`` is ``Array.prototype``
+ * (CWE-1321). So it must be a whole number in range, and nothing else.
+ */
+function operandIndex(instr: Instruction, op: string, size: number): number {
+  const index = instr.operand;
+  if (
+    typeof index !== "number" ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= size
+  ) {
+    throw new InvalidOperandError(
+      `${op} operand ${String(index)} is out of range (0 to ${size - 1})`,
+    );
+  }
+  return index;
+}
+
+/** The entry of the names pool that the operand points at: a string. */
+function operandName(instr: Instruction, op: string, code: CodeObject): string {
+  const name: unknown = code.names[operandIndex(instr, op, code.names.length)];
+  if (typeof name !== "string") {
+    throw new InvalidOperandError(`${op} needs a name, and the entry is not a string`);
+  }
+  return name;
+}
+
 /**
  * LOAD_CONST -- Push a constant from the pool.
  *
@@ -133,12 +170,7 @@ export function handleLoadConst(
   instr: Instruction,
   code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
-  if (typeof index !== "number" || index < 0 || index >= code.constants.length) {
-    throw new InvalidOperandError(
-      `LOAD_CONST operand ${index} out of range (pool has ${code.constants.length} entries)`,
-    );
-  }
+  const index = operandIndex(instr, "LOAD_CONST", code.constants.length);
   vm.push(code.constants[index]);
   vm.advancePc();
   return null;
@@ -234,13 +266,7 @@ export function handleStoreName(
   if (vm.isFrozen()) {
     throw new VMError("Cannot modify variables -- module is frozen");
   }
-  const index = instr.operand as number;
-  if (typeof index !== "number" || index < 0 || index >= code.names.length) {
-    throw new InvalidOperandError(
-      `STORE_NAME operand ${index} out of range (names pool has ${code.names.length} entries)`,
-    );
-  }
-  const name = code.names[index] as string;
+  const name = operandName(instr, "STORE_NAME", code);
   const value = vm.pop();
   setOwn(vm.variables, name, value);
   vm.advancePc();
@@ -258,13 +284,7 @@ export function handleLoadName(
   instr: Instruction,
   code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
-  if (typeof index !== "number" || index < 0 || index >= code.names.length) {
-    throw new InvalidOperandError(
-      `LOAD_NAME operand ${index} out of range (names pool has ${code.names.length} entries)`,
-    );
-  }
-  const name = code.names[index] as string;
+  const name = operandName(instr, "LOAD_NAME", code);
 
   // Check variables first, then builtins
   if (hasOwn(vm.variables, name)) {
@@ -293,9 +313,8 @@ export function handleStoreLocal(
   instr: Instruction,
   _code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
-  // An operand is not trusted: a huge slot number must not allocate the slots.
-  checkListLength(index + 1);
+  // Checked before the slots up to it are allocated.
+  const index = operandIndex(instr, "STORE_LOCAL", MAX_LOCAL_SLOTS);
   while (vm.locals.length <= index) {
     vm.locals.push(null);
   }
@@ -312,7 +331,7 @@ export function handleLoadLocal(
   instr: Instruction,
   _code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
+  const index = operandIndex(instr, "LOAD_LOCAL", MAX_LOCAL_SLOTS);
   if (index >= vm.locals.length) {
     throw new UndefinedNameError(`Local variable slot ${index} not yet assigned`);
   }
@@ -1496,8 +1515,7 @@ export function handleLoadAttr(
   instr: Instruction,
   code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
-  const attrName = code.names[index] as string;
+  const attrName = operandName(instr, "LOAD_ATTR", code);
   const obj = vm.pop();
 
   const method = getStarlarkAttr(obj, attrName);
@@ -1671,8 +1689,7 @@ export function handleLoadModule(
   instr: Instruction,
   code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
-  const moduleName = code.names[index] as string;
+  const moduleName = operandName(instr, "LOAD_MODULE", code);
   vm.push({ __name__: moduleName } as unknown as VMValue);
   vm.advancePc();
   return null;
@@ -1686,8 +1703,7 @@ export function handleImportFrom(
   instr: Instruction,
   code: CodeObject,
 ): string | null {
-  const index = instr.operand as number;
-  const symbolName = code.names[index] as string;
+  const symbolName = operandName(instr, "IMPORT_FROM", code);
   const module = vm.peek();
 
   if (isDict(module) && hasOwn(module, symbolName)) {
@@ -1827,7 +1843,7 @@ function containsValue(container: VMValue, element: VMValue): boolean {
     return container.some((item) => deepEqual(item, element, budget));
   }
   if (typeof container === "string" && typeof element === "string") {
-    return container.includes(element);
+    return indexOfText(container, element) !== -1;
   }
   if (isDict(container)) {
     return hasOwn(container, toKey(element));
@@ -1966,8 +1982,8 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
         const limit = MAX_LIST_LENGTH + 1;
         const parts =
           args.length === 0 || args[0] === null || args[0] === undefined
-            ? s.split(/\s+/, limit).filter((x) => x.length > 0)
-            : s.split(toText(args[0]), limit);
+            ? splitWords(s, limit)
+            : splitText(s, toText(args[0]), limit);
         checkListLength(parts.length);
         return parts;
       },
@@ -1986,20 +2002,14 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
     } as unknown as VMValue,
     find: {
       name: "find",
-      implementation: (...args: VMValue[]) => s.indexOf(toText(args[0])),
+      implementation: (...args: VMValue[]) => indexOfText(s, toText(args[0])),
     } as unknown as VMValue,
     count: {
       name: "count",
       implementation: (...args: VMValue[]) => {
         const sub = toText(args[0]);
         if (sub.length === 0) return s.length + 1;
-        let count = 0;
-        let pos = 0;
-        while ((pos = s.indexOf(sub, pos)) !== -1) {
-          count++;
-          pos += sub.length;
-        }
-        return count;
+        return findAll(s, sub).length;
       },
     } as unknown as VMValue,
     format: {
@@ -2050,21 +2060,28 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
 }
 
 /**
+ * ``s.split()``: the words between runs of whitespace. Trimmed first, so that
+ * ``limit`` counts words and not an empty part before the first one.
+ */
+function splitWords(s: string, limit: number): string[] {
+  const words = s.trim();
+  return words === "" ? [] : words.split(/\s+/, limit);
+}
+
+/**
  * ``s.replace(from, to)``. The length of the result is
  * ``s + occurrences * (to - from)``, and is checked before anything is built
  * (CWE-770). An empty ``from`` puts ``to`` between code units.
  */
 function replaceAll(s: string, from: string, to: string): string {
-  let occurrences = 0;
   if (from.length === 0) {
-    occurrences = Math.max(0, s.length - 1);
-  } else {
-    for (let at = s.indexOf(from); at !== -1; at = s.indexOf(from, at + from.length)) {
-      occurrences++;
-    }
+    checkTextLength(s.length + Math.max(0, s.length - 1) * to.length);
+    return s.split("").join(to);
   }
-  checkTextLength(s.length + occurrences * (to.length - from.length));
-  return s.split(from).join(to);
+  // One search gives both the length of the result and its pieces.
+  const parts = splitText(s, from);
+  checkTextLength(s.length + (parts.length - 1) * (to.length - from.length));
+  return parts.join(to);
 }
 
 /**
