@@ -22,7 +22,8 @@ The design has been reviewed; the review's decisions are folded in below.
 | CI-S18 and the split shape on `main` | not merged |
 | full history in the CI job that runs the checker | **already met**: the checker runs in job `contracts` of `ci.yml` ("Repo-wide metadata contracts"), whose checkout sets `fetch-depth: 0` with `filter: blob:none`. It must stay so. |
 | `CODEOWNERS` lines (below), in their own small pull request | not merged |
-| a `main` ruleset requiring code-owner review, confirmed active by the owner | UNVERIFIED |
+| the `main` ruleset settings of migration step 3, confirmed by the owner | UNVERIFIED |
+| a `ci.yml` step in `contracts` that runs `python3 -I .github/scripts/check_deploy.py` (section 5) | not done |
 | the adapter accepts the optional `sourceSha` key (section 2) | not done |
 | a required CI job for the differential test (section 2) | not done; needs a `ci.yml` change |
 
@@ -49,10 +50,11 @@ lines in `.github/CODEOWNERS`:
 entry point is `code/scripts/tests/forme_publish/plan.mjs`, so the
 `forme_publish/` line covers it.
 
-**Until the `CODEOWNERS` change has merged and the owner has confirmed that the
-ruleset requiring code-owner review is active, this boundary is not in force.**
-Anyone who can merge to `main` can then change the workflows, the pin and the
-checker together.
+**Until the `CODEOWNERS` change has merged and the owner has confirmed the
+ruleset settings of migration step 3, this boundary is not in force.** Anyone who
+can merge to `main` can then change the workflows, the pin and the checker
+together. How pull requests opened under the owner's own account get that review
+is an open question (section 9), and part of the boundary.
 
 ## The problem
 
@@ -243,8 +245,8 @@ The checker applies these to the directory **both at the pinned commit and at
 | every entry is a `100644` blob | an executable file, a symbolic link, a submodule |
 | `action.yml` has `using: node24`, `main: src/main.js`, and no `pre`, `post` or `pre-if` | one case for each |
 | no `action.yaml` and no Dockerfile | one case for each |
-| its own `package.json`, with `"type": "module"` and no dependencies of any kind | missing file, other type, a dependency |
-| every import is `node:*`, or relative and resolving inside the directory | a bare package name, a path that leaves the directory |
+| exactly one `package.json` in the whole tree, at its root, with `"type": "module"` and no dependencies of any kind | missing file, a second one in a subdirectory, other type, a dependency |
+| every import is `node:*`, or relative and resolving inside the directory, with specifiers resolved as URLs, as Node resolves them | a bare package name, `../` leaving the directory, `./%2e%2e/` |
 | no `require`, `createRequire`, dynamic `import()`, `eval` or `Function` | one case for each |
 
 The last two are text checks on the source. They stop accidents and lazy
@@ -366,8 +368,10 @@ Two controls stop an older build replacing a newer one.
 1. Each `deploy-<site>.yml` keeps a workflow concurrency group per site and per
    ref, `forme-<owner>-${{ github.ref }}` with `cancel-in-progress: false`, and
    the checker requires it.
-2. If this owner's record has a `sourceSha`, the run's `GITHUB_SHA` must be that
-   commit or a descendant of it. In a second bare repository the action fetches
+2. If this owner's record has a `sourceSha`, it must match `^[0-9a-f]{40}$`,
+   checked before any use in a `git` command; anything else fails closed. The
+   run's `GITHUB_SHA` must be that commit or a descendant of it. In a second
+   bare repository the action fetches
    `main`'s commits without trees (`git fetch --filter=tree:0`, full history)
    and asks `git merge-base --is-ancestor`. If it cannot tell (the fetch fails,
    either commit is missing) it **fails closed**. It is checked again on every
@@ -573,6 +577,28 @@ is a new commit.
 
 ## 5. Checker and simulator
 
+### One entry script
+
+The deploy checker, the writer-list rule and the pin rules run from a single
+entry script, `.github/scripts/check_deploy.py`, invoked from the repository root
+as:
+
+```
+python3 -I .github/scripts/check_deploy.py
+```
+
+`-I` keeps the script's directory, the current directory and the user's site
+directory off `sys.path` (and ignores `PYTHON*` variables), so a file planted in
+the tree cannot shadow a module the gate imports. The script is self-contained:
+standard library and the installed PyYAML only, and **nothing from
+`code/scripts/tests/`** or elsewhere in the repository. It is covered by the
+`/.github/` owner line. The existing test module may test the script; the gate's
+result is the script's exit status.
+
+Planned negative test: with a `yaml.py` planted in `code/scripts/tests/` and
+another in the repository root, each of which would make every check pass, the
+script's result does not change.
+
 ### Checker
 
 A second allowed publish shape, selected by the `publish` job's third step. The
@@ -629,6 +655,10 @@ credential, is not visible in the workflow text. Only owner review of
 `/.github/` catches it, and a script outside `/.github/` can change without
 that review.
 
+**Follow-up, to be filed as an issue:** some listed release writers run
+repository scripts in a job with `contents: write`. The list records them; it
+does not make them safe.
+
 Each rule gets a test that breaks it and expects a failure.
 
 ### Simulator
@@ -668,14 +698,18 @@ Each step is its own pull request, and each leaves every site deployable.
    the adapter change that accepts `sourceSha`. Nothing calls the action. Run the plan against the live `gh-pages` for all
    three owners and compare with `npm run deploy:dry-run`. **Measure the publish
    time** on an `ubuntu-latest` runner: the whole run for the real products
-   input, pushing to a local bare repository seeded from `gh-pages`. Set `<T>`
-   to about three times that, in this spec and the checker. The measurement
+   input, pushing to a local bare repository seeded from `gh-pages`. The run
+   includes the treeless fetch of `main`. Set `<T>` to about three times that,
+   in this spec and the checker. The measurement
    leaves out the push to GitHub, so compare again after step 4.
 2. **Checker and simulator** for the second shape, plus the pin rules.
 3. **`landing`**, the first real site. **Hard precondition:** the `CODEOWNERS`
-   change has merged and the owner has confirmed that the ruleset requiring
-   code-owner review is active. Then split the workflow, add `forme-landing-pr.yml`, pin the commit
-   from step 1. It has two files and a hashed asset name, so a change to the
+   change has merged, and the owner has confirmed that the ruleset on `main`
+   requires code-owner review **and** either "dismiss stale pull request
+   approvals when new commits are pushed" or "require approval of the most
+   recent reviewable push", and has confirmed the ruleset's bypass list.
+   Then split the workflow, add
+   `forme-landing-pr.yml`, pin the commit from step 1. It has two files and a hashed asset name, so a change to the
    page exercises stale deletion at the smallest size. After the first deploy
    check the commit on `gh-pages` (only `index.html`, `assets/**` and
    `.forme/deployments/landing.json` differ), the live page, and that GitHub
@@ -696,9 +730,17 @@ the forward-only check starts again at the next publish by the action.
 
 **Old runs.** GitHub allows a run to be re-run for 30 days, with the workflow of
 that run. Re-running a run from before the conversion therefore uses the old
-write-job shape. If its commit also predates the adapter change, its adapter
-rejects a record that has `sourceSha` and fails closed, but its code has already
-held the token. The exposure ends 30 days after the last pre-conversion run.
+write-job shape, and its repository code holds the token. What it does next
+depends on its commit:
+
+- **Before the adapter change:** its adapter rejects a record that has
+  `sourceSha` and fails closed.
+- **Between the adapter change and the conversion:** its adapter accepts the
+  record, publishes that older build, and writes the record **without**
+  `sourceSha`. Newer content can be replaced, and the forward-only check is off
+  until the next publish by the action writes the key again.
+
+Both exposures end 30 days after the last pre-conversion run.
 
 **Mixed period.** Converted and unconverted workflows share the
 `gh-pages-deployment` group, so they take turns. Writers outside the group are
@@ -815,3 +857,13 @@ credentials. No workflow does it.
    remove the `sourceSha` key from the record in an ordinary reviewed commit.
 9. Re-enable the workflows and start a new run (`workflow_dispatch` or a new
    commit). Re-runs are refused.
+
+## 9. Open questions
+
+**How do pull requests get owner approval?** The only code owner is
+`@adhithyan15`, and agents open pull requests under that account. GitHub does not
+let an author approve their own pull request. So a required code-owner review
+needs either a bypass for the owner or a second account (for the agents, or as a
+second owner). The choice is the owner's, and it is part of the trust boundary: a
+bypass that any session acting as the owner can use leaves no independent review
+of that session's changes.
