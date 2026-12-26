@@ -494,6 +494,9 @@ pub struct CompileError {
 /// Error kinds for the moslayout compiler (§9 of UI14-moslayout.md).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ErrorKind {
+    /// The `layout <Name>` header names a component other than the one the
+    /// layout is compiled for. See [`check_component_name`].
+    ComponentNameMismatch,
     /// A slot reference names a slot not declared in the interface descriptor.
     UnknownSlot,
     /// An emit reference names an emit not declared in the interface descriptor.
@@ -645,6 +648,39 @@ pub fn analyze(ast: &GrammarASTNode) -> Result<LayoutDef, CompileError> {
     Ok(LayoutDef {
         component_name,
         root: child_nodes.into_iter().next().unwrap(),
+    })
+}
+
+/// The `layout <Name>` header names the component being compiled.
+///
+/// The header is what tells a layout's own name from a sibling's, so a copied
+/// file that kept the old header would have a bare kernel name read as the
+/// primitive in silence (UI29 §2.5). Whoever compiles a layout for a known
+/// component calls this.
+///
+/// # Errors
+///
+/// [`ErrorKind::ComponentNameMismatch`], naming both spellings.
+///
+/// ```
+/// use moslayout_compiler::{check_component_name, compile};
+///
+/// let layout = compile("layout Column { Box }", None).unwrap();
+/// assert!(check_component_name(&layout.def, "Column").is_ok());
+/// let error = check_component_name(&layout.def, "Card").unwrap_err();
+/// assert!(error.message.contains("write `layout Card`"));
+/// ```
+pub fn check_component_name(def: &LayoutDef, component: &str) -> Result<(), CompileError> {
+    if def.component_name == component {
+        return Ok(());
+    }
+    let (written, wanted) = (echo(&def.component_name), echo(component));
+    Err(CompileError {
+        kind: ErrorKind::ComponentNameMismatch,
+        message: format!(
+            "the layout is written `layout {written}`, but it is compiled for component \
+             `{wanted}`; write `layout {wanted}`"
+        ),
     })
 }
 

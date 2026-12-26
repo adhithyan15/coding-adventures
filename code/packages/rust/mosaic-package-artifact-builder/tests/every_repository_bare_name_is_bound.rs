@@ -89,6 +89,15 @@ fn every_authored_layout_binds_every_bare_name() {
         };
         let source = fs::read_to_string(layout_path).unwrap();
         checked += 1;
+        // The header names the component the file is for.
+        if let Some(def) = moslayout_compiler::parse_layout(&source)
+            .ok()
+            .and_then(|ast| moslayout_compiler::analyze(&ast).ok())
+        {
+            if let Err(error) = moslayout_compiler::check_component_name(&def, &component) {
+                failures.push(format!("{}:\n  {error}", layout_path.display()));
+            }
+        }
         if let Err(errors) = moslayout_compiler::compile(&source, Some(&model.descriptor_json)) {
             use moslayout_compiler::ErrorKind::{UnboundName, UnknownPrimitive, UnknownProp};
             for error in errors
@@ -194,6 +203,7 @@ fn every_composed_export_binds_every_bare_name() {
                                 "declares no `state ",
                                 "neither a built-in state",
                                 "is both a kernel primitive",
+                                "but it is compiled for component",
                             ];
                             if names.iter().any(|name| error.contains(name)) {
                                 failures.push(format!("{}:\n  {error}", layout_path.display()));

@@ -2459,6 +2459,8 @@ impl LayoutPackageResolver {
             .and_then(|ast| {
                 moslayout_compiler::analyze(&ast).map_err(|error| nested_error(vec![error]))
             })?;
+        moslayout_compiler::check_component_name(&def, comp)
+            .map_err(|error| nested_error(vec![error]))?;
         let child_mount = find_child_mount(&def.root);
         let (errors, omitted) =
             check_callee_expressions(pkg, comp, &def.root, slots, child_mount.as_deref());
@@ -6291,6 +6293,42 @@ version = "1"
                 "is both a kernel primitive and this package's component; write \
                  `pkg::mosaic-pkg-lib::Column` for the component"
             ),
+            "{error}"
+        );
+    }
+
+    /// A copied layout that kept its old header is refused (UI29 §2.5): with
+    /// it, the bare `Column` below would pass for the layout's own name.
+    #[test]
+    fn a_callee_header_naming_another_component_is_refused() {
+        let tmp = TempDir::new().unwrap();
+        let pkgs = tmp.path().join("packages");
+        fs::create_dir_all(&pkgs).unwrap();
+        let lib = make_pkg(
+            &pkgs,
+            "mosaic-pkg-lib",
+            "mosaic-pkg-lib",
+            &["Card", "Column"],
+        );
+        write_component(
+            &lib,
+            "Card",
+            "component Card { }",
+            "layout Column { Column { Box } }",
+        );
+        write_component(
+            &lib,
+            "Column",
+            "component Column { }",
+            "layout Column { Box }",
+        );
+        let resolver = LayoutPackageResolver::new(vec![pkgs]);
+        let mut layout = consumer_layout("layout App { pkg::mosaic-pkg-lib::Card }");
+        let error = resolver.resolve(&mut layout).expect_err("wrong header");
+        assert!(
+            error
+                .to_string()
+                .contains("compiled for component `Card`; write `layout Card`"),
             "{error}"
         );
     }

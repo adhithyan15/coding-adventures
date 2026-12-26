@@ -299,7 +299,9 @@ component exported by the layout's own package (UI34 §5). Anything else is
 kernel name and an export of the enclosing package (`Column` inside a package
 that exports a `Column`) is an error naming both readings; the component is
 written `pkg::P::Column`. A component's own name in its own layout is the
-primitive, since it cannot mount itself.
+primitive, since it cannot mount itself. For that to be sound, a layout
+compiled for component `C` must be written `layout C`; any other header is
+refused, naming both.
 
 **Props of a kernel tag.** A prop is accepted on a tag if it is in the
 tag's row, or:
