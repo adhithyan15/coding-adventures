@@ -1354,8 +1354,8 @@ chip checks, at chip level:
    `reset-sync`). With the VER18 section 3.9 amendment (#23051, not yet
    implemented) `reset-sync` sits **inside** the checked netlist: its output
    drives the core's reset pins as the one derived reset domain, the structure
-   and release timing in clocks are checked, and recovery/removal, pulse width
-   and metastability stay assumption ids.
+   and release timing in clocks are checked, and recovery/removal, pulse width,
+   settling at an assert and metastability stay assumption ids.
 5. **Timing contract.** Clocks per instruction, including any `READY` behaviour.
 6. **Cut assumptions.** The ROM and RAM contracts and the external pins are stated
    as chip assumptions (`cut.rom.function-of-address`, `cut.sram.contract`,
