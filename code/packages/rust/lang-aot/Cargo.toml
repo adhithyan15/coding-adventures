@@ -121,6 +121,9 @@ jvm-simulator = { path = "../jvm-simulator" }
 # In-repo CLR (CIL) bytecode simulator — used to RUN the emitted CIL in tests and
 # assert the computed result (LANG77 / McCarthy W6a), mirroring jvm-simulator.
 clr-simulator = { path = "../clr-simulator" }
+# The strict textual-IL machine (LANG110): the `sim/clr` conformance column runs
+# the `.il` that `ilasm` gets.  Dev-only, and it depends on nothing (SM20).
+clr-il-machine = { path = "../clr-il-machine" }
 mccarthy-lisp-vm = { path = "../mccarthy-lisp-vm" }
 macsyma-vm = { path = "../macsyma-vm" }
 iir-to-jvm-class-file = { path = "../iir-to-jvm-class-file" }

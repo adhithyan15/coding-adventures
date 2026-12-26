@@ -135,6 +135,98 @@ fn evaluate(entries: &[Entry], prepared: &BTreeMap<String, Prepared>, committed:
     cells
 }
 
+// ---------------------------------------------------------------------------
+// sim/clr: the shipping IL on the in-repo machine (LANG110)
+// ---------------------------------------------------------------------------
+
+/// What `sim/clr` saw for one program.
+enum Sim {
+    /// The entry returned this value (read from the launcher's result channel).
+    Value(i64),
+    /// Refused, faulted or hit a limit: a failing cell.
+    Failed(String),
+    /// Not modelled yet (LANG110 §7.2): neither a pass nor a failure.
+    Unmodelled(String),
+}
+
+/// The same source and the same `lang-aot` entry point the `clr` column gives
+/// `ilasm`, run on `clr-il-machine` instead.
+fn sim_clr(src: &str) -> Sim {
+    use clr_il_machine::{load, Host, Limits, LoadError, Outcome};
+    let module = match nib_conformance::runners::frontend(src) {
+        Ok(m) => m,
+        Err(_) => return Sim::Failed("frontend".to_string()),
+    };
+    let il = match lang_aot::compile_iir_to_cil_text(module, "Main") {
+        Ok(il) => il,
+        Err(e) => return Sim::Failed(format!("emit: {e}")),
+    };
+    let program = match load(&il) {
+        Ok(p) => p,
+        Err(e @ LoadError::Unmodelled { .. }) => return Sim::Unmodelled(e.to_string()),
+        Err(e) => return Sim::Failed(format!("load: {e}")),
+    };
+    let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
+    let report = program.run(
+        Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
+        Limits { steps: 50_000_000, memory: 256 << 20, frames: 100_000 },
+    );
+    match report.outcome {
+        Outcome::Completed => String::from_utf8_lossy(&stderr)
+            .strip_prefix("<<EXIT>>")
+            .and_then(|t| t.strip_suffix("<</EXIT>>"))
+            .and_then(|v| v.parse().ok())
+            .map_or_else(|| Sim::Failed("no result".to_string()), Sim::Value),
+        Outcome::Unmodelled(what) => Sim::Unmodelled(what.to_string()),
+        other => Sim::Failed(format!("{other:?} at line {}", report.line)),
+    }
+}
+
+/// `sim/clr` reaches the verdict the committed ledger records for real
+/// `dotnet`, on every run row: the original program's result, then each
+/// static observer.  It needs no toolchain.  It is not yet a ledger column.
+#[test]
+fn sim_clr_reaches_the_recorded_clr_verdict_on_every_run_row() {
+    let dir = corpus::data_dir();
+    let entries = corpus::load();
+    let prepared = prepare_all(&entries);
+    let committed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(RESULTS)).expect("ledger")).expect("ledger json");
+    let (mut agree, mut passes) = (0usize, 0usize);
+    let (mut disagree, mut unmodelled) = (Vec::new(), Vec::new());
+    'rows: for e in entries.iter().filter(|e| e.kind == Kind::Run) {
+        let p = &prepared[&e.id];
+        let want = if p.main_void { 0 } else { i64::from(p.r) };
+        let programs = std::iter::once((&e.src, want)).chain(p.observers.iter().map(|o| (o, 0)));
+        let mut failure = None;
+        for (src, want) in programs {
+            match sim_clr(src) {
+                Sim::Value(v) if v == want => {}
+                Sim::Value(v) => failure = failure.or(Some(format!("want {want}, got {v}"))),
+                Sim::Failed(why) => failure = failure.or(Some(why)),
+                Sim::Unmodelled(why) => {
+                    unmodelled.push(format!("{}: {why}", e.id));
+                    continue 'rows;
+                }
+            }
+        }
+        let real = committed["programs"][e.id.as_str()]["cells"]["clr"]["class"].as_str().unwrap_or("absent");
+        passes += usize::from(failure.is_none());
+        if failure.is_none() == (real == "pass") {
+            agree += 1;
+        } else {
+            disagree.push(format!("{}: ledger {real}, sim {failure:?}", e.id));
+        }
+    }
+    eprintln!(
+        "sim/clr: {agree} rows agree with the ledger ({passes} pass), {} disagree, {} unmodelled",
+        disagree.len(),
+        unmodelled.len()
+    );
+    assert!(disagree.is_empty() && unmodelled.is_empty(), "{disagree:#?}\n{unmodelled:#?}");
+    assert!(passes > 0);
+}
+
 /// The edge programs mirrored on disk, as `(relative path, text)`.
 fn edge_files() -> Vec<(String, String)> {
     nib_conformance::edge::programs()

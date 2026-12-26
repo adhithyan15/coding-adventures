@@ -2637,6 +2637,66 @@ fn run_jvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     Some(result)
 }
 
+/// Cases `sim/clr` cannot run yet (LANG110 §7.2 `unmodelled`). Never counted
+/// as a pass; the list is exact and only shrinks.
+const SIM_CLR_UNMODELLED: &[&str] = &[];
+
+/// The `sim/clr` column (LANG110 SM03): the textual IL that ships to `ilasm`,
+/// loaded, verified and interpreted by `clr-il-machine`.  `Err` is an
+/// `unmodelled` cell.  A load rejection, a platform fault or a limit is a
+/// failure, not a cell to skip.
+fn run_clr_il(module: IIRModule, case: &Case) -> Result<RunResult, String> {
+    use clr_il_machine::{load, Host, Limits, LoadError, Outcome};
+    let il = lang_aot::compile_iir_to_cil_text(module, "OpConf")
+        .unwrap_or_else(|e| panic!("sim/clr: case `{}` failed to compile: {e}", case.name));
+    let program = match load(&il) {
+        Ok(program) => program,
+        Err(e @ LoadError::Unmodelled { .. }) => return Err(e.to_string()),
+        Err(e) => panic!("sim/clr: case `{}` load-rejected: {e}\n{il}", case.name),
+    };
+    let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
+    let report = program.run(
+        Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
+        Limits { steps: 50_000_000, memory: 256 << 20, frames: 100_000 },
+    );
+    match report.outcome {
+        Outcome::Completed => {
+            // The launcher's result channel: present exactly when `Run` finished.
+            let text = String::from_utf8_lossy(&stderr);
+            let value = text.strip_prefix("<<EXIT>>").and_then(|t| t.strip_suffix("<</EXIT>>"));
+            assert!(
+                value.is_some_and(|v| v.parse::<i32>().is_ok()),
+                "sim/clr: case `{}` stderr {text:?}",
+                case.name
+            );
+            Ok(RunResult::Completed { stdout })
+        }
+        Outcome::Threw(kind) if kind.starts_with("Trap.") => Ok(RunResult::Trapped { stdout, kind: Some(kind) }),
+        Outcome::Unmodelled(what) => Err(what.to_string()),
+        _ => panic!("sim/clr: case `{}` failed without a LANG83 trap kind: {report:?}", case.name),
+    }
+}
+
+/// Every case the CLR declares it lowers runs on `sim/clr`, and the cells that
+/// cannot are exactly the committed `unmodelled` list.
+#[test]
+fn the_sim_clr_column_runs_every_lowered_case() {
+    let (mut passed, mut unmodelled) = (0usize, Vec::new());
+    for case in cases().iter().filter(|c| c.lowered_on(Backend::Clr)) {
+        match run_clr_il(case.module(), case) {
+            Ok(result) => {
+                assert_outcome("sim/clr", case, result);
+                passed += 1;
+            }
+            Err(why) => unmodelled.push((case.name, why)),
+        }
+    }
+    eprintln!("sim/clr: {passed} pass, {} unmodelled: {unmodelled:#?}", unmodelled.len());
+    let names: Vec<&str> = unmodelled.iter().map(|u| u.0).collect();
+    assert_eq!(names, SIM_CLR_UNMODELLED);
+    assert!(passed > 0);
+}
+
 fn run_process(mut cmd: Command) -> RunResult {
     let out = cmd.output().expect("spawn compiled program");
     let stdout = out.stdout;
@@ -2701,6 +2761,14 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
         if let Some(result) = run_jvm(case.module(), case) {
             assert_outcome("Jvm", case, result);
             ran.push("Jvm");
+        }
+    }
+    if case.lowered_on(Backend::Clr) {
+        // `unmodelled` cells are accounted for by
+        // `the_sim_clr_column_runs_every_lowered_case`, never pushed as ran.
+        if let Ok(result) = run_clr_il(case.module(), case) {
+            assert_outcome("sim/clr", case, result);
+            ran.push("sim/clr");
         }
     }
     ran
