@@ -462,7 +462,7 @@ held. An open session outlives the window that admitted it, up to its own limits
 | AwaitingCommit | `Commit`, and the re-check fails | RollingBack | nothing written |
 | Committing | store verified | Idle (committed) | `Committed`; keeps `txn id` in the record |
 | Committing | store failed; the new slot is erased and the old record verified current | RollingBack | `StorageFailed` |
-| Committing | store failed and that cannot be verified | Idle (storage fault) | phase `Unknown`, error `StorageCorrupt`; restores the old network it holds; refuses `SetCredentials` until a physical reset |
+| Committing | store failed and that cannot be verified | Idle (storage fault) | phase `Unknown`, error `StorageCorrupt`; restores the old network it holds; refuses `SetCredentials` until the store next opens `Current` after a reboot, or a physical reset |
 | Staged, Trying, AwaitingCommit | `Abort`, or fail-safe expires | RollingBack | |
 | RollingBack | old network restored, or none existed | Idle | `RolledBack(reason)` |
 | RollingBack | old network unreachable | Idle | `RolledBack(reason)`, warning `RestoreFailed`; old credentials kept and retried |
@@ -582,67 +582,57 @@ error carries a confidence of `Reported` or `Inferred`.
 
 The store holds two records: **configuration** (empty, or SSID, security,
 passphrase, hidden flag, last txn id) and **attempts** (`failed` for serial and
-`failed` for radio). The verifier
-record is factory data, read-only here. The port under the store is the flash
-region of RAD00's chip ports (RAD02), or a file that behaves like one. It
-reports a blank slot, an invalid slot and a failed read distinctly.
+`failed` for radio; an empty record means both are 0). The verifier record is
+factory data, read-only here.
 
-```text
-slot = magic (4) | format (1) | kind (1) | generation (u64) | length (u16)
-       | payload | SHA-256 of all preceding bytes
-```
+**This section depends on [RAD02](RAD02-radio-chip-ports.md) section 6.4**, the
+rotating store. That section alone defines slots, record layout, integrity, the
+erase rules, write, recovery, format, reset and outcomes. Its integrity check
+detects accidental corruption only, not authenticity; an implementation may use
+a stronger check. This section adds only PRV00's policy.
 
-The current record is the valid slot with the highest generation. A generation
-that would overflow is `Corrupt`, not a wrap.
+| Store | `keep_fallback` | Slots | Why |
+|---|---|---|---|
+| configuration | false | at least 3 | a superseded passphrase never stays at rest and never becomes current again after a sealed commit (PRV-P26) |
+| attempts | true | at least 4 | losing the count is worse than seeing one a step old |
 
-**Storage rule.** RAD02 section 6.4 must carry the same rule, including the
-distinction between configuration and attempts. It does not yet: until RAD02
-§6.4 carries this rule, #23388 follows this section.
+Each store has its own region. Payloads are bounded (512 bytes), zeroized in
+memory, and never printed. The cost of no configuration fallback: a current
+configuration slot that later fails reads `Corrupt` or `Unknown`, and needs a
+physical reset.
 
-- The credential store and the attempts store each rotate over at least three
-  slots in disjoint erase blocks.
-- A write or scrub targets a slot holding neither of the two newest valid
-  records. Older slots are erased only after the new one is synced and verified.
-- Open never erases the only other valid record.
-- The two-newest rule protects records until the newer one is synced and
-  verified. For configuration, once a commit or reset has verified, every older
-  slot is erased: a superseded passphrase never stays at rest and never becomes
-  current again (PRV-P26 extended to commit). For attempts, the second newest is
-  kept. If a power cut left an older configuration slot, open first rewrites the
-  current record and verifies it, then erases every older slot.
-- Format (factory, or physical reset of an unformatted or corrupt store) erases
-  all slots and writes empty generation 1.
-- Reset of a healthy store writes empty current+1, then erases older slots (so
-  old credentials never return).
-- A physical reset always acts on both stores: configuration gets empty
-  current+1 (or a format if it is unformatted or corrupt), and attempts are
-  formatted.
-- Blank means Unformatted, never empty. Blank or corrupt attempts storage
-  refuses handshakes.
-- A torn format reads Corrupt; repeat the reset.
-- A retry erases before reprogramming.
-- Verify bypasses caches.
-- A `ReadFailed` slot is invalid, not fatal to open.
-- For the attempts store, a `ReadFailed` slot at open is re-read up to 3 times;
-  if it still fails, the count used is the highest valid `failed` plus 1.
-- If erasing old slots fails after the new one verified, the write is committed
-  and the fault reported; every later open tries the erase again. Until it
-  succeeds, the superseded record is still at rest.
+**Outcomes of a configuration write** (RAD02 6.4.8):
 
-The cost of erasing superseded configuration: there is no older copy to fall
-back on. A lone newest configuration slot that later fails reads `Corrupt` and
-needs a physical reset.
+| Store outcome | Device | Installer |
+|---|---|---|
+| `Committed { sealed: true }` | `Committed` | `Committed` |
+| `Committed { sealed: false }` | `Committed`; the storage fault is reported locally; an older record may still be at rest until a later open seals | `Committed` |
+| `Failed`, `Full` | `StorageFailed` or `StorageFull`; the previous record is current; rolls back | `RolledBack` |
+| `Unknown` | phase `Unknown`, error `StorageCorrupt` | `InDoubt(txn)` |
+
+**Open.** A configuration store that opens `Unformatted`, `Corrupt` or
+`Unknown` gives no credentials and is reported as `StorageCorrupt`; it is never
+read as empty.
+
+**Attempts.** A charge or a refund counts only once the store returns
+`Committed`; on any other outcome of a charge, no `ShareV` is sent. A store that
+does not open `Current` refuses handshakes. A `ReadFailed` slot is
+**unreadable** in RAD02's sense, and may be transient: unless the open is
+`Current` with `recovered: false` and `sealed: true`, the adapter opens again,
+up to 3 opens in all. If any of them reported `recovered` or `sealed: false` and
+the last is `Current`, each budget's count is that record's `failed` plus 1,
+committed before any `ShareV`. So a lost newest record never lowers a count.
+
+**Factory and physical reset** use RAD02 6.4.6. A physical reset always acts on
+both stores. Configuration: reset (an empty record) if it opens `Current`,
+otherwise format. Attempts: the same, so the counts are 0; a healthy store is
+never formatted. Formatting a store that stays `Unknown` is RAD02 6.4.16. A cut
+during any of these is handled by repeating the physical reset.
 
 So a new device is made usable in one of two ways, both supported: a factory
 format step, or a physical reset at first use. Neither a blank store nor an
 interrupted format bricks the device, because the physical reset formats it
-again. `Unformatted` and `Corrupt` are reported, never guessed at.
-
-`Full` and write errors are typed; the previous record stays current. On **any**
-commit failure the store erases the slot that write targeted, and no other, and
-verifies that the old record is current. If it cannot, it does not claim either
-outcome: the status is `Unknown` with `StorageCorrupt`. Payloads
-are bounded (512 bytes), zeroized in memory, and never printed.
+again. `Unformatted`, `Corrupt` and `Unknown` are reported, never guessed at.
 
 Encryption at rest and protection against restoring an old flash image are not
 provided by this brick; both are platform properties and are reported
@@ -805,18 +795,18 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
-| PF-S1 | power cut at every write and erase step of commit | old or new configuration, never a mix, never none when one existed | boots and joins |
-| PF-S2 | power cut at every step of a physical reset of a healthy device | configuration old current or empty, and older credentials never return; attempts may read `Unformatted` or `Corrupt`: handshakes refused | reset again completes |
-| PF-S3 | write failure; store full; read-back mismatch; `sync` fails | `StorageFailed`; new slot erased; old record verified current | retry after clearing works |
-| PF-S4 | corrupt one slot; corrupt all slots; a slot that fails to read | attempts use another valid slot; a lone configuration slot that fails reads `StorageCorrupt`; so does any store with no valid slot | physical reset, then provisioning works |
+| PF-S1 | power cut at every write and erase step of commit | old or new configuration, never a mix, never none when one existed; after rare cut combinations `Unknown` (`StorageCorrupt`) | boots and joins; from `Unknown`, a later open or a physical reset |
+| PF-S2 | power cut at every step of a physical reset of a healthy device | each store holds its old record or the empty one; older credentials never return | reset again completes |
+| PF-S3 | write failure; store full; read-back mismatch; `sync` fails | `StorageFailed` or `StorageFull`; previous record verified current, else `Unknown` | retry after clearing works |
+| PF-S4 | corrupt one slot; corrupt all slots; a slot that fails to read | configuration with a failed current slot: `StorageCorrupt`; attempts recover the fallback and add 1; no valid slot: handshakes refused | physical reset, then provisioning works |
 | PF-S5 | reset of the device in every machine state | last committed or none; no live keys or codes | provisioning restarts |
-| PF-S6 | blank store; power cut at every step of a factory format or of a first-use physical reset | `Unformatted` or `Corrupt`; handshakes refused; never read as empty or as `failed = 0` | repeat the factory format or the physical reset, then provisioning works |
-| PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | until the new record verifies, one of the two newest valid records survives | boots and joins; the next write uses a slot holding neither |
-| PF-S8 | erasing an old slot fails after the new record verified | the write is committed and the fault reported; the old record never becomes current | a later open erases it |
-| PF-S9 | a commit fails and the erase or the check of the old record fails too | phase `Unknown`, `StorageCorrupt`; installer `InDoubt` | physical reset, then provisioning works |
+| PF-S6 | blank store; power cut at every step of a factory format or of a first-use physical reset | `Unformatted`, `Corrupt` or the complete empty record; a blank store is never read as empty or as `failed = 0` | repeat the factory format or the physical reset, then provisioning works |
+| PF-S7 | weak new slot (reads back, later reads differently), with a power cut at every scrub step | configuration: `StorageCorrupt`, never an older record; attempts: the fallback survives and 1 is added | physical reset; attempts continue |
+| PF-S8 | erasing an old slot fails after the new record verified | committed with `sealed: false`; the fault is reported | a later open seals |
+| PF-S9 | a commit fails and the erase or the check of the old record fails too | phase `Unknown`, `StorageCorrupt`; installer `InDoubt` | a later open decides, or a physical reset |
 | PF-S10 | an older flash image of the store is restored | not detected by this brick; anti-rollback reported `not-live` | factory reset; a platform with a rollback counter may report it live |
-| PF-S11 | power cut between a verified commit or reset and the erase of every older configuration slot | the new record is current; open rewrites, verifies, then erases the older slots | only the new record remains at rest |
-| PF-S12 | an attempts slot fails to read at open, once or persistently | re-read up to 3 times; then the highest valid `failed` plus 1 is used, never a lower count | a verified code clears the count |
+| PF-S11 | power cut between a configuration commit point and the erase of the older slots | the next open rewrites the current record, erases every other slot, then seals | only the new record remains at rest |
+| PF-S12 | an attempts slot fails to read at open, once or persistently | up to 3 opens; if the open was not clean, each count plus 1, never a lower count; `Unknown` refuses handshakes | a verified code clears the counts |
 | PF-C1 | clock jumps forward at every wait | early expiry, rollback, window closed | new run works |
 | PF-C2 | clock stops, with and without datagram traffic | after 1,000 counted polls `ClockFault`: window closed, trial rolled back, handshakes refused; traffic neither counts nor resets; every retry loop also ends by count | clock resumes, arm again, works |
 | PF-C3 | entropy fails or repeats | no session id, share or code is produced; `EntropyFailed` | healthy source after reopen works |
@@ -872,13 +862,13 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P35 | for every value of `failed`, an armed device accepts a correct code within delay plus window | the delay counted inside the 10 minutes |
 | PRV-P36 | unformatted or corrupt attempts storage refuses handshakes and never reads as `failed = 0` | blank attempts read as zero |
 | PRV-P37 | a staged candidate is zeroized when its session ends or after 120 s | candidate kept across sessions |
-| PRV-P38 | until the newer record is synced and verified, a write or scrub erases neither of the two newest valid records; open never erases the only other valid record; attempts keep the second newest | the other slot erased first |
+| PRV-P38 | the configuration store runs with `keep_fallback` false and the attempts store with `keep_fallback` true | attempts store opened without a fallback; configuration keeps one |
 | PRV-P39 | every `SetCredentials` plaintext is 192 bytes, independent of the SSID and passphrase lengths | padding omitted or computed from the passphrase alone |
 | PRV-P40 | after a failed commit the old record is verified current, or the outcome is `Unknown` and `InDoubt`, never `RolledBack` | failure reported as rolled back without reading back |
 | PRV-P41 | nothing is committed unless association and the required checks pass at the time of `Commit` | `Commit` writes without re-checking |
 | PRV-P42 | a clock that does not advance across 1,000 paced polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic; counts datagram-driven calls |
 | PRV-P43 | the third unrefunded charge of a budget closes the window to it, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
-| PRV-P44 | an unreadable attempts slot never lowers the count, and `failed` never wraps | the unreadable slot is ignored; 255 plus 1 becomes 0 |
+| PRV-P44 | after an open that was not clean, no attempts count is used without the added 1, and `failed` never wraps | the recovered record used as is; 255 plus 1 becomes 0 |
 | PRV-P45 | failures on the radio transports never delay or close the serial budget, nor the reverse; neither budget exceeds its limit | one shared counter |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
@@ -894,7 +884,7 @@ store step. Fuzz: datagrams, messages, each body, the QR and code parsers.
 | [#23385](https://github.com/adhithyan15/coding-adventures/issues/23385) | `spake2plus` | 6.1, 6.2; P7, P7b, P8 | `[]` (randomness is injected) |
 | [#23386](https://github.com/adhithyan15/coding-adventures/issues/23386) | `provision-session` | 5.2, 6, 7; P5, P6, P9 to P19, P35, P45 | `[]` |
 | [#23387](https://github.com/adhithyan15/coding-adventures/issues/23387) | `provision-machine` | 8, 12; P20 to P24, P29, P30, P37, P41 to P43 | `[]` |
-| [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10; P25 to P27, P36, P38, P40, P44 | core `[]`; a flash or file adapter: read and write of exactly its region |
+| [#23388](https://github.com/adhithyan15/coding-adventures/issues/23388) | `credential-store` | 10 and RAD02 6.4; P25 to P27, P36, P38, P40, P44 | core `[]`; a flash or file adapter: read and write of exactly its region |
 | [#23389](https://github.com/adhithyan15/coding-adventures/issues/23389) | `network-join` | 9; P28; PF-N, PF-I | port and fake `[]`; a real adapter: the one radio or network service it is given |
 | [#23390](https://github.com/adhithyan15/coding-adventures/issues/23390) | `provision-serial` | 4 (serial); PF-T9 | framing `[]`; adapter: the one serial port |
 | [#23391](https://github.com/adhithyan15/coding-adventures/issues/23391) | `provision-ble` | 4 (BLE); PF-T8, T11 | mapping `[]`; adapter: the one controller (the taxonomy gap of RAD00 section 9 applies) |
@@ -965,7 +955,7 @@ decides otherwise.
 | 5 | PBKDF2 or a memory-hard function; iteration floor | PBKDF2-HMAC-SHA-256, floor 1,000 iterations; revisit | the secret is random, so stretching matters little; a memory-hard function costs RAM small devices lack |
 | 6 | our own P-256 arithmetic at a security boundary | no hardware use until constant-time evidence exists: for each secret-dependent operation on each target, a timing test over at least 1,000,000 measurements with Welch \|t\| below 4.5, and review of the generated code for secret-dependent branches and indexes | delays hardware use; an established library would bring unreviewed code and its own authority |
 | 7 | temporary access point | open network, plain HTTP; all security in the record layer | anyone can join and see record sizes and timing; a passphrase adds a second thing to print and type |
-| 8 | how a blank store becomes usable | both a factory format step and a first-use physical reset are supported; neither bricks | a factory step needs tooling; first-use reset needs the person to press it before the device can be provisioned |
-| 9 | superseded configuration records | erased once the new one verifies | kept as a fallback, a failed newest slot would not need a reset, but an old passphrase would stay at rest and could return |
+| 8 | how a blank store becomes usable | both a factory format step and a first-use physical reset are supported (RAD02 6.4.6); neither bricks | a factory step needs tooling; first-use reset needs the person to press it before the device can be provisioned |
+| 9 | superseded configuration records | erased once the new one verifies (`keep_fallback` false, RAD02 6.4.7); the attempts store keeps a fallback | with a configuration fallback a failed current slot would not need a reset, but an old passphrase would stay at rest and could return |
 | 10 | maximum window lifetime | 30 minutes after the delay | longer helps a slow trial; shorter limits how long txns can hold a window open |
 | 11 | serial attempt budget | separate from the radio transports, so the owner can get past a radio attacker | someone with physical access to serial gets 3 more guesses per window, on top of the radio's |
