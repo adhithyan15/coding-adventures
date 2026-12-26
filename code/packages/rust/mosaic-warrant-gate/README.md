@@ -34,7 +34,7 @@ A check that is skipped prints **not run**. It is never reported as a pass.
 
 ```bash
 # one package (from its BUILD)
-cargo run -q -p mosaic-warrant-gate -- --package . --base origin/main
+cargo run -q -p mosaic-warrant-gate -- --package . --base origin/main --require-base
 # the three pilot contracts, which still live under code/specs/contracts/
 cargo run -q -p mosaic-warrant-gate -- --pilots <repo-root>
 # the whole repository, for the full build of main
@@ -61,7 +61,8 @@ src/Button.mil:0:0: MOS-C102 ...
 
 2. Add `mosaic-warrant-gate` as a dev-dependency, so the build tool rebuilds
    the package when the gate changes.
-3. Add the `--package` line to the package's `BUILD`.
+3. Add the `--package` line to the package's `BUILD`, with `--require-base`:
+   without it, a run that has no merge base says "not run" and still exits 0.
 
 There is deliberately no repository-wide CI job: the whole-repository pass is one
 step of the full build of `main`.
@@ -78,8 +79,9 @@ assert!(report.passed());
 
 ## Limits
 
-- A contract cut off after its last required claim group cannot be told from a
-  complete one: the format has no end marker.
+- A contract cut off after its last required claim group, or with an empty
+  `claim render_x`, cannot be told from a complete one (UI95 section 4.5; a
+  claim-count trailer is proposed for W2).
 - Stories are checked from the JSON to the contract, not the other way.
 - Zero-width-joiner and combining-mark hostile fixtures are not yet required.
 
@@ -93,7 +95,7 @@ No typo may pass. That is walked at two sizes (`tests/typos.rs`):
 
 | | What it edits | Edits | When |
 |---|---|---|---|
-| Slice | every contract occurrence, and the first source occurrence of each kind (file, name, characters around it); a substitution, a `.` put inside, and in turn a deletion, insertion or swap | about 540 | every `cargo test` |
+| Slice | every contract occurrence, and the first source occurrence of each kind (file, name, characters around it); `.x` put after, a substitution, a `.` put inside, and in turn a deletion, insertion or swap | about 720 | every `cargo test` |
 | Exhaustive | every single-character delete, insert, substitute and swap at every occurrence | about 240,000; about 5 min | `--ignored` |
 
 The exhaustive walk runs on the full builds of `main`, in the `ci.yml` step
