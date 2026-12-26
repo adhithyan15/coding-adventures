@@ -27,6 +27,7 @@ pub(crate) struct Flaws {
     pub(crate) fixed_loaded_wins: bool,
     pub(crate) loaded_by_width_only: bool,
     pub(crate) skip_validation: bool,
+    pub(crate) stopped_is_silent: bool,
 }
 
 std::thread_local! {

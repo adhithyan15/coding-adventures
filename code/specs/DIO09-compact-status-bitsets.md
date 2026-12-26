@@ -90,7 +90,9 @@ The words are dialect-neutral: a dialect maps its own flags into
 with a bit of its own sets it at severity `Warning` or `Error`. A reason without
 one (media or marker low, marker empty, paused, other) sets `OTHER_FAULT` only
 at `Error`, so that a low-toner warning does not make a working printer look
-broken. `Report` sets nothing. An overflowed reason list sets `OTHER_FAULT`.
+broken. `Report` sets nothing. An overflowed reason list sets `OTHER_FAULT`. A
+printer in state `Stopped` with no other fault bit sets `OTHER_FAULT`: it
+needs a person, so it is never healthy.
 
 ### Brother QL mapping
 

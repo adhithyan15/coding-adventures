@@ -235,6 +235,11 @@ pub fn printer_word(o: &Observed<'_>) -> u32 {
         if status.reasons.overflowed() {
             word |= OTHER_FAULT;
         }
+        // A printer that stopped and names no cause still needs a person.
+        if status.state == DeviceState::Stopped && word & FAULTS == 0 && !flawed!(stopped_is_silent)
+        {
+            word |= OTHER_FAULT;
+        }
         idle = status.is_ready();
     }
     let mut blockers = FAULTS | PRINTING | STALE;

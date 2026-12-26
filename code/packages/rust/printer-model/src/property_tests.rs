@@ -453,17 +453,25 @@ fn pm_p11_ready_is_never_beside_a_fault_stale_or_printing() {
 
 #[test]
 fn pm_p12_an_error_is_never_dropped_from_the_word() {
-    holds_and_kills(
-        facts,
-        |f| {
-            let word = printer_word(&observed(f));
-            !f.1.as_ref().is_some_and(PrinterStatus::has_error) || word & printer::FAULTS != 0
-        },
+    fn prop(f: &Facts) -> bool {
+        let word = printer_word(&observed(f));
+        let wrong =
+            f.1.as_ref()
+                .is_some_and(|status| status.has_error() || status.state == DeviceState::Stopped);
+        !wrong || word & printer::FAULTS != 0
+    }
+    for defect in [
         Flaws {
             drop_unmapped: true,
             ..Flaws::default()
         },
-    );
+        Flaws {
+            stopped_is_silent: true,
+            ..Flaws::default()
+        },
+    ] {
+        holds_and_kills(facts, prop, defect);
+    }
 }
 
 #[test]

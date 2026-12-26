@@ -557,3 +557,32 @@ fn a_supported_report_also_withdraws_custom_sizes() {
     let out = merge(&fixed, None, Some(&silent));
     assert!(out.can_print_media(&standard::na_letter()));
 }
+
+/// A stopped printer that gives no reason is faulted, not healthy.
+#[test]
+fn stopped_without_a_reason_is_a_fault() {
+    let status = PrinterStatus {
+        state: DeviceState::Stopped,
+        ..PrinterStatus::default()
+    };
+    for job_at_printer in [false, true] {
+        let word = printer_word(&Observed {
+            connected: true,
+            job_at_printer,
+            status: Some(&status),
+            ..Observed::default()
+        });
+        assert_eq!(word & printer::FAULTS, printer::OTHER_FAULT);
+        assert_eq!(word & printer::READY, 0);
+    }
+    let mut jam = status;
+    jam.reasons.insert(Reason {
+        kind: ReasonKind::MediaJam,
+        severity: Severity::Error,
+    });
+    let word = printer_word(&Observed {
+        status: Some(&jam),
+        ..Observed::default()
+    });
+    assert_eq!(word & printer::FAULTS, printer::FEED_ERROR);
+}

@@ -441,7 +441,7 @@ page that will not open ends the job as `Failed(JobSource)`, or
 | PM-P9 | applying a full frame and then each change set reproduces the sender's words | a delta drops the system word |
 | PM-P10 | a delta lists exactly the printers whose word changed | an age change counts |
 | PM-P11 | `READY` is never beside a fault, `STALE` or `PRINTING` | a stale status may be ready |
-| PM-P12 | a status with an error always sets some fault bit | reasons without a bit are dropped |
+| PM-P12 | a status with an error, or stopped, always sets some fault bit | reasons without a bit are dropped; stopped without a reason is silent |
 | PM-P13 | reserved bits are ignored on input | kept |
 | PM-P14 | `resolve` returns only valid entries, of the loaded medium's kind of length | matches width only; skips validation |
 | PM-P15 | `can_print_media` is true only for a valid medium that is supported or in the custom range | skips validation |
