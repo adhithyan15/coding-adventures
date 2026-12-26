@@ -39,10 +39,6 @@ assert result == Sat((False, True))
 **Treat `Unknown` as a failure to prove**, never as `Unsat`. All bounds default
 to unbounded; there is no timeout, so pass bounds for untrusted formulas.
 
-If an exception that is not a `SatError` escapes a call (an interrupt, a signal
-timeout, out of memory), discard that `Solver`: it may have been stopped half
-way through updating its watch lists.
-
 ## Proving a property
 
 ```python
@@ -62,6 +58,24 @@ Gates: `and_`, `or_`, `not_`, `implies`, `equiv`, `ite`, plus `true_lit` and
 Proofs are about the *encoding*. Check that the constraints themselves are
 satisfiable (`solve()` is `Sat`): contradictory constraints prove anything.
 No UNSAT certificate is emitted.
+
+## Using Unsat as a proof
+
+`Unsat` is only as useful as the care around it:
+
+1. **Always pass `max_conflicts`.** The default is unbounded, and there is no
+   clock in the library.
+2. **Treat `Unknown` as not proved.** Only an actual `Unsat` proves anything;
+   accept nothing else.
+3. **Discard the solver on `SolverPoisoned`.** If anything other than a
+   `SatError` escapes a call (an interrupt, a signal timeout, out of memory, a
+   raising iterator), the watch lists may be half updated, and a half updated
+   solver can answer `Unsat` wrongly. Every later call raises
+   `SolverPoisoned`; build a new `Solver` and re-encode.
+4. **Run under a job timeout.** `max_conflicts` bounds search, not wall time.
+
+Also confirm that the constraints alone are `Sat` (see above), so the proof is
+not vacuous.
 
 ## DIMACS
 

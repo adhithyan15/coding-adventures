@@ -23,7 +23,10 @@ consumer: a CI deploy-workflow simulator). Correctness matters more than speed.
 * Two-watched literals, first-UIP learning, non-chronological backjumping, VSIDS
   with phase saving, Luby restarts, learnt-clause reduction.
 * State ceilings (variables, clauses, input literals, stored literals) may be
-  lowered, never raised. There is no wall clock, randomness or I/O.
+  lowered, never raised.
+* If anything other than a `SatError` escapes a solver method, the solver is
+  poisoned: every later call raises `SolverPoisoned`. A half updated solver can
+  answer `Unsat` wrongly. There is no wall clock, randomness or I/O.
 * `CnfBuilder` offers Tseitin `and`, `or`, `not`, `implies`, `equiv`, `ite`.
   Operands must already be allocated. Gates are failure-atomic.
 * `parse_dimacs` / `write_dimacs` take and return strings. Parsing is strict and

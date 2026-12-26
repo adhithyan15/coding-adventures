@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 
 from .errors import DimacsError
 from .literals import MAX_VAR
@@ -78,6 +79,23 @@ def _lines(text: str) -> Iterator[str]:
         start = end + 1
 
 
+def _tokens(line: str) -> Iterator[str]:
+    """The words of a line, one at a time.
+
+    ``str.split`` would build every word before the first could be checked
+    against a limit; a 16 MiB line holds millions of them.
+    """
+    line = line.replace("\t", " ")
+    start = 0
+    while start < len(line):
+        end = line.find(" ", start)
+        if end < 0:
+            end = len(line)
+        if end > start:
+            yield line[start:end]
+        start = end + 1
+
+
 def parse_dimacs(text: str, limits: DimacsLimits | None = None) -> CnfFormula:
     """Parse DIMACS text, or raise :class:`DimacsError`."""
     bounds = limits if limits is not None else DimacsLimits()
@@ -96,8 +114,9 @@ def parse_dimacs(text: str, limits: DimacsLimits | None = None) -> CnfFormula:
             continue
         if stripped == "%":
             break
-        tokens = [t for t in stripped.replace("\t", " ").split(" ") if t]
+        tokens = _tokens(stripped)
         if header is None:
+            tokens = list(islice(tokens, 5))  # a fifth word is already wrong
             if len(tokens) != 4 or tokens[0] != "p" or tokens[1] != "cnf":
                 raise DimacsError(f"line {number}: expected 'p cnf <vars> <clauses>'")
             variables = _number(tokens[2], number, "variable count")
