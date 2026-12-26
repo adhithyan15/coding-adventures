@@ -1,0 +1,542 @@
+# RAD02: radio chip ports — HCI, frames, flash, clock, entropy
+
+| Field | Value |
+|---|---|
+| Subject | the narrow ports between our portable code and a radio chip or an operating system, so that both implement the same traits |
+| Issue | [#23395](https://github.com/adhithyan15/coding-adventures/issues/23395). Tracking: [#23381](https://github.com/adhithyan15/coding-adventures/issues/23381) |
+| Builds on | [RAD00](RAD00-radio-stacks.md) (stacks and port sketches), [RAD01](RAD01-simulated-air.md) (simulated air), [PRV00](PRV00-device-provisioning.md) (provisioning's storage, clock, entropy and Wi-Fi needs), [DIO00](DIO00-fault-plan-and-device-link.md) (`fault-plan`, links), [DIO01](DIO01-mono-clock.md) (clock), [DQ00](DQ00-record-log.md) (log medium), [VER00](VER00-verified-shipping-program.md) section 8.6.4 |
+| Crates | `radio-ports`, `flash-port`, `entropy-port` (traits and types), `hci-h4` (framing), `radio-fake` (fakes) |
+| Status | **Specification only.** No crate named here exists. No driver has been written and nothing has been run on hardware |
+
+Some documents under "Builds on" may merge after this one; until then those
+links do not resolve.
+
+## 1. What and why
+
+RAD00 promises that an application cannot tell whether an operating system or
+our own stack is underneath. The same promise must hold one layer down: our
+stacks, provisioning and storage must not be able to tell whether a chip's
+vendor driver, our own register-level driver, an operating system or a fake is
+underneath.
+
+This spec settles the traits that RAD00 sketched, adds the storage, clock and
+entropy ports, and states exactly what each implementation must do when things
+go wrong.
+
+| Port | Implemented by an operating-system adapter | Implemented on bare metal | Fake |
+|---|---|---|---|
+| `HciPort` | plug-in controller over serial or USB | in-memory controller interface; chip bus; our own link layer | `FakeController` |
+| `WifiStation` | the system network service | vendor driver; chip firmware; our MLME and supplicant | `FakeStation` |
+| `WifiAccessPoint` | the system network service | vendor driver; chip firmware | `FakeAccessPoint` |
+| `NetDevice` | absent: the system owns IP | vendor driver; chip firmware; our 802.11 stack | `FakeNetDevice` |
+| `Wifi80211Port` | a monitor-capable interface, tools only | open-MAC driver | `FakeRadio80211` |
+| `Ieee802154RadioPort` | a plug-in radio over serial, later | register driver; vendor driver | `FakeRadio154` |
+| `FlashRegion` | a file-backed adapter | chip flash | `FakeFlash` |
+| `MonoClock`, `Pacer`, `Alarm` | the system monotonic clock | a hardware counter and timer | `SimClock`, `FakeAlarm` |
+| `Entropy` | the system random source | chip noise source with health tests | scripted and failing sources |
+
+An implementation that cannot do something returns `Unsupported`. It never
+pretends success. One conformance suite per port runs against the fake and, by
+hand, against each real implementation.
+
+`RadioPhyPort` (the port under a link layer we write ourselves) keeps RAD00's
+sketch and is settled with [#23404](https://github.com/adhithyan15/coding-adventures/issues/23404),
+when there is a driver to shape it.
+
+## 2. Rules for every port
+
+1. **`no_std`, no allocation required.** Traits and types use caller buffers and
+   fixed-size values. `#![forbid(unsafe_code)]` for port, codec and fake
+   crates; `unsafe` lives only in adapter crates.
+2. **Pulled, never calling back.** A driver that receives callbacks or
+   interrupts copies into a fixed queue; the port is read from it.
+3. **Every blocking call takes `Wait`** (DIO01). There is no unbounded wait.
+   `Wait::Until` in the past returns `Timeout` without touching hardware.
+4. **One handle, one epoch.** After `Disconnected` (chip reset, firmware crash,
+   removal, framing lost) every later call fails. A new handle comes from an
+   opener held by the composition root; its epoch number is larger. Nothing is
+   resumed or retransmitted across epochs.
+5. **No vendor type and no chip assumption** in a signature. What the hardware
+   does itself is reported as a capability record.
+6. **Bounds are checked before hardware is touched**, and received lengths
+   before any copy. A packet is never silently truncated.
+7. **Queue overflow is never silent**: it is counted and reported, or ends the
+   epoch where a lost item would corrupt protocol state.
+8. **Errors carry no payload, address, SSID or secret.** `Debug` of port types
+   does not print them.
+
+```rust
+pub enum PortError {
+    Timeout, Busy, TooLarge, BufferTooSmall { needed: usize },
+    Unsupported, Denied, NotReady, Protocol, Disconnected, Hardware,
+}
+```
+
+`Busy` means nothing was accepted and the caller may try again. `Timeout` from a
+send means **in doubt** unless the port says it accepted nothing.
+
+## 3. `HciPort`
+
+```rust
+pub enum HciKind { Command, AclData, ScoData, Event, IsoData }
+pub struct HciLimits { pub command: u16, pub acl: u16, pub sco: u16,
+                       pub event: u16, pub iso: u16 }   // header included
+pub trait HciPort {
+    fn send(&mut self, kind: HciKind, packet: &[u8], wait: Wait) -> Result<(), PortError>;
+    fn recv(&mut self, buf: &mut [u8], wait: Wait)
+        -> Result<Option<(HciKind, usize)>, PortError>;
+    fn limits(&self) -> HciLimits;
+}
+```
+
+`send` is all or nothing. A host may not send `Event`; a port never returns
+`Command` to a host. `recv` with a short buffer returns `BufferTooSmall` and
+keeps the packet.
+
+### 3.1 Framing bounds
+
+| Kind | H4 indicator | Header | Length field | Ceiling with header |
+|---|---|---|---|---|
+| Command | `0x01` | 3 | 1 byte at offset 2 | 258 |
+| ACL data | `0x02` | 4 | 2 bytes at offset 2 | 4,096 |
+| SCO data | `0x03` | 3 | 1 byte at offset 2 | 258 |
+| Event | `0x04` | 2 | 1 byte at offset 1 | 257 |
+| ISO data | `0x05` | 4 | low 14 bits at offset 2 | 4,096 |
+
+`hci-h4` is a sans-I/O framer; `H4Port<L: ByteLink>` wraps it as an `HciPort`.
+
+- The declared length is checked against the ceiling and the configured limit
+  **before** any byte of the body is stored. One fixed reassembly buffer.
+- H4 has no way to resynchronise. An unknown or wrong-direction indicator, an
+  oversize length, or a body that stops for 1 s ends the epoch (`Protocol`, then
+  `Disconnected`). It never scans forward for something that looks like a
+  packet.
+- Recovery: reopen, discard pending input, send the controller reset command and
+  accept only its completion, with a deadline.
+- A serial transport without hardware flow control reports that fact; an
+  overrun is a framing error like any other.
+
+**USB** carries each kind on its own endpoint; the transfer length must equal
+the header's length, else `Protocol`. **Virtual HCI** (a controller in the same
+chip) delivers whole packets by callback: the callback only copies into a fixed
+ring; a "cannot send now" gate is `Busy`; a full receive ring ends the epoch,
+because a lost event corrupts command and data credits.
+
+## 4. Wi-Fi: station, access point, Ethernet frames
+
+```rust
+pub enum Security { Open, Wpa2Personal, Wpa3Personal }  // ordered, weakest first
+pub enum Negotiated { Known(Security), Unknown }
+
+pub trait WifiStation {
+    fn scan(&mut self, filter: &ScanFilter, wait: Wait) -> Result<(), PortError>;
+    fn join(&mut self, network: &NetworkId, secret: &Secret, minimum: Security,
+            wait: Wait) -> Result<(), PortError>;
+    fn leave(&mut self, wait: Wait) -> Result<(), PortError>;
+    fn next_event(&mut self, buf: &mut [u8], wait: Wait)
+        -> Result<Option<StationEvent>, PortError>;
+        // ScanEntry, ScanDone, Joined{negotiated}, JoinFailed{reason, confidence}, Left{reason}
+}
+pub trait WifiAccessPoint {
+    fn start(&mut self, config: &AccessPointConfig, wait: Wait) -> Result<(), PortError>;
+    fn stop(&mut self, wait: Wait) -> Result<(), PortError>;
+    fn next_event(&mut self, wait: Wait) -> Result<Option<AccessPointEvent>, PortError>;
+        // Started{channel}, ClientJoined, ClientLeft, ChannelChanged, Stopped{reason}
+}
+pub trait NetDevice {
+    fn send(&mut self, frame: &[u8], wait: Wait) -> Result<(), PortError>;
+    fn recv(&mut self, buf: &mut [u8], wait: Wait) -> Result<Option<usize>, PortError>;
+    fn link_up(&self) -> bool;
+    fn mac_address(&self) -> MacAddress;                 // redacted in Debug
+}
+```
+
+- A full-MAC chip implements all three; `WifiFullMacPort` in RAD00 is that
+  combination, not a fourth trait.
+- `join` returning `Ok` means the request was accepted. The result is exactly
+  one of `Joined` or `JoinFailed`.
+- A join never uses security below `minimum` (RAD-F5). A driver that cannot say
+  what was negotiated reports `Unknown`, which a caller with a minimum treats as
+  failure (RAD-F12).
+- `WEP`, `TKIP` and WPS have no value in `Security` and cannot be requested.
+- Frames are Ethernet II without check sequence, 14 to 1,514 bytes. `send` `Ok`
+  means the driver holds the frame, nothing more. With the link down, `send` is
+  `NotReady`.
+- At most 64 scan entries per scan; SSIDs are bytes. `AccessPointConfig` carries
+  SSID, channel, `Open` or `Wpa2Personal`, and at most 4 clients.
+- On a single radio the access point may be forced to the joined network's
+  channel. That is reported as `ChannelChanged`, and clients may drop
+  (PRV00 PF-N6).
+- A vendor driver that stores credentials on its own is configured not to, or
+  the adapter erases them: only the credential store persists them (PRV-P21).
+
+PRV00's `NetworkJoin` is built from `WifiStation`, `NetDevice` and an IP stack;
+over an operating system it is built from `WifiStation` and the system's own
+addressing. Its SoftAP transport uses `WifiAccessPoint` and `NetDevice`.
+
+## 5. 802.11 and 802.15.4 frame radios
+
+```rust
+pub trait Ieee802154RadioPort {
+    fn set_channel(&mut self, channel: u8, wait: Wait) -> Result<(), PortError>;   // 11 to 26 at 2.4 GHz
+    fn set_tx_power(&mut self, deci_dbm: i16) -> Result<i16, PortError>;           // returns applied
+    fn set_filter(&mut self, filter: AddressFilter) -> Result<(), PortError>;
+    fn set_state(&mut self, state: RadioState, wait: Wait) -> Result<(), PortError>;
+    fn state(&self) -> RadioState;                                                  // Off, Idle, Receive
+    fn transmit(&mut self, frame: &[u8], options: TxOptions, wait: Wait) -> Result<TxId, PortError>;
+    fn energy_scan(&mut self, duration: Duration, wait: Wait) -> Result<(), PortError>;
+    fn next_event(&mut self, buf: &mut [u8], wait: Wait)
+        -> Result<Option<RadioEvent>, PortError>;
+    fn capabilities(&self) -> RadioCaps;
+}
+```
+
+`Wifi80211Port` is RAD00's trait with the same `set_tx_power`, `set_state`,
+`state`, `TxId` and event rules added.
+
+```rust
+pub enum RadioEvent {
+    Received { len: u16, rssi: i8, quality: u8, at: Option<Ticks>, fcs_ok: bool },
+    TxDone { id: TxId, outcome: TxOutcome, retries: u8, frame_pending: bool },
+    EnergyDone { rssi: i8 },
+    Overflow { dropped: u32 },
+}
+pub enum TxOutcome { Acknowledged, NoAck, ChannelBusy, SentNoAckRequested, Aborted }
+```
+
+- **Exactly one `TxDone`** for every accepted `transmit`, also after an abort by
+  `set_state` or `set_channel`; after a chip reset the epoch ends instead and
+  every outstanding frame is in doubt. One frame is outstanding at a time unless
+  the capability record says more.
+- `Acknowledged` is reported only if an acknowledgement matching the frame was
+  received. It means the next hop's radio received it, not that any layer above
+  acted on it.
+- The capability record states who does each of: acknowledging received frames,
+  waiting for acknowledgements and retrying, carrier sense (CSMA-CA), frame
+  check sequence, encryption, address filtering, timestamps. A step done twice
+  or by nobody is a conformance failure.
+- Where the chip does not acknowledge in hardware and software cannot meet the
+  standard's turnaround time, the adapter reports `Unsupported` for that mode.
+- Frames: 802.15.4 at most 127 bytes; 802.11 at most 2,346. A frame with a bad
+  check sequence is not delivered on the data path.
+- **Regulatory.** A real-radio adapter is constructed with a region and a power
+  limit; there is no default, and without them it refuses to transmit. Channels
+  outside the region are `Denied`; power is clamped down, never up, and the
+  applied value is returned.
+
+## 6. Flash
+
+### 6.1 The port
+
+```rust
+pub struct FlashGeometry {
+    pub blocks: u16,            // erase blocks in this region
+    pub block_bytes: u32,       // erase granularity
+    pub program_bytes: u16,     // program granularity and alignment
+    pub programs_per_unit: u8,  // 1: a unit may not be programmed again before erase
+    pub erased: u8,             // 0xFF or 0x00
+    pub endurance: u32,         // rated erase cycles per block; 0 = unknown
+}
+pub trait FlashRegion {
+    fn geometry(&self) -> FlashGeometry;
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashError>;
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError>;
+    fn erase(&mut self, block: u16) -> Result<(), FlashError>;
+    fn sync(&mut self) -> Result<(), FlashError>;
+}
+pub enum FlashError { OutOfRange, Unaligned, NotErased, VerifyFailed,
+                      ReadFailed, WriteProtected, Hardware }
+```
+
+Offsets are relative to the region. An operation that would leave it, overflow
+or break alignment is refused before any hardware access. `program` and `erase`
+are durable when `sync` returns.
+
+### 6.2 What a power cut may leave
+
+Code above the port may assume **only** this:
+
+| Interrupted | May be left |
+|---|---|
+| `program` | each bit of the units being programmed is the old or the new value, and may read differently on later reads; other units are unchanged |
+| `erase` | the block holds any values, including values that read as erased but are not reliably erased; other blocks are unchanged |
+
+So a block or unit is never trusted merely because it reads as erased: it is
+erased again in this run before it is programmed. Unless a chip's documentation
+says otherwise, assume no more atomicity than this.
+
+### 6.3 Wear
+
+Endurance is finite. Layers above write at a bounded rate and rotate blocks.
+`program` and `erase` are verified by reading back; a persistent `VerifyFailed`
+is reported as worn or broken storage, not retried forever (3 attempts).
+On many chips, code runs from the same flash: an erase can stall the processor
+and interrupts for milliseconds. An adapter states its worst case, and a radio
+stack must not erase while it holds a deadline shorter than that.
+
+### 6.4 Atomic two-slot records
+
+`TwoSlot<F: FlashRegion>` is portable code over the port, used by PRV00's
+credential store (its section 10 gives the slot layout). It needs at least two
+erase blocks; the slots share none.
+
+1. **Format once**: the factory or a physical reset writes a valid empty record
+   of generation 1. After that there is always at least one valid slot, so a
+   torn first real write is not mistaken for corruption.
+2. **Write**: erase the other slot (unless erased successfully earlier in this
+   run), program `generation + 1`, sync, read back, compare; only then erase the
+   older slot.
+3. **Open**: the valid slot with the highest generation wins. If the other slot
+   is not blank, the last write was interrupted: rewrite the winner as a fresh
+   generation by step 2, so marginal bits do not decide later.
+4. No valid slot and not both blank: `Corrupt`. Both blank: `Unformatted`.
+   Neither is silently treated as empty.
+5. A generation that would overflow is `Corrupt`, not a wrap.
+
+A [DQ00](DQ00-record-log.md) `LogMedium` over flash is a second portable layer
+on the same port; it must complete an interrupted erase before its first read,
+as DQ00 requires. Board VM program storage and bonds may use either.
+
+Encryption at rest, secure elements and anti-rollback counters are not part of
+this port. Where a platform lacks them, reports say `not-live`.
+
+## 7. Clock and timers
+
+`MonoClock`, `Pacer`, `Ticks` and `Wait` are DIO01's, unchanged. There is **no
+wall clock** on this path: nothing here may ask for the date.
+
+```rust
+pub trait Alarm {
+    fn set(&mut self, at: Ticks) -> Result<(), PortError>;  // one pending alarm; replaces it
+    fn cancel(&mut self);
+    /// Sleeps until the alarm, a port event or `wait`; says whether the alarm fired.
+    fn wait(&mut self, wait: Wait) -> Result<bool, PortError>;
+}
+pub struct ClockCaps { pub resolution: Duration, pub drift_ppm: u32,
+                       pub counts_in_sleep: bool }
+```
+
+- `now` never decreases. A narrow hardware counter is extended to 64 bits by an
+  interrupt or a read at least twice per wrap period, safe against a wrap
+  between reading the two halves.
+- An alarm never fires early. A time already past fires at once.
+- If the counter stops in deep sleep, the adapter says so and either keeps the
+  device out of that sleep while a deadline is pending, or accounts for the time
+  from a second timer. It never lets a deadline silently stretch.
+- Ticks are never persisted (DIO01).
+- A hardware watchdog, fed only by the main loop, resets the device if a vendor
+  call never returns.
+
+## 8. Entropy
+
+```rust
+pub trait Entropy {
+    /// Fills all of `out`, or fails and leaves `out` zeroed.
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), EntropyError>;
+}
+pub enum EntropyError { NotReady, HealthFailed, Unavailable, Timeout }
+```
+
+- It fails closed: no partial output, no fallback source, no seed from time,
+  addresses or uninitialised memory.
+- A chip adapter returns `NotReady` unless the noise source is enabled in a mode
+  its vendor documents as random (on some chips that needs the radio or a
+  dedicated source to be on).
+- **Health tests** on raw samples, before any conditioning: the repetition count
+  test and the adaptive proportion test of NIST SP 800-90B section 4.4, with
+  cutoffs derived from a stated entropy estimate per sample; a start-up run of
+  at least 1,024 samples. A failure latches until the adapter is reopened, which
+  runs start-up again.
+- If hardware exposes only conditioned output, health tests on it prove little:
+  the adapter still checks for repeated blocks and reports
+  `raw samples not observable` in its assurance report.
+- Passing health tests does not establish that the source is good; it detects
+  gross failure.
+
+`Entropy` is shared by RAD00 and PRV00. Deterministic sources exist only in
+test builds, under a name that says `Insecure`.
+
+## 9. Capabilities and attenuation (VER00 section 8.6.4)
+
+A port value **is** the capability. Reusable crates receive it as an argument and
+can reach no hardware any other way.
+
+- Only adapter crates construct real ports, and only the composition root calls
+  them, with the narrowest scope: one peripheral, one serial port, one flash
+  region, one region-and-power limit.
+- **Attenuation.** A `FlashRegion` can be split into disjoint sub-regions, which
+  consumes the parent, or wrapped read-only. A radio handle can be wrapped to
+  narrow channels, cap power, or receive only. A wrapper never widens and gives
+  no access to what it wraps.
+- Handles are not `Clone`, not serialisable, and cannot be built from an
+  address, path or number by a library. A library's manifest says what it
+  accepts.
+- Adapter crates contain `unsafe` or link foreign code. By VER00 section 8.6.3
+  they are **not confined in production**, and their reports say so. A linked
+  vendor library can reach all memory; ports do not protect against it.
+- By default no vendor library is linked (RAD-F22). Each adapter that needs one
+  waits for the owner-approved exception and names it.
+- The capability taxonomy (spec 13) has no category for radio, USB, serial or
+  raw flash. Adapters are not declared pure; the taxonomy is extended before
+  they ship.
+
+| Crate | `required_capabilities` |
+|---|---|
+| `radio-ports`, `flash-port`, `entropy-port`, `hci-h4`, `radio-fake`, `TwoSlot` | `[]` |
+| serial or USB HCI adapter | read and write of the one device it is given |
+| chip radio adapter | the one radio peripheral (taxonomy extension needed) |
+| operating-system network adapter | the one interface, through the system network service (taxonomy extension needed) |
+| flash adapter | read and write of exactly its region (bare metal: extension needed; file-backed: `fs:read`, `fs:write` on the one file) |
+| clock adapter | `time:read`, `time:sleep` |
+| entropy adapter | `rand:read` |
+
+## 10. Vendor boundary per target
+
+| Target | Below our ports (not ours) | Ours above them |
+|---|---|---|
+| ESP32 family | Wi-Fi MAC and PHY libraries; Bluetooth controller library; normally the supplicant | HCI host; IP; provisioning; storage logic |
+| Pico W class (CYW43439) | chip firmware: 802.11, supplicant, Bluetooth controller | bus driver, HCI host, IP, provisioning |
+| nRF52840 | none for Bluetooth LE and 802.15.4 once our drivers exist; a third-party controller image over HCI before that | from registers upward |
+| Operating system | drivers and firmware | what sits above the port used |
+
+See RAD00 section 5 for what is unconfirmed. A step done below a port is
+`not-ours` in the assurance report, never `pass`. Bytes coming from a vendor
+library are bounded and parsed like radio bytes.
+
+## 11. Fakes, traces and conformance
+
+- Every fake is driven by `fault-plan` and `SimClock`; radio fakes attach to
+  RAD01's air. No test patches anything.
+- `FakeFlash` models section 6.2 at bit level: torn program, torn erase, weak
+  bits that change between reads, stuck bits, wear-out, and a count of every
+  step so that a cut can be placed at each one.
+- A recording wrapper exists for each port. Traces from real hardware are
+  replayed against the fake ([#23401](https://github.com/adhithyan15/coding-adventures/issues/23401));
+  a divergence fails the **fake**. Traces are reviewed for secrets, addresses
+  and names before being committed. A fake never compared with a real trace is
+  reported `not-live`.
+- A conformance suite reports cases run, failed and not run. Zero cases run is a
+  failure. It must reject the broken adapters kept beside it.
+
+## 12. Fault matrix
+
+Each row is tested for **handling** while the fault lasts and **recovery** after
+it clears. A scripted fault that never fires fails the test.
+
+| Id | Inject | Expected handling | Expected recovery |
+|---|---|---|---|
+| CP-X1 | chip reset or removal during any call | `Disconnected`; every later call on the handle fails | reopen: larger epoch works |
+| CP-X2 | call that never completes | `Timeout` by the deadline; vendor hang ends in watchdog reset | next call or reboot works |
+| CP-X3 | event or receive queue overflow | counted `Overflow`, or epoch ends where state would be corrupted | draining or reopening restores traffic |
+| CP-H1 | H4 garbage, unknown or wrong-direction indicator | epoch ends; nothing delivered | reopen and reset the controller |
+| CP-H2 | length above the ceiling | refused before buffering | as CP-H1 |
+| CP-H3 | truncated packet, stalled body, byte-by-byte delivery | complete packet or timeout; never partial | next packet decodes |
+| CP-H4 | controller stops accepting; serial overrun | `Busy` then deadline; overrun is a framing error | resumes or reopens |
+| CP-H5 | USB length mismatch; full virtual-HCI ring | `Protocol`; epoch ends | reopen |
+| CP-W1 | join timeout, wrong secret, network absent | exactly one `JoinFailed` with a reason | correct join works |
+| CP-W2 | access point offers weaker or unknown security | join refused | a matching network joins |
+| CP-W3 | disconnection, forged deauthentication, channel move | `Left`, link down, `send` is `NotReady` | rejoin works |
+| CP-W4 | driver restart with stored settings | nothing rejoins by itself; no stored credentials used | caller rejoins |
+| CP-W5 | access point stops; forced channel change; client churn | events reported; client limit held | restart works |
+| CP-W6 | oversize or short Ethernet frame, either direction | refused or dropped and counted | next frame passes |
+| CP-R1 | acknowledgement lost, forged or late | `NoAck`; never `Acknowledged` without a match | next transmit acknowledged |
+| CP-R2 | channel always busy | `ChannelBusy` after bounded tries | clear channel: sends |
+| CP-R3 | missed or duplicate completion interrupt | deadline ends the epoch; never two `TxDone` | reopen |
+| CP-R4 | state or channel change with a frame outstanding | one `TxDone { Aborted }` | next transmit works |
+| CP-R5 | bad check sequence, truncated or oversize receive | not delivered | next good frame delivered |
+| CP-R6 | channel outside region, power above limit, no region | `Denied`, clamped down, or refused to transmit | allowed values work |
+| CP-F1 | power cut at every program and erase step | old or new record, never a mix or neither | open succeeds and scrubs |
+| CP-F2 | weak bits: a slot valid on one read, not the next | the other slot is used, or the winner is rewritten | stable after scrub |
+| CP-F3 | program or erase verify failure; worn block | typed error after 3 attempts; old record current | healthy region works |
+| CP-F4 | one slot corrupt; both corrupt | other used; `Corrupt` | physical reformat |
+| CP-F5 | out-of-range, unaligned, overflowing offsets; write-protected | refused before hardware | a valid call works |
+| CP-T1 | counter wrap, including between reading halves | time keeps increasing | |
+| CP-T2 | missed or late alarm interrupt; counter stops in sleep | deadline checked against `now`; never early, never lost | alarms work again |
+| CP-T3 | clock stalls | retry counts still end every loop | resumes |
+| CP-E1 | source off, not ready, or slow | `NotReady` or `Timeout`; output zeroed | source ready: works |
+| CP-E2 | stuck or heavily biased samples | `HealthFailed`, latched | reopen with a good source: works |
+| CP-E3 | failure part way through a fill | nothing usable returned | next fill after recovery is complete |
+
+## 13. Properties
+
+Each is a test with a `cfg(test)` mutant that must make it fail.
+
+| Id | Property | Mutant it must kill |
+|---|---|---|
+| CP-P1 | after `Disconnected`, every operation on that handle fails | handle reconnects silently |
+| CP-P2 | `Busy` means nothing was accepted | partial send then `Busy` |
+| CP-P3 | every call returns by its deadline | loop ignores `Wait` |
+| CP-P4 | the H4 framer gives the same packets for any split of the input | state reset between reads |
+| CP-P5 | no H4 input panics, over-reads or stores more than the limit | length checked after copy |
+| CP-P6 | after a framing error nothing further is delivered in that epoch | scans for the next indicator |
+| CP-P7 | a too-small receive buffer loses no packet | truncates |
+| CP-P8 | a join never completes below the minimum security | `Unknown` accepted |
+| CP-P9 | every accepted join ends in exactly one result | both `Joined` and `JoinFailed` |
+| CP-P10 | every accepted transmit ends in exactly one `TxDone` or the epoch | abort without `TxDone` |
+| CP-P11 | `Acknowledged` implies a matching acknowledgement was received | reported on send completion |
+| CP-P12 | no real adapter transmits without a region and limit, or above it | default region |
+| CP-P13 | no flash operation leaves the region | unchecked addition of offsets |
+| CP-P14 | a block is erased in this run before it is programmed | blank check trusted |
+| CP-P15 | after a cut at any step, `TwoSlot` yields the old or the new record | erases the older slot before verifying |
+| CP-P16 | a formatted pair never reads as corrupt or unformatted after cuts alone | no format record |
+| CP-P17 | an interrupted write is scrubbed on open | winner left beside a non-blank slot |
+| CP-P18 | `now` never decreases across wraps | high word read once |
+| CP-P19 | an alarm never fires early | deadline rounded down |
+| CP-P20 | `fill` is complete or `out` is all zero | returns a partial buffer |
+| CP-P21 | a health failure latches | cleared by the next good sample |
+| CP-P22 | attenuated handles cannot exceed or recover the parent's scope | wrapper exposes the inner handle |
+| CP-P23 | errors and `Debug` text hold no payload, address, SSID or secret | derived `Debug` |
+
+CP-P4, P13, P15 and P18 are candidates for exhaustive or proved checks; the
+rest are property tests. Fuzz the H4 framer, the slot decoder and each port
+driven by byte-decoded operation sequences.
+
+## 14. Which issue implements which port
+
+| Issue | Delivers | Ports implemented | Uses |
+|---|---|---|---|
+| [#23361](https://github.com/adhithyan15/coding-adventures/issues/23361) | serial and USB controller transports, fake controller | `HciPort` | `ByteLink` |
+| [#23396](https://github.com/adhithyan15/coding-adventures/issues/23396) | ESP32 virtual HCI adapter | `HciPort` | |
+| [#23397](https://github.com/adhithyan15/coding-adventures/issues/23397) | ESP32 Wi-Fi adapter | `WifiStation`, `WifiAccessPoint`, `NetDevice` | |
+| [#23398](https://github.com/adhithyan15/coding-adventures/issues/23398) | ESP32 platform | `FlashRegion`, `MonoClock`, `Pacer`, `Alarm`, `Entropy` | `TwoSlot` |
+| [#23399](https://github.com/adhithyan15/coding-adventures/issues/23399) | ESP32-C6 provisioning firmware | none new: the composition root | all of the above |
+| [#23400](https://github.com/adhithyan15/coding-adventures/issues/23400) | emulator lane, no radio | runs `FlashRegion`, clock and `NetDevice` suites on emulated hardware | |
+| [#23401](https://github.com/adhithyan15/coding-adventures/issues/23401) | trace conformance | recording wrappers; checks the fakes | |
+| [#23402](https://github.com/adhithyan15/coding-adventures/issues/23402) | spike: own supplicant | reports whether `Wifi80211Port` (or EAPOL over `NetDevice` plus key install) is possible | |
+| [#23403](https://github.com/adhithyan15/coding-adventures/issues/23403) | CYW43439 adapter | `HciPort`, `WifiStation`, `WifiAccessPoint`, `NetDevice` | chip bus port, specified there |
+| [#23404](https://github.com/adhithyan15/coding-adventures/issues/23404) | nRF52840 controller recipe, later our link layer | `HciPort` over serial; later `RadioPhyPort` | |
+| [#23416](https://github.com/adhithyan15/coding-adventures/issues/23416) | nRF52840 802.15.4 driver | `Ieee802154RadioPort` | `MonoClock`, `Alarm` |
+| [#23417](https://github.com/adhithyan15/coding-adventures/issues/23417) | ESP32-C6/H2 802.15.4 adapter | `Ieee802154RadioPort` | |
+
+nRF52840 flash, clock and entropy adapters have no issue yet.
+
+## 15. What this does not claim
+
+- Nothing is implemented, verified or run on hardware.
+- The trait signatures are the contract's shape; the first implementation may
+  refine names, and then updates this file.
+- Flash, radio and entropy fakes are models. Their fidelity is evidence only
+  where a recorded hardware trace or measurement supports it.
+- Chip behaviour (turnaround times, atomicity of programming, noise source
+  modes, endurance) is to be confirmed from each chip's documentation before an
+  adapter relies on it.
+
+## 16. Divergences and open questions
+
+**Divergences**
+
+1. RAD00 sketches `WifiFullMacPort` as one trait; here it is `WifiStation`,
+   `WifiAccessPoint` and `NetDevice`, so an operating system can implement the
+   control part alone.
+2. RAD00 names `KeyStore` and `RadioStore`; they are layers over `FlashRegion`
+   (section 6) or an operating-system store, not chip ports.
+3. PRV00 section 10 calls a store with both slots blank "empty". Section 6.4
+   formats the pair first and reports blank as `Unformatted`, because otherwise
+   a torn first write reads as corrupt. PRV00 should be amended to match.
+
+| Question | Default until decided |
+|---|---|
+| link a vendor library for the ESP32 adapters | no, until the owner approves (RAD-F22) |
+| `RadioPhyPort` signature | settled with #23404 |
+| nRF52840 platform adapters (flash, clock, entropy) | file an issue before #23416 ships |
+| 802.11 key install and EAPOL on vendor drivers | unknown until #23402 |
