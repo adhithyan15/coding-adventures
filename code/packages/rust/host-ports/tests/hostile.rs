@@ -102,7 +102,7 @@ fn urls_made_to_leak_or_crash_debug() {
         assert!(!format!("{r:?}").contains("hunter2"), "{url}");
     }
     r.url = format!("https://{}@h/", "a@".repeat(100_000));
-    assert!(format!("{r:?}").contains("url: \"https://h/\""));
+    assert!(format!("{r:?}").contains("url: \"https://h\""));
 }
 
 #[test]
@@ -230,5 +230,52 @@ fn every_call_and_result_prints_its_name_and_no_bytes() {
             !shown.contains("7777") && !shown.contains("114, 97"),
             "{shown}"
         );
+    }
+}
+
+/// HP-P8's known cases: nothing after the authority, and nothing at all of a
+/// URL that is not plainly `scheme://host`.
+#[test]
+fn a_url_that_could_hide_a_secret_is_not_shown() {
+    for url in [
+        "u:SECRET@h.test//x",
+        "u:SECRET@h.test",
+        "https:/u:SECRET@h.test//x",
+        "https://u:SE/CRET@h.test/",
+        "https://u:SE?CRET@h.test/",
+        "https://u:SE#CRET@h.test/",
+        "https://h.test/token/SECRET",
+        "//u:SECRET@h.test",
+        "https://h.test:SECRET/",
+        "https://SECRET h.test/",
+        "u:SECRET@h.test/x://h.test",
+        "https://[SECRET/",
+        "https://[::1]SECRET/",
+    ] {
+        let request = HttpRequest {
+            method: Method::Get,
+            url: url.into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+            max_response: 0,
+        };
+        let shown = format!("{request:?}");
+        for part in ["SECRET", "CRET", "SE\"", "token"] {
+            assert!(!shown.contains(part), "{url}: {shown}");
+        }
+    }
+    for (url, want) in [
+        ("https://u:pw@h.test/p?q", "\"https://h.test\""),
+        ("http://h.test:8080/p", "\"http://h.test:8080\""),
+        ("https://[::1]:443#f", "\"https://[::1]:443\""),
+    ] {
+        let request = HttpRequest {
+            method: Method::Get,
+            url: url.into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+            max_response: 0,
+        };
+        assert!(format!("{request:?}").contains(want), "{url}: {request:?}");
     }
 }

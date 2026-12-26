@@ -385,11 +385,11 @@ fn a_serial_number_is_not_shown_by_debug() {
 fn a_password_in_a_url_is_not_shown_by_debug() {
     let mut r = request(1);
     for (url, shown) in [
-        ("https://u:hunter2@host.test/a", "https://host.test/a"),
+        ("https://u:hunter2@host.test/a", "https://host.test"),
         ("https://hunter2@host.test", "https://host.test"),
-        ("https://a@hunter2@host.test/b@c", "https://host.test/b@c"),
-        ("u:hunter2@host.test/a", "host.test/a"),
-        ("https://host.test/a?x=1#y", "https://host.test/a"),
+        ("https://a@hunter2@host.test/b@c", "<url>"),
+        ("u:hunter2@host.test/a", "<url>"),
+        ("https://host.test/a?x=1#y", "https://host.test"),
     ] {
         r.url = url.into();
         let debug = format!("{r:?}");
