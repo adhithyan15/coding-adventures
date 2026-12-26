@@ -938,9 +938,14 @@ works in a browser".
 
 `ui-components` (and similar) renders through `react-dom`, which owns the DOM.
 Their DOM access is the framework's, not the package's own `document.*` calls,
-so the `ui` port does not apply to JSX (nor does `DomPort`). The owner is
-considering retiring React; an inventory is in progress (2026-12-25), and
-nothing is decided. Plan: (a) hooks and logic move out into
+so the `ui` port does not apply to JSX (nor does `DomPort`).
+
+**Superseded 2026-12-25 for React tests, including Q5:** the owner keeps React
+and its interaction tests, which move to the repo-owned DOM of
+[BR05](BR05-react-testing-dom.md), not to `react-dom/server` or E6. Of the plan
+below, only (a) still applies as practice.
+
+Original plan: (a) hooks and logic move out into
 pure functions or reducers tested directly (already the common shape);
 (b) rendering is tested with React's server renderer (`react-dom/server`) or
 `react-test-renderer`-style output where assertions are structural; (c) the
@@ -1363,8 +1368,9 @@ Decisions (short):
    handles (publication root, transaction root) instead of deriving siblings
    from the parent? The adapter's current design assumes parent access, which
    the descriptor model forbids.
-5. **Q5.** (Still open; the owner is considering retiring React, inventory in
-   progress.) React/`ui-components` and other framework-owned DOM: accept
+5. **Q5.** *Decided 2026-12-25 for React tests:* the owner keeps React, and
+   its tests move to BR05's `dom-env` (§7.4). The question as asked:
+   React/`ui-components` and other framework-owned DOM: accept
    documented exceptions on the ratchet until slice 6 guidance, or require a
    specific replacement (SSR assertions plus E6)?
 6. **Q6.** Which TypeScript Warrant implementation is the base for the W-slices
