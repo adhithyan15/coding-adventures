@@ -139,27 +139,27 @@ jobs:
       # vite-plugin-lattice is the build-time Lattice compiler.
       - name: Install local source dependencies
         run: |
-          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts)
-          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts)
-          (cd code/packages/typescript/cli-builder && npm ci --ignore-scripts)
-          (cd code/packages/typescript/grammar-tools && npm ci --ignore-scripts)
-          (cd code/packages/typescript/lexer && npm ci --ignore-scripts)
-          (cd code/packages/typescript/parser && npm ci --ignore-scripts)
-          (cd code/packages/typescript/lattice-lexer && npm ci --ignore-scripts)
-          (cd code/packages/typescript/lattice-parser && npm ci --ignore-scripts)
-          (cd code/packages/typescript/lattice-ast-to-css && npm ci --ignore-scripts)
-          (cd code/packages/typescript/lattice-transpiler && npm ci --ignore-scripts)
+          (cd code/packages/typescript/directed-graph && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/state-machine && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/cli-builder && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/grammar-tools && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/lexer && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/parser && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/lattice-lexer && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/lattice-parser && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/lattice-ast-to-css && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/lattice-transpiler && npm ci --omit=dev --ignore-scripts)
           (cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)
-          (cd code/packages/typescript/matrix-rust-napi && npm ci --ignore-scripts)
-          (cd code/packages/typescript/matrix && npm ci --ignore-scripts)
-          (cd code/packages/typescript/multi-directed-graph && npm ci --ignore-scripts)
-          (cd code/packages/typescript/neural-network && npm ci --ignore-scripts)
-          (cd code/packages/typescript/neural-graph-vm && npm ci --ignore-scripts)
-          (cd code/packages/typescript/pixel-container && npm ci --ignore-scripts)
-          (cd code/packages/typescript/paint-instructions && npm ci --ignore-scripts)
-          (cd code/packages/typescript/paint-vm && npm ci --ignore-scripts)
-          (cd code/packages/typescript/paint-vm-svg && npm ci --ignore-scripts)
-          (cd code/packages/typescript/two-layer-network && npm ci --ignore-scripts)
+          (cd code/packages/typescript/matrix-rust-napi && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/matrix && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/multi-directed-graph && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/neural-network && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/neural-graph-vm && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/pixel-container && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/paint-instructions && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/paint-vm && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/paint-vm-svg && npm ci --omit=dev --ignore-scripts)
+          (cd code/packages/typescript/two-layer-network && npm ci --omit=dev --ignore-scripts)
 
       - name: Install app dependencies
         run: (cd code/programs/typescript/ml-learning-visualizer && npm ci --ignore-scripts)
@@ -186,6 +186,8 @@ jobs:
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
+    # A manual run picks its own ref; only main may publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

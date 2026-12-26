@@ -24,6 +24,8 @@ Some go further and keep the write token out of the building job altogether:
     build   (contents: read)   checkout -> npm ci -> build -> check -> upload
     publish (contents: write)  download -> peaceiris        (nothing else)
 
+and it runs on pushes to ``main`` or a dispatch, publishing from ``main`` only.
+
 Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
 whatever its file name, is held to that shape, except those still listed by
 path in ``code/specs/data/deploy-split/exempt.json``. That list only shrinks: it
@@ -94,7 +96,7 @@ RUN_STEP_KEYS = {"name", "run"}
 # One line of an install or build step.
 COMMAND = re.compile(
     r"\(cd code/(?:packages|programs)/typescript/[a-z0-9][a-z0-9-]*"
-    r" && npm (?:ci --ignore-scripts|run build)\)"
+    r" && npm (?:ci(?: --omit=dev)? --ignore-scripts|run build)\)"
 )
 BUILD_COMMAND = re.compile(
     r"\(cd code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*) && npm run build\)"
@@ -103,6 +105,9 @@ NODE_VERSION = re.compile(r"\d+(?:\.\d+){0,2}")
 # A relative path of plain names: no `..`, no leading or trailing `/`.
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)*")
 TOKEN = "${{ secrets.GITHUB_TOKEN }}"
+# `workflow_dispatch` runs on whatever ref is picked, so `publish` says which
+# ref may reach the site. GitHub still requires `needs` to have succeeded.
+MAIN_ONLY = "github.ref == 'refs/heads/main'"
 
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
@@ -269,9 +274,29 @@ def build_problems(build: dict) -> list[str]:
     return problems
 
 
+def trigger_problems(triggers: object) -> list[str]:
+    """Why ``on:`` is not: pushes to main, and a dispatch with no inputs."""
+    if not isinstance(triggers, dict) or not triggers:
+        return ["`on:` must be a mapping of `push` and `workflow_dispatch`"]
+    problems = [
+        f"`on:` may not use `{event}`"
+        for event in triggers
+        if event not in ("push", "workflow_dispatch")
+    ]
+    if "push" in triggers:
+        push = triggers["push"] or {}
+        if push.get("branches") != ["main"] or set(push) - {"branches", "paths"}:
+            problems.append("`push` takes `branches: [main]` and `paths` only")
+    if triggers.get("workflow_dispatch") not in (None, {}):
+        problems.append("`workflow_dispatch` takes no inputs")
+    return problems
+
+
 def publish_problems(publish: dict) -> list[str]:
     """Why ``publish`` is not: download the site, hand it to peaceiris."""
-    problems = key_problems("`publish`", publish, JOB_KEYS)
+    problems = key_problems("`publish`", publish, JOB_KEYS | {"if"})
+    if publish.get("if") != MAIN_ONLY:
+        problems.append(f"`publish` must have exactly `if: {MAIN_ONLY}`")
     if publish.get("needs") not in ("build", ["build"]):
         problems.append("`publish` does not need `build` alone")
     if publish.get("runs-on") != "ubuntu-latest":
@@ -307,6 +332,7 @@ def split_problems(text: str) -> list[str]:
     jobs = document.get("jobs") or {}
     problems = secret_problems(document)
     problems += key_problems("the workflow", document, WORKFLOW_KEYS)
+    problems += trigger_problems(document.get(True))
 
     if document.get("permissions") != {"contents": "read"}:
         problems.append("the workflow default is not exactly `contents: read`")
@@ -538,6 +564,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         head, _, _ = good.partition("\n  publish:\n")
         flow = (
             head + "\n  publish:\n    needs: build\n    runs-on: ubuntu-latest\n"
+            f"    if: {MAIN_ONLY}\n"
             "    permissions:\n      contents: write\n"
             f"    steps: [{{uses: '{PUBLISH_ACTIONS[0]}', with: {{name: site, path: site}}}},"
             f" {{uses: '{PUBLISH_ACTIONS[1]}', with: {{github_token: '{TOKEN}',"
@@ -565,10 +592,46 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         self.assert_reported("continue-on-error", check, check + "        continue-on-error: true\n")
         self.assert_reported("`build` may not set `if`", check, check + "        if: false\n")
 
-    def test_reports_if_on_publish(self) -> None:
+    def test_reports_a_publish_that_is_not_limited_to_main(self) -> None:
+        line = f"    if: {MAIN_ONLY}\n"
+        for label, new in (
+            ("missing", ""),
+            ("always", "    if: always()\n"),
+            ("widened", f"    if: {MAIN_ONLY} || always()\n"),
+            ("other branch", "    if: github.ref == 'refs/heads/dev'\n"),
+        ):
+            with self.subTest(case=label):
+                self.assert_reported("must have exactly `if:", line, new)
+
+    def test_reports_other_triggers(self) -> None:
+        dispatch = "  workflow_dispatch:\n"
+        for event in ("pull_request", "pull_request_target", "workflow_run"):
+            with self.subTest(event=event):
+                self.assert_reported(
+                    f"may not use `{event}`",
+                    dispatch,
+                    f"{dispatch}  {event}:\n    branches: [main]\n",
+                )
+        branches = "    branches: [main]\n"
+        for label, new in (
+            ("another branch", "    branches: [dev]\n"),
+            ("one more branch", "    branches: [main, dev]\n"),
+            ("ignore list", "    branches-ignore: [dev]\n"),
+            ("both lists", branches + "    branches-ignore: [dev]\n"),
+            ("tags", branches + "    tags: ['*']\n"),
+        ):
+            with self.subTest(case=label):
+                self.assert_reported("`push` takes", branches, new)
         self.assert_reported(
-            "may not set `if`", "    needs: build\n", "    needs: build\n    if: always()\n"
+            "takes no inputs", dispatch, dispatch + "    inputs:\n      ref: {}\n"
         )
+
+    def test_reports_any_other_install_flag(self) -> None:
+        for command in ("npm ci --omit=optional --ignore-scripts", "npm ci"):
+            with self.subTest(command=command):
+                self.assert_reported(
+                    "not an allowed install command", "npm ci --ignore-scripts", command
+                )
 
     def test_reports_extra_download_keys(self) -> None:
         for extra in ("run-id: 1", "github-token: x", "repository: a/b"):

@@ -607,6 +607,8 @@ ${installLines}
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
+    # A manual run picks its own ref; only main may publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
