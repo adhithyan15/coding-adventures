@@ -152,6 +152,18 @@ lookalike characters that are not made plain (other scripts' letters or digits,
 compatibility forms outside the list above) can stay in typed text. It is never formatted; a caller that stores or sends typed text
 must treat it as private.
 
+## Names from raw descriptor strings
+
+```rust
+pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText>;
+```
+
+For a caller that holds a device's own strings and its raw `GET_DEVICE_ID`
+answer. It withholds what `apply_device_id` withholds, plus serial-shaped words
+when there is no ID. The answer need not parse; a leading byte below `0x20` is
+read as the length header, and a last pair that no `;` closes as possibly cut.
+"Invisible direction characters" includes U+034F, U+206A to U+206F and U+3164.
+
 ## Fingerprint
 
 For `device-link`'s binding (DIO00). The application injects a keyed MAC (for

@@ -1,10 +1,15 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/device-identity",
-  "source_digest": "b1b79c8223e4c54dc28d55acff9a0f65c10bd7642d6fd7940585a8d2539ec65a",
+  "source_digest": "846ba4bc86742c3447a671d40687aad42a7e162c6d7932deca16bc800430b814",
   "manifest_digest": "c7e2e2a05bc1f3790345a17bc727074b2a5e333fc4a2bdbaff9de1960cbd1337",
   "declared_effects": [],
   "entry_points": [
+    {
+      "name": "admit_name",
+      "signature": "pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText>",
+      "effects": []
+    },
     {
       "name": "new",
       "signature": "pub fn new(text: &str) -> Result<Self, TextError>",

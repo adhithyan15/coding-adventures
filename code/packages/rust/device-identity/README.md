@@ -12,6 +12,13 @@ The base of the device stack: below buses, links and drivers, none of which
 need to know about each other to share it. `no_std + alloc`. The IEEE 1284
 `KEY:VALUE;` grammar is parsed by `usb-wire`, the only parser of it here.
 
+## Showing a device's own words
+
+`admit_name(device_id, text)` is the check `apply_device_id` applies to names,
+for a caller that holds raw descriptor strings: it returns the text made to
+fit, or `None` if it may identify the unit (a serial, its ending or a cut copy,
+a value under an unknown key, or a serial-shaped word, with or without an ID).
+
 ## Usage
 
 ```rust
