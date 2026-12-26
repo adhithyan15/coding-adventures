@@ -2479,7 +2479,9 @@ chief smart-home HTTP listening on <ip>:<port>
 The second line appears only when `[smart_home]` is configured. An IPv6 address
 is bracketed (`[::1]:50123`). The wording is a contract that a supervisor may
 parse, and it carries no secret. A line means the socket is bound, not that
-startup has finished: a later step can still fail and end the process. A caller
+startup has finished: a later step can still fail and end the process. Graceful
+stop (SIGTERM handling) is guaranteed only once the daemon is serving; a
+supervisor should not treat the line as readiness to stop gracefully. A caller
 that needs a listener with a chosen-by-the-system port should ask for `0` and
 read this line, never reserve a port and release it, because another process can
 take the port in between.

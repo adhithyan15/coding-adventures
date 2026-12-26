@@ -32,6 +32,29 @@ impl Drop for TestDir {
     }
 }
 
+/// A spawned daemon that cannot outlive its test.
+///
+/// Dropping a [`Child`] does *not* stop the process. Without this guard, any
+/// panic after the spawn (a startup line that never comes, a daemon that
+/// ignores SIGTERM, a failed assertion) would leave a daemon running on the
+/// machine. Rust runs `Drop` while a panic unwinds, so the cleanup lives
+/// there.
+///
+/// The guard only cleans up; it never judges. A test still reads the daemon's
+/// own exit status, and once that has been collected `try_wait` returns it
+/// again, so `Drop` sends nothing.
+struct Daemon(Child);
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            // Errors are ignored: panicking during an unwind would abort.
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
 /// The daemon's standard error, read on its own thread so the daemon never
 /// blocks on a full pipe and the test can wait for a line with a deadline.
 ///
@@ -201,17 +224,20 @@ fn the_running_daemon_cannot_dump_core(pid: u32) {
 fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
     let directory = TestDir::new();
     let config = write_config(&directory.0, 0, 0);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
-        .arg(config)
-        .env("HOME", &directory.0)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut daemon = Daemon(
+        Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
+            .arg(config)
+            .env("HOME", &directory.0)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let child = &mut daemon.0;
 
     let mut stderr = Stderr::new(child.stderr.take().unwrap());
-    let chief = stderr.listening_address(&mut child, "chief daemon");
-    let smart_home = stderr.listening_address(&mut child, "chief smart-home HTTP");
+    let chief = stderr.listening_address(child, "chief daemon");
+    let smart_home = stderr.listening_address(child, "chief smart-home HTTP");
     assert_ne!(chief.port(), 0, "the report must name the bound port");
     assert_ne!(smart_home.port(), 0, "the report must name the bound port");
     let response = http_config(smart_home);
@@ -226,7 +252,7 @@ fn daemon_provisions_without_network_probe_binds_and_stops_on_sigterm() {
     // SAFETY: `child.id()` is the live subprocess created above, and SIGTERM is
     // installed by that subprocess's process-shutdown listener.
     assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGTERM) }, 0);
-    let status = wait_for_exit(&mut child);
+    let status = wait_for_exit(child);
     let stderr = stderr.finish();
     assert!(status.success(), "daemon failed ({status}): {stderr}");
     assert!(directory.0.join("run/operator.credential").is_file());
@@ -240,17 +266,20 @@ fn smart_home_bind_failure_releases_the_chief_listener() {
     let occupied_smart_home = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let smart_home_port = occupied_smart_home.local_addr().unwrap().port();
     let config = write_config(&directory.0, 0, smart_home_port);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
-        .arg(config)
-        .env("HOME", &directory.0)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut daemon = Daemon(
+        Command::new(env!("CARGO_BIN_EXE_chief-of-staff-daemon"))
+            .arg(config)
+            .env("HOME", &directory.0)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let child = &mut daemon.0;
 
     let mut stderr = Stderr::new(child.stderr.take().unwrap());
-    let chief = stderr.listening_address(&mut child, "chief daemon");
-    let status = wait_for_exit(&mut child);
+    let chief = stderr.listening_address(child, "chief daemon");
+    let status = wait_for_exit(child);
     let stderr = stderr.finish();
     assert!(!status.success(), "daemon unexpectedly succeeded: {stderr}");
     assert!(
