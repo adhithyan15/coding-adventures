@@ -79,6 +79,52 @@ class CommittedTable(unittest.TestCase):
         self.assert_reports(table, "no longer a gap")
 
 
+class AgainstTheBaseRef(unittest.TestCase):
+    """The base table comes from an injected loader, so no git is needed."""
+
+    def with_new_gap(self) -> dict:
+        """A gap row AND its baseline entry: consistent within one file."""
+        table = copy.deepcopy(TABLE)
+        row = next(r for r in table["targets"] if r["id"] == "z80")
+        row.update(status="gap", execution_test=None)
+        table["gap_baseline"].append("z80")
+        return table
+
+    def test_the_in_file_baseline_alone_is_fooled(self):
+        self.assertEqual(checker.check(ROOT, self.with_new_gap()), [])
+
+    def test_a_gap_added_with_its_baseline_entry_fails(self):
+        found = "\n".join(
+            checker.check(ROOT, self.with_new_gap(), load_base=lambda: TABLE)
+        )
+        self.assertIn("z80: gap not present at the base ref", found)
+        self.assertIn("gap count rose from 4 to 5", found)
+
+    def test_an_unchanged_table_passes(self):
+        self.assertEqual(checker.check(ROOT, TABLE, load_base=lambda: TABLE), [])
+
+    def test_closing_a_gap_passes(self):
+        self.assertEqual(
+            checker.check(ROOT, TABLE, load_base=self.with_new_gap),
+            [],
+        )
+
+    def test_no_table_at_the_base_is_said_out_loud(self):
+        notes: list[str] = []
+        problems = checker.check(ROOT, TABLE, load_base=lambda: None, note=notes.append)
+        self.assertEqual(problems, [])
+        self.assertIn("in-file gap_baseline only", "\n".join(notes))
+
+    def test_an_unreadable_base_fails(self):
+        def unreadable() -> dict:
+            raise checker.BaseTableError("base ref 'nope' does not resolve")
+
+        self.assertIn(
+            "base ref 'nope' does not resolve",
+            checker.check(ROOT, TABLE, load_base=unreadable),
+        )
+
+
 class PlantedTree(unittest.TestCase):
     """A minimal repository, to control what the test file contains."""
 
