@@ -94,14 +94,22 @@ fn a_camera_that_disappears_is_gone_from_the_next_answer() {
         ..Camera::default()
     };
     let mut facts = DeviceFacts {
-        cameras: vec![built_in, plugged],
+        cameras: Some(vec![built_in, plugged]),
         ..DeviceFacts::default()
     };
-    assert_eq!(best_camera(&facts.cameras), Some((1, Grade::Sharp)));
-    let unplugged = facts.cameras.pop().expect("two cameras");
-    assert_eq!(best_camera(&facts.cameras), Some((0, Grade::Unknown)));
-    facts.cameras.clear();
-    assert_eq!(best_camera(&facts.cameras), None);
-    facts.cameras = vec![unplugged, built_in];
-    assert_eq!(best_camera(&facts.cameras), Some((0, Grade::Sharp)));
+    let ask = |facts: &DeviceFacts| facts.cameras.as_deref().and_then(best_camera);
+    assert_eq!(ask(&facts), Some((1, Grade::Sharp)));
+    let unplugged = facts
+        .cameras
+        .as_mut()
+        .and_then(Vec::pop)
+        .expect("two cameras");
+    assert_eq!(ask(&facts), Some((0, Grade::Unknown)));
+    facts.cameras = Some(vec![]);
+    assert_eq!(ask(&facts), None);
+    // The next enumeration fails: not the same as "no camera".
+    facts.cameras = None;
+    assert_eq!(ask(&facts), None);
+    facts.cameras = Some(vec![unplugged, built_in]);
+    assert_eq!(ask(&facts), Some((0, Grade::Sharp)));
 }

@@ -13,39 +13,48 @@ platform itself. Spec: [`PRN33`](../../../specs/PRN33-device-capabilities.md).
 use device_capabilities::*;
 
 let tablet = DeviceFacts {
-    cameras: vec![Camera {
+    cameras: Some(vec![Camera {
         facing: Facing::Rear,
         has_autofocus: Some(false),
         min_focus_diopters: Some(0.0),
         ..Camera::default()
-    }],
+    }]),
     usb_host: Presence::Present,
     ..DeviceFacts::default()
 };
-assert_eq!(best_camera(&tablet.cameras), Some((0, Grade::Fixed)));
+match tablet.cameras.as_deref() {
+    Some(list) => assert_eq!(best_camera(list), Some((0, Grade::Fixed))),
+    None => { /* could not list them: not the same as having none */ }
+}
 ```
 
 ## Gathering device facts, per host
 
-A fact you cannot learn is `None` or `Presence::Unknown`, never a guess.
+A fact you cannot learn is `None` or `Unknown`, never a guess. `Absent` (and an
+empty camera list) is only for a definite "there is none". An error, a lockout,
+a refused permission, an unrecognised status or a missing API (an insecure
+context or policy-blocked `navigator.usb` included) is `Unknown` (`None` for
+cameras). One failed sub-probe leaves the other facts as learned.
 
 | Fact | Android | iOS | Browser | Desktop |
 |---|---|---|---|---|
 | facing | `CameraCharacteristics.LENS_FACING` | `AVCaptureDevice.position` | `getCapabilities().facingMode` | usually unknown or external |
 | autofocus | `CONTROL_AF_AVAILABLE_MODES` has a mode other than `OFF` | `isFocusModeSupported(.autoFocus)` or `.continuousAutoFocus` | `MediaStreamTrack.getCapabilities().focusMode`, else `None` | as the camera API says, else `None` |
 | minimum focus, diopters | `LENS_INFO_MINIMUM_FOCUS_DISTANCE` | `1000 / minimumFocusDistance` (millimetres); `-1` means `None` | `1 / focusDistance.min` (metres) where offered, else `None` | `None` |
-| USB host | `PackageManager.FEATURE_USB_HOST` | `Absent` | `Present` if `navigator.usb`, else `Absent` | `Present` |
-| Bluetooth LE | `FEATURE_BLUETOOTH_LE` | `Present` | `Present` if `navigator.bluetooth`, else `Unknown` | as the OS says, else `Unknown` |
-| platform authenticator | `BiometricManager.canAuthenticate(...) == BIOMETRIC_SUCCESS` | `LAContext.canEvaluatePolicy` | `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()` | the OS's own check |
+| camera list | `Some` when `getCameraIdList` succeeds, else `None` | `Some` when discovery ran with camera access, else `None` | `Some` when `enumerateDevices()` succeeds with camera permission, else `None` | `Some` when enumeration succeeds, else `None` |
+| USB host | `hasSystemFeature(FEATURE_USB_HOST)`: true `Present`, false `Absent` | `Unknown` (no API to ask) | `Present` if `navigator.usb`, else `Unknown` | `Present` if the OS lists a host controller, else `Unknown` |
+| Bluetooth LE | `hasSystemFeature(FEATURE_BLUETOOTH_LE)`: true `Present`, false `Absent` | `Absent` on `CBManagerState.unsupported`; `Present` on `poweredOn` or `poweredOff`; else `Unknown` | `Present` if `navigator.bluetooth.getAvailability()` is true, else `Unknown` | as the OS says, else `Unknown` |
+| platform authenticator | `canAuthenticate(...)`: `BIOMETRIC_SUCCESS` `Present`, `BIOMETRIC_ERROR_NO_HARDWARE` `Absent`, any other status `Unknown` | `Present` if `LAContext.canEvaluatePolicy` succeeds, else `Unknown` | `Present` if `isUserVerifyingPlatformAuthenticatorAvailable()` is true, else `Unknown` | the OS's check: available `Present`, no hardware `Absent`, else `Unknown` |
+| network | the OS's connectivity answer; no answer `Unknown` | the same | `navigator.onLine`: false `Absent`, true `Present` | the same as Android |
+| form factor | what the OS reports, else `Unknown` | the same | `Unknown` unless the browser says | the same as Android |
 
 No host adapter is built yet.
 
 ## Limits
 
 * A device states its own facts and can lie. This is not authorization.
-* `platform_authenticator` and `network_reachable` are plain booleans and
-  `form_factor` is one of three: none can say "unknown". The defaults are
-  `false`, `false` and `Phone`, so `false` may mean "not asked".
+* `Unknown` is not `Absent`. A caller deciding on a fact must take the
+  cautious branch for `Unknown`.
 * A place returned by `best_camera` belongs to the list it was asked of.
   After a camera is added or removed, ask again.
 * A camera with no reported resolution ranks as having the fewest pixels.
@@ -66,7 +75,7 @@ No host adapter is built yet.
 | DC-P6 | of equals, the first | the last of equals |
 | DC-P7 | list order does not change what is chosen | the first usable camera |
 | DC-P8 | adding a nonsense camera changes nothing | nonsense counted as a poor camera |
-| DC-P9 | the default claims no camera, USB, Bluetooth, authenticator or network | a default that assumes hardware |
+| DC-P9 | the default leaves every fact unknown | per field, a default that claims something, "no" included |
 
 ## Faults
 

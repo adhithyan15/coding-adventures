@@ -69,36 +69,45 @@ pub struct Camera {
     pub torch: bool,
 }
 
-/// Is a piece of hardware there?
+/// Is it there? Used for hardware and for network reachability.
+///
+/// `Absent` is a definite answer. An error, a lockout, a refused permission or
+/// an API the host does not have is `Unknown`. A caller must not treat
+/// `Unknown` as `Absent`: it may not take a weaker path, or conclude anything
+/// about whose device this is, because of a question nobody answered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Presence {
     Present,
     Absent,
-    /// The host has no way to ask (a browser and Bluetooth, say).
+    /// The host could not tell (a browser and Bluetooth, say).
     #[default]
     Unknown,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum FormFactor {
-    #[default]
     Phone,
     Tablet,
     Desktop,
+    /// The host could not tell. Not a licence to assume a personal device.
+    #[default]
+    Unknown,
 }
 
-/// Everything a host gathers. The default claims no hardware and no network.
-/// `form_factor` has no "unknown" and reads [`FormFactor::Phone`] until a
-/// host says otherwise.
+/// Everything a host gathers. The default has claimed nothing: every fact is
+/// unknown. Each fact fails on its own, so one failed sub-probe does not
+/// discard the others.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct DeviceFacts {
-    pub cameras: Vec<Camera>,
+    /// `None`: the cameras could not be listed. `Some` of an empty list:
+    /// they were listed and there are none.
+    pub cameras: Option<Vec<Camera>>,
     pub usb_host: Presence,
     pub bluetooth_le: Presence,
     /// A fingerprint, face or passkey check built into the device.
-    pub platform_authenticator: bool,
+    pub platform_authenticator: Presence,
     pub form_factor: FormFactor,
-    pub network_reachable: bool,
+    pub network_reachable: Presence,
 }
 
 /// How well a camera can read a small code. Lower is better.

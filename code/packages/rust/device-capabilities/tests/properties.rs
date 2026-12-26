@@ -334,23 +334,45 @@ fn dc_p8_a_broken_camera_changes_nothing() {
 // ---- DC-P9: the default device claims nothing ----
 
 fn claims_nothing(facts: &DeviceFacts) -> bool {
-    best_camera(&facts.cameras).is_none()
+    facts.cameras.is_none()
         && facts.usb_host == Presence::Unknown
         && facts.bluetooth_le == Presence::Unknown
-        && !facts.platform_authenticator
-        && !facts.network_reachable
+        && facts.platform_authenticator == Presence::Unknown
+        && facts.network_reachable == Presence::Unknown
+        && facts.form_factor == FormFactor::Unknown
 }
 
 #[test]
 fn dc_p9_the_default_device_claims_nothing() {
     assert!(claims_nothing(&DeviceFacts::default()));
-    // Mutants: a default that assumes hardware is there.
-    assert!(!claims_nothing(&DeviceFacts {
-        usb_host: Presence::Present,
-        ..DeviceFacts::default()
-    }));
-    assert!(!claims_nothing(&DeviceFacts {
-        cameras: vec![Camera::default()],
-        ..DeviceFacts::default()
-    }));
+    // Mutants: one default per field that claims something, "no" included.
+    let nothing = DeviceFacts::default;
+    for claiming in [
+        DeviceFacts {
+            cameras: Some(vec![]),
+            ..nothing()
+        },
+        DeviceFacts {
+            usb_host: Presence::Present,
+            ..nothing()
+        },
+        DeviceFacts {
+            bluetooth_le: Presence::Absent,
+            ..nothing()
+        },
+        DeviceFacts {
+            platform_authenticator: Presence::Absent,
+            ..nothing()
+        },
+        DeviceFacts {
+            network_reachable: Presence::Absent,
+            ..nothing()
+        },
+        DeviceFacts {
+            form_factor: FormFactor::Phone,
+            ..nothing()
+        },
+    ] {
+        assert!(!claims_nothing(&claiming), "{claiming:?}");
+    }
 }

@@ -103,8 +103,31 @@ fn the_best_camera_wins() {
 #[test]
 fn a_device_that_proved_nothing_claims_nothing() {
     let facts = DeviceFacts::default();
-    assert_eq!(facts.usb_host, Presence::Unknown);
-    assert_eq!(facts.bluetooth_le, Presence::Unknown);
-    assert!(!facts.platform_authenticator && !facts.network_reachable);
-    assert_eq!(best_camera(&facts.cameras), None);
+    // Unknown is not "absent": nobody asked.
+    for presence in [
+        facts.usb_host,
+        facts.bluetooth_le,
+        facts.platform_authenticator,
+        facts.network_reachable,
+    ] {
+        assert_eq!(presence, Presence::Unknown);
+    }
+    assert_eq!(facts.form_factor, FormFactor::Unknown);
+    assert_eq!(facts.cameras, None);
+}
+
+#[test]
+fn no_camera_differs_from_cameras_nobody_could_list() {
+    let none = DeviceFacts {
+        cameras: Some(vec![]),
+        ..DeviceFacts::default()
+    };
+    assert_ne!(none, DeviceFacts::default());
+    // One failed sub-probe leaves the other facts standing.
+    let partial = DeviceFacts {
+        usb_host: Presence::Present,
+        ..DeviceFacts::default()
+    };
+    assert_eq!(partial.cameras, None);
+    assert_eq!(partial.usb_host, Presence::Present);
 }
