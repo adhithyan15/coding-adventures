@@ -42,7 +42,9 @@ the WASM backend.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 
 class BasicError(Exception):
@@ -92,6 +94,10 @@ def run_basic(
     source: str,
     *,
     max_steps: int = 100_000,  # noqa: ARG001 — accepted for API parity with GE-225 runner
+    parse: Callable[[str], Any] | None = None,
+    compile_wasm: Callable[..., Any] | None = None,
+    encode: Callable[[Any], bytes] | None = None,
+    runtime_factory: Callable[..., Any] | None = None,
 ) -> RunResult:
     """Compile and run a Dartmouth BASIC program via WebAssembly.
 
@@ -102,6 +108,11 @@ def run_basic(
         source:    Dartmouth BASIC source text.  Lines must begin with a line
                    number followed by a statement.  Newlines between lines are
                    required.
+        parse, compile_wasm, encode, runtime_factory:
+                   The stages this function wires together: the parser, the
+                   ``IrToWasmCompiler.compile`` method, the module encoder
+                   and the ``WasmRuntime`` class. ``None`` means the real one.
+                   Tests pass a failing stage to check how it is reported.
         max_steps: Accepted for interface parity with the GE-225 runner but
                    not enforced; the WASM runtime has no step counter.
 
@@ -130,7 +141,7 @@ def run_basic(
     # ── Stage 1: parse ───────────────────────────────────────────────────────
     try:
         from dartmouth_basic_parser import parse_dartmouth_basic
-        ast = parse_dartmouth_basic(source)
+        ast = (parse_dartmouth_basic if parse is None else parse)(source)
     except Exception as exc:
         raise BasicError(f"parse error: {exc}") from exc
 
@@ -144,7 +155,8 @@ def run_basic(
     # ── Stage 3: WASM backend ────────────────────────────────────────────────
     try:
         from ir_to_wasm_compiler import FunctionSignature, IrToWasmCompiler, WasmLoweringError
-        wasm_module = IrToWasmCompiler().compile(
+        lower = IrToWasmCompiler().compile if compile_wasm is None else compile_wasm
+        wasm_module = lower(
             ir_result.program,
             function_signatures=[
                 FunctionSignature(label="_start", param_count=0, export_name="_start")
@@ -157,7 +169,7 @@ def run_basic(
     # ── Stage 4: encode to bytes ─────────────────────────────────────────────
     try:
         from wasm_module_encoder import encode_module
-        wasm_bytes = encode_module(wasm_module)
+        wasm_bytes = (encode_module if encode is None else encode)(wasm_module)
     except Exception as exc:
         raise BasicError(f"WASM encode error: {exc}") from exc
 
@@ -167,7 +179,8 @@ def run_basic(
         output_chunks: list[str] = []
         config = WasiConfig(stdout=output_chunks.append)
         host = WasiHost(config=config)
-        runtime = WasmRuntime(host=host)
+        factory = WasmRuntime if runtime_factory is None else runtime_factory
+        runtime = factory(host=host)
         runtime.load_and_run(wasm_bytes, "_start", [])
     except BasicError:
         raise

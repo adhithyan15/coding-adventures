@@ -7,7 +7,9 @@ tests but targets the WASM backend.
 
 from __future__ import annotations
 
-from unittest.mock import patch
+
+from collections.abc import Callable
+from typing import Any
 
 from _harness import raises, register_module_tests
 from coding_adventures_test_bootstrap import Suite, run_main
@@ -357,6 +359,30 @@ class TestClassicPrograms:
 # ---------------------------------------------------------------------------
 # Error paths
 # ---------------------------------------------------------------------------
+# Fault-injecting pipeline stages
+# ---------------------------------------------------------------------------
+
+
+def _failing(error: Exception) -> Callable[..., Any]:
+    """A pipeline stage that always fails with ``error``."""
+
+    def stage(*_args: object, **_kwargs: object) -> Any:  # noqa: ANN401
+        raise error
+
+    return stage
+
+
+def _runtime_raising(error: Exception) -> Callable[..., Any]:
+    """A runtime class whose ``load_and_run`` always fails with ``error``."""
+
+    class _Runtime:
+        def __init__(self, **_kwargs: object) -> None:
+            self.load_and_run = _failing(error)
+
+    return _Runtime
+
+
+# ---------------------------------------------------------------------------
 
 
 class TestErrors:
@@ -372,43 +398,34 @@ class TestErrors:
 
     def test_parse_error_wraps_as_basic_error(self) -> None:
         """A parser failure in stage 1 is wrapped as BasicError."""
-        with patch("dartmouth_basic_parser.parse_dartmouth_basic", side_effect=ValueError("bad input")):
-            with raises(BasicError, match="parse error"):
-                run_basic("10 END\n")
+        with raises(BasicError, match="parse error"):
+            run_basic("10 END\n", parse=_failing(ValueError("bad input")))
 
     def test_wasm_lowering_error_wraps_as_basic_error(self) -> None:
         """A WasmLoweringError in stage 3 is wrapped as BasicError."""
-        with patch(
-            "ir_to_wasm_compiler.IrToWasmCompiler.compile",
-            side_effect=RuntimeError("lowering failed"),
-        ):
-            with raises(BasicError):
-                run_basic("10 END\n")
+        with raises(BasicError):
+            run_basic(
+                "10 END\n", compile_wasm=_failing(RuntimeError("lowering failed"))
+            )
 
     def test_encode_error_wraps_as_basic_error(self) -> None:
         """An exception from the WASM encoder in stage 4 is wrapped as BasicError."""
-        with patch("wasm_module_encoder.encode_module", side_effect=ValueError("encode fail")):
-            with raises(BasicError, match="WASM encode error"):
-                run_basic("10 END\n")
+        with raises(BasicError, match="WASM encode error"):
+            run_basic("10 END\n", encode=_failing(ValueError("encode fail")))
 
     def test_runtime_error_wraps_as_basic_error(self) -> None:
-        """An unexpected exception from the WASM runtime in stage 5 is wrapped as BasicError."""
-        with patch(
-            "wasm_runtime.WasmRuntime.load_and_run",
-            side_effect=RuntimeError("execution fault"),
-        ):
-            with raises(BasicError, match="runtime error"):
-                run_basic("10 END\n")
+        """An unexpected exception from the runtime is wrapped as BasicError."""
+        with raises(BasicError, match="runtime error"):
+            run_basic(
+                "10 END\n",
+                runtime_factory=_runtime_raising(RuntimeError("execution fault")),
+            )
 
     def test_basic_error_from_runtime_propagates_unchanged(self) -> None:
-        """A BasicError raised during stage 5 is re-raised without wrapping."""
+        """A BasicError raised by the runtime is re-raised without wrapping."""
         original = BasicError("inner error")
-        with patch(
-            "wasm_runtime.WasmRuntime.load_and_run",
-            side_effect=original,
-        ):
-            with raises(BasicError) as exc_info:
-                run_basic("10 END\n")
+        with raises(BasicError) as exc_info:
+            run_basic("10 END\n", runtime_factory=_runtime_raising(original))
         assert exc_info.value is original
 
 
