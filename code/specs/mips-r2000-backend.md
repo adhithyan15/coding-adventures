@@ -32,10 +32,15 @@ layer from day one.
 | CIR op family | Lowering |
 |----------------|----------|
 | `const_*` (16-bit signed literal) | `ADDIU $v0, $zero, imm` |
-| `ret_*` | `JR $ra` (only if returning the most recently `const_*`'d variable) |
-| `ret_void` | `JR $ra` |
-| Empty CIR body | `JR $ra` |
+| `ret_*` | `SYSCALL` (only if returning the most recently `const_*`'d variable) |
+| `ret_void` | `SYSCALL` |
+| Empty CIR body | `SYSCALL` |
 | Anything else | `UnsupportedOp` from `compile()`; `None` from the `Backend::compile` trait method |
+
+`SYSCALL` is the simulator's halt.  `ret` lowered to `JR $ra` until #23041:
+the output is a flat image started at byte 0 with `$ra` = 0 and no caller, so
+that restarted the program.  `call` is not lowered; once it is, a non-entry
+`ret` must be `JR $ra` again.
 
 There is **no real register allocator** — a trivial "last const var"
 scheme tracks which single variable the most recent `const_*` wrote
@@ -61,11 +66,11 @@ to disk as a flat `.bin`.
 
 | Program | CIR | Emitted bytes |
 |---------|-----|----------------|
-| Twig `42` | `const_i64 v=42; ret_i64 v` | `[0x24, 0x02, 0x00, 0x2A, 0x03, 0xE0, 0x00, 0x08]` |
-| `ret_void` only | `ret_void` | `[0x03, 0xE0, 0x00, 0x08]` |
-| Empty CIR | (none) | `[0x03, 0xE0, 0x00, 0x08]` |
+| Twig `42` | `const_i64 v=42; ret_i64 v` | `[0x24, 0x02, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x0C]` |
+| `ret_void` only | `ret_void` | `[0x00, 0x00, 0x00, 0x0C]` |
+| Empty CIR | (none) | `[0x00, 0x00, 0x00, 0x0C]` |
 
-`ADDIU $v0, $zero, 42` = `0x2402_002A`; `JR $ra` = `0x03E0_0008`.
+`ADDIU $v0, $zero, 42` = `0x2402_002A`; `SYSCALL` = `0x0000_000C`.
 
 ## Backend trait surface
 
