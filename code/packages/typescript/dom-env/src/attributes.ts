@@ -181,32 +181,47 @@ export interface TokenHost {
 
 const hosts = new WeakMap<object, { host: TokenHost; tokens: () => string[] }>();
 
+/** What a token list reads and writes, or a `TypeError` for anything else. */
+function stateOf(list: object): { host: TokenHost; tokens: () => string[] } {
+  const state = hosts.get(list);
+  if (state === undefined) throw new TypeError("classList: not a token list");
+  return state;
+}
+
 /**
  * `classList`: the `class` attribute seen as a set of words. The attribute is
  * the only store, so `className`, `setAttribute` and `classList` cannot
  * disagree.
  */
 export class DOMTokenList extends LiveList<string> {
+  // Every method proves its receiver, then turns its arguments into strings,
+  // and only then reads the tokens: a `toString` may change them (CWE-367).
+
   contains(value: string): boolean {
-    return hosts.get(this)!.tokens().includes(`${value}`);
+    const state = stateOf(this);
+    const name = `${value}`;
+    return state.tokens().includes(name);
   }
 
   add(...values: string[]): void {
-    const state = hosts.get(this)!;
+    const state = stateOf(this);
+    const names = values.map(token);
     const set = new Set(state.tokens());
-    for (const value of values.map(token)) set.add(value);
+    for (const name of names) set.add(name);
     update(state.host, set);
   }
 
   remove(...values: string[]): void {
-    const state = hosts.get(this)!;
+    const state = stateOf(this);
+    const names = values.map(token);
     const set = new Set(state.tokens());
-    for (const value of values.map(token)) set.delete(value);
+    for (const name of names) set.delete(name);
     update(state.host, set);
   }
 
   /** Returns whether the token is present afterwards. */
   toggle(value: string, force?: boolean): boolean {
+    stateOf(this);
     const name = token(value);
     const present = this.contains(name);
     const wanted = force === undefined ? !present : Boolean(force);
@@ -218,9 +233,9 @@ export class DOMTokenList extends LiveList<string> {
   }
 
   replace(oldValue: string, newValue: string): boolean {
+    const state = stateOf(this);
     const from = token(oldValue);
     const to = token(newValue);
-    const state = hosts.get(this)!;
     const list = state.tokens();
     if (!list.includes(from)) return false;
     update(state.host, new Set(list.map((item) => (item === from ? to : item))));
@@ -282,3 +297,4 @@ for (const exported of [Attr, NamedNodeMap, AttributeStore, DOMTokenList]) {
   Object.freeze(exported);
 }
 Object.freeze(createTokenList);
+Object.freeze(stateOf);

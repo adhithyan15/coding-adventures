@@ -490,3 +490,44 @@ describe("INFO: FormData is bounded (CWE-400, CWE-770)", () => {
     expect(() => data.append("", "")).toThrow("maxFormDataEntries");
   });
 });
+
+describe("classList coerces its arguments before reading the tokens (CWE-367)", () => {
+  const extra = "x".repeat(200);
+  type Call = (list: any, argument: () => any) => unknown;
+
+  // Each call's `toString` adds `extra` to the same list while it is coerced.
+  const calls: [string, Call, string, unknown][] = [
+    ["add", (list, argument) => list.add(argument()), "c", undefined],
+    ["remove", (list, argument) => list.remove(argument()), "a", undefined],
+    ["toggle", (list, argument) => list.toggle(argument()), "c", true],
+    ["replace, old", (list, argument) => list.replace(argument(), "z"), "a", true],
+    ["replace, new", (list, argument) => list.replace("a", argument()), "z", true],
+    ["contains", (list, argument) => list.contains(argument()), extra, true],
+  ];
+
+  it("loses no class, and counts the bytes of what is stored", () => {
+    for (const [method, call, text, returned] of calls) {
+      const run = (hostile: boolean): [unknown, string, number] => {
+        const window = env({ maxTreeBytes: MAX });
+        const node = connect(window, make(window, "div", { class: "a b" }));
+        const add = (): void => node.classList.add(extra);
+        if (!hostile) add();
+        const result = call(node.classList, () => (hostile ? sneaky(add, text) : text));
+        return [result, node.className, free(window, MAX)];
+      };
+      const [result, classes, bytes] = run(true);
+      expect([method, result, classes, bytes]).toEqual([method, ...run(false)]);
+      expect([method, result, classes.split(" ").includes(extra)]).toEqual([method, returned, true]);
+    }
+  });
+
+  it("refuses a borrowed method before coercing anything", () => {
+    const list = make(env(), "div").classList;
+    let asked = 0;
+    const argument = sneaky(() => asked++, "a");
+    for (const method of ["contains", "add", "remove", "toggle", "replace"]) {
+      expect(() => list[method].call({}, argument, argument)).toThrow("not a token list");
+    }
+    expect(asked).toBe(0);
+  });
+});
