@@ -126,7 +126,7 @@ does not gate it).
 | | `int_add_wrap` `int_sub_wrap` `int_mul_wrap` `int_neg_wrap` `int_shl_wrap` | Op | A1 | Reduce modulo 2^N of the type hint. Never trap, except `int_shl_wrap` on an amount outside `0..=N-1` (`Trap.Overflow`). |
 | | `i64_add_overflows` `i64_sub_overflows` `i64_mul_overflows` `i64_neg_overflows` | Op | A1 | `bool`: whether the exact result is outside `i64`. Never trap. See "Amendment A1". |
 | | `i64_pow` | Op | Later | Integer power (a `pow` builtin exists on four backends only and is unregistered). |
-| | `and` `or` `xor` `not` `shl` `shr` | Op | Unregistered | Bitwise; LLVM lacks `shl`/`shr` and the generic JIT lacks all six. Registered in a follow-up with honest per-backend declarations. |
+| | `and` `or` `xor` `not` `shl` `shr` | Op | Unregistered | Bitwise; LLVM lacks `shl`/`shr` and the generic JIT compiles only `and` (for the core I/O prelude). Registered in a follow-up with honest per-backend declarations. |
 | Comparison | `cmp_eq` `cmp_ne` `cmp_lt` `cmp_le` `cmp_gt` `cmp_ge` | Op | Exists | 0/1 (or `bool`) result. |
 | Float | `f64_sqrt` `f64_sin` `f64_cos` `f64_ln` `f64_exp` `f64_atan` `f64_tan` | Op | Exists | IEEE / libm. |
 | | `f64_pow` | Op | Exists | libm `pow`. |

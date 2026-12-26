@@ -215,6 +215,21 @@ LANG03  jit-core        — THIS PACKAGE: JIT specialisation + compilation
 LANG04  (future)        — codegen-core bridge
 ```
 
+## Host byte I/O and globals (LANG83 A3)
+
+`GenericCirJit` compiles `host_read_byte` and `host_write_byte` against the
+`ByteInput` / `ByteOutput` the application granted the `VMCore`; the backend
+never opens a stream of its own. `JITCore` lends them (and the VM's globals) to
+each call through `Backend::run_with_context`. End of input, flush before a
+read, the `Trap.Overflow` / `Trap.Type` write traps and the typed `Denied` /
+`ReadFailed` / `WriteFailed` errors are vm-core's. `Backend::run`, with no VM
+behind it, refuses a host op as `Denied`.
+
+The JIT also compiles `and_*` and integer or `bool` `global_load` /
+`global_store`, which the core I/O prelude needs. It does not compile `call`,
+so a function that calls the prelude runs on the interpreter tier while the
+call-free prelude functions run compiled.
+
 ## LANG83 operation support
 
 `jit_core::op_support::op_support(name)` (and `OP_SUPPORT`) is this backend's answer,

@@ -43,6 +43,7 @@
 //! is safe Rust throughout.
 
 use crate::cir::CIRInstr;
+use vm_core::dispatch::CompiledContext;
 use vm_core::errors::VMError;
 use vm_core::value::Value;
 
@@ -91,6 +92,29 @@ pub trait Backend: Send + Sync {
     /// Returns the function's return value, or `Value::Null` for void
     /// functions.
     fn run(&self, binary: &[u8], args: &[Value]) -> Value;
+
+    /// [`Self::run`] for a call that may use the VM's host byte streams and
+    /// globals, which it borrows through `ctx`. This is what `JITCore` calls.
+    ///
+    /// The default ignores `ctx` and calls `run`, then
+    /// [`Self::take_error`]: right for a backend that compiles neither host
+    /// ops nor globals.
+    ///
+    /// # Errors
+    ///
+    /// Whatever failure the run recorded or met.
+    fn run_with_context(
+        &self,
+        binary: &[u8],
+        args: &[Value],
+        _ctx: &mut CompiledContext<'_>,
+    ) -> Result<Value, VMError> {
+        let result = self.run(binary, args);
+        match self.take_error() {
+            Some(err) => Err(err),
+            None => Ok(result),
+        }
+    }
 
     /// Compile with full function context — name, parameters, return type.
     ///

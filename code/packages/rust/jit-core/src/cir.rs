@@ -324,6 +324,7 @@ impl CIRInstr {
             | "io_out" | "store_mem" | "store_reg"
             // LANG83 A3: a read consumes input and a write is output.
             | "host_read_byte" | "host_write_byte"
+            | "global_store"
             | "type_assert"
             | "jmp" | "jmp_if_true" | "jmp_if_false"
             | "label"

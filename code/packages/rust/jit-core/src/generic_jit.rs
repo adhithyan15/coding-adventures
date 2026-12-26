@@ -91,6 +91,12 @@
 //!   `CLASS_F64` / `DIGITS_F64` / `EXP10_F64`: a float register in, an
 //!   ordinary integer register out (shaped like `SIGNBIT_F64`). The digits
 //!   come from `vm_core::float_format`, the same core as the VM's handlers.
+//! - **LANG83 A3 and the core prelude**: `host_read_byte` /
+//!   `host_write_byte` → `HOST_READ` / `HOST_WRITE`; `global_load` /
+//!   `global_store` (integer or bool) → `GLOBAL_LOAD` / `GLOBAL_STORE`;
+//!   `and_*` → `AND_I64`. The streams and globals are vm-core's, borrowed for
+//!   each call through [`Backend::run_with_context`], never the process's
+//!   stdin or stdout.
 //! - **Optional linear memory**: `load_mem`, `store_mem` (when the
 //!   GenericCirJit was constructed with a non-zero tape size).
 //!
@@ -106,7 +112,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use vm_core::dispatch::CompiledContext;
 use vm_core::errors::VMError;
+use vm_core::host::HostError;
 use vm_core::value::Value;
 
 use crate::backend::{Backend, FunctionContext};
@@ -240,6 +248,21 @@ pub(crate) mod opcode {
     pub const MUL_OVF_I64: u8 = 0x1A;
     /// `NEG_OVF_I64 <dst> <a>` — LANG83 PR4 `i64_neg_ovf`: only `-MIN` traps.
     pub const NEG_OVF_I64: u8 = 0x1B;
+    /// `AND_I64 <dst> <a> <b>` — bitwise and, followed by `MASK_WIDTH` for a
+    /// narrow type, as in vm-core's `and` (the core prelude's `putchar`).
+    pub const AND_I64: u8 = 0x1C;
+    /// `HOST_READ <dst> <eof:i64 le>` — LANG83 A3 `host_read_byte`: the next
+    /// byte of the VM's granted input, or `eof` at (sticky) end of input.
+    pub const HOST_READ: u8 = 0x80;
+    /// `HOST_WRITE <src>` — LANG83 A3 `host_write_byte`: a value outside
+    /// `0..=255` traps `Trap.Overflow`; nothing is truncated.
+    pub const HOST_WRITE: u8 = 0x81;
+    /// `GLOBAL_LOAD <dst> <kind> <len:u16 le> <name>` — the VM's global
+    /// `name` (0 if never written). `kind` is the register's kind, as in
+    /// `CALL_BUILTIN_KINDS`; a value the register cannot carry fails closed.
+    pub const GLOBAL_LOAD: u8 = 0x82;
+    /// `GLOBAL_STORE <src> <kind> <len:u16 le> <name>`.
+    pub const GLOBAL_STORE: u8 = 0x83;
     /// `TRAP <kind_id:u32 le>` — LANG83 `trap`: record `trap: <kind>` in the
     /// error slot and stop. `kind_id` is `exception_kind::trap_kind_id`.
     pub const TRAP:         u8 = 0x70;
@@ -276,6 +299,11 @@ pub fn error_from_message(msg: String) -> VMError {
         if interpreter_ir::exception_kind::trap_kind_id(kind).is_some() {
             return VMError::Trap { kind: kind.to_string() };
         }
+    }
+    // `Backend::run` has no VM to lend it streams, so a host byte op there is
+    // refused as the VM refuses an ungranted one.
+    if msg == HostError::Denied.to_string() {
+        return VMError::Host(HostError::Denied);
     }
     if msg == DIV_BY_ZERO_MESSAGE {
         return VMError::DivisionByZero;
@@ -529,7 +557,45 @@ impl Backend for GenericCirJit {
         slot.take().map(error_from_message)
     }
 
+    /// Run with no VM behind the code: no host capability is granted, so a
+    /// host byte op records `host: Denied`, and there are no globals.
     fn run(&self, binary: &[u8], args: &[Value]) -> Value {
+        let mut fault = None;
+        let result = self.execute_bytecode(binary, args, None, &mut fault);
+        if let Some(fault) = fault {
+            self.set_error(fault.to_string());
+        }
+        result
+    }
+
+    fn run_with_context(
+        &self,
+        binary: &[u8],
+        args: &[Value],
+        ctx: &mut CompiledContext<'_>,
+    ) -> Result<Value, VMError> {
+        let mut fault = None;
+        let result = self.execute_bytecode(binary, args, Some(ctx), &mut fault);
+        // A host failure stays typed (`ReadFailed` / `WriteFailed` /
+        // `Denied` with its reason); it never passes through the text slot.
+        match fault.or_else(|| self.take_error()) {
+            Some(err) => Err(err),
+            None => Ok(result),
+        }
+    }
+}
+
+impl GenericCirJit {
+    /// The bytecode interpreter behind [`Backend::run`]. `ctx` is what the VM
+    /// lends this call; `fault` receives a typed host failure, which also
+    /// stops the run.
+    fn execute_bytecode(
+        &self,
+        binary: &[u8],
+        args: &[Value],
+        mut ctx: Option<&mut CompiledContext<'_>>,
+        fault: &mut Option<VMError>,
+    ) -> Value {
         // Decode the builtin name table.
         let mut pc = 0usize;
         if binary.len() < 2 {
@@ -660,6 +726,104 @@ impl Backend for GenericCirJit {
                         _ => unreachable!(),
                     };
                     regs[dst] = r;
+                }
+                opcode::AND_I64 => {
+                    if pc + 3 > code.len() {
+                        self.set_error("malformed bytecode: truncated AND_I64");
+                        return Value::Null;
+                    }
+                    regs[code[pc] as usize] =
+                        regs[code[pc + 1] as usize] & regs[code[pc + 2] as usize];
+                    pc += 3;
+                }
+                // ── LANG83 A3: the host byte ops ────────────────────────────
+                //
+                // Both go through the VM's `HostIo`, so end of input is one
+                // sticky flag for both tiers, output is flushed before a read
+                // (LANG108 DE13) and an ungranted stream is `Denied`.
+                opcode::HOST_READ => {
+                    if pc + 9 > code.len() {
+                        self.set_error("malformed bytecode: truncated HOST_READ");
+                        return Value::Null;
+                    }
+                    let dst = code[pc] as usize;
+                    let mut end = [0u8; 8];
+                    end.copy_from_slice(&code[pc + 1..pc + 9]);
+                    pc += 9;
+                    let read = match ctx.as_deref_mut() {
+                        Some(ctx) => ctx.host.read_byte(),
+                        None => Err(HostError::Denied),
+                    };
+                    match read {
+                        Ok(byte) => regs[dst] = byte.map_or(i64::from_le_bytes(end), i64::from),
+                        Err(e) => {
+                            *fault = Some(VMError::Host(e));
+                            return Value::Null;
+                        }
+                    }
+                }
+                opcode::HOST_WRITE => {
+                    if pc + 1 > code.len() {
+                        self.set_error("malformed bytecode: truncated HOST_WRITE");
+                        return Value::Null;
+                    }
+                    let value = regs[code[pc] as usize];
+                    pc += 1;
+                    // The range is checked before the capability, as in
+                    // vm-core.
+                    let Ok(byte) = u8::try_from(value) else {
+                        self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
+                        return Value::Null;
+                    };
+                    let written = match ctx.as_deref_mut() {
+                        Some(ctx) => ctx.host.write_byte(byte),
+                        None => Err(HostError::Denied),
+                    };
+                    if let Err(e) = written {
+                        *fault = Some(VMError::Host(e));
+                        return Value::Null;
+                    }
+                }
+                opcode::GLOBAL_LOAD | opcode::GLOBAL_STORE => {
+                    if pc + 4 > code.len() {
+                        self.set_error("malformed bytecode: truncated global op");
+                        return Value::Null;
+                    }
+                    let reg = code[pc] as usize;
+                    let kind = code[pc + 1];
+                    let len = u16::from_le_bytes([code[pc + 2], code[pc + 3]]) as usize;
+                    pc += 4;
+                    let name = code.get(pc..pc + len).and_then(|b| std::str::from_utf8(b).ok());
+                    let Some(name) = name else {
+                        self.set_error("malformed bytecode: bad global name");
+                        return Value::Null;
+                    };
+                    pc += len;
+                    let Some(ctx) = ctx.as_deref_mut() else {
+                        self.set_error("GenericCirJit: no globals outside a VM run");
+                        return Value::Null;
+                    };
+                    if op == opcode::GLOBAL_STORE {
+                        let value = if kind == ARG_BOOL {
+                            Value::Bool(regs[reg] != 0)
+                        } else {
+                            Value::Int(regs[reg])
+                        };
+                        ctx.globals.insert(name.to_string(), value);
+                    } else {
+                        // A never-written global reads as 0, as in vm-core.
+                        regs[reg] = match ctx.globals.get(name) {
+                            None => 0,
+                            Some(Value::Int(n)) => *n,
+                            Some(Value::Bool(b)) if kind == ARG_BOOL => i64::from(*b),
+                            Some(_) => {
+                                self.set_error(format!(
+                                    "GenericCirJit: global {name:?} holds a value this register cannot carry"
+                                ));
+                                return Value::Null;
+                            }
+                        };
+                    }
                 }
                 opcode::DIV_FLOOR_I64 | opcode::MOD_FLOOR_I64 => {
                     if pc + 3 > code.len() {
@@ -1513,6 +1677,26 @@ fn compile_to_bytecode(
             continue;
         }
 
+        // LANG83 A3 `host_write_byte v`, before the float rule below: a
+        // float operand is a `Trap.Type` (nothing is converted), known here
+        // because a float register is only ever written by a float op.
+        if op == "host_write_byte" {
+            let [v] = instr.srcs.as_slice() else { return None };
+            let is_float = matches!(v, CIROperand::Float(_))
+                || v.as_var().is_some_and(|v| f64_vars.contains(v));
+            if is_float {
+                let id = interpreter_ir::exception_kind::trap_kind_id(
+                    interpreter_ir::exception_kind::TRAP_TYPE,
+                )?;
+                code.push(opcode::TRAP);
+                code.extend_from_slice(&id.to_le_bytes());
+            } else {
+                let v = resolve_operand(v, &mut reg_map, &mut next_reg, &mut code)?;
+                code.extend_from_slice(&[opcode::HOST_WRITE, v]);
+            }
+            continue;
+        }
+
         // Any other use of an f64 register refuses the function (see above).
         let touches_f64 = instr.dest.as_deref().is_some_and(|d| f64_vars.contains(d))
             || instr.srcs.iter().any(|s| s.as_var().is_some_and(|v| f64_vars.contains(v)));
@@ -1570,6 +1754,70 @@ fn compile_to_bytecode(
             code.push(didx);
             code.push(a);
             code.push(b);
+            emit_width_mask(&mut code, didx, op);
+            continue;
+        }
+
+        // LANG83 A3 `host_read_byte [eof]`. The shape and type-hint rules are
+        // the shared ones (`interpreter_ir::host_ops`), so an `any`-typed or
+        // too-narrow dest is refused here as everywhere else.
+        if op == "host_read_byte" {
+            let dest = instr.dest.as_deref()?;
+            let eof = match instr.srcs.as_slice() {
+                [] => None,
+                [CIROperand::Int(n)] => Some(interpreter_ir::Operand::Int(*n)),
+                _ => return None,
+            };
+            let iir = interpreter_ir::IIRInstr::new(
+                op,
+                Some(dest.to_string()),
+                eof.into_iter().collect(),
+                instr.ty.as_str(),
+            );
+            let end = interpreter_ir::host_ops::read_byte_end_value(&iir).ok()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            code.extend_from_slice(&[opcode::HOST_READ, didx]);
+            code.extend_from_slice(&end.to_le_bytes());
+            continue;
+        }
+
+        // Globals live in the VM. Only a dest or source whose kind a
+        // register can carry (integer or bool) compiles.
+        if op == "global_load" || op == "global_store" {
+            let name = instr.srcs.first()?.as_var()?;
+            let len = u16::try_from(name.len()).ok()?;
+            let (opc, reg, kind) = if op == "global_load" {
+                // Not `f64`: a loaded value's register is never a float
+                // register, so float globals stay on the interpreter tier.
+                if instr.ty == "f64" || !register_param_type(&instr.ty) {
+                    return None;
+                }
+                let dest = instr.dest.as_deref()?;
+                let kind = if instr.ty == "bool" { ARG_BOOL } else { ARG_INT };
+                let reg = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+                (opcode::GLOBAL_LOAD, reg, kind)
+            } else {
+                let value = instr.srcs.get(1)?;
+                let is_bool = match value {
+                    CIROperand::Bool(_) => true,
+                    CIROperand::Var(v) => bool_vars.contains(v.as_str()),
+                    _ => false,
+                };
+                let reg = resolve_operand(value, &mut reg_map, &mut next_reg, &mut code)?;
+                (opcode::GLOBAL_STORE, reg, if is_bool { ARG_BOOL } else { ARG_INT })
+            };
+            code.extend_from_slice(&[opc, reg, kind]);
+            code.extend_from_slice(&len.to_le_bytes());
+            code.extend_from_slice(name.as_bytes());
+            continue;
+        }
+
+        if op.starts_with("and_") {
+            let dest = instr.dest.as_deref()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            code.extend_from_slice(&[opcode::AND_I64, didx, a, b]);
             emit_width_mask(&mut code, didx, op);
             continue;
         }

@@ -76,7 +76,7 @@ use std::time::Instant;
 
 use interpreter_ir::module::IIRModule;
 use interpreter_ir::function::{FunctionTypeStatus, IIRFunction};
-use vm_core::core::VMCore;
+use vm_core::core::{check_host_ops, VMCore};
 use vm_core::value::Value;
 use vm_core::errors::VMError;
 
@@ -282,10 +282,14 @@ impl JITCore {
             let deopt_arc = entry.deopt_count_arc();
             let _ = entry; // release borrow — we hold Arcs to the counters
 
-            let result = self.backend.run(&binary, args);
-            // Fail closed: a failure the run recorded (LANG83 trap, divide by
-            // zero, malformed binary, fuel cap) becomes this call's `Err`.
-            let failure = self.backend.take_error();
+            // The interpreter is not involved, so its load-time check of the
+            // host byte ops is made here (LANG83 A3).
+            check_host_ops(module)?;
+            // Fail closed: a failure the run met (LANG83 trap, divide by
+            // zero, host failure, malformed binary, fuel cap) is this call's
+            // `Err`. The VM lends its host streams and globals to the run.
+            let backend = &self.backend;
+            let result = vm.run_compiled(|ctx| backend.run_with_context(&binary, args, ctx));
 
             exec_arc.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let ec = exec_arc.load(std::sync::atomic::Ordering::Relaxed);
@@ -296,10 +300,7 @@ impl JITCore {
                 self.deopt_events.push(fn_name_owned.clone());
                 self.invalidate(vm, &fn_name_owned);
             }
-            if let Some(err) = failure {
-                return Err(err);
-            }
-            return Ok(Some(result));
+            return result.map(Some);
         }
 
         let result = vm.execute(module, fn_name, args)?;
@@ -437,6 +438,13 @@ impl JITCore {
             return false;
         }
 
+        // LANG83 A3: a malformed host byte op, or a write of a string
+        // literal (`Trap.Type`, which CIR would read as a register name),
+        // stays on the interpreter tier.
+        if fn_.instructions.iter().any(|i| !host_op_is_compilable(i)) {
+            return false;
+        }
+
         // Specialise: IIRFunction → Vec<CIRInstr>.
         let raw_cir = specialise(fn_, self.min_observations);
 
@@ -494,16 +502,27 @@ impl JITCore {
         // the run's placeholder `Value::Null` here instead is the fail-open
         // bug the LANG83 PR1b security review found.)
         let backend = Arc::clone(&self.backend);
-        vm.register_jit_handler(&fn_.name, move |args: &[Value]| -> Result<Value, VMError> {
-            let result = backend.run(&binary, args);
+        vm.register_compiled_handler(&fn_.name, move |ctx, args| {
+            let result = backend.run_with_context(&binary, args, ctx);
             exec_arc.fetch_add(1, Ordering::Relaxed);
-            match backend.take_error() {
-                Some(err) => Err(err),
-                None => Ok(result),
-            }
+            result
         });
 
         true
+    }
+}
+
+/// `false` for a host byte instruction the compiled tier must not take: one
+/// that breaks the shared shape rules of [`interpreter_ir::host_ops`], or a
+/// write whose operand is a string literal.
+fn host_op_is_compilable(instr: &interpreter_ir::IIRInstr) -> bool {
+    use interpreter_ir::host_ops::{read_byte_end_value, write_byte_operand, HOST_READ_BYTE, HOST_WRITE_BYTE};
+    match instr.op.as_str() {
+        HOST_READ_BYTE => read_byte_end_value(instr).is_ok(),
+        HOST_WRITE_BYTE => {
+            write_byte_operand(instr).is_ok_and(|v| !matches!(v, interpreter_ir::Operand::Str(_)))
+        }
+        _ => true,
     }
 }
 
@@ -718,5 +737,218 @@ mod tests {
         // Events are drained — second call returns empty.
         let events2 = jit.take_deopt_events();
         assert!(events2.is_empty());
+    }
+}
+
+/// LANG83 A3 on compiled code: the host byte ops use the capabilities the
+/// application injected into the VM, with vm-core's behaviour. Every test
+/// compiles `main` first and asserts it, so nothing here can pass on the
+/// interpreter tier.
+#[cfg(test)]
+mod host_byte_tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::JITCore;
+    use crate::generic_jit::GenericCirJit;
+    use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+    use vm_core::core::VMCore;
+    use vm_core::{ByteInput, ByteOutput, HostError, VMError};
+
+    /// What the fake host saw, in order.
+    #[derive(Debug, Clone, PartialEq)]
+    enum Event {
+        Write(u8),
+        Flush,
+        Read,
+    }
+    type Log = Arc<Mutex<Vec<Event>>>;
+
+    /// Answers each read with the next entry, then `None`.
+    struct Input(Vec<Result<Option<u8>, HostError>>, Log);
+    impl ByteInput for Input {
+        fn read_byte(&mut self) -> Result<Option<u8>, HostError> {
+            self.1.lock().unwrap().push(Event::Read);
+            if self.0.is_empty() {
+                Ok(None)
+            } else {
+                self.0.remove(0)
+            }
+        }
+    }
+
+    struct Output(Log, bool);
+    impl ByteOutput for Output {
+        fn write_byte(&mut self, byte: u8) -> Result<(), HostError> {
+            if self.1 {
+                return Err(HostError::WriteFailed("closed".into()));
+            }
+            self.0.lock().unwrap().push(Event::Write(byte));
+            Ok(())
+        }
+        fn flush(&mut self) -> Result<(), HostError> {
+            self.0.lock().unwrap().push(Event::Flush);
+            Ok(())
+        }
+    }
+
+    fn read(dest: &str, eof: Option<i64>) -> IIRInstr {
+        let srcs = eof.map(Operand::Int).into_iter().collect();
+        IIRInstr::new("host_read_byte", Some(dest.into()), srcs, "i64")
+    }
+    fn write(v: Operand) -> IIRInstr {
+        IIRInstr::new("host_write_byte", None, vec![v], "void")
+    }
+    fn var(name: &str) -> Operand {
+        Operand::Var(name.into())
+    }
+
+    fn module(mut body: Vec<IIRInstr>) -> IIRModule {
+        body.push(IIRInstr::new("ret_void", None, vec![], "void"));
+        let mut module = IIRModule::new("host", "test");
+        module.add_or_replace(IIRFunction::new("main", vec![], "void", body));
+        module
+    }
+
+    fn compiled(vm: &mut VMCore, module: &IIRModule) -> JITCore {
+        let mut jit = JITCore::new(vm, Box::new(GenericCirJit::new()));
+        assert!(matches!(jit.compile(vm, module, "main"), Ok(true)), "main must compile");
+        jit
+    }
+
+    /// A VM with both capabilities, and the log of what they saw.
+    fn vm_with(reads: Vec<Result<Option<u8>, HostError>>, fail_writes: bool) -> (VMCore, Log) {
+        let log = Log::default();
+        let mut vm = VMCore::new();
+        vm.set_byte_input(Input(reads, Arc::clone(&log)));
+        vm.set_byte_output(Output(Arc::clone(&log), fail_writes));
+        (vm, log)
+    }
+
+    fn run(vm: &mut VMCore, mut module: IIRModule) -> Result<(), VMError> {
+        let mut jit = compiled(vm, &module);
+        jit.execute(vm, &mut module, "main", &[]).map(|_| ())
+    }
+
+    #[test]
+    fn end_of_input_is_the_operand_and_stays() {
+        // The source would answer again after `None`; it must not be asked.
+        let (mut vm, log) = vm_with(vec![Ok(None), Ok(Some(9))], false);
+        let body = vec![read("a", Some(7)), read("b", Some(8)), write(var("a")), write(var("b"))];
+        run(&mut vm, module(body)).unwrap();
+        let log = log.lock().unwrap();
+        assert_eq!(log.iter().filter(|e| **e == Event::Read).count(), 1);
+        assert!(log.contains(&Event::Write(7)) && log.contains(&Event::Write(8)), "{log:?}");
+    }
+
+    #[test]
+    fn a_value_outside_a_byte_traps_and_nothing_is_truncated() {
+        for bad in [256, -1, i64::MIN] {
+            let (mut vm, log) = vm_with(vec![], false);
+            let body = vec![write(Operand::Int(65)), write(Operand::Int(bad)), write(Operand::Int(66))];
+            let err = run(&mut vm, module(body)).unwrap_err();
+            assert!(matches!(&err, VMError::Trap { kind } if kind == "Trap.Overflow"), "{bad}: {err}");
+            assert_eq!(*log.lock().unwrap(), [Event::Write(65), Event::Flush], "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_float_write_traps_trap_type() {
+        let (mut vm, _log) = vm_with(vec![], false);
+        let body = vec![
+            IIRInstr::new("const", Some("x".into()), vec![Operand::Float(65.0)], "f64"),
+            write(var("x")),
+        ];
+        let err = run(&mut vm, module(body)).unwrap_err();
+        assert!(matches!(&err, VMError::Trap { kind } if kind == "Trap.Type"), "{err}");
+    }
+
+    #[test]
+    fn output_is_flushed_before_every_read_and_at_the_end() {
+        let (mut vm, log) = vm_with(vec![Ok(Some(b'x'))], false);
+        let body = vec![write(Operand::Int(62)), read("a", None), write(var("a"))];
+        run(&mut vm, module(body)).unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            [Event::Write(62), Event::Flush, Event::Read, Event::Write(b'x'), Event::Flush]
+        );
+    }
+
+    #[test]
+    fn an_ungranted_stream_is_denied() {
+        for body in [vec![read("a", None)], vec![write(Operand::Int(1))]] {
+            let err = run(&mut VMCore::new(), module(body)).unwrap_err();
+            assert!(matches!(err, VMError::Host(HostError::Denied)), "{err}");
+        }
+    }
+
+    #[test]
+    fn read_and_write_failures_stay_typed() {
+        let failed = HostError::ReadFailed("gone".into());
+        let (mut vm, _log) = vm_with(vec![Err(failed.clone())], false);
+        let err = run(&mut vm, module(vec![read("a", None)])).unwrap_err();
+        assert!(matches!(&err, VMError::Host(e) if *e == failed), "{err}");
+        let (mut vm, _log) = vm_with(vec![], true);
+        let err = run(&mut vm, module(vec![write(Operand::Int(1))])).unwrap_err();
+        assert!(matches!(&err, VMError::Host(HostError::WriteFailed(why)) if why == "closed"), "{err}");
+    }
+
+    /// Compiled code reads and writes the VM's own globals. A value its
+    /// integer register cannot carry fails the run rather than reading as 0.
+    #[test]
+    fn globals_are_the_vms_and_a_non_integer_one_fails_closed() {
+        let global = || Operand::Str("g".into());
+        let load = |d: &str| IIRInstr::new("global_load", Some(d.into()), vec![global()], "i64");
+        let store = |v: Operand| IIRInstr::new("global_store", None, vec![global(), v], "void");
+
+        let (mut vm, log) = vm_with(vec![], false);
+        let body = vec![load("a"), write(var("a")), store(Operand::Int(3)), load("b"), write(var("b"))];
+        run(&mut vm, module(body)).unwrap();
+        assert_eq!(*log.lock().unwrap(), [Event::Write(0), Event::Write(3), Event::Flush]);
+
+        // The interpreted `main` stores a float; the compiled callee refuses it.
+        let mut module = module(vec![
+            IIRInstr::new("const", Some("x".into()), vec![Operand::Float(1.5)], "f64"),
+            store(var("x")),
+            IIRInstr::new("call", Some("r".into()), vec![var("get")], "i64"),
+        ]);
+        module.add_or_replace(IIRFunction::new(
+            "get",
+            vec![],
+            "i64",
+            vec![load("v"), IIRInstr::new("ret", None, vec![var("v")], "i64")],
+        ));
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        assert!(matches!(jit.compile(&mut vm, &module, "get"), Ok(true)));
+        let err = jit.execute(&mut vm, &mut module, "main", &[]).unwrap_err();
+        assert!(err.to_string().contains("cannot carry"), "{err}");
+    }
+
+    /// An interpreted caller and a compiled callee share one input stream and
+    /// one end-of-input state.
+    #[test]
+    fn the_two_tiers_share_the_streams() {
+        let (mut vm, log) = vm_with(vec![Ok(Some(1)), Ok(None), Ok(Some(2))], false);
+        let call = |d: &str| IIRInstr::new("call", Some(d.into()), vec![var("next")], "i64");
+        let mut module = module(vec![
+            call("a"),
+            read("b", None),
+            call("c"),
+            write(var("a")),
+            read("d", Some(5)),
+            write(var("d")),
+        ]);
+        module.add_or_replace(IIRFunction::new(
+            "next",
+            vec![],
+            "i64",
+            vec![read("r", None), IIRInstr::new("ret", None, vec![var("r")], "i64")],
+        ));
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        assert!(matches!(jit.compile(&mut vm, &module, "next"), Ok(true)));
+        jit.execute(&mut vm, &mut module, "main", &[]).unwrap();
+        let log = log.lock().unwrap();
+        assert_eq!(log.iter().filter(|e| **e == Event::Read).count(), 2, "{log:?}");
+        assert!(log.contains(&Event::Write(1)) && log.contains(&Event::Write(5)), "{log:?}");
     }
 }
