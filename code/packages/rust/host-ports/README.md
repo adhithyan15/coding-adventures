@@ -44,11 +44,19 @@ A device writes its own strings, so they are treated as hostile:
 or `None` when it may identify the unit: `device_identity::admit_name` decides,
 with or without a device ID. A short or word-like serial the ID does not
 declare cannot be recognised, so these are not for logs.
+
+A serial may be split between the two names, so when the manufacturer and the
+name read as one would be withheld, neither is shown. This is eager: two
+harmless names whose digits add up are lost too. **Limit:** fragments that are
+not serial-shaped even together (and match nothing the ID declares), put the
+other way round, or spread over other fields, are not caught.
 `expose_with_serial()` is the one escape hatch to the raw bytes, for a driver
 that parses them; what it returns is never logged or stored.
 
 `Debug` also hides `Secret`, random bytes, HTTP headers and bodies, everything of a
-URL but `scheme://host[:port]` (`<url>` when even that is unclear), and shows the bytes of port writes, reads and the journal
+URL but `scheme://host[:port]` (`<url>` when even that is unclear, and `<host>`
+for a host name that device-identity would withhold, which covers each label:
+printers often name themselves after their serials; IP addresses stay), and shows the bytes of port writes, reads and the journal
 only as counts.
 
 ## Deadlines and lapsed calls

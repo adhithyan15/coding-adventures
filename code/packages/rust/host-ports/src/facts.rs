@@ -27,7 +27,7 @@ use core::fmt;
 
 pub use device_capabilities::DeviceFacts;
 pub use device_identity::BoundedText;
-use device_identity::{admit_name, MAX_DEVICE_ID_BYTES};
+use device_identity::{admit_name, MAX_DEVICE_ID_BYTES, MAX_TEXT_BYTES};
 
 /// One USB interface, as its descriptor says it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -128,6 +128,10 @@ impl UsbFacts {
     /// from the raw device ID if there is one. A short or word-like serial
     /// that the ID does not declare cannot be recognised, so this is not for
     /// logs.
+    ///
+    /// A serial may be split between the two names, so when the two together
+    /// would be withheld, neither is shown. Fragments too short to be
+    /// recognised even together are not caught.
     pub fn shown_manufacturer(&self) -> Option<&str> {
         self.shown(&self.manufacturer)
     }
@@ -142,12 +146,37 @@ impl UsbFacts {
         if flawed!(names_not_scrubbed) {
             return Some(text);
         }
+        (self.admits(text) && !self.split_between_names()).then_some(text)
+    }
+
+    fn admits(&self, text: &str) -> bool {
         let id = self
             .device_id
             .as_ref()
             .map(DeviceIdBytes::expose_with_serial);
         // An admitted `BoundedText` comes back unchanged.
-        admit_name(id, text).map(|_| text)
+        admit_name(id, text).is_some()
+    }
+
+    /// Would the manufacturer and the name, read as one, be withheld? The
+    /// check skips whatever is not a letter or digit, so a separator between
+    /// them would change nothing and only one joining is tried. Of long names
+    /// the end of the first and the start of the second are joined: that is
+    /// where a split serial would be, and all of it fits the check.
+    fn split_between_names(&self) -> bool {
+        let (Some(manufacturer), Some(name)) = (&self.manufacturer, &self.name) else {
+            return false;
+        };
+        let (mut head, mut tail) = (manufacturer.as_str(), name.as_str());
+        if head.len().saturating_add(tail.len()) > MAX_TEXT_BYTES {
+            let half = MAX_TEXT_BYTES / 2;
+            let from = head.len().saturating_sub(half);
+            let from = (from..head.len()).find(|&i| head.is_char_boundary(i));
+            head = from.and_then(|i| head.get(i..)).unwrap_or(head);
+            let to = (0..=half.min(tail.len())).rfind(|&i| tail.is_char_boundary(i));
+            tail = to.and_then(|i| tail.get(..i)).unwrap_or(tail);
+        }
+        !self.admits(&[head, tail].concat())
     }
 }
 

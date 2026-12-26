@@ -8,6 +8,9 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+use core::net::{Ipv4Addr, Ipv6Addr};
+
+use device_identity::{admit_name, MAX_TEXT_BYTES};
 
 use mono_clock::Wait;
 
@@ -22,7 +25,8 @@ pub enum Method {
 ///
 /// `Debug` shows neither headers nor body: they carry tokens and pairing
 /// codes, and a `{:?}` in a log line is how such things escape. Of the URL it
-/// shows `scheme://host[:port]` at most.
+/// shows `scheme://host[:port]` at most, with `<host>` for a host name that is
+/// shaped like a serial number.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HttpRequest {
     pub method: Method,
@@ -53,7 +57,11 @@ impl fmt::Debug for HttpRequest {
 ///   https://user:password@host:8443/path?token   becomes   https://host:8443
 ///   user:password@host/path                      becomes   <url>
 ///   https://user:pass/word@host/                 becomes   <url>
+///   https://ZQXJ48213977.local:631/              becomes   https://<host>:631
 /// ```
+///
+/// Printers often name themselves on a network after their serial numbers, so
+/// a host name is shown only if device-identity would show it. IP addresses are not serial numbers and stay.
 ///
 /// A path may itself be a token, so it is never shown. An `@` after the
 /// authority means a password with an unescaped `/`, `?` or `#` may have been
@@ -69,10 +77,46 @@ fn shown_url(url: &str) -> String {
     }
     // Everything before the last `@` of the authority is userinfo.
     let host = authority.rsplit('@').next().unwrap_or("");
-    if !is_scheme(scheme) || !is_host_port(host) || after.contains('@') {
+    if !is_scheme(scheme) || looks_like_serial(scheme) || !is_host_port(host) || after.contains('@')
+    {
         return unshown();
     }
+    let (name, port) = host_and_port(host);
+    if !host_may_be_shown(name) {
+        return format!("{scheme}://<host>{port}");
+    }
     format!("{scheme}://{host}")
+}
+
+/// `host:port` as `host` and `:port` (or nothing), after `is_host_port`.
+fn host_and_port(text: &str) -> (&str, &str) {
+    let end = match text.find(']') {
+        Some(bracket) if text.starts_with('[') => bracket.saturating_add(1),
+        _ => text.find(':').unwrap_or(text.len()),
+    };
+    text.split_at(end)
+}
+
+/// Would device-identity withhold `text` as a name? A text too long for it to
+/// see whole counts as one it would.
+fn looks_like_serial(text: &str) -> bool {
+    text.len() > MAX_TEXT_BYTES || admit_name(None, text).is_none()
+}
+
+fn host_may_be_shown(host: &str) -> bool {
+    if let Some(inside) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        // An IPv6 address, perhaps with a zone, which is a free name.
+        let (address, zone) = match inside.split_once('%') {
+            Some((address, zone)) => (address, Some(zone.strip_prefix("25").unwrap_or(zone))),
+            None => (inside, None),
+        };
+        return address.parse::<Ipv6Addr>().is_ok()
+            && zone.is_none_or(|zone| !looks_like_serial(zone));
+    }
+    // The check reads the letters and digits of the whole name as one, so a
+    // label that looks like a serial makes the whole look like one too: there
+    // is no need to go label by label.
+    host.parse::<Ipv4Addr>().is_ok() || !looks_like_serial(host)
 }
 
 fn is_scheme(text: &str) -> bool {

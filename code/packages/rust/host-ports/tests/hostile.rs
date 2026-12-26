@@ -284,7 +284,13 @@ fn a_shown_name_withholds_the_serial_however_the_id_spells_it() {
     for (id, name) in cases {
         assert_eq!(shown(id, name), None, "{id:?} {name}");
     }
-    assert_eq!(shown(&plain, "Box LP-800").as_deref(), Some("Box LP-800"));
+    // Alone: given as both names, its digits would add up across the two.
+    let usb = UsbFacts {
+        device_id: Some(DeviceIdBytes::new(plain.clone())),
+        name: Some(BoundedText::cut("Box LP-800")),
+        ..UsbFacts::default()
+    };
+    assert_eq!(usb.shown_name(), Some("Box LP-800"));
 }
 
 /// HP-P8's known cases: nothing after the authority, and nothing at all of a

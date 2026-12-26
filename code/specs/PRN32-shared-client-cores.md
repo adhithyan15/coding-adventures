@@ -261,7 +261,9 @@ characters, not shown by `Debug`), the IEEE 1284 device ID is a `DeviceIdBytes`
 and the status reply a `StatusBytes` (both bounded and hidden from `Debug`).
 `shown_name()` and `shown_manufacturer()` return nothing for a name that may
 identify the unit, by the device-identity check (DIO06), with or without a
-device ID. `Debug` of an HTTP request shows `scheme://host[:port]` at most.
+device ID, and neither is returned when the two read as one would be withheld.
+`Debug` of an HTTP request shows `scheme://host[:port]` at most, with `<host>`
+for a host name that the check would withhold (IP addresses stay).
 `expose_with_serial()` is the one escape hatch to raw bytes,
 for drivers that parse them. `Debug` of port calls and results shows written,
 read and journal bytes only as counts.
