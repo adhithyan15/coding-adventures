@@ -21,15 +21,15 @@
 
 mod support;
 
-use gallery_corpus::{CorpusError, Format, StoreError};
+use gallery_corpus::{CorpusError, Format, StoreError, Validity};
 use image_oracle::codec::{attempt, Attempt, MAX_REFUSAL_BYTES};
 use image_oracle::known::{MAX_KNOWN_BYTES, MAX_KNOWN_ROWS};
 use image_oracle::pnm::{self, PnmError};
 use image_oracle::relations::{determinism, prefixes, restart_twin};
 use image_oracle::{
-    check_corpus, compare, judge, tolerance_for, CheckKind, CommittedReference, CompareError,
-    Decoded, KnownError, KnownList, Metrics, Reference, ReferenceDecoder, ReferenceError, Refusal,
-    RunLimits, Tolerance, Verdict,
+    check_case, check_corpus, compare, judge, tolerance_for, CheckKind, CommittedReference,
+    CompareError, Decoded, KnownError, KnownList, Metrics, Reference, ReferenceDecoder,
+    ReferenceError, Refusal, RunLimits, Tolerance, Verdict,
 };
 use support::{clean, corpus_of, grey, one_case, Fixed, Scripted};
 
@@ -110,9 +110,13 @@ fn every_cell_of_the_verdict_table() {
         (true, ok(false), &none, Verdict::Inconclusive),
     ];
     for (supported, attempt, reference, expected) in cells {
-        assert_eq!(judge(supported, &attempt, reference, t, 100), expected);
+        let got = judge(supported, Validity::Known, &attempt, reference, t, 100);
+        assert_eq!(got, expected);
     }
-    assert_eq!(judge(true, &ok(false), &good, t, 1), Verdict::OverBudget);
+    assert_eq!(
+        judge(true, Validity::Known, &ok(false), &good, t, 1),
+        Verdict::OverBudget
+    );
     for verdict in [
         Verdict::Match,
         Verdict::Unsupported,
@@ -589,4 +593,77 @@ fn an_accepted_prefix_of_another_size_counts_as_the_largest_difference() {
         (finding.verdict, finding.detail()),
         (Verdict::FalseAccept, "bad=2 max=255 sum=0".to_string())
     );
+}
+
+/// Every cell for a file nobody has vouched for, whatever its headers suggest
+/// about support.
+#[test]
+fn a_file_of_unknown_validity_is_judged_by_what_both_decoders_say() {
+    let image = grey(2, 1, 7);
+    let ok = |value, damaged| {
+        Attempt::Ok(Decoded {
+            image: grey(2, 1, value),
+            damaged,
+        })
+    };
+    let refused = Attempt::Refused(Refusal::new("no"));
+    let nothing = Ok(Reference::Damaged);
+    let picture = Ok(Reference::DamagedImage(image.clone()));
+    let good = Ok(Reference::Image(image));
+    let t = tolerance_for(Format::Gif);
+    for supported in [true, false] {
+        for (attempt, reference, expected) in [
+            (refused.clone(), &nothing, Verdict::Rejected),
+            (refused.clone(), &picture, Verdict::Rejected),
+            (ok(7, false), &nothing, Verdict::FalseAccept),
+            (ok(7, true), &nothing, Verdict::Rejected),
+            (ok(7, false), &picture, Verdict::FalseAccept),
+            (ok(7, true), &picture, Verdict::Rejected),
+            (ok(9, false), &picture, Verdict::Mismatch),
+            (ok(9, true), &picture, Verdict::Mismatch),
+            (Attempt::Panicked, &picture, Verdict::Crash),
+            // A sound reference is judged as ever.
+            (ok(7, false), &good, Verdict::Match),
+            (ok(9, false), &good, Verdict::Mismatch),
+        ] {
+            let got = judge(supported, Validity::Unknown, &attempt, reference, t, 100);
+            assert_eq!(got, expected, "{supported} {attempt:?} {reference:?}");
+        }
+    }
+    // Known valid and supported: the reference is at fault, picture or not.
+    for attempt in [ok(7, true), ok(7, false), refused.clone()] {
+        let got = judge(true, Validity::Known, &attempt, &picture, t, 100);
+        assert_eq!(got, Verdict::Inconclusive);
+    }
+    // Known and unsupported keeps the old rule: no pixel comparison.
+    for (attempt, expected) in [
+        (ok(9, true), Verdict::Rejected),
+        (ok(9, false), Verdict::FalseAccept),
+        (refused, Verdict::Rejected),
+    ] {
+        let got = judge(false, Validity::Known, &attempt, &picture, t, 100);
+        assert_eq!(got, expected);
+    }
+}
+
+#[test]
+fn a_silent_accept_of_damaged_input_is_reported_as_such() {
+    let (store, manifest) = one_case();
+    let mut case = manifest.cases()[0].clone();
+    case.validity = Validity::Unknown;
+    let codec = Scripted::new(|_, _| clean(grey(2, 1, 7)));
+    for answer in [Reference::Damaged, Reference::DamagedImage(grey(2, 1, 7))] {
+        let reference = Fixed::new(Ok(answer));
+        let outcomes = check_case(
+            &case,
+            &manifest,
+            &store,
+            &[&codec],
+            &reference,
+            &KnownList::default(),
+            RunLimits::default(),
+        );
+        assert_eq!(outcomes[0].verdict, Verdict::FalseAccept);
+        assert_eq!(outcomes[0].detail, "silent accept of damaged input");
+    }
 }

@@ -29,7 +29,7 @@ use std::io::Write;
 use coding_adventures_sha256::sha256_hex;
 use gallery_corpus::archive::{for_each_window_member, for_each_zip_member, ArchiveLimits, Member};
 use gallery_corpus::structure::{inspect, Structure};
-use gallery_corpus::{read_bounded, ByteStore, Manifest, ManifestLimits, MemoryStore};
+use gallery_corpus::{read_bounded, ByteStore, Manifest, ManifestLimits, MemoryStore, Validity};
 use image_oracle::{check_case, CheckKind, CodecUnderTest, KnownList, ReferenceDecoder, RunLimits};
 
 /// Maximums of one sweep.
@@ -113,6 +113,14 @@ pub fn case_id(name: &str) -> String {
         .collect();
     let digest = sha256_hex(name.as_bytes());
     format!("{tail}_{}", digest.get(..8).unwrap_or_default())
+}
+
+/// Whether a name ends like a picture of a format the sweep reads.
+fn picture_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".jpg", ".jpeg", ".gif", ".png"]
+        .iter()
+        .any(|suffix| lower.ends_with(suffix))
 }
 
 #[derive(Default)]
@@ -211,8 +219,11 @@ impl Sweep<'_> {
             prefix_step: 1,
             max_prefixes,
         };
+        // Nobody vouches for a fetched file: its headers were read, no more.
+        let mut case = case.clone();
+        case.validity = Validity::Unknown;
         let outcomes = check_case(
-            case,
+            &case,
             manifest,
             &store,
             self.codecs,
@@ -300,7 +311,19 @@ impl Sweep<'_> {
                 for_each_zip_member(&bytes, &archive_limits, collect)
             };
             match listed {
-                Ok(left_out) => totals.ignored = totals.ignored.saturating_add(left_out),
+                Ok(left_out) => {
+                    totals.ignored = totals.ignored.saturating_add(left_out.others);
+                    // Too large to inflate, so its name is all there is to go
+                    // by: a picture fails the run, as a plain file would.
+                    for member in &left_out.oversized {
+                        if picture_name(member) {
+                            let label = format!("{name}!{member}");
+                            lost(totals, out, &label, "larger than the input limit")?;
+                        } else {
+                            totals.ignored = totals.ignored.saturating_add(1);
+                        }
+                    }
+                }
                 Err(error) => return lost(totals, out, name, &error.to_string()),
             }
             for member in &members {

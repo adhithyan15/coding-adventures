@@ -74,14 +74,33 @@ fn jpeg_pixels(bytes: &[u8]) -> u64 {
     largest
 }
 
-/// The `IHDR` chunk, which must come first: signature, length, type, then
-/// width and height.
+/// Every `IHDR` chunk up to `IEND`. It should come first, but the decoder
+/// takes it wherever it is, so the walk does not assume so. Each step moves at
+/// least twelve bytes on, which bounds it by the length of the file.
 fn png_pixels(bytes: &[u8]) -> u64 {
-    match bytes.get(16..24) {
-        Some(&[a, b, c, d, e, f, g, h]) => u64::from(u32::from_be_bytes([a, b, c, d]))
-            .saturating_mul(u64::from(u32::from_be_bytes([e, f, g, h]))),
-        _ => 0,
+    let mut largest = 0u64;
+    // The first chunk follows the eight-byte signature.
+    let mut at = 8usize;
+    while let Some(&[a, b, c, d, ref kind @ ..]) =
+        bytes.get(at..).and_then(|rest| rest.first_chunk::<8>())
+    {
+        if kind == b"IHDR" {
+            let size = bytes
+                .get(at.saturating_add(8)..)
+                .and_then(|data| data.first_chunk::<8>());
+            if let Some(&[e, f, g, h, i, j, k, l]) = size {
+                let width = u64::from(u32::from_be_bytes([e, f, g, h]));
+                let height = u64::from(u32::from_be_bytes([i, j, k, l]));
+                largest = largest.max(width.saturating_mul(height));
+            }
+        }
+        if kind == b"IEND" {
+            break;
+        }
+        let length = usize::try_from(u32::from_be_bytes([a, b, c, d])).unwrap_or(usize::MAX);
+        at = at.saturating_add(length).saturating_add(12);
     }
+    largest
 }
 
 /// The logical screen and every image descriptor.

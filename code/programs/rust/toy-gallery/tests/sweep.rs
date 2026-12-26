@@ -197,12 +197,17 @@ impl Setup {
     }
 }
 
+/// A picture too large to inflate fails the run, as a plain file would; other
+/// large members are only counted.
 #[test]
-fn an_archive_member_over_the_limit_is_counted_as_ignored() {
-    let mut setup = Setup::new(&[("c/z.zip", zip_of(&[("a.gif", &[7; 500])]))]);
+fn a_picture_in_an_archive_over_the_limit_fails_the_run() {
+    let files: &[(&str, &[u8])] = &[("A.GIF", &[7; 500]), ("notes.psd", &[7; 500])];
+    let mut setup = Setup::new(&[("c/z.zip", zip_of(files))]);
     setup.limits.max_input_bytes = 10;
     let (passed, out) = setup.run("c/z.zip\n");
     assert!(!passed && out.contains("files=0 ignored=1"), "{out}");
+    assert!(out.contains("unread=1"), "{out}");
+    assert!(out.contains("larger than the input limit\tFAIL"), "{out}");
 }
 
 #[test]
@@ -458,4 +463,44 @@ fn committed_fixtures_are_intact_and_never_crash_a_codec() {
         assert!(keys.contains(key), "{key}: {keys:?}");
     }
     assert!(ManifestLimits::default().max_cases >= count);
+}
+
+/// Nobody vouches for a fetched file, so a reference that calls it damaged is
+/// believed: refusing it passes, accepting it cleanly fails.
+#[test]
+fn a_fetched_file_the_reference_calls_damaged_is_not_a_broken_reference() {
+    let setup = Setup::new(&[("c/a.gif", gif(2, 2, 200))]);
+    let damaged = Fixed::new(|| Err(image_oracle::Refusal::new("damaged")));
+    for (codec, passes, expected) in [
+        (&damaged, true, "unexpected=0"),
+        (
+            &setup.codec,
+            false,
+            "pixels\tfalse-accept\tsilent accept of damaged input",
+        ),
+    ] {
+        let mut out = Vec::new();
+        let passed = Sweep {
+            store: &setup.store,
+            codecs: &[codec],
+            reference: &Damaged,
+            known: &setup.known,
+            required: BTreeSet::new(),
+            limits: setup.limits,
+        }
+        .run("c/a.gif\n", &mut out)
+        .unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(passed, passes, "{out}");
+        assert!(out.contains(expected), "{out}");
+    }
+}
+
+/// Says every file is damaged and gives no picture.
+struct Damaged;
+
+impl ReferenceDecoder for Damaged {
+    fn reference(&self, _: &Case, _: &[u8]) -> Result<Reference, ReferenceError> {
+        Ok(Reference::Damaged)
+    }
 }

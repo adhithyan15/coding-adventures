@@ -1,18 +1,23 @@
 //! Every check ends in exactly one verdict (IC19 section 2.1).
 //!
-//! | codec \ reference | image | damaged |
-//! |---|---|---|
-//! | pixels agree | `match` (or `false-refusal` if it flags damage) | |
-//! | pixels differ | `mismatch` | |
-//! | `Ok`, flags damage | | `rejected` |
-//! | `Ok`, clean | | `false-accept` |
-//! | refuses, mode supported | `false-refusal` | `rejected` |
-//! | refuses, mode unsupported | `unsupported` | `rejected` |
-//! | panics | `crash` | `crash` |
+//! | codec \ reference | image | damaged, no picture | damaged, with picture |
+//! |---|---|---|---|
+//! | `Ok`, pixels agree, clean | `match` | `false-accept` | `false-accept` |
+//! | `Ok`, pixels agree, flags damage | `false-refusal` | `rejected` | `rejected` |
+//! | `Ok`, pixels differ | `mismatch` | (as above) | `mismatch` |
+//! | refuses, mode supported | `false-refusal` | `rejected` | `rejected` |
+//! | refuses, mode unsupported | `unsupported` | `rejected` | `rejected` |
+//! | panics | `crash` | `crash` | `crash` |
+//!
+//! The two damaged columns assume the file's validity is unknown, or the case
+//! is unsupported. A supported case that is known to be valid makes them
+//! `inconclusive`: the reference must be wrong. Pixels are compared with a
+//! damaged picture only when validity is unknown.
 
 use crate::codec::Attempt;
 use crate::compare::{compare, CompareError, Tolerance};
 use crate::reference::{Reference, ReferenceError};
+use gallery_corpus::Validity;
 
 /// The outcome of one check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,6 +80,7 @@ impl Verdict {
 /// Judges one decode against the reference.
 pub fn judge(
     supported: bool,
+    validity: Validity,
     attempt: &Attempt,
     reference: &Result<Reference, ReferenceError>,
     tolerance: Tolerance,
@@ -90,7 +96,11 @@ pub fn judge(
         // A supported case is a valid file, known to be. A reference that
         // calls it damaged is broken or is judging something else, and must
         // never turn our refusal (or our own damage flag) into a pass.
-        (_, Reference::Damaged) if supported => Verdict::Inconclusive,
+        (_, Reference::Damaged | Reference::DamagedImage(_))
+            if supported && validity == Validity::Known =>
+        {
+            Verdict::Inconclusive
+        }
         (Attempt::Ok(decoded), reference) => {
             let pixels =
                 u64::from(decoded.image.width).saturating_mul(u64::from(decoded.image.height));
@@ -100,6 +110,17 @@ pub fn judge(
             match reference {
                 Reference::Damaged if decoded.damaged => Verdict::Rejected,
                 Reference::Damaged => Verdict::FalseAccept,
+                // What the reference recovered from a damaged file must be
+                // what we recovered, and we must say it was damaged.
+                Reference::DamagedImage(theirs)
+                    if validity == Validity::Unknown
+                        && !compare(&decoded.image, theirs)
+                            .is_ok_and(|metrics| tolerance.allows(&metrics)) =>
+                {
+                    Verdict::Mismatch
+                }
+                Reference::DamagedImage(_) if decoded.damaged => Verdict::Rejected,
+                Reference::DamagedImage(_) => Verdict::FalseAccept,
                 Reference::Image(theirs) => match compare(&decoded.image, theirs) {
                     Ok(metrics) if tolerance.allows(&metrics) => {
                         if decoded.damaged {
@@ -112,7 +133,7 @@ pub fn judge(
                 },
             }
         }
-        (_, Reference::Damaged) => Verdict::Rejected,
+        (_, Reference::Damaged | Reference::DamagedImage(_)) => Verdict::Rejected,
         (_, Reference::Image(_)) if supported => Verdict::FalseRefusal,
         (_, Reference::Image(_)) => Verdict::Unsupported,
     }

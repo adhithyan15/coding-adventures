@@ -69,6 +69,20 @@ pub struct Member {
     pub bytes: Vec<u8>,
 }
 
+/// File members that were not handed over.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Members stored in a way that is not read.
+    pub others: usize,
+    /// Names (untrusted) of members over `max_member_bytes`.
+    pub oversized: Vec<String>,
+}
+
+/// Compressed bytes read from one zip may total this many times its length.
+/// Honest members do not overlap, so their sum is below the length; entries
+/// that all point at the same data would otherwise inflate it again and again.
+const COMPRESSED_PER_ARCHIVE_BYTE: usize = 2;
+
 struct Budget<'a> {
     limits: &'a ArchiveLimits,
     members: usize,
@@ -94,32 +108,39 @@ impl Budget<'_> {
 }
 
 /// Calls `each` with every file member of a zip no larger than
-/// `max_member_bytes`; returns how many larger ones were left out.
+/// `max_member_bytes`; returns the larger ones that were left out.
 pub fn for_each_zip_member(
     data: &[u8],
     limits: &ArchiveLimits,
     each: &mut dyn FnMut(Member),
-) -> Result<usize, ArchiveError> {
+) -> Result<LeftOut, ArchiveError> {
     let reader = ZipReader::new(data).map_err(|_| ArchiveError::Malformed)?;
     let mut budget = Budget {
         limits,
         members: 0,
         total: 0,
     };
-    let mut left_out = 0usize;
+    let mut left_out = LeftOut::default();
+    let mut compressed = 0usize;
     for entry in reader.entries() {
         if entry.is_directory {
             continue;
         }
         let size = usize::try_from(entry.size).map_err(|_| ArchiveError::TooLarge)?;
         if budget.admit(size)? {
+            let packed =
+                usize::try_from(entry.compressed_size).map_err(|_| ArchiveError::TooLarge)?;
+            compressed = compressed.saturating_add(packed);
+            if compressed > data.len().saturating_mul(COMPRESSED_PER_ARCHIVE_BYTE) {
+                return Err(ArchiveError::TooLarge);
+            }
             let bytes = reader.read(entry).map_err(|_| ArchiveError::Member)?;
             each(Member {
                 name: entry.name.clone(),
                 bytes,
             });
         } else {
-            left_out = left_out.saturating_add(1);
+            left_out.oversized.push(entry.name.clone());
         }
     }
     Ok(left_out)
@@ -176,20 +197,25 @@ pub fn for_each_window_member(
     window: &[u8],
     limits: &ArchiveLimits,
     each: &mut dyn FnMut(Member),
-) -> Result<usize, ArchiveError> {
+) -> Result<LeftOut, ArchiveError> {
     let mut budget = Budget {
         limits,
         members: 0,
         total: 0,
     };
-    let (mut at, mut left_out) = (0usize, 0usize);
+    let (mut at, mut left_out) = (0usize, LeftOut::default());
     while let Some(member) = local(window, at) {
         at = member.next;
         if member.name.ends_with(b"/") {
             continue;
         }
-        if !budget.admit(member.size)? || !matches!(member.method, 0 | 8) {
-            left_out = left_out.saturating_add(1);
+        if !budget.admit(member.size)? {
+            let name = String::from_utf8_lossy(member.name).into_owned();
+            left_out.oversized.push(name);
+            continue;
+        }
+        if !matches!(member.method, 0 | 8) {
+            left_out.others = left_out.others.saturating_add(1);
             continue;
         }
         let bytes = if member.method == 0 {

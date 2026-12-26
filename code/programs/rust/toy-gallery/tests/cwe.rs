@@ -21,13 +21,13 @@
 
 mod support;
 
-use gallery_corpus::{ByteStore, StoreError};
-use image_oracle::{Decoded, Refusal};
+use gallery_corpus::{ByteStore, Format, StoreError};
+use image_oracle::{CodecUnderTest, Decoded, Refusal};
 use image_oracle_process::{ProcessOutput, ProcessRequest, ProcessRunner, RunError, Tool};
 use support::{corpus_dir, gif, picture, scratch, At, FakeHost, Fixed, Shelf};
 use toy_gallery::app::{ingest, thumbnail, GalleryLimits, GalleryStore, IngestError, Upload};
 use toy_gallery::cli::{run, ToolPaths};
-use toy_gallery::codecs::{Gif, Jpeg};
+use toy_gallery::codecs::{Gif, Jpeg, Png};
 use toy_gallery::host::{
     create_exclusive, open_for_read, read_regular_with, DirStore, SystemRunner,
 };
@@ -641,4 +641,39 @@ fn cwe_250_no_program_is_asked_for_unless_the_user_names_one() {
     assert_eq!(run(&args, &host, &mut out), 1, "{out:?}");
     assert!(host.tools.borrow().is_empty());
     assert!(host.shelf.calls.borrow().is_empty(), "check writes nothing");
+}
+
+/// The size guard must find `IHDR` even when it is not the first chunk: the
+/// decoder takes it wherever it is.
+#[test]
+fn cwe_789_a_png_size_behind_a_leading_chunk_is_still_guarded() {
+    let chunk = |name: &[u8], data: &[u8]| {
+        let length = u32::try_from(data.len()).unwrap().to_be_bytes();
+        let crc = zip::crc32(&[name, data].concat(), 0).to_be_bytes();
+        [&length[..], name, data, &crc].concat()
+    };
+    let header = [&[0, 1, 0, 0, 0, 1, 0, 0][..], &[8, 6, 0, 0, 0]].concat();
+    let text = chunk(b"tEXt", b"a\0b");
+    let file = [
+        b"\x89PNG\r\n\x1a\n".to_vec(),
+        text,
+        chunk(b"IHDR", &header),
+        chunk(b"IEND", b""),
+    ]
+    .concat();
+    assert_eq!(declared_pixels(Format::Png, &file), 1 << 32);
+    let codec = Png {
+        max_pixels: 1 << 24,
+    };
+    assert_eq!(
+        codec.decode(&file).unwrap_err().message(),
+        "declared size over the gallery limit"
+    );
+    // Every prefix, and a chunk length past the end, return.
+    for end in 0..file.len() {
+        let _ = declared_pixels(Format::Png, &file[..end]);
+    }
+    let mut huge = file.clone();
+    huge[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(declared_pixels(Format::Png, &huge), 0);
 }

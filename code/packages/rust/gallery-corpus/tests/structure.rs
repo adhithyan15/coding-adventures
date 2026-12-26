@@ -17,7 +17,7 @@
 mod support;
 
 use gallery_corpus::archive::{
-    for_each_window_member, for_each_zip_member, ArchiveError, ArchiveLimits, Member,
+    for_each_window_member, for_each_zip_member, ArchiveError, ArchiveLimits, LeftOut, Member,
 };
 use gallery_corpus::structure::{inspect, Structure};
 use gallery_corpus::Format;
@@ -379,7 +379,7 @@ fn zip_of(files: &[(&str, &[u8])], compress: bool) -> Vec<u8> {
     writer.finish()
 }
 
-type Walk = fn(&[u8], &ArchiveLimits, &mut dyn FnMut(Member)) -> Result<usize, ArchiveError>;
+type Walk = fn(&[u8], &ArchiveLimits, &mut dyn FnMut(Member)) -> Result<LeftOut, ArchiveError>;
 
 const WALKS: [Walk; 2] = [for_each_zip_member, for_each_window_member];
 
@@ -387,7 +387,7 @@ fn walk(
     walk: Walk,
     data: &[u8],
     limits: &ArchiveLimits,
-) -> (Result<usize, ArchiveError>, Vec<Member>) {
+) -> (Result<LeftOut, ArchiveError>, Vec<Member>) {
     let mut members = Vec::new();
     let result = walk(data, limits, &mut |m| members.push(m));
     (result, members)
@@ -400,7 +400,7 @@ fn members_come_out_as_they_went_in() {
         let zip = zip_of(&[("d/a", &text), ("b", b"xyz")], compress);
         for one in WALKS {
             let (result, members) = walk(one, &zip, &ArchiveLimits::default());
-            assert_eq!(result, Ok(0));
+            assert_eq!(result, Ok(LeftOut::default()));
             let names: Vec<&str> = members.iter().map(|m| m.name.as_str()).collect();
             assert_eq!(names, ["d/a", "b"]);
             assert_eq!(members[0].bytes, text);
@@ -438,7 +438,11 @@ fn cwe_409_a_small_archive_cannot_expand_without_limit() {
             max_member_bytes: 1000,
             ..ArchiveLimits::default()
         };
-        assert_eq!(walk(one, &zip, &small), (Ok(2), Vec::new()));
+        let left = LeftOut {
+            others: 0,
+            oversized: vec!["z".to_string(), "y".to_string()],
+        };
+        assert_eq!(walk(one, &zip, &small), (Ok(left), Vec::new()));
         let total = ArchiveLimits {
             max_total_bytes: 3 << 15,
             ..ArchiveLimits::default()
@@ -482,7 +486,11 @@ fn damaged_archives_are_refused() {
     let mut other = good;
     let at = other.windows(4).rposition(|w| w == b"PK\x03\x04").unwrap();
     other[at + 8] = 12;
-    assert_eq!(walk(for_each_window_member, &other, &limits).0, Ok(1));
+    let left = LeftOut {
+        others: 1,
+        oversized: Vec::new(),
+    };
+    assert_eq!(walk(for_each_window_member, &other, &limits).0, Ok(left));
     assert_eq!(crc32(b"hello", 0), 0x3610_A686);
     for error in [
         ArchiveError::Malformed,
@@ -508,4 +516,39 @@ fn cwe_248_mutated_archives_return() {
             let _ = walk(one, &changed, &ArchiveLimits::default());
         }
     }
+}
+
+/// Directory entries that all point at one member would inflate the same bytes
+/// once each, so the compressed bytes read are bounded by the archive's size.
+#[test]
+fn cwe_407_overlapping_entries_cannot_multiply_the_work() {
+    let base = zip_of(&[("a", &[5; 4000])], false);
+    let signature = |bytes: &[u8], tag: &[u8]| bytes.windows(4).position(|w| w == tag).unwrap();
+    let directory = signature(&base, b"PK\x01\x02");
+    let end = signature(&base, b"PK\x05\x06");
+    // The last directory record is the file's (the first is the folder's).
+    let file = base.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    let repeated = |times: usize| {
+        let records = base[file..end].repeat(times);
+        let mut zip = [&base[..file], &records].concat();
+        let mut tail = base[end..].to_vec();
+        let count = u16::try_from(times + usize::from(file != directory)).unwrap();
+        tail[8..10].copy_from_slice(&count.to_le_bytes());
+        tail[10..12].copy_from_slice(&count.to_le_bytes());
+        let size = u32::try_from(zip.len() - directory).unwrap();
+        tail[12..16].copy_from_slice(&size.to_le_bytes());
+        zip.extend(tail);
+        zip
+    };
+    let limits = ArchiveLimits::default();
+    let (result, members) = walk(for_each_zip_member, &repeated(1), &limits);
+    assert_eq!((result.is_ok(), members.len()), (true, 1));
+    let (result, members) = walk(for_each_zip_member, &repeated(100), &limits);
+    assert_eq!(result, Err(ArchiveError::TooLarge));
+    // Stopped once twice the archive had been read.
+    assert!(
+        members.len() <= 3 * repeated(100).len() / 4000,
+        "{}",
+        members.len()
+    );
 }

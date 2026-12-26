@@ -132,7 +132,14 @@ fn cwe_129_a_short_pixel_buffer_from_a_codec_is_not_indexed() {
     let reference = Ok(Reference::Image(grey(4, 4, 0)));
     let exact = tolerance_for(gallery_corpus::Format::Gif);
     assert_eq!(
-        judge(true, &attempt, &reference, exact, 99),
+        judge(
+            true,
+            gallery_corpus::Validity::Known,
+            &attempt,
+            &reference,
+            exact,
+            99
+        ),
         Verdict::Mismatch
     );
     assert!(compare(&grey(4, 4, 0), &grey(4, 4, 0)).is_ok());

@@ -16,8 +16,12 @@ use crate::pnm::{self, PnmError};
 pub enum Reference {
     /// An undamaged file with these pixels.
     Image(PixelContainer),
-    /// The reference reports damage, or rejects the file.
+    /// The reference reports damage, or rejects the file, and gives no
+    /// complete picture.
     Damaged,
+    /// The reference reports damage but still produced a picture of the
+    /// stated size (`djpeg` with warnings).
+    DamagedImage(PixelContainer),
 }
 
 /// Why the reference could not answer. Never read as agreement: the verdict is

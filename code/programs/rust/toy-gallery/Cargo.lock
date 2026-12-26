@@ -108,6 +108,7 @@ dependencies = [
  "gallery-corpus",
  "image-oracle",
  "pixel-container",
+ "zip",
 ]
 
 [[package]]

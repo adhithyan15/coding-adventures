@@ -15,6 +15,9 @@ A damaged-looking exit status is believed only if the same program, with the
 same arguments, still reads a known-good file; otherwise the reference is
 unavailable.
 
+A `djpeg` picture written with warnings (exit 2) is returned as
+`Reference::DamagedImage`.
+
 One named workaround, `giftext-empty-comment`, gives `giftext` alone a GIF
 without its empty comment extensions, which giflib 5.2.2 misreads (IC19 4.3).
 A second, `png-sbit`, gives `pngtopam` alone a PNG without its `sBIT` chunk,

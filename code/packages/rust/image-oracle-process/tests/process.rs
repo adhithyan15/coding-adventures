@@ -111,6 +111,7 @@ fn case(format: Format, width: u32, height: u32) -> Case {
         height,
         supported: true,
         twin: None,
+        validity: gallery_corpus::Validity::Known,
     }
 }
 
@@ -281,7 +282,21 @@ fn an_image_that_does_not_fit_its_screen_is_left_unjudged() {
 #[test]
 fn statuses_mean_what_the_table_says() {
     assert_eq!(jpeg(exit(1, b"")), Ok(Reference::Damaged));
-    assert_eq!(jpeg(exit(2, PPM)), Ok(Reference::Damaged));
+    // Warnings and a whole picture: the picture is kept.
+    assert!(matches!(
+        jpeg(exit(2, PPM)),
+        Ok(Reference::DamagedImage(image)) if image.data == [1, 2, 3, 255]
+    ));
+    // A cut-off or wrongly sized one is no picture, and nor is any output of a
+    // run that gave up.
+    for partial in [
+        &PPM[..PPM.len() - 1],
+        b"P6\n2 1\n255\n\x01\x02\x03\x04\x05\x06",
+        b"",
+    ] {
+        assert_eq!(jpeg(exit(2, partial)), Ok(Reference::Damaged));
+    }
+    assert_eq!(jpeg(exit(1, PPM)), Ok(Reference::Damaged));
     // Any of the three GIF programs may call the file damaged.
     assert_eq!(gif(exit(1, b"")), Ok(Reference::Damaged));
     let damaged = || exit(1, b"");
@@ -711,7 +726,8 @@ fn giftext_empty_comment_is_removed_for_giftext_only() {
 fn png_sbit_is_removed_for_pngtopam_only() {
     let chunk = |name: &[u8], data: &[u8]| {
         let length = u32::try_from(data.len()).unwrap().to_be_bytes();
-        [&length[..], name, data, b"CRC!"].concat()
+        let crc = zip::crc32(&[name, data].concat(), 0).to_be_bytes();
+        [&length[..], name, data, &crc].concat()
     };
     let signature = b"\x89PNG\r\n\x1a\n".to_vec();
     let sbit = chunk(b"sBIT", &[2, 2, 2]);
@@ -735,6 +751,13 @@ fn png_sbit_is_removed_for_pngtopam_only() {
         seen(&huge),
         [&signature[..], b"\xff\xff\xff\xffsBIT"].concat()
     );
+    // A wrong CRC, in the CRC or in the data, is damage: the chunk stays.
+    for at in [sbit.len() - 1, 8] {
+        let mut broken = sbit.clone();
+        broken[at] ^= 1;
+        let damaged = [&signature[..], &broken, &end].concat();
+        assert_eq!(seen(&damaged), damaged, "{at}");
+    }
     for same in [&without[..], b"", b"\x89PNG", &signature] {
         assert_eq!(seen(same), same);
     }

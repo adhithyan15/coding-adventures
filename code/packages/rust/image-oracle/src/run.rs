@@ -201,6 +201,7 @@ impl Run<'_> {
         let tolerance = tolerance_for(case.format);
         let verdict = judge(
             case.supported,
+            case.validity,
             &first,
             &reference,
             tolerance,
@@ -209,12 +210,18 @@ impl Run<'_> {
         let detail = match (&first, &reference) {
             (_, Err(error)) => error.to_string(),
             (Attempt::Refused(refusal), _) => refusal.message().to_string(),
-            (Attempt::Ok(decoded), Ok(Reference::Image(theirs))) => {
-                match compare(&decoded.image, theirs) {
-                    Ok(m) => format!("max={} sum={} samples={}", m.max, m.sum, m.samples),
-                    Err(error) => format!("{error:?}"),
-                }
+            (Attempt::Ok(_), Ok(Reference::Damaged | Reference::DamagedImage(_)))
+                if verdict == Verdict::FalseAccept =>
+            {
+                "silent accept of damaged input".to_string()
             }
+            (
+                Attempt::Ok(decoded),
+                Ok(Reference::Image(theirs) | Reference::DamagedImage(theirs)),
+            ) => match compare(&decoded.image, theirs) {
+                Ok(m) => format!("max={} sum={} samples={}", m.max, m.sum, m.samples),
+                Err(error) => format!("{error:?}"),
+            },
             (Attempt::Ok(_), Ok(Reference::Damaged)) => "reference reports damage".to_string(),
             (Attempt::Panicked, _) => "panic".to_string(),
         };

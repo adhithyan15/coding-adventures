@@ -102,6 +102,15 @@ fn harmless_warning(tool: Tool, stderr: &[u8]) -> bool {
     tool == Tool::PngImage && stderr == ICCP_SRGB_WARNING
 }
 
+/// How a tool that ran answered.
+enum Answer {
+    /// Exit 0 and nothing suspicious: its standard output.
+    Good(Vec<u8>),
+    /// It says the input is damaged. `djpeg` with warnings (exit 2) still
+    /// writes a picture, which is kept; every other case leaves this empty.
+    Damaged(Vec<u8>),
+}
+
 /// The programs that may be asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -307,13 +316,8 @@ fn composite(
 }
 
 impl<R: ProcessRunner> OracleReference<R> {
-    /// Run one tool. `Ok(None)` means it says the input is damaged.
-    fn ask(
-        &self,
-        tool: Tool,
-        input: &[u8],
-        max_stdout: usize,
-    ) -> Result<Option<Vec<u8>>, ReferenceError> {
+    /// Run one tool.
+    fn ask(&self, tool: Tool, input: &[u8], max_stdout: usize) -> Result<Answer, ReferenceError> {
         let output = self
             .runner
             .run(&ProcessRequest {
@@ -337,11 +341,15 @@ impl<R: ProcessRunner> OracleReference<R> {
             {
                 Err(ReferenceError::Warned)
             }
-            (_, Some(0)) => Ok(Some(output.stdout)),
+            (_, Some(0)) => Ok(Answer::Good(output.stdout)),
             (Tool::Djpeg, Some(1 | 2))
             | (Tool::GifText | Tool::GifImage | Tool::GifAlpha | Tool::PngImage, Some(1)) => {
                 self.control(tool)?;
-                Ok(None)
+                let picture = match (tool, output.status) {
+                    (Tool::Djpeg, Some(2)) => output.stdout,
+                    _ => Vec::new(),
+                };
+                Ok(Answer::Damaged(picture))
             }
             _ => Err(ReferenceError::Unavailable),
         }
@@ -384,14 +392,14 @@ impl<R: ProcessRunner> OracleReference<R> {
     fn gif(&self, input: &[u8], max_stdout: usize) -> Result<Reference, ReferenceError> {
         // `giftext-empty-comment`: see the `giftext` module.
         let listed = giftext::without_empty_comments(input);
-        let Some(text) = self.ask(Tool::GifText, &listed, MAX_GIFTEXT_BYTES)? else {
+        let Answer::Good(text) = self.ask(Tool::GifText, &listed, MAX_GIFTEXT_BYTES)? else {
             return Ok(Reference::Damaged);
         };
         let at = placement(&text).ok_or(ReferenceError::Unavailable)?;
-        let Some(colours) = self.ask(Tool::GifImage, input, max_stdout)? else {
+        let Answer::Good(colours) = self.ask(Tool::GifImage, input, max_stdout)? else {
             return Ok(Reference::Damaged);
         };
-        let Some(alphas) = self.ask(Tool::GifAlpha, input, max_stdout)? else {
+        let Answer::Good(alphas) = self.ask(Tool::GifAlpha, input, max_stdout)? else {
             return Ok(Reference::Damaged);
         };
         let parse =
@@ -421,8 +429,14 @@ impl<R: ProcessRunner> ReferenceDecoder for OracleReference<R> {
             .map_err(|_| ReferenceError::Size)?;
         let reference = match case.format {
             Format::Jpeg => match self.ask(Tool::Djpeg, input, max_stdout)? {
-                None => Reference::Damaged,
-                Some(out) => Reference::Image(
+                // Only a whole picture of the stated size counts as one.
+                Answer::Damaged(out) => match pnm::parse(&out, self.limits.max_pixels) {
+                    Ok(image) if (image.width, image.height) == (case.width, case.height) => {
+                        Reference::DamagedImage(image)
+                    }
+                    _ => Reference::Damaged,
+                },
+                Answer::Good(out) => Reference::Image(
                     pnm::parse(&out, self.limits.max_pixels).map_err(ReferenceError::Pnm)?,
                 ),
             },
@@ -430,8 +444,8 @@ impl<R: ProcessRunner> ReferenceDecoder for OracleReference<R> {
             // Without `sBIT`, which makes `pngtopam` rescale and warn.
             Format::Png => {
                 match self.ask(Tool::PngImage, &sbit::without_sbit(input), max_stdout)? {
-                    None => Reference::Damaged,
-                    Some(out) => Reference::Image(
+                    Answer::Damaged(_) => Reference::Damaged,
+                    Answer::Good(out) => Reference::Image(
                         pnm::parse(&out, self.limits.max_pixels).map_err(ReferenceError::Pnm)?,
                     ),
                 }

@@ -36,5 +36,5 @@ pub mod sources;
 pub mod store;
 pub mod structure;
 
-pub use manifest::{Case, CorpusError, Format, Manifest, ManifestError, ManifestLimits};
+pub use manifest::{Case, CorpusError, Format, Manifest, ManifestError, ManifestLimits, Validity};
 pub use store::{check_name, read_bounded, ByteStore, MemoryStore, StoreError};

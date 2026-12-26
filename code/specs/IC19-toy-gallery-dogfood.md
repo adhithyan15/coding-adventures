@@ -118,7 +118,28 @@ A supported case is a valid file, so a reference that calls it damaged is
 broken or merely warning. Such a case is `inconclusive`, which fails the run,
 whatever our decoder did: otherwise a reference that always fails would turn
 every refusal of ours into `rejected`. "Reference reports damage" can pass only
-for a case the manifest does not mark supported.
+for a case the manifest does not mark supported, or for a file of unknown
+validity (below).
+
+**Files of unknown validity.** A manifest case is known to be valid or not by
+whoever wrote it. A file the sweep fetched is not: its headers were read and
+nothing more, so "supported" is only a guess about its mode. The sweep marks
+such cases `Validity::Unknown`, and then:
+
+| Reference | We refuse | We return `Ok`, flag damage | We return `Ok`, clean |
+|---|---|---|---|
+| refuses or reports damage, no picture | `rejected` | `rejected` | `false-accept` |
+| reports damage, gives a whole picture | `rejected` | `rejected` if pixels agree, else `mismatch` | `false-accept` if pixels agree, else `mismatch` |
+
+A `false-accept` here is reported as "silent accept of damaged input". The only
+reference that gives a whole picture with damage is `djpeg` exit 2 whose output
+parses at the stated size. "We flag damage" is whatever the codec's API can
+say: the JPEG adapter on main cannot, and passes `decode_jpeg_detailed`'s
+warnings through once PR #23315 lands. Example (ianare `corrupted.jpg`):
+`djpeg` warns "premature end of data segment" and writes a whole picture. Main
+accepts it cleanly with different pixels (`mismatch`). The decoder of #23315
+flags it truncated and corrupt and is within tolerance, which is `rejected`
+once the adapter passes the flag. Committed-corpus cases are unaffected.
 
 ## 3. Oracles
 
@@ -171,7 +192,8 @@ rectangle, not the screen, so a first image that does not cover the screen will
 be reported as a mismatch; that is a decoder gap, not an oracle one.
 
 `djpeg` exit 1 (gave up) and exit 2 (decoded with warnings) both mean "the
-reference says damaged", never `inconclusive`. A file `djpeg -rgb` cannot
+reference says damaged", never `inconclusive`. A whole picture written with
+exit 2 is kept for files of unknown validity (section 2.1). A file `djpeg -rgb` cannot
 convert at all (CMYK, for example) therefore counts as damaged too.
 
 The same statuses also come from a tool that cannot run properly at all (a
@@ -417,7 +439,8 @@ What we compare against is what a browser shows, and browsers and libpng's
 default read path do not rescale by `sBIT`: libpng rescales only if the caller
 asks with `png_set_shift` (libpng manual), and Chromium's PNG decoder
 ([`png_image_decoder.cc`, 130.0.6723.58](https://github.com/chromium/chromium/blob/130.0.6723.58/third_party/blink/renderer/platform/image-decoders/png/png_image_decoder.cc))
-neither reads `sBIT` nor calls it.
+neither reads `sBIT` nor calls it. An `sBIT` chunk with a wrong CRC is left in
+place: that is damage, and the reference must see it.
 
 **Named excused warning: `iCCP: known incorrect sRGB profile`.** libpng
 recognises a few old sRGB profiles with bad header data and warns
@@ -578,6 +601,19 @@ After UI88 and a `files.open` that returns bytes.
 8. **raw.pixls.us:** not used; the network policy is not widened for it.
 
 ### What P0b built differently
+
+- **Pins.** `apt-tools.lock` also pins `libpng16-16t64` and `zlib1g`, which
+  decode for `pngtopam`; their versions are in every report with the tools'.
+- **Fetch redirects.** `fetch.sh` follows redirects but checks where the bytes
+  finally came from: the pinned URL itself, or Hugging Face's storage CDN
+  (`us.aws.cdn.hf.co`, `cas-bridge.xethub.hf.co`). Size and digests are still
+  checked.
+- **Archives.** The compressed bytes read from one zip are limited to twice its
+  length, so overlapping entries cannot multiply the work. A member over the
+  16 MiB input limit is not inflated; if its name ends like a picture
+  (`.jpg`, `.jpeg`, `.gif`, `.png`) it fails the run as a plain file would.
+  Other names are only counted: the art archives may hold large project files,
+  and without inflating a member its name is all there is to go by.
 
 - One command, `sweep`, both checks the files and counts structures; there is
   no separate profiling step.

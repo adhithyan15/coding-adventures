@@ -17,8 +17,14 @@ dest=$2
 [[ -f $manifest ]] || die "manifest not found"
 mkdir -p -- "$dest"
 
-# The only places bytes may come from.
+# The only URLs the manifest may name.
 allowed='^https://(zenodo\.org/api/records/[0-9]+/files/|files\.pythonhosted\.org/packages/|archive\.ubuntu\.com/ubuntu/pool/|huggingface\.co/datasets/nyuuzyou/OpenGameArt-CC0/resolve/[0-9a-f]{40}/)[A-Za-z0-9._/-]+$'
+
+# Hugging Face answers a pinned `resolve` URL with a redirect to its storage
+# CDN, so the address the bytes finally came from is checked too. These are the
+# only other hosts: the one observed today and the other name its storage has
+# used. A new one fails the run until it is reviewed and added here.
+redirected='^https://(us\.aws\.cdn\.hf\.co|cas-bridge\.xethub\.hf\.co)/'
 
 # One pinned git repository, read blob by blob: no checkout, so no hooks, filters
 # or symlinks. Git runs inside an empty directory of our own.
@@ -74,11 +80,14 @@ while IFS=$'\t' read -r corpus name size md5 sha256 offset license url extra || 
     range=()
     [[ $offset == - ]] || range=(--range "$offset-$((offset + size - 1))")
     # --retry honours Retry-After, which Hugging Face sends with its 429.
-    curl --fail --silent --show-error --location \
+    from=$(curl --fail --silent --show-error --location --max-redirs 5 \
       --proto '=https' --proto-redir '=https' \
       --retry 5 --retry-max-time 900 --connect-timeout 30 --max-time 900 \
       --max-filesize "$size" "${range[@]}" \
-      --output "$target.part" -- "$url" || die "download failed: $key"
+      --write-out '%{url_effective}' \
+      --output "$target.part" -- "$url") || die "download failed: $key"
+    # Not printed: a CDN address carries a signed token.
+    [[ $from == "$url" || $from =~ $redirected ]] || die "redirected to a host not allowed: $key"
     verify "$target.part" "$size" "$md5" "$sha256"
     mv -- "$target.part" "$target"
   fi

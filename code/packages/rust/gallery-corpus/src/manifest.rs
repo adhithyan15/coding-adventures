@@ -52,6 +52,17 @@ impl Format {
     }
 }
 
+/// Whether a file is known to be a good one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Validity {
+    /// Every case of a manifest: it was written by someone who knows. A
+    /// reference that calls such a file damaged is broken.
+    Known,
+    /// A file found in the wild, whose headers were read but which may be
+    /// damaged. A reference that calls it damaged is telling us something.
+    Unknown,
+}
+
 /// One corpus case.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Case {
@@ -75,6 +86,8 @@ pub struct Case {
     pub supported: bool,
     /// The restart-free encoding of the same picture, if there is one.
     pub twin: Option<String>,
+    /// [`Validity::Known`] for every case read from a manifest.
+    pub validity: Validity,
 }
 
 /// Maximums applied while reading a manifest and its files.
@@ -269,6 +282,7 @@ fn parse_line(line: usize, content: &str, limits: &ManifestLimits) -> Result<Cas
         return Err(bad("reference_sha256"));
     }
     Ok(Case {
+        validity: Validity::Known,
         id: id.to_string(),
         format: Format::parse(format).ok_or(bad("format"))?,
         input: input.to_string(),

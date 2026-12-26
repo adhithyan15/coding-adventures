@@ -49,6 +49,7 @@ fn reference_rows() {
             height,
             supported: true,
             twin: None,
+            validity: gallery_corpus::Validity::Known,
         };
         let oracle = OracleReference::new(Absent, ToolLimits::default());
         oracle.reference(&case, &vec![0; input]).unwrap_err()
