@@ -67,7 +67,10 @@
 //! function control can run off the end of is not compiled at all. Nor is one
 //! whose `ret`s are not all provably of the declared return kind, because
 //! compiled code converts the result to it. Nor is one that repeats a label
-//! name, which the interpreter and a backend could resolve differently.
+//! name, which the interpreter and a backend could resolve differently. Nor is
+//! one with an operand of a kind the interpreter does not read in that
+//! position (a string where it reads a value, a variable where it reads a
+//! string name), because CIR spells both as a name.
 //!
 //! # Did it run?
 //!
@@ -120,6 +123,7 @@ use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
 use crate::cir::CIRInstr;
 use crate::errors::{JITError, UnspecializableError};
+use crate::operand_kinds::operand_kind_mismatch;
 use crate::optimizer::CIROptimizer;
 use crate::report::{FunctionReport, JitReport, RefusalReason, TierLimit, JIT_REPORT_VERSION};
 use crate::specialise::{label_operand, specialise};
@@ -1057,6 +1061,17 @@ impl JITCore {
         };
 
         // After the backend, so that a function it refuses keeps its reason.
+        // Every instruction is checked, reachable or not: CIR has one
+        // spelling for a register and a name, so an operand of the wrong kind
+        // can mean something else compiled (see `operand_kinds`).
+        let mismatch = fn_.instructions.iter().find_map(|i| {
+            operand_kind_mismatch(i).map(|index| (i.op.clone(), index))
+        });
+        if let Some((op, index)) = mismatch {
+            self.refuse(fn_, RefusalReason::OperandKindMismatch { op, index }, t0);
+            return false;
+        }
+
         if !returns_declared_kind(fn_, &opt_cir) {
             self.refuse(fn_, RefusalReason::ReturnKindMismatch, t0);
             return false;

@@ -72,6 +72,12 @@ pub enum RefusalReason {
     /// fails a branch on it; the lift to CIR would turn a string into a name,
     /// so the function stays on the interpreter.
     MalformedLabel { op: String },
+    /// Operand `index` of an `op` is not of the kind the interpreter reads
+    /// there: a `Str` where it reads a value (or reads nothing), or anything
+    /// but the expected `Var` or `Str` where it reads a name. The lift to CIR
+    /// spells a string and a variable the same way, so the compiled code could
+    /// read the other one; the function stays on the interpreter.
+    OperandKindMismatch { op: String, index: usize },
     /// Two `label`s share a name. The interpreter jumps to the first; a
     /// backend that keeps one position per name need not agree, so the
     /// function stays on the interpreter.
