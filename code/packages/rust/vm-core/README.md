@@ -67,12 +67,18 @@ integer classification (`0–255 → "u8"`, `0–65535 → "u16"`, etc.).
 The standard dispatch covers the shared IIR: `const`/`mov`, arithmetic
 (`add`/`sub`/`mul`/`div`/`mod`/`neg`), bitwise (`and`/`or`/`xor`/`not`/`shl`/`shr`),
 all `cmp_*`, control flow (`label`/`jmp`/`jmp_if_*`/`ret`), registers
-(`load_reg`/`store_reg`), the flat memory ops (`load_mem`/`store_mem`), the **byte-tape
-ops** (`alloc_bytes`/`load_byte`/`store_byte` — a cell is `memory[base+idx]`, `store_byte`
-masks to a byte; this is how Brainfuck runs on the VM, v0.4.0), `call`/`call_builtin`, and
+(`load_reg`/`store_reg`), the flat memory ops (`load_mem`/`store_mem`), the **byte-buffer
+ops** (`alloc_bytes`/`load_byte`/`store_byte` — each buffer is distinct and has the
+requested length, `store_byte` keeps the low 8 bits), `call`/`call_builtin`, and
 `io_*`. Because dispatch is over the shared IIR, **any** frontend that lowers to it runs
 here unchanged — the matrix's six scalar languages all share this one interpreter
 (LANG-MATRIX Phase V).
+
+**Every out-of-range access is the trap `Trap.Bounds`**, never a silent `0`:
+flat memory is 65,536 bytes (`dispatch::FLAT_MEMORY_BYTES`), and byte buffers,
+arrays and object fields are checked against their own length. vm-core has no
+per-language limit; a front end with a smaller tape allocates a buffer of that
+size.
 
 The default dynamic builtin registry includes arithmetic (`+`, `-`, `*`),
 ordering (`<`, `<=`, `>`, `>=`), equality (`=`), the lisp-family equality

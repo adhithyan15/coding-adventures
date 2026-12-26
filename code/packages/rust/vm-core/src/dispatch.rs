@@ -61,6 +61,8 @@ pub struct DispatchCtx<'a> {
     /// Heap of bounds-checked arrays (LANG-FULL E5). Indexed by the array
     /// *handle* (`alloc_array`'s 0-based result). See [`crate::core::VMCore`].
     pub arrays: &'a mut Vec<Vec<Value>>,
+    /// The sized byte buffers `alloc_bytes` creates. See [`ByteBuffers`].
+    pub buffers: &'a mut ByteBuffers,
     /// The shared GC engine `gc_alloc`'d objects live on. See
     /// [`crate::core::VMCore`]'s `heap` field.
     pub heap: &'a mut gc_core::FlatHeap,
@@ -867,10 +869,58 @@ fn handle_store_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
     Ok(None)
 }
 
+// Flat memory (`load_mem` / `store_mem`) and the access rule ------------------
+//
+// Every memory access in the IIR is checked, and an access outside the thing
+// being accessed is the typed trap `Trap.Bounds`.  It is never a silent `0`
+// and never a silent write (LANG83; amendment A2 gives the per-op table).
+//
+// | op                       | valid addresses / indexes          |
+// |--------------------------|------------------------------------|
+// | `load_mem` `store_mem`   | `0 <= addr < FLAT_MEMORY_BYTES`    |
+// | `load_byte` `store_byte` | `0 <= idx < len` of that buffer    |
+// | `array_get` `array_set`  | `0 <= idx < len` of that array     |
+// | `field_load` `field_store` | `0 <= idx*8 < size` of that object |
+//
+// vm-core knows nothing about any source language's memory limit.  A front end
+// with a smaller tape says so in the module itself, by allocating a buffer of
+// that size with `alloc_bytes`; the buffer's own length is then the bound.
+
+/// Size of the flat memory `load_mem` and `store_mem` address (LANG83 A2).
+///
+/// An engine that keeps its own copy of flat memory (a JIT tier) must use this
+/// same size, or refuse the ops.
+pub const FLAT_MEMORY_BYTES: i64 = 65_536;
+
+/// Read `srcs[idx]` of `instr` as an integer (`Bool` counts as 0/1).
+///
+/// A float, string or reference used as an address or index is a type error.
+/// Reading it as `0` would silently turn a wrong program into an access of the
+/// first cell.
+fn int_operand(frame: &VMFrame, instr: &IIRInstr, idx: usize) -> Result<i64, VMError> {
+    let value = resolve_src(frame, &instr.srcs, idx)?;
+    value.as_i64().ok_or_else(|| VMError::TypeError {
+        expected: "integer".into(),
+        actual: value.iir_type_name().into(),
+        context: format!("{} operand {idx}", instr.op),
+    })
+}
+
+/// The address operand of a flat-memory op, range-checked.
+fn flat_address(frame: &VMFrame, instr: &IIRInstr) -> Result<i64, VMError> {
+    let addr = int_operand(frame, instr, 0)?;
+    if !(0..FLAT_MEMORY_BYTES).contains(&addr) {
+        return Err(trap(interpreter_ir::exception_kind::TRAP_BOUNDS));
+    }
+    Ok(addr)
+}
+
+/// `load_mem dest <- addr` — read one flat-memory cell.  A cell that was never
+/// written reads `0`; an address outside the memory traps.
 fn handle_load_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let addr = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0)
+        flat_address(frame, instr)?
     };
     let value = ctx.memory.get(&addr).cloned().unwrap_or(Value::Int(0));
     if let Some(dest) = &instr.dest {
@@ -879,10 +929,11 @@ fn handle_load_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Val
     Ok(Some(value))
 }
 
+/// `store_mem addr, val` (no dest) — write one flat-memory cell.
 fn handle_store_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (addr, value) = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let addr = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
+        let addr = flat_address(frame, instr)?;
         let value = resolve_src(frame, &instr.srcs, 1)?;
         (addr, value)
     };
@@ -1134,75 +1185,132 @@ fn handle_print_str(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
     Ok(None)
 }
 
-// Byte-tape memory (the shared-IIR byte buffer) ----------------------------
+// Byte buffers (the shared-IIR byte tape) ------------------------------------
 //
-// `alloc_bytes` / `load_byte` / `store_byte` are the lowered byte-tape ops that
-// `lang-aot::lower_brainfuck_for_aot` rewrites Brainfuck's tape into — the same
-// ops every code-gen backend grew (LLVM `@calloc`+`getelementptr`, wasm linear
-// memory, JVM `byte[]`, CLR `unsigned int8[]`). The VM implements them over its
-// existing flat `memory` address space (the same `HashMap<i64, Value>` that
-// `load_mem`/`store_mem` use): a tape cell is the entry at `base + idx`, default
-// `Int(0)` (Brainfuck's zero-cell convention). Byte width lives only at the tape
-// boundary — `store_byte` masks the value to 8 bits (the cell wrap-around
-// `255 + 1 == 0`), `load_byte` returns the masked cell — so the surrounding
-// arithmetic stays plain machine-word `Int`. Generic: any frontend that emits
-// these ops runs unchanged.
+// `alloc_bytes` / `load_byte` / `store_byte` are the ops that
+// `lang-aot::lower_brainfuck_for_aot` rewrites a tape into — the same ops every
+// code-gen backend grew (LLVM `@calloc`+`getelementptr`, wasm linear memory,
+// JVM `byte[]`, CLR `unsigned int8[]`).  Each `alloc_bytes` makes a new, zeroed
+// buffer with its own length, and every access is checked against that length.
+// Buffers are separate from flat memory, so a write through one can never be
+// read back through `load_mem`.
+//
+// Byte width lives only at the buffer boundary — `store_byte` keeps the low
+// 8 bits (the cell wrap-around `255 + 1 == 0`) and `load_byte` returns them
+// unsigned — so the surrounding arithmetic stays plain machine-word `Int`.
 
-/// `alloc_bytes dest <- size` — allocate a byte tape and bind `dest` to its base
-/// address. The base is `0`: each function allocates exactly one tape (the BF
-/// frontend emits a single `alloc_bytes`), and the cells live as sparse entries
-/// in `memory` keyed by `base + idx`, so nothing is pre-filled — an untouched
-/// cell reads `0`. `size` is advisory; the sparse map grows on demand, bounded by
-/// `max_memory_entries` (the `store_byte` cap below).
-fn handle_alloc_bytes(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
-    let base = Value::Int(0);
-    if let Some(dest) = &instr.dest {
-        ctx.frames
-            .last_mut()
-            .ok_or_else(|| VMError::Custom("no frame".into()))?
-            .assign(dest, base.clone())?;
-    }
-    Ok(Some(base))
+/// Every byte buffer of one VM.
+///
+/// A program refers to a buffer by an integer *handle*: `1` for the first
+/// buffer, `2` for the second, and so on.  `0` is never a buffer, so a zeroed
+/// register or an `Int(0)` nil is caught as `Trap.Null`.
+///
+/// Like arrays, buffers are never freed, so the number of buffers is capped by
+/// `max_memory_entries` and their total size by `max_gc_heap_bytes`.
+#[derive(Debug, Default)]
+pub struct ByteBuffers {
+    blocks: Vec<Vec<u8>>,
+    /// Sum of the lengths of all `blocks`, kept so the cap check is O(1).
+    total_bytes: usize,
 }
 
-/// `load_byte dest <- base, idx` — read one tape cell, unsigned (0..=255). Reads
-/// `memory[base + idx]` (default `Int(0)`) and masks to a byte. The VM analog of
-/// wasm `i32.load8_u` / CLR `ldelem.u1` / JVM `baload`+mask / LLVM `load i8`+`zext`.
-fn handle_load_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
-    let addr = {
+impl ByteBuffers {
+    /// Allocate `len` zero bytes and return the new buffer's handle.
+    fn alloc(&mut self, len: usize, max_count: usize, max_bytes: usize) -> Result<i64, VMError> {
+        if self.blocks.len() >= max_count {
+            return Err(VMError::Custom(format!(
+                "byte buffer count exceeds the {max_count} allocation cap"
+            )));
+        }
+        let total = self.total_bytes.saturating_add(len);
+        if total > max_bytes {
+            return Err(VMError::Custom(format!(
+                "byte buffer length {len} would exceed the {max_bytes} total-byte cap (live: {})",
+                self.total_bytes
+            )));
+        }
+        self.blocks.push(vec![0; len]);
+        self.total_bytes = total;
+        Ok(self.blocks.len() as i64)
+    }
+
+    /// The byte at `handle[idx]`, after the checks in LANG83 A2's order: a null
+    /// handle (`Trap.Null`), a value that is no buffer (type error), then the
+    /// index against this buffer's length (`Trap.Bounds`).
+    fn byte_mut(&mut self, handle: &Value, idx: i64) -> Result<&mut u8, VMError> {
+        use interpreter_ir::exception_kind::{TRAP_BOUNDS, TRAP_NULL};
+        if matches!(handle, Value::Null | Value::Int(0)) {
+            return Err(trap(TRAP_NULL));
+        }
+        let block = match handle {
+            Value::Int(h) => usize::try_from(*h)
+                .ok()
+                .and_then(|h| h.checked_sub(1))
+                .and_then(|slot| self.blocks.get_mut(slot)),
+            _ => None,
+        };
+        let block = block.ok_or_else(|| VMError::TypeError {
+            expected: "byte buffer".into(),
+            actual: handle.iir_type_name().into(),
+            context: "byte access".into(),
+        })?;
+        // `try_from`, not `as`: on a 32-bit target `idx as usize` would turn
+        // `1 << 32` into cell 0.
+        usize::try_from(idx)
+            .ok()
+            .and_then(|i| block.get_mut(i))
+            .ok_or_else(|| trap(TRAP_BOUNDS))
+    }
+}
+
+/// `alloc_bytes dest <- size` — allocate `size` zero bytes and bind `dest` to
+/// the new buffer's handle.  A negative size traps `Trap.Bounds`.
+fn handle_alloc_bytes(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    let size = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let base = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
-        let idx = resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0);
-        base.wrapping_add(idx)
+        int_operand(frame, instr, 0)?
     };
-    let cell = ctx.memory.get(&addr).and_then(|v| v.as_i64()).unwrap_or(0) & 0xFF;
-    let value = Value::Int(cell);
+    if size < 0 {
+        return Err(trap(interpreter_ir::exception_kind::TRAP_BOUNDS));
+    }
+    // A size that does not fit `usize` saturates, and the byte cap refuses it.
+    let len = usize::try_from(size).unwrap_or(usize::MAX);
+    let handle = ctx.buffers.alloc(len, ctx.max_memory_entries, ctx.max_gc_heap_bytes)?;
+    let value = Value::Int(handle);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, value.clone())?;
     }
     Ok(Some(value))
 }
 
-/// `store_byte base, idx, val` (no dest) — write the low byte of `val` into
-/// `memory[base + idx]`. The mask to 8 bits is Brainfuck's cell wrap-around. The
-/// VM analog of wasm `i32.store8` / CLR `stelem.i1` / JVM `bastore` / LLVM
-/// `trunc i8`+`store`. Reuses `store_mem`'s memory-entry cap.
-fn handle_store_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
-    let (addr, value) = {
+/// `load_byte dest <- buf, idx` — read one byte, unsigned (0..=255).  The VM
+/// analog of wasm `i32.load8_u` / CLR `ldelem.u1` / JVM `baload`+mask / LLVM
+/// `load i8`+`zext`.
+fn handle_load_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    let (handle, idx) = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let base = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
-        let idx = resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0);
-        let val = resolve_src(frame, &instr.srcs, 2)?.as_i64().unwrap_or(0) & 0xFF;
-        (base.wrapping_add(idx), Value::Int(val))
+        (resolve_src(frame, &instr.srcs, 0)?, int_operand(frame, instr, 1)?)
     };
-    // Same cap as `store_mem`: a loop storing to distinct cells could otherwise
-    // grow the HashMap without bound and OOM the process.
-    if !ctx.memory.contains_key(&addr) && ctx.memory.len() >= ctx.max_memory_entries {
-        return Err(VMError::Custom(format!(
-            "memory entry limit {} exceeded", ctx.max_memory_entries
-        )));
+    let value = Value::Int(i64::from(*ctx.buffers.byte_mut(&handle, idx)?));
+    if let Some(dest) = &instr.dest {
+        ctx.frames.last_mut().unwrap().assign(dest, value.clone())?;
     }
-    ctx.memory.insert(addr, value);
+    Ok(Some(value))
+}
+
+/// `store_byte buf, idx, val` (no dest) — write the low byte of `val`.  The VM
+/// analog of wasm `i32.store8` / CLR `stelem.i1` / JVM `bastore` / LLVM
+/// `trunc i8`+`store`.
+fn handle_store_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+    let (handle, idx, val) = {
+        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        (
+            resolve_src(frame, &instr.srcs, 0)?,
+            int_operand(frame, instr, 1)?,
+            int_operand(frame, instr, 2)?,
+        )
+    };
+    *ctx.buffers.byte_mut(&handle, idx)? = (val & 0xFF) as u8;
     Ok(None)
 }
 
@@ -1226,7 +1334,7 @@ fn handle_alloc_array(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
             .ok_or_else(|| VMError::Custom("alloc_array count must be an integer".into()))?
     };
     if count < 0 {
-        return Err(VMError::Custom(format!("alloc_array negative count {count}")));
+        return Err(trap(interpreter_ir::exception_kind::TRAP_BOUNDS));
     }
     // Make `max_memory_entries` a true **aggregate** ceiling for array storage,
     // so neither a single huge `alloc_array i64::MAX` nor a loop allocating many
@@ -1241,7 +1349,10 @@ fn handle_alloc_array(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
         )));
     }
     let live_elems: usize = ctx.arrays.iter().map(|a| a.len()).sum();
-    if live_elems.saturating_add(count as usize) > ctx.max_memory_entries {
+    // Saturate rather than truncate on a 32-bit target, so a huge count is
+    // refused by the cap instead of becoming a small array.
+    let len = usize::try_from(count).unwrap_or(usize::MAX);
+    if live_elems.saturating_add(len) > ctx.max_memory_entries {
         return Err(VMError::Custom(format!(
             "array length {count} would exceed the {} total-element cap (live: {live_elems})",
             ctx.max_memory_entries
@@ -1256,7 +1367,7 @@ fn handle_alloc_array(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
     };
     reserve_nil_handle(ctx);
     let handle = ctx.arrays.len() as i64;
-    ctx.arrays.push(vec![default; count as usize]);
+    ctx.arrays.push(vec![default; len]);
     let value = Value::Int(handle);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, value.clone())?;
@@ -1583,11 +1694,11 @@ fn decode_field_word(word: i64) -> Result<Value, VMError> {
 ///
 /// The checks run in this order; the first that fails decides the trap:
 ///
-/// | step | condition                                  | trap on failure            |
+/// | step | condition                                  | error on failure           |
 /// |------|--------------------------------------------|----------------------------|
-/// | 1    | `idx >= 0` and `idx` fits in a `usize`     | negative / too-large index |
+/// | 1    | `idx >= 0` and `idx` fits in a `usize`     | `Trap.Bounds`              |
 /// | 2    | `obj` is exactly a live block's base       | not the base address       |
-/// | 3    | `idx*8 + 8 <= size`                        | out of bounds              |
+/// | 3    | `idx*8 + 8 <= size`                        | `Trap.Bounds`              |
 ///
 /// The not-a-base trap deliberately does **not** print `obj`'s address: VM
 /// errors can reach whoever supplied the program or the host arguments, and a
@@ -1603,16 +1714,15 @@ fn checked_field_offset(
     obj: gc_core::HeapRef,
     idx: i64,
 ) -> Result<usize, VMError> {
+    let out_of_bounds = || trap(interpreter_ir::exception_kind::TRAP_BOUNDS);
     if idx < 0 {
-        return Err(VMError::Custom(format!("{op}: negative index {idx}")));
+        return Err(out_of_bounds());
     }
     // `idx as usize` would silently truncate on a 32-bit target (wasm32, for
     // one): `idx = 1 << 32` would become word 0 and pass the bounds check as a
     // different field than the program asked for. `try_from` refuses instead.
     // On 64-bit targets every non-negative `i64` fits, so this never fires there.
-    let idx_words = usize::try_from(idx).map_err(|_| {
-        VMError::Custom(format!("{op}: index {idx} does not fit in this target's address width"))
-    })?;
+    let idx_words = usize::try_from(idx).map_err(|_| out_of_bounds())?;
     let size = heap.payload_size_at_base(obj.addr()).ok_or_else(|| {
         VMError::Custom(format!(
             "{op}: HeapRef is not the base address of a live heap object \
@@ -1621,9 +1731,7 @@ fn checked_field_offset(
     })?;
     let byte_off = idx_words.saturating_mul(8);
     if byte_off.saturating_add(8) > size {
-        return Err(VMError::Custom(format!(
-            "{op}: index {idx} out of bounds for a {size}-byte object"
-        )));
+        return Err(out_of_bounds());
     }
     Ok(byte_off)
 }
@@ -1940,7 +2048,7 @@ fn handle_array_get(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
         (h, i)
     };
     let arr = array_ref(ctx, handle)?;
-    let value = bounds_checked(arr, idx, "array_get")?.clone();
+    let value = bounds_checked(arr, idx)?.clone();
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, value.clone())?;
     }
@@ -1961,7 +2069,7 @@ fn handle_array_set(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
     // Bounds-check before mutating.
     {
         let arr = array_ref(ctx, handle)?;
-        bounds_checked(arr, idx, "array_set")?;
+        bounds_checked(arr, idx)?;
     }
     ctx.arrays[handle as usize][idx as usize] = val;
     Ok(None)
@@ -1976,14 +2084,13 @@ fn array_ref<'c>(ctx: &'c DispatchCtx, handle: i64) -> Result<&'c Vec<Value>, VM
         .ok_or_else(|| VMError::Custom(format!("invalid array handle {handle}")))
 }
 
-/// Range-check `idx` against `arr` and return the element reference, or a trap.
-fn bounds_checked<'c>(arr: &'c [Value], idx: i64, op: &str) -> Result<&'c Value, VMError> {
-    if idx < 0 || idx as usize >= arr.len() {
-        return Err(VMError::Custom(format!(
-            "{op}: index {idx} out of bounds for array of length {}", arr.len()
-        )));
-    }
-    Ok(&arr[idx as usize])
+/// Range-check `idx` against `arr` and return the element reference, or
+/// `Trap.Bounds`.
+fn bounds_checked(arr: &[Value], idx: i64) -> Result<&Value, VMError> {
+    usize::try_from(idx)
+        .ok()
+        .and_then(|i| arr.get(i))
+        .ok_or_else(|| trap(interpreter_ir::exception_kind::TRAP_BOUNDS))
 }
 
 // Function calls ------------------------------------------------------------

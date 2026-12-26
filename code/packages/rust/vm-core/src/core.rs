@@ -75,7 +75,7 @@
 use std::collections::HashMap;
 use interpreter_ir::module::IIRModule;
 use crate::builtins::BuiltinRegistry;
-use crate::dispatch::{run_dispatch_loop, DispatchCtx, JitHandlerMap, OpcodeHandler};
+use crate::dispatch::{run_dispatch_loop, ByteBuffers, DispatchCtx, JitHandlerMap, OpcodeHandler};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
 use crate::profiler::VMProfiler;
@@ -181,8 +181,12 @@ pub struct VMCore {
     /// the representation-agnostic IIR array — the managed backends use a native
     /// array, the static backends a length-prefixed flat block, but the VM keeps
     /// it simplest with a per-allocation `Vec` so distinct arrays never alias
-    /// (unlike the single Brainfuck byte-tape, which is one flat space).
+    /// (byte buffers, in `buffers`, work the same way).
     arrays: Vec<Vec<Value>>,
+
+    /// The sized byte buffers `alloc_bytes` creates, each with its own length.
+    /// See [`crate::dispatch::ByteBuffers`].
+    buffers: ByteBuffers,
 
     /// The shared GC engine (`gc-core`'s `FlatHeap`) `gc_alloc`'d objects live
     /// on. This is a real, per-`VMCore` collector instance — not a C-ABI
@@ -342,6 +346,7 @@ impl VMCore {
             memory: HashMap::new(),
             globals: HashMap::new(),
             arrays: Vec::new(),
+            buffers: ByteBuffers::default(),
             heap,
             pair_kind,
             gc_object_count: 0,
@@ -513,6 +518,7 @@ impl VMCore {
             memory: &mut self.memory,
             globals: &mut self.globals,
             arrays: &mut self.arrays,
+            buffers: &mut self.buffers,
             heap: &mut self.heap,
             pair_kind: self.pair_kind,
             gc_object_count: &mut self.gc_object_count,
@@ -597,6 +603,7 @@ impl VMCore {
             memory: &mut self.memory,
             globals: &mut self.globals,
             arrays: &mut self.arrays,
+            buffers: &mut self.buffers,
             heap: &mut self.heap,
             pair_kind: self.pair_kind,
             gc_object_count: &mut self.gc_object_count,
@@ -1647,7 +1654,7 @@ mod tests {
     }
 
     /// An untouched tape cell reads `0` (Brainfuck's zero-cell convention): the
-    /// sparse `memory` map has no entry, so `load_byte` returns the default.
+    /// buffer is zeroed when it is allocated.
     #[test]
     fn untouched_byte_tape_cell_reads_zero() {
         let fn_ = IIRFunction::new(
