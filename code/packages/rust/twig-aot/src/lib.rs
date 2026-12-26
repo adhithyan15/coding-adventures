@@ -4224,10 +4224,10 @@ fn default_any_to_i64(func: &mut IIRFunction) {
 ///  0. `lower_global_io` — converts `call_builtin "global_set"` /
 ///     `"global_get"` to `global_store` / `global_load` (LANG39).
 ///     Must run first so the const-string look-back can see all instructions.
-///  0a-string. `lower_string_literals_for_aot` — converts E4 literal-output
-///     `str_const` + `print_str` into existing native heap-byte I/O
-///     (`alloc_bytes`, `store_byte`, and `call_builtin "print_string"`) and
-///     folds direct literal `str_len` to an integer constant.
+///  0a-string. `lower_string_literals_for_aot` — converts E4 `str_const` into
+///     native heap bytes (`alloc_bytes`, `store_byte`) and folds direct literal
+///     `str_len` to an integer constant.  (Printing was already lowered to
+///     host byte ops by `lower_core_io`.)
 ///  0b. `strip_dead_string_consts` — removes `const %n = Var("name")`
 ///     instructions that are now dead after step 0.  Without this pass,
 ///     `aot_specialise` converts them to `const_str` which the ARM64 backend

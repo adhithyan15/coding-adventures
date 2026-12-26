@@ -33,14 +33,9 @@
  * | Symbol                | Purpose                                      |
  * |-----------------------|----------------------------------------------|
  * | `__twig_print_i64`    | Print a signed 64-bit integer + newline.     |
- * | `__twig_write_i64`    | LANG83: print a signed 64-bit integer, no newline. |
  * | `__twig_f64_digits`   | LANG83 PR7b `f64_digits`: shortest round-trip significand D. |
  * | `__twig_f64_exp10`    | LANG83 PR7b `f64_exp10`: exponent of D's leading digit.      |
  * | `__twig_trap`         | LANG83: flush stdout, report the trap kind on stderr, abort. |
- * | `__twig_putchar`      | Write one byte to stdout.                    |
- * | `__twig_getchar`      | Read one byte from stdin (-1 on EOF).        |
- * | `__twig_print_string` | Write `len` bytes from `ptr` to stdout.      |
- * | `__twig_input_i64`    | Read a line and parse it as a signed int64.  |
  * | `__twig_exit`         | Terminate the program with the given code.   |
  * | `__twig_str_eq`       | LANG-STR-RT: byte-equal two length-prefixed strings. |
  * | `__twig_str_len`      | E4-dyn: byte length of a length-prefixed string.     |
@@ -51,6 +46,10 @@
  * | `__twig_str_index`    | E4-dyn: byte at index i (0..255); traps              |
  * |                       | `Trap.Bounds` out of range (LANG83 PR5a).            |
  * | `__twig_str_cmp`      | E4-dyn: lexicographic byte compare → -1 / 0 / 1.     |
+ *
+ * I/O (LANG108): a program reads and writes through `__twig_host_read_byte`
+ * and `__twig_host_write_byte` only (plus `__twig_print_i64` for the `io_out`
+ * port op).  Every richer form is lowered onto them before code generation.
  *
  * Adding new runtime helpers
  * ─────────────────────────
@@ -129,20 +128,6 @@ void __twig_print_i64(int64_t val) {
     twig_runtime_ensure_stdout_binary();
     printf("%lld\n", (long long)val);
     fflush(stdout);
-}
-
-/* __twig_write_i64 — LANG83 `write_i64`: a signed 64-bit integer in decimal,
- * with NO newline (Perl `print`, Python `print(x, end="")`).
- *
- * Same `FILE *` as `__twig_print_i64` / `__twig_putchar` /
- * `__twig_print_string`, so mixed output is one ordered stream. Like
- * `__twig_putchar` (and unlike `__twig_print_i64`) it does not flush per call:
- * a no-newline writer is typically called in a loop, and every exit path
- * flushes — normal `exit`, and `__twig_trap` below.
- */
-void __twig_write_i64(int64_t val) {
-    twig_runtime_ensure_stdout_binary();
-    printf("%lld", (long long)val);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -454,87 +439,11 @@ void __twig_trap(int32_t kind_id) {
     abort();
 }
 
-/* __twig_putchar — write one byte to stdout.
- *
- * The argument is an `int32_t` so the calling convention is unambiguous
- * across ABIs (32-bit ints are passed in the low half of the same arg
- * register on every supported target).  Only the low 8 bits are written;
- * higher bits are ignored.
- *
- * Note: no fflush — hot loops (`+++++.`) that emit many bytes would be
- * unbearably slow with a per-byte flush.  Callers that need synchronous
- * output should follow up with their own flush helper (TBD; not in V1).
- */
-void __twig_putchar(int32_t c) {
-    twig_runtime_ensure_stdout_binary();
-    fputc((unsigned char)c, stdout);
-}
-
-/* __twig_getchar — read one byte from stdin.
- *
- * Returns the byte zero-extended to an `int32_t`, or -1 on EOF / error.
- * The -1 sentinel matches the C standard `getchar()` so existing BF
- * programs that loop on `,` semantics work without modification.
- */
-int32_t __twig_getchar(void) {
-    int c = fgetc(stdin);
-    return (int32_t)c;
-}
-
-/* __twig_print_string — write `len` bytes from `ptr` to stdout.
- *
- * The frontend supplies the byte length explicitly; this helper does NOT
- * null-terminate or scan for `\0`, so it is safe with string slices that
- * contain embedded NULs.  Returns nothing; `fwrite` errors are silently
- * swallowed (matches the LANG40 `print_i64` behaviour — V1 is permissive).
- *
- * Null pointer or zero length is a no-op.
- */
-void __twig_print_string(const char *s, int64_t len) {
-    twig_runtime_ensure_stdout_binary();
-    if (s != NULL && len > 0) {
-        fwrite(s, 1, (size_t)len, stdout);
-    }
-}
-
-/* Peek through the same stdio stream consumed by input_i64. ISO C guarantees
- * one byte of pushback, so repeated peeks leave the next field intact. EOF is
- * sticky until more input is supplied; no field value is synthesized here. */
-int64_t __twig_input_more(void) {
-    int c = fgetc(stdin);
-    if (c == EOF) return 0;
-    if (ungetc(c, stdin) == EOF) abort();
-    return 1;
-}
-
-/* __twig_input_i64 — read one line from stdin and parse a signed int64.
- *
- * Reads up to 63 bytes plus the terminating NUL into a stack buffer,
- * then calls `sscanf(... "%lld" ...)` on the result.  On parse failure
- * or EOF, returns 0.  This matches the spec's "V1 is intentionally
- * permissive — security-hardened input parsing is a follow-up".
- *
- * The fixed-size stack buffer protects against unbounded input; if the
- * user types more than 63 characters, the remainder stays in the stdio
- * buffer and is consumed on the next call (or by the program's exit).
- */
-int64_t __twig_input_i64(void) {
-    char buf[64];
-    if (fgets(buf, sizeof(buf), stdin) == NULL) {
-        return 0;
-    }
-    long long v = 0;
-    /* sscanf returns the number of successfully-parsed conversions;
-     * we don't check it because the spec says "0 on parse failure". */
-    sscanf(buf, "%lld", &v);
-    return (int64_t)v;
-}
-
 /* __twig_exit — terminate the program with the given exit code.
  *
  * Marked `noreturn` so the optimiser doesn't generate dead code after
  * the call site.  The code is an `int32_t` so the calling convention
- * matches `putchar` and `getchar`.
+ * matches the other 32-bit helper arguments.
  */
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noreturn))
@@ -595,13 +504,12 @@ int64_t __twig_str_eq(int64_t a, int64_t b) {
  * PINNED"; that is only true in a frame with no stack map, or under the
  * allocation-triggered conservative collector.)  twig-aot therefore types every
  * result of this function — the `alloc_bytes` op, and the `str_concat` /
- * `str_slice` / `input_str` helpers built on it — and every copy of that result
+ * `str_slice` helpers built on it — and every copy of that result
  * as a GC root in the CIR (`root_heap_word_copies` in twig-aot/src/lib.rs), so
  * the slot is named, the block is marked, and a compacting collection moves it
  * and rewrites the slot.  A derived pointer (`s + 8`) kept in a slot across a
- * collection would still dangle after a move; the native lowering forms one only
- * for `print_str`, immediately before passing it to __twig_print_string, which
- * never allocates and so never collects.
+ * collection would still dangle after a move, so none may outlive the
+ * instruction that forms it.
  *
  * The kind is registered lazily on first use.  The runtime is single-threaded,
  * so the `static` init needs no synchronisation.  Negative or zero `n` returns
@@ -677,43 +585,6 @@ int64_t __twig_alloc_ref_array_bytes(int64_t n) {
         ref_array_kind = __gc_register_ref_array_kind(NULL, 0, 8);
     }
     return __gc_alloc_kind(n, (uint16_t)ref_array_kind);
-}
-
-/* __twig_input_str — read one line from stdin as an E4-dyn runtime string
- * (LANG-FULL E4-dyn, BASIC `INPUT A$`).
- *
- * The string counterpart of `__twig_input_i64`: instead of parsing the line as
- * a number, it keeps the whole line (minus the trailing newline) AS the string
- * value.  It returns a handle to a fresh length-prefixed heap block — the SAME
- * `[int64 len][bytes]` repr `__twig_print_string` / `__twig_str_eq` already
- * consume — so `PRINT A$` reads the length from the header at run time.
- *
- * A single line is bounded by the fixed 4096-byte stack buffer; a longer line is
- * truncated and its tail stays in the stdio buffer (consumed on the next read),
- * mirroring `__twig_input_i64`'s 64-byte bound — the V1 permissive contract.
- * On EOF the buffer is emptied, so this returns a handle to a zero-length
- * ("") block (never a NULL handle), keeping a subsequent `print_str` safe.
- */
-int64_t __twig_input_str(void) {
-    char buf[4096];
-    if (fgets(buf, sizeof(buf), stdin) == NULL) {
-        buf[0] = '\0';
-    }
-    size_t len = strlen(buf);
-    /* fgets keeps the terminating '\n'; a runtime string is the line content,
-     * so strip a single trailing newline (but not embedded ones). */
-    if (len > 0 && buf[len - 1] == '\n') {
-        len--;
-    }
-    /* Block = [int64 len][len bytes].  alloc_bytes(8+len) is always > 0 here
-     * (8-byte header even for the empty string), so the handle is non-NULL. */
-    int64_t handle = __twig_alloc_bytes((int64_t)(8 + len));
-    if (handle == 0) return 0;
-    *(int64_t *)handle = (int64_t)len;
-    if (len > 0) {
-        memcpy((char *)handle + 8, buf, len);
-    }
-    return handle;
 }
 
 /* ─── LANG-FULL E4-dyn: runtime (dynamic) string helpers ──────────────────

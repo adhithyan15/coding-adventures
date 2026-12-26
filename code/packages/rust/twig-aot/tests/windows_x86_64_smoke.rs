@@ -154,8 +154,8 @@ fn end_to_end_twig_arithmetic_on_windows() {
 /// Compiles to an `.exe`, runs it, and asserts stdout is exactly `"Hi\n"`.
 /// Proves that the entire chain — frontend IIR → CIR specialiser → x86_64
 /// backend → PE/COFF packager → MS link.exe → runtime archive — wires
-/// `__twig_putchar` correctly through the Microsoft x64 ABI (`int` arg
-/// passed in `ECX`/`RCX`).
+/// `__twig_host_write_byte` correctly through the Microsoft x64 ABI (byte
+/// passed in `RCX`).
 #[test]
 fn end_to_end_call_builtin_putchar_writes_hi() {
     if !linker_available() {
@@ -242,8 +242,7 @@ fn build_putchar_hi_module() -> interpreter_ir::module::IIRModule {
 ///   const c2_  = 2
 ///   const cnl  = 10
 ///   store_byte buf, c2_, cnl
-///   const c3   = 3
-///   call_builtin "print_string", buf, c3
+///   host_write_byte (load_byte buf, 0..3)
 ///   const r    = 0
 ///   ret r
 /// }
@@ -251,7 +250,7 @@ fn build_putchar_hi_module() -> interpreter_ir::module::IIRModule {
 ///
 /// Compiles, links, runs, asserts stdout = `"Hi\n"`.  This exercises
 /// the full LANG76 chain: `alloc_bytes` → `__twig_alloc_bytes`,
-/// `store_byte` (low-byte write), and `call_builtin "print_string"`
+/// `store_byte` (low-byte write), and `load_byte` + `host_write_byte`
 /// reading those bytes back.
 #[test]
 fn end_to_end_lang76_heap_byte_io_writes_hi() {
@@ -278,7 +277,7 @@ fn end_to_end_lang76_heap_byte_io_writes_hi() {
 }
 
 /// Build a module that allocates a 4-byte buffer, writes `'H','i','\n'`
-/// at offsets 0/1/2, calls `print_string(buf, 3)`, and returns 0.
+/// at offsets 0/1/2, writes them out byte by byte, and returns 0.
 fn build_heap_byte_io_module() -> interpreter_ir::module::IIRModule {
     use interpreter_ir::function::IIRFunction;
     use interpreter_ir::instr::{IIRInstr, Operand};
@@ -309,12 +308,13 @@ fn build_heap_byte_io_module() -> interpreter_ir::module::IIRModule {
                  Operand::Var(v)], "void"));
     }
 
-    // print_string(buf, 3)
-    ins.push(con("len3", 3));
-    ins.push(IIRInstr::new("call_builtin", None,
-        vec![Operand::Var("print_string".into()),
-             Operand::Var("buf".into()),
-             Operand::Var("len3".into())], "void"));
+    // Read each byte back and write it to the host stream.
+    for slot in ["o0", "o1", "o2"] {
+        let b = format!("b_{slot}");
+        ins.push(IIRInstr::new("load_byte", Some(b.clone()),
+            vec![Operand::Var("buf".into()), Operand::Var(slot.into())], "i64"));
+        ins.push(IIRInstr::new("host_write_byte", None, vec![Operand::Var(b)], "void"));
+    }
 
     // ret 0
     ins.push(con("r", 0));
