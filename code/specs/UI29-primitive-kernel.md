@@ -570,7 +570,7 @@ initial-window-width = 1280
 initial-window-height = 900
 
 [kernel]
-version = "1"      // declares which UI29 kernel revision the package targets
+version = "1"      # declares which UI29 kernel revision the package targets
 ```
 
 The manifest is the single source of truth for which components a
@@ -590,6 +590,55 @@ through 2,147,483,647 so every target window API can represent it.
 Desktop shells that own a resizable window (Compose, Qt, SwiftUI, XAML, and
 Electron) translate the pair to their native initial-size API. Browser shells
 and mobile-only launches keep their platform defaults.
+
+#### 4.2.1 The schema is closed
+
+A manifest may hold only the tables and keys listed below. Any other table
+or key is an error. It is never ignored, because an ignored key is how a
+typo ships: `[dependancies]` would read as "no dependencies", and `licence`
+beside a correct `license` would simply vanish.
+
+The refusal names the table and the key, and the closest valid key when one
+is within edit distance `max(1, len/3)` of what was written (`len` counts the
+characters written; inserting, deleting, substituting and swapping two
+neighbours each cost 1). With none that close, it lists the table's keys:
+
+```text
+`[package]` has no key `licence`; did you mean `license`?
+`[components]` has no key `license`; its keys are `exports`
+```
+
+Tables and arrays may nest at most 16 deep, and a dotted key or table header
+may have at most 4 parts. Brackets, braces and the dots of dotted keys all
+count, against one budget, since each is another level (a real manifest
+reaches three). Deeper text is refused before it is parsed.
+
+A table written as anything but a table is refused too (`kernel = ["1"]`),
+since its values would carry no key names to check. Error messages are at
+most 1024 bytes, however large the offending key or value is.
+
+This table is checked against the parser by a test
+(`mosaic-package-manifest`, `schema::tests`), so a new key is added here
+first.
+
+<!-- manifest-schema:begin -->
+| Table | Written as | Keys | Defined by |
+|---|---|---|---|
+| *(top level)* | table | `package`, `components`, `dependencies`, `styles`, `app`, `host_assets`, `host_effects`, `kernel` | this section |
+| `package` | table | `name`, `version`, `description`, `license` | this section |
+| `components` | table | `exports` | this section |
+| `dependencies` | open table | *(any package name)* | this section, publishing v1 §7.4 |
+| `styles` | table | `token_palette`, `version` | this section, UI90 §4 |
+| `app` | table | `initial-window-width`, `initial-window-height`, `display-name`, `bundle-identifier`, `layouts` | this section, UI32 §2.4, UI48 §7.2 |
+| `app.layouts` | array of tables | `variant`, `size-class`, `pointer`, `hover`, `orientation`, `color-scheme`, `reduced-motion` | UI48 §4, §7.2 |
+| `host_assets` | table | `files`, `dependencies` | UI47 §5.5 |
+| `host_assets.files` | array of tables | `backend`, `source`, `target` | UI47 §5.5 |
+| `host_assets.dependencies` | array of tables | `backend`, `coordinate` | UI47 §5.5 |
+| `host_effects` | table | `files`, `handlers` | UI47 §5.5 |
+| `host_effects.files` | array of tables | `backend`, `source`, `target` | UI47 §5.5 |
+| `host_effects.handlers` | array of tables | `backend`, `include`, `install`, `kinds` | UI47 §5.5, UI87 §7.2 |
+| `kernel` | table | `version` | this section |
+<!-- manifest-schema:end -->
 
 ### 4.3 Compiling a package
 
