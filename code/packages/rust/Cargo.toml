@@ -19,6 +19,7 @@ members = [
     "printer-model",
     "printer-dialect",
     "brother-ql-lang",
+    "brother-ql-raster",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",

@@ -1488,6 +1488,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "brother-ql-raster"
+version = "0.1.0"
+dependencies = [
+ "brother-ql-lang",
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+ "print-media",
+ "print-raster",
+ "printer-dialect",
+ "printer-model",
+]
+
+[[package]]
 name = "brotli"
 version = "0.1.0"
 dependencies = [

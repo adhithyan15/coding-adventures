@@ -1,0 +1,20 @@
+[package]
+name = "brother-ql-raster"
+version = "0.1.0"
+edition = "2021"
+description = "The Brother QL raster dialect: encoder, status replies and the validator gate"
+license = "MIT"
+
+[dependencies]
+printer-dialect = { path = "../printer-dialect" }
+printer-model = { path = "../printer-model" }
+print-media = { path = "../print-media" }
+print-raster = { path = "../print-raster" }
+command-stream = { path = "../command-stream" }
+brother-ql-lang = { path = "../brother-ql-lang" }
+
+[dev-dependencies]
+command-stream = { path = "../command-stream" }
+printer-dialect = { path = "../printer-dialect", features = ["testing"] }
+printer-model = { path = "../printer-model", features = ["testing"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
