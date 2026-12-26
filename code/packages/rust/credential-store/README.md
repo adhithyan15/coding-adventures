@@ -125,7 +125,7 @@ guarantees rest on the flash assumptions F1 to F7 of RAD02 6.4.1.
 * `tests/errors.rs` and `tests/conformance.rs`: each typed error of the public
   API provoked, and a flawed port found by each conformance check.
 * Coverage (nightly `cargo llvm-cov --branch --release`, 2026-12-26): lines
-  98.2%, branches 95.4% of the test build.
+  98.3%, branches 95.5% of the test build.
 * `tests/no_test_hooks.rs`: no feature set compiles a mutant in.
 
 Explorer slots hold two BUSY pairs rather than sixteen, so that spending them
