@@ -156,6 +156,20 @@ fn the_ratchet_reads_the_merge_base() {
     let (status, text) = gate(&["--package", new.to_str().expect("utf-8"), "--base", "main"]);
     assert_eq!(status, 1, "{text}");
     assert!(text.contains("MOS-C111"), "{text}");
+    // A real git, handed an object store that does not exist: it is not used.
+    let out = Command::new(env!("CARGO_BIN_EXE_mosaic-warrant-gate"))
+        .env("GIT_OBJECT_DIRECTORY", s.0.join("no-objects"))
+        .args(["--package", pkg, "--require-base", "--base", "main"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    // Removing `[contracts]` after it was adopted is seen.
+    git(&["add", "."]);
+    git(&["commit", "-qm", "adopt"]);
+    s.write("pkg/mosaic-package.toml", &manifest(""));
+    let (status, text) = gate(&["--package", pkg, "--require-base", "--base", "main"]);
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("MOS-C111"), "{text}");
 }
 
 #[test]
@@ -171,17 +185,22 @@ fn links_out_of_the_package_are_not_followed() {
 }
 
 #[test]
-fn require_base_turns_not_run_into_a_failure_once_adopted() {
+fn require_base_without_a_base_is_a_usage_error() {
     let s = Scratch::new("require");
     s.write("adopted/mosaic-package.toml", &manifest(ADOPTED));
     s.write("plain/mosaic-package.toml", &manifest(""));
-    let dir = |name: &str| s.0.join(name).to_str().expect("utf-8").to_string();
-    let (status, text) = gate(&["--package", &dir("adopted"), "--require-base"]);
-    assert_eq!(status, 1, "{text}");
-    assert!(text.contains("not run"), "{text}");
-    assert_eq!(gate(&["--package", &dir("adopted")]).0, 0);
-    assert_eq!(gate(&["--package", &dir("plain"), "--require-base"]).0, 0);
-    assert_eq!(gate(&["--pilots", &dir("plain"), "--require-base"]).0, 2);
+    for name in ["adopted", "plain"] {
+        let dir = s.0.join(name);
+        let dir = dir.to_str().expect("utf-8");
+        let (status, text) = gate(&["--package", dir, "--require-base"]);
+        assert_eq!(status, 2, "{text}");
+        assert!(text.contains("needs --base"), "{text}");
+        assert_eq!(gate(&["--pilots", dir, "--require-base"]).0, 2);
+    }
+    assert_eq!(
+        gate(&["--package", s.0.join("adopted").to_str().expect("utf-8")]).0,
+        0
+    );
 }
 
 /// What `git` is run with: nothing in the environment redirects it, object
@@ -210,11 +229,15 @@ fn git_is_run_without_the_callers_redirections() {
         "GIT_CONFIG_VALUE_0",
         "GIT_CONFIG_PARAMETERS",
         "GIT_CONFIG_GLOBAL",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_AUTHOR_NAME",
+        "git_lower_case",
     ];
     let mut command = Command::new(env!("CARGO_BIN_EXE_mosaic-warrant-gate"));
     command
         .env("PATH", bin)
-        .env("GIT_AUTHOR_NAME", "kept")
+        .env("NOT_GIT_VARIABLE", "kept")
         .args(["--package"])
         .arg(&s.0)
         .args(["--base", "main"]);
@@ -229,7 +252,7 @@ fn git_is_run_without_the_callers_redirections() {
             "{name}"
         );
     }
-    assert!(seen.contains("GIT_AUTHOR_NAME=kept"));
+    assert!(seen.contains("NOT_GIT_VARIABLE=kept"));
     assert!(seen.contains("ARGS --no-replace-objects -C "), "{seen}");
     assert!(
         seen.contains("merge-base --end-of-options main HEAD"),

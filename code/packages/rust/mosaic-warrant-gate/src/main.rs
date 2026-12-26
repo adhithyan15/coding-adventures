@@ -9,8 +9,9 @@
 //! ```
 //!
 //! Exit status: 0 nothing found, 1 findings, 2 the command could not be run.
-//! Skipped checks are printed as "not run". With `--require-base`, a package
-//! that has adopted `[contracts]` fails when any of its checks was not run.
+//! Skipped checks are printed as "not run". `--require-base` makes a `--package`
+//! run without `--base` a usage error, so the shrink-only check cannot be
+//! left out.
 
 #![forbid(unsafe_code)]
 
@@ -27,15 +28,6 @@ use mosaic_warrant_gate::{
 
 /// How long one `git` call may take, unless `--git-timeout-ms` says otherwise.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
-/// Variables that would redirect or reinterpret what `git` reads. Every
-/// `GIT_CONFIG*` variable is removed too.
-const REMOVED_FROM_GIT: [&str; 5] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_NAMESPACE",
-    "GIT_CEILING_DIRECTORIES",
-];
 /// Most bytes of a `git` answer that are kept.
 const MAX_GIT_OUTPUT: u64 = 1024 * 1024;
 
@@ -125,10 +117,14 @@ impl GitBase {
         let fail = |why: String| BaseError(format!("git {}: {why}", args.first().unwrap_or(&"")));
         let mut command = Command::new("git");
         // What the repository holds is asked of the repository at `root`, not
-        // of whatever the caller's environment points git at.
+        // of whatever the caller's environment points git at: no `GIT_*`
+        // variable reaches the child. Windows ignores the case of names.
         for (name, _) in std::env::vars_os() {
-            let text = name.to_string_lossy();
-            if REMOVED_FROM_GIT.contains(&text.as_ref()) || text.starts_with("GIT_CONFIG") {
+            if name
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("GIT_")
+            {
                 command.env_remove(&name);
             }
         }
@@ -216,8 +212,7 @@ const USAGE: &str =
        mosaic-warrant-gate --pilots <repo-root>
        mosaic-warrant-gate --reconcile <repo-root>";
 
-/// The report, and whether a check this run was required to make was skipped.
-fn run(args: &[String]) -> Result<(Report, bool), String> {
+fn run(args: &[String]) -> Result<Report, String> {
     let mut args = args.iter();
     let mode = args.next().ok_or("no mode given")?.as_str();
     let dir = args.next().ok_or("no directory given")?;
@@ -238,13 +233,18 @@ fn run(args: &[String]) -> Result<(Report, bool), String> {
             _ => return Err(format!("unknown option {flag}")),
         }
     }
+    // With a base, the shrink-only check always runs, and it sees a
+    // `[contracts]` that was removed. Without one that would pass unseen.
+    if require_base && base.is_none() {
+        return Err("--require-base needs --base".into());
+    }
     if !Path::new(dir).is_dir() {
         return Err(format!("{dir} is not a directory"));
     }
     let tree = DiskTree {
         root: PathBuf::from(dir),
     };
-    let report = match mode {
+    match mode {
         "--package" => {
             let git = base.map(|reference| GitBase {
                 reference,
@@ -260,15 +260,13 @@ fn run(args: &[String]) -> Result<(Report, bool), String> {
         "--pilots" => Ok(check_pilots(&tree)),
         "--reconcile" => Ok(reconcile(&tree)),
         _ => Err(format!("unknown mode {mode}")),
-    }?;
-    let skipped = require_base && report.adopted && !report.not_run.is_empty();
-    Ok((report, skipped))
+    }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
-        Ok((report, skipped)) => {
+        Ok(report) => {
             for line in &report.not_run {
                 println!("{line}");
             }
@@ -283,10 +281,7 @@ fn main() -> ExitCode {
                 report.checked.len(),
                 report.diagnostics.len()
             );
-            if skipped {
-                println!("a required check was not run (--require-base)");
-            }
-            if report.passed() && !skipped {
+            if report.passed() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)

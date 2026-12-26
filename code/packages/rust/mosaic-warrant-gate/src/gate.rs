@@ -58,8 +58,6 @@ pub struct Report {
     pub not_run: Vec<String>,
     /// Contracts that were checked, as `package/Export`.
     pub checked: Vec<String>,
-    /// Whether a package checked here has a `[contracts]` section.
-    pub adopted: bool,
 }
 
 impl Report {
@@ -77,7 +75,6 @@ impl Report {
         self.diagnostics.extend(other.diagnostics);
         self.not_run.extend(other.not_run);
         self.checked.extend(other.checked);
-        self.adopted |= other.adopted;
     }
 }
 
@@ -372,8 +369,6 @@ fn package_report(
         }
         return report;
     };
-
-    report.adopted = true;
 
     let listed: Vec<&str> = package
         .components
