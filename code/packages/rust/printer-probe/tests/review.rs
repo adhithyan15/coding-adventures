@@ -148,17 +148,26 @@ fn unknown() -> UsbFacts {
     }
 }
 
-/// Two words that each pass may spell a serial between them.
+/// Two words that each pass may spell a serial between them: here one comes
+/// from the device ID and one from the descriptors, so only the look at the
+/// joined name sees both.
 #[test]
 fn the_joined_name_is_judged_again() {
-    for (maker, name) in [("ZQ482", "1397"), ("Box 4821", "3977")] {
-        let d = UsbFacts {
-            manufacturer: Some(BoundedText::cut(maker)),
-            name: Some(BoundedText::cut(name)),
-            ..unknown()
-        };
-        assert_eq!(shown_name(d), None, "{maker} {name}");
-    }
+    let d = |id: &str, name: &str| UsbFacts {
+        device_id: Some(DeviceIdBytes::new(id.as_bytes().to_vec())),
+        name: Some(BoundedText::cut(name)),
+        ..unknown()
+    };
+    // Each word alone is shown.
+    assert_eq!(
+        shown_name(d("MFG:ZQ482;", "Rig")).as_deref(),
+        Some("ZQ482 Rig")
+    );
+    assert_eq!(
+        shown_name(d("MFG:Acme;", "1397")).as_deref(),
+        Some("Acme 1397")
+    );
+    assert_eq!(shown_name(d("MFG:ZQ482;", "1397")), None);
 }
 
 /// A last pair that no `;` closes is possibly cut: under an unknown key its
