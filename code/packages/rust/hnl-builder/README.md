@@ -90,9 +90,18 @@ question.
 | taken by the same circuit | reused; nothing is added |
 | taken by another circuit | `BuildError::ModuleExists` |
 
-For a taken name, `build` is run again in an empty builder with your limits, and every module it
-makes is compared body for body.  If that run fails, its error is recorded.  `has_module` remains
-for assertions and diagnostics.  Cost: one reference build per reuse.
+For a taken name, `build` is run again in an empty reference builder that stands where yours does
+(limits, module name, ancestors, depth), and every module it makes is compared body for body.
+Modules it does not make are kept and not compared.  If that run fails, its error is recorded.
+`has_module` remains for assertions and diagnostics.
+
+Cost: one reference build per reuse, and it is charged.  What the reference builds store adds up,
+over the whole netlist, to at most `Limits::max_reuse_bytes()` (4 x `max_stored_bytes`), and the
+references alive at once hold at most `max_stored_bytes`; past either the error is
+`BuildError::TooMuchReuseWork`.  Asking once per instance is fine at the sizes the netlist limits
+accept (an Ingot-4 ALU farm still stops at its flat-byte limit).  A build that asks for a name
+already being defined is `BuildError::RecursiveDefinition`, and `define_once` calls nest at most
+`max_module_depth` deep.
 
 ## Datapath blocks and cell counts
 

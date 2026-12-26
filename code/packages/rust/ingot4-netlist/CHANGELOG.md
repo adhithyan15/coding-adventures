@@ -6,6 +6,10 @@
   through `NetlistBuilder::define_once`.  A module already under a name they use is reused only if
   it is the circuit they would have built; before, any body under that name was silently
   instantiated, and now it is `BuildError::ModuleExists`.  Netlists of genuine builds are unchanged.
+- **Behaviour change (#23056).**  `define_once` now charges the work of checking a reuse, so very
+  many repeats of these helpers end in `BuildError::TooMuchReuseWork` (about 1 200 rounds of all
+  four at the default limits) instead of running unbounded.  The idempotence test now checks 500
+  rounds add nothing, and that a 100 000-round loop is refused.
 
 ## Unreleased
 

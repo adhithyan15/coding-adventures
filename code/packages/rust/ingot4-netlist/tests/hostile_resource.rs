@@ -188,19 +188,54 @@ fn hostile_the_maximum_accepted_blocks_stay_small() {
     assert!(nl.flatten().unwrap().stats().total_cells < 2_000);
 }
 
+/// The four module helpers, asked for once each.
+fn all_four(b: &mut NetlistBuilder) {
+    assert_eq!(alu_module(b), "ingot4_alu");
+    decode_module(b);
+    acc_cy_module(b);
+    jcn_taken_module(b);
+}
+
 #[test]
 fn hostile_repeated_module_definitions_are_idempotent() {
-    // 100 000 requests for the same module define it once (CWE-407: no
-    // quadratic or unbounded growth).
+    // Repeated requests for the same module define it once: the netlist gains
+    // no module, cell or byte (CWE-407: no quadratic or unbounded growth).
+    //
+    // A request for a name that is taken is not free.  `define_once` rebuilds
+    // the module to check that it is the same circuit, and charges that work
+    // to a budget of `Limits::max_reuse_bytes` (four times the storage limit).
+    // So the number of repeats that are accepted is finite, about 1 200
+    // rounds of these four at the default limits.  Idempotence is checked
+    // inside that, and the second half checks that a runaway loop is refused
+    // with the typed error instead of running for as long as the caller asks
+    // (100 000 rounds used to take about 30 s).
     let mut b = NetlistBuilder::new("top");
-    for _ in 0..100_000 {
-        assert_eq!(alu_module(&mut b), "ingot4_alu");
+    all_four(&mut b);
+    let once = b.usage();
+    for _ in 0..500 {
+        all_four(&mut b);
+    }
+    assert_eq!(b.usage(), once, "reuse adds nothing to the netlist");
+    let nl = b.finish().expect("builds");
+    assert_eq!(nl.modules.len(), 5, "4 module kinds + top");
+
+    let start = std::time::Instant::now();
+    let mut b = NetlistBuilder::new("top");
+    let mut rounds = 0;
+    while b.is_ok() && rounds < 100_000 {
+        alu_module(&mut b);
         decode_module(&mut b);
         acc_cy_module(&mut b);
         jcn_taken_module(&mut b);
+        rounds += 1;
     }
-    let nl = b.finish().expect("builds");
-    assert_eq!(nl.modules.len(), 5, "4 module kinds + top");
+    assert!((500..5_000).contains(&rounds), "{rounds}");
+    let limit = Limits::DEFAULT.max_reuse_bytes();
+    assert_eq!(
+        b.finish().unwrap_err(),
+        BuildError::TooMuchReuseWork { limit }
+    );
+    assert!(start.elapsed().as_secs() < 120, "{:?}", start.elapsed());
 }
 
 #[test]

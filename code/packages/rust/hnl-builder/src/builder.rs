@@ -79,6 +79,57 @@
 //! returns `Ok` only if both succeed, so `Ok` is a guarantee, not a
 //! prediction.
 //!
+//! ## The third ledger: what reuse costs
+//!
+//! [`NetlistBuilder::define_once`] reuses a module only after building it a
+//! second time, in a throw-away **reference** builder, and comparing.  That
+//! rebuild is real work, yet it stores nothing in the netlist, so neither
+//! ledger above sees it.  Left alone, a caller could ask for the same module
+//! 100 000 times, or nest modules that each ask for their child twice (2^k
+//! leaf builds for k levels), and no limit would notice.
+//!
+//! So everything a reference builder stores is also added to a **reuse
+//! meter**:
+//!
+//! ```text
+//!   caller ──┬── reference 1 ──┬── nested reference ...
+//!            │                 └── child modules
+//!            └── reference 2
+//!        one counter, shared by all of them, never refunded,
+//!        capped at Limits::max_reuse_bytes (4 x max_stored_bytes)
+//! ```
+//!
+//! A repeat therefore costs what the first build cost (in the same
+//! storage-ledger bytes), and the pattern that runs away stops with
+//! [`BuildError::TooMuchReuseWork`].  Three properties follow:
+//!
+//! * **time** spent on reuse is bounded, by that of building four netlists
+//!   of the largest accepted size;
+//! * **memory** held by all the references alive at one moment (they nest,
+//!   and each is suspended while the next one runs) is capped separately at
+//!   `max_stored_bytes`: at most one more storage ledger;
+//! * the netlist's own ledgers, and so [`NetlistBuilder::usage`] and every
+//!   emitted byte, are exactly what they would be without the meter.
+//!
+//! Why four times?  The ordinary way to use a block is a helper that asks
+//! for its module and then instantiates it, once per instance.  Rebuilding
+//! the Ingot-4 ALU costs about as many bytes as one instance of it adds to
+//! the flat ledger, so a budget of one storage ledger would refuse an ALU
+//! farm (712 ALUs) that the netlist's own limits accept.  Four leaves that
+//! room, and 100 000 requests for a module of any size are still refused.
+//!
+//! The meter is separate from the storage ledger on purpose: reference
+//! builds are gone by the time `finish()` runs, so counting them as stored
+//! would refuse designs for memory they never hold.
+//!
+//! Re-entrancy is the other hazard: a build that asks for the very name it
+//! is defining would recurse until the stack overflows.  The names whose
+//! `define_once` is in progress are kept on a stack that follows the
+//! definitions into every child and reference builder; asking for one of
+//! them is [`BuildError::RecursiveDefinition`], and the stack may be no
+//! deeper than [`Limits::max_module_depth`] (which also stops a build that
+//! invents a fresh name at every level).
+//!
 //! ## Feedback: pre-allocated Q
 //!
 //! A counter's next value depends on its own output.  The cure for this
@@ -588,6 +639,9 @@ pub struct Limits {
     /// Estimated bytes of everything stored in the **whole netlist**: every
     /// module, port, net, cell, instance and pin, charged with the [`cost`]
     /// model.  One budget shared by all modules.
+    ///
+    /// [`NetlistBuilder::define_once`] derives its own, separate budget
+    /// from this figure: see [`Limits::max_reuse_bytes`].
     pub max_stored_bytes: usize,
     /// Bytes flattening the top module needs: the larger of what
     /// `flatten()` would charge against the format's `MAX_FLAT_BYTES`
@@ -642,6 +696,15 @@ impl Limits {
         max_stored_bytes: 112 * 1024 * 1024,
         max_flat_bytes: 120 * 1024 * 1024,
     };
+}
+
+impl Limits {
+    /// The bytes [`NetlistBuilder::define_once`] may rebuild, over a whole
+    /// netlist, to check that a module can be reused: four times
+    /// [`max_stored_bytes`](Self::max_stored_bytes).
+    pub fn max_reuse_bytes(&self) -> usize {
+        self.max_stored_bytes.saturating_mul(4)
+    }
 }
 
 impl Default for Limits {
@@ -751,6 +814,15 @@ pub enum BuildError {
     /// The instance hierarchy would be deeper than the format's
     /// `MAX_HIER_DEPTH` (the top module is level 1).
     HierarchyTooDeep { limit: usize },
+    /// The work spent rebuilding modules to check their reuse
+    /// ([`NetlistBuilder::define_once`]) would exceed
+    /// [`Limits::max_reuse_bytes`], or the reference builds alive at once
+    /// would hold more than [`Limits::max_stored_bytes`].  `limit` is the
+    /// one that was hit.
+    TooMuchReuseWork { limit: usize },
+    /// A [`NetlistBuilder::define_once`] build asked for a module whose own
+    /// `define_once` is still in progress.
+    RecursiveDefinition(String),
     /// A `define_module` closure panicked.  The builder it was called on is
     /// poisoned: nothing more is built and `finish()` returns this.
     Poisoned,
@@ -887,6 +959,12 @@ impl fmt::Display for BuildError {
             }
             BuildError::HierarchyTooDeep { limit } => {
                 write!(f, "instance hierarchy deeper than {limit} levels")
+            }
+            BuildError::TooMuchReuseWork { limit } => {
+                write!(f, "more than {limit} bytes rebuilt to check module reuse")
+            }
+            BuildError::RecursiveDefinition(m) => {
+                write!(f, "module {} is defined in terms of itself", Quoted(m))
             }
             BuildError::Poisoned => write!(f, "a define_module closure panicked"),
             BuildError::Invalid(m) => {
@@ -1489,6 +1567,21 @@ struct Defs {
     /// Ports over every module: `flatten()` builds a pin table of all of
     /// them, whichever module is the top.
     total_ports: u64,
+    /// The reuse meter: every storage byte any reference builder of this
+    /// netlist has charged.  It is **shared** (one counter behind an `Arc`),
+    /// not copied, so a nested reference, a child module and a build that
+    /// panics all leave their charge behind.  `None` until the first reuse,
+    /// so that a builder costs no allocation for it.
+    reused: Option<Arc<AtomicU64>>,
+    /// Is this the ledger of a reference build, whose charges also go to
+    /// the reuse meter?
+    reference: bool,
+    /// For a reference build: the bytes held by the references suspended
+    /// around it (each entered this one, so none of them can grow).
+    held: u64,
+    /// Names whose `define_once` is in progress, outermost first.  At most
+    /// [`Limits::max_module_depth`] long.
+    defining: Vec<String>,
 }
 
 impl Defs {
@@ -1502,6 +1595,26 @@ impl Defs {
             .saturating_mul(self.total_ports)
             .saturating_add(PER_MODULE.saturating_mul(self.modules.len() as u64 + 1))
             .saturating_add(4096)
+    }
+}
+
+/// Holds the builder while a `define_once` build runs, with `name` on the
+/// in-progress stack.  Dropping it (on return, or while unwinding from a
+/// panic the caller will catch) takes the name off again.
+struct OnceGuard<'a> {
+    builder: &'a mut NetlistBuilder,
+}
+
+impl<'a> OnceGuard<'a> {
+    fn enter(builder: &'a mut NetlistBuilder, name: &str) -> Self {
+        builder.defs.defining.push(name.to_string());
+        OnceGuard { builder }
+    }
+}
+
+impl Drop for OnceGuard<'_> {
+    fn drop(&mut self) {
+        self.builder.defs.defining.pop();
     }
 }
 
@@ -1863,8 +1976,37 @@ impl NetlistBuilder {
             });
             return false;
         }
+        // In a reference build the same bytes are reuse work.  `peak()`
+        // never falls, so the differences add up to exactly what the
+        // reference's own ledger reads.
+        if self.defs.reference {
+            if self.defs.held.saturating_add(total.peak()) > self.limits.max_stored_bytes as u64 {
+                self.fail(BuildError::TooMuchReuseWork {
+                    limit: self.limits.max_stored_bytes,
+                });
+                return false;
+            }
+            if !self.charge_reuse(total.peak() - self.defs.stored.peak()) {
+                return false;
+            }
+        }
         self.defs.stored = total;
         true
+    }
+
+    /// Add `bytes` to the reuse meter (see "The third ledger").  Called as
+    /// the work is about to happen, so a reference build stops at the limit
+    /// rather than being found too large afterwards.
+    fn charge_reuse(&mut self, bytes: u64) -> bool {
+        // `bytes` is at most one storage ledger, and a builder that fails
+        // here charges nothing more, so the sum cannot wrap.
+        let limit = self.limits.max_reuse_bytes();
+        let meter = self.defs.reused.get_or_insert_with(Arc::default);
+        let spent = meter.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        if spent > limit as u64 {
+            self.fail(BuildError::TooMuchReuseWork { limit });
+        }
+        self.err.is_none()
     }
 
     /// Reserve `n` declared net bits in this module and in the whole netlist.
@@ -2592,12 +2734,26 @@ impl NetlistBuilder {
     /// | `name` is  | what happens                                                       |
     /// |------------|--------------------------------------------------------------------|
     /// | free       | `build(self)`                                                      |
-    /// | taken      | `build` runs in a fresh, empty builder with this builder's limits; |
-    /// |            | every module it makes is compared with the one of that name here   |
+    /// | taken      | `build` runs in an empty **reference** builder standing where this |
+    /// |            | one stands (limits, module name, ancestors, depth); every module  |
+    /// |            | it makes is compared with the one of that name here               |
     ///
     /// The comparison is over the whole [`Module`] body (ports, nets and cells).  A difference
     /// records [`BuildError::ModuleExists`] naming the module; a failure of the reference build
     /// records that failure.  Nothing is stored in `self` on the reuse path.
+    ///
+    /// **Only the modules `build` creates are compared.**  Other modules already in this
+    /// builder are kept as they are and are not looked at, so this says nothing about them.
+    ///
+    /// Reuse is not free.  What the reference build stores is added to a meter shared by the
+    /// whole netlist and capped at [`Limits::max_reuse_bytes`]; past it the error is
+    /// [`BuildError::TooMuchReuseWork`].  A helper that asks once per instance is fine at the
+    /// sizes the netlist's own limits accept; a loop of hundreds of thousands of requests is
+    /// not: ask once and instantiate many times.
+    ///
+    /// `build` must not ask, directly or through other modules, for `name` again
+    /// ([`BuildError::RecursiveDefinition`]), and `define_once` calls may nest no deeper than
+    /// [`Limits::max_module_depth`] ([`BuildError::ModuleDepth`]).
     ///
     /// Returns whether the builder is still free of errors, so `false` also covers an earlier
     /// failure (in which case `build` does not run at all).
@@ -2631,21 +2787,62 @@ impl NetlistBuilder {
         if !self.check_module_name(name) {
             return false;
         }
-        if !self.has_module(name) {
-            build(self);
-            if self.is_ok() && !self.has_module(name) {
-                self.fail(BuildError::UnknownModule(clip(name)));
-            }
-            return self.is_ok();
+        if self.defs.defining.iter().any(|n| n == name) {
+            self.fail(BuildError::RecursiveDefinition(clip(name)));
+            return false;
         }
-        // The reference.  It is never finished, so it needs no netlist-level checks; its empty
-        // name cannot collide with a module name (an empty name is never valid).
+        if self.defs.defining.len() >= self.limits.max_module_depth {
+            self.fail(BuildError::ModuleDepth {
+                limit: self.limits.max_module_depth,
+            });
+            return false;
+        }
+        let taken = self.has_module(name);
+        let guard = OnceGuard::enter(self, name);
+        if taken {
+            guard.builder.check_reuse(name, build);
+        } else {
+            build(&mut *guard.builder);
+            if guard.builder.is_ok() && !guard.builder.has_module(name) {
+                guard.builder.fail(BuildError::UnknownModule(clip(name)));
+            }
+        }
+        drop(guard);
+        self.is_ok()
+    }
+
+    /// The reuse path of [`define_once`](Self::define_once): build `name`
+    /// again in a reference builder and compare.
+    fn check_reuse<F: FnOnce(&mut NetlistBuilder)>(&mut self, name: &str, build: F) {
+        // The reference is never finished, so it needs no netlist-level checks.  It stands
+        // exactly where `self` stands, so that the name, nesting and re-entry checks of a
+        // first build apply to it too.
         let mut reference = NetlistBuilder::with_limits("reference", self.limits);
-        reference.name = String::new();
-        build(&mut reference);
+        reference.name = self.name.clone();
+        reference.ancestors = self.ancestors.clone();
+        reference.depth = self.depth;
+        reference.defs.defining = self.defs.defining.clone();
+        reference.defs.reused = Some(Arc::clone(
+            self.defs.reused.get_or_insert_with(Arc::default),
+        ));
+        reference.defs.reference = true;
+        if self.defs.reference {
+            reference.defs.held = self.defs.held.saturating_add(self.defs.stored.peak());
+        }
+        // Its own module record was stored before the meter was attached.
+        let id = reference.id;
+        if reference.charge_reuse(reference.defs.stored.peak()) {
+            build(&mut reference);
+        }
+        if reference.id != id {
+            self.fail(BuildError::BadParameter(
+                "define_once build replaced its builder".to_string(),
+            ));
+            return;
+        }
         if let Some(e) = reference.err.take() {
             self.fail(e);
-            return false;
+            return;
         }
         let foreign = reference
             .defs
@@ -2659,7 +2856,6 @@ impl NetlistBuilder {
             // `build` did not make `name`, so there is nothing to vouch for the module there.
             self.fail(BuildError::ModuleExists(clip(name)));
         }
-        self.is_ok()
     }
 
     /// Define a child module `name`.  `f` receives a child builder that

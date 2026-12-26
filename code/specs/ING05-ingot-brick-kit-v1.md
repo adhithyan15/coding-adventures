@@ -396,7 +396,10 @@ generation, a brick id has at most 16 `/`-separated segments, none empty, none
   a module only if its body (and the body of each module it instantiates) is the
   one the builder would have made, and otherwise records
   `BuildError::ModuleExists`; a lossy name is then a build error and never a
-  silently shared first definition. `brick-kit` ships a test that, over every registered parameter list,
+  silently shared first definition. The check is paid for: rebuilt bytes are
+  capped at four times `max_stored_bytes` per netlist
+  (`BuildError::TooMuchReuseWork`), and a build that asks for its own name again
+  is `BuildError::RecursiveDefinition`. `brick-kit` ships a test that, over every registered parameter list,
   names are injective, and a test that builds two blob variants in one builder and
   asserts two distinct modules.
 
@@ -1234,7 +1237,7 @@ pulse two clocks wide. *Consumers:* UART, SPI, `debounce`, `pwm`, `watchdog`.
 * **Width limit (change).** The card first allowed 1..=16. A flat netlist ranks flip-flops by
   name, and the counters of `hnl_bricks_mem::up_counter` have unpadded flops `q_<n>`, so above 10
   bits they are not ranked in bit order. Padding them would change the digest of every counter
-  already proven, so `timer` refuses `cnt_w` or `pre_w` above 10 (B6 security review; the divider
+  already verified, so `timer` refuses `cnt_w` or `pre_w` above 10 (B6 security review; the divider
   pads its own wire names).
 
 **As built (B6, #21582): `clock-enable-div`.**

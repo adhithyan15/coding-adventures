@@ -10,6 +10,22 @@ of that name; a difference is `BuildError::ModuleExists`, and a failure of that 
 recorded too.  Blocks use it instead of `if !has_module(name)`, which reuses whatever circuit
 claimed the name first.
 
+Reuse is bounded and guarded:
+
+- **Reuse work is charged.**  What a reference build stores is added to a meter shared by the whole
+  netlist and capped at `Limits::max_reuse_bytes()` (four times `max_stored_bytes`); the references
+  alive at once may hold at most `max_stored_bytes`.  Past either, `BuildError::TooMuchReuseWork`.
+  Behaviour change: a loop of very many requests for a taken name (about 1 200 rounds of the four
+  Ingot-4 helpers at the defaults) is now refused.  The netlist's own ledgers, `usage()` and every
+  emitted netlist are unchanged.
+- **No recursion.**  A build that asks for a name whose `define_once` is in progress is
+  `BuildError::RecursiveDefinition` (it used to overflow the stack), and `define_once` calls nest
+  at most `max_module_depth` deep.
+- **The reference stands where the caller stands** (module name, ancestors, depth), so
+  `DuplicateName` and `ModuleDepth` apply to it as to a first build.  A build that replaces its
+  reference builder is `BadParameter`.
+- Only the modules `build` creates are compared; other modules in the builder are kept.
+
 ## Unreleased
 
 ### Added: `NetlistBuilder::module` (ING05 B9, #21584)
