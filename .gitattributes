@@ -4,6 +4,9 @@
 # Python docstrings, etc.).
 * text=auto eol=lf
 
+# CI-S16 R7 pins this file's SHA-256, so its bytes must not vary by checkout.
+code/packages/typescript/test-bootstrap/src/dom-preload.host.ts text eol=lf
+
 # LANG84 4c: this Perl corpus case exists to prove that a CR before LF is
 # whitespace, so its CRLF line ends are the test. Without -text, `eol=lf`
 # above would normalize them to LF on commit and the case would test nothing.
