@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from itertools import count
 
 import pytest
@@ -34,6 +35,25 @@ def test_cwe_400_dimacs_limits(limits, text) -> None:
     parse_dimacs(text)  # fine with the defaults
     with pytest.raises(DimacsError):
         parse_dimacs(text, limits)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["p cnf 1 1\n" + "1 " * 500_000 + "0", "p cnf 1 1 " + "x " * 500_000],
+    ids=["clause-line", "header-line"],
+)
+def test_cwe_400_a_long_line_is_refused_while_tokenising(text) -> None:
+    """The limit must bite before the line is turned into a list of words
+    (that list alone would be some thirty times the size of the text)."""
+    limits = DimacsLimits(max_literals=10)
+    tracemalloc.start()
+    try:
+        with pytest.raises(DimacsError):
+            parse_dimacs(text, limits)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 5 * len(text)
 
 
 def test_cwe_770_header_counts_do_not_allocate() -> None:

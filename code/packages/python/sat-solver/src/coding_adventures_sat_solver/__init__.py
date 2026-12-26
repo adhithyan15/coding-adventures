@@ -9,7 +9,13 @@ Sat(model=(False, True))
 """
 
 from .dimacs import CnfFormula, DimacsLimits, parse_dimacs, write_dimacs
-from .errors import DimacsError, LiteralError, ResourceLimitError, SatError
+from .errors import (
+    DimacsError,
+    LiteralError,
+    ResourceLimitError,
+    SatError,
+    SolverPoisoned,
+)
 from .literals import (
     LBool,
     is_negated,
@@ -35,6 +41,7 @@ __all__ = [
     "SolveResult",
     "Solver",
     "SolverConfig",
+    "SolverPoisoned",
     "Unknown",
     "Unsat",
     "is_negated",

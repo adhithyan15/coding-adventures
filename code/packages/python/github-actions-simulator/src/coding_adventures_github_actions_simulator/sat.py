@@ -1,4 +1,4 @@
-"""Prove invariants over *every* combination of faults, not just the listed ones.
+"""Prove invariants over every combination of the encoded step faults.
 
 A simulation answers "what happens if the build fails?".  A SAT solver answers
 "is there any set of failures at all that gets an unchecked site published?".
@@ -14,16 +14,24 @@ per gate, with clauses that force it to equal its inputs.  For ``g = a AND b``::
 
 A literal is a non-zero integer; ``-x`` means "not x".
 
-The free variables are, per step, "fails if it runs" and (when jobs form a
-chain) "the run is cancelled during it", plus "the ref is main".  Everything
-else follows from them, mirroring :mod:`.simulator` rule for rule.
+The free variables are, per step, "fails if it runs", "the runner is lost
+during it", "the job's time runs out during it" and (when jobs form a chain)
+"the run is cancelled during it", plus "the ref is main".  Timeout and runner
+loss are per step, not per job, because *where* they strike decides what was
+already published and what an ``always()`` step still does.  Everything else
+follows from them, mirroring :mod:`.simulator` rule for rule.
+
+Two questions are asked besides the promise itself.  Is there any run at all?
+And, for I1 and I7, can anything be published?  A promise about publishing is
+worthless in a model where publishing is impossible.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import product
+from math import prod
 from typing import Protocol
 
 from .errors import Unresolved
@@ -31,6 +39,8 @@ from .expressions import Node, evaluate, has_status_function
 from .fakes import (
     CANCEL_RUN,
     FAILURE,
+    JOB_TIMEOUT,
+    RUNNER_LOST,
     SUCCESS,
     ArtifactStore,
     ConcurrencyController,
@@ -45,7 +55,14 @@ from .model import Condition, Job, Step, Workflow
 from .simulator import MAIN, RunRequest, Simulator, Trace
 
 PROVABLE = ("I1", "I4", "I5", "I7")
-EXHAUSTIVE_LIMIT = 20
+EXHAUSTIVE_LIMIT = 100_000  # runs the exhaustive oracle is willing to act out
+# The outcomes a step can be given, strongest first, as the simulator ranks them.
+_EVENTS = (
+    ("cancel", CANCEL_RUN),
+    ("timeout", JOB_TIMEOUT),
+    ("lose", RUNNER_LOST),
+    ("fail", FAILURE),
+)
 _OTHER_REF = "refs/heads/feature"
 
 
@@ -206,7 +223,10 @@ def _first_attempt(workflow: Workflow) -> Workflow:
     return replace(workflow, jobs=jobs)
 
 
-class _Encoder:
+class Encoder:
+    """One run as a circuit.  The small methods are the rules of GitHub's
+    status functions; the mutation tests override them one at a time."""
+
     def __init__(self, workflow: Workflow, with_cancel: bool) -> None:
         if workflow.unresolved:
             raise Unresolved("; ".join(workflow.unresolved))
@@ -223,6 +243,7 @@ class _Encoder:
         self.ok: dict[str, int] = {}
         self.failed: dict[str, int] = {}
         self.faults: list[int] = []
+        self.stopped: list[int] = []  # jobs that end "cancelled"
         self.published: list[tuple[int, int]] = []  # (happened, output was good)
         self.ran: dict[str, int] = {}
         for job in workflow.jobs:
@@ -235,8 +256,32 @@ class _Encoder:
             return status("success")
         value = self.term(condition.node, status)
         if not has_status_function(condition.node):
-            return self.c.all(status("success"), value)
+            return self.implicit_success(status, value)
         return value
+
+    def implicit_success(self, status, value: int) -> int:
+        return self.c.all(status("success"), value)
+
+    def upstream(self, job: Job) -> list[str]:
+        return sorted(self.workflow.ancestors(job.id))
+
+    def job_status(self, name: str, before: int, upstream: list[str]) -> int:
+        c = self.c
+        if name == "always":
+            return c.true
+        if name == "cancelled":
+            return before
+        if name == "success":
+            return c.all(-before, *[self.ok[a] for a in upstream])
+        return c.all(-before, c.any(*[self.failed[a] for a in upstream]))
+
+    def step_status(self, name: str, failed: int, stopped: int) -> int:
+        c = self.c
+        if name == "always":
+            return c.true
+        if name == "cancelled":
+            return stopped
+        return c.all(-stopped, failed if name == "failure" else -failed)
 
     def term(self, node: Node, status) -> int:
         c, kind = self.c, node[0]
@@ -276,41 +321,37 @@ class _Encoder:
 
     def job(self, job: Job) -> None:
         c = self.c
-        ancestors = sorted(self.workflow.ancestors(job.id))
+        upstream = self.upstream(job)
         before = self.cancelled
 
         def job_status(name: str) -> int:
-            if name == "always":
-                return c.true
-            if name == "cancelled":
-                return before
-            if name == "success":
-                return c.all(-before, *[self.ok[a] for a in ancestors])
-            return c.all(-before, c.any(*[self.failed[a] for a in ancestors]))
+            return self.job_status(name, before, upstream)
 
         ran = self.ran[job.id] = self.condition(job.condition, job_status)
-        failed = interrupted = c.false
+        failed = interrupted = timed_out = lost = c.false
         nothing = _Site(c.false, c.false, c.false)
         dist = nothing
         directories: dict[str, _Site] = {}
         for step in job.steps:
+            stopped = c.any(interrupted, timed_out)
 
-            def step_status(name: str, failed=failed, stop=interrupted) -> int:
-                if name == "always":
-                    return c.true
-                if name == "cancelled":
-                    return stop
-                return c.all(-stop, failed if name == "failure" else -failed)
+            def step_status(name: str, failed=failed, stopped=stopped) -> int:
+                return self.step_status(name, failed, stopped)
 
-            runs = c.all(ran, self.condition(step.condition, step_status))
-            fails = c.input(f"fail {job.id} {step.index}")
-            cancel = c.false
-            if self.with_cancel:
-                cancel = c.input(f"cancel {job.id} {step.index}")
+            # A lost runner runs nothing more, not even `always()` steps.
+            runs = c.all(ran, -lost, self.condition(step.condition, step_status))
+            key = f"{job.id} {step.index}"
+            fails = c.input(f"fail {key}")
+            lose = c.input(f"lose {key}")
+            timeout = c.input(f"timeout {key}")
+            cancel = c.input(f"cancel {key}") if self.with_cancel else c.false
             if step.always_fails:
                 fails = c.true
             cancel_now = c.all(runs, cancel)
-            attempt = c.all(runs, -cancel, -fails)
+            timeout_now = c.all(runs, -cancel, timeout)
+            lost_now = c.all(runs, -cancel, -timeout, lose)
+            undisturbed = c.all(runs, -cancel, -timeout, -lose)
+            attempt = c.all(undisturbed, -fails)
             old_dist = dist
             error = c.false
             if step.builds:
@@ -321,8 +362,8 @@ class _Encoder:
                     c, c.all(attempt, dist.present), _Site(c.true, dist.built, c.true)
                 )
             error = c.any(error, self.effect(job, step, attempt, dist, directories))
-            failure = c.all(runs, -cancel_now, c.any(fails, error))
-            unfinished = c.any(cancel_now, failure)
+            failure = c.all(undisturbed, c.any(fails, error))
+            unfinished = c.any(cancel_now, timeout_now, lost_now, failure)
             if step.builds:
                 partial = _Site(
                     c.true, c.false, c.all(old_dist.present, old_dist.checked)
@@ -330,11 +371,17 @@ class _Encoder:
                 dist = dist.choose(c, unfinished, partial)
             self.faults.append(unfinished)
             interrupted = c.any(interrupted, cancel_now)
+            timed_out = c.any(timed_out, timeout_now)
+            lost = c.any(lost, lost_now)
             self.cancelled = c.any(self.cancelled, cancel_now)
+            # `continue-on-error` forgives a failed step, not a lost runner.
             if not step.continue_on_error:
                 failed = c.any(failed, failure)
-        self.ok[job.id] = c.all(ran, -failed, -interrupted)
-        self.failed[job.id] = c.all(ran, failed, -interrupted)
+            failed = c.any(failed, lost_now)
+        stopped = c.any(interrupted, timed_out)
+        self.ok[job.id] = c.all(ran, -failed, -stopped)
+        self.failed[job.id] = c.all(ran, failed, -stopped)
+        self.stopped.append(c.all(ran, stopped))
 
     def effect(
         self,
@@ -410,18 +457,44 @@ class _Encoder:
             red = c.any(
                 *[self.failed[j.id] for j in workflow.jobs if not j.continue_on_error]
             )
-            return c.all(c.any(*self.faults), -self.cancelled, -red)
+            return c.all(
+                c.any(*self.faults), -self.cancelled, -red, -c.any(*self.stopped)
+            )
         if invariant == "I7":
             return c.all(c.any(*[done for done, _ in self.published]), -self.ref_main)
         raise ValueError(f"{invariant} is not provable; it depends on time")
 
 
-def encode(workflow: Workflow, invariant: str, with_cancel: bool = True) -> Cnf:
+def _build(
+    workflow: Workflow,
+    invariant: str,
+    with_cancel: bool,
+    encoder: type[Encoder],
+) -> tuple[Encoder, Cnf, Cnf]:
+    """The encoder, "the promise breaks" and "something gets published"."""
+    # I4 is about who *holds* the token, so every job counts, including one
+    # that only a re-run would run.  The others are about one first attempt.
+    subject = workflow if invariant == "I4" else _first_attempt(workflow)
+    built = encoder(subject, with_cancel)
+    bad = built.broken(invariant)
+    circuit = built.c
+    reach = circuit.any(*[done for done, _ in built.published])
+    clauses, inputs = tuple(circuit.clauses), tuple(circuit.inputs)
+    return (
+        built,
+        Cnf(circuit.count, (*clauses, (bad,)), inputs),
+        Cnf(circuit.count, (*clauses, (reach,)), inputs),
+    )
+
+
+def encode(
+    workflow: Workflow,
+    invariant: str,
+    with_cancel: bool = True,
+    encoder: type[Encoder] = Encoder,
+) -> Cnf:
     """CNF that is satisfiable exactly when ``invariant`` can be broken."""
-    encoder = _Encoder(_first_attempt(workflow), with_cancel)
-    bad = encoder.broken(invariant)
-    circuit = encoder.c
-    return Cnf(circuit.count, (*circuit.clauses, (bad,)), tuple(circuit.inputs))
+    return _build(workflow, invariant, with_cancel, encoder)[1]
 
 
 def replay(workflow: Workflow, assignment: Mapping[str, bool]) -> Trace:
@@ -430,12 +503,11 @@ def replay(workflow: Workflow, assignment: Mapping[str, bool]) -> Trace:
     for job in workflow.jobs:
         for step in job.steps:
             key = f"{job.id} {step.index}"
-            status = SUCCESS
-            if assignment.get(f"cancel {key}"):
-                status = CANCEL_RUN
-            elif assignment.get(f"fail {key}"):
-                status = FAILURE
-            # Zero minutes: time is not part of this question.
+            status = next(
+                (s for name, s in _EVENTS if assignment.get(f"{name} {key}")),
+                SUCCESS,
+            )
+            # Zero minutes: how long things take is not part of this question.
             rules.append(
                 Rule(StepResult(status=status, minutes=0), job=job.id, index=step.index)
             )
@@ -465,15 +537,19 @@ class Proof:
 
 
 def prove(
-    workflow: Workflow, invariant: str, solver: Solver, with_cancel: bool = True
+    workflow: Workflow,
+    invariant: str,
+    solver: Solver,
+    with_cancel: bool = True,
+    encoder: type[Encoder] = Encoder,
 ) -> Proof:
-    """Decide ``invariant`` for every combination of step failures.
+    """Decide ``invariant`` over the faults that :attr:`Proof.note` lists.
 
     A counterexample is replayed before it is believed.  An UNSAT answer is
     only as good as the solver: nothing here can check it.
     """
     try:
-        cnf = encode(workflow, invariant, with_cancel)
+        built, cnf, reachable = _build(workflow, invariant, with_cancel, encoder)
     except Unresolved as problem:
         return Proof("unresolved", note=str(problem))
     # Vacuity check: without the negated promise (the last clause) there must
@@ -489,14 +565,19 @@ def prove(
     if isinstance(answer, Unknown):
         return Proof("unresolved", note=f"unknown: {answer.reason}")
     if isinstance(answer, Unsat):
-        note = ""
-        if with_cancel and not _is_chain(_first_attempt(workflow)):
-            if any(_uses_status(workflow)):
-                return Proof(
-                    "unresolved", note="cancellation of parallel jobs is not encoded"
-                )
-            note = "cancellation not encoded: jobs run in parallel"
-        return Proof("proved", note=note)
+        if invariant in ("I1", "I7"):
+            published = solver.solve(reachable)
+            if isinstance(published, Unsat):
+                return Proof("unresolved", note="vacuous: publish unreachable")
+            if isinstance(published, Unknown):
+                return Proof("unresolved", note=f"unknown: {published.reason}")
+            _require_model(reachable, published.model)
+        parallel = with_cancel and not built.with_cancel
+        if invariant != "I4" and parallel and any(_uses_status(workflow)):
+            return Proof(
+                "unresolved", note="cancellation of parallel jobs is not encoded"
+            )
+        return Proof("proved", note=_coverage(built, invariant))
     model = answer.model
     _require_model(cnf, model)
     assignment = {name: model.get(var, False) for name, var in cnf.inputs}
@@ -505,6 +586,27 @@ def prove(
         name for name, value in assignment.items() if value is (name != "ref-main")
     )
     return Proof("counterexample", chosen)
+
+
+def _coverage(built: Encoder, invariant: str) -> str:
+    """Exactly what a "proved" answer covers, and what it leaves out."""
+    if invariant == "I4":
+        return (
+            "static: the permissions and steps of every job, including jobs "
+            "that only a re-run would run; no faults are involved"
+        )
+    covered = (
+        "one run on its first attempt; any step may fail, lose its runner or "
+        "hit the job time limit"
+    )
+    if built.with_cancel:
+        covered += ", or the run be cancelled during it"
+    if built.ref_main != built.c.true:
+        covered += "; the ref may be another branch"
+    left_out = "empty build output, artifact or remote faults, waiting, other runs"
+    if not built.with_cancel:
+        left_out = f"cancellation of the run (not encoded here), {left_out}"
+    return f"covers {covered}. Not covered: {left_out}."
 
 
 def _require_model(cnf: Cnf, model: Mapping[int, bool]) -> None:
@@ -534,13 +636,29 @@ def _uses_status(workflow: Workflow):
                 yield has_status_function(condition.node)
 
 
-def exhaustive(workflow: Workflow, with_cancel: bool = True) -> set[str]:
-    """Simulate *every* assignment; return the provable invariants that break."""
-    names = [name for name, _ in encode(workflow, "I4", with_cancel).inputs]
-    if len(names) > EXHAUSTIVE_LIMIT:
+def outcomes(workflow: Workflow, with_cancel: bool = True) -> Iterator[Trace]:
+    """Act out *every* choice, one trace each.
+
+    Each step gets one outcome: success or one of the events.  Combinations of
+    events on one step add nothing, since the strongest one wins.
+    """
+    names = [name for name, _ in encode(workflow, "I5", with_cancel).inputs]
+    choices: dict[str, list[str]] = {}
+    for name in names:
+        if name != "ref-main":
+            event, key = name.split(" ", 1)
+            choices.setdefault(key, [""]).append(f"{event} {key}")
+    if "ref-main" in names:
+        choices["ref"] = ["", "ref-main"]
+    if prod(len(options) for options in choices.values()) > EXHAUSTIVE_LIMIT:
         raise ValueError(f"{len(names)} inputs is too many to enumerate")
+    for picked in product(*choices.values()):
+        yield replay(workflow, {name: name in picked for name in names})
+
+
+def exhaustive(workflow: Workflow, with_cancel: bool = True) -> set[str]:
+    """Simulate every choice; return the provable invariants that break."""
     found: set[str] = set()
-    for values in product((False, True), repeat=len(names)):
-        trace = replay(workflow, dict(zip(names, values, strict=True)))
+    for trace in outcomes(workflow, with_cancel):
         found |= {name for name, items in violations(trace).items() if items}
     return found & set(PROVABLE)

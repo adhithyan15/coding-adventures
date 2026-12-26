@@ -5,6 +5,7 @@ Both use the repository's own engines from ``coding-adventures-test-bootstrap``.
 
 import contextlib
 
+import pytest
 from coding_adventures_test_bootstrap.fuzz import fuzz_text
 from coding_adventures_test_bootstrap.pbt import (
     for_all,
@@ -30,6 +31,9 @@ from coding_adventures_github_actions_simulator import (
     load_workflow,
     parse,
 )
+
+# PyYAML raises IndexError, AttributeError and friends for these.
+HOSTILE_YAML = ('!!int ""', '!!float ""', '!!float "_"', "!!timestamp abc")
 
 CONDITIONS = ("", "always()", "failure()", "github.ref == 'refs/heads/main'")
 
@@ -134,9 +138,21 @@ def test_fuzz_the_workflow_loader():
         seed=2026,
         iterations=1500,
         max_input_bytes=2048,
-        initial_corpus=[GOOD, BAD, "a: &x [*x]", "on: push\njobs: {a: {steps: []}}"],
+        initial_corpus=[
+            GOOD,
+            BAD,
+            "a: &x [*x]",
+            "on: push\njobs: {a: {steps: []}}",
+            *HOSTILE_YAML,
+        ],
     )
     assert report.is_clean, report
+
+
+@pytest.mark.parametrize("value", HOSTILE_YAML)
+def test_hostile_tags_raise_a_typed_error(value):
+    with pytest.raises(WorkflowError):
+        load_workflow(f"on: push\njobs: {value}\n")
 
 
 def test_fuzz_the_expression_parser():

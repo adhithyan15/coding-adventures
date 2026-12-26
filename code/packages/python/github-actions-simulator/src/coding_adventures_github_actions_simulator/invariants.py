@@ -99,7 +99,8 @@ def violations(trace: Trace) -> dict[str, list[str]]:
         if event.kind == "blocked_by_other":
             minutes = _blocked_for(trace, event)
             found["I8"].append(
-                f"{event.run_id} waited behind {event.detail} for {minutes:g} minutes")
+                f"{event.run_id} waited behind {event.detail} for {minutes:g} minutes"
+            )
         if event.kind == "dropped_by_other":
             found["I8"].append(f"{event.run_id} was cancelled by {event.detail}")
         lost = event.kind in ("dropped", "refused", "rejected")

@@ -1,5 +1,11 @@
 """Workflow fixtures shared by the tests.  Plain text: the library opens nothing."""
 
+CHECK_STEP = """      - name: Check
+        run: |
+          cd code/programs/typescript/app
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
+"""
+
 GOOD = """
 name: Good
 on:
@@ -22,9 +28,11 @@ jobs:
         run: npm ci
       - name: Build
         id: build
-        run: npm run build
+        run: (cd code/programs/typescript/app && npm run build)
       - name: Check
-        run: node check-dist-cli.mjs dist
+        run: |
+          cd code/programs/typescript/app
+          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
       - uses: actions/upload-artifact@v7
         with:
           name: site
@@ -68,7 +76,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build
         continue-on-error: true
-        run: npm run build
+        run: (cd code/programs/typescript/app && npm run build)
       - uses: actions/upload-artifact@v7
         with:
           name: site

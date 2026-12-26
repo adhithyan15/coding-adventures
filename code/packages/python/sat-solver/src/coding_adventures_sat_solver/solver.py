@@ -35,11 +35,12 @@ guess.  ``Unsat`` is only returned for a contradiction actually derived.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import wraps
 from itertools import islice
 
-from .errors import LiteralError, ResourceLimitError
+from .errors import LiteralError, ResourceLimitError, SatError, SolverPoisoned
 from .heap import VarHeap
 from .literals import LBool, check_literal
 
@@ -142,6 +143,30 @@ def _check_budget(value: int | None, name: str) -> None:
         raise LiteralError(f"{name} must be None or a non-negative int")
 
 
+def _guarded[**P, R](method: Callable[P, R]) -> Callable[P, R]:
+    """Poison the solver if anything but a :class:`SatError` escapes ``method``.
+
+    A ``SatError`` is a deliberate refusal, raised before any state changes.
+    Anything else (even ``KeyboardInterrupt``) may have struck between two
+    halves of an update, so every later call is refused.
+    """
+
+    @wraps(method)
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        solver = args[0]
+        if solver._poisoned:
+            raise SolverPoisoned("an earlier call was interrupted; discard solver")
+        try:
+            return method(*args, **kwargs)
+        except SatError:
+            raise
+        except BaseException:
+            solver._poisoned = True
+            raise
+
+    return call
+
+
 class Solver:
     """An incremental CDCL solver.
 
@@ -151,6 +176,7 @@ class Solver:
 
     def __init__(self, config: SolverConfig | None = None) -> None:
         self._config = config if config is not None else SolverConfig()
+        self._poisoned = False  # see _guarded
 
         # Per variable.
         self._assigns: list[int] = []  # 1, -1 or 0 (LBool)
@@ -191,20 +217,24 @@ class Solver:
     # --- inspection ----------------------------------------------------------
 
     @property
+    @_guarded
     def n_vars(self) -> int:
         """Allocated variables."""
         return len(self._assigns)
 
     @property
+    @_guarded
     def n_clauses(self) -> int:
         """Stored clauses of two or more literals, including learnt ones."""
         return len(self._clauses) - len(self._free)
 
     @property
+    @_guarded
     def okay(self) -> bool:
         """False once the clauses are known contradictory on their own."""
         return self._ok
 
+    @_guarded
     def value(self, lit: int) -> LBool:
         """The value forced at root level (``UNDEF`` if not forced)."""
         check_literal(lit)
@@ -218,6 +248,7 @@ class Solver:
 
     # --- construction --------------------------------------------------------
 
+    @_guarded
     def require_capacity(
         self, variables: int = 0, clauses: int = 0, literals: int = 0
     ) -> None:
@@ -237,6 +268,7 @@ class Solver:
         if stored + literals > config.max_stored_literals:
             raise ResourceLimitError("stored literal ceiling exceeded")
 
+    @_guarded
     def new_var(self) -> int:
         """Allocate and return the next variable."""
         self.require_capacity(variables=1)
@@ -268,6 +300,7 @@ class Solver:
         for _ in range(extra):
             self.new_var()
 
+    @_guarded
     def add_clause(self, literals: Iterable[int]) -> bool:
         """Require at least one of ``literals``.  False if now contradictory.
 
@@ -343,6 +376,7 @@ class Solver:
 
     # --- propagation ---------------------------------------------------------
 
+    @_guarded
     def propagate(self) -> bool:
         """Propagate pending root facts.  True if they are contradictory."""
         if self._ok:
@@ -532,10 +566,12 @@ class Solver:
 
     # --- search --------------------------------------------------------------
 
+    @_guarded
     def reset(self) -> None:
         """Return to decision level 0 (``solve`` already does this itself)."""
         self._backjump(0)
 
+    @_guarded
     def solve(
         self,
         assumptions: Iterable[int] = (),

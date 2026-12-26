@@ -13,15 +13,21 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from coding_adventures_sat_solver import Sat as CdclSat
+from coding_adventures_sat_solver import SatError, lit_from_dimacs
 from coding_adventures_sat_solver import Solver as CdclEngine
 from coding_adventures_sat_solver import Unsat as CdclUnsat
-from coding_adventures_sat_solver import lit_from_dimacs
 
 from .sat import Cnf, Sat, Unknown, Unsat
 
 
 class CdclSolver:
-    """One fresh engine per question, within a conflict budget."""
+    """One fresh engine per question, within a conflict budget.
+
+    A ``SatError`` (a resource ceiling, or an engine poisoned by an earlier
+    interruption) means no answer: it is reported as ``Unknown``, and the
+    engine is thrown away.  Anything else is a bug or an interrupt and is left
+    to propagate.
+    """
 
     def __init__(
         self, new_engine: Callable[[], CdclEngine], max_conflicts: int = 100_000
@@ -30,6 +36,12 @@ class CdclSolver:
         self.max_conflicts = max_conflicts
 
     def solve(self, cnf: Cnf) -> Sat | Unsat | Unknown:
+        try:
+            return self._ask(cnf)
+        except SatError as problem:
+            return Unknown(f"solver error: {type(problem).__name__}")
+
+    def _ask(self, cnf: Cnf) -> Sat | Unsat | Unknown:
         engine = self.new_engine()
         for _ in range(cnf.num_vars):
             engine.new_var()

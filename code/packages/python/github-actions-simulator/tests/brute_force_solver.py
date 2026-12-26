@@ -1,4 +1,4 @@
-"""A stand-in solver for tests only: try the free variables, at most 20.
+"""A stand-in solver for tests only: try the free variables, not too many.
 
 Every other variable is a gate output, so unit propagation settles it.  This
 is exhaustive search with early pruning, not a solver to ship.
@@ -6,7 +6,7 @@ is exhaustive search with early pruning, not a solver to ship.
 
 from coding_adventures_github_actions_simulator.sat import Cnf, Sat, Unsat
 
-LIMIT = 20
+LIMIT = 64
 
 
 def propagate(clauses, values):

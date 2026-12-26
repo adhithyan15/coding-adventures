@@ -188,27 +188,54 @@ simulator must report.
 ## SAT proofs
 
 The encoder is a pure function from a workflow model to CNF (DIMACS text).
-Its free variables are, per step, "this step fails if it runs" and, when the
-jobs form a single chain, "the run is cancelled during this step"; plus "the
-ref is `main`" when `workflow_dispatch` is present. Jobs, steps, `needs`,
-`if`, `continue-on-error`, permissions, artifacts and the publish directory are
-gates over those variables.
+Its free variables are, per step, "fails if it runs", "the runner is lost
+during it", "the job's time runs out during it" and, when the jobs form a
+single chain, "the run is cancelled during it"; plus "the ref is `main`" when
+another ref can start the workflow. Jobs, steps, `needs`, `if`,
+`continue-on-error`, permissions, artifacts and the publish directory are
+gates over those variables. Timeout and runner loss are per step because where
+they strike decides what was already published and what an `always()` step
+still does. As in the simulator, a time-out leaves the job `cancelled` and a
+lost runner leaves it `failure`, even on a `continue-on-error` step.
 
-For I1, I4, I5 and I7 the encoder asserts the negation. UNSAT proves the
-invariant over every combination of the encoded faults; it says nothing about
-timeouts, runner loss, remote or artifact-service faults, or interleaving
-between runs. Every SAT model is replayed as a concrete fault injection, and a
-disagreement between solver and simulator is an error. On small graphs,
-exhaustive enumeration in the simulator must agree with the solver.
+For I1, I4, I5 and I7 the encoder asserts the negation. A "proved" answer
+covers exactly what its note lists:
+
+- I1, I5, I7: one run on its first attempt, with any combination of the four
+  step events above (cancellation only for a chain of jobs) and, where it can
+  differ, the ref. Not covered: empty build output, artifact-service and
+  remote faults, waiting and queueing, interaction between runs.
+- I4: a static statement about the permissions and steps of **every** job,
+  including jobs that only a re-run would run.
+
+Before I1 or I7 is reported proved, the solver must also find a run in which
+something is published. Otherwise the answer is `unresolved` with the note
+"vacuous: publish unreachable". Every SAT model is replayed as a concrete fault
+injection, and a disagreement between solver and simulator is an error. On
+small graphs, exhaustive enumeration in the simulator must agree with the
+solver, and a mutation harness breaks the status-function rules one at a time
+and requires that some comparison notices.
+
+The build and the output check are recognised only in the shapes the deploy
+checker requires. A script that mentions either in any other shape, a custom
+`shell:`, or `defaults.run.shell`/`working-directory` makes the workflow
+`unresolved`.
 
 The solver is injected: `solve(cnf)` returns `Sat(model)`, `Unsat()` or
 `Unknown(reason)`. `cdcl.CdclSolver` adapts `coding-adventures-sat-solver`.
-`Unknown` is not a proof. Each proof first asks for a model of the circuit
+`Unknown` is not a proof, and neither is a `SatError` (including
+`SolverPoisoned`), which the adapter reports as `Unknown`. Every query gets a
+fresh solver and a conflict budget. Each proof first asks for a model of the circuit
 alone; if there is none the encoding is vacuous, which is an error. A
 brute-force solver remains in the tests only, as a second opinion.
 
-Proofs cover first attempts. Jobs that cannot run on attempt 1 and that nothing
-needs are left out of the circuit.
+For I1, I5 and I7, jobs that cannot run on attempt 1 and that nothing needs are
+left out of the circuit. I4 keeps them.
+
+### Fail-closed dependencies
+
+The scenario suite needs PyYAML. Without it the import fails and the command
+exits 1; it never skips and reports success.
 
 ## Three designs for the concurrency group
 
