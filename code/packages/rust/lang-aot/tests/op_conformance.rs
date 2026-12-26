@@ -72,6 +72,7 @@ use interpreter_ir::op_registry::{language_name_violation, lookup, registry_entr
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use lang_aot::{check_module_for, Backend, LangAotError, Language};
 
+mod clr_support;
 mod common;
 
 // ===========================================================================
@@ -1412,6 +1413,147 @@ fn f64_unary(name: &str, x: f64) -> IIRModule {
 /// The corpus. Values avoid every backend-dependent edge (no zero divisors, no
 /// `MIN / -1`, results exactly representable), because those edges are what the
 /// PR1b ops define — the legacy ops are only required to agree away from them.
+// ── LANG83 A3: the host byte ops ──────────────────────────────────────────
+
+fn host_read(d: &str, eof: Option<i64>, ty: &str) -> IIRInstr {
+    IIRInstr::new("host_read_byte", Some(d.into()), eof.map(Operand::Int).into_iter().collect(), ty)
+}
+fn host_write(v: &str) -> IIRInstr {
+    IIRInstr::new("host_write_byte", None, vec![var(v)], "void")
+}
+fn host_write_literal(v: i64) -> IIRInstr {
+    IIRInstr::new("host_write_byte", None, vec![Operand::Int(v)], "void")
+}
+
+/// Every byte value, as stdin.
+const ALL_BYTES: [u8; 256] = {
+    let mut bytes = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        bytes[i] = i as u8;
+        i += 1;
+    }
+    bytes
+};
+
+/// [`ALL_BYTES`] copied out, then `1`: the read after end of input is `-1` too.
+const ALL_BYTES_COPIED: [u8; 257] = {
+    let mut bytes = [1; 257];
+    let mut i = 0;
+    while i < 256 {
+        bytes[i] = i as u8;
+        i += 1;
+    }
+    bytes
+};
+
+/// Copy stdin to stdout until `-1`, then write whether the next read is `-1`.
+fn host_copy() -> IIRModule {
+    program(vec![
+        int("m1", -1),
+        IIRInstr::new("label", None, vec![var("loop")], "void"),
+        host_read("a", None, "i64"),
+        op("cmp_eq", "end", &["a", "m1"], "i64"),
+        IIRInstr::new("jmp_if_true", None, vec![var("end"), var("done")], "void"),
+        host_write("a"),
+        IIRInstr::new("jmp", None, vec![var("loop")], "void"),
+        IIRInstr::new("label", None, vec![var("done")], "void"),
+        host_read("b", None, "i64"),
+        op("cmp_eq", "again", &["b", "m1"], "i64"),
+        host_write("again"),
+    ])
+}
+
+/// The case whose process columns are driven interactively: the prompt must
+/// arrive before any input is sent, which only a flush before the read gives.
+const PROMPT_CASE: &str = "a prompt is flushed before the read blocks (A3)";
+
+fn host_cases() -> Vec<Case> {
+    vec![
+        Case {
+            name: "host_write_byte writes 0, 65 and 255 (A3)",
+            build: || program(vec![
+                int("z", 0), int("a", 65), int("f", 255),
+                host_write("z"), host_write("a"), host_write("f"),
+                host_write_literal(0), host_write_literal(65), host_write_literal(255),
+            ]),
+            expect: Expect::StdoutBytes(b"\x00A\xff\x00A\xff"),
+        },
+        Case {
+            name: "host_write_byte of 256 traps (A3)",
+            build: || program(vec![int("a", 65), int("v", 256), host_write("a"), host_write("v"), host_write("a")]),
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Overflow"),
+        },
+        Case {
+            name: "host_write_byte of -1 traps (A3)",
+            build: || program(vec![int("a", 65), int("v", -1), host_write("a"), host_write("v")]),
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Overflow"),
+        },
+        Case {
+            name: "host_write_byte of a literal 256 traps (A3)",
+            build: || program(vec![host_write_literal(65), host_write_literal(256)]),
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Overflow"),
+        },
+        Case {
+            name: "host_write_byte of a float traps Trap.Type (A3)",
+            build: || program(vec![int("a", 65), real("x", 65.0), host_write("a"), host_write("x")]),
+            expect: Expect::StdoutBytesThenTrap(b"A", "Trap.Type"),
+        },
+        Case {
+            name: "host_read_byte copies all 256 byte values, then -1 stays (A3)",
+            build: host_copy,
+            expect: Expect::StdoutBytes(&ALL_BYTES_COPIED),
+        },
+        Case {
+            name: "end of input is -1 and sticky (A3)",
+            build: || program(vec![
+                int("m1", -1),
+                host_read("a", None, "i64"),
+                host_read("b", None, "i32"),
+                op("cmp_eq", "x", &["a", "m1"], "i64"),
+                host_write("x"),
+                IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i32"),
+                op("cmp_lt", "y", &["b", "zero"], "i32"),
+                host_write("y"),
+            ]),
+            expect: Expect::StdoutBytes(b"\x01\x01"),
+        },
+        Case {
+            name: "an eof operand of 0 with hint u8 (A3)",
+            build: || program(vec![
+                host_read("a", Some(0), "u8"),
+                host_read("b", Some(0), "u8"),
+                host_read("c", Some(0), "u8"),
+                host_write("a"), host_write("b"), host_write("c"),
+            ]),
+            expect: Expect::StdoutBytes(b"\xfe\x00\x00"),
+        },
+        Case {
+            name: PROMPT_CASE,
+            build: || program(vec![
+                host_write_literal(62),
+                host_read("a", None, "i64"),
+                host_write("a"),
+                host_read("b", None, "i64"),
+                host_write("b"),
+            ]),
+            expect: Expect::StdoutBytes(b">xy"),
+        },
+    ]
+}
+
+impl Case {
+    /// The bytes on the program's stdin (empty for every case but the A3 ones).
+    fn stdin(&self) -> &'static [u8] {
+        match self.name {
+            "host_read_byte copies all 256 byte values, then -1 stays (A3)" => &ALL_BYTES,
+            "an eof operand of 0 with hint u8 (A3)" => b"\xfe",
+            PROMPT_CASE => b"xy",
+            _ => b"",
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut all = vec![
         // ── Output ──────────────────────────────────────────────────────────
@@ -2101,6 +2243,7 @@ fn cases() -> Vec<Case> {
     // LANG83 PR5a: the string-failure, ceiling, DCE, aliasing and opaque cases.
     all.extend(pr5a_cases());
     all.extend(pr5b_cases());
+    all.extend(host_cases());
     all
 }
 
@@ -2191,11 +2334,38 @@ fn assert_runner_builtins_name_no_language<'a>(column: &str, names: impl IntoIte
     }
 }
 
+/// The VM column's injected byte capabilities: a fixed input, the shared sink.
+struct SliceInput(std::collections::VecDeque<u8>);
+
+impl vm_core::ByteInput for SliceInput {
+    fn read_byte(&mut self) -> Result<Option<u8>, vm_core::HostError> {
+        Ok(self.0.pop_front())
+    }
+}
+
+struct SinkOutput(Sink);
+
+impl vm_core::ByteOutput for SinkOutput {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.0.lock().expect("sink").push(byte);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
+    }
+}
+
 fn run_vm(module: IIRModule) -> RunResult {
+    run_vm_with_input(module, b"")
+}
+
+fn run_vm_with_input(module: IIRModule, stdin: &[u8]) -> RunResult {
     let mut module = module;
     let mut vm = vm_core::VMCore::new();
     let sink: Sink = Arc::default();
     register_vm_output(&mut vm, &sink);
+    vm.set_byte_input(SliceInput(stdin.iter().copied().collect()));
+    vm.set_byte_output(SinkOutput(Arc::clone(&sink)));
     assert_runner_builtins_name_no_language("Vm", vm.builtins_mut().names());
     match vm.execute(&mut module, "main", &[]) {
         Ok(_) => RunResult::Completed { stdout: sink_text(&sink) },
@@ -2336,6 +2506,8 @@ struct ConformanceHost {
     sink: Sink,
     /// The kind id `env.__trap` received, if the program trapped (LANG83).
     trap_kind: Arc<Mutex<Option<u32>>>,
+    /// What `env.__host_read_byte` has left to hand out.
+    input: Arc<Mutex<std::collections::VecDeque<u8>>>,
 }
 
 fn trap(msg: &str) -> wasm_execution::TrapError {
@@ -2372,7 +2544,24 @@ impl wasm_execution::HostInterface for ConformanceHost {
                 f: Box::new(move |a, _| Ok(vec![WasmValue::F64(g(arg_f64(a, 0)?))])),
             }))
         };
+        let input = Arc::clone(&self.input);
         match name {
+            // LANG83 A3: a byte or -1, and a byte for the sink.
+            "__host_read_byte" => Some(Box::new(HostFn {
+                ty: FuncType { params: vec![], results: vec![I32] },
+                f: Box::new(move |_, _| {
+                    let byte = input.lock().expect("input").pop_front();
+                    Ok(vec![WasmValue::I32(byte.map_or(-1, i32::from))])
+                }),
+            })),
+            "__host_write_byte" => Some(Box::new(HostFn {
+                ty: FuncType { params: vec![I32], results: vec![] },
+                f: Box::new(move |a, _| {
+                    let byte = u8::try_from(arg_i64(a, 0)?).map_err(|_| trap("__host_write_byte: not a byte"))?;
+                    sink.lock().expect("sink").push(byte);
+                    Ok(vec![])
+                }),
+            })),
             "__print_i64" => Some(Box::new(HostFn {
                 ty: FuncType { params: vec![I64], results: vec![] },
                 f: Box::new(move |a, _| {
@@ -2460,6 +2649,7 @@ fn run_wasm(module: IIRModule, case: &Case) -> RunResult {
     let rt = wasm_runtime::WasmRuntime::with_host(Box::new(ConformanceHost {
         sink: Arc::clone(&sink),
         trap_kind: Arc::clone(&trap_kind),
+        input: Arc::new(Mutex::new(case.stdin().iter().copied().collect())),
     }));
     let result = rt.load_and_run(&bytes, "main", &[]);
     let kind = trap_kind
@@ -2520,7 +2710,7 @@ fn run_llvm(module: IIRModule, case: &Case) -> Option<RunResult> {
         case.name,
         String::from_utf8_lossy(&built.stderr)
     );
-    Some(run_process(Command::new(&exe)))
+    Some(run_process(Command::new(&exe), case))
 }
 
 fn java_ok() -> bool {
@@ -2630,16 +2820,57 @@ fn run_jvm(module: IIRModule, case: &Case) -> Option<RunResult> {
     // byte-for-byte. `-XX:-UsePerfData` removes the file, hence the warning.
     let mut cmd = Command::new("java");
     cmd.arg("-XX:-UsePerfData").arg("-cp").arg(classpath).arg("Main");
-    let result = run_process(cmd);
+    let result = run_process(cmd, case);
     if let RunResult::Trapped { kind: None, .. } = &result {
         panic!("Jvm: case `{}` failed without a LANG83 trap kind: {result:?}", case.name);
     }
     Some(result)
 }
 
-fn run_process(mut cmd: Command) -> RunResult {
-    let out = cmd.output().expect("spawn compiled program");
-    let stdout = out.stdout;
+/// Run a compiled program with the case's stdin.
+///
+/// For [`PROMPT_CASE`] the input is held back until the first output byte has
+/// arrived: a program that blocks in a read with its prompt still buffered
+/// never gets input, and is killed by the watchdog.
+fn run_process(mut cmd: Command, case: &Case) -> RunResult {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn compiled program");
+    let mut input = child.stdin.take().expect("stdin pipe");
+    let mut stdout_pipe = child.stdout.take().expect("stdout pipe");
+    let mut early = Vec::new();
+    if case.name == PROMPT_CASE {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut first = [0u8; 1];
+            let got = stdout_pipe.read(&mut first).expect("read prompt");
+            sender.send(()).ok();
+            (stdout_pipe, first[..got].to_vec())
+        });
+        if receiver.recv_timeout(std::time::Duration::from_secs(60)).is_err() {
+            child.kill().ok();
+            panic!("case `{}`: no prompt before input was sent", case.name);
+        }
+        (stdout_pipe, early) = reader.join().expect("prompt reader");
+    }
+    // Feed on a thread so a program that writes a lot before reading cannot
+    // deadlock; a program that traps early may close the pipe first.
+    let bytes = case.stdin();
+    let writer = std::thread::spawn(move || input.write_all(bytes).ok());
+    let reader = std::thread::spawn(move || {
+        let mut rest = Vec::new();
+        stdout_pipe.read_to_end(&mut rest).expect("read stdout");
+        rest
+    });
+    let out = child.wait_with_output().expect("wait for compiled program");
+    writer.join().expect("stdin writer");
+    let mut stdout = early;
+    stdout.extend(reader.join().expect("stdout reader"));
     if out.status.success() {
         RunResult::Completed { stdout }
     } else {
@@ -2661,7 +2892,7 @@ fn run_native(module: IIRModule, case: &Case) -> Option<RunResult> {
     let exe = dir.path().join("prog");
     lang_aot::compile_iir_to_host_executable(&module, &exe)
         .unwrap_or_else(|e| panic!("NativeAot: case `{}` failed to compile: {e}", case.name));
-    Some(run_process(Command::new(&exe)))
+    Some(run_process(Command::new(&exe), case))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -2678,7 +2909,7 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
         ran.push("Wasm");
     }
     if case.lowered_on(Backend::Vm) {
-        assert_outcome("Vm", case, run_vm(case.module()));
+        assert_outcome("Vm", case, run_vm_with_input(case.module(), case.stdin()));
         ran.push("Vm");
     }
     if case.lowered_on(Backend::Jit) {
@@ -2709,6 +2940,80 @@ fn execute_everywhere(case: &Case) -> Vec<&'static str> {
 // ===========================================================================
 // The gates
 // ===========================================================================
+
+/// LANG83 A3 on the two columns [`execute_everywhere`] does not run: no
+/// language emits the host ops yet, so `lang_matrix` cannot run them there.
+#[test]
+fn host_byte_ops_run_on_real_clr_and_beam() {
+    let corpus = host_cases();
+    let clr_tools = tool_ok("dotnet", "--version").then(clr_support::find_ilasm).flatten();
+    if clr_tools.is_none() {
+        eprintln!("SKIP: Clr (needs dotnet and ilasm)");
+    }
+    let erl = tool_ok("erl", "-version");
+    if !erl {
+        eprintln!("SKIP: Beam (needs erl)");
+    }
+    for case in &corpus {
+        assert!(case.lowered_on(Backend::Clr) && case.lowered_on(Backend::Beam), "{}", case.name);
+        if let Some(ilasm) = &clr_tools {
+            assert_outcome("Clr", case, run_clr(case, ilasm));
+        }
+        if erl {
+            assert_outcome("Beam", case, run_beam(case));
+        }
+    }
+}
+
+fn tool_ok(tool: &str, flag: &str) -> bool {
+    Command::new(tool).arg(flag).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+fn run_clr(case: &Case, ilasm: &std::path::Path) -> RunResult {
+    let il = lang_aot::compile_iir_to_cil_text(case.module(), "Main")
+        .unwrap_or_else(|e| panic!("Clr: case `{}` failed to compile: {e}", case.name));
+    let dir = tempfile::tempdir().expect("clr: temp dir");
+    let il_path = dir.path().join("Main.il");
+    std::fs::write(&il_path, &il).expect("clr: write .il");
+    let dll = dir.path().join("Main.dll");
+    let assembled = Command::new(ilasm)
+        .arg("-exe")
+        .arg(format!("-output={}", dll.display()))
+        .arg(&il_path)
+        .output()
+        .expect("clr: spawn ilasm");
+    assert!(
+        assembled.status.success() && dll.exists(),
+        "Clr: case `{}`: {}\n{il}",
+        case.name,
+        String::from_utf8_lossy(&assembled.stdout)
+    );
+    std::fs::write(
+        dir.path().join("Main.runtimeconfig.json"),
+        r#"{ "runtimeOptions": { "tfm": "net9.0", "rollForward": "LatestMajor", "framework": { "name": "Microsoft.NETCore.App", "version": "9.0.0" } } }"#,
+    )
+    .expect("clr: write runtimeconfig");
+    let mut cmd = Command::new("dotnet");
+    cmd.arg(&dll);
+    run_process(cmd, case)
+}
+
+fn run_beam(case: &Case) -> RunResult {
+    let bytes = lang_aot::compile_iir_to_beam(case.module(), "opconf")
+        .unwrap_or_else(|e| panic!("Beam: case `{}` failed to compile: {e}", case.name));
+    let dir = tempfile::tempdir().expect("beam: temp dir");
+    std::fs::write(dir.path().join("opconf.beam"), &bytes).expect("beam: write .beam");
+    let mut cmd = Command::new("erl");
+    // A trap is `erlang:error('<kind>')`: report it on stderr and fail.
+    cmd.current_dir(dir.path()).args([
+        "-noshell",
+        "-pa",
+        ".",
+        "-eval",
+        "try opconf:main() of _ -> halt(0) catch error:K -> io:format(standard_error, \"~w\", [K]), halt(1) end.",
+    ]);
+    run_process(cmd, case)
+}
 
 /// The host oracle behind [`ieee_rows_expect`] agrees with every row of
 /// the PR7b digits table (whose columns were written from host `python3`),
