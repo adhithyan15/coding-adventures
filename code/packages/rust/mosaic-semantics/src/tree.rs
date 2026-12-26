@@ -37,7 +37,7 @@
 use std::fmt;
 
 use crate::node::{Node, States, Value};
-use crate::text::Text;
+use crate::text::{Name, Text};
 
 /// A generation-tagged reference to a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -480,9 +480,11 @@ impl SemanticTree {
         Ok(self.id_of(slot))
     }
 
-    /// Put a different element where `id` was. Children stay; relations are
-    /// dropped; the returned id has a new generation and `id` is stale. A
-    /// sensitive element's replacement is sensitive too.
+    /// Put a different element where `id` was. Children and the relations
+    /// this element declares stay; the returned id has a new generation and
+    /// `id` is stale, including for whatever pointed at it (see
+    /// [`SemanticTree::dangling`]). A sensitive element's replacement is
+    /// sensitive too. To change only the name, use [`SemanticTree::rename`].
     pub fn replace(&mut self, id: NodeId, node: impl Into<Node>) -> Result<NodeId, TreeError> {
         let mut node = node.into();
         let old = self.get(id)?;
@@ -504,12 +506,57 @@ impl SemanticTree {
             .ok_or(TreeError::GenerationsExhausted)?;
         let entry = slot.entry.as_mut().ok_or(TreeError::UnknownNode)?;
         entry.node = node;
-        entry.described_by.clear();
-        entry.controls.clear();
-        entry.owner = None;
         slot.generation = generation;
         self.text_bytes = total;
         Ok(NodeId { generation, ..id })
+    }
+
+    /// Give the same element another name. Its generation rises, so an agent
+    /// holding the old id is refused rather than acting on what now reads
+    /// differently; every `labelled-by` and relation in the tree that pointed
+    /// at it is moved to the new id in the same step.
+    pub fn rename(&mut self, id: NodeId, name: Name) -> Result<NodeId, TreeError> {
+        let node = self.get(id)?;
+        let mut renamed = node.clone();
+        renamed.set_name(name);
+        self.check_name(&renamed, Some(id))?;
+        // A label must keep a text name, or chains of labels could form.
+        let takes_a_label = renamed.name().and_then(Name::label).is_some();
+        let labels_something = self
+            .slots
+            .iter()
+            .filter_map(|s| s.entry.as_ref())
+            .any(|other| other.node.name().and_then(Name::label) == Some(id));
+        if takes_a_label && labels_something {
+            return Err(TreeError::LabelTargetUnnamed);
+        }
+        let total = self.budget(node.text_bytes(), renamed.text_bytes())?;
+        let generation = self.slots[id.slot as usize]
+            .generation
+            .checked_add(1)
+            .ok_or(TreeError::GenerationsExhausted)?;
+
+        let new = NodeId { generation, ..id };
+        let repoint = |target: &mut NodeId| {
+            if *target == id {
+                *target = new;
+            }
+        };
+        for entry in self.slots.iter_mut().filter_map(|s| s.entry.as_mut()) {
+            if entry.node.name().and_then(Name::label) == Some(id) {
+                entry.node.set_name(Name::labelled_by(new));
+            }
+            entry.described_by.iter_mut().for_each(repoint);
+            entry.controls.iter_mut().for_each(repoint);
+            entry.owner.iter_mut().for_each(repoint);
+        }
+        let slot = &mut self.slots[id.slot as usize];
+        if let Some(entry) = slot.entry.as_mut() {
+            entry.node = renamed;
+        }
+        slot.generation = generation;
+        self.text_bytes = total;
+        Ok(new)
     }
 
     /// Remove `id` and everything under it.
@@ -630,12 +677,16 @@ mod tests {
     }
 
     #[test]
-    fn replace_at_the_last_generation_is_refused_and_changes_nothing() {
+    fn replace_or_rename_at_the_last_generation_is_refused_and_changes_nothing() {
         let (mut tree, id) = tree_at(u32::MAX);
         let before = tree.text_bytes();
         let longer = Node::button(authored_name!("Save as"));
         assert_eq!(
             tree.replace(id, longer),
+            Err(TreeError::GenerationsExhausted)
+        );
+        assert_eq!(
+            tree.rename(id, authored_name!("Save as")),
             Err(TreeError::GenerationsExhausted)
         );
         assert_eq!(tree.text_bytes(), before);

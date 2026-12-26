@@ -496,3 +496,89 @@ fn an_id_from_another_tree_is_refused() {
     let labelled = Node::button(Name::labelled_by(a));
     assert_eq!(second.insert(Some(root), labelled).map(|_| ()), foreign);
 }
+
+/// M6: replacing an element keeps what it says about others.
+#[test]
+fn a_replacement_keeps_its_relations() {
+    let (mut tree, [_, a, b]) = root_and_two();
+    for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
+        tree.relate(a, relation, b).unwrap();
+    }
+    let new = tree.replace(a, button()).unwrap();
+    for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
+        assert_eq!(tree.related(new, relation).unwrap(), [b], "{relation:?}");
+    }
+}
+
+/// M6: a rename moves everything that pointed at the element in one step.
+#[test]
+fn a_rename_takes_its_references_with_it() {
+    let (mut tree, [root, a, b]) = root_and_two();
+    let label = tree
+        .insert(Some(root), Node::named(Role::Text, authored_name!("Old")))
+        .unwrap();
+    let field = tree
+        .insert(
+            Some(root),
+            Node::named(Role::TextField, Name::labelled_by(label)),
+        )
+        .unwrap();
+    for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
+        tree.relate(a, relation, label).unwrap();
+        tree.relate(label, relation, b).unwrap();
+    }
+    let renamed = tree.rename(label, authored_name!("Newer")).unwrap();
+    assert_eq!(tree.get(label).err(), Some(TreeError::Stale));
+    assert_eq!(tree.resolve_name(field).unwrap().unwrap().as_str(), "Newer");
+    for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
+        assert_eq!(tree.related(a, relation).unwrap(), [renamed]);
+        assert_eq!(tree.related(renamed, relation).unwrap(), [b]);
+    }
+    assert!(tree.dangling().is_empty());
+    assert_eq!(tree.text_bytes(), "Save".len() * 2 + "Newer".len());
+    assert_eq!(
+        tree.rename(label, authored_name!("x")),
+        Err(TreeError::Stale)
+    );
+}
+
+#[test]
+fn a_rename_that_would_break_the_label_rule_changes_nothing() {
+    let (mut tree, [root, a, b]) = root_and_two();
+    let labelled = tree
+        .insert(Some(root), Node::button(Name::labelled_by(a)))
+        .unwrap();
+    // `a` labels something, so it must keep a text name of its own.
+    assert_eq!(
+        tree.rename(a, Name::labelled_by(b)),
+        Err(TreeError::LabelTargetUnnamed)
+    );
+    assert_eq!(
+        tree.rename(b, Name::labelled_by(b)),
+        Err(TreeError::SelfReference)
+    );
+    assert_eq!(
+        tree.rename(b, Name::labelled_by(labelled)),
+        Err(TreeError::LabelTargetUnnamed)
+    );
+    assert_eq!(
+        tree.resolve_name(labelled).unwrap().unwrap().as_str(),
+        "Save"
+    );
+    // Nothing labels `b`, so it may take its name from another node.
+    assert!(tree.rename(b, Name::labelled_by(a)).is_ok());
+
+    let mut small = SemanticTree::new(
+        1,
+        Limits {
+            max_text_bytes: 4,
+            ..Limits::default()
+        },
+    );
+    let only = small.insert(None, button()).unwrap();
+    assert_eq!(
+        small.rename(only, authored_name!("Longer")),
+        Err(TreeError::TextBudget { limit: 4 })
+    );
+    assert!(small.get(only).is_ok());
+}

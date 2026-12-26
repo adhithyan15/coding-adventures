@@ -6,7 +6,8 @@
 //! | Field | Changes in place? |
 //! |---|---|
 //! | value, states | yes: the element is the same element |
-//! | role, name, description, actions, sensitive | no: replace the node, which changes its generation, so an old reference is refused |
+//! | name | [`crate::SemanticTree::rename`]: same element, new generation, references follow |
+//! | role, description, actions, sensitive | no: replace the node, which changes its generation, so an old reference is refused |
 
 use std::fmt;
 
@@ -476,6 +477,10 @@ impl Node {
     /// The geometry.
     pub fn bounds(&self) -> Option<Bounds> {
         self.bounds
+    }
+
+    pub(crate) fn set_name(&mut self, name: Name) {
+        self.name = Some(name);
     }
 
     pub(crate) fn set_value(&mut self, value: Option<Value>) {
