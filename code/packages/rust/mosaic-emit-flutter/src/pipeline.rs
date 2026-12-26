@@ -1932,14 +1932,19 @@ fn emit_component(
     style: &StyleDef,
     variant: Option<&str>,
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
-    // #15464 -- `$` inside an Expr string literal is Dart interpolation.
-    let layout = &layout_with_escaped_expr_strings(layout);
+    // UI23 §6 rule L2: the names are checked before any other work.
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
+    // #15464 -- `$` inside an Expr string literal is Dart interpolation.
+    let layout = &layout_with_escaped_expr_strings(layout);
 
     validate_font_sizes(&layout.root, &interface.slots)?;
     let name = &interface.component;

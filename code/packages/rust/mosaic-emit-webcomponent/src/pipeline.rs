@@ -787,9 +787,13 @@ pub fn from_pipeline(
     //    Style is allowed to differ when targeting a variant (UI23 §4);
     //    no constraint on style names here.
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
 

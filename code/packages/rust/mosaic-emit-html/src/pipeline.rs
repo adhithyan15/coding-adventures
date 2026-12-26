@@ -1635,9 +1635,13 @@ pub fn from_pipeline_with_slot_values(
     //    component name. The mosstyle file's name is allowed to differ
     //    (UI23 §4 — styles can target a layout variant).
     if interface.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &interface.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
 

@@ -247,83 +247,176 @@ pub struct CompileOutput {
 }
 
 // ===========================================================================
-// Echoing a component name in a diagnostic
+// Echoing component names in a diagnostic
 // ===========================================================================
 
 /// How many characters of a component name a diagnostic repeats.
 pub const ECHOED_NAME_CHARS: usize = 80;
 
-/// A component name made safe to put in an error message.
+/// The two names of a component-name mismatch, made safe to put in the error:
+/// `(interface, layout)`.
 ///
 /// A name is author-controlled text. The grammar keeps it to ASCII letters and
 /// digits, but it has no length limit, and a [`LayoutDef`] built by hand can
-/// hold anything. Echoed as is, it could flood a log or, with a newline or a
-/// terminal escape in it, forge lines that look like the compiler's own
-/// (CWE-117). So:
+/// hold anything. A mismatch error has to get two things right:
 ///
-/// | name              | echoed as                    |
-/// |-------------------|------------------------------|
-/// | `Card`            | `Card`                       |
-/// | `Ca` newline `rd` | `Ca\\nrd`                     |
-/// | 100,000 `A`s      | 80 `A`s, then `…`            |
+/// 1. it must not flood a log or forge lines that look like the compiler's own
+///    (CWE-117), and
+/// 2. two names that differ must never *read* the same. An error saying
+///    `'Card'` against `'Card'` hides exactly the typo it is reporting.
 ///
-/// Every character is passed through [`char::escape_debug`], and only the first
-/// [`ECHOED_NAME_CHARS`] are read, so the result is bounded however long the
-/// name is (at most ten bytes per character read).
+/// | name                        | echoed as                           |
+/// |-----------------------------|-------------------------------------|
+/// | `Card`                      | `Card`                              |
+/// | `Ca`, newline, `rd`         | `Ca\nrd`                            |
+/// | `C`, Cyrillic а, `rd`       | `C\u{430}rd`                        |
+/// | 200 `A`s                    | 80 `A`s, then `…(+120 chars)`       |
 ///
-/// The backend emitters use this for their `ComponentNameMismatch` errors
-/// (UI23 §6 rule L2). They already depend on this crate for [`LayoutDef`].
-pub fn echo_component_name(name: &str) -> String {
+/// If two long names cut to the same echo, each also says what it holds at the
+/// first position (from 0) where they differ: `… [index 150 is B]`.
+///
+/// The backend emitters use this for their name-mismatch refusals (UI23 §6
+/// rule L2). They already depend on this crate for [`LayoutDef`].
+pub fn echo_mismatched_names(interface: &str, layout: &str) -> (String, String) {
+    let mut echoed = (echo_name(interface), echo_name(layout));
+    if echoed.0 == echoed.1 {
+        let difference = interface
+            .chars()
+            .zip(layout.chars())
+            .enumerate()
+            .find(|(_, (ours, theirs))| ours != theirs);
+        // Equal echoes of different names means both were cut at the same
+        // place and are equally long, so there is a differing position.
+        if let Some((index, (ours, theirs))) = difference {
+            for (side, character) in [(&mut echoed.0, ours), (&mut echoed.1, theirs)] {
+                *side += &format!(" [index {index} is ");
+                push_echoed(side, character);
+                side.push(']');
+            }
+        }
+    }
+    echoed
+}
+
+/// Append one character of a name, as ASCII.
+///
+/// ASCII goes through [`char::escape_debug`] (so controls, quotes and `\` are
+/// escaped). Everything else is written as `\u{…}`, printable or not: fillers,
+/// blank symbols and look-alike letters are all printable, and all invisible or
+/// misleading. Because `\` is itself escaped, no two characters echo alike.
+fn push_echoed(echoed: &mut String, character: char) {
+    if character.is_ascii() {
+        echoed.extend(character.escape_debug());
+    } else {
+        echoed.extend(character.escape_unicode());
+    }
+}
+
+/// The first [`ECHOED_NAME_CHARS`] characters of a name, then how many more
+/// there were. The `…` of that marker cannot come from the name itself, since
+/// a `…` in a name is escaped like any other non-ASCII character.
+fn echo_name(name: &str) -> String {
     let mut characters = name.chars();
-    let mut echoed: String = characters
-        .by_ref()
-        .take(ECHOED_NAME_CHARS)
-        .flat_map(char::escape_debug)
-        .collect();
-    if characters.next().is_some() {
-        echoed.push('…');
+    // Sized for an ordinary name, so that echoing one allocates once.
+    let mut echoed = String::with_capacity(name.len().min(ECHOED_NAME_CHARS));
+    for character in characters.by_ref().take(ECHOED_NAME_CHARS) {
+        push_echoed(&mut echoed, character);
+    }
+    let left_out = characters.count();
+    if left_out > 0 {
+        echoed += &format!("…(+{left_out} chars)");
     }
     echoed
 }
 
 #[cfg(test)]
-mod echo_component_name_tests {
-    use super::{echo_component_name, ECHOED_NAME_CHARS};
+mod echo_mismatched_names_tests {
+    use super::{echo_mismatched_names, echo_name, ECHOED_NAME_CHARS};
+
+    /// The two echoes of a mismatched pair, which must not be alike.
+    fn distinct(interface: &str, layout: &str) -> (String, String) {
+        let echoed = echo_mismatched_names(interface, layout);
+        assert_ne!(echoed.0, echoed.1, "{interface:?} against {layout:?}");
+        echoed
+    }
 
     #[test]
     fn an_ordinary_name_is_unchanged() {
-        assert_eq!(echo_component_name("Card2"), "Card2");
-        assert_eq!(echo_component_name(""), "");
+        assert_eq!(distinct("Card2", ""), ("Card2".into(), String::new()));
     }
 
     #[test]
-    fn a_long_name_is_cut_and_says_so() {
+    fn a_look_alike_letter_is_spelt_out() {
+        // U+0430 is CYRILLIC SMALL LETTER A.
+        let (_, layout) = distinct("Card", "C\u{430}rd");
+        assert_eq!(layout, r"C\u{430}rd");
+    }
+
+    #[test]
+    fn a_name_made_of_fillers_is_visible() {
+        for filler in ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}', '\u{2800}'] {
+            let (_, layout) = distinct("", &filler.to_string());
+            assert_eq!(layout, format!("\\u{{{:x}}}", filler as u32));
+        }
+    }
+
+    /// A name may spell out the cut marker and still not be taken for a cut
+    /// one: its `…` is escaped, so a raw `…` only ever comes from the cut.
+    #[test]
+    fn a_literal_ellipsis_is_not_the_cut_marker() {
+        let (_, literal) = distinct("A", "A…(+1 chars)");
+        assert_eq!(literal, r"A\u{2026}(+1 chars)");
+    }
+
+    #[test]
+    fn a_long_name_is_cut_and_says_how_much() {
         let exact = "A".repeat(ECHOED_NAME_CHARS);
-        assert_eq!(echo_component_name(&exact), exact);
+        assert_eq!(echo_name(&exact), exact);
         assert_eq!(
-            echo_component_name(&format!("{exact}B")),
-            format!("{exact}…")
+            echo_name(&"A".repeat(100_000)),
+            format!("{exact}…(+99920 chars)")
         );
-        assert_eq!(
-            echo_component_name(&"A".repeat(100_000)),
-            format!("{exact}…")
+        // A shared prefix and different lengths: the counts tell them apart.
+        let (short, long) = distinct(&"A".repeat(200), &"A".repeat(201));
+        assert!(short.ends_with("(+120 chars)"), "{short}");
+        assert!(long.ends_with("(+121 chars)"), "{long}");
+    }
+
+    /// The same prefix and the same length, differing only past the cut.
+    #[test]
+    fn a_difference_past_the_cut_is_pointed_at() {
+        let interface = "A".repeat(200);
+        let mut layout = interface.clone();
+        layout.replace_range(150..151, "B");
+        let (ours, theirs) = distinct(&interface, &layout);
+        assert!(ours.ends_with("(+120 chars) [index 150 is A]"), "{ours}");
+        assert!(
+            theirs.ends_with("(+120 chars) [index 150 is B]"),
+            "{theirs}"
         );
     }
 
-    /// Exhaustive over every Unicode scalar value: none of them comes out as a
-    /// control character, a line or paragraph separator, or a bidi override,
-    /// and none grows past ten bytes.
+    /// Exhaustive over every Unicode scalar value: each echoes as printable
+    /// ASCII of at most ten bytes, so none can hide or forge anything.
     #[test]
     fn no_character_is_echoed_raw_if_it_could_forge_output() {
         let forges = |c: char| {
             c.is_control()
                 || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}')
+                || matches!(c, '\u{061c}' | '\u{00ad}' | '\u{feff}')
+                || ('\u{200b}'..='\u{200d}').contains(&c)
+                || ('\u{2060}'..='\u{2064}').contains(&c)
                 || ('\u{202a}'..='\u{202e}').contains(&c)
                 || ('\u{2066}'..='\u{2069}').contains(&c)
         };
         for c in '\0'..=char::MAX {
-            let echoed = echo_component_name(c.encode_utf8(&mut [0; 4]));
+            let echoed = echo_name(c.encode_utf8(&mut [0; 4]));
             assert!(echoed.len() <= 10, "U+{:04X}: {}", c as u32, echoed.len());
+            assert!(
+                echoed.chars().all(|e| e == ' ' || e.is_ascii_graphic()),
+                "U+{:04X}",
+                c as u32
+            );
             assert!(!echoed.chars().any(forges), "U+{:04X}", c as u32);
         }
     }

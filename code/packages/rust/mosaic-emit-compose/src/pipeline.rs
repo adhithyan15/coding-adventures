@@ -14,7 +14,7 @@ use mosstyle_compiler::{StyleDef, StyleProp};
 pub enum PipelineEmitError {
     /// The layout is for a different component than the interface (UI23 §6
     /// rule L2). Both names are already escaped and cut by
-    /// [`moslayout_compiler::echo_component_name`].
+    /// [`moslayout_compiler::echo_mismatched_names`].
     ComponentNameMismatch {
         mosmodel: String,
         moslayout: String,
@@ -232,9 +232,13 @@ fn emit_component(
     // before anything else looks at it. A misspelt or copy-pasted
     // `layout Name` must never compile against this interface (#23592).
     if component.component != layout.component_name {
+        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
+            &component.component,
+            &layout.component_name,
+        );
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: moslayout_compiler::echo_component_name(&component.component),
-            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
+            mosmodel,
+            moslayout,
         });
     }
     // #15464 -- `$` inside an Expr string literal is Kotlin interpolation.
