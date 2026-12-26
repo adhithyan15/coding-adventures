@@ -65,7 +65,9 @@ via `jmp_if_false` branches (N4); a `const` reference folds to its literal (N5).
 `static` initializers seed shared IIR module globals at `main` entry, reads use
 `global_load`, and assignments use `global_store` (N8).
 Logical `!` lowers through the same truthiness branch contract that conditions
-already consume, producing a 0/1 scalar result (N9).
+already consume, producing a `bool` (N9). Every `bool` value, including a
+folded `bool` const or static, is an `Operand::Bool`, never the integer 1 or 0:
+the VM and the JIT do not treat the two as equal.
 Top-level const/static initializers fold deterministic integer/boolean
 expressions, including references to previously declared consts, before runtime
 code is emitted (N10).

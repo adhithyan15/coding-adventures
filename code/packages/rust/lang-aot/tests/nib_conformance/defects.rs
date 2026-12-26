@@ -81,8 +81,13 @@ const FOUND: &[Found] = &[
     // #22212: `==` / `!=` on `bool` operands emit i64-typed code on LLVM and WASM.
     // These programs were hidden behind #21479 until bool literals lowered.
     Found { issue: 22212, program: "spec-n5-comparisons-and-logic-01", backends: &["llvm"], classes: &[CompileError], detail: None },
-    Found { issue: 22212, program: "spec-n5-comparisons-and-logic-02", backends: &["llvm"], classes: &[CompileError], detail: None },
     Found { issue: 22212, program: "spec-n6-precedence-08", backends: &["llvm", "wasm"], classes: &[CompileError], detail: None },
+    // These #23700 rows compare a `bool` with a widened `i64` one, so LLVM hits #22212.
+    Found { issue: 22212, program: "issue23700-not-and-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-not-or-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-const-bool-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-const-not-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "issue23700-static-bool-eq", backends: &["llvm"], classes: &[CompileError], detail: None },
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.
