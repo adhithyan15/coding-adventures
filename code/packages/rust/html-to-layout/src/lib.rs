@@ -1930,27 +1930,10 @@ fn apply_declaration_winners(
             "box-sizing" if value.first().is_some_and(|value| value == "border-box") => {
                 style.box_sizing = "border-box".into();
             }
-            "border-width" => {
-                if let Some(width) =
-                    parse_box_length(&value, style, context, context.viewport_width)
-                {
-                    style.border_width = edges_all(width);
-                }
-            }
             "border-top-width" => apply_border_width(style, EdgeSide::Top, &value, context),
             "border-right-width" => apply_border_width(style, EdgeSide::Right, &value, context),
             "border-bottom-width" => apply_border_width(style, EdgeSide::Bottom, &value, context),
             "border-left-width" => apply_border_width(style, EdgeSide::Left, &value, context),
-            "border-color" => {
-                if let Some(color) = parse_color(&value) {
-                    style.border_color = [Some(color); 4];
-                }
-            }
-            "border-style" => {
-                if let Some(value) = value.first().filter(|value| is_border_style(value)) {
-                    style.border_style = std::array::from_fn(|_| value.clone());
-                }
-            }
             "border-top-color" => apply_border_color(style, EdgeSide::Top, &value),
             "border-right-color" => apply_border_color(style, EdgeSide::Right, &value),
             "border-bottom-color" => apply_border_color(style, EdgeSide::Bottom, &value),
@@ -2650,20 +2633,18 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
         }
         if matches!(bytes[index], b'\'' | b'"') {
             let quote = bytes[index];
-            index += 1;
             let start = index;
+            index += 1;
             while index < bytes.len() && bytes[index] != quote {
                 if bytes[index] == b'\\' && index + 1 < bytes.len() {
                     index += 1;
                 }
                 index += 1;
             }
-            let text = String::from_utf8_lossy(&bytes[start..index])
-                .replace("\\\"", "\"")
-                .replace("\\'", "'")
-                .replace("\\\\", "\\");
+            // Both ends are ASCII quotes (or the end), so this cuts between
+            // characters.
             index += usize::from(index < bytes.len());
-            parts.push(ContentPart::Text(text));
+            parts.push(ContentPart::Text(unquote_css_string(&source[start..index])));
             continue;
         }
         let start = index;
@@ -2735,7 +2716,7 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
                         name: counter.trim().to_string(),
                         separator: arguments
                             .get(1)
-                            .map(|separator| trim_css_string(separator.trim()))
+                            .map(|separator| unquote_css_string(separator))
                             .unwrap_or_default(),
                         style: arguments
                             .get(2)
@@ -2754,11 +2735,13 @@ fn split_css_arguments(value: &str) -> Vec<String> {
     let mut values = Vec::new();
     let mut start = 0;
     let mut quote = None;
+    let mut escaped = false;
     for (index, character) in value.char_indices() {
         if let Some(active) = quote {
-            if character == active {
+            if !escaped && character == active {
                 quote = None;
             }
+            escaped = !escaped && character == '\\';
         } else if matches!(character, '\'' | '"') {
             quote = Some(character);
         } else if character == ',' {
@@ -3401,11 +3384,44 @@ fn collect_css_value_tokens(node: &GrammarASTNode, tokens: &mut Vec<String>) {
         match child {
             ASTNodeOrToken::Node(node) => collect_css_value_tokens(node, tokens),
             ASTNodeOrToken::Token(token) if token.type_ == TokenType::String => {
-                tokens.push(format!("{:?}", token.value));
+                tokens.push(quote_css_string(&decode_css_escapes(&token.value)));
             }
             ASTNodeOrToken::Token(token) => tokens.push(token.value.clone()),
         }
     }
+}
+
+/// A string value as a quoted token, its escapes already decoded. The only
+/// escapes it then holds are the two [`unquote_css_string`] removes.
+fn quote_css_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for character in text.chars() {
+        if matches!(character, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The text of a quoted string: the surrounding quotes and one level of
+/// backslashes removed. Anything unquoted is returned as written.
+fn unquote_css_string(value: &str) -> String {
+    let Some(quote) = value.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
+        return value.to_string();
+    };
+    let mut text = String::new();
+    let mut characters = value[1..].chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => text.push(characters.next().unwrap_or('\\')),
+            _ if character == quote => break,
+            _ => text.push(character),
+        }
+    }
+    text
 }
 
 fn collect_tokens(node: &GrammarASTNode, tokens: &mut Vec<String>) {
@@ -3455,30 +3471,18 @@ fn rule_media_applies(rule: &StyleRule, context: &HtmlStyleContext) -> bool {
 }
 
 fn expand_declaration(declaration: &Declaration) -> Vec<(String, Vec<String>)> {
+    // `border` is the three side shorthands at once, so that it competes with
+    // the side longhands by priority and order like any other declaration.
     if declaration.property == "border" {
-        let mut expanded = Vec::new();
-        if let Some(width) = declaration
-            .value
-            .iter()
-            .find(|token| parse_css_length(&[(*token).clone()]).is_some())
-        {
-            expanded.push(("border-width".into(), vec![width.clone()]));
-        }
-        if let Some(color) = declaration
-            .value
-            .iter()
-            .find(|token| parse_color(&[(*token).clone()]).is_some())
-        {
-            expanded.push(("border-color".into(), vec![color.clone()]));
-        }
-        if let Some(style) = declaration
-            .value
-            .iter()
-            .find(|token| is_border_style(token))
-        {
-            expanded.push(("border-style".into(), vec![style.clone()]));
-        }
-        return expanded;
+        return ["top", "right", "bottom", "left"]
+            .into_iter()
+            .flat_map(|side| {
+                expand_declaration(&Declaration {
+                    property: format!("border-{side}"),
+                    ..declaration.clone()
+                })
+            })
+            .collect();
     }
     if let Some(side) = declaration
         .property
@@ -4233,6 +4237,9 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
 
 #[cfg(test)]
 mod tests {
+    mod behaviour;
+    mod cascade;
+
     use super::*;
     use coding_adventures_html_parser::parse_browser_render_tree;
     use layout_block::layout_block;
