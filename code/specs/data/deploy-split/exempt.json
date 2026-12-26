@@ -5,6 +5,7 @@
     "deploy-arm1-web.yml",
     "deploy-busicom.yml",
     "deploy-commonmark.yml",
+    "deploy-electronics-visualizers.yml",
     "deploy-engram-docs.yml",
     "deploy-engram.yml",
     "deploy-journal.yml",
