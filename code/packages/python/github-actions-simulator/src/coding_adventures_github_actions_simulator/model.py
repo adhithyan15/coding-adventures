@@ -424,6 +424,38 @@ def _step(
     )
 
 
+def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
+    """Ways a job could publish something `check-dist` never looked at.
+
+    The model holds one build output per job and believes the check covers it.
+    That is only sound for the plain shape: one app, its own ``dist`` leaves
+    the job, and nothing from a script happens after the check::
+
+        build app -> check app -> (guards only) -> upload app/dist
+    """
+    problems = []
+    apps = {built_app(s.run) for s in steps} | {checked_app(s.run) for s in steps}
+    apps.discard("")
+    if len(apps) > 1:
+        problems.append("it builds or checks more than one app")
+    dist = f"code/programs/typescript/{min(apps)}/dist" if len(apps) == 1 else None
+    downloaded: set[str] = set()
+    checked = False
+    for step in steps:
+        if checked and step.kind == "run" and not step.is_guard:
+            problems.append("a script runs after the check")
+        checked = checked or step.checks_dist
+        if step.kind == "upload" and step.input("path") != dist:
+            problems.append("an upload that is not exactly the built app's `dist`")
+        if step.kind == "download":
+            downloaded.add(step.input("path", "."))
+        if step.kind == "publish":
+            directory = step.input("publish_dir", "public")
+            if directory != dist and directory not in downloaded:
+                problems.append("it publishes neither its app's `dist` nor a download")
+    return problems
+
+
 def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     mapping = _mapping(raw, f"job {job_id}")
     for key in sorted(set(map(str, mapping)) - _JOB_KEYS):
@@ -438,9 +470,7 @@ def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     parsed = tuple(
         _step(s, i, job_id, notes, inherited) for i, s in enumerate(steps)
     )
-    builds = {built_app(step.run) for step in parsed} - {""}
-    if builds and {checked_app(step.run) for step in parsed} - {""} - builds:
-        notes.append(f"{job_id}: it checks a different app from the one it builds")
+    notes += [f"{job_id}: {problem}" for problem in _unchecked_output(parsed)]
     return Job(
         id=job_id,
         needs=needs,

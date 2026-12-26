@@ -221,6 +221,21 @@ checker requires. A script that mentions either in any other shape, a custom
 `shell:`, or `defaults.run.shell`/`working-directory` makes the workflow
 `unresolved`.
 
+The model keeps one build output per job and believes the check covers it, so
+only the plain shape is ever proved. The workflow is `unresolved`, in the
+prover and in the simulator's verdicts, when a job
+
+- uploads anything but exactly the `dist` of the one app it builds or checks;
+- runs any script after the check other than a recognised guard, including a
+  package build;
+- builds or checks more than one app; or
+- publishes something that is neither that `dist` nor a downloaded directory.
+
+What a proof still assumes, and nothing here checks: the build writes only its
+app's `dist`; `check-dist` inspects all of it; no action, and no process left
+running by an earlier step, changes it afterwards; a downloaded directory
+holds only the artifact; and the actions do what their documentation says.
+
 The solver is injected: `solve(cnf)` returns `Sat(model)`, `Unsat()` or
 `Unknown(reason)`. `cdcl.CdclSolver` adapts `coding-adventures-sat-solver`.
 `Unknown` is not a proof, and neither is a `SatError` (including

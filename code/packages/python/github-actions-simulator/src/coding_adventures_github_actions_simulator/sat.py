@@ -604,9 +604,14 @@ def _coverage(built: Encoder, invariant: str) -> str:
     if built.ref_main != built.c.true:
         covered += "; the ref may be another branch"
     left_out = "empty build output, artifact or remote faults, waiting, other runs"
+    assumed = (
+        "the build writes only its app's dist, the check inspects all of it, no "
+        "action or process left running changes it afterwards, and a downloaded "
+        "directory holds only the artifact"
+    )
     if not built.with_cancel:
         left_out = f"cancellation of the run (not encoded here), {left_out}"
-    return f"covers {covered}. Not covered: {left_out}."
+    return f"covers {covered}. Not covered: {left_out}. Assumed: {assumed}."
 
 
 def _require_model(cnf: Cnf, model: Mapping[int, bool]) -> None:

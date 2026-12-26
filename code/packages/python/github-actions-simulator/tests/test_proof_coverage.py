@@ -23,8 +23,19 @@ from corpus import (
     pipeline,
 )
 
-from coding_adventures_github_actions_simulator import Unresolved, load_workflow
-from coding_adventures_github_actions_simulator.sat import encode, prove
+from coding_adventures_github_actions_simulator import (
+    ArtifactStore,
+    ConcurrencyController,
+    GhPagesRemote,
+    RunRequest,
+    ScriptedExecutor,
+    Simulator,
+    Unresolved,
+    VirtualClock,
+    load_workflow,
+)
+from coding_adventures_github_actions_simulator.invariants import verdicts
+from coding_adventures_github_actions_simulator.sat import PROVABLE, encode, prove
 from coding_adventures_github_actions_simulator.simulator import path_matches
 
 SOLVER = BruteForceSolver()
@@ -76,7 +87,8 @@ def test_a_lost_runner_is_not_forgiven_by_continue_on_error():
 
 def test_a_job_timeout_can_leave_unchecked_output_to_a_cancelled_step():
     """`cancelled()` is true after a time-out, so this publishes what it has."""
-    last = [PUBLISH[0], PUBLISH[1].replace("site}", "dist}"), "if: cancelled()"]
+    here = PUBLISH[1].replace("site}", "code/programs/typescript/app/dist}")
+    last = [PUBLISH[0], here, "if: cancelled()"]
     text = pipeline(job("build", [BUILD, WORK, last]))
     workflow = load_workflow(text)
     encoded = prove(workflow, "I1", SOLVER, with_cancel=False)
@@ -91,6 +103,7 @@ def test_the_note_says_what_was_and_was_not_covered():
     for phrase in ("first attempt", "lose its runner", "time limit", "cancelled"):
         assert phrase in note
     assert "Not covered: empty build output" in note
+    assert "Assumed: the build writes only its app's dist" in note
     names = {name.split(" ")[0] for name, _ in encode(workflow, "I5").inputs}
     assert names == {"fail", "lose", "timeout", "cancel", "ref-main"}
 
@@ -116,7 +129,7 @@ def test_only_the_canonical_build_and_check_are_believed(script):
 def test_checking_another_app_is_not_a_check():
     other = [CHECK[0].replace("typescript/app", "typescript/other")]
     text = pipeline(job("build", [BUILD, other]))
-    assert any("different app" in n for n in load_workflow(text).unresolved)
+    assert any("more than one app" in n for n in load_workflow(text).unresolved)
 
 
 @pytest.mark.parametrize(
@@ -189,3 +202,45 @@ def test_a_hostile_path_pattern_finishes_quickly():
 def test_an_enormous_pattern_is_unresolved():
     with pytest.raises(Unresolved):
         path_matches("a" * 501, "a")
+
+
+# ── output the check never saw ──────────────────────────────────────────
+
+_APP = "code/programs/typescript/app"
+_WIDE = [UPLOAD[0], "with: {name: site, path: .}"]
+_PACKAGE = "run: (cd code/packages/typescript/lib && npm run build)"
+_OTHER = [BUILD[0].replace("typescript/app", "typescript/other")]
+
+
+@pytest.mark.parametrize(
+    ("steps", "reason"),
+    [
+        ([BUILD, CHECK, _WIDE], "not exactly the built app's `dist`"),
+        ([BUILD, CHECK, WORK, UPLOAD], "after the check"),
+        ([BUILD, CHECK, _PACKAGE, UPLOAD], "after the check"),
+        ([_OTHER, BUILD, CHECK, UPLOAD], "more than one app"),
+        ([UPLOAD], "not exactly the built app's `dist`"),
+        ([BUILD, CHECK, [PUBLISH[0], PUBLISH[1].replace("site}", ".}")]], "neither"),
+    ],
+)
+def test_output_the_check_never_saw_is_never_proved(steps, reason):
+    workflow = load_workflow(pipeline(job("build", steps)))
+    assert any(reason in note for note in workflow.unresolved), workflow.unresolved
+    for invariant in PROVABLE:
+        assert prove(workflow, invariant, SOLVER).status == "unresolved"
+    # The simulator says the same: nothing is reported as holding.
+    simulator = Simulator(
+        ScriptedExecutor(),
+        VirtualClock(),
+        ArtifactStore(),
+        GhPagesRemote(),
+        ConcurrencyController(),
+    )
+    simulator.submit(RunRequest("r", workflow))
+    assert "held" not in verdicts(simulator.run()).values()
+
+
+def test_a_guard_after_the_check_is_fine():
+    guard = 'run: echo "no" && exit 1'
+    workflow = load_workflow(pipeline(job("build", [BUILD, CHECK, guard, UPLOAD])))
+    assert workflow.unresolved == ()

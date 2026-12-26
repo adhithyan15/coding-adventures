@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from conftest import CHECK_STEP, GOOD
+from conftest import CHECK_STEP, DIST, GOOD
 
 from coding_adventures_github_actions_simulator import (
     ArtifactStore,
@@ -211,8 +211,8 @@ def test_publishing_without_write_access_is_a_403():
     ("old", "new", "conclusion"),
     [
         (
-            "path: dist\n          if-no-files-found: error",
-            "path: dist\n          if-no-files-found: warn",
+            DIST + "\n          if-no-files-found: error",
+            DIST + "\n          if-no-files-found: warn",
             "failure",
         ),
         ("retention-days: 1", "retention-days: soon", "failure"),
@@ -238,7 +238,7 @@ def test_artifact_and_publish_mistakes_fail_the_run(old, new, conclusion):
 
 
 def test_publishing_straight_from_dist():
-    text = GOOD.replace("publish_dir: site", "publish_dir: dist")
+    text = GOOD.replace("publish_dir: site", "publish_dir: " + DIST)
     assert play(text).runs["r"].conclusion == "failure"  # dist is in another job
 
 
