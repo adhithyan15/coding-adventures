@@ -163,8 +163,8 @@ are what keep a tree from reaching it.
 ## Not here yet
 
 The kit (`mosaic-kit`), checker and reader transcript (`mosaic-a11y-check`)
-are built on this crate (brick 7). Not here: the agent surface with
-grants, budgets and audit (brick 8), language mirrors (brick 9), platform
+are built on this crate (brick 7), and the agent surface with grants,
+budgets and audit (`mosaic-agent`, brick 8). Not here: language mirrors (brick 9), platform
 mappings, and the publish gate (brick 28). The roster holds `HostButton` only.
 
 ## Development
