@@ -196,3 +196,57 @@ fn an_ordinary_value_is_printed_whole() {
     };
     assert!(error.to_string().contains(&format!("`{path}`")), "{error}");
 }
+
+/// One character or more of each kind that changes how a line is read
+/// without being seen.
+const INVISIBLE: &[(&str, &[char])] = &[
+    ("control", &['\u{0}', '\u{1b}', '\r', '\u{7f}', '\u{9b}']),
+    ("line and paragraph separators", &['\u{2028}', '\u{2029}']),
+    ("direction marks", &['\u{200e}', '\u{200f}', '\u{61c}']),
+    (
+        "embeddings and overrides",
+        &['\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}'],
+    ),
+    (
+        "isolates",
+        &['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'],
+    ),
+    (
+        "other format characters",
+        &['\u{ad}', '\u{200b}', '\u{2060}', '\u{feff}', '\u{e0041}'],
+    ),
+];
+
+#[test]
+fn no_message_carries_an_invisible_character() {
+    for (class, characters) in INVISIBLE {
+        for &c in *characters {
+            for error in errors_carrying(&format!("a{c}b")) {
+                for text in [error.to_string(), format!("{error:?}")] {
+                    assert!(
+                        !text.contains(c),
+                        "{class} U+{:04X} raw in {}",
+                        c as u32,
+                        text.escape_unicode()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The escaped form says which character was there.
+#[test]
+fn an_escaped_character_is_named() {
+    let message = ManifestError::InvalidLayoutRule("a\u{202e}b".into()).to_string();
+    assert!(message.ends_with("a\\u{202e}b"), "{message}");
+}
+
+/// Text that is only unusual stays readable: letters, combining accents and
+/// symbols outside ASCII are not escaped in a whole message.
+#[test]
+fn visible_text_outside_ascii_is_left_alone() {
+    let visible = "é e\u{301} 漢字 🙂 «x»";
+    let message = ManifestError::InvalidLayoutRule(visible.into()).to_string();
+    assert!(message.ends_with(visible), "{message}");
+}

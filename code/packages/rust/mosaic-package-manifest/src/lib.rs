@@ -493,7 +493,45 @@ const MAX_ERROR_MESSAGE_BYTES: usize = 1024;
 /// error quotes the offending line first and gives the reason last.
 const KEPT_TAIL_BYTES: usize = 200;
 
-/// `message` made safe to print: control characters escaped, and the middle
+/// Whether `c` changes how a line is read without being seen: the Unicode
+/// categories Cc (controls), Cf (format characters), Zl and Zp (line and
+/// paragraph separators).
+///
+/// The last three are the ones `char::is_control` misses. A right-to-left
+/// override (U+202E) makes a terminal show a message backwards from that
+/// point, U+2028 starts a new line in many viewers, and a zero-width space
+/// makes two different names look the same. The standard library has no
+/// category test, so the ranges are written out; a test compares them with
+/// every scalar value.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{600}'..='\u{605}'
+                | '\u{61c}'
+                | '\u{6dd}'
+                | '\u{70f}'
+                | '\u{890}'..='\u{891}'
+                | '\u{8e2}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{110bd}'
+                | '\u{110cd}'
+                | '\u{13430}'..='\u{1343f}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0001}'
+                | '\u{e0020}'..='\u{e007f}'
+        )
+}
+
+/// `message` made safe to print: invisible characters escaped, and the middle
 /// left out if it is over the limit.
 ///
 /// Messages quote what the author wrote, so a raw escape sequence could drive
@@ -506,7 +544,7 @@ fn bounded(message: String, multiline: bool) -> String {
         message
             .chars()
             .fold(String::with_capacity(message.len()), |mut out, c| {
-                if c.is_control() && !(multiline && matches!(c, '\n' | '\t')) {
+                if is_invisible(c) && !(multiline && matches!(c, '\n' | '\t')) {
                     out.extend(c.escape_default());
                 } else {
                     out.push(c);
@@ -3582,5 +3620,45 @@ mod read_bounded_tests {
                 "io error reading manifest: disk gone".into()
             ))
         );
+    }
+}
+
+/// Which characters count as invisible is a finite question, so it is checked
+/// for every one of them.
+#[cfg(test)]
+mod invisible_tests {
+    use super::*;
+
+    #[test]
+    fn invisible_is_exactly_the_cc_cf_zl_and_zp_categories() {
+        let oracle = regex::Regex::new(r"^[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]$").unwrap();
+        let mut buffer = [0; 4];
+        let mut count = 0;
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            let expected = oracle.is_match(c.encode_utf8(&mut buffer));
+            assert_eq!(is_invisible(c), expected, "U+{:04X}", c as u32);
+            count += usize::from(expected);
+        }
+        assert!(count > 200, "the oracle matched only {count}");
+    }
+
+    /// Neither way of printing lets one through, in a key, a value or a whole
+    /// message.
+    #[test]
+    fn nothing_invisible_survives_escaping() {
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            if !is_invisible(c) {
+                continue;
+            }
+            let raw = format!("a{c}b");
+            for text in [
+                quoted(&raw),
+                bounded(raw.clone(), false),
+                bounded(raw.clone(), true),
+            ] {
+                let kept_layout = matches!(c, '\n' | '\t') && text == raw;
+                assert!(kept_layout || !text.contains(c), "U+{:04X}", c as u32);
+            }
+        }
     }
 }
