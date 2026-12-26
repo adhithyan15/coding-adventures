@@ -44,7 +44,7 @@
 //! It used to be mapped to `nil`, so `(CAR 5)` quietly returned nil here while
 //! the VM, LLVM and native columns failed. The input is McCarthy *source*, run
 //! through the trusted frontend, so untrusted bytes cannot reach `from_raw_bits`
-//! with a forged heap tag. The JIT's default step-cap (fuel) bounds execution — and
+//! with a forged heap tag. A step cap (fuel) set on the JIT bounds execution — and
 //! hence the number of `cons` allocations — so an adversarial loop cannot exhaust
 //! the heap.
 
@@ -187,7 +187,8 @@ pub fn run_mccarthy_on_jit(source: &str) -> Result<Option<i64>, LangAotError> {
     iir_builtin_lowering::lower_dyn_repr(&mut module).map_err(|e| LangAotError::JitBackendError(e.to_string()))?;
 
     let mut vm = VMCore::new();
-    let backend = GenericCirJit::new(); // default step-cap (fuel) bounds execution
+    // Fuel bounds execution. The JIT applies no cap unless asked (#22950).
+    let backend = GenericCirJit::new().with_step_cap(Some(jit_core::generic_jit::DEFAULT_STEP_CAP));
     register_lispy_builtins(&mut vm, &backend);
     let error_handle = backend.error_handle();
 

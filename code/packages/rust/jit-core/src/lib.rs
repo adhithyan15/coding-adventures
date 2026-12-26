@@ -86,5 +86,5 @@ pub use core::JITCore;
 pub use errors::{DeoptimizerError, JITError, UnspecializableError};
 pub use generic_jit::{BuiltinFn, GenericCirJit};
 pub use optimizer::CIROptimizer;
-pub use report::{ExecutionTier, FunctionReport, JitReport, RefusalReason, JIT_REPORT_VERSION};
+pub use report::{ExecutionTier, FunctionReport, JitReport, RefusalReason, TierLimit, JIT_REPORT_VERSION};
 pub use specialise::specialise;

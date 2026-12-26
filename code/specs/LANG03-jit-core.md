@@ -283,6 +283,12 @@ The Rust `jit-core` differs from the sketch above in two ways.
   itself. It first runs the interpreter's load-time module checks, so a module
   the interpreter refuses is refused either way. Cached code is dropped when a
   function of the same name has changed.
+- **Limits.** Compiled code enforces none of the VM's limits, so while
+  `max_instructions` is set, or a depth or heap limit differs from the default,
+  nothing runs compiled (`LimitsNotEnforcedByTier`). Temporary, until the tier
+  honours fuel (LANG109 NJ09/NJ10). The generic backend applies no
+  backward-jump cap unless asked; an asked-for cap is per run and is reported
+  as a tier limit.
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can

@@ -120,6 +120,19 @@ reason is `BackendDeclined`.
 A function containing `label` or `jmp` infers as `PartiallyTyped`, so unless
 its front end marks it `FullyTyped` it is compiled only once hot.
 
+## Limits
+
+Compiled code counts no instructions, pushes no frames and checks no heap
+budget. So while the VM has `max_instructions` set, or a depth or heap limit
+other than the default, `JITCore` runs nothing compiled and the report says
+`LimitsNotEnforcedByTier`. This is temporary, until the compiled tier honours
+fuel (LANG109 NJ09/NJ10).
+
+`GenericCirJit` applies no backward-jump cap by default, as the interpreter
+applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,
+and hitting it is an `Err` that the report shows as
+`limit_hit: Some(TierLimit::BackwardJumps { cap: n })`.
+
 ## Implementing a backend
 
 ```rust

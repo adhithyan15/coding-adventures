@@ -47,6 +47,15 @@
 //! [`execute`](JITCore::execute) hand a compiled entry to the backend
 //! themselves (#22950).
 //!
+//! # Limits
+//!
+//! Compiled code counts no instructions, pushes no frames and knows nothing of
+//! the VM's limits. So while the VM has `max_instructions` set, or a depth or
+//! heap limit other than the default, nothing runs compiled: cached code is
+//! withdrawn and the report says
+//! [`RefusalReason::LimitsNotEnforcedByTier`]. This is temporary, until the
+//! compiled tier counts fuel itself (LANG109 NJ09/NJ10).
+//!
 //! # Did it run?
 //!
 //! A program cannot tell which tier ran it, by design. The embedder can:
@@ -83,7 +92,7 @@
 //! ```
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -98,7 +107,7 @@ use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
 use crate::errors::{JITError, UnspecializableError};
 use crate::optimizer::CIROptimizer;
-use crate::report::{FunctionReport, JitReport, RefusalReason, JIT_REPORT_VERSION};
+use crate::report::{FunctionReport, JitReport, RefusalReason, TierLimit, JIT_REPORT_VERSION};
 use crate::specialise::specialise;
 
 // ---------------------------------------------------------------------------
@@ -132,6 +141,9 @@ struct FunctionLedger {
     calls_needed: Option<u32>,
     /// The function the cached code was compiled from.
     source: Option<IIRFunction>,
+    /// The tier's own limit that stopped a compiled run; shared with the
+    /// registered handler.
+    limit_hit: Arc<Mutex<Option<TierLimit>>>,
 }
 
 /// Would `a` and `b` compile to the same code?
@@ -156,6 +168,35 @@ fn same_source(a: &IIRFunction, b: &IIRFunction) -> bool {
                 && x.srcs.len() == y.srcs.len()
                 && x.srcs.iter().zip(&y.srcs).all(|(x, y)| same_operand(x, y))
         })
+}
+
+/// The resource limits of a `VMCore`, to tell whether an embedder set any.
+#[derive(PartialEq)]
+struct VmLimits {
+    max_instructions: Option<u64>,
+    max_frames: usize,
+    max_register_slots: usize,
+    max_memory_entries: usize,
+    max_gc_heap_bytes: usize,
+}
+
+impl VmLimits {
+    fn of(vm: &VMCore) -> Self {
+        VmLimits {
+            max_instructions: vm.max_instructions,
+            max_frames: vm.max_frames,
+            max_register_slots: vm.max_register_slots,
+            max_memory_entries: vm.max_memory_entries,
+            max_gc_heap_bytes: vm.max_gc_heap_bytes,
+        }
+    }
+}
+
+/// Keep the tier limit the last run stopped at, if it stopped at one.
+fn record_limit(backend: &dyn Backend, slot: &Mutex<Option<TierLimit>>) {
+    if let Some(limit) = backend.take_limit_hit() {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(limit);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +230,8 @@ pub struct JITCore {
     deopt_events: Vec<String>,
     /// Per-function diagnostics, read through [`report`](JITCore::report).
     ledger: BTreeMap<String, FunctionLedger>,
+    /// A new VM's limits: what "no limit set" looks like.
+    default_limits: VmLimits,
 }
 
 impl JITCore {
@@ -238,6 +281,7 @@ impl JITCore {
             thresholds,
             deopt_events: Vec::new(),
             ledger: BTreeMap::new(),
+            default_limits: VmLimits::of(&VMCore::new()),
         }
     }
 
@@ -273,8 +317,9 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
-        // Code compiled from a different function of the same name must not
-        // answer for this module.
+        self.backend.begin_run();
+        // Code compiled from a different function of the same name, or from
+        // before a limit was set, must not answer for this run.
         self.observe(vm, module);
 
         // Phase 1 — compile all FullyTyped functions eagerly.
@@ -347,6 +392,7 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
+        self.backend.begin_run();
         self.observe(vm, module);
         // A cached function the module does not define (compiled earlier, from
         // another module) still runs, as it always has through this method.
@@ -389,6 +435,7 @@ impl JITCore {
                     invalidated,
                     compile_time_ns: l.compile_time_ns,
                     refusal,
+                    limit_hit: *l.limit_hit.lock().unwrap_or_else(|e| e.into_inner()),
                 };
                 (name.clone(), report)
             })
@@ -501,6 +548,23 @@ impl JITCore {
                 vm.unregister_jit_handler(&f.name);
             }
         }
+        if self.limited(vm) {
+            // All of them, not only this module's: a handler registered for
+            // any name would run outside the limit.
+            for (name, ledger) in &mut self.ledger {
+                if self.cache.contains(name) {
+                    ledger.source = None;
+                    self.cache.invalidate(name);
+                    vm.unregister_jit_handler(name);
+                }
+                ledger.refusal = Some(RefusalReason::LimitsNotEnforcedByTier);
+            }
+        }
+    }
+
+    /// Has the embedder set a limit that compiled code would not enforce?
+    fn limited(&self, vm: &VMCore) -> bool {
+        VmLimits::of(vm) != self.default_limits
     }
 
     /// Run a compiled entry function on the backend.
@@ -525,14 +589,15 @@ impl JITCore {
         // skipped and inflating the deopt rate.
         let exec_arc = entry.exec_count_arc();
         let deopt_arc = entry.deopt_count_arc();
-        let compiled_entries = Arc::clone(
-            &self.ledger.entry(fn_name.to_string()).or_default().compiled_entries,
-        );
+        let ledger = self.ledger.entry(fn_name.to_string()).or_default();
+        let compiled_entries = Arc::clone(&ledger.compiled_entries);
+        let limit_hit = Arc::clone(&ledger.limit_hit);
 
         let result = self.backend.run(&binary, args);
         // Fail closed: a failure the run recorded (LANG83 trap, divide by
         // zero, malformed binary, fuel cap) becomes this call's `Err`.
         let failure = self.backend.take_error();
+        record_limit(&*self.backend, &limit_hit);
 
         compiled_entries.fetch_add(1, Ordering::Relaxed);
         exec_arc.fetch_add(1, Ordering::Relaxed);
@@ -613,6 +678,12 @@ impl JITCore {
     fn compile_fn(&mut self, vm: &mut VMCore, fn_: &IIRFunction) -> bool {
         let t0 = Instant::now();
 
+        // A registered handler or cached entry would run outside the limit.
+        if self.limited(vm) {
+            self.refuse(fn_, RefusalReason::LimitsNotEnforcedByTier, t0);
+            return false;
+        }
+
         // LANG83 PR5b (security review L2): a raw-byte literal is a string
         // value, and the JIT compiles no string op until PR5d. In any other
         // position it is malformed (`BytesOperand`), and CIR would otherwise
@@ -682,6 +753,7 @@ impl JITCore {
         ledger.refusal = None;
         ledger.source = Some(fn_.clone());
         let compiled_entries = Arc::clone(&ledger.compiled_entries);
+        let limit_hit = Arc::clone(&ledger.limit_hit);
 
         // Register a JIT handler so vm-core bypasses the interpreter.
         //
@@ -697,6 +769,7 @@ impl JITCore {
             let result = backend.run(&binary, args);
             exec_arc.fetch_add(1, Ordering::Relaxed);
             compiled_entries.fetch_add(1, Ordering::Relaxed);
+            record_limit(&*backend, &limit_hit);
             match backend.take_error() {
                 Some(err) => Err(err),
                 None => Ok(result),

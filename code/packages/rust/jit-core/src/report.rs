@@ -27,6 +27,7 @@
 //! | `interpreted_after_compile` | …even though compiled code existed? |
 //! | `deopts` / `invalidated` | was the compiled code abandoned? |
 //! | `refusal` | why is there no compiled code? |
+//! | `limit_hit` | did the compiled tier's own limit stop a run? |
 //!
 //! Counters are cumulative over the `JITCore`'s life. To measure one region,
 //! take a report before and after and subtract.
@@ -78,6 +79,21 @@ pub enum RefusalReason {
     NotPromoted { calls_needed: Option<u32> },
     /// Compiled once, then discarded for deoptimising too often.
     Invalidated,
+    /// The VM has a resource limit set (`max_instructions`, or a depth or heap
+    /// limit other than the default) that compiled code does not enforce, so
+    /// the function stays on the interpreter, which does.
+    ///
+    /// Temporary, until the compiled tier counts fuel itself (LANG109
+    /// NJ09/NJ10).
+    LimitsNotEnforcedByTier,
+}
+
+/// A limit that belongs to the compiled tier alone, and that a run hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TierLimit {
+    /// The backend's opted-in cap on backward jumps in one run.
+    BackwardJumps { cap: u64 },
 }
 
 /// What one function did.
@@ -101,6 +117,9 @@ pub struct FunctionReport {
     pub compile_time_ns: u64,
     /// Why there is no compiled code; `None` exactly when `compiled`.
     pub refusal: Option<RefusalReason>,
+    /// A run of this function's compiled code was stopped by the tier's own
+    /// limit. The run failed with an `Err`.
+    pub limit_hit: Option<TierLimit>,
 }
 
 /// Which tier did the running.

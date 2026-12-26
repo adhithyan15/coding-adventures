@@ -43,7 +43,7 @@
 //! is safe Rust throughout.
 
 use crate::cir::CIRInstr;
-use crate::report::RefusalReason;
+use crate::report::{RefusalReason, TierLimit};
 use vm_core::errors::VMError;
 use vm_core::value::Value;
 
@@ -118,6 +118,15 @@ pub trait Backend: Send + Sync {
         ir: &[CIRInstr],
     ) -> Result<Vec<u8>, RefusalReason> {
         self.compile_function(ctx, ir).ok_or(RefusalReason::BackendDeclined)
+    }
+
+    /// A new program run is starting: reset whatever is budgeted per run.
+    fn begin_run(&self) {}
+
+    /// Take (and clear) the tier's own limit the most recent [`Self::run`]
+    /// stopped at, if that is why it failed.
+    fn take_limit_hit(&self) -> Option<TierLimit> {
+        None
     }
 
     /// Take (and clear) the error the most recent [`Self::run`] recorded.
