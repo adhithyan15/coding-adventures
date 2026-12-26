@@ -348,26 +348,30 @@ fn run_beam(src: &str) -> Option<i64> {
 }
 
 // ── Backend 7: LLVM via `clang` + the shared C runtime. Gated on `clang`. ──
-fn run_llvm(src: &str) -> Option<i64> {
-    if !tool_ok("clang", "--version") {
-        return None;
-    }
-    let triple = String::from_utf8(
-        std::process::Command::new("clang")
-            .arg("-dumpmachine")
-            .output()
-            .expect("llvm: spawn clang -dumpmachine")
-            .stdout,
-    )
-    .expect("llvm: clang -dumpmachine emitted valid UTF-8")
-    .trim()
-    .to_string();
-    let runtime_c = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../twig-aot/runtime/dynval_runtime.c");
-    let ll = match compile_source_to_llvm_with_target(Language::McCarthyLisp, src, "conf", &triple) {
+/// The text `clang` is given: for the pinned triple, never the host's
+/// (LANG110 SM03a).
+fn llvm_text(src: &str) -> String {
+    let triple = common::sm03a::PINNED_TRIPLE;
+    match compile_source_to_llvm_with_target(Language::McCarthyLisp, src, "conf", triple) {
         Ok(ll) => ll,
         Err(e) => backend_failed("LLVM", src, "source → LLVM IR", format!("{e:?}")),
-    };
+    }
+}
+
+#[test]
+fn the_llvm_column_compiles_for_the_pinned_triple() {
+    let ll = llvm_text(PROGRAMS[0].0);
+    assert!(ll.contains("target triple = \"x86_64-unknown-linux-gnu\"\n"), "{ll}");
+}
+
+fn run_llvm(src: &str) -> Option<i64> {
+    if !common::sm03a::compatible_clang() {
+        common::sm03a::report_not_run(common::sm03a::CLANG, &format!("conformance: {src}"));
+        return None;
+    }
+    let runtime_c = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../twig-aot/runtime/dynval_runtime.c");
+    let ll = llvm_text(src);
     let dir = tmp_dir("llvm");
     let ll_path = dir.path().join("conf.ll");
     std::fs::write(&ll_path, &ll).expect("llvm: write conf.ll");
@@ -538,7 +542,7 @@ fn mccarthy_is_uniform_across_every_backend() {
     let gated: &[(&str, bool)] = &[
         ("JVM", tool_ok("java", "-version")),
         ("BEAM", tool_ok("erl", "-version")),
-        ("LLVM", tool_ok("clang", "--version")),
+        ("LLVM", common::sm03a::compatible_clang()),
         ("native-AOT", native_linker_ok()),
         ("CLR-real", tool_ok("dotnet", "--version") && clr_support::find_ilasm().is_some()),
     ];

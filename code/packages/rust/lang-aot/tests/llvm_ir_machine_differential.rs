@@ -18,6 +18,8 @@ use llvm_ir_machine::{load, Host, Limits, Outcome, PINNED_TRIPLE};
 
 mod common;
 
+use common::sm03a::{compatible_clang, report_not_run as not_run, CLANG};
+
 /// How a program ended, as a process shows it.
 #[derive(Debug, PartialEq, Eq)]
 enum End {
@@ -59,23 +61,6 @@ fn simulate(name: &str, ll: &str, input: &[u8]) -> Observed {
 }
 
 // ── The real column ─────────────────────────────────────────────────────
-
-/// The `not-run` line, written past libtest's capture.
-fn not_run(tool: &str, test: &str) {
-    let line = format!("not-run (tool missing: {tool}): {test}\n");
-    let _ = std::io::stderr().write_all(line.as_bytes());
-}
-
-/// `Some` when this host's `clang` compiles and runs the pinned triple:
-/// same architecture, system and environment; the vendor is ignored.
-fn compatible_clang() -> Option<()> {
-    let out = Command::new("clang").arg("-dumpmachine").output().ok()?;
-    let triple = String::from_utf8(out.stdout).ok()?;
-    let triple = triple.trim();
-    (cfg!(target_os = "linux") && triple.starts_with("x86_64-") && triple.ends_with("-linux-gnu")).then_some(())
-}
-
-const CLANG: &str = "clang for x86_64-linux-gnu";
 
 /// The harness print runtime, as `op_conformance` links it.
 const PRINT_RUNTIME_C: &str = "#include <stdio.h>\n#include <stdint.h>\n\
@@ -276,12 +261,12 @@ fn the_machine_and_clang_agree() {
         .chain(sources())
         .collect();
     let have = compatible_clang();
-    if have.is_none() {
+    if !have {
         not_run(CLANG, "the_machine_and_clang_agree");
     }
     for (name, ll, input) in &all {
         let sim = simulate(name, ll, input);
-        if have.is_some() {
+        if have {
             assert_eq!(sim, real(name, ll, input), "{name}\n{ll}");
         }
     }
@@ -308,7 +293,7 @@ fn expected_disagreement_float_ne_on_nan_23613() {
     vm.execute(&mut nan_ne(), "main", &[]).expect("vm runs");
     assert_eq!(*out.lock().expect("sink"), [Some(1)], "the oracle: NaN != NaN");
 
-    if compatible_clang().is_some() {
+    if compatible_clang() {
         assert_eq!(sim, real("nan ne", &ll, b""));
     } else {
         not_run(CLANG, "expected_disagreement_float_ne_on_nan_23613");
@@ -322,7 +307,7 @@ fn a_changed_program_is_seen_to_differ() {
     let ll = edges("", &printing(&["sdiv i64 -7, 2"]));
     let other = ll.replace("sdiv", "udiv");
     assert_ne!(simulate("sdiv", &ll, b""), simulate("udiv", &other, b""));
-    if compatible_clang().is_some() {
+    if compatible_clang() {
         assert_ne!(simulate("udiv", &other, b""), real("sdiv", &ll, b""));
     } else {
         not_run(CLANG, "a_changed_program_is_seen_to_differ");

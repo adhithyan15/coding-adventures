@@ -4,6 +4,8 @@
 //! (only top-level `tests/*.rs` are), so this module can be `mod common;`-included
 //! by any integration test without emitting a spurious empty test binary.
 
+pub mod sm03a;
+
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;

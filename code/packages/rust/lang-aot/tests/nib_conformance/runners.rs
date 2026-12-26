@@ -208,7 +208,11 @@ fn tool_missing_uncached(backend: Backend) -> Option<&'static str> {
                 None
             }
         }
-        Backend::Llvm => (!on_path("clang")).then_some("clang"),
+        // SM03a: the column runs only where the host can run the pinned triple.
+        Backend::Llvm => (!crate::sm03a::compatible_clang()).then(|| {
+            crate::sm03a::report_not_run(crate::sm03a::CLANG, "nib_conformance: llvm column");
+            crate::sm03a::CLANG
+        }),
         Backend::Wasm | Backend::Vm | Backend::Jit => None,
         Backend::Jvm => (!on_path("java")).then_some("java"),
         Backend::Clr => {
@@ -492,17 +496,18 @@ fn exit_code_outcome(cmd: Command, dir: &Path, stage: &'static str) -> Run {
 // LLVM
 // ---------------------------------------------------------------------------
 
+/// The text the `llvm` column and `sim/llvm` are given (LANG110 SM03, SM03a):
+/// for the pinned triple, never the host's.
+pub fn llvm_text(module: interpreter_ir::IIRModule) -> Result<String, lang_aot::LangAotError> {
+    lang_aot::compile_iir_to_llvm(module, "lm", crate::sm03a::PINNED_TRIPLE)
+}
+
 fn run_llvm(src: &str) -> Run {
     let module = match frontend(src) {
         Ok(m) => m,
         Err(f) => return Run::of(frontend_outcome(f)),
     };
-    let triple = Command::new("clang")
-        .arg("-dumpmachine")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    let ll = match lang_aot::compile_iir_to_llvm(module, "lm", &triple) {
+    let ll = match llvm_text(module) {
         Ok(ll) => ll,
         Err(e) => {
             return Run::of(RunOutcome::CompileError { stage: "llvm-emit", message: first_line(&format!("{e:?}")) })
