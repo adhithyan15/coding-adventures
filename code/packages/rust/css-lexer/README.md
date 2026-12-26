@@ -50,6 +50,14 @@ returned as an error. CSS escapes, non-ASCII identifiers, form feed and a
 leading byte order mark are handled as described in
 `code/specs/16-css-parser.md`.
 
+## Recovering tokenizer
+
+`try_tokenize_css_recovering_with_options` never fails on the text, as CSS
+Syntax Level 3 requires: a code point no token matches is a `DELIM` token, an
+unterminated string a `BAD_STRING`, a malformed unquoted `url(` a `BAD_URL`.
+`css-parser`'s error recovery drops whatever holds one. Only the size limits
+are errors.
+
 ## Token types
 
 The CSS lexer produces these token categories:

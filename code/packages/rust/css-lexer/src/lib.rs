@@ -199,6 +199,89 @@ pub fn try_tokenize_css_with_options(
     Ok(tokens)
 }
 
+/// The type name of a code point no token pattern matches.
+pub const DELIM: &str = "DELIM";
+/// The type name of a string with no closing quote on its line, or one the
+/// grammar's `STRING` cannot read.
+pub const BAD_STRING: &str = "BAD_STRING";
+/// The type name of an unquoted `url(` that holds what a URL may not.
+pub const BAD_URL: &str = "BAD_URL";
+
+/// A string that `STRING_DQ` and `STRING_SQ` refused, to its closing quote if
+/// one can be reached, else to the end of the line (CSS Syntax 4.3.5).
+const BAD_STRING_PATTERN: &str =
+    r#""(?:[^"\\\n]|\\[\s\S])*\\?"?|'(?:[^'\\\n]|\\[\s\S])*\\?'?"#;
+
+/// An unquoted `url(` that `URL_TOKEN` refused, through the next unescaped `)`
+/// or the end of input ("consume the remnants of a bad url", 4.3.14). Quoted
+/// URLs are left to `FUNCTION`.
+const BAD_URL_PATTERN: &str =
+    r#"url\([ \t\r\n\f]*(?:[^'" \t\r\n\f)\\]|\\[\s\S])(?:[^)\\]|\\[\s\S])*\\?\)?"#;
+
+fn pattern(name: &str, pattern: &str) -> TokenDefinition {
+    TokenDefinition {
+        name: name.to_string(),
+        pattern: pattern.to_string(),
+        is_regex: true,
+        line_number: 0,
+        alias: None,
+        guard: Default::default(),
+    }
+}
+
+/// Make the grammar total: every source is some sequence of tokens.
+///
+/// Each added pattern is tried only where the ordinary ones failed, and each
+/// consumes everything its failed counterpart read, so lexing stays linear
+/// (CWE-407): a `"` whose `STRING` scan ran to the end of the line is followed
+/// by a `BAD_STRING` that takes the same text.
+fn recover(grammar: &mut TokenGrammar) {
+    let after_url = grammar
+        .definitions
+        .iter()
+        .position(|definition| definition.name == "URL_TOKEN")
+        .map_or(0, |index| index.saturating_add(1));
+    // Before FUNCTION, which would otherwise take the `url(` and leave the
+    // parentheses inside to unbalance the sheet.
+    grammar
+        .definitions
+        .insert(after_url, pattern(BAD_URL, BAD_URL_PATTERN));
+    grammar
+        .definitions
+        .push(pattern(BAD_STRING, BAD_STRING_PATTERN));
+    grammar.definitions.push(pattern(DELIM, r"[\s\S]"));
+}
+
+/// Tokenize `source` as CSS Syntax Level 3 does, where tokenization cannot
+/// fail: what no token matches becomes a [`DELIM`], [`BAD_STRING`] or
+/// [`BAD_URL`] token, for the parser to drop along with the construct that
+/// holds it.
+///
+/// On a source [`try_tokenize_css_with_options`] accepts, the tokens are the
+/// same, except where an unquoted `url(` holds a `(`, a quote or a backslash
+/// the strict grammar reads as separate tokens.
+///
+/// # Errors
+///
+/// Only the size limits in `options`, as
+/// [`try_tokenize_css_with_options`] reports them.
+pub fn try_tokenize_css_recovering_with_options(
+    source: &str,
+    options: &CssLexerOptions,
+) -> Result<Vec<Token>, LexerError> {
+    if source.len() > options.max_source_bytes {
+        return Err(limit_error(SOURCE_TOO_LARGE_MESSAGE));
+    }
+    let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+    let mut grammar = grammar_for(text);
+    recover(&mut grammar);
+    let tokens = GrammarLexer::new(text, &grammar).tokenize()?;
+    if tokens.len().saturating_sub(1) > options.max_tokens {
+        return Err(limit_error(TOO_MANY_TOKENS_MESSAGE));
+    }
+    Ok(tokens)
+}
+
 /// Replace CSS escapes in an identifier with the code points they stand for
 /// (CSS Syntax Level 3, "consume an escaped code point").
 ///
@@ -367,6 +450,26 @@ mod tests {
             let pattern = regex::Regex::new(&format!("^(?:{})$", definition.pattern))
                 .expect("the pattern compiles");
             assert!(!pattern.is_match(""), "{}", definition.name);
+        }
+    }
+
+    /// The added patterns of the recovering grammar consume input too, and
+    /// `BAD_URL` is tried before `FUNCTION` can take its `url(`.
+    #[test]
+    fn cwe_1333_the_recovering_patterns_consume_input_in_order() {
+        let mut grammar = grammar_for("\u{e9}");
+        recover(&mut grammar);
+        let names: Vec<&str> = grammar.definitions.iter().map(|d| d.name.as_str()).collect();
+        let at = |name| names.iter().position(|&n| n == name).unwrap();
+        assert!(at("URL_TOKEN") < at(BAD_URL) && at(BAD_URL) < at("FUNCTION"));
+        assert_eq!(names.len(), PATTERNS.len() + 3);
+        assert_eq!(names.last(), Some(&DELIM));
+        for definition in &grammar.definitions {
+            if [BAD_URL, BAD_STRING, DELIM].contains(&definition.name.as_str()) {
+                let pattern = regex::Regex::new(&format!("^(?:{})$", definition.pattern))
+                    .expect("the pattern compiles");
+                assert!(!pattern.is_match(""), "{}", definition.name);
+            }
         }
     }
 
