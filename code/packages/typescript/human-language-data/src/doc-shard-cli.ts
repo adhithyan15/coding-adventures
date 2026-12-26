@@ -124,6 +124,18 @@ export function defaultRepoRoot(): string {
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
     // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/cobol-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
     path: "code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

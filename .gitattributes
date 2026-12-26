@@ -129,3 +129,5 @@ code/packages/rust/perl-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/javascript-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/flow-matic-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/x86-simulator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/cobol-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.d/*.md whitespace=-blank-at-eof
