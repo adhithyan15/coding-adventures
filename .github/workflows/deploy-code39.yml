@@ -34,8 +34,19 @@ concurrency:
   queue: max
 
 jobs:
+  # A re-run never publishes (see `publish`), so it fails here rather than
+  # finish green. A first attempt skips this job.
+  refuse-rerun:
+    if: github.run_attempt != 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead." && exit 1
+
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -94,10 +105,19 @@ jobs:
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
+    # A manual run picks its own ref; only main may publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      # Covers "Re-run failed jobs", which re-runs this job alone: a re-run would
+      # publish an old commit. To recover, start a new run from main.
+      # run_attempt is an integer GitHub sets, so it is safe to interpolate.
+      - run: |
+          if [ "${{ github.run_attempt }}" != "1" ]; then echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead."; exit 1; fi
+
       - name: Download the built site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

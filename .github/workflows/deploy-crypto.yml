@@ -14,28 +14,28 @@
 # The Vite base path is set to /coding-adventures/crypto/ in
 # vite.config.ts so all asset URLs resolve correctly.
 #
-# Dependency install order (leaf → root), runtime `file:` deps only:
-#   directed-graph        — no local deps
-#   state-machine         — depends on directed-graph
-#   cli-builder           — depends on directed-graph, state-machine
-#   grammar-tools         — depends on cli-builder
-#   lexer                 — depends on directed-graph, grammar-tools,
+# Dependency install order (leaf -> root), runtime `file:` deps only:
+#   directed-graph        -- no local deps
+#   state-machine         -- depends on directed-graph
+#   cli-builder           -- depends on directed-graph, state-machine
+#   grammar-tools         -- depends on cli-builder
+#   lexer                 -- depends on directed-graph, grammar-tools,
 #                           state-machine
-#   parser                — depends on lexer, grammar-tools,
+#   parser                -- depends on lexer, grammar-tools,
 #                           directed-graph, state-machine
-#   lattice-lexer         — depends on grammar-tools, lexer,
+#   lattice-lexer         -- depends on grammar-tools, lexer,
 #                           directed-graph, state-machine
-#   lattice-parser        — depends on lattice-lexer, grammar-tools,
+#   lattice-parser        -- depends on lattice-lexer, grammar-tools,
 #                           parser, lexer, directed-graph, state-machine
-#   lattice-ast-to-css    — depends on lattice-parser, lattice-lexer,
+#   lattice-ast-to-css    -- depends on lattice-parser, lattice-lexer,
 #                           grammar-tools, parser, lexer, directed-graph,
 #                           state-machine
-#   lattice-transpiler    — depends on lattice-ast-to-css, lattice-parser,
+#   lattice-transpiler    -- depends on lattice-ast-to-css, lattice-parser,
 #                           lattice-lexer, grammar-tools, parser, lexer,
 #                           directed-graph, state-machine
-#   vite-plugin-lattice   — build-time only; depends on lattice-transpiler
-#   atbash-cipher         — no runtime local deps
-#   caesar-cipher         — no runtime local deps
+#   vite-plugin-lattice   -- build-time only; depends on lattice-transpiler
+#   atbash-cipher         -- no runtime local deps
+#   caesar-cipher         -- no runtime local deps
 #   cryptography-visualizer (app)
 
 name: Deploy Cryptography Visualizer
@@ -70,8 +70,19 @@ concurrency:
   queue: max
 
 jobs:
+  # A re-run never publishes (see `publish`), so it fails here rather than
+  # finish green. A first attempt skips this job.
+  refuse-rerun:
+    if: github.run_attempt != 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead." && exit 1
+
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -85,31 +96,27 @@ jobs:
         with:
           node-version: "22.23.5"
 
-      - name: Install dependencies (packages, leaf → root)
+      - name: Install dependencies (packages, leaf -> root)
         run: |
-          cd code/packages/typescript/directed-graph && npm ci --ignore-scripts
-          cd ../state-machine && npm ci --ignore-scripts
-          cd ../cli-builder && npm ci --ignore-scripts
-          cd ../grammar-tools && npm ci --ignore-scripts
-          cd ../lexer && npm ci --ignore-scripts
-          cd ../parser && npm ci --ignore-scripts
-          cd ../lattice-lexer && npm ci --ignore-scripts
-          cd ../lattice-parser && npm ci --ignore-scripts
-          cd ../lattice-ast-to-css && npm ci --ignore-scripts
-          cd ../lattice-transpiler && npm ci --ignore-scripts
-          cd ../vite-plugin-lattice && npm ci --ignore-scripts
-          cd ../atbash-cipher && npm ci --ignore-scripts
-          cd ../caesar-cipher && npm ci --ignore-scripts
+          (cd code/packages/typescript/directed-graph && npm ci --ignore-scripts)
+          (cd code/packages/typescript/state-machine && npm ci --ignore-scripts)
+          (cd code/packages/typescript/cli-builder && npm ci --ignore-scripts)
+          (cd code/packages/typescript/grammar-tools && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-lexer && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-parser && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-ast-to-css && npm ci --ignore-scripts)
+          (cd code/packages/typescript/lattice-transpiler && npm ci --ignore-scripts)
+          (cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)
+          (cd code/packages/typescript/atbash-cipher && npm ci --ignore-scripts)
+          (cd code/packages/typescript/caesar-cipher && npm ci --ignore-scripts)
 
       - name: Install dependencies (app)
-        run: |
-          cd code/programs/typescript/cryptography-visualizer
-          npm ci --ignore-scripts
+        run: (cd code/programs/typescript/cryptography-visualizer && npm ci --ignore-scripts)
 
       - name: Build
-        run: |
-          cd code/programs/typescript/cryptography-visualizer
-          npm run build
+        run: (cd code/programs/typescript/cryptography-visualizer && npm run build)
 
       # Fails if the Lattice compiler or an injected style reached the bundle.
       - name: Check the built output
@@ -130,10 +137,19 @@ jobs:
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
+    # A manual run picks its own ref; only main may publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      # Covers "Re-run failed jobs", which re-runs this job alone: a re-run would
+      # publish an old commit. To recover, start a new run from main.
+      # run_attempt is an integer GitHub sets, so it is safe to interpolate.
+      - run: |
+          if [ "${{ github.run_attempt }}" != "1" ]; then echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead."; exit 1; fi
+
       - name: Download the built site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

@@ -260,7 +260,9 @@ describe("generated app styles", () => {
 
   it("runs nothing from the repository in the job that holds the write token", async () => {
     const { publish } = await generatedDeploy();
-    expect(publish).not.toContain("run:");
+    // The one command is the fixed guard that refuses a re-run.
+    expect([...publish.matchAll(/^ +(?:- )?run:/gm)]).toHaveLength(1);
+    expect(publish).toContain('if [ "${{ github.run_attempt }}" != "1" ]');
     expect(publish).not.toContain("actions/checkout");
     const uses = [...publish.matchAll(/uses: (\S+)/g)].map((match) => match[1]!);
     expect(uses).toEqual([
@@ -275,7 +277,7 @@ describe("generated app styles", () => {
     expect(workflow).not.toContain("npm install");
     const positions = [
       "(cd code/packages/typescript/vite-plugin-lattice && npm ci --ignore-scripts)",
-      "cd code/programs/typescript/a\n          npm ci --ignore-scripts\n",
+      "(cd code/programs/typescript/a && npm ci --ignore-scripts)",
       "npm run build",
       "cd code/programs/typescript/a\n          node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist\n",
       "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",

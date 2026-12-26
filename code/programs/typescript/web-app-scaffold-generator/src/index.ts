@@ -515,6 +515,13 @@ ${LOCK_COMMAND}
 \`\`\`bash
 bash BUILD
 \`\`\`
+
+## If a deploy fails
+
+Only the first attempt of a run on \`main\` publishes, so re-running an old run
+can never put stale output back on the site: "Re-run all jobs" and "Re-run
+failed jobs" both fail instead. To recover, start the deploy workflow by hand
+(\`workflow_dispatch\`) from \`main\`; it builds the newest commit.
 `;
 }
 
@@ -560,10 +567,26 @@ ${pathLines === "" ? "" : `${pathLines}\n`}      - ".github/workflows/deploy-${p
 permissions:
   contents: read
 
+concurrency:
+  group: gh-pages-deployment
+  cancel-in-progress: false
+  queue: max
+
 jobs:
+  # A re-run never publishes (see \`publish\`), so it fails here rather than
+  # finish green. A first attempt skips this job.
+  refuse-rerun:
+    if: github.run_attempt != 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead." && exit 1
+
   # Runs the dependency tree, so it holds no write access.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -583,14 +606,10 @@ ${installLines}
 
       # Needs the app's committed package-lock.json.
       - name: Install app dependencies
-        run: |
-          cd code/programs/typescript/${name}
-          npm ci --ignore-scripts
+        run: (cd code/programs/typescript/${name} && npm ci --ignore-scripts)
 
       - name: Build
-        run: |
-          cd code/programs/typescript/${name}
-          npm run build
+        run: (cd code/programs/typescript/${name} && npm run build)
 
       # Fails if the Lattice compiler or an injected style reached the bundle.
       - name: Check the built output
@@ -611,10 +630,19 @@ ${installLines}
   # checkout and no install, only the built files and the publish action.
   publish:
     needs: build
+    # A manual run picks its own ref; only main may publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      # Covers "Re-run failed jobs", which re-runs this job alone: a re-run would
+      # publish an old commit. To recover, start a new run from main.
+      # run_attempt is an integer GitHub sets, so it is safe to interpolate.
+      - run: |
+          if [ "\${{ github.run_attempt }}" != "1" ]; then echo "::error::Deploy re-runs never publish. Start a new workflow_dispatch from main instead."; exit 1; fi
+
       - name: Download the built site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
