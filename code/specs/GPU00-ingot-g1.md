@@ -968,7 +968,7 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 | P6d | **Timing at the pins** (7.5 T-d), brick plus glue | from-reset simulation against the spec (**not a `bmc` claim**: `MAX_BMC_DEPTH` is 32) | 840,000 clocks | any P6a-c sabotage | `tested`; the weakest part of the timing contract is reported as `tested` |
 | P7 | **Shader budget** (7.6) | structural + enumeration | 2^10 values of `h` | group wraps at 15 instead of 16 | `exhaustive` |
 | P8 | **Reset**: every flop reaches its documented value after one reset clock, including `moff = 0`, `done = 0`, `ir = 0x00`, `h = v = f = 0`, `hs = vs = 0` (**sync pins high**) | `reset`, first form (VER18 section 5.3) | all 229 flops | reset `done` to 1; store sync active-low | `checked` |
-| P9 | **Per-lane refinement** (stretch): `ig1_lane` refines the *per-lane* Warrant machine of 7.4 at `K = 1`; the vector result comes from the 7.3 composition lemma | `refine` (VER18 section 5.6) | one lane, about 85 input bits | any P3/P4 sabotage | `checked` |
+| P9 | **Per-lane refinement** (stretch): `ig1_lane` refines the *per-lane* Warrant machine of 7.4 at `K = 1`; the vector result comes from the 7.3 composition lemma | `refine` (VER18 section 5.6) | one lane, about 85 input bits | any P3/P4 sabotage | `checked` (**pending**: see 7.4, as implemented in G1-12) |
 | P10 | **Hostile ROM**: any image, any bytes, runs bounded with no panic; reserved bytes `NOP` | tests + P2 | 2^8 per byte; random images | n/a | `tested` |
 
 Sizing note (M3): `hw-proof`'s enumeration limit is on *words times AND
@@ -1053,6 +1053,24 @@ with the scalar result, `M3` the mask update, `M4` the `done` rules: each is a
 miter in 7.2 row P4. The refinement `refines(ig1_lane, lane_machine, abs, inv, 1)`
 (P9) uses a wiring-only `abs` and the invariant "`done` implies no lane flop has
 changed since `END`, except `d` at slot 15" (1-induction) as `inv`.
+
+**As implemented in G1-12** (`code/packages/rust/ingotg1-warrant`, receipt
+`receipts/machine.txt`). What changed against the text above, and why:
+
+* The machine is `warrant/ingotg1-lane.warrant` with the state and inputs of the shape above, and
+  is checked equal to `ingotg1-isa`'s `array_step` (one lane, selected by `lane_id`) by one miter:
+  rows `gate/ingotg1/isa-model/warrant-lane/init` and `.../refine`, both `checked`. The `refine`
+  row is an equality of two models (the driver's name for the obligation), **not** P9.
+* The document lives in the package, not in `code/specs/hardware/` (VER04w section 11), so that a
+  change to it selects the package's build; the build tool maps that directory only to
+  `warrant-bitblast`. It moves there when a published `refines` claim exists (VER04y 12.1).
+* **P9 is `pending`.** Warrant v1 refuses `impl netlist` (reserved until #20812, W0816), VER04y
+  slices 4, 5 and 6b (`discharge`) are not built, and a `hw-proof` netlist `refine` claim needs the
+  lane cut of the real chip (G1-09, not merged when G1-12 was built).
+* The `inv` suggested above ("`done` implies no lane flop has changed since `END`") speaks about
+  history, not about one state, and `done` is not a flop of `ig1_lane`; it cannot be written as the
+  `inv` of 1-induction without ghost state. P9 needs a different invariant, or none with a system
+  rule that allows an empty `Inv` for a netlist. This is open.
 
 ### 7.5 The timing contract
 
