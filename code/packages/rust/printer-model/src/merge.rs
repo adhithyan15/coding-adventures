@@ -15,7 +15,8 @@
 //! | supported media, resolved media | narrowed; a report never adds one |
 //! | features | narrowed (the weaker of the two) |
 //! | loaded medium | the latest source that says anything wins |
-//! | custom range, status model | the fixed table's |
+//! | custom range | dropped by a report that lists its supported media |
+//! | status model | the fixed table's |
 //!
 //! "Narrowed" is the fail-closed direction: a report that is wrong or hostile
 //! can make the stack refuse a job, never make it send bytes the model's table
@@ -70,6 +71,8 @@ fn apply(out: &mut PrinterCapabilities, report: &CapabilityReport) {
         media.supported.retain(|m| supported.contains(m));
         let kept = &media.supported;
         media.resolved.retain(|r| kept.contains(&r.media));
+        // "These are the media I take" leaves no room for other sizes.
+        media.custom = None;
     }
     if let Some(loaded) = &report.loaded {
         // The latest word wins, even when it is unusable: keeping an older,

@@ -518,3 +518,42 @@ fn narrowing_at_its_edges() {
         }
     }
 }
+
+/// A report of the media it takes also ends the custom range: otherwise "I
+/// take nothing" would still print anything.
+#[test]
+fn a_supported_report_also_withdraws_custom_sizes() {
+    let a4 = standard::iso_a4();
+    let fixed = PrinterCapabilities {
+        inputs: vec![],
+        media: MediaSupport {
+            supported: vec![a4.clone()],
+            custom: Some(CustomRange {
+                min_width: Hmm(1),
+                max_width: Hmm(u32::MAX),
+                min_length: Hmm(1),
+                max_length: Hmm(u32::MAX),
+            }),
+            ..MediaSupport::default()
+        },
+        features: features(CutSupport::None, 1),
+        status_model: StatusModel {
+            unsolicited: false,
+            poll_idle: false,
+            poll_busy: false,
+            completion: Completion::None,
+            page_flow: PageFlow::Stream,
+        },
+    };
+    let nothing = CapabilityReport {
+        supported: Some(vec![]),
+        ..CapabilityReport::default()
+    };
+    let out = merge(&fixed, None, Some(&nothing));
+    assert!(!out.can_print_media(&a4));
+    assert!(!out.can_print_media(&standard::na_letter()));
+    // A report silent about media leaves the range alone.
+    let silent = CapabilityReport::default();
+    let out = merge(&fixed, None, Some(&silent));
+    assert!(out.can_print_media(&standard::na_letter()));
+}
