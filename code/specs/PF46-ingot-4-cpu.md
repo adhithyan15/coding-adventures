@@ -91,7 +91,7 @@ is now mostly a record of work that has landed).
   family (ING00). The name was chosen so the project does not borrow anyone's
   trademark; a trademark check on "Ingot" is still an **owner action** before
   any public page, `info.yaml` or tape-out metadata uses it. Module prefix:
-  `ingot4_` (e.g. `ingot4_core`, `tt_um_ingot4`). The product page
+  `ingot4_` (e.g. `ingot4_core`, `tt_um_adhithyan15_ingot4`). The product page
   (`code/sites/products/data/nibble-4.product`) still carries the old name and
   is refreshed by a separate chore.
 - **Never** call the product "Intel 4004", "i4004" or "MCS-4", and do not use
@@ -912,7 +912,7 @@ Notes:
 ### 14.1 Flow
 
 ```
- HNL -> structural Verilog (hnl-verilog)  +  tt_um_ingot4 wrapper (fixed template, hand-written)
+ HNL -> structural Verilog (hnl-verilog)  +  tt_um_adhithyan15_ingot4 wrapper (fixed template, hand-written)
    -> package laid out exactly like the root of a Tiny Tapeout project repo:
         info.yaml, src/*.v, docs/info.md, test/, LICENSE, .github/workflows/test.yaml
    -> (owner) project repo from the Tiny Tapeout template; copy the package over it
@@ -927,7 +927,7 @@ drift). Nothing in it is written by hand except the generator itself.
 ### 14.2 What we supply
 
 `src/` Verilog (`ingot4_top_w8.v`, the core written by `hnl-verilog` and
-byte-identical to the committed golden, and `tt_um_ingot4.v`, the wrapper),
+byte-identical to the committed golden, and `tt_um_adhithyan15_ingot4.v`, the wrapper),
 `info.yaml`, `docs/info.md`, `LICENSE`
 (MIT), `test/tb.v` plus the program images and expectations, `test/Makefile`
 and `.github/workflows/test.yaml`.
@@ -1035,11 +1035,14 @@ the netlist, not this Verilog, the wrapper, or the ROM condition.
 6. Re-verify the then-current limits (tile sizes and costs, pin counts,
    shuttle deadlines, allowed clock rates, the exact wrapper port list, the
    template facts above).
-7. Fill the placeholders: `author` and `discord` in `info.yaml`; the copyright
-   holder line in `LICENSE`; a **unique** `tt_um_` module name (the generated
-   `tt_um_ingot4` may already be taken; rename the module, `top_module` and the
-   source file together); the real `tiles` count (the package says `1x1`,
-   provisional until a hardening run reports the area) and the `clock_hz`.
+7. Owner values. **Filled (owner, 2026-12-25):** `author` is "Adhithya
+   Rajasekaran" and `discord` is `""` in `info.yaml`; `LICENSE` stays MIT with
+   that name as copyright holder; the top module is `tt_um_adhithyan15_ingot4`
+   (renamed from the generic Ingot-4 name; it carries the owner's GitHub
+   username, so a clash is very unlikely, but it has not been checked against
+   the Tiny Tapeout registry). **Still open:** the real `tiles` count (the
+   package says `1x1`, provisional until a hardening run reports the area) and
+   the `clock_hz`.
 9. Copying the package over a fresh template leaves three template files that
    must be deleted: `src/project.v`, `test/test.py` and `test/requirements.txt`
    (the first would be compiled next to our sources, the others select the
@@ -1075,7 +1078,7 @@ extended, and nothing new depends on it.
 | **PF-046e** | structural Verilog writer | `hnl-verilog`, Verilator lint, Yosys equivalence and `stat` | #20809 |
 | **PF-046f** | lock-step harness | `cpu-lockstep` + the golden corpus (G1-G7, U1-U3) | #20807 |
 | **PF-046g** | product page, demo, post B16 | unchanged (separate chore; must use the Ingot-4 name) | - |
-| **PF-046h** | real hardware (optional) | Tiny Tapeout package `tt_um_ingot4` (the FPGA profile is W=12; no board chosen); submission is an owner action | #21022 |
+| **PF-046h** | real hardware (optional) | Tiny Tapeout package `tt_um_adhithyan15_ingot4` (the FPGA profile is W=12; no board chosen); submission is an owner action | #21022 |
 | **PF-046i** | Nib backend: loops and comparisons | **done** (PRs #20601, #20602, #20604, #20605, #20608, #20612, #20614, #20616, #20628) | - |
 | **PF-046j** | toolchain quirks (Python >= 3.12) | unchanged; applies only to the frozen Python lane | - |
 

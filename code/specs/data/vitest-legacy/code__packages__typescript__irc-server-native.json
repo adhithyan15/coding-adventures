@@ -1,6 +1,0 @@
-{
-  "manifest": "code/packages/typescript/irc-server-native/package.json",
-  "legacy_names": [
-    "vitest"
-  ]
-}
