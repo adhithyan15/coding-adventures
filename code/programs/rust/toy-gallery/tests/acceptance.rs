@@ -1,9 +1,13 @@
-//! IC19 P0 acceptance, against the decoders as they are on main today.
+//! IC19 P0 acceptance, on the committed corpus.
 //!
-//! The check is **red**: the decoders get 4:2:0, restart markers, greyscale,
-//! truncated files and GIF code widths wrong. `known.tsv` lists exactly those
-//! failures, so CI is green now and turns red the moment one is added or one
-//! is fixed without removing its row.
+//! P0 was red on the decoders it was written against: 4:2:0, restart markers,
+//! greyscale, truncated files and GIF code widths. Those are fixed (pull
+//! requests 23315 and 23304), so the check is clean and `known.tsv` has no
+//! rows. A new failure turns it red; so would a row left behind.
+//!
+//! A green check proves little unless the same check can go red. The control
+//! below is our own JPEG adapter with one thing removed, the damage flag, and
+//! the corpus catches it.
 
 // Test code may relax the BR10 no-panic and numeric sets (section 3.9).
 #![allow(
@@ -28,62 +32,67 @@ mod support;
 
 use std::collections::BTreeSet;
 
-use gallery_corpus::{Manifest, ManifestLimits};
+use gallery_corpus::{Format, Manifest, ManifestLimits};
 use image_oracle::{
-    check_corpus, CheckKind, CommittedReference, KnownList, Report, RunLimits, Verdict,
+    check_corpus, CheckKind, CodecUnderTest, CommittedReference, Decoded, KnownList, Refusal,
+    Report, RunLimits, Verdict,
 };
 use toy_gallery::codecs::{Gif, Jpeg};
 use toy_gallery::host::DirStore;
 
-fn run(known: &KnownList) -> Report {
+const PIXELS: u64 = 1 << 24;
+
+fn run(jpeg: &dyn CodecUnderTest, known: &KnownList) -> Report {
     let store = DirStore::new(support::corpus_dir());
     let manifest = Manifest::load(&store, "manifest.tsv", &ManifestLimits::default()).unwrap();
     check_corpus(
         &manifest,
         &store,
-        &[
-            &Jpeg {
-                max_pixels: 1 << 24,
-            },
-            &Gif {
-                max_pixels: 1 << 24,
-            },
-        ],
-        &CommittedReference::new(&store, 1 << 20, 1 << 24),
+        &[jpeg, &Gif { max_pixels: PIXELS }],
+        &CommittedReference::new(&store, 1 << 20, PIXELS),
         known,
         RunLimits::default(),
     )
 }
 
+/// The unguarded twin of [`Jpeg`]: the same decoder and the same pictures,
+/// with every warning thrown away.
+struct DropsDamage(Jpeg);
+
+impl CodecUnderTest for DropsDamage {
+    fn format(&self) -> Format {
+        Format::Jpeg
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Decoded, Refusal> {
+        self.0.decode(bytes).map(|decoded| Decoded {
+            damaged: false,
+            ..decoded
+        })
+    }
+}
+
 #[test]
-fn main_is_red_exactly_where_known_tsv_says() {
+fn the_committed_corpus_is_clean_and_dropping_the_damage_flag_is_not() {
     let text = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/known.tsv")).unwrap();
     let known = KnownList::parse(&text).unwrap();
-    let report = run(&known);
+    let jpeg = Jpeg { max_pixels: PIXELS };
+    let report = run(&jpeg, &known);
     assert!(report.passed(), "{}", report.render());
 
-    // And without the list it is red, on the bugs P0 exists to catch.
-    let report = run(&KnownList::default());
+    let report = run(&DropsDamage(jpeg), &KnownList::default());
     assert!(!report.passed());
     let failed: BTreeSet<(&str, CheckKind, Verdict)> = report
         .unexpected()
         .map(|o| (o.case.as_str(), o.check, o.verdict))
         .collect();
-    assert_eq!(failed.len(), known.len());
-    for expected in [
-        ("jpeg-420-r0-33x29", CheckKind::Pixels, Verdict::Mismatch),
-        ("jpeg-444-rmcu-33x29", CheckKind::Pixels, Verdict::Mismatch),
-        ("jpeg-444-rmcu-33x29", CheckKind::Restart, Verdict::Mismatch),
-        ("jpeg-grey-r0-9x7", CheckKind::Pixels, Verdict::FalseRefusal),
-        ("jpeg-444-r0-33x29", CheckKind::Prefix, Verdict::FalseAccept),
-        (
-            "gif-noise-256c-100x100",
-            CheckKind::Pixels,
-            Verdict::FalseRefusal,
-        ),
-    ] {
-        assert!(failed.contains(&expected), "{expected:?}");
-    }
-    // 4:4:4 without restarts is what main gets right.
-    assert!(!failed.contains(&("jpeg-444-r0-33x29", CheckKind::Pixels, Verdict::Mismatch)));
+    // Only the prefix check looks at damaged files, and it must see them.
+    assert!(failed
+        .iter()
+        .all(|&(_, check, verdict)| check == CheckKind::Prefix && verdict == Verdict::FalseAccept));
+    assert!(failed.contains(&(
+        "jpeg-444-r0-33x29",
+        CheckKind::Prefix,
+        Verdict::FalseAccept
+    )));
 }

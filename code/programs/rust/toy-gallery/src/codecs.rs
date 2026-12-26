@@ -1,10 +1,19 @@
-//! The decoders **as they are on main**, seen as [`CodecUnderTest`].
+//! The repository's decoders, seen as [`CodecUnderTest`].
 //!
-//! All report a failure as a string and have no way to say "this file is
-//! damaged but here is what I could read", so `damaged` is always `false`.
-//! When the hardened JPEG decoder lands (pull request 23315), this adapter
-//! should call `decode_jpeg_detailed` and pass its warnings through, in the
-//! same change that deletes the rows of `known.tsv`.
+//! A decoder can answer a damaged file in two honest ways: refuse it, or
+//! return the picture it could recover **and say so**. The oracle treats the
+//! two alike and fails only a clean `Ok`, so an adapter that drops the flag
+//! turns an honest decoder into a silent accepter.
+//!
+//! | decoder | damage it can report | what `damaged` is |
+//! |---|---|---|
+//! | `image-codec-jpeg` | `JpegWarnings`: `truncated`, `corrupt` | either one |
+//! | `image-codec-gif` | none: it decodes or it refuses | `false` |
+//! | `png` | none: it decodes or it refuses | `false` |
+//!
+//! JPEG and GIF are also given the adapter's own pixel limit. Without it they
+//! would apply their default (4096 x 4096) and refuse a large photograph that
+//! the sweep was configured to take.
 
 use gallery_corpus::Format;
 use image_oracle::{CodecUnderTest, Decoded, Refusal};
@@ -12,21 +21,32 @@ use pixel_container::PixelContainer;
 
 use crate::probe::declared_pixels;
 
+/// Refuses, before `decode` runs, a file that declares more than
+/// `max_pixels`.
 fn decode_with(
     format: Format,
     max_pixels: u64,
     bytes: &[u8],
-    decode: fn(&[u8]) -> Result<PixelContainer, String>,
+    decode: impl FnOnce(&[u8]) -> Result<Decoded, String>,
 ) -> Result<Decoded, Refusal> {
     if declared_pixels(format, bytes) > max_pixels {
         return Err(Refusal::new("declared size over the gallery limit"));
     }
-    decode(bytes)
-        .map(|image| Decoded {
-            image,
-            damaged: false,
-        })
-        .map_err(|message| Refusal::new(&message))
+    decode(bytes).map_err(|message| Refusal::new(&message))
+}
+
+/// A picture from a decoder that has no way to report damage.
+fn clean(image: PixelContainer) -> Decoded {
+    Decoded {
+        image,
+        damaged: false,
+    }
+}
+
+/// A pixel limit as the codecs count it. A limit too large for this machine's
+/// `usize` is no tighter than the largest one.
+fn pixel_limit(max_pixels: u64) -> usize {
+    usize::try_from(max_pixels).unwrap_or(usize::MAX)
 }
 
 /// `image-codec-jpeg`.
@@ -42,12 +62,18 @@ impl CodecUnderTest for Jpeg {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Decoded, Refusal> {
-        decode_with(
-            Format::Jpeg,
-            self.max_pixels,
-            bytes,
-            image_codec_jpeg::decode_jpeg,
-        )
+        let limits = image_codec_jpeg::DecodeLimits {
+            max_pixels: pixel_limit(self.max_pixels),
+            ..image_codec_jpeg::DecodeLimits::default()
+        };
+        decode_with(Format::Jpeg, self.max_pixels, bytes, |bytes| {
+            image_codec_jpeg::decode_jpeg_detailed(bytes, &limits)
+                .map(|decoded| Decoded {
+                    damaged: decoded.warnings.truncated || decoded.warnings.corrupt,
+                    image: decoded.image,
+                })
+                .map_err(|error| error.to_string())
+        })
     }
 }
 
@@ -64,12 +90,15 @@ impl CodecUnderTest for Gif {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Decoded, Refusal> {
-        decode_with(
-            Format::Gif,
-            self.max_pixels,
-            bytes,
-            image_codec_gif::decode_gif,
-        )
+        let limits = image_codec_gif::DecodeLimits {
+            max_pixels: pixel_limit(self.max_pixels),
+            ..image_codec_gif::DecodeLimits::default()
+        };
+        decode_with(Format::Gif, self.max_pixels, bytes, |bytes| {
+            image_codec_gif::try_decode_gif_with_limits(bytes, &limits)
+                .map(clean)
+                .map_err(|error| error.to_string())
+        })
     }
 }
 
@@ -87,10 +116,12 @@ impl CodecUnderTest for Png {
 
     fn decode(&self, bytes: &[u8]) -> Result<Decoded, Refusal> {
         decode_with(Format::Png, self.max_pixels, bytes, |bytes| {
-            png::decode_png_rgba(bytes).map(|(width, height, data)| PixelContainer {
-                width,
-                height,
-                data,
+            png::decode_png_rgba(bytes).map(|(width, height, data)| {
+                clean(PixelContainer {
+                    width,
+                    height,
+                    data,
+                })
             })
         })
     }
