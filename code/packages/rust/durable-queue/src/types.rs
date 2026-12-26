@@ -215,16 +215,40 @@ pub enum DeadReason {
 }
 
 /// Why a delivery is held: not offered, and not replayed, until somebody
-/// calls [`unhold`](crate::Queue::unhold).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// calls [`unhold`](crate::Queue::unhold). Ordered from weakest to strongest:
+/// a hold is only ever replaced by a stronger one.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum HoldReason {
     /// A consumer gave it back and asked for it to wait.
     Backoff,
-    /// The log was torn or salvaged, so records about this delivery may be
+    /// The last write was interrupted, so records about this delivery may be
     /// gone: it may have been delivered, acknowledged or withdrawn already.
     /// **Only a person, or the consumer's own record of what it did, may lift
     /// this.** Never lift it from a retry loop.
     Torn,
+    /// Records were cut from a damaged log, any number of them. The same rule
+    /// as [`HoldReason::Torn`] applies.
+    Salvaged,
+}
+
+impl HoldReason {
+    /// Whether the message may have been delivered already.
+    pub fn maybe_delivered(self) -> bool {
+        self != Self::Backoff
+    }
+}
+
+/// Records that the log lost, kept until
+/// [`acknowledge_losses`](crate::Queue::acknowledge_losses).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Loss {
+    /// [`HoldReason::Torn`] or [`HoldReason::Salvaged`].
+    pub cause: HoldReason,
+    /// Bytes dropped, added over every loss of this cause. A salvage that was
+    /// interrupted and repeated may report 0.
+    pub discarded_bytes: u32,
+    /// The epoch of the latest open that found such a loss.
+    pub epoch: u64,
 }
 
 /// Where one delivery is.
@@ -413,7 +437,9 @@ pub enum QueueError<E> {
     BadRecord,
     /// The queue belongs to someone else (or was used without an owner).
     OtherOwner,
-    /// What the log already holds could not be compacted within the space now
-    /// configured. `open` wrote nothing; open with the space it had.
+    /// What the log already holds cannot be compacted within the space there
+    /// is (smaller limits than before, or segments used up by a salvage).
+    /// Nothing was appended, and a reported loss is reported again; open with
+    /// more space.
     NoRoom,
 }

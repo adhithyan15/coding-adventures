@@ -372,7 +372,7 @@ pub struct MMessage {
 }
 
 impl MMessage {
-    fn torn_held(&self) -> bool {
+    fn maybe_delivered(&self) -> bool {
         self.deliveries
             .values()
             .any(|d| d.hold == Some(HoldReason::Torn))
@@ -1030,7 +1030,7 @@ impl Model {
                 let id = self.id(n);
                 let m = self.live(id)?;
                 let latest = m.latest;
-                if !m.undelivered() || m.torn_held() || self.outdated(topic, latest) {
+                if !m.undelivered() || m.maybe_delivered() || self.outdated(topic, latest) {
                     return Err(Answer::NotAllowed);
                 }
                 if m.topic != topic {

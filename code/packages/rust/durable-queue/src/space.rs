@@ -118,8 +118,8 @@ mod tests {
             erased: 0xFF,
             write_unit: 1,
         };
-        // 200 bytes, less the first record (24 + 19 + 33) and an overhead.
-        for (len, segments) in [(100, 1), (101, 2)] {
+        // 200 bytes, less the first record (24 + 46 + 33) and an overhead.
+        for (len, segments) in [(73, 1), (74, 2)] {
             let mut packer = Packer::new(geometry);
             packer.add(len);
             assert_eq!(packer.segments, segments, "{len}");

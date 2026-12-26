@@ -213,26 +213,36 @@ clock. Within one run the queue's ordering time never goes backwards.
 `open` returns the log's `Recovery` to the caller. After `Tail::Torn` or
 `salvaged` ([DQ00](DQ00-record-log.md)) records are gone, and a lost `Cancel`,
 `Discard` or `Ack` would bring a finished message back as ready. So **every
-unsettled delivery** (waiting, leased, owned or dead) is put on hold with reason
-`Torn`, shown as `hold` on `DeliveryView` and `DeadLetter`: it is not offered or
+unsettled delivery** (waiting, leased, owned or dead) is put on hold, with
+reason `Salvaged` after a salvage and `Torn` otherwise, shown as `hold` on
+`DeliveryView` and `DeadLetter` and listed by `held()`. It is not offered or
 replayed until someone calls `unhold`. A consumer that guards an effect must not
 unhold it automatically; a person, or its own ledger
-([DQ05](DQ05-effect-ledger.md)), decides. Code that lifts back-off holds at open
-lifts `Backoff` only, never `Torn`.
+([DQ05](DQ05-effect-ledger.md)), decides. Holds are ordered
+`Backoff < Torn < Salvaged` and only ever replaced by a stronger one.
 
 While held that way a delivery also is not moved (`transfer` is refused) and
 not superseded by a newer sequence of its compact key: it stays in sight, and
-`unhold` then applies latest-wins. It may still be ended on purpose (`cancel`,
-`complete`, `discard`). A `Backoff` hold ends by itself when a delivery stops
+`unhold` then applies latest-wins. It may still be ended on purpose
+(`complete`, `discard`). A `Backoff` hold ends by itself when a delivery stops
 waiting.
 
-The holds are **one** `TornHold` record, appended before `Open` or any other
-record (DQ00), and kept by snapshots. If the log has no room for it (`Full`),
-the queue holds in memory and **compacts**, so that the snapshot carries the
-holds: compaction is all or nothing, so no crash leaves a log that reads clean
-and unheld. Any other failure to write it fails `open`. After a salvage,
-publish keys may also be missing, so a publisher's retry can arrive as a new
-message: the consumer's ledger takes its own salvage hold.
+The loss itself is also remembered, even when nothing was unsettled:
+`losses()` gives its cause, the bytes discarded and the epoch, at most one
+entry per cause, until the caller calls `acknowledge_losses` (the holds stay).
+
+**Recording it.** The log stops reporting a loss once something is written to
+it, so the first thing written is a **compaction** whose snapshot carries the
+loss and the holds. Compaction is all or nothing: if it fails, `open` fails,
+nothing has been appended and the next `open` hears the loss again. It also
+proves the space is there, which after a salvage (which may use up reserve
+segments) cannot be computed: `NoRoom` rather than a late `Full`.
+
+**A damaged snapshot** may keep messages and lose their publish keys, which
+come last in it. After a loss each surviving message takes its key again from
+its own record, and a key waiting for a message that is gone is dropped.
+Keys of ended messages may still be missing, so a publisher's retry can arrive
+as a new message: the consumer's ledger takes its own salvage hold.
 
 ## Crash testing
 

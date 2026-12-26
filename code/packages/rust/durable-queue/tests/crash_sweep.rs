@@ -347,7 +347,7 @@ fn rot(medium: &MemoryMedium, told: &Told, tally: &mut Tally) {
                         assert_eq!(offer(&mut q), Claim::Empty, "{what}");
                         for view in views(&q) {
                             for d in unsettled(&view) {
-                                assert_eq!(d.hold, Some(HoldReason::Torn), "{what}");
+                                assert!(d.hold.is_some_and(HoldReason::maybe_delivered), "{what}");
                             }
                         }
                     }

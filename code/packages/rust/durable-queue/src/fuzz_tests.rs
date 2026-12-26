@@ -80,7 +80,7 @@ fn longest() -> Vec<Record> {
             hold: Some(HoldReason::Torn),
             at,
         },
-        Record::TornHold,
+        Record::LossesSeen,
         Record::Unhold {
             id,
             subscription: subscription.clone(),
@@ -135,6 +135,18 @@ fn longest() -> Vec<Record> {
             next_id: u64::MAX,
             epoch: u64::MAX,
             owner: Some(vec![7; MAX_OWNER]),
+            losses: vec![
+                Loss {
+                    cause: HoldReason::Torn,
+                    discarded_bytes: 1,
+                    epoch: 2,
+                },
+                Loss {
+                    cause: HoldReason::Salvaged,
+                    discarded_bytes: u32::MAX,
+                    epoch: u64::MAX,
+                },
+            ],
         },
         Record::Key {
             op: Op::Complete {

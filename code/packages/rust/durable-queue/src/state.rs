@@ -31,7 +31,7 @@
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 
-use idempotency_store::{Begin, Note, Op, Outcome, Retention, Table};
+use idempotency_store::{Begin, Key, Note, Op, Outcome, Retention, Table};
 use mono_clock::Wait;
 use record_log::Position;
 use schedule_policy::{ItemId, ItemOrder, WallSecs};
@@ -137,11 +137,9 @@ impl Message {
         }
     }
 
-    /// Whether any delivery is held because records were lost.
-    pub(crate) fn torn_held(&self) -> bool {
-        self.deliveries
-            .values()
-            .any(|d| d.hold == Some(HoldReason::Torn))
+    /// Whether any delivery may have been made already.
+    pub(crate) fn maybe_delivered(&self) -> bool {
+        self.deliveries.values().any(Delivery::maybe_delivered)
     }
 
     /// Whether every delivery is still only waiting.
@@ -192,6 +190,8 @@ pub(crate) struct State {
     pub epoch: u64,
     /// The program's tag, if claimed.
     pub owner: Option<Vec<u8>>,
+    /// Losses nobody has acknowledged, at most one per cause, by cause.
+    pub losses: Vec<Loss>,
     /// Messages changed since the queue last looked, to be reindexed.
     pub touched: BTreeSet<ItemId>,
     history_cap: usize,
@@ -238,6 +238,7 @@ impl State {
             next_id: 1,
             epoch: 0,
             owner: None,
+            losses: Vec::new(),
             touched: BTreeSet::new(),
             history_cap: usize::from(history),
             switches,
@@ -350,8 +351,7 @@ impl State {
                     false => Err(Illegal::State),
                 }
             }
-            // Legal whatever the state: it only ever holds more.
-            Record::TornHold => Ok(()),
+            Record::LossesSeen => Ok(()),
             Record::Complete {
                 id, subscription, ..
             } => delivery(*id, subscription, &|s| s == DeliveryState::Owned),
@@ -377,7 +377,7 @@ impl State {
                 let m = self.live(*id)?;
                 // A transfer makes fresh deliveries, which would lose a
                 // hold that says a message may already have been delivered.
-                let free = m.undelivered() && !m.torn_held();
+                let free = m.undelivered() && !m.maybe_delivered();
                 match free && !self.outdated(topic, &m.env.latest) {
                     true => need(m.env.topic != *topic),
                     false => Err(Illegal::State),
@@ -546,7 +546,7 @@ impl State {
                 // `Record::Unhold` carries no time; the key's age does not matter.
                 self.settle(id, None)?;
             }
-            Record::TornHold => self.hold_unsettled(),
+            Record::LossesSeen => self.losses.clear(),
             Record::Ack {
                 id,
                 subscription,
@@ -661,7 +661,9 @@ impl State {
                 next_id,
                 epoch,
                 owner,
+                losses,
             } => {
+                self.losses = losses;
                 self.next_id = next_id;
                 self.epoch = epoch;
                 self.owner = owner;
@@ -726,7 +728,7 @@ impl State {
                 for d in m.deliveries.values_mut() {
                     // One that may have been delivered already stays in
                     // sight until a person resolves it.
-                    if d.state == WAITING && d.hold != Some(HoldReason::Torn) {
+                    if d.state == WAITING && !d.maybe_delivered() {
                         d.state = DeliveryState::Superseded;
                         d.drop_stale_backoff();
                     }
@@ -755,13 +757,13 @@ impl State {
             if failed {
                 d.failures = d.failures.saturating_add(1);
             }
-            d.hold = hold.or(d.hold);
+            d.hold = d.hold.max(hold);
             d.state = if expired {
                 DeliveryState::Dead {
                     reason: DeadReason::Expired,
                     at: when.map(WallSecs),
                 }
-            } else if outdated && d.hold != Some(HoldReason::Torn) {
+            } else if outdated && !d.maybe_delivered() {
                 DeliveryState::Superseded
             } else {
                 DeliveryState::Waiting
@@ -771,15 +773,61 @@ impl State {
         self.settle(id, when)
     }
 
-    /// Holds every unsettled delivery because records were lost. A back-off
-    /// hold becomes a torn one: the stronger reason wins.
-    pub(crate) fn hold_unsettled(&mut self) {
+    /// The log lost records: holds every unsettled delivery and remembers
+    /// the loss. A hold is never replaced by a weaker one.
+    pub(crate) fn record_loss(&mut self, loss: Loss) {
         for (id, m) in &mut self.messages {
             for d in m.deliveries.values_mut() {
                 if !d.state.is_settled() {
-                    d.hold = Some(HoldReason::Torn);
+                    d.hold = d.hold.max(Some(loss.cause));
                     self.touched.insert(*id);
                 }
+            }
+        }
+        match self.losses.binary_search_by_key(&loss.cause, |l| l.cause) {
+            Ok(at) => {
+                let old = &mut self.losses[at];
+                old.discarded_bytes = old.discarded_bytes.saturating_add(loss.discarded_bytes);
+                old.epoch = loss.epoch;
+            }
+            Err(at) => self.losses.insert(at, loss),
+        }
+    }
+
+    /// After a loss only. A damaged snapshot may keep messages and lose their
+    /// publish keys (the key records come last), so each surviving message
+    /// takes its key again, and a key waiting for a message that is gone is
+    /// dropped.
+    pub(crate) fn rebuild_keys(&mut self) {
+        let orphans: Vec<Key> = self
+            .keys
+            .snapshot_ops()
+            .filter_map(|op| match op {
+                Op::Begin { key, note, .. } => {
+                    let owned = self
+                        .messages
+                        .values()
+                        .any(|m| m.env.key == key && note == note_of(m.env.id));
+                    (!owned).then_some(key)
+                }
+                _ => None,
+            })
+            .collect();
+        for key in orphans {
+            // The key was just listed as in progress, so this cannot fail.
+            let _ = self.keys.replay(&Op::Abandon { key });
+        }
+        for m in self.messages.values() {
+            let (key, fp, note) = (&m.env.key, m.env.fp, note_of(m.env.id));
+            if self.keys.decide(key, &fp) != Begin::InProgress(note) {
+                let begin = Op::Begin {
+                    key: key.clone(),
+                    fp,
+                    note: note_of(m.env.id),
+                };
+                // Refused only for a key already taken; `consistent` then
+                // refuses the log.
+                let _ = self.keys.replay(&begin);
             }
         }
     }

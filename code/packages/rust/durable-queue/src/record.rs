@@ -12,8 +12,8 @@ use idempotency_store::{decode_op, encode_op, Fingerprint, Key, Op};
 use schedule_policy::{Cost, ItemId, Priority, WallSecs};
 
 use crate::types::{
-    CompactKey, DeadReason, DeliveryState, HoldReason, MessageId, MessageState, SubscriptionId,
-    TopicId,
+    CompactKey, DeadReason, DeliveryState, HoldReason, Loss, MessageId, MessageState,
+    SubscriptionId, TopicId,
 };
 
 const VERSION: u8 = 2;
@@ -44,6 +44,11 @@ pub(crate) struct Delivery {
 }
 
 impl Delivery {
+    /// Whether this delivery may have been made already.
+    pub(crate) fn maybe_delivered(&self) -> bool {
+        self.hold.is_some_and(HoldReason::maybe_delivered)
+    }
+
     /// A back-off hold is about waiting, so it ends when the delivery stops
     /// waiting. A torn hold stays until a person lifts it.
     pub(crate) fn drop_stale_backoff(&mut self) {
@@ -163,6 +168,8 @@ pub(crate) enum Record {
         epoch: u64,
         /// The owner tag, 1..=[`MAX_OWNER`] bytes, if claimed.
         owner: Option<Vec<u8>>,
+        /// Losses not yet acknowledged, at most one per cause.
+        losses: Vec<Loss>,
     },
     Key {
         op: Op,
@@ -177,9 +184,8 @@ pub(crate) enum Record {
         key: CompactKey,
         sequence: u64,
     },
-    /// Records were lost (torn tail or salvage): hold every unsettled
-    /// delivery with [`HoldReason::Torn`].
-    TornHold,
+    /// A caller has seen the losses; forget them.
+    LossesSeen,
 }
 
 impl Record {
@@ -222,6 +228,7 @@ impl Writer<'_> {
             None => 0,
             Some(HoldReason::Backoff) => 1,
             Some(HoldReason::Torn) => 2,
+            Some(HoldReason::Salvaged) => 3,
         });
     }
     fn opt64(&mut self, v: Option<u64>) {
@@ -425,7 +432,7 @@ impl Record {
                 w.maybe(subscription);
                 w.opt64(*at);
             }
-            Record::TornHold => w.u8(23),
+            Record::LossesSeen => w.u8(23),
             Record::ExpireKey { key } => {
                 w.u8(16);
                 encode_op(&Op::Expire { key: key.clone() }, w.0);
@@ -461,6 +468,7 @@ impl Record {
                 next_id,
                 epoch,
                 owner,
+                losses,
             } => {
                 w.u8(18);
                 w.u64(*next_id);
@@ -468,6 +476,13 @@ impl Record {
                 w.flag(owner.is_some());
                 if let Some(owner) = owner {
                     w.short(owner);
+                }
+                // At most one per cause, so two.
+                w.u8(losses.len() as u8);
+                for loss in losses {
+                    w.hold(Some(loss.cause));
+                    w.u32(loss.discarded_bytes);
+                    w.u64(loss.epoch);
                 }
             }
             Record::Key { op } => {
@@ -561,8 +576,28 @@ impl<'a> Reader<'a> {
             0 => Ok(None),
             1 => Ok(Some(HoldReason::Backoff)),
             2 => Ok(Some(HoldReason::Torn)),
+            3 => Ok(Some(HoldReason::Salvaged)),
             _ => Err(DecodeError::Bad),
         }
+    }
+    fn losses(&mut self) -> Result<Vec<Loss>, DecodeError> {
+        let mut losses: Vec<Loss> = Vec::new();
+        for _ in 0..self.u8()? {
+            let cause = match self.hold()? {
+                Some(cause) if cause.maybe_delivered() => cause,
+                _ => return Err(DecodeError::Bad),
+            };
+            // One spelling: by cause, each once.
+            if losses.last().is_some_and(|last| last.cause >= cause) {
+                return Err(DecodeError::Bad);
+            }
+            losses.push(Loss {
+                cause,
+                discarded_bytes: self.u32()?,
+                epoch: self.u64()?,
+            });
+        }
+        Ok(losses)
     }
     fn opt64(&mut self) -> Result<Option<u64>, DecodeError> {
         Ok(match self.flag()? {
@@ -773,6 +808,7 @@ impl<'a> Reader<'a> {
                     true => Some(self.owner()?),
                     false => None,
                 },
+                losses: self.losses()?,
             },
             19 => match self.table_op()? {
                 op @ (Op::Begin { .. } | Op::Complete { .. }) => Record::Key { op },
@@ -803,7 +839,7 @@ impl<'a> Reader<'a> {
                 key: self.compact_key()?,
                 sequence: self.u64()?,
             },
-            23 => Record::TornHold,
+            23 => Record::LossesSeen,
             _ => return Err(DecodeError::Unknown),
         })
     }
@@ -845,6 +881,6 @@ pub(crate) const WORST_SUBSCRIBER: usize = 68;
 pub(crate) const WORST_LATEST: usize = 76;
 
 /// The meta record without an owner tag.
-pub(crate) const META: usize = 19;
+pub(crate) const META: usize = 19 + 1 + 2 * 13;
 /// The longest owner tag.
 pub const MAX_OWNER: usize = 32;

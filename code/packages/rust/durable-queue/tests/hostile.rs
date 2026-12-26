@@ -397,7 +397,8 @@ fn numbered(kind: u8, numbers: &[u64]) -> Vec<u8> {
 /// The snapshot's first record.
 fn meta(next_id: u64, epoch: u64) -> Vec<u8> {
     let mut r = numbered(18, &[next_id, epoch]);
-    r.push(0);
+    // No owner, no losses.
+    r.extend([0, 0]);
     r
 }
 

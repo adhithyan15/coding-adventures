@@ -32,11 +32,12 @@ The crate documentation in `src/lib.rs` has a runnable example.
 - Handle redelivery: the same message can arrive twice.
 - A log error means **unknown**: drop the queue, reopen and read what is true.
   Views of a poisoned queue may be behind the log.
-- After a torn tail or a salvage (`Reopened::recovery`), every unsettled
-  delivery is held with `HoldReason::Torn`. A person, or your own record of
-  what you did, decides each one with `unhold` (or `cancel`, `discard`).
-  **Never lift these from a loop.** Publish keys may be missing after a
-  salvage, so a publisher's retry can arrive as a new message.
+- After a torn tail or a salvage, every unsettled delivery is held
+  (`HoldReason::Torn` or `Salvaged`, listed by `held()`). A person, or your
+  own record of what you did, decides each one with `unhold` (or `discard`).
+- `losses()` keeps each loss until you call `acknowledge_losses()`. Keys of
+  ended messages may be gone after a salvage, so a publisher's retry can
+  arrive as a new message.
 - A lease is over at its deadline, on the monotonic clock: `ack` then is
   `StaleClaim` and the message will come again.
 - One writer per medium.
@@ -63,7 +64,7 @@ The crate documentation in `src/lib.rs` has a runnable example.
 | power cut before or after any call, unsynced tail lost | log error, poisoned | state before or after the call | `tests/fault_matrix.rs` |
 | torn append, sync error, medium full | log error, poisoned | the same; after a torn tail, all unsettled held | `tests/fault_matrix.rs`, `tests/recovery_holds.rs` |
 | process crash, then power cut; rot after recovery | refusal, or held, or unchanged | nothing told is lost or repeated | `tests/crash_sweep.rs` |
-| log full when the torn hold is due | hold written by compaction | held | `tests/recovery_holds.rs` |
+| failure while a loss is being recorded | `open` fails, nothing appended | heard again | `tests/recovery_holds.rs` |
 | second power cut during recovery | open fails | the same | `tests/fault_matrix.rs` |
 | flipped bit, running or at rest | typed damage error, or only the very last record lost | a state it had, held if a record was lost, or refusal | `tests/fault_matrix.rs` |
 | ordering policy panics while indexing | panic reaches the caller, queue poisoned | message offered | `tests/policy_faults.rs` |

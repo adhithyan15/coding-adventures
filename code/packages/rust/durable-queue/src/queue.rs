@@ -195,6 +195,11 @@ impl<S: RecordStore> Queue<S> {
         if let Some(e) = failure {
             return Err(e);
         }
+        // A torn tail or a salvage means records are gone.
+        let lost = queue_lost(&recovery);
+        if lost {
+            state.rebuild_keys();
+        }
         if !state.consistent() {
             return Err(QueueError::BadRecord);
         }
@@ -227,16 +232,35 @@ impl<S: RecordStore> Queue<S> {
         // have accepted the messages it holds is refused, not "applied" by
         // dead-lettering them.
         queue.check_topics()?;
+        // What looks unsettled may have been delivered or withdrawn, so it is
+        // held, and the loss remembered.
+        if lost {
+            let cause = match recovery.salvaged {
+                true => HoldReason::Salvaged,
+                false => HoldReason::Torn,
+            };
+            queue.state.record_loss(Loss {
+                cause,
+                discarded_bytes: recovery.discarded_bytes,
+                epoch: queue.state.epoch.saturating_add(1),
+            });
+            // Indexed below, with everything else.
+            queue.state.touched.clear();
+        }
         // The empty-queue rules above say nothing about what is held. A queue
         // that could not compact would fail later, part way through a change.
         if !queue.snapshot_fits(None) {
             return Err(QueueError::NoRoom);
         }
-        // A torn tail or a salvage means records are gone, so what looks
-        // unsettled may have been delivered or withdrawn. This goes first:
-        // the log stops reporting the loss once anything is appended.
-        if queue_lost(&recovery) {
-            queue.hold_after_loss()?;
+        // The log stops reporting a loss once something is written to it, so
+        // the first thing written must carry the loss: a compaction, which is
+        // all or nothing. It also proves the space is really there, which
+        // after a salvage no arithmetic here can.
+        if lost {
+            queue.compact_now().map_err(|e| match e {
+                QueueError::Log(LogError::Full) => QueueError::NoRoom,
+                other => other,
+            })?;
         }
         let epoch = queue.state.epoch.checked_add(1).ok_or(QueueError::Full)?;
         let at = queue.time.wall().map(|w| w.0);
@@ -278,31 +302,6 @@ impl<S: RecordStore> Queue<S> {
     }
 
     // ── Plumbing ────────────────────────────────────────────────────────────
-
-    /// Makes the torn hold durable: one `TornHold` record, or, if the log
-    /// has no room for it, a compaction whose snapshot already carries the
-    /// holds. The state is held *before* that compaction, and a compaction is
-    /// all or nothing, so no crash can leave a log that reads as clean and
-    /// unheld. (Appending after an ordinary compaction would: the compaction
-    /// itself would end the log's warning.)
-    fn hold_after_loss(&mut self) -> Result<(), S> {
-        let result = self.log.append(&Record::TornHold.encode());
-        let full = match result {
-            Ok(_) => false,
-            Err(LogError::Full) => true,
-            Err(e) => {
-                self.poisoned = true;
-                return Err(QueueError::Log(e));
-            }
-        };
-        self.state.hold_unsettled();
-        // `open` indexes every message after this.
-        self.state.touched.clear();
-        match full {
-            true => self.compact_now(),
-            false => Ok(()),
-        }
-    }
 
     fn usable(&self) -> Result<(), S> {
         match self.poisoned {
@@ -496,6 +495,34 @@ impl<S: RecordStore> Queue<S> {
         packer.finish(&config) <= u64::from(self.reserve)
     }
 
+    // ── Losses ──────────────────────────────────────────────────────────────
+
+    /// What the log has lost and nobody has acknowledged yet.
+    pub fn losses(&self) -> impl Iterator<Item = Loss> + '_ {
+        self.state.losses.iter().copied()
+    }
+
+    /// Every delivery that is held, with why.
+    pub fn held(
+        &self,
+    ) -> impl Iterator<Item = (MessageId, Option<SubscriptionId>, HoldReason)> + '_ {
+        self.state.messages.values().flat_map(|m| {
+            m.deliveries
+                .iter()
+                .filter_map(|(s, d)| Some((m.env.id, s.clone(), d.hold?)))
+        })
+    }
+
+    /// The caller has seen [`losses`](Self::losses). The holds stay: each is
+    /// lifted by [`unhold`](Self::unhold).
+    pub fn acknowledge_losses(&mut self) -> Result<(), S> {
+        self.enter()?;
+        if self.state.losses.is_empty() {
+            return Ok(());
+        }
+        self.transition(Record::LossesSeen)
+    }
+
     // ── Owner ───────────────────────────────────────────────────────────────
 
     /// The tag of the program this queue belongs to.
@@ -654,7 +681,7 @@ impl<S: RecordStore> Queue<S> {
     pub fn transfer(&mut self, id: MessageId, to: &TopicId) -> Result<(), S> {
         self.enter()?;
         let m = self.state.live(id).map_err(refusal)?;
-        if !m.undelivered() || m.torn_held() || self.state.outdated(to, &m.env.latest) {
+        if !m.undelivered() || m.maybe_delivered() || self.state.outdated(to, &m.env.latest) {
             return Err(QueueError::NotAllowed);
         }
         if m.env.topic == *to {
@@ -992,7 +1019,7 @@ impl<S: RecordStore> Queue<S> {
         // A dead letter whose records may be incomplete might have been
         // delivered already: `unhold` first.
         let dead = matches!(d.state, DeliveryState::Dead { .. });
-        if !dead || d.hold == Some(HoldReason::Torn) {
+        if !dead || d.maybe_delivered() {
             return Err(QueueError::NotAllowed);
         }
         let mut payload = Vec::new();
@@ -1325,6 +1352,7 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
             Step::Meta => Record::Meta {
                 next_id: self.state.next_id,
                 epoch: self.state.epoch,
+                losses: self.state.losses.clone(),
                 owner: match switches.snapshot_drops_owner {
                     true => None,
                     false => self.state.owner.clone(),

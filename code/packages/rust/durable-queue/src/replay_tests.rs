@@ -124,6 +124,7 @@ fn records_that_cannot_follow_are_refused_and_change_nothing() {
                 next_id: 1,
                 epoch: 1,
                 owner: None,
+                losses: Vec::new(),
             },
             Illegal::Bad,
         ),
@@ -219,7 +220,11 @@ fn the_torn_hold_covers_exactly_the_unsettled_deliveries() {
         payload: Vec::new(),
     });
     state.apply(record, AT).unwrap();
-    state.apply(Record::TornHold, AT).unwrap();
+    state.record_loss(Loss {
+        cause: HoldReason::Torn,
+        discarded_bytes: 0,
+        epoch: 2,
+    });
     let held = |state: &State, n: &[u8]| state.messages[&ItemId(3)].deliveries[&Some(name(n))].hold;
     assert_eq!(held(&state, b"a"), None);
     assert_eq!(held(&state, b"d"), Some(HoldReason::Torn));
@@ -240,7 +245,7 @@ fn the_torn_hold_covers_exactly_the_unsettled_deliveries() {
 }
 
 #[test]
-fn an_expired_message_does_not_expire_again_and_a_torn_held_one_does_not_move() {
+fn an_expired_message_does_not_expire_again_and_a_maybe_delivered_one_does_not_move() {
     let one = ItemId(1);
     let transfer = |to: &[u8]| Record::Transfer {
         id: one,
@@ -265,7 +270,11 @@ fn an_expired_message_does_not_expire_again_and_a_torn_held_one_does_not_move() 
     );
     state.messages.get_mut(&ItemId(1)).unwrap().expired = false;
     state.messages.get_mut(&ItemId(1)).unwrap().env.expires = None;
-    state.apply(Record::TornHold, AT).unwrap();
+    state.record_loss(Loss {
+        cause: HoldReason::Torn,
+        discarded_bytes: 0,
+        epoch: 2,
+    });
     assert_eq!(
         state.apply(transfer(b"v"), AT),
         Err(Illegal::State),
