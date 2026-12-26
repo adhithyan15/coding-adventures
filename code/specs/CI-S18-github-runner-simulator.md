@@ -28,9 +28,10 @@ files, starts no processes and reads no environment. Its
 ## Modelled semantics
 
 Section names refer to the GitHub Actions documentation at docs.github.com.
-They were written from the author's knowledge; the site was not reachable from
-the build environment, so **the citations and the behaviour they describe have
-not been re-verified against the live pages**.
+docs.github.com was not reachable from the build environment. The concurrency
+rows were checked against the page sources in the public `github/docs`
+repository. **The other rows were written from the author's knowledge and have
+not been re-verified.**
 
 | Behaviour | Documentation section |
 |---|---|
@@ -40,15 +41,18 @@ not been re-verified against the live pages**.
 | Job `continue-on-error`: the job failing does not fail the run | Workflow syntax, `jobs.<job_id>.continue-on-error` |
 | `timeout-minutes`, default 360, after which the job is cancelled | Workflow syntax, `jobs.<job_id>.timeout-minutes` |
 | `permissions`: job level replaces workflow level entirely; unlisted scopes are none | Workflow syntax, `permissions` and `jobs.<job_id>.permissions` |
-| `concurrency`: one running and one pending run per group, a newer pending run replaces the older; `queue: max` keeps up to 100 pending; `cancel-in-progress` | Workflow syntax, `concurrency` |
+| `concurrency`: by default only one run is pending per group and a newer one cancels it; `cancel-in-progress` | Concepts, "Concurrency" |
+| `queue: max`: queued runs wait and "execute in order"; "up to 100 jobs or workflow runs can be queued per concurrency group"; "Runs beyond this limit will be rejected." | Concepts, "Concurrency"; Reference, "Actions limits", "Concurrency group queue" |
 | Artifacts are scoped to the run; a second upload of a name fails unless `overwrite`; expired artifacts cannot be downloaded | "Storing and sharing data from a workflow"; `upload-artifact` / `download-artifact` READMEs |
 | Re-running failed jobs reruns them and their dependents at the same commit and ref, with the same run's artifacts | "Re-running workflows and jobs" |
 | `push` with `branches` and `paths` filters; `workflow_dispatch` runs on whichever ref is chosen | "Events that trigger workflows", `push` and `workflow_dispatch` |
 
 ### Assumptions the documentation does not settle
 
-- A `queue: max` group starts pending runs in the order they were queued. The
-  order is a parameter of the fake, because the I3 result depends on it.
+- How a run rejected by a full queue concludes. The fake assumes `failure`,
+  and the run is reported UNRESOLVED.
+- The I3 result depends on the documented start order, so the fake takes the
+  order as a parameter to show what breaks without it.
 - A second upload of the same artifact name fails across attempts of one run.
 - A `peaceiris/actions-gh-pages` push that is not a fast-forward fails the step
   and is not retried.
@@ -79,6 +83,31 @@ the push, runner images, caches, billing limits and queue starvation.
 
 Input is limited to 1000 characters and 32 levels. `eval` is never used.
 
+## The shared group: what was observed
+
+Twenty `deploy-*.yml` workflows use one group, `gh-pages-deployment`, with
+`cancel-in-progress: false` and `queue: max`. On `main`:
+
+- ENIAC deploy runs from 2026-12-25 07:49Z, 12:33Z and 21:07Z were still
+  `pending`.
+- The 2026-12-26 04:40Z runs of ENIAC (51898049656) and Transistors
+  (51898049608) failed with zero jobs and the message "likely failed because
+  of a workflow file issue". The ENIAC file was unchanged since 2026-11-17 and
+  had succeeded on 12-12 and 12-17.
+
+The cause is **not established**. A saturated queue is one hypothesis; the
+documentation says excess runs are rejected but not how that appears, and
+three pending runs of one workflow do not show the group held 100. The
+simulator therefore reproduces the observation as a fault of its own, "the
+platform fails a run with no jobs", and marks the full-queue outcome
+UNRESOLVED.
+
+A per-app group removes cross-app blocking. The price is that two apps can then
+push `gh-pages` at once. `peaceiris/actions-gh-pages` at the pinned commit
+runs one `git push origin <branch>` (`src/git-utils.ts`), with no retry, pull
+or rebase, and `action.yml` documents no input for any. The loser fails with a
+non-fast-forward rejection and has to be re-run.
+
 ## Fault catalogue
 
 | Fault | Class |
@@ -93,6 +122,9 @@ Input is limited to 1000 characters and 32 levels. `eval` is never used.
 | push rejected as non-fast-forward | CWE-367 |
 | token gets 403; network fails before or after the ref update | CWE-703 |
 | `workflow_dispatch` on a ref that is not `main` | CWE-284 |
+| one app's run is slow or never ends and holds a shared group | CWE-400 |
+| the queue is full | CWE-400 |
+| the platform fails a run with no jobs | CWE-703 |
 | a build step tries to write with a read-only token | CWE-250 |
 
 ## Invariants
@@ -106,6 +138,8 @@ Input is limited to 1000 characters and 32 levels. `eval` is never used.
 | I5 | Every injected failure ends in a non-success run conclusion | simulation, SAT |
 | I6 | Every job declares `timeout-minutes` (the 360-minute default is not a chosen bound) and no job outlives it | simulation only (time) |
 | I7 | Only `main` content is ever published | simulation, SAT |
+| I8 | One app's stuck or slow deploy does not keep another app from deploying | simulation only (time) |
+| I9 | A run the platform queues, drops or fails ends with a visible non-success, never as silent loss | simulation only (time) |
 
 Each invariant has a negative control: a deliberately bad workflow that the
 simulator must report.
