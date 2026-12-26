@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Check the table of machine-code targets and their simulators (LANG109 NJ22).
 
+LANG109 (the native JIT tier spec) is pending in its own spec PR; until that
+merges, the NJ rule numbers cited here are not yet in ``code/specs``.
+
 The rule being enforced is "no simulator, no codegen": generated machine code is
 run on the repository's own simulators, and a target that cannot be run is
 written down as a gap.  The table is ``code/specs/iir-sim-targets.json``.  This
@@ -9,7 +12,11 @@ script fails when
 * a row names a crate or test that does not exist;
 * a listed test does not look like it runs that back end on that simulator;
 * a ``*-backend`` crate that emits machine code has no row;
-* the gap list grew, or a closed gap is still on the baseline.
+* the gap list grew, or a closed gap is still on the baseline;
+* there are gaps, or more of them, than in the table at ``--base-ref``
+  (default ``origin/main``).  The in-file baseline alone is not enough: one
+  change could add a gap and its baseline entry together.  If the base has no
+  table yet, only the in-file baseline applies, and the output says so.
 
 It reads source text; it does not compile.  ``iir-sim-verify.sh`` then runs the
 listed tests, which is what shows the code really executes.
@@ -17,6 +24,7 @@ listed tests, which is what shows the code really executes.
 Standard library only.  Run it directly::
 
     python3 code/scripts/iir_sim_targets.py
+    python3 code/scripts/iir_sim_targets.py --base-ref HEAD^
     python3 code/scripts/iir_sim_targets.py --list-tests   # "<package> <test>"
 """
 
@@ -25,7 +33,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 TABLE = "code/specs/iir-sim-targets.json"
@@ -151,8 +161,73 @@ def _check_test(root: Path, row: dict) -> list[str]:
     return problems
 
 
-def check(root: Path, table: dict) -> list[str]:
-    """Every problem with the table; an empty list means it passes."""
+class BaseTableError(Exception):
+    """The base table could not be read, so growth cannot be ruled out."""
+
+
+def git_base_table(root: Path, ref: str) -> dict | None:
+    """The table as committed at ``ref``; ``None`` if ``ref`` has no table.
+
+    A ref that does not resolve is an error rather than ``None``: otherwise a
+    typo or a shallow clone would silently switch the comparison off.
+    """
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+    if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode:
+        raise BaseTableError(f"base ref {ref!r} does not resolve to a commit")
+    listed = git("ls-tree", "--name-only", ref, "--", TABLE)
+    if listed.returncode:
+        raise BaseTableError(f"git ls-tree {ref} failed: {listed.stderr.strip()}")
+    if not listed.stdout.strip():
+        return None
+    shown = git("show", f"{ref}:{TABLE}")
+    if shown.returncode:
+        raise BaseTableError(f"git show {ref}:{TABLE} failed: {shown.stderr.strip()}")
+    try:
+        return json.loads(shown.stdout)
+    except json.JSONDecodeError as error:
+        raise BaseTableError(f"{ref}:{TABLE} is not JSON: {error}") from error
+
+
+def _gap_rows(table: dict) -> list:
+    return [
+        r.get("id")
+        for r in table.get("targets", [])
+        if isinstance(r, dict) and r.get("status") == "gap"
+    ]
+
+
+def _check_growth(table: dict, base: dict) -> list[str]:
+    """Gaps may not be added relative to the base table."""
+    now, before = _gap_rows(table), _gap_rows(base)
+    problems = [
+        f"{label}: gap not present at the base ref; the gap list may only shrink"
+        for label in sorted(set(now) - set(before))
+    ]
+    if len(now) > len(before):
+        problems.append(f"gap count rose from {len(before)} to {len(now)}")
+    return problems
+
+
+def check(
+    root: Path,
+    table: dict,
+    load_base: Callable[[], dict | None] | None = None,
+    note: Callable[[str], None] = lambda _message: None,
+) -> list[str]:
+    """Every problem with the table; an empty list means it passes.
+
+    ``load_base`` returns the table to compare against, or ``None`` when the
+    base has none (reported through ``note``).  Without a loader only the
+    table itself is checked.
+    """
     if table.get("schema_version") != 1:
         return ["schema_version must be 1"]
     rows, baseline = table.get("targets"), table.get("gap_baseline")
@@ -208,6 +283,17 @@ def check(root: Path, table: dict) -> list[str]:
         problems.append(f"{label}: new gap; the gap list may only shrink")
     for label in sorted(set(baseline) - gaps):
         problems.append(f"{label}: no longer a gap; remove it from gap_baseline")
+
+    if load_base is not None:
+        try:
+            base = load_base()
+        except BaseTableError as error:
+            problems.append(str(error))
+        else:
+            if base is None:
+                note("no table at the base ref; using the in-file gap_baseline only")
+            else:
+                problems.extend(_check_growth(table, base))
     return problems
 
 
@@ -228,10 +314,17 @@ def main(argv: list[str] | None = None) -> int:
         "--root", type=Path, default=Path(__file__).resolve().parents[2]
     )
     parser.add_argument("--list-tests", action="store_true")
+    parser.add_argument("--base-ref", default="origin/main")
     args = parser.parse_args(argv)
 
     table = json.loads((args.root / TABLE).read_text("utf-8"))
-    problems = check(args.root, table)
+    problems = check(
+        args.root,
+        table,
+        load_base=lambda: git_base_table(args.root, args.base_ref),
+        # stderr, so that --list-tests output stays machine-readable.
+        note=lambda message: print(f"iir-sim-targets: {message}", file=sys.stderr),
+    )
     for problem in problems:
         print(f"iir-sim-targets: {problem}", file=sys.stderr)
     if problems:
