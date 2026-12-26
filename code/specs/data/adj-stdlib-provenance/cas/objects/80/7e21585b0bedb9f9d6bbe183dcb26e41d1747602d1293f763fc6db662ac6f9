@@ -192,8 +192,8 @@
   "execution_witness_sha256s": [
     "ab80fbeab16bbf9bc2687c18334ce82e7e683303158fd7b0427b7e49dc956e93",
     "c7522a6d28ecf95b4756dd38cbcaf0844bb25a4110b3528ab80379fd00823e15",
-    "fdf5538e8f60da0f0b06744625a3a7ad8bac72cecd769655b160d0e79b5df314",
-    "f3e5ae9f51d9e4aebdddaf94d696a86eb928f7bbbdaad74de9e9123ad02fcca5"
+    "f3e5ae9f51d9e4aebdddaf94d696a86eb928f7bbbdaad74de9e9123ad02fcca5",
+    "fdf5538e8f60da0f0b06744625a3a7ad8bac72cecd769655b160d0e79b5df314"
   ],
   "formula_derivation_sha256s": [
     "3902ea008383faeda05bf7f1efbe0722ab460a90b89a9b6ae8b502038b451cec",
