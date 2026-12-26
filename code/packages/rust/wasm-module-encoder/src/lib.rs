@@ -755,6 +755,19 @@ pub enum GcInstruction {
     /// Stack effect: `[anyref] → [i32]`
     RefTestNull(u32),
 
+    /// `ref.cast (ref null ht)` — narrow a reference to the heap type `ht`,
+    /// trapping if it is an instance of something else. Null passes.
+    ///
+    /// Encoding: `0xFB 0x17 <heaptype: s33>`
+    ///
+    /// Stack effect: `[(ref null top)] → [(ref null ht)]`, where `top` is the
+    /// top of `ht`'s hierarchy (`any` for the GC types).
+    ///
+    /// Needed wherever a value held as `anyref` is used as something
+    /// narrower: `struct.get` wants `(ref null $t)` and `i31.get_s` wants
+    /// `(ref null i31)`, and `anyref` is neither.
+    RefCastNull(HeapType),
+
     /// `any.convert_extern` — convert an `externref` to `anyref`.
     ///
     /// Encoding: `0xFB 0x1A`
@@ -855,6 +868,15 @@ pub fn encode_gc_instruction(code: &mut Vec<u8>, instr: &GcInstruction) {
         GcInstruction::I31New => {
             code.push(0xFB);
             code.push(0x1C);
+        }
+
+        // ── ref.cast null ht ─────────────────────────────────────────────────
+        //
+        // 0xFB 0x17 <heaptype>
+        GcInstruction::RefCastNull(heap) => {
+            code.push(0xFB);
+            code.push(0x17);
+            code.extend(heap.encode());
         }
 
         // ── i31.get_s ────────────────────────────────────────────────────────
