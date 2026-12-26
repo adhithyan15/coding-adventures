@@ -1,0 +1,138 @@
+-- IC04 -- JPEG codec: the public contract of rust/image-codec-jpeg.
+--
+-- Operations: `decode_jpeg` (untrusted network bytes in) and `encode_jpeg`.
+-- The prose contract is in IC04-image-codec-jpeg.md.
+--
+-- What the decoder reads: baseline sequential DCT (SOF0), 8-bit samples,
+-- three YCbCr components in one interleaved scan, luma sampling 1x1 (4:4:4),
+-- 2x1 (4:2:2), 1x2 (4:4:0) or 2x2 (4:2:0) with 1x1 chroma, and restart
+-- intervals.  Progressive, extended, lossless, hierarchical and arithmetic
+-- frames are refused; no progressive mode of any kind is supported.  The
+-- encoder writes 4:4:4 baseline only.
+--
+-- Recorded, not faked:
+--   * there is no evidence.bindings, so nothing here is generated into a
+--     harness.  Each example and claim has a test of the same name in the
+--     crate's tests/warrant_claims.rs (and the heap bound in
+--     tests/heap_bound.rs), which samples the quantified variables;
+--   * the pixel values of subsampled and textured images are held to
+--     libjpeg-turbo, within 3 levels per channel, by tests/reference.rs;
+--     that comparison is not expressible here;
+--   * the Rust error carries details; a claim sees only its variant.
+warrant image_codec_jpeg v1
+  error JpegError = EMPTY_IMAGE | DIMENSION_TOO_LARGE | BUFFER_LENGTH | INPUT_TOO_LARGE | TOO_MANY_PIXELS | SIZE_OVERFLOW | TRUNCATED | UNSUPPORTED | MALFORMED
+
+  record Image(width: U32, height: U32, rgba: Bytes)
+
+  -- ---- a smallest valid file, piece by piece -------------------------------
+  model soi() -> Bytes = b"ffd8"
+  model eoi() -> Bytes = b"ffd9"
+  -- Quantization table 0, every step 1.
+  model dqt() -> Bytes = b"ffdb00430001010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101"
+  -- SOF0: 8 bits, three components, all on table 0.  `size` is height then
+  -- width; `luma` is the luma sampling byte.
+  model sof0(size: Bytes, luma: U8) -> Bytes = concat(concat(b"ffc0001108", size), concat(b"0301", concat(be_bytes(luma), b"00021100031100")))
+  -- DC and AC table 0, each with the single code `0` meaning "no difference"
+  -- and "end of block".
+  model dht() -> Bytes = concat(b"ffc40014000100000000000000000000000000000000", b"ffc40014100100000000000000000000000000000000")
+  -- Restart interval of one MCU.
+  model dri() -> Bytes = b"ffdd00040001"
+  model sos() -> Bytes = b"ffda000c03010002000300003f00"
+  model head(size: Bytes, luma: U8) -> Bytes = concat(concat(soi(), dqt()), concat(sof0(size, luma), dht()))
+  model file(size: Bytes, luma: U8, scan: Bytes) -> Bytes = concat(head(size, luma), concat(sos(), concat(scan, eoi())))
+  model size8x8() -> Bytes = b"00080008"
+  -- One 4:4:4 MCU is three blocks of two bits, then 1-padding.
+  model grey() -> Bytes = file(size8x8(), 17u8, b"03")
+  model is_grey(r: Result<Image, JpegError>, w: U32, h: U32) -> Bool = match r with Ok(i) -> i.width == w and i.height == h and len(i.rgba) == to_nat(4u64 * widen<U64>(w) * widen<U64>(h)) and take(i.rgba, 4) == b"808080ff" | Err(e) -> false
+  model pixel(r: U8, g: U8, b: U8) -> Bytes = concat(concat(be_bytes(r), be_bytes(g)), concat(be_bytes(b), b"ff"))
+
+  op decode_jpeg(data: Bytes, max_pixels: U64, max_input_bytes: U64) -> Result<Image, JpegError>
+  op encode_jpeg(width: U32, height: U32, rgba: Bytes, quality: U8) -> Result<Bytes, JpegError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels decode_jpeg:
+    data public
+    max_pixels public
+    max_input_bytes public
+  labels encode_jpeg:
+    width public
+    height public
+    rgba public
+    quality public
+
+  -- ---- untrusted input ----------------------------------------------------
+  input decode_jpeg.data:
+    hostile
+    rejects len(data) > to_nat(max_input_bytes) with JpegError.INPUT_TOO_LARGE
+    ensures no_panic, terminates
+
+  -- Rows apply in order: the first that matches names the error.
+  input encode_jpeg.rgba:
+    hostile
+    rejects width == 0u32 or height == 0u32 with JpegError.EMPTY_IMAGE
+    rejects width > 65535u32 or height > 65535u32 with JpegError.DIMENSION_TOO_LARGE
+    rejects len(rgba) != to_nat(4u64 * widen<U64>(width) * widen<U64>(height)) with JpegError.BUFFER_LENGTH
+    ensures no_panic, terminates
+
+  -- ---- resource bounds ----------------------------------------------------
+  -- Peak decoder heap: the RGBA output (4 bytes a pixel), three 8-bit planes
+  -- padded to whole MCUs, the tables and one block of scratch.
+  bound decode_jpeg:
+    heap <= 7 * to_nat(max_pixels) + 8388608
+    depth <= 8
+  bound encode_jpeg:
+    output <= 400 * len(rgba) + 2048
+    depth <= 8
+
+  -- ---- known values -------------------------------------------------------
+  example decode_grey_444:
+    is_grey(decode_jpeg(grey(), 16777216u64, 67108864u64), 8u32, 8u32)
+  -- One 4:2:0 MCU is four luma blocks and two chroma blocks: twelve bits.
+  example decode_grey_420:
+    is_grey(decode_jpeg(file(size8x8(), 34u8, b"000f"), 16777216u64, 67108864u64), 8u32, 8u32)
+  example decode_grey_422:
+    is_grey(decode_jpeg(file(size8x8(), 33u8, b"00"), 16777216u64, 67108864u64), 8u32, 8u32)
+  example decode_grey_440:
+    is_grey(decode_jpeg(file(size8x8(), 18u8, b"00"), 16777216u64, 67108864u64), 8u32, 8u32)
+  example decode_restart_marker:
+    is_grey(decode_jpeg(concat(head(b"00080010", 17u8), concat(dri(), concat(sos(), b"03ffd003ffd9"))), 16777216u64, 67108864u64), 16u32, 8u32)
+  example restart_marker_out_of_order_rejected:
+    decode_jpeg(concat(head(b"00080010", 17u8), concat(dri(), concat(sos(), b"03ffd103ffd9"))), 16777216u64, 67108864u64) == Err(JpegError.MALFORMED)
+  example missing_restart_marker_rejected:
+    decode_jpeg(concat(head(b"00080010", 17u8), concat(dri(), concat(sos(), b"0303ffd9"))), 16777216u64, 67108864u64) == Err(JpegError.MALFORMED)
+  example decode_empty_rejected:
+    decode_jpeg(b"", 16777216u64, 67108864u64) == Err(JpegError.MALFORMED)
+  example progressive_rejected:
+    decode_jpeg(concat(soi(), b"ffc20002"), 16777216u64, 67108864u64) == Err(JpegError.UNSUPPORTED)
+  example sampling_411_rejected:
+    decode_jpeg(file(size8x8(), 65u8, b"000f"), 16777216u64, 67108864u64) == Err(JpegError.UNSUPPORTED)
+  example zero_width_rejected:
+    decode_jpeg(file(b"00080000", 17u8, b"03"), 16777216u64, 67108864u64) == Err(JpegError.MALFORMED)
+  example huge_frame_rejected:
+    decode_jpeg(file(b"ffffffff", 17u8, b"03"), 16777216u64, 67108864u64) == Err(JpegError.TOO_MANY_PIXELS)
+  example scan_too_short_for_frame_rejected:
+    decode_jpeg(file(b"10001000", 17u8, b"03"), 16777216u64, 67108864u64) == Err(JpegError.TRUNCATED)
+  example pixel_limit_is_inclusive:
+    is_grey(decode_jpeg(grey(), 64u64, 67108864u64), 8u32, 8u32) and decode_jpeg(grey(), 63u64, 67108864u64) == Err(JpegError.TOO_MANY_PIXELS)
+  example encode_empty_rejected:
+    encode_jpeg(0u32, 1u32, b"", 75u8) == Err(JpegError.EMPTY_IMAGE)
+  example encode_65536_rejected:
+    encode_jpeg(65536u32, 1u32, b"", 75u8) == Err(JpegError.DIMENSION_TOO_LARGE)
+  example encode_short_buffer_rejected:
+    encode_jpeg(8u32, 8u32, b"00000000", 75u8) == Err(JpegError.BUFFER_LENGTH)
+
+  -- ---- universal claims ---------------------------------------------------
+  claim wrong_first_byte_is_rejected:
+    forall c: U8 | c != 255u8. decode_jpeg(concat(be_bytes(c), grey()), 16777216u64, 67108864u64) == Err(JpegError.MALFORMED)
+  claim every_proper_prefix_is_truncated:
+    forall n: U8 | n >= 2u8 and to_nat(n) < len(grey()). decode_jpeg(take(grey(), to_nat(n)), 16777216u64, 67108864u64) == Err(JpegError.TRUNCATED)
+  claim bytes_after_eoi_are_ignored:
+    forall tail: Bytes | len(tail) <= 1048576. decode_jpeg(concat(grey(), tail), 16777216u64, 67108864u64) == decode_jpeg(grey(), 16777216u64, 67108864u64)
+  claim accepted_images_are_within_the_limit:
+    forall data: Bytes, max_pixels: U64 | max_pixels <= 16777216u64. match decode_jpeg(data, max_pixels, 67108864u64) with Ok(i) -> widen<U64>(i.width) * widen<U64>(i.height) <= max_pixels and len(i.rgba) == to_nat(4u64 * widen<U64>(i.width) * widen<U64>(i.height)) | Err(e) -> true
+  claim one_pixel_round_trips_in_size:
+    forall r: U8, g: U8, b: U8, q: U8. match encode_jpeg(1u32, 1u32, pixel(r, g, b), q) with Ok(f) -> (match decode_jpeg(f, 16777216u64, 67108864u64) with Ok(i) -> i.width == 1u32 and i.height == 1u32 | Err(e) -> false) | Err(e) -> false
