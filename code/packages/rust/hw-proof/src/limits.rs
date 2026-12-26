@@ -19,7 +19,7 @@
 //! | field | bounds | worst case when at its ceiling |
 //! |---|---|---|
 //! | `max_conflicts` | solver conflicts per solve | 50,000 |
-//! | `max_check_work` | `drat-check` literal visits | 2^31 (the checker itself stops at 2^32) |
+//! | `max_check_work` | literal visits of `drat-check`, and separately of `lrat-check` (each against the same number) | 2^31 (the checker itself stops at 2^32) |
 //! | `enum_bits` | AIG input bits (inputs and state) an enumeration may cover | 2^30 patterns, 2^24 words |
 //! | `max_ands` | AND nodes of the miter AIG (impl + spec + miter) | 2^22, about 12.6M clauses |
 //! | `max_candidates` | control candidates tried | 256 (VER18 section 7.2) |

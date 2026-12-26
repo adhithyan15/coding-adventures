@@ -151,7 +151,16 @@ does not gate it).
 | Errors | `trap` | Op | PR1b | Terminator; no dest; `srcs = [Str(kind)]` with `kind` from the closed table below. |
 | | `trap_msg` | Op | Later | `trap` plus a `str` message. |
 | | `throw` `catch` `landingpad` | Op | Unregistered | AOT00 T2; defined, lowered by no backend. Once exceptions land, `trap k` is sugar for an uncaught `throw k`. |
-| Dynamic / collections / closures | `box`/`unbox`, `dyn_*`, `alloc_array`…, LANG34 closures | — | Unregistered | Each new tagged-value, hash or list op enters the registry before any frontend uses it. |
+| Move | `mov` | Op | Unregistered | Copies a value or a reference. Semantics: amendment A2, as for the rows below down to `box`/`unbox`. |
+| Cells | `alloc` `field_load` `field_store` `is_null` | Op | Unregistered | Fixed slot count; `Trap.Null`, `Trap.Type`, `Trap.Bounds`. |
+| Arrays | `alloc_array` `array_len` `array_get` `array_set` | Op | Unregistered | Fixed length, one element type. |
+| Globals | `global_load` `global_store` | Op | Unregistered | Module-wide slots named by a literal. |
+| Byte buffers | `alloc_bytes` `load_byte` `store_byte` | Op | Unregistered | Distinct, bounds-checked buffers. |
+| Flat memory | `load_mem` `store_mem` | Op | Unregistered | 65,536 bytes per run. Deprecated in favour of byte buffers (A2). |
+| Ports | `io_in` `io_out` | Op | Unregistered | `Host` port traffic; observable. Not a print. |
+| Conversion and guard | `cast` `type_assert` | Op | Unregistered | Truncating conversion; kind and range guard that traps `Trap.Type`. |
+| Lowered-only | `box` `unbox` `load_reg` `store_reg` | Op | Unregistered | No portable meaning (LANG108 §6.5). |
+| Dynamic / closures | `dyn_*`, LANG34 closures | — | Unregistered | Each new tagged-value, hash or list op enters the registry before any frontend uses it. |
 
 ### Legacy edge behaviour (why new ops exist instead of fixing `div`)
 
@@ -223,13 +232,14 @@ tell a LANG83 trap from another error checks the atom against the closed table.
 
 | Kind | Stable id | Raised by |
 | --- | --- | --- |
-| `Trap.Bounds` | 1 | `array_get`/`array_set`/`str_index`/`str_slice` out of range |
-| `Trap.Null` | 2 | `unbox` of null |
+| `Trap.Bounds` | 1 | `array_get`/`array_set`/`str_index`/`str_slice` out of range; since A2 also a slot index, byte index or flat-memory address out of range, a negative `alloc_array`/`alloc_bytes` length, and an `alloc` slot count outside `1..=65536` |
+| `Trap.Null` | 2 | `unbox` of null; since A2 also `field_load`, `field_store`, `array_len`, `array_get`, `array_set`, `load_byte` and `store_byte` given `Null` for the object |
 | `Trap.DivZero` | 3 | integer division by zero |
 | `Trap.ConvRange` | 4 | `real_to_int_*` of a non-finite / out-of-range value |
-| `Trap.Overflow` | 5 | `i64_div_floor` `MIN / -1`; the PR4 `i64_*_ovf` family; `str_concat` past the string ceiling (PR5a); since A1 also checked `add` `sub` `mul` `neg` `div` `shl` and an out-of-range `shl`/`shr` amount |
+| `Trap.Overflow` | 5 | `i64_div_floor` `MIN / -1`; the PR4 `i64_*_ovf` family; `str_concat` past the string ceiling (PR5a); since A1 also checked `add` `sub` `mul` `neg` `div` `shl` and an out-of-range `shl`/`shr` amount; since A2 also an integer outside the range of a narrow definition (NR2), and a narrow `shr` or `mod` result |
 | `Trap.User` | 6 | a frontend's explicit abort (`die`, `raise` without a class, …) |
 | `Trap.Unbound` | 7 | reading a name that is not bound yet or at all (JavaScript's `ReferenceError`, Python's `NameError`; LANG84 phase 6e). Named `Trap.ReferenceError` until **PR7d renamed it**, same id. |
+| `Trap.Type` | 8 | (A2) an operand of the wrong kind; a failed `type_assert`; a `cast` of a value it does not accept |
 
 The ids are what native backends pass to the runtime (`mov edi, id; call
 __twig_trap`); they are append-only and never renumbered. Language-specific
@@ -442,9 +452,9 @@ Let `T` be the instruction's `type_hint`: `u4 u8 u16 u32 i8 i16 i32 i64`
 | --- | --- |
 | `add` `sub` `mul` `neg` | `Trap.Overflow` if the exact result is outside `T` |
 | `div` | `Trap.DivZero` for a zero divisor; `Trap.Overflow` for `MIN / -1` or any quotient outside `T` |
-| `mod` | `Trap.DivZero` for zero; `MIN mod -1` is 0 (as `i64_mod_floor`) |
+| `mod` | `Trap.DivZero` for zero; `MIN mod -1` is 0 (as `i64_mod_floor`); since A2, `Trap.Overflow` if the result is outside `T` |
 | `shl` | `Trap.Overflow` if the amount is outside `0..=N-1` or the result is outside `T` |
-| `shr` | `Trap.Overflow` if the amount is outside `0..=N-1`; arithmetic shift of the 64-bit value (equal to a logical shift for unsigned narrow types when the operand is in range; the range invariant is amendment A2, #22861) |
+| `shr` | `Trap.Overflow` if the amount is outside `0..=N-1`; arithmetic shift of the exact value; since A2, `Trap.Overflow` if the result is outside `T` (equal to a logical shift for unsigned narrow types when the operand is in range; see amendment A2) |
 
 `u64` is not a valid hint on integer arithmetic, compare or shift ops until an
 unsigned family exists. `i64_div_floor` and `i64_mod_floor` are unchanged.
@@ -453,7 +463,7 @@ unsigned family exists. `i64_div_floor` and `i64_mod_floor` are unchanged.
 
 `add` `sub` `mul` `neg` `shl` `shr` list `Trap.Overflow` in their `may_trap`
 sets, `div` lists `Trap.DivZero` and `Trap.Overflow`, and `mod` lists
-`Trap.DivZero`. `int_shl_wrap` lists `Trap.Overflow`; the other wrap ops and
+`Trap.DivZero` and, since A2, `Trap.Overflow`. `int_shl_wrap` lists `Trap.Overflow`; the other wrap ops and
 the promote checks list none. So dead-code elimination must keep an unused
 checked op.
 
@@ -496,6 +506,398 @@ Each back end uses the cheapest sequence that gives identical results.
 - **Wrap, BEAM:** `band (2^N - 1)`, then for a signed type subtract 2^N if
   the result is at least 2^(N-1).
 - **Shift amounts:** one unsigned compare, `amt >u N-1`.
+
+## Amendment A2 (2026-12-25, #22861): data ops and the narrow-range invariant
+
+This amendment gives normative meaning to the ops that had none outside
+`vm-core`: `mov`, cells, arrays, globals, byte memory, ports, `cast` and
+`type_assert`. It also defines the narrow-range invariant that A1 and
+[LANG107](LANG107-iir-pipeline-validation.md) §3.5 defer to it. No code has
+landed for it.
+
+The meaning below is what a program can observe. It names no representation.
+Handles, addresses, word tags, allocation order and collection are unspecified,
+so an engine can be replaced without any program noticing.
+
+### Common rules
+
+**Values.** The abstract values are those of LANG107 §3.3. A *reference* is
+`Null` or an opaque object (record, array, byte buffer, closure). It has identity
+and nothing else. A program cannot turn it into an integer, make one from an
+integer, or order two of them.
+
+**Nil spelling.** `const` with a `ref<…>` hint and the literal `0` produces
+`Null`. A `ref<…>` `const` with any other integer literal is a verify error.
+The integer `0` is never `Null`.
+
+**Booleans and integers.** Where an integer is required, a `Bool` is accepted as `0` or `1`. Where a `bool` is required (`type_assert`, an `array<bool>` element), an `Int` `0` or `1` is accepted as `false` or `true`. No op distinguishes `Bool` from `Int` 0/1.
+
+**Wrong kind.** An operand of the wrong kind traps `Trap.Type`: an array index
+that is a string, a field op on an array, an integer where a reference is
+required. A column that keeps no run-time kinds MUST establish each kind check statically. Where it cannot, it MUST refuse the module before the first effect (`Ending::Refused`, unsupported type). It MUST NOT run the op unchecked. Such a refusal is a ledger gap against HL16, not a permitted limit.
+
+**Check order.** An op checks its object operands left to right for `Null`
+(`Trap.Null`), then for kind (`Trap.Type`), then bounds (`Trap.Bounds`), then
+the value being stored (`Trap.Type`, then `Trap.Overflow`). A trapping op has no
+effect: nothing is written or consumed, and `dest` is not defined. The one
+exception is `io_in`, which has consumed its input when its result fails the
+range check.
+
+**Out of memory** is not a trap. An allocation that exceeds
+`Limits::max_heap_bytes`, or that the engine cannot satisfy, ends the run as
+`Ending::HeapLimitExceeded` (LANG107 §3.2), after earlier output is flushed.
+The allocation at which this happens is unspecified. A compiled artifact MUST
+fail closed: non-zero exit, and never a partial or overlapping block.
+
+**A new trap kind.** The closed table gains one row. Ids are append-only.
+
+| Kind | Stable id | Raised by |
+| --- | --- | --- |
+| `Trap.Type` | 8 | an operand of the wrong kind; a failed `type_assert`; a `cast` of a value it does not accept |
+
+`Trap.Null` now also covers any op below that requires an object and gets
+`Null`.
+
+### `mov`
+
+`dest <- mov v`. `srcs`: one value (variable or literal). `dest` receives `v`
+unchanged. A reference is copied, not the object, so both names then denote the
+same object. Trap: `Trap.Overflow` or `Trap.Type` under the narrow-range rule
+only. Portable.
+
+### Cells
+
+A *cell* (record) is a fixed number of slots. Each slot holds any value: a full
+`i64`, `f64`, `bool`, `str`, symbol, dynamic value or reference. A column that
+cannot store some value refuses it as a published limit (`Ending::Refused`,
+LANG108 §4.3). It MUST NOT truncate it or report `Trap.Overflow`.
+
+| Op | `srcs` | `dest` | Meaning | Traps |
+| --- | --- | --- | --- | --- |
+| `alloc` | `n` | the new cell | A cell of `n` slots. `n` counts slots, **not bytes**. | `Trap.Bounds` if `n` is outside `1..=65536` |
+| `field_load` | `obj, i` | slot `i` | Read slot `i`. | `Trap.Null`, `Trap.Type`, `Trap.Bounds` unless `0 <= i < n` |
+| `field_store` | `obj, i, v` | none | Write `v` to slot `i`. | the same |
+| `is_null` | `v` | `bool` | True exactly when `v` is `Null` (the null reference or dynamic nil). Never traps. An integer `0`, `false` and `""` are not null. | none |
+
+`alloc` takes exactly one operand. The form with no operand is `deprecated`: it is
+still accepted and means `n = 2`, a cons-cell legacy that front ends are to stop
+emitting. The cap of 65,536 slots is a constant of this spec, not an engine limit:
+every engine traps `Trap.Bounds` above it. A huge `alloc_array` has no such cap and
+ends as `HeapLimitExceeded`.
+
+A slot that was never written reads as the **zero of the load's hint**: `0`,
+`0.0`, `false`, `""`, and `Null` for `ref<…>`, `dyn` or any other hint. This suits
+a column that keeps raw words. For `str` and `dyn` hints it costs such a column a
+null check on the load or a map of unset slots, unless its empty string or nil is
+the zero word. A slot written as one kind and loaded under another non-narrow hint
+yields the stored value unchanged.
+
+All four are portable (LANG108 §6.5). `gc_alloc`, `gc_field_load` and
+`gc_field_store` are lowered-only; `gc_alloc`'s byte count is a column matter.
+
+### Arrays
+
+An array has a fixed length and one element type `T`, taken from the
+`array<T>` hint of its `alloc_array`. `verify` requires that hint to be
+`array<T>` (new rule V26).
+
+| Op | `srcs` | `dest` | Meaning | Traps |
+| --- | --- | --- | --- | --- |
+| `alloc_array` | `n` | the new array | `n` elements, each the default of `T`. `n = 0` is valid. | `Trap.Bounds` if `n < 0` |
+| `array_len` | `a` | `i64` | The length. | `Trap.Null`, `Trap.Type` |
+| `array_get` | `a, i` | element `i` | | `Trap.Null`, `Trap.Type`, `Trap.Bounds` unless `0 <= i < len` |
+| `array_set` | `a, i, v` | none | | the same; `Trap.Type` if `v` is not a `T`; `Trap.Overflow` if `T` is narrow and `v` is outside it |
+
+Defaults: integers `0`, `f64`/`f32` `0.0`, `bool` `false`, `str` `""`,
+`ref<…>` and `array<…>` `Null`, `dyn` nil. A `ref<…>`, `array<…>` or `dyn`
+element type also accepts `Null`. Bounds are checked on the full `i64` before
+any narrowing. An array too large for the heap limit is `HeapLimitExceeded`.
+Portable.
+
+### Globals
+
+A global is a module-wide slot named by a literal string. The name is written
+as `Operand::Str` or `Operand::Var`; both mean the name itself and never read a
+register. Globals are fresh for each run and shared by all its functions.
+
+| Op | `srcs` | `dest` | Meaning |
+| --- | --- | --- | --- |
+| `global_load` | `name` | the value | The last value stored. Before any store, the zero of the load's hint (as for cell slots). |
+| `global_store` | `name, v` | none | Store `v`, of any kind. |
+
+`global_load` traps only under the narrow-range rule. It never traps
+`Trap.Unbound`: a language with unbound names tracks that itself. Portable.
+
+### Byte memory
+
+There are two forms. Both hold bytes only, and both are separate from each
+other, from globals, from cells and from ports.
+
+**Byte buffers.**
+
+| Op | `srcs` | `dest` | Meaning | Traps |
+| --- | --- | --- | --- | --- |
+| `alloc_bytes` | `n` | a new buffer | `n` zero bytes. Every call returns a distinct buffer. | `Trap.Bounds` if `n < 0` |
+| `load_byte` | `buf, i` | `0..=255` | Byte `i`, zero-extended. | `Trap.Null`, `Trap.Type`, `Trap.Bounds` unless `0 <= i < len` |
+| `store_byte` | `buf, i, v` | none | Store the low 8 bits of integer `v`. | the same |
+
+**Flat memory.** One memory of 65,536 bytes per run, all zero at the start.
+
+| Op | `srcs` | `dest` | Meaning | Traps |
+| --- | --- | --- | --- | --- |
+| `load_mem` | `a` | `0..=255` | The byte at `a`. | `Trap.Type`, `Trap.Bounds` unless `0 <= a < 65536` |
+| `store_mem` | `a, v` | none | Store the low 8 bits of integer `v`. | the same |
+
+A store truncates by definition, so `store_mem` and `store_byte` never trap on
+the value's size. A load is subject to the narrow-range rule: `load_byte` with
+hint `i8` traps on 200. All five ops are portable. `load_mem` and `store_mem`
+are `deprecated` in favour of byte buffers, which the Brainfuck port is to use.
+The size of 65,536 bytes is a constant of this spec. A lowering that maps flat
+memory to a smaller tape MUST keep these bounds, or refuse. It may refuse the
+module before the run. It may also refuse at run time, with `Ending::Refused`, an
+address that is inside 65,536 but beyond its published memory limit (LANG108 §4.3).
+
+### Ports
+
+| Op | `srcs` | `dest` | Meaning |
+| --- | --- | --- | --- |
+| `io_in` | `port` | an integer | Calls `Host::io_in(port)`. |
+| `io_out` | `port, v` | none | Calls `Host::io_out(port, v)` with integer `v`. |
+
+`port` is any `i64`; the host decides which ports exist. A host failure is an
+`EngineError`, not a trap. A non-integer port or value traps `Trap.Type`. A
+non-integer result from `Host::io_in` is a host fault: `EngineError::Host`.
+`io_in` is subject to the narrow-range rule, so an integer outside a narrow hint
+traps `Trap.Overflow`. Ports are not memory: `io_out` cannot be read back by `io_in` or
+`load_mem` unless the host chooses to.
+
+The ordered sequence of `(port, value)` writes and of `io_in` requests is
+observable, like output bytes (LANG108 §8.2 gains this row). Its interleaving
+with stdout and stderr is unspecified. Portable.
+
+`io_out` is **not** a print. A front end or pass that wants decimal output uses
+`print_i64` or `write_i64`.
+
+### `cast`
+
+`dest <- cast v [, "T"]`. The target `T` is `srcs[1]` (`Operand::Str`) when
+present, else the `type_hint`. When both are present they MUST be equal (verify
+rule V27). `T` is one of `u4 u8 u16 u32 u64 i8 i16 i32 i64 bool`; any other
+name is a verify error (V27).
+
+| Target | `Int` or `Bool` source |
+| --- | --- |
+| `u4 u8 u16 u32` | reduced modulo 2^N, zero-extended |
+| `i8 i16 i32` | reduced modulo 2^N, sign-extended |
+| `u64 i64` | unchanged |
+| `bool` | `false` for 0, else `true` |
+
+`cast` is the explicit conversion, so it truncates and never traps
+`Trap.Overflow`. Any other source kind traps `Trap.Type`. Floats convert with
+`int_to_real` and `real_to_int_*`; strings with `i64_to_str`. Portable.
+
+### `type_assert`
+
+`type_assert v [, "T"]`, no `dest`. `T` is chosen as for `cast`. It does
+nothing if `v` is a value of `T`, and traps `Trap.Type` otherwise. A `T` that is
+not in the table below is a verify error (V27).
+
+| `T` | Values of `T` |
+| --- | --- |
+| integer types (`u4 u8 u16 u32 u64 i8 i16 i32 i64`) | an integer in the range of `T` (`Bool` counts as 0/1). `u64`, like `i64`, accepts every `Int` |
+| `f32 f64` | a float |
+| `bool` | a `Bool`, or an `Int` 0 or 1 |
+| `str` `symbol` `closure` | a value of that kind |
+| `ref<…>` | a record, or `Null`. `ref<A>` and `ref<B>` are not distinguished |
+| `array<T>` | an array with element type `T`, or `Null` |
+| `dyn` `any` | every value |
+
+It is a guard with a trap, not a deoptimisation request. A JIT's own guards are
+CIR and are not this op. Portable.
+
+### Lowered-only ops
+
+These never reach the oracle and have no portable meaning (LANG108 §6.5).
+
+| Op | Note |
+| --- | --- |
+| `box`, `unbox` | Representation conversions. Value identity is preserved. `unbox` of null traps `Trap.Null` (#22832). |
+| `load_reg`, `store_reg` | Frame registers by index, `0..=65535`. |
+
+### The narrow-range invariant
+
+The *narrow* types are `u4 u8 u16 u32 i8 i16 i32`. Their ranges are the usual
+ones (`u4` is `0..=15`, `i8` is `-128..=127`, and so on). `i64`, `u64`, `any`
+and non-integer hints are not narrow.
+
+**NR1. Every definition is in range.** When an instruction with a narrow hint
+`T` defines `dest`, or a parameter of type `T` is bound, the value is in the
+range of `T`. A store op has no `dest`, so its hint checks nothing; typed
+array elements are the one exception (see "Arrays").
+
+**NR2. How each definition gets there.**
+
+| Definition | Rule |
+| --- | --- |
+| `add sub mul neg div mod shl shr` | the exact result, or `Trap.Overflow` if outside `T` |
+| `int_*_wrap`, `cast` | reduced modulo 2^N |
+| `and or xor not` | computed in two's complement, then reduced modulo 2^N (sign-extended for signed `T`) |
+| `const` | `verify` rejects a literal outside `T`, and a non-zero integer literal under a `ref<…>` hint (V28) |
+| a parameter; every other op with a `dest` (`mov`, `field_load`, `array_get`, `array_len`, `global_load`, `load_mem`, `load_byte`, `io_in`, `call`, `call_closure`, `call_builtin`, the string, float-conversion and `dyn_*` ops) | **checked**: a non-integer traps `Trap.Type` (except from the host in `io_in`, which is `EngineError::Host`); an integer outside `T` traps `Trap.Overflow` |
+
+`ret` in a function whose `return_type` is narrow checks its operand the same
+way, before the caller checks the result against the hint of its `call`.
+
+**NR3. Operands are exact.** An op reads its operands as their exact values. A
+narrow hint does not promise that they fit `T`, because an op's hint can be
+narrower than its operand's register type (Nib keeps `i64` registers and runs
+`u8` ops on them). So no operand is ever undefined behaviour:
+`shr` shifts the exact value and then applies NR2, and comparisons compare
+exact values. For operands in range this is what A1 already says. This amends
+A1 in two places: `shr` and `mod` can trap `Trap.Overflow` when an operand is
+outside `T` and so is the result.
+
+**Who checks.** `verify` inserts nothing and proves only V28. The engine checks
+at each definition in NR2, including parameter binding: the entry function's
+`args` as well as ordinary calls, whether the callee is interpreted or
+compiled. A compiled column emits the check itself. A column MAY omit a check
+it can prove redundant. A column that keeps narrow values in narrow registers
+MUST NOT assume an operand is in range unless it has proved it.
+
+Two cases are free, and columns should elide both:
+
+- a `mov` or load whose source register type (for an array, its element type) is
+  within `T`;
+- a `call` result whose callee `return_type` equals `T`, already checked at `ret`.
+
+A compiled callee can have a checked and an unchecked entry: callers that have
+proved the arguments in range use the unchecked one.
+
+**Traps and optimization.** A checked definition is a possible trap site.
+"Can this instruction trap" is the registry row's `can_trap`, **or** the row is
+*narrow-checked* and the hint is narrow. LANG108 OP12 applies to both, so a
+narrow `mov` or load is not dead code unless it is proved in range.
+
+**The oracle** holds integers as `i64` and has one function,
+`admit(value, hint)`, called at every definition and parameter binding and
+nowhere else. It computes checked arithmetic in `i128` before `admit`-style
+range tests. `SemError::Undefined { case: NarrowOperandOutOfRange }` is removed
+from LANG107 §3.5. For objects it keeps records as optional slots (unset until
+written), arrays as an element type and a vector, buffers and flat memory as
+bytes, and globals as an ordered map. It never frees, and charges each
+allocation's payload bytes against `max_heap_bytes` cumulatively. A
+`HeapLimitExceeded` from the oracle therefore means only "did not finish within
+budget", like `OutOfFuel`.
+Because the oracle never frees, a garbage-heavy loop that finishes on `vm-core` can
+end `HeapLimitExceeded` on the oracle. Corpus programs need a generous
+`max_heap_bytes`, or they become coverage gaps.
+
+### Divergences (findings)
+
+The divergences are tracked in #22978. "none yet" in the Issue column means that the row has
+no issue of its own. The native bounds checks are #22958 and the one-operand `io_out` is #22959.
+
+Rows 1 to 25 are where `vm-core` differs from the above. Lines are in
+`code/packages/rust/vm-core/src/dispatch.rs` unless a file is named.
+
+| # | Where | `vm-core` today | A2 | Issue |
+| --- | --- | --- | --- | --- |
+| 1 | `:281` | `const` ignores a `ref<…>` hint; nil stays `Int(0)` | produces `Null` | none yet |
+| 2 | `:825`, `:919`, `:1933`, `:2066`, `:779`; `core.rs:485` | no range check on `mov`, loads, parameters, entry args or returns | NR1, NR2 | none yet |
+| 3 | `:215-217` | `and or xor not` under a signed narrow hint are not reduced | reduced and sign-extended | none yet |
+| 4 | `:1308` | `is_null` of integer `0` is true | false | none yet |
+| 5 | `:1416-1423` | `alloc`'s operand is a byte count | a slot count | none yet |
+| 6 | `:1238-1248`, `:1442-1463`, `:892`, `:1200` | heap and entry caps are `VMError::Custom` strings | `HeapLimitExceeded` | #22838 (in part) |
+| 7 | `:1606-1627`, `:1661-1665` | field null, kind and bounds failures are `Custom` | `Trap.Null`/`Type`/`Bounds` | none yet |
+| 8 | `:1731`, `:1746` | a cell refuses `f64`, `str` and integers beyond 61 bits | any value, or a published-limit refusal | none yet |
+| 9 | `:1536` | an unwritten slot reads `Int(0)` whatever the hint | zero of the hint | none yet |
+| 10 | `:1260`, `:1971` | an array handle is an `Int`: forgeable and usable in arithmetic; a null or bad handle is `Custom` | opaque reference; `Trap.Null`/`Type` | none yet |
+| 11 | `:1228`, `:1980-1986` | negative length and out-of-range index are `Custom` | `Trap.Bounds` | none yet |
+| 12 | `:1252-1256` | `bool`, `str` and reference arrays default to `Int(0)` | per-type default | none yet |
+| 13 | `:910-916` | a global name must be `Str` | `Str` or `Var` | none yet |
+| 14 | `:921` | an unwritten global reads `Int(0)` whatever the hint | zero of the hint | none yet |
+| 15 | `:875`, `:897` | flat memory holds any value at any `i64` address, with no bounds trap | 65,536 bytes; `Trap.Bounds` | none yet |
+| 16 | `:1157-1165` | `alloc_bytes` returns `0`; all buffers alias | distinct sized buffers | none yet |
+| 17 | `:1171-1205` | `load_byte`/`store_byte` check no bounds, null or kind | trap | none yet |
+| 18 | `:873`, `:885`, `:1174-1175`, `:1193-1195`, `:2106`, `:2118` | a non-integer address, index, value or port becomes `0` | `Trap.Type` | none yet |
+| 19 | `:875`, `:1205`, `:2108`, `:2128` | flat memory, byte buffers and ports share one map | three separate spaces | none yet |
+| 20 | `:2103-2130` | `io_in`/`io_out` read and write that map; no host | `Host::io_in`/`io_out` | none yet |
+| 21 | `:2139` | `cast`/`type_assert` read the type name with `as_var()`, so a `Str` name is ignored | `Operand::Str` | none yet |
+| 22 | `:2145-2151` | `cast`: `u4 i8 i16 i32` and unknown targets are identity; non-integers become `0`; `str` formats the value | table above; `Trap.Type` | none yet |
+| 23 | `:2169`; `value.rs:253-267` | `type_assert` compares a name chosen by magnitude, so `i64` never matches | kind and range test | none yet |
+| 24 | `:2171` | a failed assert is `VMError::TypeError` | `Trap.Type` | none yet |
+| 25 | `:2541-2542` | `unbox` is a copy; null does not trap | `Trap.Null` | #22832 |
+| 26 | `iir-builtin-lowering/src/global_io.rs:220-226`; `aarch64-backend/src/lib.rs:1427` | `print` is rewritten to a **one-operand** `io_out`, and the compiled back ends treat that as printing. This conflicts with LANG01, LANG107's `v, v` shape and `vm-core`, which fails on the missing operand | emit `print_i64` | #22959 |
+| 27 | `x86_64-backend/src/lib.rs:1371-1420` | `load_byte`/`store_byte` have no bounds check: memory-unsafe for a tape program that leaves the tape | `Trap.Bounds` | #22958 |
+| 28 | `aarch64-backend/src/lib.rs:1538-1586` | the same: `load_byte`/`store_byte` have no bounds check | `Trap.Bounds` | #22958 |
+| 29 | `brainfuck-iir-compiler/src/vm.rs:366-440` | overrides `load_mem`/`store_mem` with a 30,000-cell tape, where an out-of-range load returns `0` and a store errors | 65,536 bytes; `Trap.Bounds` | none yet |
+
+Rows 26 to 29 are outside `vm-core`; they are not an exhaustive survey of the
+columns.
+
+### Changes this requires elsewhere
+
+| Document | Change |
+| --- | --- |
+| LANG83 | `Trap.Type` in the trap table and `exception_kind`; `Trap.Null` and `Trap.Bounds` 'Raised by' cells gain the A2 ops; `may_trap` sets below, and `mod` gains `Trap.Overflow`; family rows for these ops |
+| LANG107 | §2.4: `alloc` takes 0 or 1 operand (not 0 to 2), `alloc_bytes` exactly 1; rules V26 to V28; §3.5: drop `NarrowOperandOutOfRange`; §3.6: add `Trap.Type` to the closed list; §3.9: cite A2 |
+| LANG108 | §8.2: port traffic is observable |
+| LANG01 | `io_in`/`io_out`, `cast`, `type_assert`: point here; drop "deopt" |
+
+### Registry rows
+
+`dest` is Required, Forbidden or Optional. `may_trap` abbreviates the `Trap.`
+prefix. "Narrow" marks a narrow-checked row (NR2); it is not an `OpSpec` field
+today and #22812 adds it or derives it from `dest`. `can_trap` is the answer
+for a non-narrow hint.
+
+`feature`, `since` and `lifecycle` are the fields LANG107 §2.4 requires; features
+follow LANG108 §4.1. `since` 1 is the first `REGISTRY_VERSION`, which #22812
+introduces. The `deprecated` operand-less form of `alloc` is a form, not a row, so
+the `alloc` row stays `stable`.
+
+| Name | Operand codes | `dest` | `may_trap` | `lowered_only` | `can_trap` | `has_effect` | Narrow | `feature` | `since` | `lifecycle` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `mov` | `v` | Required | none | false | false | false | yes | `Core` | 1 | `stable` |
+| `alloc` | `v` (`v*`, 0 or 1, while the deprecated form is accepted) | Required | Type, Bounds | false | true | false | no | `Closures` | 1 | `stable` |
+| `field_load` | `v, v` | Required | Null, Type, Bounds | false | true | false | yes | `Closures` | 1 | `stable` |
+| `field_store` | `v, v, v` | Forbidden | Null, Type, Bounds | false | true | true | no | `Closures` | 1 | `stable` |
+| `is_null` | `v` | Required | none | false | false | false | no | `Closures` | 1 | `stable` |
+| `alloc_array` | `v` | Required | Type, Bounds | false | true | false | no | `Core` | 1 | `stable` |
+| `array_len` | `v` | Required | Null, Type | false | true | false | yes | `Core` | 1 | `stable` |
+| `array_get` | `v, v` | Required | Null, Type, Bounds | false | true | false | yes | `Core` | 1 | `stable` |
+| `array_set` | `v, v, v` | Forbidden | Null, Type, Bounds, Overflow | false | true | true | no | `Core` | 1 | `stable` |
+| `global_load` | `name` | Required | none | false | false | false | yes | `Core` | 1 | `stable` |
+| `global_store` | `name, v` | Forbidden | none | false | false | true | no | `Core` | 1 | `stable` |
+| `alloc_bytes` | `v` | Required | Type, Bounds | false | true | false | no | `Core` | 1 | `stable` |
+| `load_byte` | `v, v` | Required | Null, Type, Bounds | false | true | false | yes | `Core` | 1 | `stable` |
+| `store_byte` | `v, v, v` | Forbidden | Null, Type, Bounds | false | true | true | no | `Core` | 1 | `stable` |
+| `load_mem` | `v` | Required | Type, Bounds | false | true | false | yes | `Core` | 1 | `deprecated` |
+| `store_mem` | `v, v` | Forbidden | Type, Bounds | false | true | true | no | `Core` | 1 | `deprecated` |
+| `io_in` | `v` | Required | Type | false | true | true | yes | `Core` | 1 | `stable` |
+| `io_out` | `v, v` | Forbidden | Type | false | true | true | no | `Core` | 1 | `stable` |
+| `cast` | `v`, optional `type` | Required | Type | false | true | false | no | `Core` | 1 | `stable` |
+| `type_assert` | `v`, optional `type` | Forbidden | Type | false | true | false | no | `Core` | 1 | `stable` |
+| `box` | `v` | Required | none | true | false | false | yes | `Dyn` | 1 | `stable` |
+| `unbox` | `v` | Required | Null | true | true | false | yes | `Dyn` | 1 | `stable` |
+| `load_reg` | `v` | Required | none | true | false | false | yes | `Core` | 1 | `stable` |
+| `store_reg` | `v, v` | Forbidden | none | true | false | true | no | `Core` | 1 | `stable` |
+
+Rows marked "yes" also list `Overflow` and `Type` in `may_trap`, reachable only
+under a narrow hint. A load with `has_effect` false still reads mutable state:
+no pass may move it across a store that could alias it. `alloc*` rows have no
+effect because `HeapLimitExceeded` is a budget outcome, not program behaviour.
+
+### Open questions
+
+Each has a default, which stands unless the owner or review overrides it.
+
+1. **A new `Trap.Type` kind.** Default: add it. The alternative, `Trap.User`,
+   would make a compiler error indistinguishable from a program's own abort.
+2. **Byte buffers or flat memory.** Default: keep both, flat memory
+   `deprecated`.
+3. **Flat memory size.** Default: 65,536. A front end with a shorter tape
+   checks its own bound.
 
 ## PR plan
 
