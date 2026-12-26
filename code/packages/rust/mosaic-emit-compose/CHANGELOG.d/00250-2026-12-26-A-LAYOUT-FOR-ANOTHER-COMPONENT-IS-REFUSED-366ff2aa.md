@@ -1,0 +1,7 @@
+## 2026-12-26 (A layout for another component is refused)
+
+- `from_pipeline` and `from_pipeline_variant` returned `Ok` for `layout Other`
+  paired with `component Card`. They now return
+  `PipelineEmitError::ComponentNameMismatch`, before any other check, with both
+  names escaped and cut after 80 characters (#23592).
+
