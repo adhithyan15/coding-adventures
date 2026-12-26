@@ -74,6 +74,14 @@ func TraceNames() []string { return append([]string{}, straceNames...) }
 //     a signal (SIGPIPE in `yes | head`, a harness killing its child) has no
 //     exit line and the run is voided as missing-exit.  The "--- SIG ---"
 //     delivery lines this adds are ignored by the parser;
+//   - -e verbose=!io_uring_setup prints that one call's parameter block as a
+//     bare address.  It is an in/out struct, so strace prints half of it when
+//     the call starts and the rest when it returns; if another thread's line
+//     lands in between, the "<unfinished ...>" marker falls inside the braces,
+//     a shape the parser refuses (Node's libuv makes this call when it sets
+//     up an event loop, so a Node step was refused at random).  The parser never
+//     reads a refused call's arguments, only its result, so nothing it judges
+//     is lost, and its grammar stays as strict as before;
 //   - -o writes ONE file for every process, so events stay in the order the
 //     kernel produced them.
 //
@@ -88,6 +96,7 @@ func StraceArgs(traceFile string) ([]string, error) {
 		"-f", "--quiet=attach", "-y", "-s", "4096", "--kill-on-exit", "--pidns-translation",
 		"-e", "signal=all",
 		"-e", "trace=" + TraceSet(),
+		"-e", "verbose=!io_uring_setup",
 		"-o", traceFile,
 		"--",
 	}, nil

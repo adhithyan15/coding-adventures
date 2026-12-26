@@ -67,11 +67,13 @@
 %     "In humans, it is composed of 33 vertebrae that include 7 cervical, 12
 %      thoracic, 5 lumbar, 5 sacral, and 4 coccygeal."
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold that single sentence — it fixes ALL five rows at once, so
-% every count is independently checkable against the same quoted span. The
-% source is an NCBI Bookshelf / StatPearls teaching summary (peer-reviewed
-% secondary reference, not a primary government dataset), so `trust consensus`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold that single sentence — it fixes
+% ALL five rows at once, so every count is independently checkable against the
+% same quoted span. The source is an NCBI Bookshelf / StatPearls teaching
+% summary (peer-reviewed secondary reference, not a primary government
+% dataset), so `trust consensus`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

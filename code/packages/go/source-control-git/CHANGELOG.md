@@ -2,8 +2,26 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The BUILD fuzz passes are bounded by executions, not by a clock (#22702):
+  `FuzzParseNameStatus` 200000x. Under Go 1.26.1 a `-fuzztime` duration that
+  expires can fail the run with `context deadline exceeded` and no failing
+  input. A failing input still fails the build.
+
 ### Tests
 
+- `TestRealGitGraftsCannotHideACommit` forges a DAG (#22524). Its one graft
+  line, `base X`, where X's real parent is base, made the two each other's
+  ancestors, and git's date-ordered merge-base walk then answered by which
+  second each commit landed in. X now also gets base's own parent. The
+  entry below blamed the macOS runner's git. The cycle explains what it
+  saw, so that conclusion was unsupported; no macOS binary has been retested.
+- The graft is checked with `rev-list --parents`. If it did not take, the
+  test fails unless `BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS=1`, which turns it
+  into a SKIP. It used to SKIP by itself.
+- New `TestRealGitReplaceRefsCannotHideACommit`: the same forgery with
+  `git replace --graft`. Its negative control always runs.
 - `TestRealGitGraftsCannotHideACommit` decides whether the graft trap took
   with the command the attack is about, the adapter's own command minus
   `GIT_GRAFT_FILE`, instead of `rev-list --parents` (#22505). The macOS
@@ -42,6 +60,15 @@
 
 ### Added
 
+- `Environment(repoRoot)` returns a fresh copy of the complete environment
+  every command carries: the hardened variables plus
+  `GIT_CEILING_DIRECTORIES`, nothing from the host (issue #22197). The Go
+  build tool's remaining direct git passes use it, instead of inheriting
+  the build tool's environment. `Git.command` now builds its environment
+  through it, so the two cannot drift; an unclean root is still
+  `ProblemInvalidConfig`. `TestEnvironmentIsTheCommandsEnvironment` checks
+  that it equals a command's environment, is a copy, and refuses the same
+  roots.
 - Revisions with no common ancestor are answered, not refused (issue
   #21781, KILN19 §3 and §6.1).
   - Git refuses `FROM...TO` when the two share no history, such as an

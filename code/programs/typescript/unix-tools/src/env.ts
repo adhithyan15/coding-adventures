@@ -59,7 +59,7 @@ import { execSync } from "node:child_process";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.

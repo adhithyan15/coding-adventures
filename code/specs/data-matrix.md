@@ -1659,10 +1659,31 @@ a significant simplification.
 
 - **GS1 Data Matrix** — A standardized use of Data Matrix for product and
   trade item identification. The input uses Application Identifiers (AIs)
-  from GS1-128. The encoding is standard Data Matrix; the difference is a
-  mandatory `FNC1` character (ASCII 29, Group Separator) at the start of the
-  message. A `gs1_mode: bool` option in `DataMatrixOptions` prepends this
-  character automatically.
+  from GS1-128. The symbology is standard Data Matrix (ECC 200); what makes a
+  symbol GS1 is the **`FNC1` function codeword, 232**, in the first data
+  codeword position (in ASCII encodation). FNC1 is a codeword, not a
+  character: it is *not* ASCII 29. Two jobs, two encodings:
+
+  | Role | Inside the symbol | What the scanner transmits |
+  |------|-------------------|----------------------------|
+  | GS1 flag (first position) | codeword 232 (FNC1) | nothing in the data; it reports symbology identifier `]d2` |
+  | Separator after a variable-length AI field (e.g. `(10)` lot) | codeword 232 (FNC1), or the GS character (ASCII 29 → codeword 30) | GS, byte `0x1D` |
+
+  Fixed-length AIs such as `(01)` GTIN-14 and `(17)` expiry date need no
+  separator, and the last field in the message never does. The parentheses
+  in the human-readable text are not encoded. Example: the human-readable
+  `(01)09312345678903(17)141231(10)ABC123` encodes as codeword 232 followed
+  by the data `01093123456789031714123110ABC123`, with no separator
+  because `(10)` is last.
+
+  A message that *starts* with ASCII 29 (codeword 30) is an ordinary,
+  non-GS1 Data Matrix: scanners report `]d1` and GS1 parsers will reject or
+  misread it. A `gs1_mode: bool` option in `DataMatrixOptions` would emit
+  codeword 232 as the first data codeword, and encode separator positions in
+  the input (for example, a GS byte supplied by the caller) as codeword 232.
+  FNC1 exists in ASCII encodation (232) and in C40/Text (Shift 2, value 27)
+  but cannot be represented in X12 or EDIFACT, so the mode selector must not
+  pick those modes across an FNC1.
 
 - **Visualizer integration** — Interactive drill-down showing which codeword,
   RS block, and generator polynomial produced each module. Same architecture

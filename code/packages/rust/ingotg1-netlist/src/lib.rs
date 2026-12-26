@@ -54,7 +54,9 @@ mod decoder;
 mod front;
 mod lane;
 mod lane_alu;
+mod lead;
 mod mask;
+mod top;
 
 pub use decoder::{
     decode, decoder_module, line_names, product_terms, Decoded, DECODER_CELLS, DECODER_INPUTS,
@@ -68,7 +70,9 @@ pub use lane::{
 pub use lane_alu::{
     alu_op, lane_alu, lane_alu_module, lane_alu_module_name, AluFault, AluOut, MIN_WIDTH,
 };
+pub use lead::{lead, lead_module, lead_module_name, Lead, LeadCfg};
 pub use mask::{
     done_gate, done_next, lane_mask, mask, mask_inputs_from, mask_module, mask_outputs_to_vec,
     DoneGate, LaneMask, MaskFault, MaskInputs, MaskOut, MaskUnitInputs, MASK_INPUTS, MASK_OUTPUTS,
 };
+pub use top::{build_top, pin, TopGpu, SLOTS, UO_BITS, UO_COLOUR_BIT};

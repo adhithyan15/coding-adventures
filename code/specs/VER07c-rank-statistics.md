@@ -207,7 +207,7 @@ Both language packages replay every case in
 forming candidate-to-baseline ratios and passing those ratios to
 `median`/`median_interval`. This validates the shared order-statistic behavior;
 verdict thresholds remain in the benchmark layer. The Go package has two
-fuzz targets (`go test -fuzz=FuzzMedianInterval -fuzztime=5s ./...` and
-`go test -fuzz=FuzzMedianFiniteValues -fuzztime=5s ./...`). Both implementations
+fuzz targets (`go test -fuzz=FuzzMedianInterval -fuzztime=300000x ./...` and
+`go test -fuzz=FuzzMedianFiniteValues -fuzztime=400000x ./...`). Both implementations
 are checked against an independent bounded oracle that counts all sign
 assignments directly rather than computing binomial coefficients.

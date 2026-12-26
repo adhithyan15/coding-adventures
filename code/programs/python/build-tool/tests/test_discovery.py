@@ -457,3 +457,25 @@ class TestDiscoverSkipList:
 
         packages = discover_packages(tmp_path)
         assert len(packages) == 1
+
+
+class TestAdjPackages:
+    """ADJ rulebook packages are named by their whole path below packages/adj."""
+
+    def test_same_basename_stays_distinct(self, tmp_path):
+        for relative in (
+            "code/packages/adj/facts/physics",
+            "code/packages/adj/formulas/physics",
+            "code/packages/adj/facts/python",
+        ):
+            package = tmp_path / relative
+            package.mkdir(parents=True)
+            (package / "BUILD").write_text("echo stub")
+
+        packages = discover_packages(tmp_path)
+
+        assert [(p.name, p.language) for p in packages] == [
+            ("adj/facts/physics", "adj"),
+            ("adj/facts/python", "adj"),
+            ("adj/formulas/physics", "adj"),
+        ]

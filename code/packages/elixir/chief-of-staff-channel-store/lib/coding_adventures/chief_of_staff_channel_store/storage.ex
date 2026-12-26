@@ -280,13 +280,86 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore.ChannelStore do
     end
   end
 
+  @doc """
+  Reserves, encrypts, persists and finalizes one message in one call.
+
+  The caller never sees the reserved header, so only this call can tidy up after
+  it. A channel allows one pending append: leaving ours behind after a failed
+  commit would refuse every later append with `pending_append`. So a failed
+  commit is settled before returning (D18P, "One-call append"):
+
+  | message slot for our sequence | what happens            | outcome       |
+  |-------------------------------|-------------------------|---------------|
+  | empty                         | abandon our reservation | the failure   |
+  | holds our message             | clear the pending mark  | success       |
+  | holds other bytes, or unread  | nothing                 | both failures |
+
+  "Both failures" is a `ProfileError` carrying `sequence`, `cause` and
+  `release`, also raised when the abandon or the clear itself fails. Each is
+  tried once. To recover, pass that `sequence` to `abandon_pending_at!/2`.
+
+  A failed reservation is not settled: without the header there is nothing this
+  call can safely claim as its own.
+  """
   def append!(store, request, plaintext, channel_master_key, signing_secret_key) do
     header = reserve_append!(store, request, plaintext)
-    commit_reserved!(store, header, plaintext, channel_master_key, signing_secret_key)
+
+    try do
+      commit_reserved!(store, header, plaintext, channel_master_key, signing_secret_key)
+    rescue
+      cause ->
+        stacktrace = __STACKTRACE__
+
+        case settle_failed_commit(
+               store,
+               header,
+               plaintext,
+               channel_master_key,
+               signing_secret_key
+             ) do
+          {:stored, message} ->
+            message
+
+          :released ->
+            reraise cause, stacktrace
+
+          {:not_released, release} ->
+            reraise not_released(header.sequence, cause, release), stacktrace
+        end
+    end
   end
 
+  @doc """
+  Clears whatever append is pending, permanently consuming its sequence.
+  Returns the abandoned header, or `nil` if nothing was pending.
+
+  "Whatever is pending" may be a reservation another writer has taken since you
+  last looked. To recover from a particular failed append, use
+  `abandon_pending_at!/2` instead.
+  """
   def abandon_pending!(%__MODULE__{} = store) do
-    abandon_attempt!(store, Profile.max_store_cas_attempts())
+    abandon_attempt!(store, fn _header -> true end, Profile.max_store_cas_attempts())
+  end
+
+  @doc """
+  Abandons the pending append only if it is at `sequence` (D18S P2.6d).
+
+  Use this to recover from "reservation not released", passing the error's
+  `sequence`. You abandon the reservation you know about and no other: if a
+  different append is pending by the time this runs, it is left alone.
+
+  | pending header     | effect                            | returns |
+  |--------------------|-----------------------------------|---------|
+  | at `sequence`      | cleared; the sequence stays spent | `true`  |
+  | at another sequence| nothing                           | `false` |
+  | none               | nothing                           | `false` |
+
+  Like a ticket stub: you may cancel only the booking whose number you hold,
+  not whichever booking happens to be on the desk.
+  """
+  def abandon_pending_at!(%__MODULE__{} = store, sequence) do
+    owned? = &(&1.sequence == sequence)
+    abandon_attempt!(store, owned?, Profile.max_store_cas_attempts()) != nil
   end
 
   def read_messages!(%__MODULE__{} = store, start, page_size) do
@@ -432,14 +505,82 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore.ChannelStore do
     end
   end
 
-  defp abandon_attempt!(_store, 0), do: Profile.fail!("concurrent_update")
+  # Settles the reservation named by `header` after its commit failed.
+  #
+  # The commit writes the message first and clears the pending mark second, and
+  # either write may report failure after taking effect. So the error alone does
+  # not say how far the commit got: the message slot does.
+  #
+  # `{:stored, message}` makes the append a success. Receivers can already read
+  # the message, so reporting failure would only invite the caller to publish
+  # the payload twice. `:released` means nothing of this append is stored or
+  # still pending under its name.
+  defp settle_failed_commit(store, header, plaintext, channel_master_key, signing_secret_key) do
+    key = Profile.message_key(store.channel_id, header.sequence)
 
-  defp abandon_attempt!(store, attempts) do
+    case Backend.get!(store.backend, Profile.storage_namespace(), key) do
+      nil ->
+        # Nothing stored. Match the whole header, not only the sequence, so that
+        # a reservation another writer holds by now is left alone.
+        abandon_attempt!(store, &(&1 == header), Profile.max_store_cas_attempts())
+        :released
+
+      record ->
+        # Encryption is deterministic (the nonce comes from the sequence), so our
+        # message can be rebuilt and compared byte for byte.
+        message = create_message!(header, plaintext, signing_secret_key, channel_master_key)
+
+        unless record.content_type == Profile.message_content_type() and
+                 record.body == Crypto.message_serialize(message),
+               do: Profile.fail!("conflicting_record")
+
+        finish_stored!(store, header)
+        {:stored, message}
+    end
+  rescue
+    # An unreadable slot, foreign bytes, or a failed abandon or clear. We cannot
+    # safely change anything further.
+    release -> {:not_released, release}
+  end
+
+  # The one retry of the commit's last step. A different header pending means
+  # ours has already been cleared.
+  defp finish_stored!(store, header) do
+    clear_pending!(store, header, Profile.max_store_cas_attempts())
+  rescue
+    error in ProfileError ->
+      unless error.code == "pending_header_mismatch", do: reraise(error, __STACKTRACE__)
+  end
+
+  # Builds the "reservation not released" report around the commit's failure.
+  defp not_released(sequence, cause, release) do
+    cause = as_profile_error(cause)
+
+    %ProfileError{
+      code: cause.code,
+      sequence: sequence,
+      cause: cause,
+      release: as_profile_error(release)
+    }
+  end
+
+  # The backend and crypto boundaries already raise portable errors. Anything
+  # else (a malformed backend record, say) is reported as a storage failure.
+  defp as_profile_error(%ProfileError{} = error), do: error
+  defp as_profile_error(_), do: %ProfileError{code: "storage_error"}
+
+  # Abandons the pending append only if `owned?` accepts its header. The test is
+  # repeated after every lost compare-and-swap, so the header removed is always
+  # one that `owned?` accepted. `next_sequence` is carried over unchanged: the
+  # abandoned sequence stays consumed and its nonce is never reused.
+  defp abandon_attempt!(_store, _owned?, 0), do: Profile.fail!("concurrent_update")
+
+  defp abandon_attempt!(store, owned?, attempts) do
     record = state_record(store)
     if is_nil(record), do: Profile.fail!("not_initialized")
     current = decode_state(record, store.channel_id)
 
-    if is_nil(current.pending_header) do
+    if is_nil(current.pending_header) or not owned?.(current.pending_header) do
       nil
     else
       try do
@@ -455,7 +596,7 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore.ChannelStore do
 
         current.pending_header
       rescue
-        _ in StorageConflictError -> abandon_attempt!(store, attempts - 1)
+        _ in StorageConflictError -> abandon_attempt!(store, owned?, attempts - 1)
       end
     end
   end

@@ -2,15 +2,19 @@
 //! about 2 s and 256 MB (ING00 section 9 / VER18), the importer never
 //! recurses (a 64 KiB stack is enough for a 100,000-cell chain), and a
 //! refusal costs nothing. The counting allocator makes the memory numbers
-//! exact. Ceiling-sized scenarios are `#[ignore]` (they build values of
-//! hundreds of MB); `BUILD` runs them in release mode.
+//! exact. The symbol view's work is counted, not timed (ING01 section 1,
+//! item 6): its meter reports name bytes read and comparisons, which are the
+//! same on every machine. Ceiling-sized scenarios are `#[ignore]` (they
+//! build values of hundreds of MB); `BUILD` runs them in release mode.
 //!
 //! The same scenarios, with the table of numbers, are in
 //! `examples/worst_case.rs` and the README.
 
 mod common;
 use common::*;
-use hnl_aig::{import, import_with, ImportError, ImportLimits, StateSymbols};
+use hnl_aig::{
+    import, import_with, ImportError, ImportLimits, StateSymbols, SymbolCost, SymbolMeter,
+};
 use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort, Symbol};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -62,20 +66,102 @@ fn measured<T>(f: impl FnOnce() -> T) -> (T, usize, f64) {
     (r, PEAK.load(Relaxed).saturating_sub(base), secs)
 }
 
-/// The time bar for a run whose unavoidable work (`floor`, timed on the same
-/// machine and the same input) is known: 2 s, or 4 times the floor on a runner
-/// so slow that the floor alone uses more than half a second.
+/// The work budget of a symbol view of `n` symbols whose names add up to
+/// `name_bytes` bytes, none of whose fingerprints collide, and the check
+/// that `cost` stays inside it. `Err` says which bound broke, and by how
+/// much.
 ///
-/// Why not a plain 2 s: wall-clock time depends on the machine. A shared CI
-/// runner under memory pressure took 5.9 s for the ceiling symbol view that
-/// takes 0.9 s here, while running the ceiling chain faster than here. The
-/// property worth pinning on every machine is "a small constant times the
-/// work that cannot be avoided". A quadratic path breaks it by orders of
-/// magnitude, and a full-byte sort on the names (13-20 s at the ceiling) by
-/// about one. The 2 s target still holds on
-/// reference hardware, where `4 * floor` is below it.
-fn time_bar(floor: f64) -> f64 {
-    2.0_f64.max(4.0 * floor)
+/// Why counts and not seconds: this test used to assert `secs < 2 s`, then
+/// `secs < max(2 s, 4 x floor)` with the floor timed on the same machine.
+/// Both failed on shared CI runners (11 of 18 scheduled runs, issue #22493)
+/// at 4.2 to 9.4 times the floor, with the code unchanged: the view was
+/// timed once, after the floor, under whatever load the runner had by then.
+/// A stopwatch measures the machine. The property worth pinning is the one
+/// the module documentation of `symbols.rs` states, and it can be counted
+/// exactly:
+///
+/// | unit | bound | why |
+/// |---|---|---|
+/// | name bytes read | `== 2 * name_bytes` | one grammar scan and one fingerprint per name; never a third read |
+/// | key comparisons | `>= 2 (n - 1)` | any sort compares at least `n - 1` times, and the run scan `n - 1` more: the meter is really wired in |
+/// | key comparisons | `<= (n - 1) + 1.25 n ceil(log2 n)` | the run scan, plus an `O(n log n)` sort with an explicit constant ([`KEY_SORT_C_PERCENT`]) |
+/// | full-name comparisons | `== 0` | honest names do not collide in 64 bits (expected pairs at the ceiling: n^2 / 2^65, about 7e-7) |
+///
+/// A quadratic sort breaks the key bound by a factor of about `n / 60`. A
+/// sort on the names themselves breaks the full-name bound with at least one
+/// comparison of up to 256 bytes per symbol (`n log2 n` of them when the names
+/// do not arrive in order), and a fingerprint that collides on these names
+/// does too. `a_quadratic_or_whole_name_view_breaks_the_budget`
+/// below shows both, at 4,096 symbols, through the same `SymbolMeter` seam.
+fn within_symbol_budget(n: u64, name_bytes: u64, cost: &SymbolCost) -> Result<(), String> {
+    let lg = u64::from(n.max(2).next_power_of_two().trailing_zeros());
+    let key_max = n.saturating_sub(1) + KEY_SORT_C_PERCENT * n * lg / 100;
+    let key_min = 2 * n.saturating_sub(1);
+    let mut broken = Vec::new();
+    if cost.name_bytes != 2 * name_bytes {
+        broken.push(format!(
+            "name bytes read {} != 2 x {name_bytes} (one grammar scan and one fingerprint)",
+            cost.name_bytes
+        ));
+    }
+    if cost.key_compares > key_max {
+        broken.push(format!(
+            "key comparisons {} > {key_max} ({:.1}x the O(n log n) budget)",
+            cost.key_compares,
+            cost.key_compares as f64 / key_max as f64
+        ));
+    }
+    if cost.key_compares < key_min {
+        broken.push(format!(
+            "key comparisons {} < {key_min}: the meter is not wired into the sort",
+            cost.key_compares
+        ));
+    }
+    if cost.name_compares != 0 {
+        broken.push(format!(
+            "full-name comparisons {} != 0 (no fingerprint collides)",
+            cost.name_compares
+        ));
+    }
+    if broken.is_empty() {
+        Ok(())
+    } else {
+        Err(broken.join("; "))
+    }
+}
+
+/// The constant of the sort term of the key budget, in percent:
+/// `key comparisons <= (n - 1) + 1.25 n ceil(log2 n)`.
+///
+/// Measured with Rust 1.97's `sort_unstable`, as a share of
+/// `n ceil(log2 n)` (the counts are identical on every run):
+///
+/// | symbols | key comparisons | of which the sort | share |
+/// |---|---|---|---|
+/// | 4,096 | 55,997 | 51,902 | 1.056 |
+/// | 5,242,880 (the ceiling) | 124,857,438 | 119,614,559 | 0.992 |
+///
+/// The margin, about 18% above the larger share, is for the standard
+/// library's sort changing between toolchains (CI installs the current
+/// stable). No comparison sort can do much better than `n log2 n` on these
+/// keys, so a sort that needs more than 1.25 of it is a regression worth a
+/// look. A quadratic sort needs about `n / 4` comparisons per element.
+const KEY_SORT_C_PERCENT: u64 = 125;
+
+/// The view at the ceiling and the one at 4,096 symbols share this layout:
+/// a symbol on every flop and every cell, 256-byte names sharing a 248-byte
+/// prefix (the worst case for anything that compares names).
+fn adversarial_symbols(n: &mut FlatNetlist) -> u64 {
+    let q0 = 2 + n.input_bits() as u32;
+    let prefix = "s".repeat(248);
+    n.symbols = (0..(n.flops.len() + n.cells.len()) as u32)
+        .map(|k| Symbol {
+            id: q0 + k,
+            name: format!("{prefix}{k:08}"),
+            bit: 0,
+        })
+        .collect();
+    n.symbols.iter().map(|s| s.name.len() as u64).sum()
 }
 
 /// `f` flops (`DFF_RS`), `c` cells of `kind` chained on their predecessors,
@@ -338,74 +424,148 @@ fn the_ceiling_values_are_accepted_or_refused_in_bounded_time() {
 /// The worst case for the symbol view at the ceiling: 5,242,880 symbols, 256
 /// byte names sharing a 248-byte prefix. The sort key is a fingerprint, so
 /// name bytes are scanned once (grammar and hash) and compared only inside
-/// equal-fingerprint runs. Ignored: the value is about 1.6 GB.
+/// equal-fingerprint runs. Its work is counted and held to
+/// [`within_symbol_budget`]; the heap is exact. Seconds are printed for the
+/// README table only: they are not asserted (see the budget for why).
+/// Ignored: the value is about 1.6 GB.
 #[test]
 #[ignore = "builds 5,242,880 symbols of 256 bytes (about 1.6 GB); BUILD runs it in release"]
-fn the_ceiling_symbol_view_stays_inside_the_time_bar() {
+fn the_ceiling_symbol_view_stays_inside_its_work_budget() {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut n = design(4096, 4096, 1 << 20, 4 << 20, CellKind::Buf);
-    let q0 = 2 + n.input_bits() as u32;
-    let prefix = "s".repeat(248);
-    n.symbols = (0..(n.flops.len() + n.cells.len()) as u32)
-        .map(|k| Symbol {
-            id: q0 + k,
-            name: format!("{prefix}{k:08}"),
-            bit: 0,
-        })
-        .collect();
+    let name_bytes = adversarial_symbols(&mut n);
     assert_eq!(n.symbols.len(), 5_242_880);
-    // The floor: the least any symbol view must do on this machine, timed on
-    // the same 1.3 GB of names. It reads every name word once and sorts one
-    // 16-byte key per symbol. A first, untimed pass pages the names in, so
-    // the floor and the view are both timed on warm memory, not on the cost
-    // of building the fixture.
-    let floor_pass = || {
-        let mut keys: Vec<(u64, u32)> = n
-            .symbols
-            .iter()
-            .enumerate()
-            .map(|(k, s)| {
-                let (words, _) = s.name.as_bytes().as_chunks::<8>();
-                let h = words.iter().fold(u64::from(s.bit), |h, w| {
-                    h.wrapping_add(u64::from_le_bytes(*w))
-                });
-                (h.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k as u64, k as u32)
-            })
-            .collect();
-        keys.sort_unstable();
-        std::hint::black_box(&keys);
-    };
-    floor_pass();
-    // Five rounds, each timing the floor and then the view back to back, so
-    // the two are measured under the same load. Noise only ever lengthens a
-    // sample, so the bar compares the least floor with the least view.
-    //
-    // Why both, and why interleaved (#22493): the floor used to be the least
-    // of three samples while the view was one sample taken afterwards. On a
-    // shared CI runner a burst of load landing on that one sample put the
-    // view at 6-7 x the floor (2.09 s on a 0.34 s floor, then 4.04 s on a
-    // 0.55 s floor) against 2.2-2.7 x on a quiet machine. A slow algorithm
-    // is slow in every round, so its least view still fails the bar; only
-    // noise that spares no round at all can lift the least view.
-    //
-    // Every round's answer and heap are checked, not just the fastest one's.
-    let (mut floor, mut secs) = (f64::INFINITY, f64::INFINITY);
-    for _ in 0..5 {
-        floor = floor.min(measured(floor_pass).2);
-        let (r, heap, s) = measured(|| {
-            StateSymbols::new(&n, &ImportLimits::CEILING).map(|t| t.get(&n.symbols[77].name, 0))
-        });
-        assert_eq!(r.unwrap(), Ok(77));
-        assert!(heap < 256_000_000, "{heap} B");
-        println!(
-            "ceiling symbol view: {:.1} MB heap, {s:.2} s",
-            heap as f64 / 1e6
-        );
-        secs = secs.min(s);
+    assert_eq!(name_bytes, 256 * 5_242_880);
+    let mut cost = SymbolCost::default();
+    let (r, heap, secs) = measured(|| {
+        StateSymbols::new_metered(&n, &ImportLimits::CEILING, &mut cost)
+            .map(|t| t.get(&n.symbols[77].name, 0))
+    });
+    println!(
+        "ceiling symbol view: {:.1} MB heap, {cost:?}, {secs:.2} s (information only)",
+        heap as f64 / 1e6
+    );
+    assert_eq!(r.unwrap(), Ok(77));
+    assert!(heap < 256_000_000, "{heap} B");
+    if let Err(why) = within_symbol_budget(n.symbols.len() as u64, name_bytes, &cost) {
+        panic!("ceiling symbol view: {why}");
     }
-    println!("ceiling symbol view: least {secs:.2} s (least floor {floor:.2} s)");
+}
+
+/// The same budget at 4,096 symbols, run by every build (debug and release):
+/// the real view passes it, with the same counts every time.
+#[test]
+fn the_symbol_view_stays_inside_its_work_budget() {
+    // Its allocations would show in another test's heap peak: one at a time.
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut n = design(8, 8, 1024, 3072, CellKind::Buf);
+    let name_bytes = adversarial_symbols(&mut n);
+    let count = n.symbols.len() as u64;
+    assert_eq!(count, 4096);
+    let run = || {
+        let mut cost = SymbolCost::default();
+        let t = StateSymbols::new_metered(&n, &ImportLimits::CEILING, &mut cost).unwrap();
+        assert_eq!(t.get(&n.symbols[77].name, 0), Ok(77));
+        cost
+    };
+    let cost = run();
+    println!("symbol view, 4,096 symbols: {cost:?}");
+    within_symbol_budget(count, name_bytes, &cost).unwrap();
+    assert_eq!(run(), cost, "the counts are deterministic");
+    // `new` is `new_metered` with a meter that counts nothing: same view.
+    let plain = StateSymbols::new(&n, &ImportLimits::CEILING).unwrap();
+    assert_eq!(
+        plain.get(&n.symbols[4095].name, 0),
+        Err(ImportError::SymbolNotState {
+            id: n.symbols[4095].id
+        })
+    );
+}
+
+/// Negative controls: the budget is not decoration. Two views that are
+/// correct but do the work the budget forbids, both reporting through the
+/// same [`SymbolMeter`] seam as the real one, on the same 4,096 symbols:
+///
+/// * `quadratic`: fingerprints sorted by insertion (O(n^2) comparisons);
+/// * `whole_names`: the symbols sorted by their full `(name, bit)` (the
+///   O(n log n x L) sort that took 13-20 s at the ceiling).
+///
+/// Each must break the budget, and by a wide margin: the quadratic view
+/// needs more than 20 times the key budget, the whole-name view at least one
+/// full-name comparison per symbol where the budget allows none.
+#[test]
+fn a_quadratic_or_whole_name_view_breaks_the_budget() {
+    // Its allocations would show in another test's heap peak: one at a time.
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut n = design(8, 8, 1024, 3072, CellKind::Buf);
+    let name_bytes = adversarial_symbols(&mut n);
+    let count = n.symbols.len() as u64;
+    let lg = u64::from(count.next_power_of_two().trailing_zeros());
+    let key_max = count - 1 + KEY_SORT_C_PERCENT * count * lg / 100;
+    // Both read every name twice, as the real view does, so the name-byte
+    // bound holds and only the comparison bounds can catch them.
+    let read = |m: &mut SymbolCost| {
+        for s in &n.symbols {
+            m.name_bytes(2 * s.name.len() as u64);
+        }
+    };
+    let fp = |s: &Symbol| {
+        let (words, _) = s.name.as_bytes().as_chunks::<8>();
+        words.iter().fold(u64::from(s.bit), |h, w| {
+            (h ^ u64::from_le_bytes(*w)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        })
+    };
+
+    let mut quadratic = SymbolCost::default();
+    read(&mut quadratic);
+    let mut keys: Vec<(u64, u32)> = n
+        .symbols
+        .iter()
+        .enumerate()
+        .map(|(k, s)| (fp(s), k as u32))
+        .collect();
+    for i in 1..keys.len() {
+        let mut j = i;
+        while j > 0 && {
+            quadratic.key_compare();
+            keys[j - 1] > keys[j]
+        } {
+            keys.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+    for _ in 1..keys.len() {
+        quadratic.key_compare(); // the run scan
+    }
+    assert!(keys.is_sorted());
+    let why = within_symbol_budget(count, name_bytes, &quadratic).unwrap_err();
+    println!("quadratic view: {quadratic:?}: {why}");
+    assert!(why.contains("key comparisons"), "{why}");
     assert!(
-        secs < time_bar(floor),
-        "{secs} s against a floor of {floor} s"
+        quadratic.key_compares > 20 * key_max,
+        "the quadratic view must break the key budget by a wide margin: {} vs {key_max}",
+        quadratic.key_compares
+    );
+
+    let mut whole_names = SymbolCost::default();
+    read(&mut whole_names);
+    let mut order: Vec<u32> = (0..count as u32).collect();
+    order.sort_unstable_by(|&a, &b| {
+        whole_names.name_compare();
+        let (a, b) = (&n.symbols[a as usize], &n.symbols[b as usize]);
+        (a.name.as_str(), a.bit).cmp(&(b.name.as_str(), b.bit))
+    });
+    for _ in 1..order.len() {
+        whole_names.name_compare(); // the duplicate check
+    }
+    let why = within_symbol_budget(count, name_bytes, &whole_names).unwrap_err();
+    println!("whole-name view: {whole_names:?}: {why}");
+    assert!(why.contains("full-name comparisons"), "{why}");
+    // These names arrive in order, so the sort only confirms it: n - 1
+    // comparisons of 256 bytes, then n - 1 more for the duplicate check.
+    assert!(
+        whole_names.name_compares >= count - 1,
+        "a full-name comparison per symbol: {}",
+        whole_names.name_compares
     );
 }

@@ -1,0 +1,14 @@
+{
+  "description": "Pin VSTEST_TESTHOST_SHUTDOWN_TIMEOUT on every ci.yml job that runs .NET tests, so vstest cannot kill the test host before coverlet writes its hits file (#22497).",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_ci_vstest_shutdown_timeout.py"
+    ]
+  ]
+}

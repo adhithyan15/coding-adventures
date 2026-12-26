@@ -1,0 +1,664 @@
+# BR05 — `dom-env`: a repo-owned DOM for testing React apps
+
+**Status:** Draft, 2026-12-25. Nothing here is implemented.
+**Builds on:** [BR04](BR04-repo-owned-dom.md) (`DomPort`),
+[CI-S16](CI-S16-no-monkey-patching.md) (the runner-realm exception, R7),
+[TF01a](TF01a-typescript-test-bootstrap.md) (test-bootstrap),
+[B06b](B06b-vitest-exit-and-host-ports.md) (leaving Vitest).
+**Rules applied:** `CLAUDE.md` rules 14 and 16 to 20.
+
+**Owner decisions, 2026-12-25:**
+
+1. "Keep React. Build our own jsdom equivalent without its security issues, as
+   a drop-in for testing React apps."
+2. "Build it, pilot first."
+3. "We should always inject. Please do not write any spying tests. You make
+   the apps/components take in an interface to deal with that and then inject
+   it. This is the only way we are going to be able to also inject faults into
+   it and then drive that work to completion as well." (§10)
+4. CI-S16 is amended for the runner: a test runner may define its own realm's
+   globals once, before any tested module loads (`test-bootstrap --dom`). Test
+   code still may not touch globals.
+
+"Drop-in" means drop-in for **React DOM and Testing Library**: they run
+unmodified. It does not mean every jsdom feature, and it does not mean that no
+test file changes (§10).
+
+---
+
+## 1. Purpose
+
+The React packages test components with `@testing-library/react` inside
+`jsdom`. `jsdom` 31.3.0 brings a subtree of 29 packages (an HTTP client, a
+cookie jar, URL, HTML and XML parsers, and about 57,000 lines of DOM
+implementation), and Vitest's jsdom environment defaults to
+`runScripts: "dangerously"`. Component tests need none of that.
+
+`dom-env` is a test environment that provides the browser-shaped globals React
+DOM and Testing Library need, and nothing in `dom-env` executes, fetches or
+persists. That is not isolation of the test process (§3).
+
+- Package: `@coding-adventures/dom-env`, at
+  `code/packages/typescript/dom-env`. The name says what it is, an
+  *environment* (the word Vitest uses for this role), and keeps it apart from
+  `dom-core` (the Rust tree) and `dom-port` (the capability contract).
+- Zero runtime dependencies. `required_capabilities.json` declares none.
+- Importing it has no side effects and defines no global. It returns objects.
+  Only the runner preload (§7) installs them.
+
+`react`, `react-dom`, `@testing-library/react`, `@testing-library/dom` and
+`@testing-library/jest-dom` stay. The final cleanup removes `jsdom` only.
+
+## 2. Relation to BR04 and `DomPort`
+
+`DomPort` stays the contract for code **we** write. `dom-env` exists for code
+we do not write (React DOM, Testing Library) that reads ambient `document` and
+`window`. A package may not use `dom-env` as a reason to reach for ambient
+globals in its own library code.
+
+Three layerings were considered.
+
+| Option | Verdict |
+|---|---|
+| `dom-env` also implements `DomPort` | Not now. It would be a second port implementation to verify, and no pilot needs it. |
+| One shared tree under `dom-port`'s fakes and `dom-env` | **Rejected.** The recording DOM uses opaque handles and refuses elements and namespaces as a security property. A shared tree would have to permit what React needs, and every relaxation would loosen the fake. |
+| **Separate trees, same design discipline (recommended)** | `dom-env` copies the discipline, not the code: budgets, bounded regex-free selector matching, frozen exports, typed errors. |
+
+If a `DomPort` over `dom-env` is wanted later, BR04's thin browser adapter
+(brick B6, #22466), given `dom-env`'s `document`, is that implementation. It
+adds no second code path, and the adapter enforces the contract's refusals
+itself, as it must on a real browser. This does not count as the real-browser
+verification B6 requires.
+
+`dom-env` does not replace BR04's generated TypeScript stack (G4, brick E4),
+which is about parsing and DOM for our own code.
+
+### 2.1 Why `REFUSED_ELEMENTS` cannot be reused unchanged
+
+`dom-port` refuses `iframe`, `style`, `template`, `link`, `meta` and others,
+and creates only HTML elements. React creates `style` (141 calls measured) and
+`iframe` (45), `forme-authoring-shell` renders a preview `iframe`, and four
+packages render SVG (`createElementNS`, 2,222 calls). A port contract can
+refuse a dangerous element because our code is written to the contract.
+`dom-env` cannot, because the code under test is written to a browser. So in
+`dom-env` safety comes from **inertness**, not refusal: an `iframe` has no
+browsing context and loads nothing, a `style` holds text that is never parsed.
+
+`script` is the one exception, because nothing measured needs it.
+`createElement` (the name compared ASCII case-insensitively) and
+`createElementNS` in both namespaces (on the local name) throw
+`DomRefusedError` for it, and the `innerHTML` parser refuses it.
+
+## 3. Non-goals, stated as security properties
+
+Each is a property the package must keep, with a test (§8).
+
+| Property | What it means | CWE |
+|---|---|---|
+| No script execution | No `<script>` runs. No `eval`, `Function`, `vm` or dynamic `import` of anything derived from page content. `on*` attribute strings are inert data. Only a function assigned to `onclick` (React does this with a no-op) is called. | 94, 95 |
+| No network, no resource loading | `dom-env` adds no network API and loads no resource. `src`, `href` and `action` are strings. No navigation on anchor activation or form submission. Node's own `fetch` and `WebSocket` remain reachable, including as `window.*`; this is not network isolation. | 918 |
+| No cookies, no storage, no origin state | `dom-env` adds no `document.cookie`, cookie jar, storage API or cross-run state. Any Web Storage a newer Node provides remains reachable, including as `window.*`. | 668 |
+| No general HTML parser | Only the strict-subset fragment parser of §6.4 for `innerHTML`. It refuses `<script>`, `on*` attributes and `javascript:` URLs. | 79, 83, 116, 20 |
+| No layout, no CSS engine | No geometry, cascade or stylesheet parsing, so there is no CSS parser to attack. Geometry reads return zeros. | 400 |
+| Bounded everything | A frozen `DomEnvBudget`: depth, node count, attributes per element, attribute and text bytes, markup bytes, listeners per target, dispatch nesting, selector length and matching steps, queued mutation records. Exceeding one throws `DomBudgetError` naming the limit. Nothing is truncated silently. No recursion on tree depth, no regex on input. | 400, 674, 770, 835, 1333 |
+| No prototype pollution | Stores keyed by untrusted names are `Map`s or null-prototype objects. Exported classes, prototypes and tables are frozen. | 1321 |
+
+`setAttribute` accepts any string value, including `javascript:` URLs, and
+stores it as data. This is required: React 19 replaces a script URL in `href`
+with its own `javascript:throw ...` string and sets it through `setAttribute`.
+The refusal is in the **parser**, where a string would become structure.
+
+The limits are about `dom-env` only. Test code runs in Node with Node's full
+authority. `dom-env` is not a sandbox. Components must take `fetch` and
+storage as injected interfaces anyway (§10.1), so a component test never needs
+the ambient ones.
+
+## 4. API surface
+
+Measured by running the real tests under jsdom 31.3.0 with every DOM prototype
+member wrapped and each access attributed to its caller (react 19.2.7,
+`@testing-library/react` 16.3.2, `@testing-library/dom` 10.4.1, jest-dom
+6.9.1). 530 of 557 tests passed under that harness (24 fake-timer, 2 timeout
+and 1 clipboard failures), so the surface can be slightly incomplete. 170
+distinct DOM members: react-dom 101, `@testing-library/dom` 46,
+`dom-accessibility-api` 16, jest-dom 10, app and test code 58 (callers
+overlap).
+
+Sources: **R** react-dom, **T** Testing Library (`dom` and `react`), **A**
+`dom-accessibility-api`, **J** jest-dom, **X** app and test code. Counts are
+accesses in that run, not call sites. **Slice** is the slice of §9 that
+delivers it. Slices 2 to 7 are needed by the pilot; later slices are not built
+until the pilot gate passes.
+
+| Family | Members | Source and counts | Slice |
+|---|---|---|---|
+| Tree | `appendChild`, `insertBefore`, `removeChild`, `firstChild`, `lastChild`, `childNodes`, `parentNode`, `parentElement`, `contains`, `getRootNode`, `isConnected`, `textContent`, `nodeValue`, `createElement`, `createTextNode` | R: appendChild 39,206; firstChild 16,248; textContent set 16,373; createTextNode 6,772; removeChild 1,113; insertBefore 268. T: childNodes 49,880; textContent get 56,635; parentElement 3,115. J: getRootNode 238 | 2 |
+| Document and node identity | `ownerDocument`, `defaultView`, `nodeType`, `nodeName`, `localName`, `tagName`, `documentElement`, `head`, `body`, `getElementById`, `firstElementChild` | R: ownerDocument 50,003; nodeType 46,705; defaultView 6,592. T: nodeType 161,922. A: nodeType 58,654; localName 22,377 | 2 |
+| Attributes and class | `getAttribute`, `setAttribute`, `removeAttribute`, `hasAttribute`, `getAttributeNode`, `attributes` (`name`, `value`, `length`), `id`, `className`, `classList` | R: setAttribute 43,303; removeAttribute 2,338. T: attributes 17,582; hasAttribute 17,073. A: getAttribute 9,976. J: getAttribute 29 | 2 |
+| Namespaces | `createElementNS`, `namespaceURI` | R: 2,222 and 1,695, four packages | 2 |
+| Event targets and dispatch | `addEventListener` (with `capture`, `passive`, `once`, `signal`), `removeEventListener`, `dispatchEvent`, `onclick` | R: about 150 listeners per root, 535 roots; onclick set 4,137. T: dispatchEvent click 270, change 78, keydown 11, submit 2. X: mousemove and mouseup | 3 |
+| Event objects | `type`, `target`, `currentTarget`, `eventPhase`, `bubbles`, `cancelable`, `defaultPrevented`, `preventDefault`, `stopPropagation`, `timeStamp`, `detail`, `view`, mouse, key, focus and submitter fields | R: target 2,196; defaultPrevented 1,146; mouse fields 220 each; key fields 11 to 33; submitter 49 | 3 |
+| Focus | `focus`, `blur`, `activeElement`, `tabIndex` | R: activeElement 3,307. J: 4. X: focus 49 | 3 |
+| Form controls | `value`, `defaultValue`, `checked`, `defaultChecked`, `type`, `name`, `disabled`, `multiple`, `options`, `selected`, `defaultSelected`, `labels`, `min`, `max`, `step`, `form.reset`, `click` | R: value get 1,402, set 417; defaultValue get 845; checked set 742; option selected 545. T: labels about 5,000; type 2,882. X: `FormData.get` 85 | 4 |
+| Selectors | `matches`, `querySelector`, `querySelectorAll`, `closest` | T: `matches`, with `script, style` 49,512 and `input[type=submit], ...` 40,390; `querySelectorAll` of role lists. X: about 40 simple selectors | 5 |
+| Style | `style` (named setters, `setProperty`, `getPropertyValue`), `getComputedStyle`, `hidden` | A: getPropertyValue 3,704. T: getComputedStyle 2,894; hidden 2,431. R: style 2,386. X: getComputedStyle 82 | 6 |
+| Markup | `innerHTML` get and set, `outerHTML` | R: innerHTML set 16, two packages. T: outerHTML 172. X: innerHTML get 1 | 6 |
+| Mutation observation | `MutationObserver.observe`, `disconnect`, `takeRecords` | T: 205 observe and 205 disconnect (`waitFor`, `findBy*`) | 7 |
+| Window extras | `requestAnimationFrame`, `cancelAnimationFrame`, `devicePixelRatio`, `matchMedia`, `navigator.userAgent`, `navigator.clipboard`, canvas `getContext`, `clientWidth` | R: userAgent 90. X: canvas width and height 53 each; rAF 3; clientWidth 26 | 7 |
+| jest-dom reads | `toBeInTheDocument` 263, `toHaveTextContent` 35, `toHaveAttribute` 22, `toHaveFocus` 8, `toHaveClass` 6, `toHaveValue` 4 (matcher calls) | J | 8 (§7.5) |
+
+Not measured but likely, and therefore **not** promised: text selection
+(`selectionStart`, `setSelectionRange`), `setAttributeNS` (`xlink:href`),
+portals into `document.body` with focus traps, `localStorage`. A later slice
+adds one only with a test that needs it. An unimplemented member must be
+absent, not a silent stub.
+
+Query engines are not ours. `getByRole` (382 calls, plus 89 `All`/`find`/
+`query` variants), `getByLabelText` (298) and `getByText` (331) run in Testing
+Library and `dom-accessibility-api`.
+
+## 5. Events
+
+### 5.1 Dispatch
+
+The path is computed once, before any listener runs: target, its ancestors,
+the document, then `window`. Then:
+
+1. **Capture**, from `window` down to the parent of the target.
+2. **Target**: capture listeners, then bubble listeners.
+3. **Bubble**, from the parent up to `window`, only if `bubbles`.
+
+The listener list of a node is snapshotted when dispatch reaches it, so one
+added to the current node does not run; a removed one never runs.
+`stopPropagation`, `stopImmediatePropagation`, `cancelBubble`,
+`preventDefault` (ignored in a passive listener), `composedPath` and `once`
+follow the DOM standard. Dispatching an event that is already in flight
+throws. Nesting is budgeted. `isTrusted` is always false.
+
+A listener that throws does not stop the dispatch, and the error must not be
+lost: it is rethrown asynchronously, so `node:test` fails the file. A negative
+control proves that a throwing handler turns the run red.
+
+### 5.2 React's root delegation
+
+React attaches capture and bubble listeners for most events to the root
+container, not the document, attaches a few (`load`, `invalid`, ...) to the
+element, listens for `selectionchange` on the document, and probes for passive
+support by registering a `test` listener with an options object that has a
+`passive` getter. `dom-env` needs nothing React-specific: correct capture,
+target and bubble order over real `parentNode` links is the requirement.
+
+### 5.3 Event classes
+
+`Event`, `UIEvent`, `MouseEvent`, `KeyboardEvent`, `FocusEvent`, `InputEvent`,
+`SubmitEvent` and `CustomEvent`, constructible from `window`, with init
+dictionaries. They replace Node's `Event` and `CustomEvent`, which cannot be
+dispatched through a `dom-env` tree. Testing Library's `fireEvent` looks up
+`window[EventType]` and falls back to `window.Event`, so an event class not
+listed arrives as a plain `Event`.
+
+### 5.4 Default actions
+
+| Trigger | Action |
+|---|---|
+| `click` on a checkbox or radio | toggle before dispatch (radio: uncheck its group); revert if `preventDefault`; otherwise fire `input` then `change` |
+| `click` on a `label` or inside one | synthetic `click` on its control |
+| `click` on a submit button in a form | `submit` (bubbles, cancelable, `submitter`). Nothing navigates. |
+| `click` on a reset button, or `form.reset()` | `reset`, then restore defaults if not prevented |
+| `click` on a disabled control | no activation |
+| `focus()` / `blur()` | update `activeElement`; `blur`, `focusout`, `focus`, `focusin` with `relatedTarget` |
+| anything on an anchor | nothing |
+
+No default action for keys: a dispatched `keydown` does not submit a form in a
+browser either, because it is untrusted.
+
+## 6. Tree, forms, namespaces, markup
+
+### 6.1 Nodes
+
+Nodes are real objects with real prototype chains
+(`HTMLInputElement → HTMLElement → Element → Node → EventTarget`), because
+libraries use `instanceof`, expando properties and prototype descriptors.
+Prototypes are frozen (CI-S16 R5). Instances are extensible: React stores
+`__reactFiber$...` on them.
+
+### 6.2 Forms and React's value tracker
+
+React installs its change tracker by reading
+`Object.getOwnPropertyDescriptor(node.constructor.prototype, "value")` (or
+`"checked"`) and redefining that property **on the instance**. Testing
+Library's `fireEvent.change` calls the setter found on
+`Object.getPrototypeOf(node)` so that it goes around that tracker. Therefore:
+
+- `value` and `checked` are accessor properties on the **immediate** prototype
+  of each control class, not inherited from a shared base and not instance
+  fields;
+- state is held where an instance-level redefinition can still call the
+  prototype accessor (no construction-time own properties);
+- `value`/`defaultValue` and `checked`/`defaultChecked` keep separate dirty
+  state; `select.value`, `option.selected` and `multiple` follow the standard;
+- `FormData(form)` is `dom-env`'s own class (Node's cannot read a form).
+
+A test that shows `onChange` firing through React is the acceptance check, with
+a mutant that moves `value` to a base prototype and must fail it.
+
+### 6.3 Namespaces and iframes
+
+HTML and SVG only; `createElementNS` with any other URI throws. HTML
+`tagName` is upper case, SVG keeps case. An `iframe` is an ordinary element:
+`src` is a string, `srcdoc` is a string that is never
+parsed, `contentDocument` and `contentWindow` are `null`, and no
+`load` fires unless a test dispatches it. `window.HTMLIFrameElement` exists
+because React tests `activeElement` against it.
+
+### 6.4 Fragment parser and serializer
+
+`innerHTML` is used by `code39-visualizer` (SVG), `journal-app` (rendered
+entries) and `ml-learning-visualizer` (SVG). The setter accepts a strict
+subset and refuses the rest with a typed error, leaving the tree unchanged:
+
+- elements with matching end tags, HTML void elements, and self-closing tags
+  in SVG content; quoted attributes; text; comments; the five named entities
+  and numeric references;
+- **refused:** `script`, `iframe`, `object`, `embed`, `template`, `base`,
+  `link`, `meta`, `style`; any `on*` attribute; `srcdoc`; `javascript:`,
+  `vbscript:` or `data:` in a URL attribute (CWE-79, CWE-83); doctypes, CDATA, processing instructions, unbalanced or
+  mismatched tags, unknown entities, NUL; anything over budget.
+
+Element, attribute and scheme names compare ASCII case-insensitively. The
+scheme check runs on the **entity-decoded** value, after removing ASCII
+whitespace and controls. The URL attributes are `href`, `xlink:href`, `src`,
+`action`, `formaction`, `data` and `poster`. `srcdoc` set through
+`setAttribute` is a plain string.
+
+It does no error recovery, so it is stricter than a browser. A pilot input it
+refuses is a finding to discuss, not a reason to add recovery. If BR04's
+bounded fragment parser (brick B2, #22462) exists by slice 6, its tokenizer is
+reused under this policy instead of writing a second one. The getter and
+`outerHTML` escape text and attribute values (CWE-116).
+
+### 6.5 Selectors and style
+
+Selectors: type, `*`, `#id`, `.class`, `[a]`, `[a=v]` (quoted or not),
+`[a~=v]`, `:not(simple)`, descendant and child combinators, comma lists. No
+regex; step budget. Anything else throws `DomSyntaxError`, never "no match".
+
+Style: an inline declaration store per element. `getComputedStyle` returns the
+inline values plus a small default table for `display` and `visibility`
+(`[hidden]` and non-rendered elements are `display: none`). No stylesheets and
+no cascade.
+
+## 7. The runner option: `test-bootstrap --dom`
+
+### 7.1 Why it must be a preload
+
+A container object alone fails: React DOM throws `window is not defined`.
+Globals set **after** `react-dom` is imported fail silently: it computes
+`canUseDOM` at import time and `onChange` then never fires. Testing Library's
+`screen` binds `document.body` at import. So the globals must exist before the
+first tested module is evaluated.
+
+### 7.2 Mechanism
+
+test-bootstrap owns one module,
+`code/packages/typescript/test-bootstrap/src/dom-preload.host.ts`, exported as
+`@coding-adventures/test-bootstrap/dom`. It is loaded only by `--import`:
+
+```sh
+node --import @coding-adventures/test-bootstrap/dom --test dist-test/*.test.js
+test-bootstrap --dom dist-test/*.test.js        # the CLI adds that --import
+```
+
+It:
+
+1. throws if `window` or `document` is already defined;
+2. reads the working directory's `package.json` and throws unless it declares
+   `@coding-adventures/dom-env` as a `file:` dependency that points at the
+   sibling `code/packages/typescript/dom-env`; then imports that sibling by a
+   URL relative to the preload itself,
+   `new URL("../../dom-env/dist/index.js", import.meta.url)` (from the built
+   `test-bootstrap/dist/`). **No bare specifier is resolved.** Node's search
+   would walk every parent `node_modules`, `NODE_PATH` and `~/.node_modules`,
+   and a registry range under this name invites dependency confusion. A fixed
+   relative URL has no search to hijack, which is why it is preferred here to
+   resolving first and checking the realpath afterwards. Node resolves the
+   package's `file:` link to the same real path, so tests that import
+   `dom-env` get the same module instance;
+3. calls `createDomEnvironment({ window: globalThis })`, which only reads and
+   holds what it is given;
+4. picks exactly the names in its own frozen list, throwing on a missing or an
+   extra one, or if a source property is an accessor (`window` and `self` are
+   `globalThis`, supplied by the preload);
+5. **builds every descriptor itself**, as a fresh data descriptor
+   `{ value, writable: false, enumerable: true, configurable: false }`, never
+   forwarding one from `dom-env`, and installs them with a single statement,
+   `Object.defineProperties(globalThis, realmDescriptors)`.
+
+test-bootstrap gains no dependency, and only packages that use `--dom` install
+`dom-env`. The preload imports only `node:` built-ins and `dom-env`.
+
+Step 5 is the run-time half of "once": any later assignment or redefinition
+throws `TypeError`, whether it comes from a test, a library or the preload
+again. CI-S16 R7 is the static half, and it holds only where the CI-S16 check
+runs: the repository-wide check is currently disabled in CI (#21974), so the
+preload does not land until the narrower `check-realm` step is blocking
+([CI-S16](CI-S16-no-monkey-patching.md#the-runner-realm-exception)).
+
+Non-writable globals protect the binding, not the object behind it. So
+`dom-env` also freezes the `navigator` and `location` objects and every
+exported constructor and prototype; `document` stays extensible, because React
+stores properties on it. A write through an object, such as
+`window.navigator.clipboard = x`, or `Object.assign(window, ...)` over a listed
+name, is stopped at run time by these, not by JS2. Neither stops code from
+adding a **new** global name.
+
+### 7.3 Which globals, exactly
+
+`window`, `self` (both are `globalThis`, as in a browser), `document`,
+`navigator`, `location` (a frozen `http://localhost/` record),
+`addEventListener`, `removeEventListener`, `dispatchEvent`,
+`getComputedStyle`, `requestAnimationFrame`, `cancelAnimationFrame`,
+`matchMedia`, `devicePixelRatio`, `Node`, `Element`, `HTMLElement`,
+`HTMLAnchorElement`, `HTMLButtonElement`, `HTMLCanvasElement`,
+`HTMLFormElement`, `HTMLIFrameElement`, `HTMLInputElement`,
+`HTMLLabelElement`, `HTMLOptionElement`, `HTMLSelectElement`,
+`HTMLStyleElement`, `HTMLTextAreaElement`, `SVGElement`, `Text`, `Comment`,
+`DocumentFragment`, `EventTarget`, `Event`, `UIEvent`, `MouseEvent`,
+`KeyboardEvent`, `FocusEvent`, `InputEvent`, `SubmitEvent`, `CustomEvent`,
+`MutationObserver`, `FormData`.
+
+`Event`, `EventTarget`, `CustomEvent`, `FormData` and `navigator` replace
+values Node already provides, in the test process only. `setTimeout`, `Date`,
+`fetch`, `DOMException`, `AbortSignal` and everything else stay Node's.
+Adding a name means editing the preload, which fails the CI-S16 content pin
+until the gate is edited in the same reviewed change. That no library needs to
+assign one of these names afterwards is an assumption that slice 8 verifies.
+On Node 22.23.5 `navigator`, `Event`, `EventTarget`, `FormData` and
+`CustomEvent` are configurable, so the redefinition is possible; slice 8 must
+test that it does not break Node or undici internals.
+
+### 7.4 Isolation
+
+- **Between files:** `node --test` runs each file in its own process, so each
+  gets a fresh realm, document and module graph. The preload itself throws if
+  `process.execArgv` contains `--experimental-test-isolation=none` or
+  `--test-isolation=none` (in either the `=` or the two-argument form), so this
+  does not depend on the CLI.
+- **Within a file:** there is one `Document` for the life of the process,
+  because `screen` holds its `body`. Tests call `afterEach(cleanup)`
+  explicitly (test-bootstrap defines no global hooks, so Testing Library
+  cannot register its own), and may call `resetDocument(document)`, a
+  `dom-env` function that empties `head` and `body` and clears focus. It keeps
+  listeners on `document` and `window`, because React registers some once.
+  Leaked listeners and timers can therefore cross tests in one file. That is a
+  stated limit; a test that needs isolation from them goes in its own file.
+
+### 7.5 Window extras are inert defaults; behaviour is injected
+
+No test patches, spies on or reconfigures a window member. Components take
+host behaviour as injected interfaces (§10.1), so the environment's own
+extras exist only so that third-party code finds them. They are fixed and the
+preload has **no options**:
+
+| Extra | Value in `dom-env` |
+|---|---|
+| `matchMedia` | no query matches; listeners accepted, never called |
+| `navigator.clipboard` | absent |
+| canvas `getContext` | `null`, as jsdom without its canvas package |
+| `requestAnimationFrame` | `setTimeout` of 16 ms; `createDomEnvironment` takes a `scheduler` parameter for `dom-env`'s own tests |
+| `devicePixelRatio` | 1 |
+
+An earlier draft had a `--dom-canvas=recording` preload option. It is removed.
+It made canvas behaviour a mode of the environment, so a test could neither
+choose it per case nor inject a fault into it, and recording would have
+happened inside an object standing for the host. A canvas is now an injected
+interface like any other (§10.1), which also keeps a canvas implementation out
+of `dom-env`.
+
+`dom-env` adds no fake timers and never replaces `setTimeout` or `Date`. Code
+that needs controllable time takes a `Scheduler`
+([B06b, the host-port rule](B06b-vitest-exit-and-host-ports.md#the-host-port-rule)).
+
+Matchers: `expect` is frozen, so jest-dom cannot be added to it. test-bootstrap
+gains `createExpect(matchers)`, which returns a **new** frozen `expect` with
+the extra matchers (additive, R6), given the small matcher context jest-dom
+reads (`isNot`, `equals`, `utils`):
+
+```ts
+import * as dom from "@testing-library/jest-dom/matchers";
+const expect = createExpect(dom);
+```
+
+An added matcher must not be able to weaken an assertion. So:
+
+- `createExpect` throws on any name that already exists on
+  `Expectation.prototype` or `expect` (inherited names included), and on `not`,
+  `resolves`, `rejects`, `then`, `constructor` and `__proto__`;
+- added matchers go through the same private assert path as built-in ones,
+  including never-pass sabotage and assertion counting;
+- a result that is a thenable, or whose `pass` is not a boolean, throws (an
+  async matcher would otherwise give an `undefined` that `.not` accepts);
+- `.not`, `.resolves` and `.rejects` keep the added set;
+- it uses a new frozen subclass or own properties, and never mutates
+  `Expectation.prototype` or `expect`.
+
+test-bootstrap's `frozen.test.ts` covers each of these.
+
+### 7.6 TSX
+
+Node's type stripping rejects `.tsx`, and Vitest has been compiling it. The
+pilot compiles tests and sources with the package's existing `tsc`
+(`tsconfig.test.json`, emit to an ignored directory) and runs the JavaScript.
+No new dependency and no loader that rewrites modules. Workspace dependencies
+that publish `.ts` sources keep using the existing `tests/resolve-ts.mjs`.
+Imports only Vite understands (`?raw`, `.lattice`) are in the apps' `main.tsx`,
+which the pilot tests do not import. None of this has been run yet; slice 8
+proves it, including coverage through source maps.
+
+## 8. Conformance and verification
+
+- **Differential tests against jsdom, while jsdom exists.** Scenarios are
+  functions of a `window`: they act through React and Testing Library and
+  return a trace (tree serialization, listener call order, event fields,
+  control state, focus). A golden trace per scenario is generated from jsdom,
+  in the holding package's existing Vitest jsdom environment with scripts off,
+  and `dom-env` must reproduce it in its own `node` process started with
+  `--import @coding-adventures/test-bootstrap/dom`. That preload is built
+  earlier in the same slice (§9). New manifests may not
+  declare `jsdom` or `@testing-library/*`
+  ([B06b ratchet](B06b-vitest-exit-and-host-ports.md#the-per-manifest-ratchet)),
+  so the React and Testing Library scenarios live in an existing package that
+  already declares them and migrates last (candidate: `store`), not in
+  `dom-env`. The goldens stay after jsdom goes, and then are regression tests,
+  not proof against jsdom.
+- **Accepted deviations** (stricter parser, refused `script`, unimplemented
+  members) are a checked-in list, each with a reason. Anything else that
+  differs is a failure.
+- **CWE emulation is the base layer** for every `dom-env` module (§8.1).
+- **No-capability check:** a test requires that `src/` imports only relative
+  modules, so no `node:` or third-party capability can arrive by import.
+  `eval`, `Function`, dynamic `import(`, `fetch`, `WebSocket` and `process`
+  need no import, so a second token check rejects them; that check is lexical
+  and incomplete.
+- **Negative controls:** each oracle is shown to fail on a known-bad input (a
+  reversed capture order, a planted `eval`, a golden with one changed field,
+  a throwing handler).
+- **Mutation checks:** at least one hand-made mutant per claim in this spec,
+  shown to fail a test, with survivors listed.
+- **Fault suites** for every injected interface of every migrated component
+  (§10.2).
+- **Coverage** at least 95% line **and** branch, with the command reported.
+
+### 8.1 CWE emulation
+
+The owner: "Faults should be on top of our attempts to emulate CWE classes of
+issues and prove to the best of our abilities that our components do not
+suffer from that." So testing is layered. **The base layer emulates CWE
+classes against the component. Fault-injecting fakes (§10.2) come on top.**
+
+This applies to every component: each `dom-env` module, and each migrated app
+component. For each one, the package's tests:
+
+1. identify the CWE classes that apply to it;
+2. emulate each class with hostile input and show the component resists it;
+3. label each test with its CWE;
+4. record each class judged **not applicable**, with the reason, next to the
+   tests. A class that is silently absent counts as not done.
+
+Generated hostile inputs use the repository's own `pbt` and `fuzz` (in
+test-bootstrap) where a component takes structured or textual input, with the
+seed reported so a failure replays.
+
+Starting classes for `dom-env`, to be completed per module in its slice:
+
+| Module | Classes to emulate |
+|---|---|
+| tree, document | 20, 400, 674, 770, 1321 |
+| events | 248 (a throwing listener), 400, 674, 835 |
+| forms | 20, 400, 1321 |
+| selectors | 20, 400, 674, 1333 |
+| style | 20, 400, 1321 |
+| parser, serializer | 20, 79, 83, 116, 400, 674, 770 |
+| mutation observation, window extras | 400, 770, 835 |
+
+The cases include script and handler injection through `innerHTML` and
+`setAttribute`, obfuscated script URLs, deep and wide trees at and past budget,
+re-entrant dispatch, hostile selectors, huge and lone-surrogate text, and
+`__proto__` names.
+
+**What this cannot prove.** Tests show resistance to the inputs and classes we
+thought of and generated. They do not show that a class is absent, that the
+list of applicable classes is complete, or that a "not applicable" judgement is
+right. This is to the best of our abilities and is reported that way, never as
+"free of CWE-n".
+
+## 9. Slices
+
+1. This spec and the CI-S16 amendment.
+2. Tree and document.
+3. Events.
+4. Forms.
+5. Selectors.
+6. Style, fragment parser and serializer.
+7. MutationObserver, window extras, and focus behaviour that slice 3 does not
+   need.
+8. In this order: the runner `--dom` option with its blocking `check-realm` CI
+   step; React/Testing Library conformance tests run against both this DOM and
+   jsdom; then a pilot on `code39-visualizer`, `cryptography-visualizer` and
+   `nib-web`, with their host collaborators injected and their CWE and fault
+   suites (§10).
+
+Every slice ships its CWE emulation tests (§8.1) with its code.
+
+9. `ui-components`, `logic-gates-visualizer`, `arithmetic-visualizer`,
+   `eniac-visualizer`.
+10. forme, store, journal, todo and the rest; then remove jsdom (Testing
+    Library and jest-dom stay).
+
+**Gate: pilot first.** Slices 9 and 10 do not start until the owner has seen
+the pilot's result: tests before and after, coverage, lines written, every
+deviation needed, and what did not work. Stopping there is an allowed outcome.
+
+Estimate, from the sizing research: about 4,300 lines of source and 8,000 of
+tests (tree 900, events 700, forms 600, selectors 500, style 350, parser and
+serializer 600, MutationObserver and window extras 350, runner 300).
+
+## 10. Migration: always inject, never spy
+
+### 10.1 The hard rule
+
+These bind every test a BR05 slice touches.
+
+1. **No spies on real objects or prototypes.** No `vi.spyOn`, `jest.spyOn`,
+   test-bootstrap `spyOn`, wrapping of an existing method, or recording of
+   calls on a real host object, `dom-env`'s objects included.
+2. **Every host-facing collaborator is an interface the component takes as a
+   parameter**: clipboard, `matchMedia`, scheduler and timers, canvas context,
+   device pixel ratio, size observation, storage, fetch, random, clock and
+   anything else the component asks of the browser beyond rendering elements
+   and handling their events. Each interface holds only the operations the
+   consumer uses. The parameter is **required**: a component has no fallback
+   to the ambient global.
+3. **Production wiring is at the app's entry** (`main.tsx` or the equivalent),
+   which passes the real implementation. A published component such as one in
+   `ui-components` requires it from its consumer.
+4. **Tests pass a fake implementation of the interface.** There are three
+   kinds:
+   - a **well-behaved** fake;
+   - a **fault-injecting** fake, driven by a fault plan in the style of
+     [D21a §6](D21a-typescript-capability-lane.md#6-fault-plans-for-typescript):
+     versioned data, never code, naming the operation, which call (`nth`), how
+     often, and a fault from a closed list;
+   - where order or content matters, a **recording** fake, whose records are
+     the fake's own state.
+
+   A fake is an implementation of the interface. It is not a spy on a real
+   object. A plain function passed as an ordinary callback prop (`onChange`)
+   is not a host collaborator and is unaffected.
+5. **Fake timers are replaced by an injected `Scheduler`** with a deterministic
+   fake that the test steps explicitly.
+
+### 10.2 CWE suites, then fault suites, are deliverables
+
+A component is not migrated until it has both layers. First its CWE emulation
+suite (§8.1): the classes that apply to what the component itself does with
+input (for example 79 where it builds markup, as code39 and journal-app do; 20
+and 400 for text a user types; 1333 where it uses a regex), each test labelled,
+and the inapplicable classes recorded with reasons. On top of that, fault tests
+for **every** interface it takes: the collaborator throws, rejects, is delayed,
+returns an oversized or malformed result, or the API is unavailable. The test states what the user sees and that
+nothing is left running or half-done. The minimum per interface:
+
+| Interface | Faults |
+|---|---|
+| clipboard | unavailable; write rejects (permission denied); write delayed past unmount or a second click; write never settles |
+| `matchMedia` | unavailable or throws; value changes after mount; listener registration throws |
+| scheduler, clock | callback delayed, never run, or run after unmount (cancellation checked); clock jumps backward and forward |
+| canvas context | no context; a drawing call throws part way |
+| size observation | unavailable; zero, negative or non-finite sizes |
+| storage | read or write throws; quota exceeded; corrupt value |
+| fetch | rejects; non-success status; truncated or malformed body; delayed or never settles |
+| random | constant output; throws |
+
+A fault that the component mishandles is a bug to fix in that slice. The test
+is not weakened to match it.
+
+### 10.3 Tests that must change
+
+In every migrated test file: imports move from `vitest` to test-bootstrap,
+`@testing-library/jest-dom/vitest` becomes `createExpect` (§7.5),
+`afterEach(cleanup)` becomes explicit, and the legacy-tooling shard is
+rewritten to drop `vitest` and `jsdom`.
+
+The four spy and patch cases and the 24 fake-timer tests are **rewritten by
+injection**:
+
+| Test today | Change |
+|---|---|
+| `code39-visualizer`: defines `window.devicePixelRatio` and writes `HTMLCanvasElement.prototype.getContext` | `App` takes a canvas surface and a pixel ratio; `main.tsx` passes the real ones; tests pass a recording canvas and a faulting one |
+| `useReducedMotion.test.ts`: assigns `window.matchMedia` | the hook takes a `matchMedia` interface; tests pass fakes |
+| `cryptography-visualizer`: redefines `navigator.clipboard` | `App` takes a clipboard and a scheduler (it sets a timeout); tests pass well-behaved, unavailable and rejecting fakes |
+| `Table` and `CanvasTable`: `vi.spyOn(HTMLCanvasElement.prototype, "getContext")` | the component takes a canvas surface (`CanvasTable` also a pixel ratio, size observer and style reader); tests assert on a recording fake's records |
+| 24 tests using fake timers (among them `CalendarView`, `useAnimatedNumber`, `SequentialLogic`, todo-app) | the component takes a `Scheduler` or `Clock`; the test steps a fake |
+
+These change production signatures, and every consumer is updated in the same
+change. Behaviour with the real implementations does not change. No test is
+deleted, skipped or weakened.
+
+## 11. What this does NOT prove
+
+- **Absence of any CWE class.** See §8.1.
+- **Browser behaviour.** It is a model. Agreement with jsdom on the scenarios
+  is agreement with another model, only where a scenario exists.
+- **Accessibility.** Roles and names are computed by
+  `dom-accessibility-api` over a tree with no CSS. A passing `getByRole` does
+  not show that a screen reader or a browser exposes the same thing.
+- **Layout, visibility, responsiveness, painting.** Nothing is measured or
+  drawn. PF02's mobile acceptance needs separate evidence.
+- **Real input.** Events are synthetic: no IME, pointer capture, hit testing,
+  tab order or key default actions.
+- **Network, storage, navigation, script behaviour.** Absent by design.
+- **Safety of the code under test.** Refusals here protect the test
+  environment; they say nothing about what a component does in a browser.
+- **Removal of third-party test code.** React, Testing Library and jest-dom,
+  with their own dependencies, remain.

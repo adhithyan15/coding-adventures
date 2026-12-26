@@ -3,28 +3,28 @@
  *
  * === How the Parser Works ===
  *
- * The parser implements the three-phase algorithm from §6 of the spec:
+ * §6 of the spec describes three phases. Here the first two are **one pass**:
  *
- * **Phase 1 — Routing (Directed Graph)**
+ * **Phases 1 and 2 — Scanning and routing (Modal State Machine)**
  *
- *   Walk argv looking for subcommand tokens. Use G_cmd (built from the spec's
- *   `commands` array) to navigate: when a token matches a command name or alias
- *   at the current node, follow that edge. Stop when no match is found.
+ *   Read argv once, left to right. Every argument gets exactly one meaning: a
+ *   flag, a flag's value, a command name, a positional, or `--`. The
+ *   TokenClassifier classifies each token with the flags of the scope where it
+ *   stands; when a command name is met (before the first positional), the
+ *   scope grows and a new classifier is built.
  *
- *   After Phase 1, `commandPath` is the full path like ["git", "remote", "add"],
- *   and `current_node` is the leaf CommandDef whose flags/args apply.
+ *   Why one pass? With two, a routing pass and a scanning pass each had to
+ *   guess which arguments were flag values, and when they disagreed `-vm sub`
+ *   used "sub" twice: as the value of `-m` and as a command.
  *
- * **Phase 2 — Scanning (Modal State Machine)**
- *
- *   Re-walk the same argv (skipping command tokens already consumed in Phase 1).
- *   The TokenClassifier classifies each token. The parse mode switches between
- *   SCANNING, FLAG_VALUE, and END_OF_FLAGS:
+ *   The parse mode switches between SCANNING, FLAG_VALUE, and END_OF_FLAGS:
  *
  *   - SCANNING: normal mode — classify and handle each token
  *   - FLAG_VALUE: the previous token was a non-boolean flag; this token is its value
  *   - END_OF_FLAGS: saw "--"; all remaining tokens are positional
  *
- *   Handle --help and --version immediately (return early).
+ *   --version returns at once. --help is remembered and returned at the end,
+ *   so that it describes the command named anywhere on the line.
  *
  * **Phase 3 — Validation**
  *
@@ -53,15 +53,20 @@
 import { ModalStateMachine, DFA, transitionKey } from "@coding-adventures/state-machine";
 import { SpecLoader } from "./spec-loader.js";
 import { TokenClassifier } from "./token-classifier.js";
+import type { StackedFlagsToken } from "./token-classifier.js";
 import { PositionalResolver, coerceValue } from "./positional-resolver.js";
 import { FlagValidator } from "./flag-validator.js";
-import { HelpGenerator } from "./help-generator.js";
+import { BUILTIN_HELP, BUILTIN_VERSION, HelpGenerator } from "./help-generator.js";
 import { ParseErrors } from "./errors.js";
+import { resolveLimits, utf8Length } from "./limits.js";
+import type { Limits } from "./limits.js";
+import { escapeText, quoteTyped } from "./text-safety.js";
 import type { ParseError } from "./errors.js";
 import type {
   CliSpec,
   CommandDef,
   FlagDef,
+  PathKindFn,
   ParserResult,
   ParseResult,
   HelpResult,
@@ -108,12 +113,27 @@ function levenshtein(a: string, b: string): number {
 /**
  * Return the best fuzzy suggestion from `candidates` for `target`,
  * or undefined if no match has distance ≤ 2.
+ *
+ * The work is bounded however long the token or the list is: a long token is
+ * not compared at all, only the first `maxSuggestionCandidates` names are
+ * looked at, and a name whose length differs by more than 2 cannot be within
+ * distance 2, so its table is never built. `charge` hears the size of every
+ * table that is built, which is how the tests count the work.
  */
-function bestMatch(target: string, candidates: string[]): string | undefined {
+function bestMatch(
+  target: string,
+  candidates: string[],
+  limits: Readonly<Limits>,
+  charge: ((cells: number) => void) | undefined,
+): string | undefined {
   let best: string | undefined;
   let bestDist = 3; // threshold: only suggest if distance ≤ 2
+  if (target.length > limits.maxSuggestionBytes) return best;
 
-  for (const cand of candidates) {
+  for (const cand of candidates.slice(0, limits.maxSuggestionCandidates)) {
+    if (cand.length > limits.maxSuggestionBytes) continue;
+    if (Math.abs(cand.length - target.length) >= bestDist) continue;
+    charge?.((target.length + 1) * (cand.length + 1));
     const dist = levenshtein(target, cand);
     if (dist < bestDist) {
       bestDist = dist;
@@ -122,6 +142,70 @@ function bestMatch(target: string, candidates: string[]): string | undefined {
   }
 
   return best;
+}
+
+/** `text` up to its first "=", where a typed name ends and a value begins. */
+function beforeEquals(text: string): string {
+  const at = text.indexOf("=");
+  return at === -1 ? text : text.slice(0, at);
+}
+
+// ---------------------------------------------------------------------------
+// The bounded list of diagnostics
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse errors, up to a maximum. A command line of thousands of bad arguments
+ * reports the first few and says that there were more.
+ */
+class Diagnostics {
+  readonly list: ParseError[] = [];
+  truncated = false;
+  private readonly _max: number;
+
+  constructor(max: number) {
+    this._max = max;
+  }
+
+  /** True when another error would be dropped, so need not be worked out. */
+  get full(): boolean {
+    return this.list.length >= this._max;
+  }
+
+  get length(): number {
+    return this.list.length;
+  }
+
+  push(error: ParseError): void {
+    if (this.full) this.truncated = true;
+    else this.list.push(error);
+  }
+}
+
+/**
+ * Refuse a command line that is too long to work on, before any of it is
+ * read. One error, of type "argv_limit_exceeded".
+ */
+function checkArgvLimits(args: string[], limits: Readonly<Limits>, program: string): void {
+  const refuse = (message: string): never => {
+    throw new ParseErrors([
+      { errorType: "argv_limit_exceeded", message, context: [program] },
+    ]);
+  };
+  if (args.length > limits.maxArgs) {
+    refuse(`Too many arguments: more than ${limits.maxArgs}`);
+  }
+  let total = 0;
+  for (const arg of args) {
+    const bytes = utf8Length(arg, limits.maxArgBytes);
+    if (bytes > limits.maxArgBytes) {
+      refuse(`An argument is longer than ${limits.maxArgBytes} bytes`);
+    }
+    total += bytes;
+    if (total > limits.maxArgvBytes) {
+      refuse(`The arguments are longer than ${limits.maxArgvBytes} bytes in all`);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -170,49 +254,53 @@ function buildParseModeMachine(): ModalStateMachine {
 // Parser
 // ---------------------------------------------------------------------------
 
+/** What the composer hands to a parser besides the spec and the arguments. */
+export interface ParserOptions {
+  /**
+   * Judges `file` and `directory` values. Without it such a value is refused
+   * with `path_check_unavailable`.
+   */
+  pathKind?: PathKindFn;
+  /** Overrides of the defaults in limits.ts. */
+  limits?: Partial<Limits>;
+  /**
+   * Told the size of every edit-distance table built for a suggestion. For
+   * measuring the parser's work; it does not change the result.
+   */
+  onSuggestionWork?: (cells: number) => void;
+}
+
 /**
  * The main CLI argument parser.
  *
- * Loads the spec (via SpecLoader), then parses an argv array through the
- * three-phase algorithm. Returns a `ParserResult`, or throws `ParseErrors`
- * if the invocation is invalid, or `SpecError` if the spec itself is bad.
+ * Takes a loaded spec (or a `SpecLoader` over the spec's text), then parses an
+ * argv array through the three-phase algorithm. Returns a `ParserResult`, or
+ * throws `ParseErrors` if the invocation is invalid, or `SpecError` if the
+ * spec itself is bad. It reads no file and asks the operating system nothing;
+ * the path-taking `Parser` in `api.host.ts` is this class plus the adapters.
  *
  * @example
  * ```typescript
- * // Using a spec file path:
- * const parser = new Parser("./git-spec.json", process.argv);
+ * const parser = new Parser(new SpecLoader(specText), argv, { pathKind });
  * const result = parser.parse();
- *
- * // Using an embedded spec object (for testing):
- * const parser = new Parser(spec, ["git", "commit", "-m", "fix bug"]);
  * ```
  */
 export class Parser {
-  private readonly _specLoader: SpecLoader | null;
-  private readonly _inlineSpec: CliSpec | null;
+  private readonly _specSource: CliSpec | SpecLoader;
   private readonly _argv: string[];
+  private readonly _options: ParserOptions;
+  private readonly _limits: Readonly<Limits>;
 
   /**
-   * Create a parser from a spec file path.
-   * @param specFilePath - Path to the JSON spec file.
-   * @param argv - The full argv array (process.argv), including argv[0] (program path).
+   * @param spec - A loaded spec, or a loader that will produce one.
+   * @param argv - The full argv array, including argv[0] (program path).
+   * @param options - Injected collaborators.
    */
-  constructor(specFilePath: string, argv: string[]);
-  /**
-   * Create a parser from a pre-loaded CliSpec (useful in tests).
-   * @param spec - The validated internal spec object.
-   * @param argv - The full argv array.
-   */
-  constructor(spec: CliSpec, argv: string[]);
-  constructor(specOrPath: string | CliSpec, argv: string[]) {
-    if (typeof specOrPath === "string") {
-      this._specLoader = new SpecLoader(specOrPath);
-      this._inlineSpec = null;
-    } else {
-      this._specLoader = null;
-      this._inlineSpec = specOrPath;
-    }
+  constructor(spec: CliSpec | SpecLoader, argv: string[], options: ParserOptions = {}) {
+    this._specSource = spec;
     this._argv = argv;
+    this._options = options;
+    this._limits = resolveLimits(options.limits);
   }
 
   /**
@@ -228,7 +316,8 @@ export class Parser {
    * - `ParseErrors` if one or more parse errors occurred
    */
   parse(): ParserResult {
-    const spec = this._inlineSpec ?? this._specLoader!.load();
+    const source = this._specSource;
+    const spec = source instanceof SpecLoader ? source.load() : source;
 
     // §6.1 Preprocessing: strip the program invocation prefix from argv.
     //
@@ -265,12 +354,21 @@ export class Parser {
     }
 
     const program = spec.name;
+    checkArgvLimits(workingArgv, this._limits, program);
 
-    // --- Phase 1: Routing ---
-    const { commandPath, commandNode, remainingArgv, commandTokens } = this._phase1Route(
-      spec,
-      workingArgv,
-    );
+    // --- Phases 1 and 2: one pass over the arguments ---
+    const {
+      parsedFlags,
+      positionalTokens,
+      earlyReturn,
+      explicitFlags,
+      commandPath,
+      commandNode,
+    } = this._scan(spec, workingArgv);
+
+    if (earlyReturn !== null) {
+      return earlyReturn;
+    }
 
     // Build full command path including program name
     const fullCommandPath = [program, ...commandPath];
@@ -278,45 +376,37 @@ export class Parser {
     // Build the active flag set for the resolved scope
     const activeFlags = this._buildActiveFlagSet(spec, commandPath, commandNode);
 
-    // --- Phase 2: Scanning ---
-    const { parsedFlags, positionalTokens, earlyReturn, explicitFlags } = this._phase2Scan(
-      spec,
-      commandPath,
-      commandNode,
-      activeFlags,
-      remainingArgv,
-      workingArgv,
-      fullCommandPath,
-      commandTokens,
-    );
-
-    if (earlyReturn !== null) {
-      return earlyReturn;
-    }
-
     // --- Phase 3: Validation ---
-    const errors: ParseError[] = [];
 
     // 6.4.1: Positional argument resolution
     const argDefs = commandNode ? commandNode.arguments : spec.arguments;
-    const resolver = new PositionalResolver(argDefs);
+    // One more than is reported, so that the list can be known to be cut.
+    const resolver = new PositionalResolver(argDefs, {
+      pathKind: this._options.pathKind,
+      maxErrors: this._limits.maxDiagnostics + 1,
+    });
     const { result: parsedArgs, errors: argErrors } = resolver.resolve(
       positionalTokens,
-      parsedFlags,
+      Object.fromEntries(parsedFlags),
       fullCommandPath,
     );
-    errors.push(...argErrors);
 
     // 6.4.2: Flag constraint validation
     const exclusiveGroups = commandNode
       ? commandNode.mutuallyExclusiveGroups
       : spec.mutuallyExclusiveGroups;
     const validator = new FlagValidator(activeFlags, exclusiveGroups);
-    const flagErrors = validator.validate(parsedFlags, fullCommandPath);
-    errors.push(...flagErrors);
+    // The other two classes take a plain object. Object.fromEntries defines
+    // own properties, so even an id like "__proto__" is just a key.
+    const flagErrors = validator.validate(Object.fromEntries(parsedFlags), fullCommandPath);
+    // Joined with `concat`, not `errors.push(...list)`: a spread passes each
+    // element as a function argument, and a caller who raised `maxArgs` can
+    // have more bad values than the call stack holds.
+    const errors: ParseError[] = argErrors.concat(flagErrors);
 
     if (errors.length > 0) {
-      throw new ParseErrors(errors);
+      const max = this._limits.maxDiagnostics;
+      throw new ParseErrors(errors.slice(0, max), errors.length > max);
     }
 
     // Fill in defaults for any flags not present in parsedFlags
@@ -325,7 +415,7 @@ export class Parser {
     const parseResult: ParseResult = {
       program,
       commandPath: fullCommandPath,
-      flags: parsedFlags,
+      flags: Object.fromEntries(parsedFlags),
       arguments: parsedArgs,
       explicitFlags,
     };
@@ -334,176 +424,183 @@ export class Parser {
   }
 
   // ---------------------------------------------------------------------------
-  // Phase 1: Command Routing
+  // Phases 1 and 2: Scanning and routing
   // ---------------------------------------------------------------------------
 
   /**
-   * Walk argv consuming subcommand tokens and building commandPath.
+   * Read argv once, routing to subcommands and collecting flags and
+   * positional tokens.
    *
-   * Returns:
-   * - commandPath: the sequence of subcommand names matched
-   * - commandNode: the leaf CommandDef (or null if at root)
-   * - remainingArgv: the original argv with command tokens noted (we don't
-   *   actually remove them — Phase 2 re-walks and skips them)
+   * Returns the command reached, parsedFlags, positionalTokens, and an
+   * earlyReturn if --help or --version was encountered.
+   *
+   * === The scope grows as we go ===
+   *
+   *     git  -C dir     remote        add         -f   origin
+   *          global     command       command     add's flag
+   *          scope:     + remote's    + add's
+   *
+   * A flag is looked up in the scope where it stands: the global flags plus
+   * the flags of the commands already named. Root `flags` belong to the root
+   * scope only.
    */
-  private _phase1Route(
+  private _scan(
     spec: CliSpec,
     argv: string[],
   ): {
-    commandPath: string[];
-    commandNode: CommandDef | null;
-    remainingArgv: string[];
-    /** The actual tokens from argv that were matched as commands (may be aliases). */
-    commandTokens: string[];
-  } {
-    const commandPath: string[] = [];
-    const commandTokens: string[] = [];
-    let commandNode: CommandDef | null = null;
-    let commands = spec.commands;
-
-    // For traditional mode: check argv[0] for tar-style stacked flags
-    // (handled in Phase 2 scanning, not routing)
-
-    let i = 0;
-    while (i < argv.length) {
-      const token = argv[i];
-
-      // Stop routing on end-of-flags
-      if (token === "--") break;
-
-      // Skip flag tokens during routing — they belong to Phase 2
-      if (token.startsWith("-")) {
-        // We need to know if this flag takes a value to skip correctly.
-        // Build a rough lookup from active flags at this point.
-        const allFlags = this._buildActiveFlagSet(spec, commandPath, commandNode);
-        const skipCount = this._skipFlagToken(token, argv, i, allFlags);
-        i += skipCount;
-        continue;
-      }
-
-      // Is this token a known subcommand at the current level?
-      const found = commands.find(
-        (c) => c.name === token || c.aliases.includes(token),
-      );
-
-      if (found) {
-        commandPath.push(found.name); // always use canonical name
-        commandTokens.push(token);   // keep the original token (alias or name)
-        commandNode = found;
-        commands = found.commands;
-        i++;
-      } else {
-        // Not a subcommand — stop routing (first positional or unknown token)
-        break;
-      }
-    }
-
-    return { commandPath, commandNode, remainingArgv: argv, commandTokens };
-  }
-
-  /**
-   * Skip one flag token and its value (if non-boolean) during Phase 1.
-   * Returns the number of tokens to advance (1 or 2).
-   */
-  private _skipFlagToken(
-    token: string,
-    argv: string[],
-    i: number,
-    activeFlags: FlagDef[],
-  ): number {
-    // "--" sentinel: advance 1
-    if (token === "--") return 1;
-
-    // "--name=value": entire thing is one token
-    if (token.startsWith("--") && token.includes("=")) return 1;
-
-    // Long flag without value: check if it's boolean or count (both consume no value)
-    if (token.startsWith("--")) {
-      const name = token.slice(2);
-      const flag = activeFlags.find((f) => f.long === name);
-      if (flag && flag.type !== "boolean" && flag.type !== "count" && i + 1 < argv.length) {
-        // v1.1: enum flags with defaultWhenPresent may or may not consume a value.
-        // During Phase 1 routing we conservatively skip 1 (the flag may use its default).
-        if (flag.defaultWhenPresent !== undefined) return 1;
-        return 2;
-      }
-      return 1;
-    }
-
-    // Single dash (not "--"): might be short flag or single_dash_long
-    if (token.startsWith("-") && token.length > 1) {
-      const rest = token.slice(1);
-
-      // Check single_dash_long
-      const sdlFlag = activeFlags.find((f) => f.singleDashLong === rest);
-      if (sdlFlag) {
-        if (sdlFlag.type !== "boolean" && sdlFlag.type !== "count" && i + 1 < argv.length) return 2;
-        return 1;
-      }
-
-      // Check if there's an "=" embedded (like "-n=5") — unlikely but handled
-      if (rest.includes("=")) return 1;
-
-      // Short flag: only advance 2 if single char and non-boolean/non-count
-      const firstChar = rest[0];
-      const shortFlag = activeFlags.find((f) => f.short === firstChar);
-      if (shortFlag && shortFlag.type !== "boolean" && shortFlag.type !== "count" && rest.length === 1 && i + 1 < argv.length) {
-        return 2;
-      }
-
-      return 1;
-    }
-
-    return 1;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Phase 2: Scanning
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Re-walk argv, classifying and processing flags and positional tokens.
-   *
-   * Returns parsedFlags, positionalTokens, and an earlyReturn if --help or
-   * --version was encountered.
-   */
-  private _phase2Scan(
-    spec: CliSpec,
-    commandPath: string[],
-    commandNode: CommandDef | null,
-    activeFlags: FlagDef[],
-    _remainingArgv: string[],
-    argv: string[],
-    fullCommandPath: string[],
-    commandTokens: string[],
-  ): {
-    parsedFlags: Record<string, unknown>;
+    parsedFlags: Map<string, unknown>;
     positionalTokens: string[];
     earlyReturn: HelpResult | VersionResult | null;
     explicitFlags: string[];
+    /** Canonical command names, without the program name. */
+    commandPath: string[];
+    /** The deepest command reached, or null at the root. */
+    commandNode: CommandDef | null;
   } {
-    const classifier = new TokenClassifier(activeFlags);
-    const parsedFlags: Record<string, unknown> = {};
+    const commandPath: string[] = [];
+    let commandNode = null as CommandDef | null; // changed by `enter`
+    let commands = spec.commands;
+    let activeFlags = this._buildActiveFlagSet(spec, commandPath, commandNode);
+    let classifier = new TokenClassifier(activeFlags);
+    // A Map, not `{}`: flag ids are data from a spec (CWE-1321).
+    const parsedFlags = new Map<string, unknown>();
+    // The definitions of the flags supplied so far, to check, on entering a
+    // command, that each of them still exists there.
+    const supplied = new Set<FlagDef>();
     const positionalTokens: string[] = [];
-    const errors: ParseError[] = [];
+    const errors = new Diagnostics(this._limits.maxDiagnostics);
+    // Set by the first undeclared flag. What follows one may be its value
+    // (`--pasword hunter2`), so it is not quoted back as an unknown command.
+    let sawUnknownFlag = false;
+    const unknownFlag = (token: string, index: number, suggestion?: string): void => {
+      sawUnknownFlag = true;
+      errors.push(this._unknownFlag(token, index, fullPath(), suggestion));
+    };
     // v1.1: Track which flags were explicitly set by the user.
     // Every time a flag token is consumed, its ID is appended here.
     const explicitFlags: string[] = [];
 
     // Initialize the modal state machine for parse mode tracking
     const modeMachine = buildParseModeMachine();
-    let parseMode: "SCANNING" | "FLAG_VALUE" | "END_OF_FLAGS" = "SCANNING";
+    // The assertion stops TypeScript narrowing to "SCANNING": the closures
+    // below change the mode, which its flow analysis does not follow.
+    let parseMode = "SCANNING" as "SCANNING" | "FLAG_VALUE" | "END_OF_FLAGS";
 
     // Pending flag for FLAG_VALUE mode
-    let pendingFlag: FlagDef | null = null;
+    let pendingFlag = null as FlagDef | null;
 
     // For traditional mode: check if argv[0] should be treated as stacked flags
     let traditionalHandled = false;
 
-    // The actual command tokens typed by the user (may be aliases).
-    // We skip the first N non-flag tokens that match these tokens in order.
-    // Using a cursor approach: skip commandTokens[0], then [1], etc.
-    let commandPathCursor = 0;
+    // Set by --help. The scan goes on, so that commands named later are still
+    // found; the help text is made when the path is complete.
+    let helpRequested = false;
+
+    // A flag that takes a value is met. If it has a default_when_present, the
+    // next token is its value only if it is one of the enum values; otherwise
+    // the flag takes the default and the next token is read on its own.
+    const takeValue = (flag: FlagDef, next: string | undefined): void => {
+      supplied.add(flag);
+      if (
+        flag.defaultWhenPresent !== undefined &&
+        (next === undefined || !flag.enumValues.includes(next))
+      ) {
+        this._assignFlagValue(flag, flag.defaultWhenPresent, parsedFlags, errors, fullPath());
+      } else {
+        pendingFlag = flag;
+        modeMachine.switchMode("to_flag_value");
+        parseMode = "FLAG_VALUE";
+      }
+    };
+
+    // A flag that takes no value: set it, or count it.
+    const setSwitch = (flag: FlagDef): void => {
+      // Built-in help, however it was typed (-h, -vh, `tar xh`): remembered
+      // and answered at the end. It is not a value in the result.
+      if (flag === BUILTIN_HELP) {
+        helpRequested = true;
+        return;
+      }
+      supplied.add(flag);
+      explicitFlags.push(flag.id);
+      if (flag.type === "count") {
+        // v1.1: Count flags increment by 1 on each occurrence.
+        this._incrementCountFlag(flag, parsedFlags);
+      } else {
+        this._assignFlagValue(flag, true, parsedFlags, errors, fullPath());
+      }
+    };
+
+    // A flag with its value attached (`--name=value`, `-xVALUE`).
+    const setAttached = (flag: FlagDef, raw: string): void => {
+      supplied.add(flag);
+      explicitFlags.push(flag.id);
+      if (flag.type === "boolean" || flag.type === "count") {
+        errors.push({
+          errorType: "unexpected_value",
+          message: `${this._flagDisplay(flag)} does not take a value`,
+          context: fullPath(),
+        });
+        return;
+      }
+      const coerced = coerceValue(
+        raw,
+        flag.type,
+        flag.id,
+        fullPath(),
+        flag.enumValues,
+        this._options.pathKind,
+      );
+      if ("error" in coerced) {
+        errors.push(coerced.error);
+      } else {
+        this._assignFlagValue(flag, coerced.value, parsedFlags, errors, fullPath());
+      }
+    };
+
+    // A stack such as "-vvm": set each flag in turn. Only the last can take a
+    // value (the classifier ends the stack there): the text attached to it,
+    // or else the next argument. An optional-value flag that is not last takes
+    // its default, which is what `takeValue` does when offered no next token.
+    const handleStack = (stack: StackedFlagsToken, next: string | undefined): void => {
+      stack.chars.forEach((char, index) => {
+        // STACKED_FLAGS holds declared short flags only.
+        const flag = classifier.lookupByShort(char)!;
+        const last = index === stack.chars.length - 1;
+        if (flag.type === "boolean" || flag.type === "count") {
+          setSwitch(flag);
+        } else if (last && stack.value !== undefined) {
+          setAttached(flag, stack.value);
+        } else {
+          explicitFlags.push(flag.id);
+          takeValue(flag, last ? next : undefined);
+        }
+      });
+    };
+
+    // The command path as error messages show it, program name first.
+    const fullPath = (): string[] => [spec.name, ...commandPath];
+
+    // Enter a command: the scope changes, and with it the classifier. Root
+    // flags, and global flags a command does not inherit, do not follow.
+    const enter = (cmd: CommandDef): void => {
+      commandPath.push(cmd.name); // always use canonical name
+      commandNode = cmd;
+      commands = cmd.commands;
+      activeFlags = this._buildActiveFlagSet(spec, commandPath, commandNode);
+      classifier = new TokenClassifier(activeFlags);
+      for (const flag of supplied) {
+        if (!activeFlags.includes(flag)) {
+          errors.push({
+            errorType: "unknown_flag",
+            message: `Flag '${this._flagDisplay(flag)}' is not valid for command '${cmd.name}'`,
+            context: fullPath(),
+          });
+          supplied.delete(flag);
+          parsedFlags.delete(flag.id);
+        }
+      }
+    };
 
     for (let i = 0; i < argv.length; i++) {
       const token = argv[i];
@@ -526,37 +623,12 @@ export class Parser {
             const fakeToken = `-${token}`;
             const classified = classifier.classify(fakeToken);
             if (classified.type === "STACKED_FLAGS") {
-              const stackResult = this._handleStackedFlags(
-                classified.chars,
-                classifier,
-                parsedFlags,
-                errors,
-                fullCommandPath,
-                explicitFlags,
-              );
-              if (stackResult.pendingFlag !== null) {
-                pendingFlag = stackResult.pendingFlag;
-                modeMachine.switchMode("to_flag_value");
-                parseMode = "FLAG_VALUE";
-              }
+              handleStack(classified, argv[i + 1]);
               continue;
             }
             // Fall through to positional handling
           }
         }
-      }
-
-      // Skip command-path tokens (consumed in Phase 1).
-      // We compare against the actual tokens typed (commandTokens), which
-      // may be aliases. e.g., "rm" is the token even though commandPath has "remove".
-      if (
-        parseMode === "SCANNING" &&
-        !token.startsWith("-") &&
-        commandPathCursor < commandTokens.length &&
-        token === commandTokens[commandPathCursor]
-      ) {
-        commandPathCursor++;
-        continue;
       }
 
       switch (parseMode) {
@@ -567,13 +639,14 @@ export class Parser {
               token,
               pendingFlag.type,
               pendingFlag.id,
-              fullCommandPath,
+              fullPath(),
               pendingFlag.enumValues,
+              this._options.pathKind,
             );
             if ("error" in coerced) {
               errors.push(coerced.error);
             } else {
-              this._assignFlagValue(pendingFlag, coerced.value, parsedFlags, errors, fullCommandPath);
+              this._assignFlagValue(pendingFlag, coerced.value, parsedFlags, errors, fullPath());
             }
             pendingFlag = null;
           }
@@ -584,7 +657,20 @@ export class Parser {
         }
 
         case "END_OF_FLAGS": {
-          // All tokens after "--" are positional
+          // All tokens after "--" are positional. In subcommand_first mode the
+          // first non-flag argument is never a positional, so without a
+          // command before it, it is an unknown one.
+          if (
+            spec.parsingMode === "subcommand_first" &&
+            commandPath.length === 0 &&
+            positionalTokens.length === 0
+          ) {
+            errors.push(
+              sawUnknownFlag
+                ? this._unnamedCommand(token, i, fullPath())
+                : this._unknownCommand(token, commands, fullPath()),
+            );
+          }
           positionalTokens.push(token);
           break;
         }
@@ -602,94 +688,56 @@ export class Parser {
             case "LONG_FLAG": {
               // Check for --help and --version early
               if (classified.name === "help" && spec.builtinFlags.help) {
-                const helpGen = new HelpGenerator(spec, commandPath);
-                const helpResult: HelpResult = {
-                  text: helpGen.generate(),
-                  commandPath: fullCommandPath,
-                };
-                return { parsedFlags, positionalTokens, earlyReturn: helpResult, explicitFlags };
+                helpRequested = true;
+                break;
               }
               if (classified.name === "version" && spec.builtinFlags.version && spec.version) {
-                const versionResult: VersionResult = { version: spec.version };
-                return { parsedFlags, positionalTokens, earlyReturn: versionResult, explicitFlags };
+                if (helpRequested) break; // help was asked for first
+                // A loaded spec's version is already safe; a hand-built one is escaped.
+                const versionResult: VersionResult = {
+                  version: escapeText(spec.version),
+                };
+                return {
+                  parsedFlags,
+                  positionalTokens,
+                  earlyReturn: versionResult,
+                  explicitFlags,
+                  commandPath,
+                  commandNode,
+                };
               }
 
               const flag = classifier.lookupByLong(classified.name);
-              if (!flag) {
+              if (!flag && errors.full) {
+                sawUnknownFlag = true;
+                errors.truncated = true; // no suggestion worth working out
+              } else if (!flag) {
                 const candidates = activeFlags
-                  .filter((f) => f.long !== undefined)
-                  .map((f) => `--${f.long!}`);
-                const suggestion = bestMatch(`--${classified.name}`, candidates);
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '--${classified.name}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
-                  suggestion,
-                  context: fullCommandPath,
-                });
-              } else if (flag.type === "boolean") {
-                this._assignFlagValue(flag, true, parsedFlags, errors, fullCommandPath);
-                explicitFlags.push(flag.id);
-              } else if (flag.type === "count") {
-                // v1.1: Count flags increment by 1 on each occurrence.
-                this._incrementCountFlag(flag, parsedFlags);
-                explicitFlags.push(flag.id);
-              } else if (flag.defaultWhenPresent !== undefined) {
-                // v1.1: Enum flag with default_when_present.
-                // Look ahead: if the next token is a valid enum value, consume it.
-                // Otherwise, use defaultWhenPresent.
-                const nextToken = i + 1 < argv.length ? argv[i + 1] : undefined;
-                if (nextToken !== undefined && flag.enumValues.includes(nextToken)) {
-                  // Next token is a valid enum value — consume it as the flag's value.
-                  pendingFlag = flag;
-                  modeMachine.switchMode("to_flag_value");
-                  parseMode = "FLAG_VALUE";
-                } else {
-                  // No valid enum value follows — use the default_when_present value.
-                  this._assignFlagValue(flag, flag.defaultWhenPresent, parsedFlags, errors, fullCommandPath);
-                }
-                explicitFlags.push(flag.id);
+                  .flatMap((f) => [f.long, ...(f.longAliases ?? [])])
+                  .filter((name) => name !== undefined)
+                  .map((name) => `--${name}`);
+                const suggestion = this._suggest(`--${classified.name}`, candidates);
+                unknownFlag(token, i, suggestion);
+              } else if (flag.type === "boolean" || flag.type === "count") {
+                setSwitch(flag);
               } else {
-                pendingFlag = flag;
-                modeMachine.switchMode("to_flag_value");
-                parseMode = "FLAG_VALUE";
                 explicitFlags.push(flag.id);
+                takeValue(flag, argv[i + 1]);
               }
               break;
             }
 
             case "LONG_FLAG_WITH_VALUE": {
-              // Check for --help and --version
               if (classified.name === "help" && spec.builtinFlags.help) {
-                const helpGen = new HelpGenerator(spec, commandPath);
-                return {
-                  parsedFlags,
-                  positionalTokens,
-                  earlyReturn: { text: helpGen.generate(), commandPath: fullCommandPath },
-                  explicitFlags: explicitFlags,
-                };
+                helpRequested = true;
+                break;
               }
 
               const flag = classifier.lookupByLong(classified.name);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '--${classified.name}'`,
-                  context: fullCommandPath,
-                });
+                unknownFlag(token, i);
               } else {
-                const coerced = coerceValue(
-                  classified.value,
-                  flag.type,
-                  flag.id,
-                  fullCommandPath,
-                  flag.enumValues,
-                );
-                if ("error" in coerced) {
-                  errors.push(coerced.error);
-                } else {
-                  this._assignFlagValue(flag, coerced.value, parsedFlags, errors, fullCommandPath);
-                }
-                explicitFlags.push(flag.id);
+                setAttached(flag, classified.value);
               }
               break;
             }
@@ -697,69 +745,25 @@ export class Parser {
             case "SINGLE_DASH_LONG": {
               const flag = classifier.lookupBySingleDashLong(classified.name);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '-${classified.name}'`,
-                  context: fullCommandPath,
-                });
-              } else if (flag.type === "boolean") {
-                this._assignFlagValue(flag, true, parsedFlags, errors, fullCommandPath);
-                explicitFlags.push(flag.id);
-              } else if (flag.type === "count") {
-                this._incrementCountFlag(flag, parsedFlags);
-                explicitFlags.push(flag.id);
+                unknownFlag(token, i);
+              } else if (flag.type === "boolean" || flag.type === "count") {
+                setSwitch(flag);
               } else {
-                pendingFlag = flag;
-                modeMachine.switchMode("to_flag_value");
-                parseMode = "FLAG_VALUE";
                 explicitFlags.push(flag.id);
+                takeValue(flag, argv[i + 1]);
               }
               break;
             }
 
             case "SHORT_FLAG": {
-              // Check for -h (help): only trigger help if 'h' maps to the builtin help
-              // flag (id == "__builtin_help"), not a user-defined flag that happens to use -h.
-              const shortHFlag = classifier.lookupByShort(classified.char);
-              if (classified.char === "h" && spec.builtinFlags.help && (!shortHFlag || shortHFlag.id === "__builtin_help")) {
-                const helpGen = new HelpGenerator(spec, commandPath);
-                return {
-                  parsedFlags,
-                  positionalTokens,
-                  earlyReturn: { text: helpGen.generate(), commandPath: fullCommandPath },
-                  explicitFlags: explicitFlags,
-                };
-              }
-
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '-${classified.char}'`,
-                  context: fullCommandPath,
-                });
-              } else if (flag.type === "boolean") {
-                this._assignFlagValue(flag, true, parsedFlags, errors, fullCommandPath);
-                explicitFlags.push(flag.id);
-              } else if (flag.type === "count") {
-                this._incrementCountFlag(flag, parsedFlags);
-                explicitFlags.push(flag.id);
-              } else if (flag.defaultWhenPresent !== undefined) {
-                // v1.1: Short enum flag with default_when_present — look ahead.
-                const nextToken = i + 1 < argv.length ? argv[i + 1] : undefined;
-                if (nextToken !== undefined && flag.enumValues.includes(nextToken)) {
-                  pendingFlag = flag;
-                  modeMachine.switchMode("to_flag_value");
-                  parseMode = "FLAG_VALUE";
-                } else {
-                  this._assignFlagValue(flag, flag.defaultWhenPresent, parsedFlags, errors, fullCommandPath);
-                }
-                explicitFlags.push(flag.id);
+                unknownFlag(token, i);
+              } else if (flag.type === "boolean" || flag.type === "count") {
+                setSwitch(flag);
               } else {
-                pendingFlag = flag;
-                modeMachine.switchMode("to_flag_value");
-                parseMode = "FLAG_VALUE";
                 explicitFlags.push(flag.id);
+                takeValue(flag, argv[i + 1]);
               }
               break;
             }
@@ -767,61 +771,56 @@ export class Parser {
             case "SHORT_FLAG_WITH_VALUE": {
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
-                errors.push({
-                  errorType: "unknown_flag",
-                  message: `Unknown flag '-${classified.char}'`,
-                  context: fullCommandPath,
-                });
+                unknownFlag(token, i);
               } else {
-                const coerced = coerceValue(
-                  classified.value,
-                  flag.type,
-                  flag.id,
-                  fullCommandPath,
-                  flag.enumValues,
-                );
-                if ("error" in coerced) {
-                  errors.push(coerced.error);
-                } else {
-                  this._assignFlagValue(flag, coerced.value, parsedFlags, errors, fullCommandPath);
-                }
-                explicitFlags.push(flag.id);
+                setAttached(flag, classified.value);
               }
               break;
             }
 
             case "STACKED_FLAGS": {
-              const stackResult = this._handleStackedFlags(
-                classified.chars,
-                classifier,
-                parsedFlags,
-                errors,
-                fullCommandPath,
-                explicitFlags,
-              );
-              // If the last char in the stack was a non-boolean flag, its
-              // value is the next token → switch to FLAG_VALUE mode.
-              if (stackResult.pendingFlag !== null) {
-                pendingFlag = stackResult.pendingFlag;
-                modeMachine.switchMode("to_flag_value");
-                parseMode = "FLAG_VALUE";
-              }
+              handleStack(classified, argv[i + 1]);
               break;
             }
 
             case "POSITIONAL": {
+              // Commands are recognised only before the first positional.
+              if (positionalTokens.length === 0) {
+                const found = commands.find(
+                  (c) => c.name === token || c.aliases.includes(token),
+                );
+                if (found) {
+                  enter(found);
+                  break;
+                }
+              }
+              // Only the first non-flag argument can be the unknown command.
+              if (
+                spec.parsingMode === "subcommand_first" &&
+                commandPath.length === 0 &&
+                positionalTokens.length === 0
+              ) {
+                errors.push(
+              sawUnknownFlag
+                ? this._unnamedCommand(token, i, fullPath())
+                : this._unknownCommand(token, commands, fullPath()),
+            );
+              }
               if (spec.parsingMode === "posix") {
                 // In POSIX mode, first positional ends flag scanning
                 modeMachine.switchMode("to_end_of_flags");
                 parseMode = "END_OF_FLAGS";
-                positionalTokens.push(classified.value);
-              } else {
-                positionalTokens.push(classified.value);
               }
+              positionalTokens.push(classified.value);
               break;
             }
 
             case "UNKNOWN_FLAG": {
+              if (errors.full) {
+                sawUnknownFlag = true;
+                errors.truncated = true;
+                break;
+              }
               const candidates = activeFlags.flatMap((f) => {
                 const parts: string[] = [];
                 if (f.short) parts.push(`-${f.short}`);
@@ -829,13 +828,8 @@ export class Parser {
                 if (f.singleDashLong) parts.push(`-${f.singleDashLong}`);
                 return parts;
               });
-              const suggestion = bestMatch(classified.raw, candidates);
-              errors.push({
-                errorType: "unknown_flag",
-                message: `Unknown flag '${classified.raw}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,
-                suggestion,
-                context: fullCommandPath,
-              });
+              const suggestion = this._suggest(beforeEquals(classified.raw), candidates);
+              unknownFlag(token, i, suggestion);
               break;
             }
           }
@@ -844,27 +838,45 @@ export class Parser {
       }
     }
 
-    // If we ended in FLAG_VALUE mode, the value was never provided.
-    // However, if the pending flag has defaultWhenPresent, use that default
-    // instead of reporting an error (v1.1).
+    // Help wins over anything else that is wrong with the line.
+    if (helpRequested) {
+      const help: HelpResult = {
+        text: new HelpGenerator(spec, commandPath).generate(),
+        commandPath: fullPath(),
+      };
+      return {
+        parsedFlags,
+        positionalTokens,
+        earlyReturn: help,
+        explicitFlags,
+        commandPath,
+        commandNode,
+      };
+    }
+
+    // If we ended in FLAG_VALUE mode, the value was never provided. (A flag
+    // with a default_when_present never waits at the end of the line.)
     if (parseMode === "FLAG_VALUE" && pendingFlag !== null) {
-      if (pendingFlag.defaultWhenPresent !== undefined) {
-        this._assignFlagValue(pendingFlag, pendingFlag.defaultWhenPresent, parsedFlags, errors, fullCommandPath);
-      } else {
-        errors.push({
-          errorType: "invalid_value",
-          message: `Flag '${this._flagDisplay(pendingFlag)}' requires a value`,
-          context: fullCommandPath,
-        });
-      }
+      errors.push({
+        errorType: "invalid_value",
+        message: `Flag '${this._flagDisplay(pendingFlag)}' requires a value`,
+        context: fullPath(),
+      });
     }
 
     // If there are scan errors, throw them now
     if (errors.length > 0) {
-      throw new ParseErrors(errors);
+      throw new ParseErrors(errors.list, errors.truncated);
     }
 
-    return { parsedFlags, positionalTokens, earlyReturn: null, explicitFlags };
+    return {
+      parsedFlags,
+      positionalTokens,
+      earlyReturn: null,
+      explicitFlags,
+      commandPath,
+      commandNode,
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -872,60 +884,88 @@ export class Parser {
   // ---------------------------------------------------------------------------
 
   /**
-   * Handle a STACKED_FLAGS token — a sequence of short flag chars like "lah".
+   * The error for a flag the spec does not declare. `token` is the whole
+   * argument, which goes in `value`; very little of it goes in the message,
+   * because a mistyped flag often has a secret stuck to it:
    *
-   * Each char is looked up in the short flag map. If a char is a non-boolean
-   * flag and it's the last char, its value is the next token (caller handles
-   * that via the FLAG_VALUE mode switch — but since we handle stacks inline,
-   * we just record the flag without value here and the next token will be
-   * consumed via normal FLAG_VALUE processing).
-   *
-   * Actually, per the spec, stacked flags with a non-boolean last char:
-   * the value is the next token. We need to handle this by setting
-   * pendingFlag after processing the stack. But since this method doesn't
-   * have access to pendingFlag, we handle it differently: we process all
-   * boolean chars, and for the final non-boolean char, we return it as
-   * "pending". In practice, we just set parsedFlags[id] = null and let
-   * the caller handle the pending state.
-   *
-   * For simplicity in this implementation, non-boolean chars in a stack
-   * need their value from the next token — we handle by checking the
-   * flag type after the loop.
+   * | typed                | message names                             |
+   * |----------------------|-------------------------------------------|
+   * | `-Phunter2`          | `-P`, one dash and one character          |
+   * | `--pasword=hunter2`  | `--pasword`, up to the first `=`          |
+   * | `--pasword`          | `--pasword`, since `--password` explains it |
+   * | `--passwordhunter2`  | nothing: its position and length          |
    */
-  private _handleStackedFlags(
-    chars: string[],
-    classifier: TokenClassifier,
-    parsedFlags: Record<string, unknown>,
-    errors: ParseError[],
+  private _unknownFlag(
+    token: string,
+    index: number,
     context: string[],
-    explicitFlags: string[],
-  ): { pendingFlag: FlagDef | null } {
-    for (const c of chars) {
-      const flag = classifier.lookupByShort(c);
-      if (!flag) {
-        errors.push({
-          errorType: "invalid_stack",
-          message: `Unknown flag '-${c}' in stack`,
-          context,
-        });
-        continue;
-      }
-      if (flag.type === "boolean") {
-        this._assignFlagValue(flag, true, parsedFlags, errors, context);
-        explicitFlags.push(flag.id);
-      } else if (flag.type === "count") {
-        // v1.1: Count flags in a stack each increment by 1.
-        // This is how `-vvv` produces a count of 3.
-        this._incrementCountFlag(flag, parsedFlags);
-        explicitFlags.push(flag.id);
-      } else {
-        // Non-boolean/non-count in a stack: mark as pending (value comes next)
-        // Return the pending flag so the caller can switch to FLAG_VALUE mode
-        explicitFlags.push(flag.id);
-        return { pendingFlag: flag };
-      }
+    suggestion?: string,
+  ): ParseError {
+    const head = beforeEquals(token);
+    let shown: string;
+    if (!token.startsWith("--")) {
+      shown = this._quote(`-${String.fromCodePoint(token.codePointAt(1)!)}`);
+    } else if (head.length < token.length || suggestion !== undefined) {
+      shown = this._quote(head);
+    } else {
+      // Spread counts code points, not UTF-16 halves.
+      shown = `at argument ${index + 1} (name not shown; ${[...token].length} characters)`;
     }
-    return { pendingFlag: null };
+    return {
+      errorType: "unknown_flag",
+      message: `Unknown flag ${shown}${this._didYouMean(suggestion)}`,
+      suggestion,
+      value: token,
+      context,
+    };
+  }
+
+  /**
+   * The unknown command that follows an unknown flag. It may be that flag's
+   * value, so neither it nor a suggestion (which would hint at it) is shown.
+   */
+  private _unnamedCommand(token: string, index: number, context: string[]): ParseError {
+    return {
+      errorType: "unknown_command",
+      message: `Unknown command at argument ${index + 1} (not shown: it follows an unknown flag)`,
+      value: token,
+      context,
+    };
+  }
+
+  /** A typed name, safe to put in a message (see text-safety.ts). */
+  private _quote(typed: string): string {
+    return quoteTyped(typed, this._limits.maxSuggestionBytes);
+  }
+
+  /** The end of a message that has a suggestion, which comes from the spec. */
+  private _didYouMean(suggestion: string | undefined): string {
+    return suggestion ? `. Did you mean '${suggestion}'?` : "";
+  }
+
+  /** `bestMatch` under this parser's limits and meter. */
+  private _suggest(target: string, candidates: string[]): string | undefined {
+    return bestMatch(target, candidates, this._limits, this._options.onSuggestionWork);
+  }
+
+  /** The error for a subcommand_first line that names no known command. */
+  private _unknownCommand(
+    token: string,
+    commands: CommandDef[],
+    context: string[],
+  ): ParseError {
+    const name = beforeEquals(token);
+    const suggestion = this._suggest(
+      name,
+      commands.flatMap((c) => [c.name, ...c.aliases]),
+    );
+    return {
+      errorType: "unknown_command",
+      message: `Unknown command ${this._quote(name)}${this._didYouMean(suggestion)}`,
+      suggestion,
+      value: token,
+      context,
+    };
   }
 
   /**
@@ -938,14 +978,10 @@ export class Parser {
    */
   private _incrementCountFlag(
     flag: FlagDef,
-    parsedFlags: Record<string, unknown>,
+    parsedFlags: Map<string, unknown>,
   ): void {
-    const current = parsedFlags[flag.id];
-    if (typeof current === "number") {
-      parsedFlags[flag.id] = current + 1;
-    } else {
-      parsedFlags[flag.id] = 1;
-    }
+    const current = parsedFlags.get(flag.id);
+    parsedFlags.set(flag.id, typeof current === "number" ? current + 1 : 1);
   }
 
   /**
@@ -958,24 +994,26 @@ export class Parser {
   private _assignFlagValue(
     flag: FlagDef,
     value: unknown,
-    parsedFlags: Record<string, unknown>,
-    errors: ParseError[],
+    parsedFlags: Map<string, unknown>,
+    errors: Diagnostics,
     context: string[],
   ): void {
     if (flag.repeatable) {
-      if (!Array.isArray(parsedFlags[flag.id])) {
-        parsedFlags[flag.id] = [];
+      const values = parsedFlags.get(flag.id);
+      if (Array.isArray(values)) {
+        values.push(value);
+      } else {
+        parsedFlags.set(flag.id, [value]);
       }
-      (parsedFlags[flag.id] as unknown[]).push(value);
     } else {
-      if (parsedFlags[flag.id] !== undefined && parsedFlags[flag.id] !== false && parsedFlags[flag.id] !== null) {
+      if (parsedFlags.has(flag.id)) {
         errors.push({
           errorType: "duplicate_flag",
           message: `${this._flagDisplay(flag)} specified more than once`,
           context,
         });
       }
-      parsedFlags[flag.id] = value;
+      parsedFlags.set(flag.id, value);
     }
   }
 
@@ -987,19 +1025,20 @@ export class Parser {
    */
   private _applyFlagDefaults(
     activeFlags: FlagDef[],
-    parsedFlags: Record<string, unknown>,
+    parsedFlags: Map<string, unknown>,
   ): void {
     for (const flag of activeFlags) {
-      if (parsedFlags[flag.id] === undefined) {
-        if (flag.repeatable) {
-          parsedFlags[flag.id] = [];
+      if (!parsedFlags.has(flag.id)) {
+        if (flag.type === "count") {
+          // v1.1: Count flags default to 0 when absent. A count is one number
+          // even when the flag is marked repeatable.
+          parsedFlags.set(flag.id, 0);
+        } else if (flag.repeatable) {
+          parsedFlags.set(flag.id, []);
         } else if (flag.type === "boolean") {
-          parsedFlags[flag.id] = false;
-        } else if (flag.type === "count") {
-          // v1.1: Count flags default to 0 when absent.
-          parsedFlags[flag.id] = 0;
+          parsedFlags.set(flag.id, false);
         } else {
-          parsedFlags[flag.id] = flag.default;
+          parsedFlags.set(flag.id, flag.default);
         }
       }
     }
@@ -1060,41 +1099,12 @@ export class Parser {
 
     // Add builtin help flag
     if (spec.builtinFlags.help) {
-      addFlags([
-        {
-          id: "__builtin_help",
-          short: "h",
-          long: "help",
-          description: "Show this help message and exit.",
-          type: "boolean",
-          required: false,
-          default: null,
-          enumValues: [],
-          conflictsWith: [],
-          requires: [],
-          requiredUnless: [],
-          repeatable: false,
-        },
-      ]);
+      addFlags([BUILTIN_HELP]);
     }
 
     // Add builtin version flag if version is present in spec
     if (spec.builtinFlags.version && spec.version) {
-      addFlags([
-        {
-          id: "__builtin_version",
-          long: "version",
-          description: "Show version and exit.",
-          type: "boolean",
-          required: false,
-          default: null,
-          enumValues: [],
-          conflictsWith: [],
-          requires: [],
-          requiredUnless: [],
-          repeatable: false,
-        },
-      ]);
+      addFlags([BUILTIN_VERSION]);
     }
 
     return flags;

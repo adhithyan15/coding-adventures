@@ -6,6 +6,46 @@ All notable changes to the TypeScript Parser package will be documented in this 
 
 ### Fixed
 
+- ts5.8's type argument scan no longer asks for `>` where a `>>` or `>>>`
+  is next (#21879 slice B1 follow-up, security review). Every `>` in
+  `call_type_arguments_ahead`, `type_scan_level_1..3` and
+  `type_scan_group_token` is now `type_scan_close = !RIGHT_SHIFT
+  !UNSIGNED_RIGHT_SHIFT GREATER_THAN`. The Rust engine splits a `>>` in
+  place when the grammar asks for `>`, and each split and each undo of one
+  swept its whole memo table, so the scan made a long list of `a < b >> c`
+  quadratic and nested `f<a<b>>(` exponential there. This engine never
+  splits and reads the grammar at run time, so trees are unchanged.
+  `test_kept_shift_closers` checks that `f<A<B>>(x)` is still comparisons,
+  that lists of 200 `a < b >> c`, `a < (b >> c)` and their `>>>` forms keep
+  one comparison and one shift per item, and that `f<a<b>>(` nested twelve
+  times has no type arguments.
+- ts5.8 parses flat lists of comparisons at any practical length (#21879 slice
+  B1 follow-up). With slice B1, each `a < b` in `f(a < b, a < b, ...)` or
+  `[i < 0, i < 1, ...]`, and each `<` in `a < a < a < ...`, started a type
+  argument list nested inside the one before, so the rule depth grew with the
+  length of the list. The grammar now checks with a lookahead,
+  `call_type_arguments_ahead`, that the tokens after `<` reach a `>` followed
+  by `(`, reading at most four nested `<` levels, before it tries type
+  arguments in an expression. Trees are unchanged; `f<Array<number> >(x)` and
+  four nested generics still parse as calls. This package reads the grammar at
+  run time. Before the fix, 32 comparisons in one list raised
+  `RecursionError`. `TestTs58GrammarGaps` checks lists of 50 and 200 items in
+  arguments and arrays, a `<` chain of the same lengths, and nested generic
+  calls.
+- ts5.8 parses five more forms it used to reject (#21879 slice B1). This
+  package reads `code/grammars/typescript/ts5.8.grammar` at run time, which
+  now accepts type arguments on calls and `new` (`f<T>(x)`,
+  `new Set<string>()`), kept only when a `(` follows, so `a < b > c` stays a
+  comparison and `a < b > (c)` is a call as in tsc; type-literal and
+  interface members separated by `;` or `,`, with the last separator
+  optional (also the member of a mapped type, now tried before
+  `object_type`); a leading `|` or `&` in unions and intersections; reserved
+  words as property names (`{ default: 1 }`, `x.new`, `{ new: number }`,
+  interface members); and indexed access types (`(typeof X)[number]`,
+  `T["k"]`, `T[K][]`). `TestTs58GrammarGaps` covers each form, and that
+  `a < b > c`, `a < b && c > (d)`, an unseparated mapped type and a quoted
+  `"default"` key keep their trees, and `{ a: string b: number }` and
+  `x."new"` are still rejected.
 - ts5.8 parses six forms it used to reject (#21879). This package reads
   `code/grammars/typescript/ts5.8.grammar` at run time, which now tries
   type operators (`keyof T`, `readonly T[]`, `infer U`) before

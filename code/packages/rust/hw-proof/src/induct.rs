@@ -1500,6 +1500,42 @@ fn iface(claim: &Claim<'_>, d: &Digests, clocks: usize) -> String {
     parts.join(",")
 }
 
+/// The AIG form of every obligation of a transition claim (`reset`, `invariant`, `bmc`), in
+/// the order [`prove_transition`] takes them: `(row id, graph, roots)`, where the roots are the
+/// constraints and then `Bad`, exactly the edges [`Ob::encode`] asserts (VER18 6.7, 6.8).
+///
+/// The same `check_claim`, the same `Ob::build` and the same `row_id` as the prover use, so
+/// the graph handed out is the one whose CNF the prover solves; nothing here is a second
+/// reading of the claim.
+pub(crate) fn obligation_graphs(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Vec<(String, Aig, Vec<Edge>)>, Failure> {
+    let cut = import(net).map_err(|e| {
+        hw(
+            Code::Hw01,
+            format!("the netlist cannot be imported: {}", echo(&e.to_string())),
+        )
+    })?;
+    check_claim(claim, &cut, limits)?;
+    let obls: Vec<Obl> = match claim.kind {
+        Kind::Reset => vec![Obl::Reset],
+        Kind::Bmc => vec![Obl::Bmc],
+        _ => (0..claim.invs.len())
+            .flat_map(|j| [Obl::Base(j), Obl::Step(j)])
+            .collect(),
+    };
+    let mut out = Vec::with_capacity(obls.len());
+    for obl in obls {
+        let ob = Ob::build(claim, &cut, obl, Mode::Real, limits)?;
+        let mut roots = ob.constraints.clone();
+        roots.push(ob.bad);
+        out.push((row_id(claim, obl), ob.aig, roots));
+    }
+    Ok(out)
+}
+
 /// Prove a `reset`, `invariant` or `bmc` claim: every gate, fail closed. One row per
 /// obligation (`reset` and `bmc`: one; `invariant`: a base and a step row per conjunct).
 pub(crate) fn prove_transition(

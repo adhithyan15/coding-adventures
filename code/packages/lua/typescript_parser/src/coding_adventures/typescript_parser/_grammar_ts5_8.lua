@@ -1375,6 +1375,10 @@ local function parser_grammar()
         { type="group", element={ type="alternation", choices={
             { type="sequence", elements={
               { type="rule_reference", name="member_expression", is_token=false },
+              { type="optional", element={ type="sequence", elements={
+                  { type="positive_lookahead", element={ type="rule_reference", name="call_type_arguments_ahead", is_token=false } },
+                  { type="rule_reference", name="type_arguments", is_token=false },
+                } } },
               { type="rule_reference", name="arguments", is_token=false },
             } },
             { type="sequence", elements={
@@ -1385,8 +1389,17 @@ local function parser_grammar()
         { type="repetition", element={ type="alternation", choices={
             { type="rule_reference", name="arguments", is_token=false },
             { type="sequence", elements={
+              { type="positive_lookahead", element={ type="rule_reference", name="call_type_arguments_ahead", is_token=false } },
+              { type="rule_reference", name="type_arguments", is_token=false },
+              { type="rule_reference", name="arguments", is_token=false },
+            } },
+            { type="sequence", elements={
               { type="rule_reference", name="DOT", is_token=true },
               { type="rule_reference", name="NAME", is_token=true },
+            } },
+            { type="sequence", elements={
+              { type="rule_reference", name="DOT", is_token=true },
+              { type="rule_reference", name="reserved_word", is_token=false },
             } },
             { type="sequence", elements={
               { type="rule_reference", name="DOT", is_token=true },
@@ -1400,7 +1413,7 @@ local function parser_grammar()
             { type="rule_reference", name="template_literal", is_token=false },
           } } },
       } },
-      line_number=527,
+      line_number=545,
     },
     {
       name="optional_chain_expression",
@@ -1413,6 +1426,10 @@ local function parser_grammar()
             } },
             { type="sequence", elements={
               { type="rule_reference", name="OPTIONAL_CHAIN", is_token=true },
+              { type="rule_reference", name="reserved_word", is_token=false },
+            } },
+            { type="sequence", elements={
+              { type="rule_reference", name="OPTIONAL_CHAIN", is_token=true },
               { type="rule_reference", name="PRIVATE_NAME", is_token=true },
             } },
             { type="sequence", elements={
@@ -1426,8 +1443,18 @@ local function parser_grammar()
               { type="rule_reference", name="arguments", is_token=false },
             } },
             { type="sequence", elements={
+              { type="rule_reference", name="OPTIONAL_CHAIN", is_token=true },
+              { type="positive_lookahead", element={ type="rule_reference", name="call_type_arguments_ahead", is_token=false } },
+              { type="rule_reference", name="type_arguments", is_token=false },
+              { type="rule_reference", name="arguments", is_token=false },
+            } },
+            { type="sequence", elements={
               { type="rule_reference", name="DOT", is_token=true },
               { type="rule_reference", name="NAME", is_token=true },
+            } },
+            { type="sequence", elements={
+              { type="rule_reference", name="DOT", is_token=true },
+              { type="rule_reference", name="reserved_word", is_token=false },
             } },
             { type="sequence", elements={
               { type="rule_reference", name="DOT", is_token=true },
@@ -1439,10 +1466,141 @@ local function parser_grammar()
               { type="rule_reference", name="RBRACKET", is_token=true },
             } },
             { type="rule_reference", name="arguments", is_token=false },
+            { type="sequence", elements={
+              { type="positive_lookahead", element={ type="rule_reference", name="call_type_arguments_ahead", is_token=false } },
+              { type="rule_reference", name="type_arguments", is_token=false },
+              { type="rule_reference", name="arguments", is_token=false },
+            } },
             { type="rule_reference", name="template_literal", is_token=false },
           } } },
       } },
-      line_number=531,
+      line_number=551,
+    },
+    {
+      name="call_type_arguments_ahead",
+      body={ type="sequence", elements={
+        { type="rule_reference", name="LESS_THAN", is_token=true },
+        { type="rule_reference", name="type_scan_level_1", is_token=false },
+        { type="rule_reference", name="type_scan_close", is_token=false },
+        { type="rule_reference", name="LPAREN", is_token=true },
+      } },
+      line_number=602,
+    },
+    {
+      name="type_scan_level_1",
+      body={ type="repetition", element={ type="alternation", choices={
+          { type="rule_reference", name="type_scan_token", is_token=false },
+          { type="sequence", elements={
+            { type="rule_reference", name="LESS_THAN", is_token=true },
+            { type="rule_reference", name="type_scan_level_2", is_token=false },
+            { type="rule_reference", name="type_scan_close", is_token=false },
+          } },
+        } } },
+      line_number=604,
+    },
+    {
+      name="type_scan_level_2",
+      body={ type="repetition", element={ type="alternation", choices={
+          { type="rule_reference", name="type_scan_token", is_token=false },
+          { type="sequence", elements={
+            { type="rule_reference", name="LESS_THAN", is_token=true },
+            { type="rule_reference", name="type_scan_level_3", is_token=false },
+            { type="rule_reference", name="type_scan_close", is_token=false },
+          } },
+        } } },
+      line_number=605,
+    },
+    {
+      name="type_scan_level_3",
+      body={ type="repetition", element={ type="alternation", choices={
+          { type="rule_reference", name="type_scan_token", is_token=false },
+          { type="sequence", elements={
+            { type="rule_reference", name="LESS_THAN", is_token=true },
+            { type="rule_reference", name="type_scan_level_4", is_token=false },
+            { type="rule_reference", name="type_scan_close", is_token=false },
+          } },
+        } } },
+      line_number=606,
+    },
+    {
+      name="type_scan_level_4",
+      body={ type="repetition", element={ type="rule_reference", name="type_scan_token", is_token=false } },
+      line_number=607,
+    },
+    {
+      name="type_scan_close",
+      body={ type="sequence", elements={
+        { type="negative_lookahead", element={ type="rule_reference", name="RIGHT_SHIFT", is_token=true } },
+        { type="negative_lookahead", element={ type="rule_reference", name="UNSIGNED_RIGHT_SHIFT", is_token=true } },
+        { type="rule_reference", name="GREATER_THAN", is_token=true },
+      } },
+      line_number=610,
+    },
+    {
+      name="type_scan_token",
+      body={ type="alternation", choices={
+        { type="rule_reference", name="NAME", is_token=true },
+        { type="rule_reference", name="COMMA", is_token=true },
+        { type="rule_reference", name="DOT", is_token=true },
+        { type="rule_reference", name="PIPE", is_token=true },
+        { type="rule_reference", name="AMPERSAND", is_token=true },
+        { type="rule_reference", name="QUESTION", is_token=true },
+        { type="rule_reference", name="COLON", is_token=true },
+        { type="rule_reference", name="ARROW", is_token=true },
+        { type="rule_reference", name="ELLIPSIS", is_token=true },
+        { type="rule_reference", name="STRING", is_token=true },
+        { type="rule_reference", name="NUMBER", is_token=true },
+        { type="rule_reference", name="BIGINT", is_token=true },
+        { type="rule_reference", name="MINUS", is_token=true },
+        { type="rule_reference", name="TEMPLATE_NO_SUB", is_token=true },
+        { type="rule_reference", name="TEMPLATE_HEAD", is_token=true },
+        { type="rule_reference", name="TEMPLATE_MIDDLE", is_token=true },
+        { type="rule_reference", name="TEMPLATE_TAIL", is_token=true },
+        { type="literal", value="typeof" },
+        { type="literal", value="new" },
+        { type="literal", value="void" },
+        { type="literal", value="null" },
+        { type="literal", value="true" },
+        { type="literal", value="false" },
+        { type="literal", value="this" },
+        { type="literal", value="extends" },
+        { type="literal", value="in" },
+        { type="literal", value="import" },
+        { type="rule_reference", name="type_scan_group", is_token=false },
+      } },
+      line_number=615,
+    },
+    {
+      name="type_scan_group",
+      body={ type="alternation", choices={
+        { type="sequence", elements={
+          { type="rule_reference", name="LPAREN", is_token=true },
+          { type="repetition", element={ type="rule_reference", name="type_scan_group_token", is_token=false } },
+          { type="rule_reference", name="RPAREN", is_token=true },
+        } },
+        { type="sequence", elements={
+          { type="rule_reference", name="LBRACKET", is_token=true },
+          { type="repetition", element={ type="rule_reference", name="type_scan_group_token", is_token=false } },
+          { type="rule_reference", name="RBRACKET", is_token=true },
+        } },
+        { type="sequence", elements={
+          { type="rule_reference", name="LBRACE", is_token=true },
+          { type="repetition", element={ type="rule_reference", name="type_scan_group_token", is_token=false } },
+          { type="rule_reference", name="RBRACE", is_token=true },
+        } },
+      } },
+      line_number=626,
+    },
+    {
+      name="type_scan_group_token",
+      body={ type="alternation", choices={
+        { type="rule_reference", name="type_scan_token", is_token=false },
+        { type="rule_reference", name="LESS_THAN", is_token=true },
+        { type="rule_reference", name="type_scan_close", is_token=false },
+        { type="rule_reference", name="SEMICOLON", is_token=true },
+        { type="rule_reference", name="PLUS", is_token=true },
+      } },
+      line_number=630,
     },
     {
       name="new_expression",
@@ -1453,7 +1611,7 @@ local function parser_grammar()
           { type="rule_reference", name="new_expression", is_token=false },
         } },
       } },
-      line_number=542,
+      line_number=632,
     },
     {
       name="member_expression",
@@ -1464,6 +1622,10 @@ local function parser_grammar()
               { type="sequence", elements={
                 { type="rule_reference", name="DOT", is_token=true },
                 { type="rule_reference", name="NAME", is_token=true },
+              } },
+              { type="sequence", elements={
+                { type="rule_reference", name="DOT", is_token=true },
+                { type="rule_reference", name="reserved_word", is_token=false },
               } },
               { type="sequence", elements={
                 { type="rule_reference", name="DOT", is_token=true },
@@ -1480,12 +1642,19 @@ local function parser_grammar()
         { type="sequence", elements={
           { type="literal", value="new" },
           { type="rule_reference", name="member_expression", is_token=false },
+          { type="optional", element={ type="sequence", elements={
+              { type="positive_lookahead", element={ type="rule_reference", name="call_type_arguments_ahead", is_token=false } },
+              { type="rule_reference", name="type_arguments", is_token=false },
+            } } },
           { type="rule_reference", name="arguments", is_token=false },
         } },
         { type="sequence", elements={
           { type="literal", value="super" },
           { type="rule_reference", name="DOT", is_token=true },
-          { type="rule_reference", name="NAME", is_token=true },
+          { type="group", element={ type="alternation", choices={
+              { type="rule_reference", name="NAME", is_token=true },
+              { type="rule_reference", name="reserved_word", is_token=false },
+            } } },
         } },
         { type="sequence", elements={
           { type="literal", value="super" },
@@ -1499,7 +1668,7 @@ local function parser_grammar()
           { type="literal", value="target" },
         } },
       } },
-      line_number=545,
+      line_number=640,
     },
     {
       name="arguments",
@@ -1511,7 +1680,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="RPAREN", is_token=true },
       } },
-      line_number=553,
+      line_number=648,
     },
     {
       name="argument_list",
@@ -1528,7 +1697,7 @@ local function parser_grammar()
               } } },
           } } },
       } },
-      line_number=555,
+      line_number=650,
     },
     {
       name="spread_element",
@@ -1536,7 +1705,7 @@ local function parser_grammar()
         { type="rule_reference", name="ELLIPSIS", is_token=true },
         { type="rule_reference", name="assignment_expression", is_token=false },
       } },
-      line_number=558,
+      line_number=653,
     },
     {
       name="arrow_function",
@@ -1545,7 +1714,7 @@ local function parser_grammar()
         { type="rule_reference", name="ARROW", is_token=true },
         { type="rule_reference", name="concise_body", is_token=false },
       } },
-      line_number=560,
+      line_number=655,
     },
     {
       name="arrow_parameters",
@@ -1573,7 +1742,7 @@ local function parser_grammar()
             } } },
         } },
       } },
-      line_number=562,
+      line_number=657,
     },
     {
       name="concise_body",
@@ -1585,7 +1754,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=566,
+      line_number=661,
     },
     {
       name="primary_expression",
@@ -1614,7 +1783,7 @@ local function parser_grammar()
           { type="rule_reference", name="RPAREN", is_token=true },
         } },
       } },
-      line_number=569,
+      line_number=664,
     },
     {
       name="dynamic_import",
@@ -1632,7 +1801,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="RPAREN", is_token=true },
       } },
-      line_number=590,
+      line_number=685,
     },
     {
       name="import_meta",
@@ -1641,7 +1810,7 @@ local function parser_grammar()
         { type="rule_reference", name="DOT", is_token=true },
         { type="literal", value="meta" },
       } },
-      line_number=592,
+      line_number=687,
     },
     {
       name="array_literal",
@@ -1650,7 +1819,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="element_list", is_token=false } },
         { type="rule_reference", name="RBRACKET", is_token=true },
       } },
-      line_number=594,
+      line_number=689,
     },
     {
       name="element_list",
@@ -1667,7 +1836,7 @@ local function parser_grammar()
               } } },
           } } },
       } },
-      line_number=596,
+      line_number=691,
     },
     {
       name="object_literal",
@@ -1683,7 +1852,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=599,
+      line_number=694,
     },
     {
       name="property_definition",
@@ -1698,7 +1867,7 @@ local function parser_grammar()
         { type="rule_reference", name="async_method", is_token=false },
         { type="rule_reference", name="object_spread_property", is_token=false },
       } },
-      line_number=601,
+      line_number=696,
     },
     {
       name="object_spread_property",
@@ -1706,7 +1875,7 @@ local function parser_grammar()
         { type="rule_reference", name="ELLIPSIS", is_token=true },
         { type="rule_reference", name="assignment_expression", is_token=false },
       } },
-      line_number=607,
+      line_number=702,
     },
     {
       name="property_name",
@@ -1719,8 +1888,58 @@ local function parser_grammar()
           { type="rule_reference", name="assignment_expression", is_token=false },
           { type="rule_reference", name="RBRACKET", is_token=true },
         } },
+        { type="rule_reference", name="reserved_word", is_token=false },
       } },
-      line_number=609,
+      line_number=709,
+    },
+    {
+      name="reserved_word",
+      body={ type="sequence", elements={
+        { type="negative_lookahead", element={ type="rule_reference", name="STRING", is_token=true } },
+        { type="group", element={ type="alternation", choices={
+            { type="literal", value="break" },
+            { type="literal", value="case" },
+            { type="literal", value="catch" },
+            { type="literal", value="class" },
+            { type="literal", value="const" },
+            { type="literal", value="continue" },
+            { type="literal", value="debugger" },
+            { type="literal", value="default" },
+            { type="literal", value="delete" },
+            { type="literal", value="do" },
+            { type="literal", value="else" },
+            { type="literal", value="export" },
+            { type="literal", value="extends" },
+            { type="literal", value="finally" },
+            { type="literal", value="for" },
+            { type="literal", value="function" },
+            { type="literal", value="if" },
+            { type="literal", value="import" },
+            { type="literal", value="in" },
+            { type="literal", value="instanceof" },
+            { type="literal", value="let" },
+            { type="literal", value="new" },
+            { type="literal", value="return" },
+            { type="literal", value="super" },
+            { type="literal", value="switch" },
+            { type="literal", value="this" },
+            { type="literal", value="throw" },
+            { type="literal", value="try" },
+            { type="literal", value="typeof" },
+            { type="literal", value="var" },
+            { type="literal", value="void" },
+            { type="literal", value="while" },
+            { type="literal", value="with" },
+            { type="literal", value="yield" },
+            { type="literal", value="true" },
+            { type="literal", value="false" },
+            { type="literal", value="null" },
+            { type="literal", value="enum" },
+            { type="literal", value="async" },
+            { type="literal", value="await" },
+          } } },
+      } },
+      line_number=719,
     },
     {
       name="function_expression",
@@ -1739,7 +1958,7 @@ local function parser_grammar()
         { type="rule_reference", name="function_body", is_token=false },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=614,
+      line_number=728,
     },
     {
       name="method_definition",
@@ -1797,7 +2016,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=618,
+      line_number=732,
     },
     {
       name="template_literal",
@@ -1813,7 +2032,7 @@ local function parser_grammar()
           { type="rule_reference", name="TEMPLATE_TAIL", is_token=true },
         } },
       } },
-      line_number=627,
+      line_number=741,
     },
     {
       name="type_annotation",
@@ -1821,12 +2040,12 @@ local function parser_grammar()
         { type="rule_reference", name="COLON", is_token=true },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=634,
+      line_number=748,
     },
     {
       name="type_expression",
       body={ type="rule_reference", name="conditional_type", is_token=false },
-      line_number=636,
+      line_number=750,
     },
     {
       name="conditional_type",
@@ -1842,40 +2061,49 @@ local function parser_grammar()
         } },
         { type="rule_reference", name="union_type", is_token=false },
       } },
-      line_number=648,
+      line_number=762,
     },
     {
       name="union_type",
       body={ type="sequence", elements={
+        { type="optional", element={ type="rule_reference", name="PIPE", is_token=true } },
         { type="rule_reference", name="intersection_type", is_token=false },
         { type="repetition", element={ type="sequence", elements={
             { type="rule_reference", name="PIPE", is_token=true },
             { type="rule_reference", name="intersection_type", is_token=false },
           } } },
       } },
-      line_number=651,
+      line_number=771,
     },
     {
       name="intersection_type",
       body={ type="sequence", elements={
+        { type="optional", element={ type="rule_reference", name="AMPERSAND", is_token=true } },
         { type="rule_reference", name="array_type", is_token=false },
         { type="repetition", element={ type="sequence", elements={
             { type="rule_reference", name="AMPERSAND", is_token=true },
             { type="rule_reference", name="array_type", is_token=false },
           } } },
       } },
-      line_number=653,
+      line_number=773,
     },
     {
       name="array_type",
       body={ type="sequence", elements={
         { type="rule_reference", name="primary_type", is_token=false },
-        { type="repetition", element={ type="sequence", elements={
-            { type="rule_reference", name="LBRACKET", is_token=true },
-            { type="rule_reference", name="RBRACKET", is_token=true },
+        { type="repetition", element={ type="alternation", choices={
+            { type="sequence", elements={
+              { type="rule_reference", name="LBRACKET", is_token=true },
+              { type="rule_reference", name="RBRACKET", is_token=true },
+            } },
+            { type="sequence", elements={
+              { type="rule_reference", name="LBRACKET", is_token=true },
+              { type="rule_reference", name="type_expression", is_token=false },
+              { type="rule_reference", name="RBRACKET", is_token=true },
+            } },
           } } },
       } },
-      line_number=655,
+      line_number=777,
     },
     {
       name="primary_type",
@@ -1907,11 +2135,11 @@ local function parser_grammar()
         } },
         { type="rule_reference", name="type_reference", is_token=false },
         { type="rule_reference", name="literal_type", is_token=false },
+        { type="rule_reference", name="mapped_type", is_token=false },
         { type="rule_reference", name="object_type", is_token=false },
         { type="rule_reference", name="tuple_type", is_token=false },
         { type="rule_reference", name="function_type", is_token=false },
         { type="rule_reference", name="constructor_type", is_token=false },
-        { type="rule_reference", name="mapped_type", is_token=false },
         { type="rule_reference", name="template_literal_type", is_token=false },
         { type="sequence", elements={
           { type="rule_reference", name="LPAREN", is_token=true },
@@ -1919,7 +2147,7 @@ local function parser_grammar()
           { type="rule_reference", name="RPAREN", is_token=true },
         } },
       } },
-      line_number=664,
+      line_number=791,
     },
     {
       name="predefined_type",
@@ -1937,7 +2165,7 @@ local function parser_grammar()
         { type="literal", value="null" },
         { type="literal", value="unknown" },
       } },
-      line_number=680,
+      line_number=807,
     },
     {
       name="literal_type",
@@ -1948,7 +2176,7 @@ local function parser_grammar()
         { type="literal", value="true" },
         { type="literal", value="false" },
       } },
-      line_number=683,
+      line_number=810,
     },
     {
       name="type_reference",
@@ -1960,7 +2188,7 @@ local function parser_grammar()
           } } },
         { type="optional", element={ type="rule_reference", name="type_arguments", is_token=false } },
       } },
-      line_number=685,
+      line_number=812,
     },
     {
       name="type_arguments",
@@ -1969,7 +2197,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_argument_list", is_token=false },
         { type="rule_reference", name="GREATER_THAN", is_token=true },
       } },
-      line_number=686,
+      line_number=813,
     },
     {
       name="type_argument_list",
@@ -1980,7 +2208,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=687,
+      line_number=814,
     },
     {
       name="type_parameters",
@@ -1989,7 +2217,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_parameter_list", is_token=false },
         { type="rule_reference", name="GREATER_THAN", is_token=true },
       } },
-      line_number=689,
+      line_number=816,
     },
     {
       name="type_parameter_list",
@@ -2000,7 +2228,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_parameter", is_token=false },
           } } },
       } },
-      line_number=690,
+      line_number=817,
     },
     {
       name="type_parameter",
@@ -2024,7 +2252,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=691,
+      line_number=818,
     },
     {
       name="object_type",
@@ -2033,33 +2261,53 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="type_member", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=698,
+      line_number=829,
     },
     {
       name="type_member",
       body={ type="alternation", choices={
         { type="sequence", elements={
           { type="rule_reference", name="construct_signature", is_token=false },
-          { type="rule_reference", name="SEMICOLON", is_token=true },
+          { type="group", element={ type="alternation", choices={
+              { type="rule_reference", name="SEMICOLON", is_token=true },
+              { type="rule_reference", name="COMMA", is_token=true },
+              { type="positive_lookahead", element={ type="rule_reference", name="RBRACE", is_token=true } },
+            } } },
         } },
         { type="sequence", elements={
           { type="rule_reference", name="call_signature", is_token=false },
-          { type="rule_reference", name="SEMICOLON", is_token=true },
+          { type="group", element={ type="alternation", choices={
+              { type="rule_reference", name="SEMICOLON", is_token=true },
+              { type="rule_reference", name="COMMA", is_token=true },
+              { type="positive_lookahead", element={ type="rule_reference", name="RBRACE", is_token=true } },
+            } } },
         } },
         { type="sequence", elements={
           { type="rule_reference", name="index_signature", is_token=false },
-          { type="rule_reference", name="SEMICOLON", is_token=true },
+          { type="group", element={ type="alternation", choices={
+              { type="rule_reference", name="SEMICOLON", is_token=true },
+              { type="rule_reference", name="COMMA", is_token=true },
+              { type="positive_lookahead", element={ type="rule_reference", name="RBRACE", is_token=true } },
+            } } },
         } },
         { type="sequence", elements={
           { type="rule_reference", name="method_signature", is_token=false },
-          { type="rule_reference", name="SEMICOLON", is_token=true },
+          { type="group", element={ type="alternation", choices={
+              { type="rule_reference", name="SEMICOLON", is_token=true },
+              { type="rule_reference", name="COMMA", is_token=true },
+              { type="positive_lookahead", element={ type="rule_reference", name="RBRACE", is_token=true } },
+            } } },
         } },
         { type="sequence", elements={
           { type="rule_reference", name="property_signature", is_token=false },
-          { type="rule_reference", name="SEMICOLON", is_token=true },
+          { type="group", element={ type="alternation", choices={
+              { type="rule_reference", name="SEMICOLON", is_token=true },
+              { type="rule_reference", name="COMMA", is_token=true },
+              { type="positive_lookahead", element={ type="rule_reference", name="RBRACE", is_token=true } },
+            } } },
         } },
       } },
-      line_number=700,
+      line_number=831,
     },
     {
       name="property_signature",
@@ -2072,7 +2320,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=706,
+      line_number=837,
     },
     {
       name="index_signature",
@@ -2085,7 +2333,7 @@ local function parser_grammar()
         { type="rule_reference", name="COLON", is_token=true },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=708,
+      line_number=839,
     },
     {
       name="method_signature",
@@ -2101,7 +2349,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=710,
+      line_number=841,
     },
     {
       name="call_signature",
@@ -2115,7 +2363,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=713,
+      line_number=844,
     },
     {
       name="construct_signature",
@@ -2142,7 +2390,7 @@ local function parser_grammar()
             } } },
         } },
       } },
-      line_number=715,
+      line_number=846,
     },
     {
       name="tuple_type",
@@ -2151,7 +2399,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="tuple_element_list", is_token=false } },
         { type="rule_reference", name="RBRACKET", is_token=true },
       } },
-      line_number=729,
+      line_number=860,
     },
     {
       name="tuple_element_list",
@@ -2162,7 +2410,7 @@ local function parser_grammar()
             { type="rule_reference", name="tuple_element", is_token=false },
           } } },
       } },
-      line_number=730,
+      line_number=861,
     },
     {
       name="tuple_element",
@@ -2176,7 +2424,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_expression", is_token=false },
         { type="optional", element={ type="rule_reference", name="QUESTION", is_token=true } },
       } },
-      line_number=731,
+      line_number=862,
     },
     {
       name="function_type",
@@ -2188,7 +2436,7 @@ local function parser_grammar()
         { type="rule_reference", name="ARROW", is_token=true },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=737,
+      line_number=868,
     },
     {
       name="constructor_type",
@@ -2213,7 +2461,7 @@ local function parser_grammar()
           { type="rule_reference", name="type_expression", is_token=false },
         } },
       } },
-      line_number=739,
+      line_number=870,
     },
     {
       name="mapped_type",
@@ -2234,9 +2482,13 @@ local function parser_grammar()
             { type="rule_reference", name="COLON", is_token=true },
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
+        { type="optional", element={ type="alternation", choices={
+            { type="rule_reference", name="SEMICOLON", is_token=true },
+            { type="rule_reference", name="COMMA", is_token=true },
+          } } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=746,
+      line_number=878,
     },
     {
       name="readonly_modifier",
@@ -2251,7 +2503,7 @@ local function parser_grammar()
           { type="literal", value="readonly" },
         } },
       } },
-      line_number=750,
+      line_number=882,
     },
     {
       name="question_modifier",
@@ -2266,7 +2518,7 @@ local function parser_grammar()
           { type="rule_reference", name="QUESTION", is_token=true },
         } },
       } },
-      line_number=751,
+      line_number=883,
     },
     {
       name="template_literal_type",
@@ -2282,7 +2534,7 @@ local function parser_grammar()
           { type="rule_reference", name="TEMPLATE_TAIL", is_token=true },
         } },
       } },
-      line_number=757,
+      line_number=889,
     },
     {
       name="typed_parameter_list",
@@ -2303,7 +2555,7 @@ local function parser_grammar()
         } },
         { type="rule_reference", name="rest_typed_parameter", is_token=false },
       } },
-      line_number=767,
+      line_number=899,
     },
     {
       name="typed_parameter",
@@ -2329,7 +2581,7 @@ local function parser_grammar()
             { type="rule_reference", name="assignment_expression", is_token=false },
           } } },
       } },
-      line_number=770,
+      line_number=902,
     },
     {
       name="rest_typed_parameter",
@@ -2341,7 +2593,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=774,
+      line_number=906,
     },
     {
       name="interface_declaration",
@@ -2352,7 +2604,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="interface_heritage", is_token=false } },
         { type="rule_reference", name="object_type", is_token=false },
       } },
-      line_number=780,
+      line_number=912,
     },
     {
       name="interface_heritage",
@@ -2364,7 +2616,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_reference", is_token=false },
           } } },
       } },
-      line_number=782,
+      line_number=914,
     },
     {
       name="type_alias_declaration",
@@ -2376,7 +2628,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_expression", is_token=false },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=784,
+      line_number=916,
     },
     {
       name="enum_declaration",
@@ -2388,7 +2640,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="enum_body", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=786,
+      line_number=918,
     },
     {
       name="enum_body",
@@ -2400,7 +2652,7 @@ local function parser_grammar()
           } } },
         { type="optional", element={ type="rule_reference", name="COMMA", is_token=true } },
       } },
-      line_number=788,
+      line_number=920,
     },
     {
       name="enum_member",
@@ -2411,7 +2663,7 @@ local function parser_grammar()
             { type="rule_reference", name="assignment_expression", is_token=false },
           } } },
       } },
-      line_number=790,
+      line_number=922,
     },
     {
       name="namespace_declaration",
@@ -2425,7 +2677,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="namespace_element", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=792,
+      line_number=924,
     },
     {
       name="qualified_name",
@@ -2436,7 +2688,7 @@ local function parser_grammar()
             { type="rule_reference", name="NAME", is_token=true },
           } } },
       } },
-      line_number=794,
+      line_number=926,
     },
     {
       name="namespace_element",
@@ -2454,7 +2706,7 @@ local function parser_grammar()
         { type="rule_reference", name="export_namespace_element", is_token=false },
         { type="rule_reference", name="statement", is_token=false },
       } },
-      line_number=796,
+      line_number=928,
     },
     {
       name="export_assignment",
@@ -2464,7 +2716,7 @@ local function parser_grammar()
         { type="rule_reference", name="NAME", is_token=true },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=801,
+      line_number=933,
     },
     {
       name="export_namespace_element",
@@ -2481,7 +2733,7 @@ local function parser_grammar()
             { type="rule_reference", name="variable_statement", is_token=false },
           } } },
       } },
-      line_number=803,
+      line_number=935,
     },
     {
       name="ambient_declaration",
@@ -2489,7 +2741,7 @@ local function parser_grammar()
         { type="literal", value="declare" },
         { type="rule_reference", name="ambient_declaration_body", is_token=false },
       } },
-      line_number=807,
+      line_number=939,
     },
     {
       name="ambient_declaration_body",
@@ -2509,7 +2761,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=809,
+      line_number=941,
     },
     {
       name="ambient_module_declaration",
@@ -2520,7 +2772,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="namespace_element", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=814,
+      line_number=946,
     },
     {
       name="ambient_function_declaration",
@@ -2537,7 +2789,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=818,
+      line_number=950,
     },
     {
       name="ts_class_declaration",
@@ -2550,7 +2802,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="ts_class_heritage", is_token=false } },
         { type="rule_reference", name="ts_class_body", is_token=false },
       } },
-      line_number=834,
+      line_number=966,
     },
     {
       name="ts_class_expression",
@@ -2563,7 +2815,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="ts_class_heritage", is_token=false } },
         { type="rule_reference", name="ts_class_body", is_token=false },
       } },
-      line_number=837,
+      line_number=969,
     },
     {
       name="ts_class_modifiers",
@@ -2571,7 +2823,7 @@ local function parser_grammar()
         { type="literal", value="abstract" },
         { type="literal", value="declare" },
       } },
-      line_number=840,
+      line_number=972,
     },
     {
       name="ts_class_heritage",
@@ -2597,7 +2849,7 @@ local function parser_grammar()
             } } },
         } },
       } },
-      line_number=842,
+      line_number=974,
     },
     {
       name="ts_class_body",
@@ -2606,7 +2858,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="ts_class_element", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=845,
+      line_number=977,
     },
     {
       name="ts_class_element",
@@ -2615,7 +2867,7 @@ local function parser_grammar()
         { type="rule_reference", name="static_block", is_token=false },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=847,
+      line_number=979,
     },
     {
       name="ts_class_member",
@@ -2628,7 +2880,7 @@ local function parser_grammar()
         { type="rule_reference", name="ts_accessor_declaration", is_token=false },
         { type="rule_reference", name="index_signature", is_token=false },
       } },
-      line_number=851,
+      line_number=983,
     },
     {
       name="static_block",
@@ -2638,7 +2890,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="statement", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=859,
+      line_number=991,
     },
     {
       name="ts_private_field_declaration",
@@ -2655,7 +2907,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=861,
+      line_number=993,
     },
     {
       name="ts_private_method_declaration",
@@ -2716,7 +2968,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=865,
+      line_number=997,
     },
     {
       name="ts_constructor_declaration",
@@ -2734,7 +2986,7 @@ local function parser_grammar()
         { type="rule_reference", name="function_body", is_token=false },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=880,
+      line_number=1012,
     },
     {
       name="ts_constructor_params",
@@ -2752,7 +3004,7 @@ local function parser_grammar()
         } },
         { type="rule_reference", name="rest_typed_parameter", is_token=false },
       } },
-      line_number=884,
+      line_number=1016,
     },
     {
       name="ts_constructor_param",
@@ -2762,7 +3014,7 @@ local function parser_grammar()
         { type="optional", element={ type="literal", value="readonly" } },
         { type="rule_reference", name="typed_parameter", is_token=false },
       } },
-      line_number=887,
+      line_number=1019,
     },
     {
       name="accessibility_modifier",
@@ -2771,7 +3023,7 @@ local function parser_grammar()
         { type="literal", value="private" },
         { type="literal", value="protected" },
       } },
-      line_number=889,
+      line_number=1021,
     },
     {
       name="ts_method_declaration",
@@ -2780,7 +3032,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="ts_member_modifier", is_token=false } },
         { type="rule_reference", name="ts_method_body", is_token=false },
       } },
-      line_number=891,
+      line_number=1023,
     },
     {
       name="ts_member_modifier",
@@ -2794,7 +3046,7 @@ local function parser_grammar()
         { type="literal", value="override" },
         { type="literal", value="declare" },
       } },
-      line_number=893,
+      line_number=1025,
     },
     {
       name="ts_method_body",
@@ -2871,7 +3123,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=896,
+      line_number=1028,
     },
     {
       name="ts_property_declaration",
@@ -2890,7 +3142,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=910,
+      line_number=1042,
     },
     {
       name="ts_accessor_declaration",
@@ -2910,7 +3162,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=913,
+      line_number=1045,
     },
     {
       name="ts_as_expression",
@@ -2929,7 +3181,7 @@ local function parser_grammar()
               } } },
           } } },
       } },
-      line_number=922,
+      line_number=1054,
     },
     {
       name="ts_satisfies_expression",
@@ -2938,7 +3190,7 @@ local function parser_grammar()
         { type="literal", value="satisfies" },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=925,
+      line_number=1057,
     },
     {
       name="type_predicate",
@@ -2954,7 +3206,7 @@ local function parser_grammar()
           { type="rule_reference", name="NAME", is_token=true },
         } },
       } },
-      line_number=930,
+      line_number=1062,
     },
   }
   g.version = 0

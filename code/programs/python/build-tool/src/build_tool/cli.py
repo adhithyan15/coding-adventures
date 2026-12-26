@@ -112,7 +112,7 @@ SHARED_PREFIXES: list[str] = []
 
 
 def _toolchain_for_package_language(language: str) -> str:
-    if language == "wasm":
+    if language in {"wasm", "adj"}:
         return "rust"
     if language in {"csharp", "fsharp", "dotnet"}:
         return "dotnet"

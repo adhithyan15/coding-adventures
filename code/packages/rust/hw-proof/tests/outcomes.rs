@@ -132,6 +132,7 @@ fn a_solver_model_that_violates_its_own_formula_is_an_internal_error() {
         verdict: Verdict::Sat(vec![false; cnf.num_vars]),
         conflicts: 0,
         drat: None,
+        lrat: None,
     };
     let e = judge(&cnf, &out, &l).unwrap_err();
     assert!(matches!(e, Failure::Internal(_)), "{e}");
@@ -263,4 +264,62 @@ fn nothing_but_unsat_plus_an_accepted_proof_yields_rows() {
         assert!(!c.meaning().is_empty());
         assert_eq!(c.to_string(), c.as_str());
     }
+}
+
+#[test]
+fn a_tampered_lrat_is_rejected_with_hw04_even_when_the_drat_is_fine() {
+    let (l, cnf, out) = solved(4);
+    let lrat = out.lrat.clone().unwrap();
+    let lines: Vec<&str> = lrat.lines().collect();
+    assert!(lines.len() > 10);
+    let reject = |tampered: Option<String>, what: &str| {
+        let mut o = out.clone();
+        o.lrat = tampered;
+        let e = judge(&cnf, &o, &l).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw04), "{what}: {e}");
+        e.to_string()
+    };
+    // Dropped: the empty clause is never derived.
+    reject(
+        Some(lines[..lines.len() - 1].join("\n") + "\n"),
+        "no empty clause",
+    );
+    reject(Some(String::new()), "empty proof");
+    reject(Some("garbage\n".to_string()), "garbage");
+    reject(None, "missing");
+    // A corrupted hint: the first hint of the first lemma that is not a deletion is replaced by an
+    // id that does not exist.
+    let first = lines.iter().position(|l| !l.contains(" d ")).unwrap();
+    let mut toks: Vec<String> = lines[first].split(' ').map(str::to_string).collect();
+    let zero = toks.iter().position(|t| t == "0").unwrap();
+    toks[zero + 1] = "99999999".to_string();
+    let mut broken: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+    broken[first] = toks.join(" ");
+    let why = reject(Some(broken.join("\n") + "\n"), "corrupted hint");
+    assert!(why.contains("disagree"), "{why}");
+    // A corrupted clause: a flipped literal in a lemma.
+    let mut toks: Vec<String> = lines[first].split(' ').map(str::to_string).collect();
+    if toks[1] != "0" {
+        toks[1] = format!("-{}", toks[1]);
+        let mut flipped: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+        flipped[first] = toks.join(" ");
+        // Either this breaks the lemma's RUP check, or it still happens to hold; in the first case
+        // the verdict is HW04, in the second it must still be a pass.
+        let mut o = out.clone();
+        o.lrat = Some(flipped.join("\n") + "\n");
+        match judge(&cnf, &o, &l) {
+            Err(e) => assert_eq!(e.code(), Some(Code::Hw04)),
+            Ok(j) => assert!(matches!(j, Judged::Holds(_))),
+        }
+    }
+}
+
+#[test]
+fn an_lrat_for_a_different_formula_is_rejected() {
+    let (l, _, out) = solved(4);
+    let (_, other_cnf) = adder_obligation(3);
+    assert_eq!(
+        judge(&other_cnf, &out, &l).unwrap_err().code(),
+        Some(Code::Hw04)
+    );
 }

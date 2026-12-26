@@ -89,6 +89,9 @@ func handleLineG(text string, lineNo int, st *lineState) (rec *record, e *Error)
 		return &record{line: lineNo, pid: pid, exit: ex, spawnDropped: dropped}, nil
 
 	case "signal_line":
+		if e := phantomResumeBusy(st, pid); e != nil {
+			return nil, e
+		}
 		if p := pend[pid]; p != nil {
 			if p.dead {
 				return nil, incomplete(lineNo, reasonInterleaved)
@@ -102,7 +105,7 @@ func handleLineG(text string, lineNo int, st *lineState) (rec *record, e *Error)
 		// spelling).  Only a pending killed-at-entry call may be resumed by it,
 		// and only once.
 		p := pend[pid]
-		if p == nil || !p.dead || p.resumed {
+		if p == nil || !p.dead || p.resumed || p.phantomResume != 0 {
 			return nil, incomplete(lineNo, reasonUnmatched)
 		}
 		p.resumed = true
@@ -111,6 +114,9 @@ func handleLineG(text string, lineNo int, st *lineState) (rec *record, e *Error)
 	case "dead_line":
 		// See "A thread killed at syscall entry" in line.go.  Something already
 		// pending for the pid is the usual interleaving error.
+		if e := phantomResumeBusy(st, pid); e != nil {
+			return nil, e
+		}
 		if pend[pid] != nil {
 			return nil, incomplete(lineNo, reasonInterleaved)
 		}
@@ -121,15 +127,19 @@ func handleLineG(text string, lineNo int, st *lineState) (rec *record, e *Error)
 		// "<... NAME resumed>": the lexer matched exactly "<... " NAME " resumed>".
 		name := bt.Value[len("<... ") : len(bt.Value)-len(" resumed>")]
 		p := pend[pid]
-		if p == nil || p.name != name || p.dead {
+		if p == nil || p.name != name || p.dead || p.phantomResume != 0 {
 			return nil, incomplete(lineNo, reasonUnmatched)
 		}
-		st.clearPending(pid)
 		// Glue the half before "<unfinished ...>" to the text after the marker
 		// and read the whole call again, as one line.  Each half was already
 		// read on its own (the parse above), so no construct can span the seam:
 		// strace never splits a token (KILN04 section 4.9, table).
 		after := text[bt.Column-1+len(bt.Value):]
+		if phantomResume(st, pid, lineNo, p, after) {
+			// A resumed phantom execve (D33a): only its exit may follow.
+			return nil, nil
+		}
+		st.clearPending(pid)
 		if dyingResumeTail(after) {
 			// The task died inside the call: only its exit may follow (D35).
 			diedInCall(st, pid, p.line, p.name, p.prefix, p.args)
@@ -162,8 +172,17 @@ func handleLineG(text string, lineNo int, st *lineState) (rec *record, e *Error)
 		if r != "" {
 			return nil, incomplete(lineNo, r)
 		}
+		if e := phantomResumeBusy(st, pid); e != nil {
+			return nil, e
+		}
 		if pend[pid] != nil {
 			return nil, incomplete(lineNo, reasonInterleaved)
+		}
+		if !unfinished {
+			// The whole-line spelling of a resumed phantom execve (D33a).
+			if _, body, ok := parsePid(text); ok && phantomWhole(st, pid, lineNo, call, body) {
+				return nil, nil
+			}
 		}
 		if unfinished {
 			// A refused name is judged by its result, at the resumed half.

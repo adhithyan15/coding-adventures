@@ -35,14 +35,15 @@
 %
 % This is a native `table` (ADJ-TABLES RS-5, a TWO-column table like
 % `landforms.adj`'s own `landform_description`): each `row` lowers to a
-% ground relation `landform_secondary_feature(landform, feature)` carrying
-% the citation, so the lookup above is the ordinary SLD binding query — the
-% engine returns the secondary feature WITH its source, on the CPU, with
-% zero model calls, and abstains on mountain, whose own cited span states
-% ONLY the single descriptor already captured by the parent table, with no
-% second structural clause. `canyon` carries TWO rows in this table (its own
-% cited span states two distinct structural clauses — steep sides AND a
-% continuous slope at the bottom), so a forward recall on canyon is a
+% ground relation `landform_secondary_feature(landform, feature)` carrying the
+% provenance that row states in its own `{ … }` block, and the envelope's for
+% whatever the row does not state, so the lookup above is the ordinary SLD
+% binding query — the engine returns the secondary feature WITH its source, on
+% the CPU, with zero model calls, and abstains on mountain, whose own cited
+% span states ONLY the single descriptor already captured by the parent table,
+% with no second structural clause. `canyon` carries TWO rows in this table
+% (its own cited span states two distinct structural clauses — steep sides AND
+% a continuous slope at the bottom), so a forward recall on canyon is a
 % genuine multi-answer query, the established pattern this stdlib already
 % uses elsewhere (e.g. `geology/igneous-rock-type-eruption-location.adj`).
 %

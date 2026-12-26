@@ -101,7 +101,7 @@
     {
       "id": "package-manifest",
       "long": "package-manifest",
-      "description": "Optional path to a `mosaic-package.toml` that the current .mil/.mll and optional .msl belong to. When set, the backend's component-reference resolver auto-registers every name in `[components].exports` so the .mll can reference sibling components from the same package (e.g. Field referencing Input).",
+      "description": "Optional path to a `mosaic-package.toml` that the current .mil/.mll and optional .msl belong to. When set, the backend's component-reference resolver auto-registers every name in `[components].exports` so the .mll can reference sibling components from the same package (e.g. Field referencing Input). A manifest that cannot be read or parsed is an error.",
       "type": "string",
       "required": false
     },

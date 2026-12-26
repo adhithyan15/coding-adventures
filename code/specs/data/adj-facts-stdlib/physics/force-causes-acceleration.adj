@@ -64,6 +64,8 @@
 import "newton-laws.adj"
 import "forces.adj"
 
+% NOTE (#15199): `word-families.adj`, named in comments here
+% has since been deleted; see git history.
 rule { head: force_causes_acceleration($Force, $Example)
        when: force_example($Force, $Example), newton_law(2, force)
        source "The acceleration of an object depends on the mass of the object and the amount of force applied."

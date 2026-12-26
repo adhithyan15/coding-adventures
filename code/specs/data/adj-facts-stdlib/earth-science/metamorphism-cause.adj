@@ -14,10 +14,11 @@
 %     ? metamorphism_cause(heat, $Effect)   % denser_more_compact_rock
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `metamorphism_cause(cause, effect)` carrying the USGS citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the
-% effect WITH its source, on the CPU, with zero model calls. It abstains on
-% anything the source does not name as a cause of metamorphism.
+% `metamorphism_cause(cause, effect)` carrying the provenance that row states
+% in its own `{ … }` block, and the envelope's for whatever the row does not
+% state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the effect WITH its source, on the CPU, with zero model calls. It
+% abstains on anything the source does not name as a cause of metamorphism.
 %
 % The three causes and their shared effect, as a truth table:
 %

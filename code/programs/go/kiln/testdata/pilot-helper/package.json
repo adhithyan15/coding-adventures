@@ -1,0 +1,12 @@
+{
+  "name": "@coding-adventures/pilot-helper",
+  "version": "0.1.0",
+  "description": "A sibling dependency for the Kiln pilot's tests",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

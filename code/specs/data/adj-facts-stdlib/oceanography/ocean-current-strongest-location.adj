@@ -13,9 +13,9 @@
 % WHERE the SAME already-cited NOAA "What is a current?" page states
 % tidal currents are strongest, decoded from a clause already sitting
 % unused inside `ocean-current-drivers.adj`'s own header truth table --
-% no new WebFetch. That table's schema has room for only the DRIVER; the
-% already-quoted tidal-currents sentence also carries a location fact
-% that never made it into a row:
+% copied, not re-checked against the page at authoring. That table's schema has
+% room for only the DRIVER; the already-quoted tidal-currents sentence also
+% carries a location fact that never made it into a row:
 %
 %   tidal_currents → near_the_shore_and_in_bays_and_estuaries_along_the_coast
 %     "Tides create a current in the oceans, which are strongest near the
@@ -60,10 +60,10 @@
 % Provenance: reproduces, byte-for-byte, the SAME tidal-currents span
 % already quoted inside `ocean-current-drivers.adj`'s own
 % header/provenance section (and already carried, verbatim, as that
-% table's own `source` field for the tidal_currents row) -- no new
-% WebFetch, only a different schema decoding a part of that
-% already-verified quote. `trust authoritative` -- the same tier the
-% parent table already carries for this row (a primary U.S. government
+% table's own `source` field for the tidal_currents row) -- copied and not
+% re-checked against the page at authoring; only the schema differs, decoding a
+% part of that already-verified quote. `trust authoritative` -- the same tier
+% the parent table already carries for this row (a primary U.S. government
 % .gov source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)

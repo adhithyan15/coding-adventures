@@ -177,6 +177,11 @@ type Trace struct {
 	// `= ? ERESTARTNOINTR` and were accepted as having created nothing (D50,
 	// restartedSpawn).  A census counter only: nothing reads it for a verdict.
 	RestartedSpawns int
+	// RestartedExecs counts the execve and execveat attempts that ended
+	// `= ? ERESTARTSYS` and were dropped because the same pid's next call was
+	// their byte-identical restart (D52, restartedExec).  A census counter
+	// only: nothing reads it for a verdict.
+	RestartedExecs int
 	// BareOpens counts the successful read-only open and openat calls with no
 	// descriptor annotation that were accepted (D50, bareReadOnlyOpen).  A
 	// census counter only.
@@ -249,6 +254,21 @@ type proc struct {
 	startLine int    // the line of that "<unfinished ...>" marker
 	hasStart  bool
 	grp       helperGroup
+	// restart is an exec attempt that ended `= ? ERESTARTSYS` and is waiting
+	// for its restart (D52): the pid's next record must be that very call.
+	restart *restartWait
+	// restartFrom is the start line of the first attempt of a matched restart
+	// chain, handed from apply to call for the restart's own record (0: none).
+	restartFrom int
+}
+
+// restartWait is what D52 remembers about an interrupted exec attempt until the
+// pid's next record shows whether it was restarted.
+type restartWait struct {
+	name  string   // execve or execveat
+	args  []string // the argument texts, compared byte for byte
+	line  int      // where the attempt completed: a refusal is reported here
+	start int      // where the FIRST attempt of the chain started
 }
 
 // helperGroup says which part of the sandbox helper a process belongs to.
@@ -287,8 +307,9 @@ type Options struct {
 	// execs successfully, the first exec must be of HelperExe (else
 	// helper-exe) and a later one is helper-activity.  It may make exactly one
 	// non-thread spawn (a second is helper-spawn); after that only ignored-class
-	// calls are allowed (else helper-activity).  Before the spawn its calls are
-	// setup and are discarded.
+	// calls and the Go runtime's own thread creation (a clone, never a clone3:
+	// D51, isRuntimeThread) are allowed (else helper-activity).  Before the spawn its calls are setup and
+	// are discarded.
 	//
 	// Init group: the setup window lasts until the init child's first successful
 	// exec of a path other than HelperExe; THAT exec is the step.  Inside the
@@ -935,6 +956,9 @@ func (m *model) apply(rec *record) *Error {
 	if e != nil {
 		return e
 	}
+	if e := m.awaitRestart(p, rec); e != nil {
+		return e
+	}
 	if rec.exit != nil {
 		if p.exited {
 			return incomplete(rec.line, reasonDuplicateExit)
@@ -951,12 +975,14 @@ func (m *model) apply(rec *record) *Error {
 	}
 	// D33: a phantom execve line was accepted in pass 1 against this exec; it
 	// is sound only if its thread was torn down by this very exec, so it must
-	// be in the same thread group.  Otherwise refuse at the ghost's line.
+	// be in the same thread group.  Otherwise refuse as the trace was refused
+	// without the rule (ghost.miss): at the ghost's line, or for a D33a ghost
+	// result at its resume.
 	if len(rec.ghosts) > 0 {
 		owner := m.threadGroupOf(rec.pid)
 		for _, g := range rec.ghosts {
 			if m.threadGroupOf(g.pid) != owner {
-				return incomplete(g.line, reasonUnresumed)
+				return g.miss()
 			}
 		}
 	}
@@ -1036,7 +1062,8 @@ func (m *model) apply(rec *record) *Error {
 			if inWindow {
 				if c.name == "clone3" && c.ret.ok() {
 					// A clone3 of the init's window is tolerated like clone
-					// (the Go runtime makes its threads with it), and tracked
+					// (the Go runtime itself uses clone, but forkExec and C
+					// libraries may use clone3), and tracked
 					// like clone: threads only, never a second process.
 					child := c.ret.pid()
 					if !hasFlag(m.spawns[child].flags, "CLONE_THREAD") {
@@ -1084,7 +1111,9 @@ func (m *model) apply(rec *record) *Error {
 // looks exactly like that) and is kept.
 func (m *model) windowFilter(p *proc, rec *record, evs []Event) ([]Event, *Error) {
 	c := rec.call
-	if !isExecName(c.name) {
+	if !isExecName(c.name) || len(evs) == 0 {
+		// No event: not an exec, or an exec attempt the kernel restarted
+		// (D52), whose restart is the call this filter will judge.
 		return nil, nil
 	}
 	ev := evs[0]
@@ -1113,6 +1142,45 @@ func (m *model) windowFilter(p *proc, rec *record, evs []Event) ([]Event, *Error
 	return evs, nil
 }
 
+// awaitRestart is the second half of KILN04 D52.  When p's last exec attempt
+// ended `= ? ERESTARTSYS` (restartedExec), the pid's next record must be the
+// restart: a completed call with the same name and byte-identical argument
+// texts.  The start marker of a split restart carries no call and is let
+// through; signal lines and ignored-class calls never reach pass 2.  Anything
+// else (another call, the start of exit or exit_group, the pid's exit line) is
+// refused `result` at the attempt's own line.  The end of the trace needs no
+// check here: finish requires every process to have exited, and the exit line
+// is a record that comes through this function.
+//
+// A matched restart hands the chain's first start line to call (restartFrom),
+// which widens the restart's interval to cover the attempts.
+func (m *model) awaitRestart(p *proc, rec *record) *Error {
+	w := p.restart
+	if w == nil || rec.start {
+		return nil
+	}
+	p.restart = nil
+	if rec.call == nil || rec.exitCall || rec.call.name != w.name || !sameTexts(rec.call.args, w.args) {
+		return withCall(incomplete(w.line, reasonResult), w.name)
+	}
+	p.restartFrom = w.start
+	return nil
+}
+
+// sameTexts reports whether two argument lists are equal, item for item and
+// byte for byte.
+func sameTexts(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // withCall names the closed-table call a refusal was raised for (Error.Call).
 func withCall(e *Error, name string) *Error {
 	if SyscallClass(name) != "" {
@@ -1130,8 +1198,14 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 	c := rec.call
 	if m.rootSpawn {
 		// After the init child exists the root may only wait (ignored calls,
-		// which pass 1 has already dropped).
-		return incomplete(rec.line, reasonHelperActivity)
+		// which pass 1 has already dropped), with one exception: its runtime
+		// may start another thread (D51).  The thread is tracked like any
+		// other root-group task, so whatever IT calls is judged right here.
+		if !isRuntimeThread(c) {
+			return incomplete(rec.line, reasonHelperActivity)
+		}
+		_, e := m.get(c.ret.pid(), rec.line-1)
+		return e
 	}
 	switch {
 	case isSpawn(c.name) && c.ret.ok():
@@ -1157,6 +1231,61 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 		m.trace.RootExecArgv = evs[0].Argv
 	}
 	return nil
+}
+
+// isRuntimeThread reports whether a completed call is a thread creation that
+// the helper root may make after it has spawned the init child (KILN04 D51).
+//
+// The helper is a Go program.  Its scheduler starts an OS thread whenever it
+// has work and no idle thread, and nothing can forbid that: warming threads
+// before the spawn only makes it rarer.  On a loaded machine it happens.
+//
+// The exception is exactly as wide as that needs:
+//
+//	call                          verdict
+//	clone, runtime flags          allowed: a task in the same process, and every
+//	                              later call of it is judged by the root rule
+//	clone3                        refused: the runtime never uses it
+//	fork, vfork, any other name   refused: a second process, or not a creation
+//	flags: see runtimeThreadFlags
+//	failed, or result unknown     refused: nothing healthy fails to make a thread
+func isRuntimeThread(c *rawCall) bool {
+	if c.name != "clone" || !c.ret.ok() {
+		return false
+	}
+	flags, _, reason := analyzeClone(c.args)
+	return runtimeThreadFlags(flags, reason)
+}
+
+// runtimeThreadTokens is the closed set of flags the Go runtime makes a thread
+// with on linux/amd64: cloneFlags in runtime/os_linux.go (all newosproc passes),
+// and CLONE_SETTLS, which runtime.clone (sys_linux_amd64.s) adds when the
+// thread has an m.  The root group is our own Go helper, so nothing else has a
+// reason to be there: UNTRACED (strace -f could not follow it), NEW* (setup,
+// not a thread), PTRACE, PARENT, VFORK, PIDFD, INTO_CGROUP and the rest are
+// refused by not being listed.
+var runtimeThreadTokens = map[string]bool{
+	"CLONE_VM": true, "CLONE_FS": true, "CLONE_FILES": true, "CLONE_SIGHAND": true,
+	"CLONE_SYSVSEM": true, "CLONE_THREAD": true, "CLONE_SETTLS": true,
+}
+
+// runtimeThreadFlags judges what analyzeClone made of a clone's flags:
+//
+//   - its own refusal stands (buildSpawns lets the root group off it, because
+//     before the spawn the root may unshare namespaces);
+//   - VM, SIGHAND and THREAD must all be there: together they say "another
+//     thread of this very process";
+//   - and every token must be one the runtime uses.
+func runtimeThreadFlags(flags, reason string) bool {
+	if reason != "" || !hasFlag(flags, "CLONE_VM") || !hasFlag(flags, "CLONE_SIGHAND") || !hasFlag(flags, "CLONE_THREAD") {
+		return false
+	}
+	for _, tok := range strings.Split(flags, "|") {
+		if !runtimeThreadTokens[strings.TrimSpace(tok)] {
+			return false
+		}
+	}
+	return true
 }
 
 // finish checks completeness: every pid that exists (seen, or returned by a
@@ -1312,6 +1441,28 @@ func (m *model) call(p *proc, rec *record) ([]Event, *Error) {
 	if shortMknod(c) {
 		return fail(reasonArity) // a device node always prints its dev (D44)
 	}
+	// D52: the first attempt's start, when this record is the restart of an
+	// exec the kernel interrupted.  Spent here whatever the record turns out to
+	// be (awaitRestart sets it only for the matching call).
+	restartFrom := p.restartFrom
+	p.restartFrom = 0
+	if c.ret.unknown && restartedExec(c, ent) {
+		// D52.  No event: the attempt either never ran (the exec listener's
+		// wait was interrupted) or stopped before the point of no return, and
+		// its restart, required by awaitRestart, names the same files.  The
+		// chain keeps the earliest start.
+		start := rec.line
+		if rec.split && p.hasStart {
+			start = p.startLine
+		}
+		if restartFrom > 0 && restartFrom < start {
+			start = restartFrom
+		}
+		p.hasStart = false
+		p.restart = &restartWait{name: c.name, args: append([]string(nil), c.args...), line: rec.line, start: start}
+		m.trace.RestartedExecs++
+		return nil, nil
+	}
 	if c.ret.unknown {
 		if !restartedSpawnCheck(c, ent) {
 			return fail(reasonResult)
@@ -1328,6 +1479,12 @@ func (m *model) call(p *proc, rec *record) ([]Event, *Error) {
 	cwdAtCall, startLine := p.cwd.path, rec.line
 	if rec.split && p.hasStart {
 		cwdAtCall, startLine = p.startCwd, p.startLine
+	}
+	if restartFrom > 0 && restartFrom < startLine {
+		// D52: the restart and the attempts before it are judged as one call,
+		// so its interval (StartLine, and the D46 overlap check below) runs
+		// from the first attempt's start.  Wider is stricter.
+		startLine = restartFrom
 	}
 	p.hasStart = false
 	ev := Event{Line: rec.line, StartLine: startLine, Pid: rec.pid, Syscall: c.name, Kind: ent.kind, Cwd: cwdAtCall, Result: toResult(c.ret)}
@@ -1547,6 +1704,35 @@ func restartedSpawn(c *rawCall, ent entry) bool {
 		return cloneOnlyForbiddenFree(c.args)
 	}
 	return false
+}
+
+// restartedExec is the first half of KILN04 D52: an execve or execveat whose
+// result is exactly `?` with the errno name ERESTARTSYS.
+//
+// Where that comes from.  The sandbox's exec listener (D48) holds every exec at
+// syscall entry until the supervisor answers.  Before the supervisor has
+// RECEIVED the notification the kernel waits interruptibly, even with
+// SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV (kernel/seccomp.c,
+// should_sleep_killable: killable only from SECCOMP_NOTIFY_SENT on), so any
+// signal, such as the Go runtime's preemption SIGURG, ends the wait with
+// -ERESTARTSYS and the call is SKIPPED: nothing was looked up, read or run.
+// The signal code then restarts it (no handler, or SA_RESTART) or returns
+// EINTR.  The exec code itself never returns ERESTARTSYS, but a filesystem's
+// open or read might, before the point of no return.
+//
+// Why dropping it is sound.  The attempt makes no event; awaitRestart then
+// requires the pid's next call to be the same call with the same argument
+// bytes, and call judges that restart with its interval widened to the first
+// attempt's start.  So whatever an attempt could have looked at, the restart
+// names and the classifier observes, and a sharer's chdir anywhere in between
+// is a cwd-race.  An attempt that is not restarted is refused.
+//
+// What stays refused: ERESTARTSYS on any other call, any other ERESTART* name
+// on an exec (ERESTARTNOINTR from the cred_guard_mutex has not been seen), a
+// bare `?` and `? <unavailable>` (the task may have died inside the exec).
+func restartedExec(c *rawCall, ent entry) bool {
+	return ent.role == roleExec && c.ret.unknown && c.ret.errno == "ERESTARTSYS" && c.ret.spaced &&
+		!c.ret.unavailable && !c.ret.hasVal && !c.ret.hasAnn
 }
 
 // cloneOnlyForbiddenFree says every token of the clone's flags= is in

@@ -172,7 +172,7 @@ defmodule BuildTool.ToolchainDetection do
 
   defp toolchain_for_language(language) do
     case language do
-      "wasm" -> {:ok, "rust"}
+      lang when lang in ["wasm", "adj"] -> {:ok, "rust"}
       lang when lang in ["c", "cpp"] -> {:ok, "cpp"}
       lang when lang in ["csharp", "fsharp", "dotnet"] -> {:ok, "dotnet"}
       lang -> if MapSet.member?(@canonical_toolchain_set, lang), do: {:ok, lang}, else: :error

@@ -32,10 +32,16 @@
  * * Malformed JSON to `Graph` constructor.
  */
 
-import { describe, it, expect } from "vitest";
+import { join, resolve } from "node:path";
+
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
   Runtime,
+  addonCandidates,
+  createAddonLoader,
+  type AddonHost,
+  type MatrixRustNapi,
   graphRoundTripJson,
   runGraphOnCpu,
 } from "../src/index.js";
@@ -251,5 +257,160 @@ describe("runGraphOnCpu (Phase 2 JSON envelope)", () => {
 
   it("throws on envelope missing the graph field", () => {
     expect(() => runGraphOnCpu(JSON.stringify({ inputs: [] }))).toThrow();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Addon resolution, against fake hosts
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** An object with exactly the members the wrapper requires of the addon. */
+function wellShapedAddon(): Record<string, unknown> {
+  return {
+    graphRoundTripJson: (json: string) => json,
+    runGraphOnCpu: (json: string) => json,
+    Graph: Object.assign(function Graph() {}, { fromJson() {} }),
+    Runtime: Object.assign(function Runtime() {}, { create() {} }),
+  };
+}
+
+/** A host over an in-memory set of files, recording what was asked of it. */
+function fakeHost(present: string[], ...exported: unknown[]) {
+  // Rest argument, not a default: `undefined` is one of the hostile exports.
+  const addon = exported.length > 0 ? exported[0] : wellShapedAddon();
+  const probed: string[] = [];
+  const loaded: string[] = [];
+  const host: AddonHost = {
+    exists(path) {
+      probed.push(path);
+      return present.includes(path);
+    },
+    load(path) {
+      loaded.push(path);
+      return addon as MatrixRustNapi;
+    },
+  };
+  return { host, probed, loaded, addon };
+}
+
+describe("createAddonLoader", () => {
+  it("loads the first candidate that exists, once", () => {
+    const fake = fakeHost(["/b", "/c"]);
+    const load = createAddonLoader(fake.host, ["/a", "/b", "/c"]);
+
+    expect(load()).toBe(fake.addon);
+    expect(load()).toBe(fake.addon);
+    expect(fake.loaded).toEqual(["/b"]);
+  });
+
+  it("does not touch the host until asked", () => {
+    const fake = fakeHost(["/a"]);
+    createAddonLoader(fake.host, ["/a"]);
+    expect(fake.probed).toEqual([]);
+    expect(fake.loaded).toEqual([]);
+  });
+
+  it("CWE-703: names every candidate when the addon is missing, and retries later", () => {
+    const present: string[] = [];
+    const fake = fakeHost(present);
+    const load = createAddonLoader(fake.host, ["/x/one.node", "/y/two.node"]);
+
+    expect(load).toThrow("/x/one.node");
+    expect(load).toThrow("/y/two.node");
+    expect(fake.loaded).toEqual([]);
+
+    present.push("/y/two.node");
+    expect(load()).toBe(fake.addon);
+  });
+
+  it("CWE-703: reports which file failed when loading throws, and does not memoise it", () => {
+    const boom = new Error("invalid ELF header");
+    const addon = wellShapedAddon();
+    let failures = 1;
+    const load = createAddonLoader(
+      {
+        exists: () => true,
+        load() {
+          if (failures-- > 0) throw boom;
+          return addon as unknown as MatrixRustNapi;
+        },
+      },
+      ["/pkg/m.node"],
+    );
+
+    let caught: unknown;
+    try {
+      load();
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as Error).message).toContain("/pkg/m.node");
+    expect((caught as Error).cause).toBe(boom);
+    expect(load()).toBe(addon);
+  });
+
+  it("CWE-703: lets a failing existence probe surface instead of loading blindly", () => {
+    const fake = fakeHost([]);
+    const load = createAddonLoader(
+      {
+        exists() {
+          throw new Error("EACCES");
+        },
+        load: fake.host.load,
+      },
+      ["/pkg/m.node"],
+    );
+    expect(load).toThrow("EACCES");
+    expect(fake.loaded).toEqual([]);
+  });
+
+  it("CWE-20: rejects an export of the wrong shape and never memoises it", () => {
+    const good = wellShapedAddon();
+    const hostile: [unknown, string][] = [
+      [undefined, "graphRoundTripJson"],
+      [null, "runGraphOnCpu"],
+      [42, "Graph"],
+      [{}, "Runtime"],
+      [{ ...good, runGraphOnCpu: "not a function" }, "runGraphOnCpu"],
+      [{ ...good, Graph: {} }, "Graph"],
+      [{ ...good, Graph: function Graph() {} }, "Graph.fromJson"],
+      [{ ...good, Runtime: function Runtime() {} }, "Runtime.create"],
+    ];
+    for (const [exported, named] of hostile) {
+      const fake = fakeHost(["/m.node"], exported);
+      const load = createAddonLoader(fake.host, ["/m.node"]);
+      expect(load).toThrow(named);
+      expect(load).toThrow("is not the matrix_rust_napi addon");
+      expect(fake.loaded).toHaveLength(2);
+    }
+  });
+});
+
+describe("addon search path", () => {
+  // `addonCandidates` answers in the host's own path format (drive letter and
+  // backslashes on Windows), so build the fixtures with `node:path` too.
+  const installed = resolve("/app/node_modules/@coding-adventures/matrix-rust-napi");
+
+  it("CWE-427: probes only inside its own package", () => {
+    expect(addonCandidates(join(installed, "src"))).toEqual([
+      join(installed, "matrix_rust_napi.node"),
+    ]);
+  });
+
+  it("CWE-427: never loads an addon planted by a package named `rust`", () => {
+    const planted = resolve("/app/node_modules/rust/matrix-rust-napi/matrix_rust_napi.node");
+    const fake = fakeHost([planted]);
+    const load = createAddonLoader(fake.host, addonCandidates(join(installed, "src")));
+
+    expect(load).toThrow("not found");
+    expect(fake.probed.includes(planted)).toBe(false);
+    expect(fake.loaded).toEqual([]);
+  });
+});
+
+describe("Graph and Runtime facades", () => {
+  it("expose only their static constructor", () => {
+    expect((Graph as unknown as Record<string, unknown>).nothing).toBeUndefined();
+    expect((Runtime as unknown as Record<string, unknown>).nothing).toBeUndefined();
   });
 });

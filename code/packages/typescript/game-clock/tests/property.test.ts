@@ -148,7 +148,7 @@ test(`seeded GAME10 properties: seed=0x${PROPERTY_SEED.toString(16)}, cases=${PR
   let generated = 0;
   const verdict = checkProperty<GeneratedFrame>(
     PROPERTY_SEED,
-    { numTests: PROPERTY_CASES, maxShrinkSteps: 128, isCi: false },
+    { numTests: PROPERTY_CASES, maxShrinkSteps: 128 },
     (rng) => {
       const stratum = generated % 8;
       generated += 1;

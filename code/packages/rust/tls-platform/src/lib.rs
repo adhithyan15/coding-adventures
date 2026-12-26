@@ -239,6 +239,29 @@ impl RustlsConnector {
         self.connect_tcp_stream_with_server_name(endpoint, stream, config, None)
     }
 
+    /// Run the handshake over a byte stream the caller has already connected
+    /// and wrapped, and return the secured stream.
+    ///
+    /// Use this when every socket call must be supervised, for example to
+    /// enforce a deadline across the whole exchange: a per-read timeout does
+    /// not stop a peer that sends one byte at a time. The handshake and all
+    /// later I/O go through `stream`, so its `read` and `write` see each call.
+    ///
+    /// The caller owns the socket, so `config`'s timeouts are **not** applied.
+    /// As with [`TlsConnector::connect_addr`], the endpoint's server name is
+    /// authoritative over `config.server_name`.
+    pub fn handshake_over<S: Read + Write>(
+        &self,
+        endpoint: TlsEndpoint,
+        mut stream: S,
+        config: &TlsConfig,
+    ) -> Result<TlsOverStream<S>, TlsError> {
+        let connection = handshake(&endpoint, &mut stream, config, Some(&endpoint.server_name))?;
+        Ok(TlsOverStream {
+            stream: StreamOwned::new(connection, stream),
+        })
+    }
+
     fn connect_tcp_stream_with_server_name(
         &self,
         endpoint: TlsEndpoint,
@@ -252,28 +275,7 @@ impl RustlsConnector {
             Some(config.handshake_timeout),
         )?;
 
-        let rustls_config = rustls_config(config)?;
-        let sni = selected_server_name(&endpoint, config, reviewed_server_name);
-        let server_name = server_name_for_rustls(sni)?;
-        let mut connection =
-            ClientConnection::new(Arc::new(rustls_config), server_name).map_err(|source| {
-                TlsError::HandshakeFailed {
-                    message: source.to_string(),
-                    alert: None,
-                }
-            })?;
-
-        while connection.is_handshaking() {
-            let (read, written) = connection
-                .complete_io(&mut stream)
-                .map_err(|source| map_handshake_io(source, config))?;
-            if read == 0 && written == 0 && connection.is_handshaking() {
-                return Err(TlsError::HandshakeFailed {
-                    message: "handshake stalled without I/O progress".to_string(),
-                    alert: None,
-                });
-            }
-        }
+        let connection = handshake(&endpoint, &mut stream, config, reviewed_server_name)?;
 
         apply_timeouts(&stream, config.read_timeout, config.write_timeout)?;
 
@@ -282,6 +284,68 @@ impl RustlsConnector {
             stream: StreamOwned::new(connection, stream),
             summary,
         })
+    }
+}
+
+/// Drive a client handshake to completion over `stream`.
+fn handshake<S: Read + Write>(
+    endpoint: &TlsEndpoint,
+    stream: &mut S,
+    config: &TlsConfig,
+    reviewed_server_name: Option<&str>,
+) -> Result<ClientConnection, TlsError> {
+    let rustls_config = rustls_config(config)?;
+    let sni = selected_server_name(endpoint, config, reviewed_server_name);
+    let server_name = server_name_for_rustls(sni)?;
+    let mut connection =
+        ClientConnection::new(Arc::new(rustls_config), server_name).map_err(|source| {
+            TlsError::HandshakeFailed {
+                message: source.to_string(),
+                alert: None,
+            }
+        })?;
+
+    while connection.is_handshaking() {
+        let (read, written) = connection
+            .complete_io(stream)
+            .map_err(|source| map_handshake_io(source, config))?;
+        if read == 0 && written == 0 && connection.is_handshaking() {
+            return Err(TlsError::HandshakeFailed {
+                message: "handshake stalled without I/O progress".to_string(),
+                alert: None,
+            });
+        }
+    }
+    Ok(connection)
+}
+
+/// A secured stream over a caller-supplied transport, from
+/// [`RustlsConnector::handshake_over`].
+pub struct TlsOverStream<S: Read + Write> {
+    stream: StreamOwned<ClientConnection, S>,
+}
+
+impl<S: Read + Write> TlsOverStream<S> {
+    /// The wrapped transport, for example to change its per-call limits once
+    /// the handshake is over.
+    pub fn get_mut(&mut self) -> &mut S {
+        &mut self.stream.sock
+    }
+}
+
+impl<S: Read + Write> Read for TlsOverStream<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.stream.read(buf)
+    }
+}
+
+impl<S: Read + Write> Write for TlsOverStream<S> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 
@@ -802,6 +866,69 @@ mod tests {
         let connection = connector.connect_addr("camera.lan", address, &config);
 
         assert!(connection.is_ok());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn handshake_over_routes_every_byte_through_the_callers_stream() {
+        // Counts calls, so the test can tell the handshake and the later I/O
+        // both went through the wrapper a caller would put a deadline in.
+        struct Counting(TcpStream, usize, usize);
+        impl Read for Counting {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.1 += 1;
+                self.0.read(buf)
+            }
+        }
+        impl Write for Counting {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.2 += 1;
+                self.0.write(buf)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.0.flush()
+            }
+        }
+
+        let certified = generate_simple_self_signed(vec!["camera.lan".to_string()]).unwrap();
+        let certificate = certified.cert.der().clone();
+        let private_key =
+            rustls::pki_types::PrivateKeyDer::Pkcs8(certified.key_pair.serialize_der().into());
+        let server_config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate.clone()], private_key)
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let connection = rustls::ServerConnection::new(Arc::new(server_config)).unwrap();
+            let mut tls = StreamOwned::new(connection, stream);
+            let mut request = [0_u8; 4];
+            tls.read_exact(&mut request).unwrap();
+            tls.write_all(b"pong").unwrap();
+            tls.flush().unwrap();
+        });
+
+        let config = TlsConfig {
+            root_store: RootStore::Custom(vec![certificate.as_ref().to_vec()]),
+            server_name: Some("attacker.invalid".to_string()),
+            ..TlsConfig::https_default()
+        };
+        let endpoint = TlsEndpoint::new("camera.lan", address.port()).unwrap();
+        let stream = Counting(TcpStream::connect(address).unwrap(), 0, 0);
+        let mut tls = RustlsConnector
+            .handshake_over(endpoint, stream, &config)
+            .unwrap();
+        let (reads, writes) = (tls.get_mut().1, tls.get_mut().2);
+        assert!(reads > 0 && writes > 0, "the handshake used the wrapper");
+
+        tls.write_all(b"ping").unwrap();
+        tls.flush().unwrap();
+        let mut reply = [0_u8; 4];
+        tls.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"pong");
+        assert!(tls.get_mut().1 > reads && tls.get_mut().2 > writes);
         server.join().unwrap();
     }
 

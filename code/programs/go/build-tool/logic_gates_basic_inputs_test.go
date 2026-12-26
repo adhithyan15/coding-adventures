@@ -21,6 +21,8 @@ func TestLogicGatesBasicInputsSelectTheCrate(t *testing.T) {
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
+		// logic-gates.warrant is also read by the assurance reporter (#22678).
+		{Name: "rust/ca-assurance-report", Language: "rust"},
 	}
 	for _, changed := range []string{
 		"code/specs/logic-gates.warrant",

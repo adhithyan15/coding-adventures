@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { TreeSet, fromValues } from "../index.js";
 
 describe("TreeSet native addon", () => {
@@ -45,5 +45,42 @@ describe("TreeSet native addon", () => {
 
   it("exposes the convenience constructor helper", () => {
     expect(fromValues([3, 1, 2]).toSortedArray()).toEqual([1, 2, 3]);
+  });
+});
+
+// The wrapper offers two names for several operations (Set-like and
+// ordered-set-like).  Each alias is one more line of JavaScript that can point
+// at the wrong native method, so each one is exercised on its own.
+describe("TreeSet native addon aliases and neighbours", () => {
+  it("deletes through delete and discard and reports whether it removed", () => {
+    const set = new TreeSet([1, 2, 3]);
+
+    expect(set.delete(2)).toBe(true);
+    expect(set.delete(2)).toBe(false);
+    expect(set.discard(3)).toBe(true);
+    expect(set.has(3)).toBe(false);
+    expect(set.has(1)).toBe(true);
+    expect(set.length).toBe(1);
+  });
+
+  it("reports emptiness and has no extremes when empty", () => {
+    const empty = new TreeSet();
+
+    expect(empty.isEmpty()).toBe(true);
+    expect(empty.length).toBe(0);
+    expect(empty.min()).toBeNull();
+    expect(empty.max()).toBeNull();
+    expect(new TreeSet([1]).isEmpty()).toBe(false);
+  });
+
+  it("finds the minimum, maximum, predecessor and successor", () => {
+    const set = new TreeSet([8, 2, 4]);
+
+    expect(set.min()).toBe(2);
+    expect(set.max()).toBe(8);
+    expect(set.predecessor(4)).toBe(2);
+    expect(set.successor(4)).toBe(8);
+    expect(set.predecessor(2)).toBeNull();
+    expect(set.successor(8)).toBeNull();
   });
 });

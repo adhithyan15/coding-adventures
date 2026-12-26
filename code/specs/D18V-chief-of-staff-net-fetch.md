@@ -67,6 +67,33 @@ Failures are bounded, secret-free error kinds: `unauthorized`,
 
 ## Authorization
 
+**V-A0 — a malformed or wildcard `net` target is refused at admission.**
+`chief-of-staff-agent-manifest` checks every `net` target when it parses or
+validates a manifest, so a package that declares a bad one is not admitted
+(V-D2a) and the `SKILL.md` parser cannot generate one. The error is
+`InvalidField("capabilities[].target")`. The grammar:
+
+| Action | Target |
+|---|---|
+| `net:dns` | `name`: one exact DNS name |
+| `net:connect` | `name:port`: the port is decimal digits, 1 through 65535, with no sign |
+| `net:listen` | **not validated**: Chief of Staff defines no listen grammar |
+
+A `name` is dot-separated labels of 1 through 63 ASCII letters, digits, `-` or
+`_`, not starting or ending with `-`, at most 253 bytes in all, with at most one
+trailing dot. So wildcards, whitespace, brackets, `/ \ : @ ? #`, commas,
+percent escapes and non-ASCII names (write punycode) are refused. Case is
+accepted and ignored when matching. The signed text is never rewritten.
+
+**IP literals are refused**, IPv4 and IPv6, because a name must be resolved for
+V-R2's address check. A name whose last label is a decimal or `0x` hexadecimal
+number is refused too (`127.1`, `2130706433`), since resolvers read those as
+addresses. Spec 13's general format allows `*:port`; this contract does not.
+
+This is stricter than `operation-primitives`' `normalize_exact_domain`, which
+trims surrounding whitespace and every trailing dot and checks neither labels,
+lengths nor IP literals.
+
 **V-A1 — the signed manifest is the allowlist.** A call is authorized only if
 the calling host's **signed** agent manifest declares both:
 
@@ -74,8 +101,9 @@ the calling host's **signed** agent manifest declares both:
 - `net:connect` with `host:port` as target, where port 443 is the default.
 
 Matching is exact, with no wildcards. A malformed `net` target in a signed
-manifest, such as a wildcard, is an error and is never skipped silently. Hosts are compared after lowercasing and
-removing one trailing dot. This is the same rule `operation-primitives`'
+manifest, such as a wildcard, is an error and is never skipped silently: V-A0
+refuses it at admission. Hosts are compared after lowercasing and removing one
+trailing dot. This is the same rule `operation-primitives`'
 `OperationHttpClient` already applies, and that crate is reused rather than
 reimplemented.
 
@@ -130,12 +158,43 @@ contain CR, LF or NUL, so headers cannot be smuggled in.
 
 | Bound | Value |
 |---|---|
+| Total deadline for one fetch | 45 s, the tool definition's `timeout_seconds` |
 | Connect timeout | 10 s |
 | Handshake timeout | 10 s |
 | Read and write timeouts | 15 s each |
 | Response head | 32 KiB |
 | Response body read | 256 KiB; beyond that, `truncated: true` |
 | Response body returned | What fits V-R5a, never more than the 256 KiB read; beyond that, `truncated: true` |
+
+**The total deadline is enforced (#22149).** The per-operation timeouts above
+bound the *silence* between two bytes, not the length of a call: a server that
+sends one byte every 14 s never trips a 15 s read timeout, and the tool runs
+synchronously on the data-plane thread serving that host. So one deadline
+starts when the fetch starts and covers connect, the TLS handshake, the request
+write and the whole response read. Before **every** blocking socket operation,
+including each read and write inside the handshake, the socket's read and write
+timeouts are set to `min(per-operation timeout, time remaining)`, and once no
+time remains the call fails with `timeout`. Partial response bytes are
+discarded, not returned as a truncated body.
+
+- The deadline is `timeout_seconds` of the tool definition; both are read from
+  one constant (`NET_FETCH_TIMEOUT_SECONDS`), so what is declared is what is
+  enforced.
+- Time comes from an injected `MonotonicClock`. The crate declares the trait
+  and ships no implementation, so it holds no ambient time authority
+  (CLAUDE.md rules 17 and 18). The daemon adapts its monotonic process clock,
+  for which it already declares `time:read`.
+- DNS resolution counts against the deadline, but the system resolver call
+  itself cannot be interrupted; its duration is bounded only by the operating
+  system's resolver settings. A deadline already spent after resolution fails
+  before any lease is redeemed (V-S6).
+
+`net.fetch` enforces this itself, and also honours the caller's
+`ToolExecutionContext::deadline_at`: the fetch gets the earlier of the two, so
+a caller can tighten the limit but not extend it. `tool-api` does not apply
+`timeout_seconds` to tools generically; the daemon does, for every model tool
+(D18S P2.6d-4, "Tool deadlines"). That also bounds how long a host waits when
+the resolver hangs, though the lookup itself still runs on.
 
 The body is decoded from `Content-Length`, chunked, or read until EOF. A chunk
 size is the server's word and the server is not trusted. Every size is checked
@@ -145,7 +204,8 @@ bytes is a protocol error. Without this, a size near `usize::MAX` would wrap
 `size + 2` and panic the daemon. A
 compressed body cannot occur, because `accept-encoding: identity` is forced.
 
-**V-R5a — the returned body is bounded by the tool-result codec.** The whole
+**V-R5a — the returned body is bounded by the tool-result codec.** (Time is
+bounded separately, by V-R5's enforced total deadline.) The whole
 tool output object is one JSON value on the host data plane, and the codec
 caps one such value at `MAX_MODEL_TOOL_JSON_BYTES` (64 KiB; host-control-protocol).
 A body that the fetch accepts but the codec then refuses would spend the
@@ -276,9 +336,16 @@ enforces both: it registers a tool for a host only through the host runtime's
 `privilege_tier`. A network-reading agent therefore declares at least Tier 1,
 and one that also leases credentials declares Tier 2.
 
-This is enforced only for the tools this source offers. The smart-home
-model-tool source does not check tiers, and VLT06 still records that tier
-ceiling as inert there (#13980).
+The smart-home model-tool source applies the same check (V-D2b), so a
+smart-home tool above the manifest's `privilege_tier` is neither offered nor
+run. `smart_home.command` is Tier 1; `smart_home.pair_bridge` and
+`smart_home.complete_pairing` are Tier 2, and they additionally need a
+per-invocation approval (D23), which the daemon currently always denies.
+
+An earlier version of this section said the smart-home source did not check
+tiers. It also did not read `allowed_tools` or `tool_capabilities`, so every
+host was offered all ten tools and operator grants were the only authority
+(#22148).
 
 ## Daemon composition (P1.4c)
 
@@ -310,9 +377,33 @@ Tool-specific conditions apply on top:
   `vault_access` whose `mode` is `leased` or `both`.
 
 If any step fails, this source offers that binding nothing, and executing
-one of its tools is `Unauthorized`. Other sources, such as smart home, do their
-own authorization and are not affected: this source can only add tools to a
-surface, so failing closed here means adding none.
+one of its tools is `Unauthorized`. This source can only add tools to a
+surface, so failing closed here means adding none; every other source makes
+the same decision for itself.
+
+**V-D2b: smart-home tools need the manifest and a grant.** The smart-home
+source offers one fixed set of ten tools, and for each binding narrows it by
+steps 1 to 4 above, using the same lookup. There are no extra tool-specific
+conditions.
+
+- A tool is named exactly, for example `smart_home.command`. The manifest
+  format has no wildcard or namespace form.
+- Its required tool capability must be in `tool_capabilities`:
+  `smart_home:read` for the read tools, `smart_home:command` for
+  `smart_home.command`, and `smart_home:pair` for the two pairing tools. A v3
+  manifest has no `tool_capabilities`, so it gets no smart-home tools.
+- Both `ListModelTools` and `ExecuteTool` apply it. `ExecuteTool` refuses an
+  unadmitted name with `Unauthorized` before the clock is read, a grant is
+  looked up, an approval is requested or anything runs.
+- A package that cannot be verified gets no smart-home tools.
+- The manifest only narrows. The operator's capability grant for the host
+  name is still required when the tool is called, and so is the Tier 2
+  approval.
+
+**V-D2c: an empty catalog is `Unavailable`.** A host may now be offered no
+tools at all. The data-plane protocol has no encoding for an empty catalog, so
+`ListModelTools` answers `Failed { Unavailable }`, and the Level 1 host
+completes the turn without tools.
 
 **V-D2a: spawn admission.** The process supervisor runs steps 1 to 3 itself,
 after the signature and digest checks and before it launches a broker or a
@@ -322,14 +413,25 @@ the signing key's `maximum_tier`. The Level 1 host repeats the check when it
 builds its launch plan, so a host started some other way refuses too. Both use
 one function, `check_package_manifest` in `chief-of-staff-host-runtime`.
 
+The library entry points that admit or launch a verified package apply the same
+function first, whether or not production calls them: `spawn_verified`,
+`spawn_deno_verified`, `spawn_deno_from_package`,
+`HostProcessSpec::deny_all_deno` and `run_deno_agent_verified` in
+`chief-of-staff-host-runtime`, and
+`LevelOneSkillRuntime::from_verified_package` in
+`chief-of-staff-skill-runtime`. An operator profile's `max_tier` is compared
+with the key ceiling in addition to the manifest's `privilege_tier`, never
+instead of it.
+
 One refusal from `HostProfile` derivation is not a spawn failure: an empty
 tool catalogue. An agent with no tools is a valid agent (v1 and v2 manifests,
 and a skill with "Tools needed: none"). It is admitted and offered nothing.
 The tier ceiling still applies to it.
 
 Step 4 and the tool-specific conditions below are decided per tool, not at
-spawn. A malformed `net` target (V-A1) is one of them: it withholds this
-source's tools but does not stop the spawn.
+spawn. A malformed `net` target is not one of them: it fails to parse (V-A0),
+so it stops the spawn. An earlier version of this section let such a package
+spawn and only withheld this source's tools (#22530).
 
 An earlier version of this section said the supervisor already refused such
 packages. It checked only the signature and the digest (#22147).
@@ -365,9 +467,10 @@ is its only implementation. A `Fetcher` that skipped authorization or the
 address check would be a way to spend a lease anywhere, and sealing makes that
 impossible to write.
 
-- `run` and `compose_host_data_plane` pass `NetFetch::production()`.
+- `run` and `compose_host_data_plane` pass `NetFetch::production(clock)`, with
+  the daemon's clock.
 - `compose_host_data_plane_with_fetcher` takes a `NetFetch<R, T>`, meaning a
-  caller-chosen `Resolver` and `Transport`. The P1.5 end-to-end test passes
+  caller-chosen `Resolver`, `Transport` and `MonotonicClock`. The P1.5 end-to-end test passes
   fakes for both.
 
 Authorization, the public-address check, redemption, encoding and masking
@@ -380,7 +483,8 @@ failed `net.fetch` returns `is_error: true` with output `{ kind, message,
 details }`. `kind` is the D18D error kind, `message` is fixed text, and
 `details.reason` is the V-Output kind. The model can tell `unauthorized` from
 `timeout` and act on it, and nothing in the result carries request or
-response data.
+response data. A spent total deadline (V-R5) is such a `timeout` result; the
+host keeps running.
 
 ## Audit
 
