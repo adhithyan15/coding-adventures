@@ -1184,9 +1184,7 @@ Known gaps the pilot's tests did not need:
   implementations; they are not yet migrated, so theirs are imported, not
   injected. What a port throws propagates to the caller: the library catches
   nothing, so it needs no error-reporting port.
-- **Recorded gap.** `getComputedStyle` (`CanvasTable`, `DataTable`,
-  `useCanvasTheme`) and `ResizeObserver` (`CanvasTable`) are still ambient.
-  Both become ports in slice 10.
+- `getComputedStyle` and `ResizeObserver` become ports in slice 10.
 - **`nib-web` coverage.** 84.15 lines, 83.17 branches, 100 functions; the gates
   are 84, 83 and 100.
 - **`nib-web`** takes no host capability: it uses no clipboard, canvas or pixel
@@ -1198,3 +1196,21 @@ Known gaps the pilot's tests did not need:
 - **§7.5.** `createExpect` is built.
 - **`dom-env`.** Neither target needed a change to it: no style normalisation,
   `cssText` or conformance work was done.
+
+## Amendments from slice 10
+
+- **`ui-components`** takes two more ports, required like the others:
+  `computedStyle(element)`, read only for `direction` and six `--` theme
+  properties, and `observeResize(element, onWidth)`, which returns its own
+  stop. A resize report only stores a width, so a storm renders nothing. A
+  resize alone still does not redraw the canvas, as before.
+- **Consumers.** No app uses a table or `useCanvasTheme`, so no app boundary
+  gained an implementation; `src/ports.ts` gives the browser lines.
+- **`dom-env`** gained `getBoundingClientRect` (zeros), which made canvas
+  header hit-testing testable. Nothing else was needed: style reads are
+  injected, so CSSOM value normalisation and `cssText` (D-BR05-s8) are still
+  not built.
+- **§8 oracle.** jsdom is not a dependency of `dom-env`, since a manifest may
+  not newly declare it. Its answers are a checked-in golden with the script
+  that writes it, so the test is a regression test, not a live comparison.
+
