@@ -132,7 +132,7 @@
     {
       "category": "fs",
       "action": "create",
-      "target": "fresh directories under one private OS temp directory, and the kiln-build-* temp directory of kiln pilot gate",
+      "target": "fresh directories, files and symlinks under one private OS temp directory, and the kiln-build-* temp directory of kiln pilot gate",
       "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting. The gate makes a kiln-build-* directory for what each package's BUILD lines report."
     },
     {

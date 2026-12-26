@@ -4,3 +4,4 @@
   URL spec in place of the locked package when the versions matched. A
   sibling's lockfile entry may hold no address, other name or link, and an
   installed name part may not end in `.` or `~`.
+  The range after `@` in an override key is held to the same rule.

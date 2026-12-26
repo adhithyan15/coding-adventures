@@ -155,14 +155,19 @@ var dependencyName = regexp.MustCompile(`^(@[a-z0-9~_-][a-z0-9._~-]*/)?[a-z0-9~_
 // package manager does not hold such a spec to the lockfile: a URL, a git
 // address, an alias or a local archive is fetched and installed wherever the
 // version it carries matches the locked one (CWE-494, CWE-829).  So this is the
-// grammar of a range, and everything outside it is refused, dist-tags and the
-// empty spec included:
+// grammar of a range, and everything outside it is refused, the empty spec and
+// every tag such as "latest" included:
 //
 //	range       = set { "||" set }
 //	set         = partial " - " partial | comparator { " " comparator }
 //	comparator  = [ "^" | "~" | "~>" | "<" | "<=" | ">" | ">=" | "=" ] partial
 //	partial     = ["v"] number [ "." number [ "." number ["-" pre] ["+" build] ] ]
 //	number      = "x" | "X" | "*" | digits
+//
+// The grammar is a little wider than a version parser's: it admits strings
+// such as "99999999999999999999" or "1.2.3-..", which npm reads as the name of
+// a registry dist-tag.  That is acceptable, because a dist-tag can only resolve
+// from the registry, never from an address or a path the spec chooses.
 const (
 	rangeNumber     = `(?:[xX*]|[0-9]+)`
 	rangePartial    = `v?` + rangeNumber + `(?:\.` + rangeNumber + `(?:\.` + rangeNumber + `(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?)?`
@@ -237,7 +242,7 @@ func readManifest(read kp.Reader, name string) (manifest, error) {
 	if v, present := o["overrides"]; present {
 		tree, ok := v.(object)
 		if !ok || !overrideSpecs(tree, "", &m.Others) {
-			return bad("overrides must map lower-case package names to strings and objects")
+			return bad("overrides must map lower-case package names, with any range, to strings and objects")
 		}
 	}
 	return m, nil
@@ -247,13 +252,13 @@ func readManifest(read kp.Reader, name string) (manifest, error) {
 // replaces.  The tree's shapes, with the name each one gives a spec to:
 //
 //	{"a": "1"}              a
-//	{"a@^2": "1"}           a      (a range after the name only selects)
+//	{"a@^2": "1"}           a      (the range after the name only selects)
 //	{"a": {".": "1"}}       a      (the key "." is the object's own name)
 //	{"b": {"a": "1"}}       a      (inside b's tree)
 //
 // The depth is bounded by the strict reader.  It reports false for a key that
-// is not "." or a dependencyName with an optional range, and for a value that is
-// neither a string nor an object.
+// is not "." or a dependencyName with an optional "@" and versionRange, and for
+// a value that is neither a string nor an object.
 func overrideSpecs(tree object, parent string, out *[]otherSpec) bool {
 	for _, key := range sortedKeys(tree) {
 		dep := parent
@@ -262,6 +267,10 @@ func overrideSpecs(tree object, parent string, out *[]otherSpec) bool {
 			// A scope's "@" is the first byte; a range's comes later.
 			if i := strings.Index(key[min(1, len(key)):], "@"); i >= 0 {
 				dep = key[:i+1]
+				// The selector is a spec too.
+				if !versionRange(key[i+2:]) {
+					return false
+				}
 			}
 			if !dependencyName.MatchString(dep) {
 				return false

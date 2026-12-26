@@ -311,3 +311,19 @@ func TestLockfileRefusesANameWindowsReadsAsAnother(t *testing.T) {
 		}
 	}
 }
+
+// CWE-494: the selector in an override's key is held as any spec is.
+func TestManifestRefusesAnOverrideSelectorThatIsNotARange(t *testing.T) {
+	for _, selector := range []string{evilURL, "latest", "npm:evil@1", "file:../x", "x.tgz", ""} {
+		quoted, _ := json.Marshal("d@" + selector)
+		for _, tree := range []string{`{` + string(quoted) + `:"1"}`, `{"x":{` + string(quoted) + `:{}}}`} {
+			refusedByBoth(t, `"overrides":`+tree, "strings and objects")
+		}
+	}
+	for _, key := range []string{"d@^1.0.0", "@s/d@>=1 <2", "d@1 || 2"} {
+		read := manifestOnly(`{"name":"a","overrides":{"` + key + `":"1"}}`)
+		if _, err := (Pack{}).LocalDependencies(read); err != nil {
+			t.Error(key, err)
+		}
+	}
+}
