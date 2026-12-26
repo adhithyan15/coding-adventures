@@ -23,9 +23,9 @@
 //! - that register is never read by any later instruction's `srcs`, AND
 //! - the instruction has no observable side effects (is `pure`).
 //!
-//! Side-effectful ops are always kept: `call_runtime`, `call`, `call_builtin`,
-//! `io_out`, `store_mem`, `store_reg`, `type_assert`, `ret`, `ret_void`,
-//! `jmp`, `jmp_if_true`, `jmp_if_false`, `label`.
+//! Only the ops [`CIRInstr::is_pure`] lists (constants, moves and a few ops
+//! that cannot fail) are ever removed.  Stores, calls, control flow and every
+//! op that can trap or raise are kept, even when their result is unread.
 //!
 //! # Usage
 //!
@@ -554,8 +554,8 @@ mod tests {
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let ops: Vec<String> = CIROptimizer::new().run(cir).into_iter().map(|i| i.op).collect();
-        // `str_len` cannot trap, so it is still removable.
-        assert_eq!(ops, ["str_index", "str_slice", "str_concat", "ret_void"]);
+        // `str_len` cannot trap, but raises on a non-string, so it stays too.
+        assert_eq!(ops, ["str_index", "str_slice", "str_concat", "str_len", "ret_void"]);
     }
 
     #[test]
