@@ -379,7 +379,11 @@ between), auto-merge is **not** enabled and the script exits 2.
 - For a base, a shared commit or `Warehouse-After: <branch>`, a merged PR
   counts only if its head is the branch's tip or one of its own commits.
   If the branch is no longer on `origin`, any PR of that name merged into
-  `main` counts.
+  `main` counts. "On `origin`" means the clone's refs, which `release` fetches but
+  does not prune. So a stale ref of a deleted branch, older than its PR's
+  head, reads as unmerged: its commits still block, but with the
+  "shares N unmerged commits" reason, which `Warehouse-Base: none` clears.
+  Check the other branch's PR before adding it.
 
 **Limits**, so that one pushed branch cannot use up the shared API rate
 limit or crash the run:
