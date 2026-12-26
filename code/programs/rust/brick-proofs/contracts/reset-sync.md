@@ -11,9 +11,15 @@ sets: the real `stages=3` and the twin `stages=2`.
 `rst_in` is an asynchronous pin, active high.  The semantics is two-valued with ideal flip-flops
 (`gate.sequential.ideal-dff`).  A release that is not timed to the clock is **treated as
 synchronous** after the chain (`gate.cdc.async-input-synchronised`, a proposed assumption id); the
-metastability margin of the real circuit is that assumption and **no claim is made about it**, nor
-about recovery and removal times.  Also `gate.reset.async-controls-state-independent` and, for the
-`reset` row, `gate.reset.single-clock`.
+metastability margin of the real circuit is that assumption and **no claim is made about it**.
+
+**Recovery and removal times** of the reset pins (the chain's own, and any that `rst_out` drives in
+a wrapper) are assumed, not claimed: `gate.reset.recovery-removal-met`, a proposed assumption id.
+Also `gate.reset.async-controls-state-independent` (proposed) and, for the `reset` row,
+`gate.reset.single-clock` (proposed).
+
+A proposed id is in `code/assumptions/ingot4-ids.proposed.json`, unsigned; only
+`gate.sequential.ideal-dff` above is in the signed catalogue.
 
 ## Guarantees
 

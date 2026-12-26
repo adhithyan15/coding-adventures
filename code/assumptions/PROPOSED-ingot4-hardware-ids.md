@@ -61,6 +61,13 @@ floor, bucket a, never discharged. The first two are about a memory that is outs
 they have no discharge plan; the third is discharged per netlist by a structural lint. The family
 `cut` is not in VER13's family list, so signing the first two needs the owner to add it or rename them.
 
+## Addendum: the recovery and removal id (ING05, slice B9)
+
+`ingot4-ids.proposed.json` also lists `gate.reset.recovery-removal-met`, proposed in the same way:
+floor, bucket a, never discharged.  The two-valued gate semantics has no time, so no claim of the
+`reset-sync` brick (ING05 section 4.2) covers the recovery and removal times of its reset pins or of
+the pins `rst_out` drives in a wrapper.  No timing analysis is run, so it has no discharge plan.
+
 ## Addendum: the physical-boundary ids, as of A5 (#22228)
 
 Nothing in the signed files changed, and no proposal entry is `discharged` (a proposal cannot say so). What

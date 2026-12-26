@@ -34,8 +34,9 @@
 //!
 //! The gate semantics is two-valued with ideal flip-flops (`gate.sequential.ideal-dff`), and a
 //! release that is not timed to the clock is treated as synchronous after the chain
-//! (`gate.cdc.async-input-synchronised`).  **Nothing here is a statement about metastability.**
-//! What is checked is the structure (every flop is reset directly by `rst_in`; the release is only
+//! (`gate.cdc.async-input-synchronised` (proposed)).  **Nothing here is a statement about
+//! metastability.**  Nor about **recovery and removal times** of the reset pins: that they are met,
+//! or that a miss does no harm, is `gate.reset.recovery-removal-met` (proposed).  What is checked is the structure (every flop is reset directly by `rst_in`; the release is only
 //! seen through the registers) and the step and reset behaviour.
 //!
 //! ## Where it may sit

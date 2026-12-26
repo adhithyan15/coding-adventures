@@ -37,7 +37,8 @@ clock **enable**, not as a clock.
 `stages` is 2 to 8 (anything else is a typed error).  `stages` `DFF_R` flops in a chain, fed
 with 1 and reset by `rst_in`, and one inverter: `rst_out` is high in the clock `rst_in` is high
 and falls with the `stages`-th rising edge after it.  Metastability is assumed away
-(`gate.cdc.async-input-synchronised`), never claimed.  Because `rst_out` comes from a flip-flop it
+(`gate.cdc.async-input-synchronised` (proposed)), never claimed, and so are the recovery and
+removal times of the reset pins (`gate.reset.recovery-removal-met` (proposed)).  Because `rst_out` comes from a flip-flop it
 may not drive another flop's reset pin **inside** a netlist checked or simulated with the kit's cut
 model (VER18 3.5): put the brick in a wrapper around the chip.
 

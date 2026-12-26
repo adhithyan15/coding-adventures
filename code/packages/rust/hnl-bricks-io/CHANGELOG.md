@@ -15,6 +15,7 @@
   `RESET_SYNC_MIN_STAGES`, `RESET_SYNC_MAX_STAGES`: assert a reset at once, release it after
   `stages` clock edges.  `rst_out` cannot drive an asynchronous pin inside one checked netlist
   (VER18 3.5); use it in a wrapper around the chip.
+  Recovery and removal times are not claimed: `gate.reset.recovery-removal-met` (proposed).
 
 ## 0.2.0
 
