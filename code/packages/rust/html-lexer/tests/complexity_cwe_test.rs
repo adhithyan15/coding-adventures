@@ -44,7 +44,7 @@ thread_local! {
 }
 
 fn count(bytes: usize) {
-    let _ = REQUESTED.try_with(|total| total.set(total.get() + bytes as u64));
+    let _ = REQUESTED.try_with(|total| total.set(total.get().wrapping_add(bytes as u64)));
 }
 
 // SAFETY: every call is forwarded unchanged to `System`; the only addition is
@@ -70,7 +70,9 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 const MIN_RATIO: f64 = 3.5;
 const MAX_RATIO: f64 = 4.5;
-/// Only a hang guard, far above what any machine needs.
+/// A slowness bound, far above what any machine needs. It is checked only
+/// after `finish()` returns, so it cannot interrupt a real hang: a lexer that
+/// never returns hangs the test until the test runner is stopped.
 const BUDGET: Duration = Duration::from_secs(60);
 
 const METRICS: [&str; 4] = ["scanned", "appended", "name comparisons", "allocated"];
@@ -110,7 +112,7 @@ fn counts(source: &str, plant: Plant) -> Counts {
     let before = REQUESTED.get();
     lexer.push(source).unwrap();
     lexer.finish().unwrap();
-    let allocated = REQUESTED.get() - before;
+    let allocated = REQUESTED.get().wrapping_sub(before);
     let elapsed = started.elapsed();
     assert!(elapsed < BUDGET, "{elapsed:?}");
     println!("  {} bytes in {elapsed:?}", source.len());

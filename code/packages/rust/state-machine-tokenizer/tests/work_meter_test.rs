@@ -58,3 +58,11 @@ fn counts_input_appends_and_buffer_reads_exactly() {
     assert_eq!(log.total(Work::Scanned), 8);
     assert_eq!(log.total(Work::NameComparisons), 0);
 }
+
+/// Holding a meter must not cost the tokenizer any auto trait it had. This
+/// fails to compile, rather than to run, if one is lost.
+#[test]
+fn tokenizer_keeps_its_auto_traits() {
+    fn keeps<T: Send + Sync + Unpin + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    keeps::<Tokenizer>();
+}

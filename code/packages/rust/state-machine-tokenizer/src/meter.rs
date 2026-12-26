@@ -16,6 +16,8 @@
 //! **What it cannot see.** Only work that passes a metering point is counted: a
 //! loop or a clone added elsewhere, without a `record` call, is invisible here.
 
+use std::panic::{RefUnwindSafe, UnwindSafe};
+
 use super::{CurrentToken, Tokenizer};
 
 /// The kinds of work that are counted.
@@ -31,7 +33,10 @@ pub enum Work {
 }
 
 /// A sink for work counts.
-pub trait WorkMeter: Send + Sync {
+///
+/// The bounds keep [`Tokenizer`], which holds the meter, `Send`, `Sync`,
+/// `UnwindSafe` and `RefUnwindSafe`.
+pub trait WorkMeter: Send + Sync + UnwindSafe + RefUnwindSafe {
     /// Add `units` of `work`.
     fn record(&mut self, work: Work, units: usize);
 }
