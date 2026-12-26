@@ -26,3 +26,13 @@
 /code/packages/rust/Cargo.toml @adhithyan15
 rust-toolchain @adhithyan15
 rust-toolchain.toml @adhithyan15
+# B06: the approved third-party dependency sets, their reviewed test-only
+# exceptions, and the checker that enforces them. Growing an allowlist or
+# granting an exception needs the owner's review, and so does any change to
+# the code or tests that decide what passes.
+/code/specs/data/third-party-dependencies/*-allowlist.json @adhithyan15
+/code/scripts/third_party_dependency_policy.py @adhithyan15
+/code/scripts/tests/test_third_party_dependency_policy.py @adhithyan15
+# The workflow that runs the checker: without this, a PR could drop or
+# weaken the B06 step without the owner's review.
+/.github/workflows/ci.yml @adhithyan15

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/safex-bench",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "the candidate file and results file named on the command line, the corpora directory given to tools/extract.py, and, for bench.sh, whether each parent of the output directory holds a .git entry",
+      "justification": "The inputs of the evaluation."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the output directory named on the command line (bench.sh refuses one inside a git repository; the binary does not check), and Cargo's OUT_DIR for the RE2 shim",
+      "justification": "results.json, report.md and candidates.jsonl."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sysctl, uname, rustc and uptime; build.rs runs c++ and ar; bench.sh runs basename, dirname, find, mkdir, python3 and cargo",
+      "justification": "The machine description, and building the RE2 shim."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "CORPORA",
+      "justification": "bench.sh: where the corpora are."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "FEATURES",
+      "justification": "bench.sh: which baseline engines to build."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "HOME",
+      "justification": "bench.sh: the default place of the corpora."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "PCRE2_PREFIX",
+      "justification": "build.rs: where libpcre2-8 is installed."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "RE2_PREFIX",
+      "justification": "build.rs: where libre2 is installed."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "CARGO_FEATURE_PCRE2",
+      "justification": "build.rs: whether to link libpcre2-8."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "CARGO_FEATURE_RE2",
+      "justification": "build.rs: whether to build and link the RE2 shim."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "OUT_DIR",
+      "justification": "build.rs: where Cargo wants the RE2 shim's object and archive."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "CARGO_CFG_TARGET_OS",
+      "justification": "build.rs: which C++ standard library to link."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "the monotonic clock",
+      "justification": "Timing. The library takes the clock as a parameter."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libpcre2-8 and libre2, behind the pcre2 and re2 features",
+      "justification": "Baseline engines. Off by default."
+    }
+  ],
+  "justification": "A local benchmark program. The library reads no file, clock, environment or process: main.rs supplies them."
+}
