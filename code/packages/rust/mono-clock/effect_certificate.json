@@ -1,0 +1,14 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/mono-clock",
+  "source_digest": "e5b62fff3edd9cdcc327aa97c0a1155fd571c03b8f298143a90dd410ef02e58d",
+  "manifest_digest": "d86e27e46a73f92cabb373c345e42b8d1b2e851f1e9ead6512f5c619c6ac644c",
+  "declared_effects": [
+    "time:read:*",
+    "time:sleep:*"
+  ],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

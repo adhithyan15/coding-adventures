@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mono-clock",
+  "capabilities": [
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Explicit opt-in adapter: StdClock (feature 'std', off by default) reads the host monotonic clock."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Explicit opt-in adapter: StdClock::pause (feature 'std', off by default) sleeps the calling thread."
+    }
+  ],
+  "justification": "The library core (Ticks, Wait, the traits, SimClock) is pure. Only the opt-in std adapter reads the monotonic clock and sleeps."
+}
