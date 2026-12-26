@@ -1613,6 +1613,67 @@ Differences from the text above:
   forwards the report of a failed action. The tests put no input in it, so
   nothing leaks today, but the engine does not enforce it.
 
+### Slice 4b: the judge enforces §10.6 (issue #23423)
+
+**The hole.** A change could lower `CASES` or `ITERATIONS`, or shorten the
+list of codes, in lz77's own tests, keep every name, and pass (CWE-693).
+
+**The record.** A test states what it achieved by printing one line:
+
+```text
+kiln-evidence <kind> <value> <full test name>
+```
+
+| kind | value | printed by |
+|---|---|---|
+| `cases` | cases the property executed | each test of the `property` action |
+| `iterations` | mutation calls of the campaign | each fuzz target |
+| `accepted` | inputs the target accepted | each fuzz target |
+| `code` | one error code the target was answered with | each fuzz target, once per code |
+
+The runner turns a test's print into a `# ` comment line, escaping `\` and `#`
+with a backslash; `Judge` undoes that. A number is 1 to 12 decimal digits. A
+code is `[A-Z0-9_]+`. `Judge` fails (`evidence-record`, closed) a comment line
+that starts `# kiln-evidence` and is not of this form, a record naming a test
+the action does not declare, and a second `cases`, `iterations` or `accepted`
+record for one test.
+
+**What must be there.** The rules go by action name, as §10.4's do.
+
+- `property`: every declared test has one `cases` record at or above the floor.
+- `fuzz`: a **fuzz target** is a declared test whose own name starts
+  `fuzz target `. The action declares at least one. Each has one `iterations`
+  and one `accepted` record at or above the floors, and only a target may
+  print records. A test named `fuzz target ...` in another action fails.
+- A fault is `evidence-missing` or `evidence-below-floor`.
+
+**Floors.** The plugin, which is built from base, holds 1,000 cases, 20,000
+iterations and 1,000 accepted. A marker may raise one with
+`"evidence_floors": {"cases": n, "iterations": n, "accepted": n}` (any subset,
+whole numbers from 1 to 1,000,000,000). A value below the plugin's has no
+effect. `kiln pilot validate` compares base's marker with head's and fails
+(`evidence-floor-lowered`) a floor that head lowers or drops. The marker is a
+gate path, so a raise is an engine change.
+
+**Error codes.** They come from the package's Warrant file, not from the test.
+`Judge` reads the `error Name = A | B | C` lines of each Warrant file the
+package declares, and fails (`evidence-code-missing`) a code with no `code`
+record from any target, and (`evidence-code-unknown`) a record of a code the
+file does not state. An `error` declaration is read on one line; any other
+shape is refused (`contract-unreadable`). `validate` reads base's copy and
+head's, and fails (`contract-error-removed`) a code base states and head does
+not. There is no retirement path for a code yet: removing one is refused.
+
+The `fuzz` action does not declare the Warrant file as an input, so that a
+base judge from slice 4, which refuses one there, still passes this change.
+`Judge` reads it through the inputs `unit` and `property` declare. **Owed to
+slice 6:** before `fuzz` may be skipped, its digest must cover the contract.
+
+**What it still does not show.** The records are printed by head's test code.
+The gate stops a number or a list from being quietly lowered; it does not stop
+a test that prints a false number, or a target that does no real work per call
+(§5.4: tests can be weakened in place).
+
 ### Slice 5: the flip, in two pull requests
 
 **5a, native.** Marker `native`; `BUILD` stays and is still compared.
