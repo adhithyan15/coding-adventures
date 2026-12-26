@@ -2589,6 +2589,27 @@ fn the_sim_llvm_column_runs_every_lowered_case() {
     assert_eq!(passed, SIM_LLVM_PASSES);
 }
 
+/// Machine forms no corpus case makes the back end emit. Their evidence is the
+/// machine's own tests and `llvm_ir_machine_differential`.
+const LLVM_FORMS_NOT_IN_CORPUS: &[&str] = &["frem", "icmp ule", "fcmp oeq", "fcmp one", "fcmp ole", "fcmp ogt"];
+
+/// The machine's form table against what the back end really emits over the
+/// corpus. A form the back end starts emitting and the machine lacks is a
+/// load failure in the column above; this is the other direction.
+#[test]
+fn the_sim_llvm_forms_are_the_back_ends() {
+    let mut emitted = std::collections::BTreeSet::new();
+    for case in cases().iter().filter(|c| c.lowered_on(Backend::Llvm)) {
+        let ll = lang_aot::compile_iir_to_llvm(case.module(), "opconf", llvm_ir_machine::PINNED_TRIPLE)
+            .unwrap_or_else(|e| panic!("sim/llvm: case `{}` failed to compile: {e}", case.name));
+        if let Ok(loaded) = llvm_ir_machine::load(&ll) {
+            emitted.extend(loaded.forms());
+        }
+    }
+    let absent: Vec<&str> = llvm_ir_machine::FORMS.iter().copied().filter(|f| !emitted.contains(f)).collect();
+    assert_eq!(absent, LLVM_FORMS_NOT_IN_CORPUS);
+}
+
 fn java_ok() -> bool {
     ["java", "javac"]
         .iter()
