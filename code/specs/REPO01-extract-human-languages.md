@@ -381,6 +381,35 @@ own gate. Consequences:
 The owner creates the repository. Name to be decided (open question 1). Make
 it public once open question 2 is settled.
 
+### Staged imports
+
+The import is staged, smallest and safest first, rather than done in one pass.
+Each stage re-runs `git filter-repo` from a full clone of this repository's
+`main` with a wider path set, and replaces `upstream` with the result. Commits
+already imported keep their content, but their IDs change when the path set
+widens, so `main` in the new repository is rebuilt on top of each new
+`upstream`, not merged.
+
+| Stage | Paths | Status |
+|---|---|---|
+| 1. TeX sources | `code/learning/human-languages/*.tex` (every `.tex` file has only ever lived there) | Done 2026-12-26: 12,452 files, 1,290 commits, tree identical to `main` at `2dbdc523d6`. Does not compile. |
+| 2. What the books need to compile | the rest of `code/learning/human-languages/` (fonts, figures, `_shared/`, data), the book scripts, `human-language-data`, `script-ductus`, and the sibling packages | Not started. Ends when every book compiles in the new repository. |
+| 3. Everything else in "Moves to the new repository" | specs, lessons, `language-ladder`, workflows | Not started. |
+
+Decisions made at stage 1 that later stages keep:
+
+- **Message rewriting.** `#N` becomes `coding-adventures#N`. This keeps the
+  reference readable without linking it, because an `owner/repo#N` link
+  would add a cross-reference to about 1,300 pull requests here.
+- **Provenance trailer.** Every commit gets an `Upstream-Commit: <sha>`
+  trailer, appended to an existing trailer block when there is one, so
+  `Co-Authored-By` lines stay trailers.
+- **Workflows stay inactive.** Workflows are imported under
+  `.github/workflows-upstream/`, not `.github/workflows/`, so nothing runs or
+  publishes in the new repository until it is ported deliberately.
+- **Verification.** `git ls-tree -r` of the imported paths at both `main`s
+  must be identical (paths, modes and blob IDs).
+
 ### Initial import, with history
 
 Run once, locally, on a full (not shallow) clone of this repository:
