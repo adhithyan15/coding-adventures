@@ -64,7 +64,7 @@ fn hand_made_bad_bytes_get_the_right_error() {
         (&[0], OpError::UnknownVersion),
         (&[2, 3, 1, 0], OpError::UnknownVersion),
         (&[1, 0, 1, 0], OpError::UnknownTag),
-        (&[1, 5, 1, 0], OpError::UnknownTag),
+        (&[1, 7, 1, 0], OpError::UnknownTag),
         (&[1, 3, 0], OpError::BadLength),
         (&[1, 3, 65], OpError::Truncated),
         (&[1, 3, 1, 9, 9], OpError::TrailingBytes),

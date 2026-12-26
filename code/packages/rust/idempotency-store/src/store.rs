@@ -6,8 +6,17 @@
 //!   1. check the op is legal and that there will be room for it
 //!   2. append it to the log (which syncs)
 //!   3. apply it to the table in memory
-//!   4. answer
+//!   4. for a new entry, append a commit record
+//!   5. answer
 //! ```
+//!
+//! Why step 4? `record-log` cannot tell rot in its very last record from a
+//! torn write, and discards it. A commit record behind the entry means that
+//! one lost record never takes an acknowledged entry with it: losing the
+//! commit changes nothing, and losing a later `Complete` leaves the entry in
+//! progress, which is still "do not do it again". For the same reason `open`
+//! commits an entry it finds uncommitted (its writer died in between) before
+//! anyone can be answered from it.
 //!
 //! A crash before step 2 completes changes nothing anyone was told about; a
 //! crash after it is repaired by replay. If step 2 *fails*, the record may or
@@ -154,14 +163,26 @@ impl<S: RecordStore> Store<S> {
         let mut table = Table::new(retention);
         table.switches = switches;
         let mut bad = None;
+        // The key whose entry is the last record, with no commit behind it.
+        let mut uncommitted = None;
         let (log, _) = source
             .replay(&mut |_, entry| {
-                let (Entry::Snapshot(bytes) | Entry::Record(bytes)) = entry;
+                // A snapshot is guarded by its own end marker.
+                let (bytes, appended) = match entry {
+                    Entry::Snapshot(bytes) => (bytes, false),
+                    Entry::Record(bytes) => (bytes, true),
+                };
                 if bad.is_some() {
                     return;
                 }
                 match decode_op(bytes) {
                     Ok(op) => {
+                        uncommitted = match &op {
+                            Op::Begin { key, .. } => Some(key.clone()),
+                            Op::Complete { key, .. } if !table.contains(key) => Some(key.clone()),
+                            _ => None,
+                        }
+                        .filter(|_| appended);
                         if let Err(e) = table.replay(&op) {
                             bad = Some(StoreError::Idem(e));
                         }
@@ -170,16 +191,20 @@ impl<S: RecordStore> Store<S> {
                 }
             })
             .map_err(StoreError::Log)?;
-        match bad {
-            Some(e) => Err(e),
-            None => Ok(Store {
-                log,
-                table,
-                geometry,
-                reserve,
-                poisoned: false,
-            }),
+        if let Some(e) = bad {
+            return Err(e);
         }
+        let mut store = Store {
+            log,
+            table,
+            geometry,
+            reserve,
+            poisoned: false,
+        };
+        if let Some(key) = uncommitted {
+            store.commit(key)?;
+        }
+        Ok(store)
     }
 
     /// The table as it stands.
@@ -277,8 +302,30 @@ impl<S: RecordStore> Store<S> {
         {
             return Err(StoreError::Idem(IdemError::Full));
         }
+        self.write(&op)?;
+        // `check` passed, so this cannot fail.
+        self.table.apply(&op).map_err(StoreError::Idem)?;
+        if grows {
+            // Applied first: a compaction for the commit must keep the entry.
+            if let Op::Begin { key, .. } | Op::Complete { key, .. } = op {
+                self.commit(key)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self, key: Key) -> Result<(), StoreError<S::Error>> {
+        match self.table.switches.commit {
+            true => self.write(&Op::Commit { key }),
+            false => Ok(()),
+        }
+    }
+
+    /// One durable record. A failure other than `Full` leaves the outcome
+    /// unknown, so it poisons the store.
+    fn write(&mut self, op: &Op) -> Result<(), StoreError<S::Error>> {
         let mut bytes = Vec::new();
-        encode_op(&op, &mut bytes);
+        encode_op(op, &mut bytes);
         let mut result = self.log.append(&bytes);
         if matches!(result, Err(LogError::Full)) {
             // Nothing was written; make room and try once more.
@@ -289,8 +336,7 @@ impl<S: RecordStore> Store<S> {
             self.poisoned = true;
             return Err(StoreError::Log(e));
         }
-        // `check` passed, so this cannot fail.
-        self.table.apply(&op).map_err(StoreError::Idem)
+        Ok(())
     }
 }
 

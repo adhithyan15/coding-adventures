@@ -37,6 +37,13 @@ assert_eq!(store.begin(&key, &fp, Note::empty()).unwrap(), Begin::Replay(done));
 **After a completed key expires, a repeat of it is a new request and happens
 again.** Retention must be longer than the longest retry window.
 
+## Commit records
+
+`record-log` cannot tell rot in its last record from a torn write, so a new
+entry is two records, the entry and then `Commit`, and `Fresh` (or `Ok` from a
+first `complete`) is returned only after both. `open` commits an entry it finds
+uncommitted before answering from it (`tests/commit_records.rs`).
+
 ## Space
 
 `open` requires `max_record >= 366`, `reserve_segments >= 1` and
@@ -55,6 +62,7 @@ always be completed.
 | ID-P5 | `decode_op(encode_op(x)) == x`; every strict prefix is rejected | missing length check |
 | ID-P6 | after a crash at any medium call, acknowledged changes are there | `sync` does nothing |
 | ID-P7 | the limits are never exceeded | evicts an entry to admit another |
+| ID-P8 | damage to the last record never turns an acknowledged key `Fresh` | answers before the commit record |
 
 ## Fault matrix
 

@@ -6,6 +6,7 @@
 //!    tag 2 Complete : fingerprint[32] | has_at u8 | [at u64] | outcome_len u16 | outcome
 //!    tag 3 Abandon  : (empty)
 //!    tag 4 Expire   : (empty)
+//!    tag 5 Commit   : (empty)
 //! ```
 //!
 //! Integers are little-endian. Decoding is **strict**: every length is bounds
@@ -22,6 +23,7 @@ const BEGIN: u8 = 1;
 const COMPLETE: u8 = 2;
 const ABANDON: u8 = 3;
 const EXPIRE: u8 = 4;
+const COMMIT: u8 = 5;
 
 /// The longest encoding of any op: a `Complete` with everything at maximum.
 pub const MAX_OP_LEN: usize = 3 + Key::MAX + 32 + 1 + 8 + 2 + Outcome::MAX;
@@ -53,6 +55,7 @@ pub fn encode_op(op: &Op, out: &mut Vec<u8>) {
         Op::Complete { key, .. } => (COMPLETE, key),
         Op::Abandon { key } => (ABANDON, key),
         Op::Expire { key } => (EXPIRE, key),
+        Op::Commit { key } => (COMMIT, key),
     };
     out.extend_from_slice(&[VERSION, tag, key.as_bytes().len() as u8]);
     out.extend_from_slice(key.as_bytes());
@@ -73,7 +76,7 @@ pub fn encode_op(op: &Op, out: &mut Vec<u8>) {
             out.extend_from_slice(&(outcome.as_bytes().len() as u16).to_le_bytes());
             out.extend_from_slice(outcome.as_bytes());
         }
-        Op::Abandon { .. } | Op::Expire { .. } => {}
+        Op::Abandon { .. } | Op::Expire { .. } | Op::Commit { .. } => {}
     }
 }
 
@@ -108,7 +111,7 @@ pub fn decode_op(bytes: &[u8]) -> Result<Op, OpError> {
         return Err(OpError::UnknownVersion);
     }
     let tag = c.byte()?;
-    if !(BEGIN..=EXPIRE).contains(&tag) {
+    if !(BEGIN..=COMMIT).contains(&tag) {
         return Err(OpError::UnknownTag);
     }
     let key_len = usize::from(c.byte()?);
@@ -140,7 +143,8 @@ pub fn decode_op(bytes: &[u8]) -> Result<Op, OpError> {
             }
         }
         ABANDON => Op::Abandon { key },
-        _ => Op::Expire { key },
+        EXPIRE => Op::Expire { key },
+        _ => Op::Commit { key },
     };
     match c.0.is_empty() {
         true => Ok(op),

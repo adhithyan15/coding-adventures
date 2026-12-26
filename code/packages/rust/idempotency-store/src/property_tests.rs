@@ -1,4 +1,4 @@
-//! ID-P1 to ID-P7 of IDM00.
+//! ID-P1 to ID-P8 of IDM00.
 //!
 //! Each property is a function of [`Switches`] (or of the medium). It must
 //! pass with [`Switches::SOUND`] and fail with the one switch that
@@ -764,4 +764,33 @@ fn every_short_op_sequence_matches_the_model() {
             assert_eq!(view(&table), model.table(), "sequence {code}");
         }
     }
+}
+
+// ── ID-P8: the last record is never the only trace of an answer ─────────────
+
+/// Does the acknowledged key survive (or the log get refused) when any one
+/// used byte rots?
+fn survives_rot(switches: Switches) -> bool {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let mut store = Store::open_with(&mut medium, LIMITS, RETENTION, switches).unwrap();
+    assert_eq!(store.begin(&key(0), &fp(0), note(0)), Ok(Begin::Fresh));
+    drop(store);
+    (0..GEOMETRY.segments).all(|segment| {
+        let used = medium.segment(segment).iter().rposition(|&b| b != 0xFF);
+        (0..used.map_or(0, |u| u as u32 + 1)).all(|offset| {
+            let mut damaged = medium.clone();
+            damaged.flip_bit(segment, offset, (offset % 8) as u8);
+            Store::open_with(&mut damaged, LIMITS, RETENTION, switches)
+                .map_or(true, |s| s.table().decide(&key(0), &fp(0)) != Begin::Fresh)
+        })
+    })
+}
+
+#[test]
+fn id_p8_the_last_record_is_never_the_only_trace() {
+    assert!(survives_rot(Switches::SOUND));
+    assert!(!survives_rot(Switches {
+        commit: false,
+        ..Switches::SOUND
+    }));
 }

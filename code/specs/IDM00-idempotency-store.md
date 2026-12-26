@@ -116,7 +116,10 @@ never silently `Fresh` again.** `Store` keeps this rule as follows.
   With DQ00's assumption that at most the last record is lost, an acknowledged
   entry therefore survives a torn open. A surviving `Begin` without `Commit` is
   `InProgress`, which is already the in-doubt answer. Losing a later `Complete`
-  leaves `InProgress`, never `Fresh`.
+  leaves `InProgress`, never `Fresh`. A later caller can be answered from an
+  uncommitted entry (`InProgress`, or `Ok` to a repeated `complete`), so
+  `open` appends the missing `Commit` when the last record is an entry without
+  one.
 * After a **salvage** (`Recovery::salvaged`) any entry may be gone. The store's
   first append is `Hold { set: true }`; `decide` and `begin` answer `Held`, not
   `Fresh`, for every absent key until a person calls `clear_salvage_hold()`.

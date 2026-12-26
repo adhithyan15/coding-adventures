@@ -286,7 +286,7 @@ fn repeated_torn_appends_are_absorbed() {
     let mut done = Vec::new();
     for round in 0..40u8 {
         let mut faults = FaultPlan::new();
-        faults.queue_after(MediumOp::Append, 2, MediumEffect::TornAppend { keep: 300 });
+        faults.queue_after(MediumOp::Append, 4, MediumEffect::TornAppend { keep: 300 });
         let mut faulty = FaultyMedium::new(medium, faults);
         if let Ok(mut store) = Store::open(&mut faulty, LIMITS, RETENTION) {
             let outcome = Outcome::new(&[7; 200]).unwrap();

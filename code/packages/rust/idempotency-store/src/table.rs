@@ -67,6 +67,12 @@ pub enum Op {
         /// Its name.
         key: Key,
     },
+    /// Changes nothing. [`crate::Store`] writes it after a `Begin` or a first
+    /// `Complete`, so that the entry is never the last record of its log.
+    Commit {
+        /// Its name.
+        key: Key,
+    },
 }
 
 /// Why an op cannot be applied.
@@ -95,6 +101,7 @@ pub(crate) struct Switches {
     pub ops_only_state: bool,
     pub refuse_when_full: bool,
     pub record_begin: bool,
+    pub commit: bool,
 }
 
 impl Switches {
@@ -104,6 +111,7 @@ impl Switches {
         ops_only_state: true,
         refuse_when_full: true,
         record_begin: true,
+        commit: true,
     };
 }
 
@@ -253,6 +261,10 @@ impl Table {
                 }) if self.switches.in_progress_never_expires => Err(IdemError::NotCompleted),
                 Some(_) => Ok(()),
             },
+            Op::Commit { key } => match self.entries.contains_key(key) {
+                true => Ok(()),
+                false => Err(IdemError::Unknown),
+            },
         }
     }
 
@@ -326,6 +338,7 @@ impl Table {
                     self.order.remove(&seq);
                 }
             }
+            Op::Commit { .. } => {}
         }
     }
 
@@ -402,11 +415,12 @@ impl Table {
         &'a self,
         op: Option<&'a Op>,
     ) -> impl Iterator<Item = usize> + 'a {
-        let touched = op.map(|op| match op {
+        let touched = op.and_then(|op| match op {
             Op::Begin { key, .. }
             | Op::Complete { key, .. }
             | Op::Abandon { key }
-            | Op::Expire { key } => key,
+            | Op::Expire { key } => Some(key),
+            Op::Commit { .. } => None,
         });
         let kept = self
             .entries

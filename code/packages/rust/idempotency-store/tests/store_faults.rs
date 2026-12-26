@@ -180,7 +180,7 @@ fn every_error_refused_at_every_call() {
             at_every_call(StoreOp::Replay, StoreEffect::Fail(error), error),
             1
         );
-        assert!(at_every_call(StoreOp::Append, StoreEffect::Fail(error), error) >= 5);
+        assert!(at_every_call(StoreOp::Append, StoreEffect::Fail(error), error) >= 8);
         assert_eq!(
             at_every_call(StoreOp::Compact, StoreEffect::Fail(error), error),
             1
@@ -196,14 +196,14 @@ fn every_lost_reply_at_every_call() {
             continue;
         }
         let lost = StoreEffect::LostReply(error);
-        assert_eq!(at_every_call(StoreOp::Append, lost, error), 6);
+        assert_eq!(at_every_call(StoreOp::Append, lost, error), 9);
         assert_eq!(at_every_call(StoreOp::Compact, lost, error), 1);
     }
 }
 
 #[test]
 fn one_full_append_is_absorbed() {
-    for skip in 0..6 {
+    for skip in 0..9 {
         let mut medium = MemoryMedium::new(GEOMETRY);
         let mut plan = Plan::new();
         plan.queue_after(StoreOp::Append, skip, StoreEffect::Fail(LogError::Full));
@@ -221,7 +221,7 @@ fn damaged_and_missing_records_never_panic() {
     let mut medium = MemoryMedium::new(GEOMETRY);
     script(&mut medium, &mut Plan::new());
     let (mut refused, mut opened) = (0, 0);
-    for record in 0..10 {
+    for record in 0..16 {
         for byte in 0..48 {
             for effect in [
                 StoreEffect::Damage { record, byte },
