@@ -289,7 +289,8 @@ pub enum HttpClientError {
 * The head is read as browsers read it, with one meaning for each input
   (RFC 9112; Chromium where the RFC leaves a choice):
   * A line ends at LF, with or without CR (§2.2). The same rule finds the end
-    of the head. Any other CR is `InvalidHeaderLine`.
+    of the head. Any other CR becomes SP before the line is interpreted, so it
+    cannot end a line or start a header.
   * An obsolete line fold becomes one SP in the value above it (§5.2), so it
     never names a header. A line that starts with white space and has no
     header above it is dropped.
@@ -298,7 +299,8 @@ pub enum HttpClientError {
     request). `Content-Length : 2` is a `Content-Length` both to framing and in
     the returned headers.
   * A name that is then not a token is dropped with its folds, as Chromium
-    does. A line with no colon, or an empty name, is still refused.
+    does. A line with no colon, or an empty name, is skipped with its folds,
+    also as Chromium does.
 * This client does not decode chunked bodies, and so refuses what it cannot
   frame: `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`,
   a chunked body is `UnsupportedBodyFraming`, and any other coding on a body

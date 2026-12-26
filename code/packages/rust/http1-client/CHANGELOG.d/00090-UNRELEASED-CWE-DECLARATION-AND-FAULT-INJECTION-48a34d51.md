@@ -2,12 +2,15 @@
 
 ### Changed (breaking)
 
-- A CR that does not end a line is refused (`InvalidHeaderLine`).
 - `Transfer-Encoding` with `Content-Length` is refused, and so is a coding
   other than `chunked` on a read-to-end body
   (`UnsupportedTransferCoding`).
-- New variants `InvalidHeaderLine`, `UnsupportedTransferCoding` and
-  `OutOfMemory`.
+- New variants `UnsupportedTransferCoding` and `OutOfMemory`.
+
+### Changed
+
+- A bare CR in the head reads as SP (RFC 9112 §2.2). A header line with no
+  colon, or no name, is skipped rather than refused.
 
 ### Fixed
 

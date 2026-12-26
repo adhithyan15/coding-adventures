@@ -60,7 +60,8 @@ CWE classes, exploit tests and fault injection:
 
 The head is read as browsers read it: LF line ends, folded lines and white
 space before a colon are accepted, each with one meaning (see NET05). A CR
-that does not end a line is refused. Chunked bodies are not decoded, so a
+that does not end a line reads as a space, and a header line without a colon
+or a name is skipped. Chunked bodies are not decoded, so a
 response with both `Content-Length` and `Transfer-Encoding`, or with another
 coding and no length, is refused too.
 

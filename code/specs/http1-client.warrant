@@ -17,7 +17,7 @@
 -- document does not model.  The crate does not decode chunked bodies; it
 -- refuses them.
 warrant http1_client v1
-  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET | HEADER_LINE | TRANSFER_CODING | OUT_OF_MEMORY
+  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET | TRANSFER_CODING | OUT_OF_MEMORY
 
   record Response(status: U32, body: Bytes)
 
@@ -159,8 +159,12 @@ warrant http1_client v1
     get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e677468203a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f"))
   example non_token_name_is_dropped:
     get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774680b3a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
-  example bare_carriage_return:
-    get(b"485454502f312e3020323030204f4b0d0a583a20610d620d0a0d0a") == Err(HttpError.HEADER_LINE)
+  example bare_carriage_return_is_a_space:
+    get(b"485454502f312e3020323030204f4b0d0a583a20610d436f6e74656e742d4c656e6774683a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example line_without_colon_is_skipped:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e67746820310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example line_without_name_is_skipped:
+    get(b"485454502f312e3020323030204f4b0d0a3a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
   example length_with_transfer_coding:
     get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a6f6b") == Err(HttpError.CONTENT_LENGTH)
   example unknown_transfer_coding:

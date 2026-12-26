@@ -51,8 +51,7 @@ fn cwe_444_conflicting_framing_is_refused() {
     }
     let same = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nhello";
     assert_eq!(Fake::serving(&[same]).get(&client()).unwrap().body, b"he");
-    // Two framings at once, a coding this client cannot undo, and a CR that
-    // some readers would take for a line break.
+    // Two framings at once, and a coding this client cannot undo.
     use HttpClientError as E;
     for (headers, expected) in [
         ("Content-Length: 2\r\nTransfer-Encoding: chunked\r\n", "length"),
@@ -62,8 +61,7 @@ fn cwe_444_conflicting_framing_is_refused() {
         ("Transfer-Encoding : gzip\r\n", "coding"),
         ("Transfer-Encoding:\r\n gzip\r\n", "coding"),
         ("Transfer-Encoding: \"chunked\"\r\n", "coding"),
-        ("X: a\rContent-Length: 2\r\n", "line"),
-        ("Content-Length: 2\r\r\n", "line"),
+        ("Content-Length: 2\r5\r\n", "length"),
         ("Content-Length: 0x2\r\n", "length"),
         ("Content-Length: 2,2\r\n", "length"),
         ("Content-Length: 2\r\n 5\r\n", "length"),
@@ -75,7 +73,6 @@ fn cwe_444_conflicting_framing_is_refused() {
                 "length"
             }
             E::UnsupportedTransferCoding => "coding",
-            E::InvalidHeaderLine => "line",
             other => panic!("{headers:?}: {other}"),
         };
         assert_eq!(kind, expected, "{headers:?}");
@@ -413,10 +410,6 @@ fn cwe_248_refuses_the_hostile_corpus() {
         ("CWE-20 non-numeric status", b"HTTP/1.0 abc OK\r\n\r\n"),
         ("CWE-20 non-UTF-8 status line", b"HTTP/1.0 200 \xff\r\n\r\n"),
         (
-            "CWE-20 header without colon",
-            b"HTTP/1.0 200 OK\r\nbroken\r\n\r\n",
-        ),
-        (
             "CWE-20 non-numeric length",
             b"HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n",
         ),
@@ -561,6 +554,55 @@ fn cwe_444_a_space_before_the_colon_names_the_same_header() {
     }
 }
 
+/// A bare CR is a space: it ends no line, starts no header and cannot reframe.
+#[test]
+fn cwe_444_a_bare_cr_is_only_a_space() {
+    for (headers, expected) in [
+        ("X: a\rContent-Length: 1\r\n", &[("X", "a Content-Length: 1")][..]),
+        ("X: a\rTransfer-Encoding: gzip\r\n", &[("X", "a Transfer-Encoding: gzip")]),
+        ("X: a\r\rContent-Length: 1\n", &[("X", "a  Content-Length: 1")]),
+        // At the start of a line it is an indent, so the line is a fold.
+        ("X: a\r\n\rContent-Length: 1\r\n", &[("X", "a Content-Length: 1")]),
+        // Alone, it is not the empty line that ends the head.
+        ("X: a\r\n\r\r\nY: b\r\n", &[("X", "a"), ("Y", "b")]),
+        ("Content\rLength: 1\r\n", &[]),
+    ] {
+        let (got, body) = accepted(&response(headers, b"ok"));
+        assert_eq!(got, pairs(expected), "{headers:?}");
+        assert_eq!(body, b"ok", "{headers:?}");
+    }
+    // Before the colon it is the space it became, for framing and caller alike.
+    let (got, body) = accepted(&response("Content-Length\r: 1\r\n", b"ok"));
+    assert_eq!((got, body), (pairs(&[("Content-Length", "1")]), b"o".to_vec()));
+    // Control: with a real line break the same text does set the length.
+    assert_eq!(accepted(&response("X: a\nContent-Length: 1\r\n", b"ok")).1, b"o");
+}
+
+/// Lines with no colon or no name are skipped, folds included.
+#[test]
+fn cwe_444_a_skipped_line_names_no_header() {
+    for line in [
+        "Content-Length 1",
+        "Content-Length",
+        ": 1",
+        ":Content-Length: 1",
+        "Transfer-Encoding gzip",
+        "Location /elsewhere",
+        "Content-Length 1\r\n : 1",
+        "junk\r\n Content-Length: 1",
+    ] {
+        let headers = format!("X: a\r\n{line}\r\nY: b\r\n");
+        let (got, body) = accepted(&response(&headers, b"ok"));
+        assert_eq!(got, pairs(&[("X", "a"), ("Y", "b")]), "{line:?}");
+        assert_eq!(body, b"ok", "{line:?}");
+        // As a redirect with no usable Location, it is handed back.
+        let redirect = format!("HTTP/1.0 302 Found\r\n{line}\r\n\r\n");
+        let fake = Fake::serving(&[redirect.as_bytes(), OK]);
+        assert_eq!(fake.get(&client()).unwrap().head.status, 302, "{line:?}");
+        assert_eq!(fake.0.borrow().requests.len(), 1);
+    }
+}
+
 // ── CWE-93, 20 ───────────────────────────────────────────────────────────────
 
 /// Every control byte in every value a caller puts into the request head.
@@ -604,6 +646,7 @@ fn cwe_113_a_tolerated_location_cannot_inject() {
         "Location: /a\r\n Evil: 1\r\n",
         "Location: /a\n\tEvil: 1\n",
         "Location : /a\n",
+        "Location: /a\rEvil: 1\r\n",
     ] {
         let redirect = format!("HTTP/1.0 302 Found\r\n{head}\r\n");
         let fake = Fake::serving(&[redirect.as_bytes(), OK]);
@@ -974,14 +1017,13 @@ fn cwe_209_errors_hold_no_userinfo_or_body_bytes() {
         clean(client().post_form_with(&fake, &fake, url, b"SECRET").unwrap_err());
     }
     // Server bytes in every part of the head that can be refused.
-    let attacks: [&[u8]; 7] = [
+    let attacks: [&[u8]; 6] = [
         b"SECRET\r\n\r\n",
         b"HTTP/1.0 SECRET OK\r\n\r\n",
         b"SECRET/1.0 200 OK\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\nSECRET body without a blank line\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\n: SECRET\r\n\r\n",
         b"HTTP/1.0 200 OK\r\nContent-Length: SECRET\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\nX: SECRET\r\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nX: SECRET\xff\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nContent-Length: 1\r\nContent-Length: SECRET\r\n\r\n",
     ];
     for bytes in attacks {
         clean(fails_with(bytes, &client()));

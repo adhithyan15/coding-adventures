@@ -484,9 +484,6 @@ pub enum HttpClientError {
     /// A [`Connection`] returned more bytes than it was asked for.
     TransportOverrun { requested: usize, returned: usize },
     DeadlineExceeded { limit: Duration },
-    /// A CR that does not end a line: the head could be read two ways
-    /// (CWE-444).
-    InvalidHeaderLine,
     /// A `Transfer-Encoding` other than `chunked`, on a body that would
     /// otherwise be read until end of stream.
     UnsupportedTransferCoding,
@@ -554,7 +551,6 @@ impl fmt::Display for HttpClientError {
             Self::DeadlineExceeded { limit } => {
                 write!(formatter, "HTTP request exceeded its {limit:?} deadline")
             }
-            Self::InvalidHeaderLine => formatter.write_str("malformed HTTP response header line"),
             Self::UnsupportedTransferCoding => {
                 formatter.write_str("unsupported HTTP transfer coding")
             }
@@ -798,7 +794,8 @@ fn redact(error: Http1ParseError) -> Http1ParseError {
 ///
 /// * A line ends at LF, with or without CR before it (§2.2). The same rule
 ///   finds the end of the head, in `Incoming::head`.
-/// * Any other CR is refused: some readers break a line there.
+/// * Any other CR becomes SP before anything else looks at the line (§2.2), so
+///   it can neither end a line nor start a header.
 /// * A line that starts with SP or HTAB continues the header above it: the
 ///   break and the indent become one SP (§5.2), so a continuation can lengthen
 ///   a value but never name a header. With no header above it, it is dropped.
@@ -806,9 +803,9 @@ fn redact(error: Http1ParseError) -> Http1ParseError {
 ///   `Content-Length : 2` is a `Content-Length` to framing and caller alike.
 /// * A name that is then not a token is dropped with its continuations, as
 ///   Chromium does, so that no looser trimming can turn it into one.
-///
-/// A line with no colon, or nothing before it, is left for the parser to refuse.
-fn normalize(head: &[u8]) -> Result<Vec<u8>, HttpClientError> {
+/// * A line with no colon, or nothing before it, is skipped with its
+///   continuations, as Chromium does. It names no header.
+fn normalize(head: &[u8]) -> Vec<u8> {
     let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
     let mut out = Vec::with_capacity(head.len());
     let mut status_line = true;
@@ -817,9 +814,11 @@ fn normalize(head: &[u8]) -> Result<Vec<u8>, HttpClientError> {
     for line in head.split_inclusive(|&byte| byte == b'\n') {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.contains(&b'\r') {
-            return Err(HttpClientError::InvalidHeaderLine);
-        }
+        let line: Vec<u8> = line
+            .iter()
+            .map(|&byte| if byte == b'\r' { b' ' } else { byte })
+            .collect();
+        let line = line.as_slice();
         if !status_line && line.first().is_some_and(blank) {
             if open {
                 let indent = line.iter().take_while(|&byte| blank(byte)).count();
@@ -830,31 +829,35 @@ fn normalize(head: &[u8]) -> Result<Vec<u8>, HttpClientError> {
             }
             continue;
         }
-        let colon = line.iter().position(|&byte| byte == b':');
-        let (name, rest) = match colon {
-            Some(colon) if !status_line && colon > 0 => line.split_at(colon),
-            _ => (line, &b""[..]),
-        };
-        open = !rest.is_empty();
-        let mut name = name;
-        if open {
-            while let Some((last, front)) = name.split_last() {
-                if !blank(last) {
-                    break;
-                }
-                name = front;
-            }
-            if !name.iter().all(|&byte| is_token_byte(byte)) {
-                open = false;
-                continue;
-            }
+        // The status line, and the empty line that ends the head, go through
+        // as they are.
+        if status_line || line.is_empty() {
+            status_line = false;
+            open = false;
+            out.extend_from_slice(line);
+            out.extend_from_slice(b"\r\n");
+            continue;
         }
-        status_line = false;
+        open = false;
+        let Some(colon) = line.iter().position(|&byte| byte == b':') else {
+            continue;
+        };
+        let (mut name, rest) = line.split_at(colon);
+        while let Some((last, front)) = name.split_last() {
+            if !blank(last) {
+                break;
+            }
+            name = front;
+        }
+        if name.is_empty() || !name.iter().all(|&byte| is_token_byte(byte)) {
+            continue;
+        }
+        open = true;
         out.extend_from_slice(name);
         out.extend_from_slice(rest);
         out.extend_from_slice(b"\r\n");
     }
-    Ok(out)
+    out
 }
 
 /// `tchar` of RFC 9110 §5.6.2.
@@ -864,12 +867,13 @@ fn is_token_byte(byte: u8) -> bool {
 
 /// Parse a head and hold it to what the shared parser is lenient about.
 fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError> {
-    let parsed = parse_response_head(&normalize(bytes)?)
+    let head = normalize(bytes);
+    let parsed = parse_response_head(&head)
         .map_err(|error| HttpClientError::Http(redact(error)))?;
 
     // `HTTP/1.x SP 3DIGIT`, then a space or the end of the line.
     let well_formed = matches!(
-        bytes,
+        head.as_slice(),
         [b'H', b'T', b'T', b'P', b'/', b'1', b'.', minor, b' ', a, b, c, end, ..]
             if [minor, a, b, c].iter().all(|byte| byte.is_ascii_digit())
                 && matches!(end, b' ' | b'\r' | b'\n')
