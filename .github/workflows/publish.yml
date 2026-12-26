@@ -724,6 +724,12 @@ jobs:
         run: |
           set -euo pipefail
           NAME=$(python3 -I -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["name"])' "$PKG_DIR/Cargo.toml")
+          # The name goes into a URL and into $GITHUB_ENV, where a newline
+          # would add variables to every later step.
+          if ! [[ "$NAME" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
+            echo "::error::unexpected crate name"
+            exit 1
+          fi
           CODE=$(curl -sS -o /dev/null -w '%{http_code}' -A 'coding-adventures-release-gate' "https://crates.io/api/v1/crates/${NAME}")
           if [ "$CODE" = "404" ]; then
             echo "::error::This crate is not on crates.io yet. crates.io has no pending publishers, so the first version is published by hand from the judged artifact (VER31 9.3): verify it with gh attestation verify, run cargo publish --no-verify with a publish-new token scoped to this crate (<= 1 day, env only), revoke it, then register this workflow and environment 'release' as the trusted publisher."
@@ -731,11 +737,6 @@ jobs:
           fi
           if [ "$CODE" != "200" ]; then
             echo "::error::crates.io answered HTTP $CODE"
-            exit 1
-          fi
-          # A newline here would add variables to every later step.
-          if ! [[ "$NAME" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
-            echo "::error::unexpected crate name"
             exit 1
           fi
           echo "CRATE=$NAME" >> "$GITHUB_ENV"
@@ -748,7 +749,10 @@ jobs:
         run: |
           set -euo pipefail
           WANT=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifact"]["sha256"])' "$RUNNER_TEMP/judged/gate.json")
-          # Packaging needs no credential, so it gets no way to mint one.
+          # The control here is the cargo configuration allowlist above. `env -u`
+          # is only a second layer: it cleans cargo's own environment, but the
+          # parent shell's /proc/<pid>/environ still holds these variables. They
+          # come with the job's id-token permission, so no step can lack them.
           (cd "$PKG_DIR" && env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             -u ACTIONS_RUNTIME_TOKEN cargo package -p "$CRATE" --no-verify)
           GOT=$(sha256sum "code/packages/rust/target/package/${CRATE}-${VERSION}.crate" | cut -d' ' -f1)

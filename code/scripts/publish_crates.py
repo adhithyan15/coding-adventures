@@ -19,6 +19,11 @@ Endpoints, as used by ``rust-lang/crates-io-auth-action`` v1.0.6
 
 with OIDC audience ``crates.io``.
 
+Cargo's environment is cleaned of the runner's own credentials, but that is only
+a second layer: a program cargo started could still read them from this process's
+``/proc/<pid>/environ``. What keeps such a program from starting is the cargo
+configuration allowlist (``release_cargo_config.py``), run earlier in the job.
+
 ``--no-verify`` means cargo compiles nothing and runs no build script here; the
 package was built and tested in the ``gate`` job.
 """

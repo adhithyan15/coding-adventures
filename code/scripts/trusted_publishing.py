@@ -52,6 +52,8 @@ USER_AGENT = "coding-adventures-release-gate"
 
 #: Environment variables cargo has no use for. With the first two it
 #: could mint further OIDC tokens of its own.
+#: Removing them is a second layer only: a child can still read its parent's
+#: /proc/<pid>/environ.
 RUNNER_SECRETS = (
     "ACTIONS_ID_TOKEN_REQUEST_URL",
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",

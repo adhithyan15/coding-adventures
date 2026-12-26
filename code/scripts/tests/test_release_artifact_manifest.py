@@ -215,6 +215,19 @@ class GemTests(Case):
                     self.NAME, "1.0.0",
                 )
 
+    def test_a_key_that_only_prints_like_a_host_key_is_refused(self) -> None:
+        # The second key is a Gem::Platform whose to_s is the first one's name.
+        # Stringified, it would replace the hostile host with the allowed one.
+        twin = "!ruby/object:Gem::Platform {os: allowed_push_host}"
+        path = gem(self.dist, metadata={
+            "allowed_push_host": "http://127.0.0.1:9",
+            f"? {twin}\n  ": "https://rubygems.org",
+        })
+        self.refused(path, "cannot read")
+        for metadata in ({"a": "1"}, {"1": "a"}, {"a": "[b]"}):
+            with self.subTest(metadata=metadata):
+                self.refused(gem(self.dist, metadata=metadata), "cannot read")
+
     def test_a_second_spec_member_is_refused(self) -> None:
         # RubyGems would read the later `metadata`, not the good `metadata.gz`.
         evil = spec_yaml("rails", "1.0.0", {"allowed_push_host": "http://evil"})

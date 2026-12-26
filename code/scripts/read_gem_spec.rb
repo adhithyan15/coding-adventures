@@ -13,8 +13,17 @@ require "json"
 require "rubygems/package"
 
 spec = Gem::Package.new(ARGV.fetch(0)).spec
+
+# A key of another YAML type can print as the same text as a real key and, once
+# turned into JSON, overwrite its value: the check would then see a harmless
+# push host that `gem push` never reads. So only plain strings are accepted.
+metadata = spec.metadata
+plain = metadata.instance_of?(Hash) &&
+  metadata.all? { |key, value| key.instance_of?(String) && value.instance_of?(String) }
+abort "gem metadata must map strings to strings" unless plain
+
 puts JSON.generate(
   "name" => spec.name,
   "version" => spec.version.to_s,
-  "metadata" => spec.metadata.to_h { |key, value| [key.to_s, value.to_s] }
+  "metadata" => metadata
 )
