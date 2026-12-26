@@ -129,11 +129,15 @@ than `lang_matrix`, which compares lossy trimmed text (#23325).
 Engine and toolchain failures are data, not test panics: a compile refusal, a
 loader rejection, a crash or a timeout is an observed result.
 
-A missing toolchain is the only skip.  It is printed as a `SKIP` line, classed
+The ledger is recorded on x86-64 Linux.  On any other host only the in-process
+columns (`vm`, `jit`, `wasm`) are compared; the artifact columns are skips,
+because their failure shapes are host-specific.  Otherwise, a missing
+toolchain is the only skip.  It is printed as a `SKIP` line, classed
 `not-run (tool missing: X)`, and left out of the comparison.
 `BRAINFUCK_CONFORMANCE_REQUIRE_TOOLS` (comma-separated engine names, or `all`)
 names engines that must not skip; `vm`, `jit` and `wasm` are always required,
-and so is `native` on an x86-64 Linux or macOS host.
+and so is `native` on x86-64 Linux.  Off that host no artifact engine can be
+required.
 
 ## 5. The ledger
 
@@ -142,7 +146,7 @@ and so is `native` on an x86-64 Linux or macOS host.
 | Class | Meaning |
 |---|---|
 | `pass` | every observable equals the expectation |
-| `known-divergence` | it does not, and an issue says why (`issue`, plus what was `observed`) |
+| `known-divergence` | it does not, and an issue says why (`issues`, plus what was `observed`).  For an unchecked native or LLVM access past the tape (#22958) `observed` says only that: the result is undefined, so its bytes are not ratcheted |
 | `unsupported: <reason>` | the back end refused the module with a **typed** capability refusal (`UnsupportedOps`); the reason is the refused op names |
 | `interpreted-fallback` | JIT only: `main` did not run as compiled code, so this cell proves nothing about the JIT, whatever it printed (#22950).  `matches` records whether the interpreted result was right |
 | `unfiled-divergence` | a divergence no attribution rule knows.  It is visible by name, so it is filed rather than absorbed |
