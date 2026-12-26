@@ -8,6 +8,11 @@ It delivers **VER-P033**: compiling Warrant formal specifications (`.warrant`) i
 
 ---
 
+
+> **Amended by [VER04za](VER04za-warrant-generated-parsers.md) (draft):** the lexer and parser
+> are to be generated from `warrant.tokens`/`warrant.grammar` in every language; the
+> hand-written parsers this section describes become differential oracles until VER04za §6
+> passes, then are removed.
 ## 1. Architecture and Pipeline Placement
 
 ```text
