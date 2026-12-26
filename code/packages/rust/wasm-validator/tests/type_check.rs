@@ -3581,7 +3581,7 @@ fn v128_load8_lane_with_the_multi_memory_flag_bit_set_validates_and_decodes_cons
         "an explicit memidx=0 (this repo's only supported memory) must validate, not be rejected"
     );
 
-    let decoded = wasm_execution::decode_function_body(&module.code[0]);
+    let decoded = wasm_execution::decode_function_body(&module.code[0]).expect("readable blocktypes");
     assert_eq!(decoded.len(), 4, "the decoder must produce exactly 4 instructions (local.get, v128.const, v128.load8_lane, end) -- a desync would merge/split these");
     assert_eq!(decoded[2].opcode, 0xFD);
     match &decoded[2].operand {
@@ -3637,7 +3637,7 @@ fn v128_load16_lane_with_the_multi_memory_flag_bit_set_validates_and_decodes_con
         "an explicit memidx=0 (this repo's only supported memory) must validate, not be rejected"
     );
 
-    let decoded = wasm_execution::decode_function_body(&module.code[0]);
+    let decoded = wasm_execution::decode_function_body(&module.code[0]).expect("readable blocktypes");
     assert_eq!(decoded.len(), 4, "the decoder must produce exactly 4 instructions (local.get, v128.const, v128.load16_lane, end) -- a desync would merge/split these");
     assert_eq!(decoded[2].opcode, 0xFD);
     match &decoded[2].operand {
@@ -3692,7 +3692,7 @@ fn v128_load32_lane_with_the_multi_memory_flag_bit_set_validates_and_decodes_con
         "an explicit memidx=0 (this repo's only supported memory) must validate, not be rejected"
     );
 
-    let decoded = wasm_execution::decode_function_body(&module.code[0]);
+    let decoded = wasm_execution::decode_function_body(&module.code[0]).expect("readable blocktypes");
     assert_eq!(decoded.len(), 4, "the decoder must produce exactly 4 instructions (local.get, v128.const, v128.load32_lane, end) -- a desync would merge/split these");
     assert_eq!(decoded[2].opcode, 0xFD);
     match &decoded[2].operand {
@@ -3750,7 +3750,7 @@ fn v128_load64_lane_with_the_multi_memory_flag_bit_set_validates_and_decodes_con
         "an explicit memidx=0 (this repo's only supported memory) must validate, not be rejected"
     );
 
-    let decoded = wasm_execution::decode_function_body(&module.code[0]);
+    let decoded = wasm_execution::decode_function_body(&module.code[0]).expect("readable blocktypes");
     assert_eq!(decoded.len(), 4, "the decoder must produce exactly 4 instructions (local.get, v128.const, v128.load64_lane, end) -- a desync would merge/split these");
     assert_eq!(decoded[2].opcode, 0xFD);
     match &decoded[2].operand {
