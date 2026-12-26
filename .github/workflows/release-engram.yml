@@ -1469,6 +1469,9 @@ jobs:
           ref: ${{ needs.validate.outputs.commit }}
           # This job can write releases; keep the token out of .git/config.
           persist-credentials: false
+          # Only our release helpers: nothing else from the tree is needed, or
+          # allowed, in the job that can write releases.
+          sparse-checkout: code/scripts
 
       - name: Set up Python
         uses: actions/setup-python@v7
