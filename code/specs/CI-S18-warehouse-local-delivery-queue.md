@@ -205,6 +205,21 @@ This is a property the repository must keep. A workflow change that adds a
 push trigger on other branches would make every backup push expensive. The
 first follow-up below adds a check that fails such a change.
 
+Observed on the first backup run (2026-12-26):
+
+- Seven new backup branches pushed one at a time each started **zero**
+  workflow runs.
+- **One push may create at most five branches.** A single `git push` of seven
+  new refs had its first five accepted and the last two refused with "push
+  declined due to repository rule violations". The repository's only
+  ruleset (`BlockMainPush`) applies to the default branch alone, so the
+  limit is GitHub's, not this repository's. Push backups one ref at a time.
+- Because that ruleset covers `main` only, a backup ref can be force-updated
+  after a shelf is rebased.
+
+Name backup refs `warehouse/<agent>-<shelf>`. Delete a backup ref once its
+shelf has merged; the merged PR is then the durable copy.
+
 Backup refs follow the owner's branch rules for the session. A session
 restricted to named branches asks the owner before pushing elsewhere.
 
