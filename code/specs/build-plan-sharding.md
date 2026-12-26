@@ -492,11 +492,12 @@ correction the same day narrowed the base from the last *completed* run to the
 last *successful* one (below).
 
 **The rule.** On a `push` to `main`, the diff base is the *catch-up base*: the
-head SHA of the newest run of this workflow with `event=push`,
-`head_branch=main`, `path=.github/workflows/ci.yml`, `status=completed` and
-`conclusion=success`, other than the current run. The step reads the first
-page (100 runs, newest first) of
-`GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success`
+head SHA of the newest run of this workflow with `head_branch=main`,
+`path=.github/workflows/ci.yml`, `event` one of `push`, `schedule` or
+`workflow_dispatch`, `status=completed`, `conclusion=success` and *proven
+coverage* (below), other than the current run. The step reads the first page
+(100 runs, newest first) of
+`GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=success`
 with the job's `GITHUB_TOKEN`. The server-side `status=success` filter keeps a
 long run of cancelled or failed runs from pushing the last green run off that
 page; the step still checks every field itself, because the response is
@@ -511,6 +512,31 @@ the page.
   would turn green with P still broken. So a red streak keeps everything since
   the last green run in range until a run is green again, or until the cap
   below sends the step to its fallback.
+
+**Proven coverage (#22504).** Until this rule, any green run could be the base,
+including one that had fallen back to `github.event.before`. Such a run built
+only its own push, so using its head as the base hid every merge between the
+previous base and that push. A run now counts only if it used a catch-up base
+or ran the forced full build. It records that with the detect-job step
+`Record proven catch-up coverage`, which succeeds in those two cases and is
+skipped otherwise. The selector walks the eligible runs newest first and reads
+each one's `GET .../actions/runs/{id}/jobs?filter=latest` until it finds that
+step with `conclusion=success`. A skipped step, a missing step (a run of an
+older workflow) and an unreadable response all mean *unknown*, and unknown
+never counts. The walk stops after 30 lookups, or after three failed requests
+in a row. The step's name is the record: renaming it makes every earlier run
+unknown.
+
+This is a stopgap. The per-package watermark ledger in KILN21 is parked.
+
+**Why full builds count.** Without them the rule latches. Once a run falls back
+for being over the cap, the last proven run only falls further behind, so no
+later push run could ever prove anything, and at rollout no run has the record
+at all. A green forced full build (schedule, or dispatch with `full_build`)
+covers every package at its head, so it starts a new chain. The trade-off:
+until such a run is green, `main` push runs build `event.before..HEAD`, and
+merges whose queued runs were dropped are left to the next full build. To
+restart the chain by hand, dispatch this workflow on `main` with `full_build`.
 
 **Validation, failing safe.** Every API value is untrusted: it reaches the
 script only through `env:` (never `${{ }}` inside `run:`), is quoted
