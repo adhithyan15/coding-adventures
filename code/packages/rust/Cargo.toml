@@ -10,6 +10,7 @@ exclude = ["os-kernel"]
 members = [
     "mono-clock",
     "fault-plan",
+    "device-link",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",
