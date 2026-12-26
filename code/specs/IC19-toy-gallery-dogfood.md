@@ -365,6 +365,18 @@ held each structure and fails if a structure listed in
 | GIF | a single image |
 | PNG | 8 bit, RGB or RGBA, not interlaced |
 
+**Named reference workaround: `giftext-empty-comment`.** A GIF comment
+extension with no data sub-blocks (`21 FE 00`) is valid, and netpbm, Wuffs
+(Chromium's GIF decoder) and our decoders read past it. `giftext` 5.2.2 calls
+`DGifGetExtensionNext` even when `DGifGetExtension` has already consumed the
+terminator, loses its place and reports the file as damaged. So `giftext` alone
+is given the file without such extensions. A comment never changes the picture,
+the other two tools and our decoder still get the original bytes, and the pixels
+are still compared, so the workaround excuses nothing of ours. Sources:
+`giflib-5.2.2/giftext.c` (`EXTENSION_RECORD_TYPE`) and `dgif_lib.c`;
+`wuffs/std/gif/decode_gif.wuffs` (`skip_blocks` ends at a zero size byte);
+Skia `src/codec/SkWuffsCodec.cpp`, which Blink's `gif_image_decoder.cc` calls.
+
 PNG comparison is exact. Its reference is netpbm's `pngtopam -alphapam`, with
 sixteen-bit and low-depth samples scaled to eight bits, rounding to nearest.
 
