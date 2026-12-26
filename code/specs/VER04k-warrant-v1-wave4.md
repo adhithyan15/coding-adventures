@@ -2146,6 +2146,8 @@ vacuous or ambiguous, the note says which reading is implemented.
    What this does **not** yet do (the rest of slice S2b, 8.1; issue #23588):
    * a document that builds nothing with those two forms is not metered, so a `take`, `drop`,
      `slice`, `concat` or list-literal document keeps the unmetered harness;
+   * in a mixed monitor, the state-role witness row (an implication) gets two meters, one for
+     its antecedent and one for its consequent, not the "one monitor row" meter above;
    * a monitor row and a `bound` expression have meters of their own, not the claim
      instance's;
    * an operation's result is host data and is charged nothing;
