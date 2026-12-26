@@ -67,22 +67,25 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
 - **Entry points.** Every public parse entry runs lexing, parsing and the validation pass
   (§2 item 3), in that order. An unvalidated AST is never exported, and a refusal returns no
   partial result.
-  - The lanes of VER04w §9 stay normative. The default entry (`parse_document`) refuses a
-    `profile hardware` document with W0809.
+  - The lanes of VER04w §9, as extended by VER04y, stay normative. The default entry
+    (`parse_document`) refuses a `profile hardware` or `profile machine` document with W0809.
   - Only a separately named entry (`parse_hardware_document`, Rust only) accepts one. There is
     never an options flag.
   - The TypeScript entries, and any consumer that does not implement a profile, keep refusing
     profiles as VER04w §9.3 says.
-- **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with VER04c's defaults and
-  ceilings, unchanged. Depth is bounded twice, as in VER04c:
+- **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with VER04c's ceilings and the
+  defaults `parser.rs` applies (see Work below). Depth is bounded twice, as in VER04c:
   - **Call depth.** Every recursive call spends depth before it recurses, so parentheses and
     precedence ladders, which use stack without adding tree depth, are bounded too.
   - **Tree depth.** The depth of the **tree built** is bounded, so repetition folds track it as
     well (#21525). A tree of exactly `max_depth` levels is accepted; one more is refused.
-- **Work.** One work unit is one token consumed or examined in lookahead. Rule entry is not
-  charged: depth and the LL(k) bound already limit it. Rust and TypeScript count the same way.
-  - The default is the one `parser.rs` applies today (`DEFAULT_MAX_WORK`, 196,608), and the
-    ceiling stays 3,145,728.
+- **Work.** Work is charged exactly where `parser.rs` charges it: one unit per token consumed
+  (`advance`), and one per step of a bounded lookahead scan (today `is_widths_ahead`). A single
+  `peek` and a rule entry are free; depth and the LL(k) bound already limit them. Rust and
+  TypeScript count the same way, so boundary verdicts agree.
+  - The default is the fixed `DEFAULT_MAX_WORK` = 196,608 that `parser.rs` applies today, and
+    the ceiling stays 3,145,728. This replaces VER04c's "3 * token_count" default, which the
+    code never used.
   - If the generated code needs more steps per token than the hand-written parser, that is a
     generator defect, not a reason to raise the budget.
   - Constructs that look ahead without a fixed bound today (`is_widths_ahead`) are reworked to
@@ -168,12 +171,14 @@ but the Rust parser refuses must be refused by the validation pass.
   They give the same verdict, the same error code, kind and span on refusal, and the same AST
   on acceptance.
   - Rust compares both `parse_document` and `parse_hardware_document`.
-  - TypeScript compares its own entries, which refuse profiles. Hardware and machine documents
-    are negative tests there.
+  - TypeScript compares its own entries, which refuse every profile. Algorithm, hardware and
+    machine documents are negative tests there.
 - **TypeScript parses everything its lanes admit.** The TypeScript parser accepts every file
   that is not a negative fixture and not in a lane it refuses. Today that is the documents
-  `parse_document` accepts (375). As VER04w adds TypeScript lanes, they join through their own
-  named entries.
+  `parse_document` accepts **that carry no `profile` clause**. Algorithm-profile documents are
+  refused in TypeScript, as VER04w §9.3 requires, even though `parse_document` accepts them. The
+  count is measured when the gate is built. As TypeScript gains lanes, they join through their
+  own named entries.
 - **Hostile shapes.** Adversarial cases are refused at exactly one past each limit, and accepted
   at the limit:
   - depth (call and tree), nodes and work;
