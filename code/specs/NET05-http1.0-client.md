@@ -329,7 +329,8 @@ pub enum HttpClientError {
   `github.com` while no name-based blocklist recognises them. The check sees
   the host as `url-parser` returns it, which lowercases Unicode first (a
   caller URL with U+212A, the Kelvin sign, connects to `k`), ends a bracketed
-  host at `]` and drops text after it (`http://[::1]evil.test/` is `[::1]`),
+  host at `]` and drops text after it (`http://[::1]evil.test/` is `[::1]`, and
+  `http://[::1]x:8080/` is `[::1]` on port 80, the written port lost),
   and does not read `\` as `/` as Chromium does (#21899).
 * This client does not decode chunked bodies, and so refuses what it cannot
   frame: `Transfer-Encoding` with `Content-Length` is `InvalidContentLength`,
@@ -366,7 +367,7 @@ Compared with the Chromium source, `main` at
 | Differing `Location` | `ParseResponseHeaders`: `ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION`; `IsNonCoalescingHeader` lists it | same, `MultipleLocation` |
 | Differing `Content-Disposition` | `ParseResponseHeaders`: `ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_DISPOSITION` | **differs, more lenient:** not checked; the client does not act on the header |
 | Empty `Location` | `http_response_headers.cc`, `IsRedirect`: not a redirect | same |
-| Host characters | `url/url_canon_host.cc`: IDNA, percent-decoding and a list of forbidden code points | allow-list of `A-Z a-z 0-9 . - _` or a bracketed IPv6 address (stricter) |
+| Host characters | `url/url_canon_host.cc`: IDNA, percent-decoding and a list of forbidden code points | stricter in characters only: `A-Z a-z 0-9 . - _` or a bracketed IPv6 address. Unlike Chromium, numeric IPv4 forms (`2130706433`, `127.1`) and trailing dots are passed on as written, so a `Connector` enforcing an address policy must filter on resolved addresses and normalise trailing dots |
 | Non-ASCII `Location` | `IsRedirect`, `base::EscapeNonASCII` | same; a non-ASCII host is refused, where Chromium applies IDNA |
 | Redirect statuses | `IsRedirectResponseCode`: 301, 302, 303, 307, 308 | **differs:** 301 and 302; the others are returned to the caller |
 | Head cut off by close | `http_stream_parser.cc`: parsed as far as it goes over `http:` | `IncompleteResponseHead` (stricter) |

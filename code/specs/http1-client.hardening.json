@@ -62,7 +62,7 @@
     { "id": 834, "status": "discharged", "control": "limit-exceeded" },
     { "id": 835, "status": "discharged", "control": "limit-exceeded" },
     { "id": 918, "status": "discharged", "control": "reference-succeeds",
-      "note": "a redirect cannot respell a blocked name (host allow-list); destinations are refusable through the injected connector; the default TcpConnector follows (owner decision pending in #23105)" },
+      "note": "a redirect cannot use escapes or non-hostname characters. Other spellings of one address (localhost., 2130706433, 127.1) pass, so a Connector enforcing an address policy must filter on resolved addresses and normalise trailing dots; destinations are refusable through the injected connector; the default TcpConnector follows (owner decision pending in #23105)" },
     { "id": 1104, "status": "discharged", "control": "reference-succeeds",
       "note": "walks the path dependencies of every normal and build table; its controls run the walker on manifests held in memory" },
     { "id": 1284, "status": "discharged", "control": "limit-exceeded" },
