@@ -317,6 +317,9 @@ fn gif_image(bytes: &[u8], at: usize, found: &mut Structure) -> Option<usize> {
 fn gif_extension(bytes: &[u8], at: usize, found: &mut Structure) -> Option<usize> {
     let label = byte(bytes, plus(at, 1)?)?;
     let start = plus(at, 2)?;
+    if label == 0xFE && byte(bytes, start)? == 0 {
+        found.keys.insert("gif.empty-comment".to_string());
+    }
     if label == 0xF9 {
         let flags = byte(bytes, plus(start, 1)?)?;
         found

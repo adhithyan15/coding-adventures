@@ -45,6 +45,8 @@
 //! output, output that does not parse) is an error, which the oracle reports
 //! as `inconclusive` and which fails the run. It is never read as agreement.
 
+mod giftext;
+
 use gallery_corpus::gif::assemble;
 use gallery_corpus::{Case, Format};
 use image_oracle::{pnm, Reference, ReferenceDecoder, ReferenceError};
@@ -356,7 +358,9 @@ impl<R: ProcessRunner> OracleReference<R> {
     }
 
     fn gif(&self, input: &[u8], max_stdout: usize) -> Result<Reference, ReferenceError> {
-        let Some(text) = self.ask(Tool::GifText, input, MAX_GIFTEXT_BYTES)? else {
+        // `giftext-empty-comment`: see the `giftext` module.
+        let listed = giftext::without_empty_comments(input);
+        let Some(text) = self.ask(Tool::GifText, &listed, MAX_GIFTEXT_BYTES)? else {
             return Ok(Reference::Damaged);
         };
         let at = placement(&text).ok_or(ReferenceError::Unavailable)?;

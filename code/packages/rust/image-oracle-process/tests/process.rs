@@ -64,9 +64,7 @@ fn healthy(tool: Tool) -> Result<ProcessOutput, RunError> {
 }
 
 fn is_control(input: &[u8]) -> bool {
-    input.starts_with(b"\xff\xd8")
-        || input.starts_with(b"GIF89a")
-        || input.starts_with(b"\x89PNG")
+    input.starts_with(b"\xff\xd8") || input.starts_with(b"GIF89a") || input.starts_with(b"\x89PNG")
 }
 
 impl Fake {
@@ -660,4 +658,49 @@ fn a_png_is_read_with_its_alpha_from_pngtopam() {
         png(Err(RunError::Timeout)),
         Err(ReferenceError::Unavailable)
     );
+}
+
+/// `giftext` 5.2.2 loses its place after a comment with no data, so it alone is
+/// given the file without one. The other tools get the file as it is.
+#[test]
+fn giftext_empty_comment_is_removed_for_giftext_only() {
+    const EMPTY: &[u8] = &[0x21, 0xFE, 0];
+    // Screen with a two-colour table.
+    let head: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff";
+    // One image whose data holds the same three bytes, which must stay.
+    let image: &[u8] = &[
+        0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0x80, 0, 0, 0, 9, 9, 9, 2, 3, 0x21, 0xFE, 0, 0,
+    ];
+    let full: &[u8] = &[0x21, 0xFE, 1, b'x', 0];
+    let other: &[u8] = &[0x21, 0x01, 0];
+    let file = |parts: &[&[u8]]| parts.concat();
+    let seen_by_each = |input: &[u8]| {
+        let oracle = OracleReference::new(
+            three(whole(), exit(0, PPM), exit(0, OPAQUE)),
+            ToolLimits::default(),
+        );
+        oracle.reference(&case(Format::Gif, 1, 1), input).unwrap();
+        let seen = oracle.runner().seen.borrow();
+        assert_eq!(seen[1].stdin, input);
+        assert_eq!(seen[2].stdin, input);
+        seen[0].stdin.clone()
+    };
+    let with = file(&[head, EMPTY, full, other, EMPTY, image, EMPTY, b";"]);
+    let without = file(&[head, full, other, image, b";"]);
+    assert_eq!(seen_by_each(&with), without);
+    for same in [&without[..], b"", b"GIF89a", head] {
+        assert_eq!(seen_by_each(same), same);
+    }
+    // Damage is kept: whatever follows the point where the walk stops stays.
+    let broken = file(&[head, EMPTY, &[0x99], EMPTY]);
+    assert_eq!(seen_by_each(&broken), file(&[head, &[0x99], EMPTY]));
+    // Every prefix, and every byte changed, comes back no longer than it was.
+    for end in 0..with.len() {
+        assert!(seen_by_each(&with[..end]).len() <= end);
+        for value in [0, 0x21, 0x2C, 0xFE, 0xFF] {
+            let mut changed = with.clone();
+            changed[end] = value;
+            assert!(seen_by_each(&changed).len() <= changed.len());
+        }
+    }
 }

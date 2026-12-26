@@ -15,6 +15,9 @@ A damaged-looking exit status is believed only if the same program, with the
 same arguments, still reads a known-good file; otherwise the reference is
 unavailable.
 
+One named workaround, `giftext-empty-comment`, gives `giftext` alone a GIF
+without its empty comment extensions, which giflib 5.2.2 misreads (IC19 4.3).
+
 ## Usage
 
 ```rust,ignore

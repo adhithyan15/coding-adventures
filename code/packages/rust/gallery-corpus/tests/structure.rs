@@ -263,6 +263,11 @@ fn gif_structures() {
         ]
     );
     assert!(has(&gif(b'9', &[]), "gif.frames=0"));
+    assert!(has(&gif(b'9', &[vec![0x21, 0xFE, 0]]), "gif.empty-comment"));
+    assert!(!has(
+        &gif(b'9', &[vec![0x21, 0xFE, 1, 7, 0]]),
+        "gif.empty-comment"
+    ));
     for broken in [vec![0x99], vec![0x21, 0xFE, 200], vec![0x2C, 0]] {
         let mut file = gif(b'9', &[broken]);
         file.pop();
