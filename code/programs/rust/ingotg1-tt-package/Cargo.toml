@@ -1,0 +1,30 @@
+[package]
+name = "ingotg1-tt-package"
+version = "0.1.0"
+edition = "2021"
+description = "The Tiny Tapeout package for Ingot-G1 (GPU00 slice G1-13): gen writes the project-repo-root layout (src, info.yaml, docs, LICENSE, PROVENANCE, lint and synthesis checks, a Verilog testbench with VGA pin vectors from a Rust model); check regenerates it in memory and fails on any byte of drift"
+license = "MIT"
+# An evidence/packaging host program, not a published package.
+publish = false
+
+[lib]
+name = "ingotg1_tt_package"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingotg1-tt-package"
+path = "src/main.rs"
+
+# A standalone cargo root, like ingot4-tt-package: every dependency is an in-repository path crate, no
+# third-party crate is named here (Cargo.lock pins the transitive ones).
+[workspace]
+
+[dependencies]
+# The whole chip (build_top and the TopGpu harness) ...
+ingotg1-netlist = { path = "../../../packages/rust/ingotg1-netlist" }
+# ... the golden shaders and their closed-form colours (the independent Rust model) ...
+ingotg1-isa = { path = "../../../packages/rust/ingotg1-isa" }
+# ... converted to the flat model (the `hnl` feature adds `from_netlist`), which also gives SHA-256 ...
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+# ... and written as Verilog by the writer.
+hnl-verilog = { path = "../../../packages/rust/hnl-verilog" }

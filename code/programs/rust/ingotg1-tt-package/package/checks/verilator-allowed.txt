@@ -1,0 +1,23 @@
+# Verilator -Wall warnings this design is allowed to have: "CODE file 'signal'".
+# Anything else, or any of these going missing, fails the lint check.
+# All are unread nets of the generated core; none changes behaviour:
+#   ena       Tiny Tapeout's enable input, unused by the design.
+#   uio_in@N  only bit 6 (hold) of the bidirectional input bus is read.
+#   #N        the output of a dead cell (a decoder term with no control line,
+#             a counter carry-out); synthesis deletes it.
+UNUSEDSIGNAL src/ingot_g1_core.v '#1753'
+UNUSEDSIGNAL src/ingot_g1_core.v '#1801'
+UNUSEDSIGNAL src/ingot_g1_core.v '#278'
+UNUSEDSIGNAL src/ingot_g1_core.v '#279'
+UNUSEDSIGNAL src/ingot_g1_core.v '#280'
+UNUSEDSIGNAL src/ingot_g1_core.v '#281'
+UNUSEDSIGNAL src/ingot_g1_core.v '#282'
+UNUSEDSIGNAL src/ingot_g1_core.v '#283'
+UNUSEDSIGNAL src/ingot_g1_core.v 'ena'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@0'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@1'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@2'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@3'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@4'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@5'
+UNUSEDSIGNAL src/ingot_g1_core.v 'uio_in@7'

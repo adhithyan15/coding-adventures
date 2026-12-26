@@ -1,0 +1,59 @@
+# Extra checks on top of the Tiny Tapeout template's own workflows (gds, test,
+# docs, fpga).  Each job runs a script under checks/; run them locally the
+# same way from the repository root.
+name: checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# The jobs only read the repository; the token gets nothing more.
+permissions:
+  contents: read
+
+jobs:
+  provenance:
+    # The generated files are unchanged since the sync, and regenerating them
+    # from the recorded coding-adventures commit gives the same bytes.
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Hashes of the generated files
+        run: sha256sum --check --strict PROVENANCE.sha256
+      - name: Regenerate from the source commit
+        run: |
+          cargo --version
+          bash checks/regen.sh
+
+  lint:
+    # Verilator with every warning on; only the listed warnings are allowed.
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+      - name: Lint
+        run: bash checks/lint.sh
+
+  synth:
+    # Yosys structural checks, all flops reset, pinned flop count, cell budget.
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Yosys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys jq
+      - name: Synthesis checks
+        run: bash checks/synth.sh
