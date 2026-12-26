@@ -49,8 +49,14 @@ type ehOpt struct {
 	// noOption passes the socket to strace but NOT --exec-notify-fd to the
 	// sandbox: the hand-over is lost, and strace's copy of the socket keeps it open.
 	noOption bool
-	// abortAt, when positive, calls Abort() on the supervisor after that long.
-	abortAt time.Duration
+	// abortOn, when set, calls Abort() on the supervisor as soon as the sidecar
+	// holds a line it accepts.  An EVENT, not a clock: "700 ms in" was meant as
+	// "after the step's first execs", and on a loaded machine it was not (D53).
+	abortOn func(exechead.Line) bool
+	// abortFirst calls Abort() before strace is even started, so the supervisor
+	// has stopped before the sandbox hands the listener over.  Like abortOn it
+	// needs no timing either: the order is fixed by the harness, not by the scheduler.
+	abortFirst bool
 	// limit bounds the whole run (default 60 s).
 	limit time.Duration
 }
@@ -169,11 +175,28 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		}
 	}
 	sup.SetKillStrace(killGroup)
-	stopObserver, err := observeExecHeadLines(ehPath, o.afterLine, killGroup)
+	visit := o.afterLine
+	if o.abortOn != nil {
+		var aborted bool
+		visit = func(l exechead.Line) error {
+			if !aborted && o.abortOn(l) {
+				aborted = true
+				sup.Abort()
+			}
+			if o.afterLine != nil {
+				return o.afterLine(l)
+			}
+			return nil
+		}
+	}
+	stopObserver, err := observeExecHeadLines(ehPath, visit, killGroup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stopObserver()
+	if o.abortFirst {
+		sup.Abort()
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		stopObserver()
@@ -196,9 +219,6 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		return done
 	}
 	doneOut, doneErr := read(outR, &r.stdout), read(errR, &r.stderr)
-	if o.abortAt > 0 {
-		time.AfterFunc(o.abortAt, sup.Abort)
-	}
 	deadline := time.AfterFunc(limit, killGroup)
 	defer deadline.Stop()
 	waitErr := cmd.Wait()

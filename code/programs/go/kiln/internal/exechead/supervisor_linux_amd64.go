@@ -335,8 +335,32 @@ func (s *Supervisor) Start() {
 }
 
 // Abort simulates the supervisor dying in the middle of a step (a test seam):
-// the listener is closed, so every later exec of the step fails with ENOSYS, and
-// the step is unclean.
+// the listener is closed, so every pending and every later exec of the step
+// fails with ENOSYS, and the step is unclean.
+//
+// "In the middle" includes BEFORE the hand-over (KILN04 D53).  The listener is
+// then not here yet, so there is nothing to close:
+//
+//	Abort            receiver                    the sandbox's init
+//	-----            --------                    ------------------
+//	aborted = true   (waiting on the socket)
+//	close lfd: -1,
+//	  nothing to do
+//	                                             sends the listener
+//	                 lfd = the listener
+//	                 aborted?  yes: CLOSE it     execve: ENOSYS, not a wait
+//
+// The last line of the receiver's column is the rule: a supervisor that has
+// stopped never holds an open listener.  An open listener that nobody reads is
+// the one state in which a notified exec waits for ever, and the watchdog does
+// not see it (it watches the processor's inbox, and nothing was ever received).
+// A real death needs no such care, because the kernel closes the socket and
+// with it a listener still in flight.
+//
+// The order here (the flag first, then the close) and the receiver's (the
+// store first, then the flag) make the pair safe whichever runs first: if our
+// swap comes before the receiver's store, the receiver reads the flag, which
+// was already set; if it comes after, the swap finds the listener and closes it.
 func (s *Supervisor) Abort() {
 	s.aborted.Store(true)
 	s.closeListener()
@@ -416,6 +440,14 @@ func (s *Supervisor) runReceiver() {
 	}
 	s.startWriter(killable)
 	s.lfd.Store(int32(lfd))
+	if s.aborted.Load() {
+		// Abort ran before the listener arrived and so closed nothing (see
+		// Abort, KILN04 D53).  Close it now: the receive loop below returns at
+		// once, and a listener left open with nobody answering would hold the
+		// step's first exec for ever.  closeListener, not a bare close: Abort
+		// may be swapping the same number out at this very moment.
+		s.closeListener()
+	}
 	s.mu.Lock()
 	s.received = true
 	s.mu.Unlock()
@@ -544,14 +576,16 @@ func (s *Supervisor) receiveLoop(lfd int) int32 {
 		}
 		var n seccompNotif
 		if err := notifRecv(lfd, &n); err != nil {
+			if s.aborted.Load() {
+				// Before the switch: once Abort has closed the listener its
+				// number may name another file, whose ENOTTY is not a hang-up.
+				return rAborted
+			}
 			switch err {
 			case syscall.ENOENT, syscall.EAGAIN:
 				continue // the notification vanished between the poll and the receive
 			case syscall.ENOTTY:
 				return rHangup // the filter has no user left
-			}
-			if s.aborted.Load() {
-				return rAborted
 			}
 			s.degrade("NOTIF_RECV: " + err.Error())
 			return rError

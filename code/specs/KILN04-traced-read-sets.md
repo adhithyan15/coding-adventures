@@ -5548,6 +5548,23 @@ above, the text is not changed and the departure is listed here:
   (`exechead-receiver`), the listener is closed (later execs get ENOSYS instead of
   blocking) and the processor is stopped. A panic in a poller or the watchdog
   degrades the supervisor and kills the step.
+- *A supervisor stopped before the hand-over (D53).* A supervisor that has stopped
+  never holds an open listener. `Abort` (the test seam for the death of `kiln
+  record step`) can run before the listener arrives, and then has nothing to
+  close. The receiver therefore closes the listener on arrival when `Abort` has
+  run, and the init's exec of the step fails with `ENOSYS` (the init prints "the
+  listener is gone" and exits 125). Before D53 the receiver kept that listener
+  open and stopped, and the init's exec waited for ever: the watchdog watches
+  received notifications, and none was. `Abort` sets its flag before it swaps
+  the listener out, and the receiver stores the listener before it reads the
+  flag, so one of the two closes it whichever runs first. A real death needs
+  no rule, because the kernel closes the socket and a listener still queued in
+  it. `kiln record step` does not call `Abort`, so no recorded step was affected
+  and `kiln:recorder` does not change. Evidence:
+  `TestAbortBeforeTheHandoverClosesTheListenerOnArrival` and
+  `TestSandboxExecHeadSupervisorKilledBeforeTheHandover`, which force the order
+  and need no load. The mid-step test stops the supervisor on the sidecar line
+  of an exec, not on a clock.
 - *Locking.* The kill path takes no `mu` (the init pidfd is atomic; unclean reasons
   have their own mutex), because `mu` can be held across a blocking sidecar write.
   The group's pidfd is read through a DUP taken under `mu`; the kill target is a dup

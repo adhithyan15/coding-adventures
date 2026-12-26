@@ -519,15 +519,45 @@ func TestSandboxExecHeadLostHandover(t *testing.T) {
 
 func TestSandboxExecHeadSupervisorKilledMidStep(t *testing.T) {
 	f := newSandboxFixture(t)
-	// The listener closes at 700 ms: the exec of /bin/true, later, fails (a dead
-	// listener makes notified calls fail with ENOSYS), and the step is unclean.
-	r := f.ehScript(t, `echo before; sleep 1.5; /bin/true; echo after=$?`, ehOpt{abortAt: 700 * time.Millisecond})
+	// The listener closes once the supervisor has recorded the exec of `sleep`,
+	// so the step is truly in its middle: the exec of /bin/true, later, fails (a
+	// dead listener makes notified calls fail with ENOSYS), and the step is
+	// unclean.  (The close used to come at 700 ms on the clock.  Under load that
+	// was once BEFORE the hand-over, which is the test below, and which hung: D53.)
+	// The close may land before `sleep`'s own exec is answered; then that exec
+	// fails too, and everything asserted here still holds.
+	sleeps := func(l exechead.Line) bool { return strings.HasSuffix(l.Path, "/sleep") }
+	r := f.ehScript(t, `echo before; sleep 1.5; /bin/true; echo after=$?`, ehOpt{abortOn: sleeps})
 	r.unclean(exechead.UncleanFailed)
 	if !strings.Contains(r.stdout, "before\n") {
 		t.Errorf("stdout %q", r.stdout)
 	}
 	if strings.Contains(r.stdout, "after=0") {
 		t.Errorf("an exec after the listener died succeeded: %q", r.stdout)
+	}
+}
+
+func TestSandboxExecHeadSupervisorKilledBeforeTheHandover(t *testing.T) {
+	f := newSandboxFixture(t)
+	// KILN04 D53.  The supervisor stops BEFORE the sandbox has handed the listener
+	// over (in CI, under load, the 700 ms of the test above once passed before the
+	// hand-over; here the order is forced, so no load is needed).  The listener
+	// that then arrives must not be kept open by a supervisor that answers nothing:
+	// the sandbox's very first exec would wait on it for ever.  It is closed on
+	// arrival, so that exec fails with ENOSYS and the step ends, unclean, at once.
+	r := f.ehScript(t, `echo never`, ehOpt{abortFirst: true, limit: 30 * time.Second})
+	r.unclean(exechead.UncleanFailed)
+	if strings.Contains(r.stdout, "never") {
+		t.Errorf("the step ran with no supervisor: stdout %q", r.stdout)
+	}
+	if r.exit == 0 {
+		t.Errorf("exit 0 from a step whose first exec cannot have happened")
+	}
+	if len(r.file.Lines) != 0 {
+		t.Errorf("%d lines from a supervisor that had stopped", len(r.file.Lines))
+	}
+	if r.elapsed > 15*time.Second {
+		t.Fatalf("the step took %s: nothing ended it promptly", r.elapsed)
 	}
 }
 

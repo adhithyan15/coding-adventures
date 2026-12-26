@@ -309,3 +309,63 @@ func TestListenerCloseExcludesUsers(t *testing.T) {
 		t.Errorf("unclean %v", s.unclean)
 	}
 }
+
+// KILN04 D53: a supervisor that stopped BEFORE the hand-over closes the listener
+// the moment it arrives.
+//
+// The "listener" here is the write end of a pipe, which makes "is it still open
+// anywhere?" observable without a kernel filter: the read end reports end of file
+// only when EVERY copy of the write end is closed.
+//
+//	this test                       the supervisor
+//	---------                       --------------
+//	Abort()                         aborted; no listener to close yet
+//	Start()                         the receiver waits on the socket
+//	send 'K' + the pipe's w   --->  receives its own copy of w
+//	close our w                     must close ITS copy (the fix)
+//	read r: end of file             ... or this read waits, as the step's
+//	                                first exec did in CI, until the deadline
+func TestAbortBeforeTheHandoverClosesTheListenerOnArrival(t *testing.T) {
+	out, err := os.CreateTemp(t.TempDir(), "exechead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	s, err := New(Config{Out: out, Header: Header{Nonce: testNonce, ActionSHA256: testAction, Step: 1}, Timing: Timing{FinishWait: 2 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Start closes the supervisor's copy of the child end; keep one to send on,
+	// as strace and the sandbox would.
+	tx, err := syscall.Dup(int(s.ChildEnd().Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.CloseOnExec(tx)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	s.Abort()
+	s.Start()
+	send(t, tx, []byte{'K'}, int(w.Fd()))
+	w.Close()
+
+	if err := r.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var b [1]byte
+	if n, err := r.Read(b[:]); n != 0 || err == nil || os.IsTimeout(err) {
+		t.Fatalf("read %d, %v: the aborted supervisor still holds the listener open, so a notified exec would wait on it for ever", n, err)
+	}
+	syscall.Close(tx)
+	res := s.Finish()
+	if len(res.Unclean) != 1 || res.Unclean[0] != UncleanFailed {
+		t.Fatalf("unclean %v (%v), want only %s", res.Unclean, res.Notes, UncleanFailed)
+	}
+	if res.Kills != 0 || res.Notified != 0 || res.Lines != 0 {
+		t.Fatalf("%+v", res)
+	}
+}
