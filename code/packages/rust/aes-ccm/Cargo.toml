@@ -5,6 +5,14 @@ edition = "2021"
 description = "AES-CCM (RFC 3610, NIST SP 800-38C) and CCM* (IEEE 802.15.4) on the fixed-work AES-128 block"
 license = "MIT"
 
+[features]
+# `AesCcm::decrypt_unauthenticated`: CCM* level 4 decryption, which verifies
+# nothing. Off by default, so that a build that can read unauthenticated data
+# says so in its manifest and a reviewer can find it. It guards against
+# accidental use; it is not a barrier, because counter mode is its own inverse
+# and `seal_level` at level 4 also turns a ciphertext back into the plaintext.
+unauthenticated-decrypt = []
+
 [dependencies]
 coding_adventures_aes = { path = "../aes", default-features = false }
 coding_adventures_ct_compare = { path = "../ct-compare" }

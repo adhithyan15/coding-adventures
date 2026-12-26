@@ -327,7 +327,8 @@ fn ccm_p9_encryption_only_is_never_opened() {
             let mut buffer = only.clone();
             let opened = ccm.open_level(SecurityLevel::Enc, &nonce, &c.aad, &mut buffer, &[]);
             let untouched = buffer == only;
-            let plain = ccm.decrypt_unauthenticated(&nonce, &mut only);
+            // Counter mode is its own inverse.
+            let plain = ccm.seal_level(SecurityLevel::Enc, &nonce, &c.aad, &mut only, &mut []);
             sealed == Ok(())
                 && with_mic == Ok(())
                 && same
@@ -346,5 +347,32 @@ fn ccm_p10_debug_is_redacted() {
     holds_and_kills(
         |&case| format!("{:?}", AesCcm::new(&draw(case).key)) == "AesCcm(..)",
         on(|f| f.debug_shows_the_key = true),
+    );
+}
+
+/// CCM-P11: `decrypt_unauthenticated` decrypts level 4 and refuses every level
+/// that has a MIC, writing nothing.
+#[cfg(feature = "unauthenticated-decrypt")]
+#[test]
+fn ccm_p11_unauthenticated_decryption_is_level_4_only() {
+    holds_and_kills(
+        |&case| {
+            let c = draw(case);
+            let nonce = [case as u8; 13];
+            let level = SecurityLevel::from_bits(1 + (case % 7) as u8).expect("1 to 7");
+            let ccm = AesCcm::new(&c.key);
+            let mut sealed = c.payload.clone();
+            let mut none = [];
+            ccm.seal_level(SecurityLevel::Enc, &nonce, &c.aad, &mut sealed, &mut none)
+                .expect("sealed");
+            let mut buffer = sealed.clone();
+            let outcome = ccm.decrypt_unauthenticated(level, &nonce, &mut buffer);
+            if level == SecurityLevel::Enc {
+                outcome == Ok(()) && buffer == c.payload
+            } else {
+                outcome == Err(CcmError::LevelHasMic) && buffer == sealed
+            }
+        },
+        on(|f| f.unauthenticated_takes_any_level = true),
     );
 }

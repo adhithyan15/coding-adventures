@@ -141,7 +141,18 @@ fn frame(level: SecurityLevel, nonce: &str, unsecured: &str, secured: &str, head
     sent.extend_from_slice(&mic);
     assert_eq!(sent, secured, "{level:?}");
     if level == SecurityLevel::Enc {
-        assert_eq!(ccm.decrypt_unauthenticated(&nonce, &mut payload), Ok(()));
+        // Counter mode is its own inverse.
+        ccm.seal_level(level, &nonce, &unsecured[..header], &mut payload, &mut [])
+            .expect("within limits");
+        #[cfg(feature = "unauthenticated-decrypt")]
+        {
+            let mut again = secured[header..].to_vec();
+            assert_eq!(
+                ccm.decrypt_unauthenticated(level, &nonce, &mut again),
+                Ok(())
+            );
+            assert_eq!(again, unsecured[header..], "{level:?}");
+        }
     } else {
         assert_eq!(
             ccm.open_level(level, &nonce, &unsecured[..header], &mut payload, &mic),

@@ -50,6 +50,17 @@
 //! same nonce reveal the XOR of their plaintexts. The crate keeps no state
 //! between calls and cannot check this.
 //!
+//! # The security level and the nonce
+//!
+//! CCM\* does not bind the security level by itself. **If one key is used at
+//! more than one level, the nonce must encode the level**, as the IEEE
+//! 802.15.4 nonce does (source address, frame counter, security level).
+//! Otherwise a level 2 frame with header `H` and payload `P` also opens at
+//! level 6 with header `H||P` and an empty payload: the first block, the
+//! associated data and `S_0` are the same bytes, so the MIC is too. Levels 1
+//! and 5, and 3 and 7, pair up the same way. Nothing is forged, but what was a
+//! payload is now read as a header.
+//!
 //! # Constant time
 //!
 //! See the crate README, "Constant-time statement". In short: **unreviewed**.
@@ -111,8 +122,13 @@ pub enum CcmError {
     /// The MIC buffer is not the length the security level asks for.
     MicLength,
     /// The level has no MIC, so nothing can be opened and trusted; see
-    /// [`AesCcm::decrypt_unauthenticated`].
+    /// `AesCcm::decrypt_unauthenticated` (feature `unauthenticated-decrypt`).
     Unauthenticated,
+    /// The level has a MIC, so it is not decrypted without checking it; use
+    /// [`AesCcm::open_level`]. Only the `unauthenticated-decrypt` feature's
+    /// method returns this; the variant exists in every build, so that turning
+    /// the feature on cannot break a `match`.
+    LevelHasMic,
     /// The tag does not belong to this key, nonce and data.
     TagMismatch,
 }
@@ -124,6 +140,7 @@ impl fmt::Display for CcmError {
             Self::PayloadTooLong => "AES-CCM payload too long for the nonce length",
             Self::MicLength => "AES-CCM* MIC length",
             Self::Unauthenticated => "AES-CCM* level without authentication",
+            Self::LevelHasMic => "AES-CCM* level has a MIC to check",
             Self::TagMismatch => "AES-CCM tag mismatch",
         })
     }
@@ -471,6 +488,10 @@ impl AesCcm {
 
     /// CCM\*: protect a frame at `level`. `mic` must be `level.mic_len()` bytes;
     /// the payload is encrypted in place if the level encrypts.
+    ///
+    /// The level is not bound by the mode: a key used at more than one level
+    /// needs the level in the nonce (crate docs, "The security level and the
+    /// nonce").
     pub fn seal_level(
         &self,
         level: SecurityLevel,
@@ -504,6 +525,10 @@ impl AesCcm {
     ///
     /// `level` must come from local policy, not only from the received frame.
     /// [`SecurityLevel::Enc`] is refused: it has no MIC to check.
+    ///
+    /// A matching MIC does not show which level the sender used, unless the
+    /// nonce encodes the level; a key used at more than one level needs that
+    /// (crate docs, "The security level and the nonce").
     pub fn open_level(
         &self,
         level: SecurityLevel,
@@ -536,12 +561,22 @@ impl AesCcm {
     /// Level 4 decryption. **Nothing is verified:** an attacker can flip any
     /// bit of the result. Exists for interoperability; prefer a level with a
     /// MIC.
+    ///
+    /// Present only with the non-default cargo feature
+    /// `unauthenticated-decrypt`. `level` must be [`SecurityLevel::Enc`]; any
+    /// other is [`CcmError::LevelHasMic`] and nothing is written, so a frame
+    /// that carries a MIC cannot be read here with the MIC ignored.
+    #[cfg(feature = "unauthenticated-decrypt")]
     pub fn decrypt_unauthenticated(
         &self,
+        level: SecurityLevel,
         nonce: &[u8; CCM_STAR_NONCE_LEN],
         payload: &mut [u8],
     ) -> Result<(), CcmError> {
         check_lengths(nonce.len(), payload.len() as u64)?;
+        if level != SecurityLevel::Enc && !flawed!(unauthenticated_takes_any_level) {
+            return Err(CcmError::LevelHasMic);
+        }
         self.counter_mode(nonce, payload);
         Ok(())
     }
