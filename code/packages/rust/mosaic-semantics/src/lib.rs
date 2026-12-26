@@ -152,6 +152,20 @@
 //! let number = mosaic_semantics::authored_number!(11.0, 0.0, 10.0, 1.0);
 //! ```
 //!
+//! `cargo check` reports them too, even in code that is never instantiated:
+//!
+//! ```compile_fail,E0080
+//! fn never_called<T>() {
+//!     let name = mosaic_semantics::authored_name!("");
+//! }
+//! ```
+//!
+//! ```compile_fail,E0080
+//! fn never_called<T>() {
+//!     let number = mosaic_semantics::authored_number!(11.0, 0.0, 10.0, 1.0);
+//! }
+//! ```
+//!
 //! A nameless element cannot be had as a [`Node`] outside this crate, so it
 //! cannot be given an action or a value:
 //!
@@ -208,6 +222,21 @@ mod view;
 /// What the macros expand to. Not part of the API.
 #[doc(hidden)]
 pub mod __private {
+    /// Whether `text` passes the name rule.
+    pub const fn is_name(text: &str) -> bool {
+        crate::text::check_name(text).is_ok()
+    }
+
+    /// Whether `text` is short enough to be [`crate::Text`].
+    pub const fn is_text(text: &str) -> bool {
+        text.len() <= crate::TEXT_MAX_BYTES
+    }
+
+    /// Whether these make a [`crate::Number`].
+    pub const fn is_number(value: f64, min: f64, max: f64, step: f64) -> bool {
+        crate::Number::checked(value, min, max, step, crate::Provenance::Authored).is_ok()
+    }
+
     /// A string that is a constant of the program.
     pub trait Literal {
         /// The string.

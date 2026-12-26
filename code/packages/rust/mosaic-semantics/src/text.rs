@@ -288,7 +288,7 @@ const fn is_invisible(c: u32) -> bool {
 /// the widths of a single space are accepted too. Narrowing these to
 /// particular scripts would refuse honest names, so a name is not proof that
 /// nothing is hidden in it.
-const fn check_name(text: &str) -> Result<(), TextError> {
+pub(crate) const fn check_name(text: &str) -> Result<(), TextError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
         return Err(TextError::Empty);
@@ -392,6 +392,11 @@ const fn check_name(text: &str) -> Result<(), TextError> {
 #[macro_export]
 macro_rules! authored_name {
     ($text:literal) => {{
+        // Checked here as well as in `__from`, so that `cargo check` sees it.
+        const _: () = assert!(
+            $crate::__private::is_name($text),
+            "not a valid accessible name"
+        );
         struct L;
         impl $crate::__private::Literal for L {
             const TEXT: &'static str = $text;
@@ -415,6 +420,7 @@ macro_rules! authored_name {
 #[macro_export]
 macro_rules! authored_text {
     ($text:literal) => {{
+        const _: () = assert!($crate::__private::is_text($text), "text is too long");
         struct L;
         impl $crate::__private::Literal for L {
             const TEXT: &'static str = $text;
