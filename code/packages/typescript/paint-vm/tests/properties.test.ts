@@ -10,8 +10,9 @@
  *      that contains itself). Never a stack overflow.
  *   2. A refused render leaves the VM usable: the next scene draws normally.
  *   3. Total work is bounded too: a scene that shares children, so that a
- *      few levels draw exponentially many leaves, is refused once it passes
- *      MAX_DISPATCHES, and deepEqual refuses the same shape.
+ *      few levels draw exponentially many leaves, is refused once it spends
+ *      RENDER_BUDGET, counting what handlers charge for large instructions;
+ *      deepEqual and patch() refuse the same shapes, equal values included.
  *   4. patch() with callbacks reports exactly the deletions and insertions
  *      its contract describes, and nothing at all for an unchanged scene.
  *
@@ -20,7 +21,7 @@
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { paintGroup, paintRect, paintScene, type PaintInstruction, type PaintScene } from "@coding-adventures/paint-instructions";
-import { MAX_DISPATCHES, MAX_NESTING_DEPTH, NestingTooDeepError, NullContextError, PaintVM, SceneTooLargeError, UnknownInstructionError, deepEqual } from "../src/index.js";
+import { RENDER_BUDGET, MAX_NESTING_DEPTH, NestingTooDeepError, NullContextError, PaintVM, SceneTooLargeError, UnknownInstructionError, deepEqual } from "../src/index.js";
 
 class Rng {
   private state: number;
@@ -247,20 +248,20 @@ describe("total work is bounded, not only depth", () => {
     return { vm, ctx: { n: 0 } };
   }
 
-  it("refuses 60 levels of shared children (2^60 leaves) after MAX_DISPATCHES, not after 2^60", () => {
+  it("refuses 60 levels of shared children (2^60 leaves) after RENDER_BUDGET dispatches, not after 2^60", () => {
     const { vm, ctx } = countingVm();
     const started = Date.now();
     expect(() => vm.execute(paintScene(1, 1, "#fff", [shared(60)]), ctx)).toThrow(SceneTooLargeError);
-    expect(ctx.n).toBe(MAX_DISPATCHES);
+    expect(ctx.n).toBe(RENDER_BUDGET);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  it("draws exactly MAX_DISPATCHES instructions and refuses one more", () => {
+  it("draws exactly RENDER_BUDGET one-unit instructions and refuses one more", () => {
     const leaf = paintRect(0, 0, 1, 1);
     const { vm, ctx } = countingVm();
-    vm.execute(paintScene(1, 1, "#fff", new Array<PaintInstruction>(MAX_DISPATCHES).fill(leaf)), ctx);
-    expect(ctx.n).toBe(MAX_DISPATCHES);
-    expect(() => vm.execute(paintScene(1, 1, "#fff", new Array<PaintInstruction>(MAX_DISPATCHES + 1).fill(leaf)), ctx)).toThrow(SceneTooLargeError);
+    vm.execute(paintScene(1, 1, "#fff", new Array<PaintInstruction>(RENDER_BUDGET).fill(leaf)), ctx);
+    expect(ctx.n).toBe(RENDER_BUDGET);
+    expect(() => vm.execute(paintScene(1, 1, "#fff", new Array<PaintInstruction>(RENDER_BUDGET + 1).fill(leaf)), ctx)).toThrow(SceneTooLargeError);
   });
 
   it("each execute(), and each top-level dispatch(), starts a fresh budget", () => {
@@ -300,5 +301,74 @@ describe("total work is bounded, not only depth", () => {
     expect(deepEqual(one, one)).toBe(true);
     // And ordinary scenes still compare.
     expect(deepEqual(shared(8), shared(8))).toBe(true);
+  });
+
+  it("a nested execute() inside a top-level dispatch() shares that dispatch's budget too", () => {
+    const { vm, ctx } = countingVm();
+    const inner = paintScene(1, 1, "#fff", [shared(18)]); // 2^19 - 1 dispatches
+    vm.register("text", (_instruction, c, self) => {
+      self.execute(inner, c);
+    });
+    const text = { kind: "text" } as unknown as PaintInstruction;
+    // Rooted at dispatch(), not execute(): three nested renders of 2^19 must
+    // still share the one 2^20 budget the top-level dispatch() started.
+    expect(() => vm.dispatch(paintGroup([text, text, text]), ctx)).toThrow(SceneTooLargeError);
+  });
+
+  it("charge() bounds an instruction's own size, not just the count of instructions", () => {
+    // A path-like leaf that charges 1000 units, under 19 levels of shared
+    // groups: 2^19 dispatches alone would fit, 2^19 x 1001 units do not.
+    const vm = new PaintVM<{ n: number }>(() => {});
+    vm.register("rect", (_instruction, ctx, self) => {
+      self.charge(1000);
+      ctx.n++;
+    });
+    vm.register("group", (instruction, ctx, self) => {
+      for (const child of (instruction as { children: PaintInstruction[] }).children) self.dispatch(child, ctx);
+    });
+    const ctx = { n: 0 };
+    expect(() => vm.execute(paintScene(1, 1, "#fff", [shared(19)]), ctx)).toThrow(SceneTooLargeError);
+    expect(ctx.n < RENDER_BUDGET / 1000).toBe(true);
+    // Counts that are not a finite positive number charge nothing.
+    const small = { n: 0 };
+    vm.register("ellipse", (_instruction, c, self) => {
+      self.charge(Number.NaN);
+      self.charge(-5);
+      self.charge(Number.POSITIVE_INFINITY);
+      c.n++;
+    });
+    vm.execute(paintScene(1, 1, "#fff", [{ kind: "ellipse" } as unknown as PaintInstruction]), small);
+    expect(small.n).toBe(1);
+  });
+
+  it("deepEqual charges equal values too: large equal arrays under shared nodes are refused", () => {
+    function heavy(k: number): PaintInstruction {
+      let node = { kind: "rect", data: new Array<number>(10_000).fill(0) } as unknown as PaintInstruction;
+      for (let level = 0; level < k; level++) node = paintGroup([node, node]);
+      return node;
+    }
+    const started = Date.now();
+    expect(() => deepEqual(heavy(19), heavy(19))).toThrow(SceneTooLargeError);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("patch() shares one comparison budget across all its instructions", () => {
+    // Each comparison alone fits the budget (checked below); 64 of them do
+    // not. A per-comparison budget would let all 64 through.
+    const x = shared(16);
+    const y = shared(16);
+    expect(deepEqual(x, y)).toBe(true);
+    const old = paintScene(1, 1, "#fff", new Array<PaintInstruction>(64).fill(x));
+    const next = paintScene(1, 1, "#fff", new Array<PaintInstruction>(64).fill(y));
+    const { vm, ctx } = countingVm();
+    const started = Date.now();
+    expect(() => vm.patch(old, next, ctx, { onUpdate: () => {} })).toThrow(SceneTooLargeError);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("typed arrays compare by identity, as documented, not element by element", () => {
+    const pixels = new Uint8Array(1 << 20);
+    expect(deepEqual({ data: pixels }, { data: pixels })).toBe(true);
+    expect(deepEqual({ data: pixels }, { data: new Uint8Array(1 << 20) })).toBe(false);
   });
 });

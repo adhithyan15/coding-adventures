@@ -20,15 +20,17 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   paintClip,
+  paintGradient,
   paintGroup,
   paintLayer,
+  paintPath,
   paintRect,
   paintScene,
   paintText,
   type PaintInstruction,
   type PaintScene,
 } from "@coding-adventures/paint-instructions";
-import { NestingTooDeepError, UnknownInstructionError } from "@coding-adventures/paint-vm";
+import { NestingTooDeepError, SceneTooLargeError, UnknownInstructionError } from "@coding-adventures/paint-vm";
 import { renderToSvgString } from "../src/index.js";
 import { Rng, corruptScene, typedScene, value, xmlSafeString } from "./generators.js";
 import { elements, parseXml, textOf, XmlError } from "./xml.js";
@@ -41,6 +43,7 @@ function isDeliberate(error: unknown): boolean {
   return (
     error instanceof UnknownInstructionError ||
     error instanceof NestingTooDeepError ||
+    error instanceof SceneTooLargeError ||
     (error instanceof RangeError && error.message.startsWith("PaintVM SVG:"))
   );
 }
@@ -151,7 +154,18 @@ describe("every typed scene renders well-formed XML or is refused deliberately",
       const outcome = render(scene);
       if ("refused" in outcome) continue;
       const all = [...elements(parseXml(outcome.svg))];
-      const defined = new Set(all.map((element) => element.attributes.get("id")).filter((id) => id !== undefined));
+      // The element url(#id) resolves to is the FIRST with that id in
+      // document order; it must be the right kind, and the only definition
+      // (filter, clipPath or gradient) carrying that id.
+      const DEFINITIONS = new Set(["filter", "clipPath", "linearGradient", "radialGradient"]);
+      const firstWithId = new Map<string, string>();
+      const definitionsWithId = new Map<string, number>();
+      for (const element of all) {
+        const id = element.attributes.get("id");
+        if (id === undefined) continue;
+        if (!firstWithId.has(id)) firstWithId.set(id, element.name);
+        if (DEFINITIONS.has(element.name)) definitionsWithId.set(id, (definitionsWithId.get(id) ?? 0) + 1);
+      }
       for (const element of all) {
         for (const name of ["filter", "clip-path"]) {
           const reference = element.attributes.get(name);
@@ -159,7 +173,9 @@ describe("every typed scene renders well-formed XML or is refused deliberately",
           references++;
           const match = /^url\(#([A-Za-z0-9_.-]+)\)$/.exec(reference);
           if (!match) throw new Error(`seed 0x1d5 case ${index}: ${name}="${reference}" is not a single url(#id)`);
-          if (!defined.has(match[1]!)) throw new Error(`seed 0x1d5 case ${index}: ${name} refers to undefined #${match[1]}`);
+          const want = name === "filter" ? "filter" : "clipPath";
+          if (firstWithId.get(match[1]!) !== want) throw new Error(`seed 0x1d5 case ${index}: ${name} #${match[1]} resolves to ${firstWithId.get(match[1]!) ?? "nothing"}, not a ${want}`);
+          if (definitionsWithId.get(match[1]!) !== 1) throw new Error(`seed 0x1d5 case ${index}: #${match[1]} is defined ${definitionsWithId.get(match[1]!)} times`);
         }
       }
     }
@@ -269,5 +285,85 @@ describe("nesting is bounded", () => {
     (group.children as PaintInstruction[]).push(group);
     const outcome = render(paintScene(10, 10, "#fff", [group]));
     expect("refused" in outcome && outcome.refused instanceof NestingTooDeepError).toBe(true);
+  });
+});
+
+describe("definition ids are unique within one SVG", () => {
+  const blur = [{ kind: "blur" as const, radius: 2 }];
+  const ids = (svg: string, name: string): string[] =>
+    [...elements(parseXml(svg))].filter((element) => element.name === name).map((element) => element.attributes.get("id")!);
+
+  it("a gradient named like a generated id pushes the generated one to the next free number", () => {
+    const stops = [{ offset: 0, color: "#000" }];
+    const outcome = render(
+      paintScene(10, 10, "#fff", [
+        paintGradient("linear", stops, { id: "clip-0" }),
+        paintGradient("linear", stops, { id: "filter-0" }),
+        paintClip(0, 0, 5, 5, [paintRect(0, 0, 9, 9)]),
+        paintLayer([], { filters: blur }),
+      ]),
+    );
+    if ("refused" in outcome) throw outcome.refused;
+    expect(ids(outcome.svg, "clipPath")).toEqual(["clip-1"]);
+    expect(ids(outcome.svg, "filter")).toEqual(["filter-1"]);
+    expect(outcome.svg).toContain('clip-path="url(#clip-1)"');
+    expect(outcome.svg).toContain('filter="url(#filter-1)"');
+  });
+
+  it("an explicit id used by two definitions is refused by name", () => {
+    const stops = [{ offset: 0, color: "#000" }];
+    const cases: PaintInstruction[][] = [
+      [paintClip(0, 0, 1, 1, [], { id: "host" }), paintClip(0, 0, 1, 1, [], { id: "host" })],
+      [paintLayer([], { id: "x", filters: blur }), paintLayer([], { id: "x", filters: blur })],
+      [paintLayer([], { id: "x", filters: blur }), paintGradient("linear", stops, { id: "filter-x" })],
+      [paintGradient("radial", stops, { id: "g" }), paintGradient("linear", stops, { id: "g" })],
+    ];
+    for (const instructions of cases) {
+      const outcome = render(paintScene(10, 10, "#fff", instructions));
+      expect("refused" in outcome && /already uses/.test(outcome.refused.message)).toBe(true);
+    }
+    // A layer without filters writes no definition, so its id is not claimed.
+    const fine = render(paintScene(10, 10, "#fff", [paintLayer([], { id: "x" }), paintLayer([], { id: "x", filters: blur })]));
+    expect("svg" in fine).toBe(true);
+  });
+
+  it("a gradient id that could break out of url(...) is refused", () => {
+    const outcome = render(paintScene(10, 10, "#fff", [paintGradient("linear", [], { id: "g) url(https://example.com/x#y" })]));
+    expect("refused" in outcome && /gradient\.id must start with a letter/.test(outcome.refused.message)).toBe(true);
+  });
+
+  it("the id register is reset between renders on one VM", () => {
+    const scene = paintScene(10, 10, "#fff", [paintClip(0, 0, 1, 1, [], { id: "host" })]);
+    expect("svg" in render(scene)).toBe(true);
+    expect("svg" in render(scene)).toBe(true);
+  });
+});
+
+describe("an instruction's own size counts against the render budget", () => {
+  function sharedGroups(leaf: PaintInstruction, k: number): PaintInstruction {
+    let node = leaf;
+    for (let level = 0; level < k; level++) node = paintGroup([node, node]);
+    return node;
+  }
+
+  it("a path of 1000 shared commands under 19 shared groups is refused, not rendered to gigabytes", () => {
+    const command = { kind: "line_to" as const, x: 1, y: 1 };
+    const path = paintPath(new Array(1000).fill(command));
+    const started = Date.now();
+    const outcome = render(paintScene(10, 10, "#fff", [sharedGroups(path, 19)]));
+    expect("refused" in outcome && outcome.refused instanceof SceneTooLargeError).toBe(true);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("a 100 KB text run under 12 shared groups is refused", () => {
+    const text = paintText(0, 0, "x".repeat(100_000), "svg:Inter@12", 12, "#000");
+    const outcome = render(paintScene(10, 10, "#fff", [sharedGroups(text, 12)]));
+    expect("refused" in outcome && outcome.refused instanceof SceneTooLargeError).toBe(true);
+  });
+
+  it("the same instructions without the sharing render normally", () => {
+    const command = { kind: "line_to" as const, x: 1, y: 1 };
+    const outcome = render(paintScene(10, 10, "#fff", [paintPath(new Array(1000).fill(command)), paintText(0, 0, "x".repeat(100_000), "svg:Inter@12", 12, "#000")]));
+    expect("svg" in outcome).toBe(true);
   });
 });

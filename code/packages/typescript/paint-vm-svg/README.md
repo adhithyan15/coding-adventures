@@ -171,22 +171,28 @@ server-side headless renderers. It applies the following security controls:
   character).
 - **Path data** — every path coordinate must be finite, like every other
   number, and an unknown path command kind is refused.
-- **Layer and clip ids** — an id on a filtered layer or a clip is spliced
-  into `url(#filter-<id>)` or `url(#clip-<id>)`, where XML escaping is not
-  enough. Such an id must start with a letter or `_` and contain only letters,
-  digits, `_`, `.` and `-`; anything else throws a `RangeError`. Generated ids
-  (`filter-0`, `clip-1`, ...) start with a digit, so an explicit id can never
-  collide with one. Generated ids restart in every render, though, so two SVGs
-  that both use filters or clips collide if inlined into one HTML page. Give
-  those layers and clips page-unique ids, or embed the SVGs as images.
+- **Definition ids** — a filtered layer's, a clip's or a gradient's id is
+  written into `<defs>` and referenced as `url(#...)`, where XML escaping is
+  not enough. Such an id must start with a letter or `_` and contain only
+  letters, digits, `_`, `.` and `-`; anything else throws a `RangeError`.
+  Within one SVG, two definitions may not share an id: an explicit id that is
+  already taken (two clips named `host`, or a gradient named `filter-x` next
+  to a layer `x`) is refused, and a generated id (`clip-0`, `filter-1`, ...)
+  skips to the next free number. Generated ids restart in every render,
+  though, so two SVGs that both use filters or clips collide if inlined into
+  one HTML page. Give those definitions page-unique ids, or embed the SVGs as
+  images.
 - **Image URI validation** — `PaintImage.src` URIs are allowed only with the
   `data:` and `https:` schemes. `http:`, `javascript:`, `file:` and every other
   scheme is replaced with a 1-pixel transparent GIF.
 - **Bounded nesting** — the VM refuses containers nested past
   `MAX_NESTING_DEPTH`, or a scene that contains itself, with
   `NestingTooDeepError` (from `@coding-adventures/paint-vm`), and a render
-  that would draw more than `MAX_DISPATCHES` instructions (possible with
-  shared children) with `SceneTooLargeError`.
+  that would spend more than `RENDER_BUDGET` units of work (possible with
+  shared children) with `SceneTooLargeError`. Every handler charges its
+  instruction's own size (a path's commands, a text run's length, a
+  gradient's stops), so output is bounded by the budget, not only the
+  instruction count.
 
 Every guarantee above is checked by property and fuzz tests
 (`tests/properties.test.ts`) against an independent strict XML 1.0 parser

@@ -82,12 +82,21 @@ import type {
  *
  * clipCounter / filterCounter — monotonically increasing counters for
  * generating unique clip-path and filter IDs when the instruction has no id.
+ *
+ * defIds — every id already written into <defs> in this render. Two
+ *          definitions with one id make `url(#id)` resolve to whichever comes
+ *          first, so a gradient named `clip-0` could silently replace a clip
+ *          and leave its content unclipped. An explicit id that is already
+ *          taken is refused; a generated one skips to the next free number.
+ *          Optional so that a context built by hand still works; created on
+ *          first use.
  */
 export interface SvgContext {
   defs: string[];
   elements: string[];
   clipCounter: number;
   filterCounter: number;
+  defIds?: Set<string>;
 }
 
 /** Native document-level accessibility text for a standalone SVG image. */
@@ -97,7 +106,7 @@ export interface SvgAccessibility {
 }
 
 export function createSvgContext(): SvgContext {
-  return { defs: [], elements: [], clipCounter: 0, filterCounter: 0 };
+  return { defs: [], elements: [], clipCounter: 0, filterCounter: 0, defIds: new Set() };
 }
 
 // ============================================================================
@@ -216,6 +225,56 @@ function referenceId(prefix: string, id: string, field: string): string {
     );
   }
   return `${prefix}-${id}`;
+}
+
+/** Record `id` as defined in this render's <defs>, refusing a second use. */
+function claimDefId(ctx: SvgContext, id: string, field: string): void {
+  const taken = (ctx.defIds ??= new Set());
+  if (taken.has(id)) {
+    throw new RangeError(`PaintVM SVG: ${field} names a definition id this SVG already uses`);
+  }
+  taken.add(id);
+}
+
+/**
+ * The next generated id `<prefix>-<n>` that nothing in this render has
+ * claimed. With no collision this is exactly `<prefix>-<counter>`, as before.
+ */
+function generatedId(ctx: SvgContext, prefix: "clip" | "filter"): string {
+  const taken = (ctx.defIds ??= new Set());
+  const key = prefix === "clip" ? "clipCounter" : "filterCounter";
+  let id = `${prefix}-${ctx[key]++}`;
+  while (taken.has(id)) id = `${prefix}-${ctx[key]++}`;
+  return id;
+}
+
+/**
+ * Units of work an instruction's own fields cost, for `vm.charge`: an array
+ * costs its length, a string one unit per 64 characters, one level into each
+ * array element. `children` is left out, because each child is dispatched
+ * and costs its own unit. Without this, one path whose 1000 commands are the
+ * same shared object, under 19 levels of shared groups, writes 2^19 x 1000
+ * commands for only 2^19 dispatches.
+ */
+function ownCost(instr: object): number {
+  let units = 0;
+  for (const [key, value] of Object.entries(instr)) {
+    if (key === "children") continue;
+    if (typeof value === "string") units += value.length >> 6;
+    else if (Array.isArray(value)) {
+      units += value.length;
+      for (const element of value) {
+        if (typeof element === "string") units += element.length >> 6;
+        else if (element !== null && typeof element === "object" && !ArrayBuffer.isView(element)) {
+          for (const inner of Object.values(element)) {
+            if (typeof inner === "string") units += inner.length >> 6;
+            else if (Array.isArray(inner)) units += inner.length;
+          }
+        }
+      }
+    }
+  }
+  return units;
 }
 
 /**
@@ -704,10 +763,13 @@ function handleLayer(
 ): void {
   const filterId = instr.id
     ? referenceId("filter", instr.id, "layer.id")
-    : `filter-${ctx.filterCounter++}`;
+    : generatedId(ctx, "filter");
 
   const filterStr = buildSvgFilter(filterId, instr.filters);
-  if (filterStr) ctx.defs.push(filterStr);
+  if (filterStr) {
+    claimDefId(ctx, filterId, "layer.id");
+    ctx.defs.push(filterStr);
+  }
 
   const filterAttr = filterStr ? ` filter="url(#${escAttr(filterId, "layer.id")})"` : "";
   const blendAttr = instr.blend_mode && instr.blend_mode !== "normal"
@@ -744,7 +806,8 @@ function handleClip(
   ctx: SvgContext,
   vm: PaintVM<SvgContext>,
 ): void {
-  const clipId = instr.id ? referenceId("clip", instr.id, "clip.id") : `clip-${ctx.clipCounter++}`;
+  const clipId = instr.id ? referenceId("clip", instr.id, "clip.id") : generatedId(ctx, "clip");
+  claimDefId(ctx, clipId, "clip.id");
   const shape = instr.path
     ? `<path d="${escAttr(commandsToPathData(instr.path, "clip.path"), "clip.path")}"/>`
     : `<rect x="${safeNum(instr.x, "clip.x")}" y="${safeNum(instr.y, "clip.y")}" width="${safeNum(instr.width, "clip.width")}" height="${safeNum(instr.height, "clip.height")}"/>`;
@@ -763,6 +826,11 @@ function handleClip(
 function handleGradient(instr: PaintGradient, ctx: SvgContext): void {
   // Gradients are emitted into <defs>. They are referenced by fill="url(#id)".
   if (!instr.id) return; // A gradient without an id cannot be referenced
+  // A gradient is referenced as fill="url(#id)", so its id has the same
+  // shape rule as a layer's or a clip's, and must not reuse any other
+  // definition's id (`clip-0`, say), or it would replace that definition.
+  referenceId("gradient", instr.id, "gradient.id");
+  claimDefId(ctx, instr.id, "gradient.id");
 
   const stops = instr.stops
     .map((s, i) => {
@@ -866,6 +934,7 @@ export function createSvgVM(): PaintVM<SvgContext> {
       ctx.elements.length = 0;
       ctx.clipCounter = 0;
       ctx.filterCounter = 0;
+      ctx.defIds = new Set();
     },
     // exportFn: SVG cannot produce pixel data — throw ExportNotSupportedError
     () => {
@@ -873,37 +942,48 @@ export function createSvgVM(): PaintVM<SvgContext> {
     },
   );
 
-  vm.register("rect", (instr, ctx) => {
+  vm.register("rect", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "rect") handleRect(instr as PaintRect, ctx);
   });
-  vm.register("ellipse", (instr, ctx) => {
+  vm.register("ellipse", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "ellipse") handleEllipse(instr as PaintEllipse, ctx);
   });
-  vm.register("path", (instr, ctx) => {
+  vm.register("path", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "path") handlePath(instr as PaintPath, ctx);
   });
-  vm.register("glyph_run", (instr, ctx) => {
+  vm.register("glyph_run", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "glyph_run") handleGlyphRun(instr as PaintGlyphRun, ctx);
   });
-  vm.register("text", (instr, ctx) => {
+  vm.register("text", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "text") handleText(instr as PaintText, ctx);
   });
   vm.register("group", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "group") handleGroup(instr as PaintGroup, ctx, vm);
   });
   vm.register("layer", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "layer") handleLayer(instr as PaintLayer, ctx, vm);
   });
-  vm.register("line", (instr, ctx) => {
+  vm.register("line", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "line") handleLine(instr as PaintLine, ctx);
   });
   vm.register("clip", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "clip") handleClip(instr as PaintClip, ctx, vm);
   });
-  vm.register("gradient", (instr, ctx) => {
+  vm.register("gradient", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "gradient") handleGradient(instr as PaintGradient, ctx);
   });
-  vm.register("image", (instr, ctx) => {
+  vm.register("image", (instr, ctx, vm) => {
+    vm.charge(ownCost(instr));
     if (instr.kind === "image") handleImage(instr as PaintImage, ctx);
   });
 

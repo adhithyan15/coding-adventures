@@ -61,7 +61,7 @@ vm.execute(scene, canvas.getContext("2d")!);
 | `ExportNotSupportedError` | `export()` called on a backend with no pixel readback |
 | `NullContextError` | `execute()` or `patch()` called with null context |
 | `NestingTooDeepError` | containers nest more than `MAX_NESTING_DEPTH` (256) levels deep, or a scene contains itself |
-| `SceneTooLargeError` | one render dispatches more than `MAX_DISPATCHES` (2^20) instructions, or one `deepEqual()` compares more than 2^22 values |
+| `SceneTooLargeError` | one render spends more than `RENDER_BUDGET` (2^20) units of work, or one `deepEqual()` or `patch()` more than 2^22 units of comparison |
 
 All errors indicate programming bugs, not runtime data errors. Do not catch and ignore them.
 
@@ -78,8 +78,22 @@ scene parsed from JSON is a tree, but an object graph built in code can share a
 child: a group whose children are `[g, g]`, where `g`'s are `[h, h]`, and so on.
 Sixty levels of that is 2^60 leaves, which no depth check notices. So each
 render (one `execute()`, or one `dispatch()` called from outside any render)
-may dispatch at most `MAX_DISPATCHES` instructions. A nested `execute()` shares
-its enclosing render's budget. `deepEqual()` has a budget of its own.
+has a budget of `RENDER_BUDGET` units. Every dispatch costs one unit, and a
+handler whose work grows with its instruction's size charges that too, with
+`vm.charge(units)`: without that, one path of 1000 shared commands under 19
+levels of shared groups is only 2^19 dispatches but 2^29 commands written.
+A nested `execute()` shares its enclosing render's budget, whether the render
+began with `execute()` or `dispatch()`.
+
+Handlers must be synchronous: a continuation that runs after the render has
+returned is outside it, and each of its `dispatch()` calls would start a
+fresh budget.
+
+`deepEqual()` has a comparison budget of its own, and `patch()` shares one
+budget across all its comparisons. Every pair compared costs a unit, equal or
+not, plus an array's length, an object's key count, or one unit per 1024
+characters of a string. Typed arrays (a `PixelContainer`'s pixels) compare by
+identity, as documented, not element by element.
 
 ## Opt-in graceful degradation
 

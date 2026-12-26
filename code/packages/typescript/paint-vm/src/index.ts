@@ -144,25 +144,33 @@ export class NestingTooDeepError extends Error {
 }
 
 /**
- * The most instructions one render may dispatch: 2^20.
+ * The work one render may do, in units: 2^20.
  *
  * The depth limit alone does not bound the work. A scene is a tree when it
  * comes from JSON, but an object graph built in code (or rebuilt by
  * `structuredClone`) can share a child: a group whose `children` are
  * `[g, g]`, where `g`'s children are `[h, h]`, and so on. Only k levels deep,
  * it draws 2^k leaves. At k = 60 that is a hang that no depth check notices.
- * Counting dispatches catches it. A million instructions is far beyond any
- * figure this repository draws, and is still only about a second of work.
+ *
+ * So every dispatch costs one unit. Counting dispatches alone is not enough
+ * either, because one instruction can be expensive: a path whose 1000
+ * commands are all the same shared object, under 19 levels of shared
+ * groups, is 2^19 cheap-looking dispatches that each write 1000 commands.
+ * So a handler also charges what its instruction's size costs it, with
+ * `vm.charge(units)`: a path its command count, a text run its length in
+ * 64-character units, and so on. A backend that charges for its variable-
+ * size work bounds a render's total work, and so its time and its output,
+ * by a constant times this budget.
  */
-export const MAX_DISPATCHES = 1 << 20;
+export const RENDER_BUDGET = 1 << 20;
 
 /**
- * Thrown when one render would dispatch more than `MAX_DISPATCHES`
- * instructions, or one deepEqual would visit more than its node budget.
+ * Thrown when one render would spend more than `RENDER_BUDGET` units of work,
+ * or one deepEqual (or one patch()) more than its comparison budget.
  */
 export class SceneTooLargeError extends Error {
   constructor(what: string, limit: number) {
-    super(`scene is too large: ${what} more than ${limit} times`);
+    super(`scene is too large: it ${what} ${limit}`);
     this.name = "SceneTooLargeError";
   }
 }
@@ -197,6 +205,16 @@ export class NullContextError extends Error {
  *   - Skip children based on visibility (culling off-screen groups)
  *   - Inject pre/post steps around children (push/pop transform state)
  *   - Handle containers differently (SVG wraps in <g>, terminal just recurses)
+ */
+/**
+ * A backend's handler for one instruction kind.
+ *
+ * Handlers MUST be synchronous. The render budget and the depth count belong
+ * to the render in progress; a continuation that runs after execute() has
+ * returned (an `await` or a callback) is outside every render, so its
+ * dispatch() calls would each start a fresh budget. Container handlers MUST
+ * draw their children through `vm.dispatch`, and handlers whose work grows
+ * with the instruction's size SHOULD report it with `vm.charge`.
  */
 export type PaintHandler<TContext> = (
   instruction: PaintInstruction,
@@ -255,11 +273,11 @@ export class PaintVM<TContext> {
   // handler throws, so one refused scene cannot poison the next render.
   private depth = 0;
 
-  // How many more instructions this render may dispatch. A render is one
+  // How many more units of work this render may spend. A render is one
   // execute(), or one dispatch() called from outside any render (depth 0);
-  // each starts a fresh budget of MAX_DISPATCHES. `inExecute` tells the two
+  // each starts a fresh budget of RENDER_BUDGET. `inExecute` tells the two
   // apart, so the top-level instructions of one execute() share one budget.
-  private remaining = MAX_DISPATCHES;
+  private remaining = RENDER_BUDGET;
   private inExecute = false;
 
   // The backend's clear function: wipe the surface to the background colour.
@@ -347,8 +365,8 @@ export class PaintVM<TContext> {
       throw new UnknownInstructionError(instruction.kind);
     }
     if (this.depth >= MAX_NESTING_DEPTH) throw new NestingTooDeepError(MAX_NESTING_DEPTH);
-    if (this.depth === 0 && !this.inExecute) this.remaining = MAX_DISPATCHES;
-    if (this.remaining <= 0) throw new SceneTooLargeError("dispatches an instruction", MAX_DISPATCHES);
+    if (this.depth === 0 && !this.inExecute) this.remaining = RENDER_BUDGET;
+    if (this.remaining <= 0) throw new SceneTooLargeError("spends more units of work than", RENDER_BUDGET);
     this.remaining--;
     this.depth++;
     try {
@@ -356,6 +374,20 @@ export class PaintVM<TContext> {
     } finally {
       this.depth--;
     }
+  }
+
+  /**
+   * Charge `units` of work to the render in progress, beyond the one unit
+   * every dispatch costs. A handler calls this for work that grows with its
+   * instruction's size (a path's commands, a text run's length), so that a
+   * scene of a few cheap-looking instructions cannot do unbounded work.
+   * Throws SceneTooLargeError once the render's budget is spent. A count
+   * that is not a finite positive number charges nothing; fractions round up.
+   */
+  charge(units: number): void {
+    if (!(Number.isFinite(units) && units > 0)) return;
+    this.remaining -= Math.ceil(units);
+    if (this.remaining < 0) throw new SceneTooLargeError("spends more units of work than", RENDER_BUDGET);
   }
 
   /**
@@ -376,9 +408,11 @@ export class PaintVM<TContext> {
     this.clearFn(context, scene.background, scene.width, scene.height);
     // A nested execute() (a handler rendering a sub-scene) shares the
     // enclosing render's budget; only the outermost one starts a new budget.
-    const outermost = !this.inExecute;
+    // "Outermost" means no render is in progress at all: not inside another
+    // execute(), and not inside a top-level dispatch() either (depth > 0).
+    const outermost = !this.inExecute && this.depth === 0;
     if (outermost) {
-      this.remaining = MAX_DISPATCHES;
+      this.remaining = RENDER_BUDGET;
       this.inExecute = true;
     }
     try {
@@ -450,6 +484,10 @@ export class PaintVM<TContext> {
     }
 
     const { onDelete, onInsert, onUpdate } = callbacks;
+    // One comparison budget for the whole patch, not one per instruction:
+    // otherwise N entries that each compare two large shared graphs would
+    // cost N budgets.
+    const budget = { remaining: DEEP_EQUAL_MAX_VISITS };
 
     // Step 1: build identity maps
     const oldById = new Map<string, PaintInstruction>();
@@ -475,7 +513,7 @@ export class PaintVM<TContext> {
       if (newInstr.id && oldById.has(newInstr.id)) {
         // Stable identity node — same id in both scenes
         const oldInstr = oldById.get(newInstr.id)!;
-        if (!deepEqual(newInstr, oldInstr)) {
+        if (!deepEqualAt(newInstr, oldInstr, 0, budget)) {
           onUpdate?.(oldInstr, newInstr);
         }
         // else: identical — skip
@@ -483,7 +521,7 @@ export class PaintVM<TContext> {
         // Positional diff
         if (i < old.instructions.length) {
           const oldInstr = old.instructions[i];
-          if (!deepEqual(newInstr, oldInstr)) {
+          if (!deepEqualAt(newInstr, oldInstr, 0, budget)) {
             onUpdate?.(oldInstr, newInstr);
           }
         } else {
@@ -566,10 +604,12 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * The most value pairs one deepEqual call compares: 2^22. Like
- * MAX_DISPATCHES, this bounds the work for object graphs that share
- * children, where the depth limit does not: two separately built graphs of
- * shared children k levels deep compare 2^k leaves.
+ * The comparison work one deepEqual call, or one patch(), may do: 2^22
+ * units. Like RENDER_BUDGET, this bounds the work for object graphs that
+ * share children, where the depth limit does not: two separately built
+ * graphs of shared children k levels deep compare 2^k leaves. Every pair
+ * visited costs a unit, equal or not, plus its size: an array its length,
+ * an object its key count, a string one unit per 1024 characters.
  */
 const DEEP_EQUAL_MAX_VISITS = 1 << 22;
 
@@ -583,9 +623,15 @@ const DEEP_EQUAL_MAX_VISITS = 1 << 22;
 const DEEP_EQUAL_MAX_DEPTH = MAX_NESTING_DEPTH * 2 + 16;
 
 function deepEqualAt(a: unknown, b: unknown, depth: number, budget: { remaining: number }): boolean {
+  // Charge before comparing, equal or not: `===` on two long equal strings
+  // costs time in proportion to their length.
+  charge(budget, typeof a === "string" && typeof b === "string" && a.length === b.length ? 1 + (a.length >> 10) : 1);
   if (a === b) return true;
   if (depth > DEEP_EQUAL_MAX_DEPTH) throw new NestingTooDeepError(MAX_NESTING_DEPTH);
-  if (--budget.remaining < 0) throw new SceneTooLargeError("compares a value", DEEP_EQUAL_MAX_VISITS);
+  // Typed arrays (a PixelContainer's pixels) compare by identity, as this
+  // function's documentation promises: walking a 64-megapixel buffer key by
+  // key would take minutes and gigabytes.
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) return false;
   if (a == null || b == null) return false;
   if (typeof a !== typeof b) return false;
 
@@ -596,6 +642,7 @@ function deepEqualAt(a: unknown, b: unknown, depth: number, budget: { remaining:
 
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
+    charge(budget, a.length);
     for (let i = 0; i < a.length; i++) {
       if (!deepEqualAt(a[i], b[i], depth + 1, budget)) return false;
     }
@@ -607,10 +654,16 @@ function deepEqualAt(a: unknown, b: unknown, depth: number, budget: { remaining:
   const bObj = b as Record<string, unknown>;
   const aKeys = Object.keys(aObj);
   const bKeys = Object.keys(bObj);
+  charge(budget, aKeys.length + bKeys.length);
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
     if (!Object.prototype.hasOwnProperty.call(bObj, key)) return false;
     if (!deepEqualAt(aObj[key], bObj[key], depth + 1, budget)) return false;
   }
   return true;
+}
+
+function charge(budget: { remaining: number }, units: number): void {
+  budget.remaining -= units;
+  if (budget.remaining < 0) throw new SceneTooLargeError("spends more units of comparison than", DEEP_EQUAL_MAX_VISITS);
 }
