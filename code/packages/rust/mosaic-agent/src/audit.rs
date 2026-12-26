@@ -85,8 +85,13 @@ pub struct AuditRecord {
     pub risk: Option<RiskClass>,
     /// What became of it.
     pub outcome: Recorded,
-    /// When, by the injected clock. `None` when it could not be read.
+    /// The time the request was judged at: the injected clock's reading, or
+    /// the latest time the grant had already seen if that is later. `None`
+    /// when the clock could not be read.
     pub at_millis: Option<u64>,
+    /// What the clock actually said. It differs from `at_millis` exactly when
+    /// the clock has gone back.
+    pub clock_millis: Option<u64>,
     /// How many requests under this grant were refused and **not** recorded
     /// since its last record: repeats of a budget or clock refusal that was.
     /// It stops counting at `u32::MAX`.
