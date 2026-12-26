@@ -1313,11 +1313,11 @@ ${depsJSON}
   },
   "overrides": {
     "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
     "semver@~7.7.3": "^7.8.6",
     "tar": "^8.0.4",
     "@electron/universal": {
-      "minimatch": "^11.0.9",
+      "minimatch": "^11.0.10",
       "@electron/asar": {
         "minimatch": "^3.1.5"
       },
