@@ -4240,6 +4240,7 @@ mod tests {
     mod behaviour;
     mod cascade;
     mod limit_boundaries;
+    mod sat_bounds;
 
     use super::*;
     use coding_adventures_html_parser::parse_browser_render_tree;

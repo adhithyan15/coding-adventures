@@ -308,7 +308,7 @@ fn box_model_properties() {
         &[("10px", Some(10.0)), ("auto", None), ("50%", None)],
         |style| style.width,
     );
-    assert_eq!(field("width:auto;", |style| style.width_auto), true);
+    assert!(field("width:auto;", |style| style.width_auto));
     assert_eq!(field("width:50%;", |style| style.width_percent), Some(0.5));
     table(
         "width",
@@ -579,7 +579,7 @@ fn flex_properties() {
     );
     let item = |style: &HtmlComputedStyle| {
         let item = &style.flex_item;
-        (item.grow, item.shrink, item.basis.clone())
+        (item.grow, item.shrink, item.basis)
     };
     table(
         "flex",
@@ -606,7 +606,7 @@ fn flex_properties() {
             ("huge", FlexBasis::Auto),
             ("var(--none,)", FlexBasis::Auto),
         ],
-        |style| style.flex_item.basis.clone(),
+        |style| style.flex_item.basis,
     );
     assert_eq!(
         item(&style("flex-grow:3;flex-shrink:4;")),

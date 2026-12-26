@@ -8043,10 +8043,13 @@ dependencies = [
 name = "html-to-layout"
 version = "0.7.0"
 dependencies = [
+ "bit-blaster",
  "browser-form-controls",
+ "cdcl-sat",
  "coding-adventures-css-lexer",
  "coding-adventures-css-parser",
  "coding-adventures-html-parser",
+ "drat-check",
  "layout-backgrounds",
  "layout-block",
  "layout-controls",
