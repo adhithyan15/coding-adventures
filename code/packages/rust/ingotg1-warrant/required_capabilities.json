@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingotg1-warrant",
+  "capabilities": [
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "The gen/check binary reads its one command-line argument (the verb). No environment variable is read; the library reads nothing."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "gen prints the receipt and check prints one line; usage and findings go to standard error."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Reported by the analyzer for std::process::ExitCode, which sets the exit status; the program spawns no process."
+    }
+  ],
+  "justification": "A gen/check program over compiled-in text: the Warrant document and the committed receipt are include_str! constants. No filesystem, network or subprocess."
+}

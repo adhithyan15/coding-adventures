@@ -1,0 +1,24 @@
+[package]
+name = "ingotg1-warrant"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-G1 per-lane Warrant machine (GPU00 slice G1-12) and its checked equality with the Rust BvDomain lane model: one miter through hw-proof with a DRAT certificate, gen/check receipts and sabotage controls"
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   warrant-grammar    parse, check and interpret the Warrant document
+#   warrant-bitblast   lower a model onto a Backend (implemented here over hw_proof::BvDomain)
+#   hw-proof           the transition-system refine driver: CNF, cdcl-sat, drat-check, receipts
+#   ingotg1-isa        the Rust lane model the machine is checked against
+#   bit-blaster        the and-inverter graph the machine is lowered into
+#   hnl-aig            the Port type of hw_proof::TransitionParts
+#   sha256             the document digest in the receipt
+[dependencies]
+coding_adventures_warrant_grammar = { path = "../warrant-grammar" }
+warrant-bitblast = { path = "../warrant-bitblast" }
+hw-proof = { path = "../hw-proof" }
+ingotg1-isa = { path = "../ingotg1-isa" }
+bit-blaster = { path = "../bit-blaster" }
+hnl-aig = { path = "../hnl-aig" }
+coding_adventures_sha256 = { path = "../sha256" }

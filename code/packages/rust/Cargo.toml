@@ -1373,6 +1373,7 @@ members = [
     "ingot4-isa",
     "ingotg1-isa",
     "ingotg1-netlist",
+    "ingotg1-warrant",
     "ingot8-isa-table-check",
     "ingot8-oracle-ledger",
     "hnl-flat",
