@@ -16,6 +16,7 @@
 //! | `Short` | no effect | at most `max` bytes (packet: no effect) |
 //! | `DropPacket` | packet link: "sent", but vanishes | packet link: one lost |
 //! | `DuplicatePacket` | packet link: arrives twice | packet link: delivered twice |
+//! | `Overclaim` | no effect | packet link: a length longer than the buffer |
 //!
 //! `connect` takes `Timeout`, `Busy`, `Os`, `Slow`, `AccessDenied`,
 //! `Disconnect` (not found) and two faults of its own: `IdentityChanged`, the
@@ -77,6 +78,8 @@ pub enum LinkEffect {
     IdentityChanged,
     /// `connect` only: a link to a device with another fingerprint.
     OtherDevice,
+    /// Packet `recv` only: claims more bytes than the buffer holds.
+    Overclaim,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -452,6 +455,7 @@ impl PacketLink for MemoryPacketLink {
                 }
             }
             Some(LinkEffect::DuplicatePacket) => again = true,
+            Some(LinkEffect::Overclaim) => return Ok(buf.len().saturating_add(1)),
             _ => {}
         }
         let Some(packet) = self.incoming.pop_front() else {

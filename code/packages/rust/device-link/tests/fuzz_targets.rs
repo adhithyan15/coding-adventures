@@ -28,7 +28,7 @@ fn byte(input: &mut &[u8]) -> u8 {
 }
 
 fn effect(input: &mut &[u8]) -> LinkEffect {
-    let kind = byte(input) % 12;
+    let kind = byte(input) % 13;
     let n = match byte(input) {
         255 => usize::MAX,
         n => usize::from(n % 12),
@@ -45,6 +45,7 @@ fn effect(input: &mut &[u8]) -> LinkEffect {
         8 => LinkEffect::DuplicatePacket,
         9 => LinkEffect::AccessDenied,
         10 => LinkEffect::Protocol,
+        11 => LinkEffect::Overclaim,
         _ => LinkEffect::Os(n as i64),
     }
 }
@@ -73,6 +74,7 @@ fn drive<L: ByteLink>(
     clock: &SimClock,
     far: impl Fn(&L) -> Vec<u8>,
     exact: bool,
+    protocol_is_fatal: bool,
     edges: &mut dyn FnMut(usize),
 ) {
     let mut dead = false;
@@ -104,7 +106,8 @@ fn drive<L: ByteLink>(
                 if result.is_ok() && !data.is_empty() {
                     assert!(!w.is_expired(started));
                 }
-                dead |= matches!(result, Err(e) if e.error == LinkError::Disconnected);
+                dead |= matches!(result, Err(e) if e.error == LinkError::Disconnected
+                    || (protocol_is_fatal && e.error == LinkError::Protocol));
                 edges(usize::from(result.is_ok()));
             }
             1 => {
@@ -114,7 +117,8 @@ fn drive<L: ByteLink>(
                 if let Ok(n) = result {
                     assert!(n <= buf.len());
                 }
-                dead |= result == Err(LinkError::Disconnected);
+                dead |= result == Err(LinkError::Disconnected)
+                    || (protocol_is_fatal && result == Err(LinkError::Protocol));
                 edges(8 + usize::from(result.is_ok()));
             }
             _ => {
@@ -153,6 +157,7 @@ fn run(mut input: &[u8], edges: &mut dyn FnMut(usize)) {
             &clock,
             |l| l.written().to_vec(),
             true,
+            false,
             edges,
         );
     } else {
@@ -168,6 +173,7 @@ fn run(mut input: &[u8], edges: &mut dyn FnMut(usize)) {
             &clock,
             |l| l.inner().sent().concat(),
             false,
+            true,
             edges,
         );
         assert!(link.inner().sent().iter().all(|p| p.len() <= max));

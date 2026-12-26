@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use device_link::fake::{LinkEffect, LinkOp, MemoryConnector, MemoryLink};
+use device_link::fake::{LinkEffect, LinkOp, MemoryConnector, MemoryLink, MemoryPacketLink};
 use device_link::*;
 use fault_plan::FaultPlan;
 use mono_clock::{SimClock, Wait};
@@ -228,4 +228,103 @@ fn an_injected_swap_never_yields_a_link_to_another_device() {
             assert!(bound.connect(Wait::NoWait).is_ok());
         }
     }
+}
+
+/// A packet link that can name its device, as a real BLE adapter would.
+struct NamedPackets(MemoryPacketLink, Fingerprint);
+impl Identified for NamedPackets {
+    fn fingerprint(&self) -> Option<Fingerprint> {
+        Some(self.1)
+    }
+}
+impl PacketLink for NamedPackets {
+    fn max_payload(&self) -> usize {
+        self.0.max_payload()
+    }
+    fn send(&mut self, packet: &[u8], wait: Wait) -> Result<(), LinkError> {
+        self.0.send(packet, wait)
+    }
+    fn recv(&mut self, buf: &mut [u8], wait: Wait) -> Result<usize, LinkError> {
+        self.0.recv(buf, wait)
+    }
+    fn properties(&self) -> LinkProperties {
+        self.0.properties()
+    }
+    fn close(&mut self) -> Result<(), LinkError> {
+        self.0.close()
+    }
+}
+
+/// Makes one link per listed device id.
+struct Listed<L, F: FnMut(u8) -> L>(std::vec::IntoIter<u8>, F);
+impl<L, F: FnMut(u8) -> L> Connector for Listed<L, F> {
+    type Link = L;
+    fn connect(&mut self, _: Wait) -> Result<L, ConnectError> {
+        let id = self.0.next().ok_or(ConnectError::NotFound)?;
+        Ok((self.1)(id))
+    }
+}
+
+fn swap_is_refused<L: ByteLink + Identified>(make: impl FnMut(u8) -> L) {
+    let mut bound = BoundConnector::new(
+        Listed(vec![1, 2, 1].into_iter(), make),
+        Some(Fingerprint([1; 32])),
+    );
+    let mut link = bound.connect(Wait::NoWait).unwrap();
+    link.write(b"ok", Wait::NoWait).unwrap();
+    assert_eq!(
+        bound.connect(Wait::NoWait).err(),
+        Some(ConnectError::IdentityChanged)
+    );
+    assert!(bound.connect(Wait::NoWait).is_ok());
+}
+
+const PROPERTIES: LinkProperties = LinkProperties {
+    direction: Direction::Bidirectional,
+    duplex: Duplex::Half,
+    delivery: Delivery::Acked,
+    epoch: 1,
+};
+
+#[test]
+fn boxed_links_and_packet_streams_can_be_bound() {
+    swap_is_refused(|id| {
+        let mut link = MemoryLink::new(SimClock::new(), PROPERTIES, FaultPlan::new());
+        link.set_fingerprint(Some(Fingerprint([id; 32])));
+        Box::new(link)
+    });
+    swap_is_refused(|id| {
+        let inner = MemoryPacketLink::new(SimClock::new(), PROPERTIES, 4, FaultPlan::new());
+        PacketStream::new(NamedPackets(inner, Fingerprint([id; 32]))).unwrap()
+    });
+}
+
+#[test]
+fn pinning_takes_the_first_named_device_and_no_other() {
+    let devices = |ids: Vec<u8>| {
+        Listed(ids.into_iter(), |id| {
+            let mut link = MemoryLink::new(SimClock::new(), PROPERTIES, FaultPlan::new());
+            link.set_fingerprint((id != 0).then_some(Fingerprint([id; 32])));
+            link
+        })
+    };
+    // Without pinning, an unbound connector follows every change.
+    let mut loose = BoundConnector::new(devices(vec![1, 0, 2]), None);
+    for _ in 0..3 {
+        assert!(loose.connect(Wait::NoWait).is_ok());
+    }
+    let mut bound = BoundConnector::pin_first(devices(vec![0, 1, 2, 1, 2]));
+    let outcome = |bound: &mut BoundConnector<_>| {
+        Connector::connect(bound, Wait::NoWait).map(|l: MemoryLink| l.fingerprint())
+    };
+    let named = |id| Ok(Some(Fingerprint([id; 32])));
+    // A nameless device cannot be pinned, so it is refused.
+    assert!(outcome(&mut bound) == Err(ConnectError::IdentityChanged));
+    assert!(bound.seen().is_none());
+    assert!(outcome(&mut bound) == named(1));
+    assert!(outcome(&mut bound) == Err(ConnectError::IdentityChanged));
+    assert!(outcome(&mut bound) == named(1));
+    // A person forgets the device: the next one is pinned.
+    bound.bind(None);
+    assert!(outcome(&mut bound) == named(2));
 }

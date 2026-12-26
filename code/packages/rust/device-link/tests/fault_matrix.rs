@@ -211,11 +211,9 @@ fn send_faults_through_the_stream_adapter() {
         let want: Vec<&[u8]> = got.iter().map(|s| s.as_bytes()).collect();
         assert_eq!(sent, want, "{effect:?}");
         // Recovery: the same link if alive, else a new one.
-        if error == Some(LinkError::Disconnected) {
-            assert_eq!(
-                s.write(b"x", after(&clock)).unwrap_err().error,
-                LinkError::Disconnected
-            );
+        if let Some(fatal @ (LinkError::Disconnected | LinkError::Protocol)) = error {
+            assert_eq!(s.write(b"x", after(&clock)).unwrap_err().error, fatal);
+            assert_eq!(s.read(&mut [0; 16], after(&clock)), Err(fatal));
             s = PacketStream::new(packets(Plan::new(), &clock)).unwrap();
         }
         let start = s.inner().sent().len();
@@ -226,7 +224,7 @@ fn send_faults_through_the_stream_adapter() {
 
 #[test]
 fn recv_faults_through_the_stream_adapter() {
-    let cases: [(LinkEffect, Result<&str, LinkError>); 10] = [
+    let cases: [(LinkEffect, Result<&str, LinkError>); 11] = [
         (LinkEffect::Timeout, Err(LinkError::Timeout)),
         (
             LinkEffect::Disconnect { after: 0 },
@@ -237,6 +235,7 @@ fn recv_faults_through_the_stream_adapter() {
         (LinkEffect::AccessDenied, Err(LinkError::AccessDenied)),
         (LinkEffect::Protocol, Err(LinkError::Protocol)),
         (SLOW, Err(LinkError::Timeout)),
+        (LinkEffect::Overclaim, Err(LinkError::Protocol)),
         (LinkEffect::ZeroLength, Ok("")),
         (LinkEffect::DropPacket, Ok("two")),
         (LinkEffect::DuplicatePacket, Ok("one")),
@@ -251,11 +250,9 @@ fn recv_faults_through_the_stream_adapter() {
             want.map(str::as_bytes),
             "{effect:?}"
         );
-        if want == Err(LinkError::Disconnected) {
-            assert_eq!(
-                s.read(&mut buf, after(&clock)),
-                Err(LinkError::Disconnected)
-            );
+        if let Err(fatal @ (LinkError::Disconnected | LinkError::Protocol)) = want {
+            assert_eq!(s.read(&mut buf, after(&clock)), Err(fatal));
+            assert_eq!(s.write(b"x", after(&clock)).unwrap_err().error, fatal);
             s = PacketStream::new(packets(Plan::new(), &clock)).unwrap();
         }
         assert!(s.read(&mut buf, after(&clock)).unwrap() > 0);

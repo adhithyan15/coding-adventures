@@ -147,11 +147,13 @@ pub enum ConnectError {
 }
 
 /// Staying with one physical device (PRN32 section 11.1).
-pub struct Fingerprint(pub [u8; 32]);   // a hash; Debug hides the bytes
+pub struct Fingerprint(pub [u8; 32]);   // a keyed or salted hash; Debug hides the bytes
 pub trait Identified { fn fingerprint(&self) -> Option<Fingerprint>; }
+// also for Box<L: Identified> and PacketStream<P: PacketLink + Identified>
 pub struct BoundConnector<C> { .. }     // a Connector over ByteLink + Identified
 impl<C> BoundConnector<C> {
     pub fn new(inner: C, bound: Option<Fingerprint>) -> Self;
+    pub fn pin_first(inner: C) -> Self;                   // binds to the first device
     pub fn bind(&mut self, bound: Option<Fingerprint>);   // None: take any device
     pub fn seen(&self) -> Option<Fingerprint>;            // of the last link made
 }
@@ -196,7 +198,10 @@ acted on them.**
 8. `PacketStream` buffers at most 64 KiB (`MAX_BUFFERED_PACKET`). A link with a
    larger `max_payload` can be written but reading it is `TooLarge`; a link that
    reports more bytes than the buffer holds is `Protocol`. A disconnect or
-   close discards the buffered remainder. Bytes already in the remainder are
+   close discards the buffered remainder. A protocol violation (`Protocol`
+   from the packet link on send or receive, or a receive longer than the
+   buffer) kills the stream: the remainder is discarded and every later read
+   and write is `Protocol`. Recovery is a new link. Bytes already in the remainder are
    handed out whatever `wait` says, since the device is not touched.
 9. A bound `BoundConnector` accepts only a link whose fingerprint equals the
    bound one; another, or none, is closed (a failing close changes nothing)
@@ -204,7 +209,13 @@ acted on them.**
    last accepted device. The inner connector's errors pass through unchanged.
    A device with no fingerprint cannot be bound to: a caller that requires a
    binding must check that `seen` is `Some`. The adapter that opens the device
-   does the hashing; the serial number itself never leaves it.
+   does the hashing; the serial number itself never leaves it. The hash must
+   be keyed or salted, and its bytes never logged or persisted in plain form.
+10. A connector made with `new(inner, None)` accepts device changes. A caller
+    that means to stay with one device binds right after the first connect,
+    checking that `seen` is `Some`, or uses `pin_first`, which refuses a
+    nameless device and binds to the first named one (and again after
+    `bind(None)`).
 
 ### Reuse
 
@@ -233,6 +244,7 @@ pub enum LinkEffect {
     Protocol,                       // the other end broke the transport's rules
     IdentityChanged,                // connect only: the connector says so
     OtherDevice,                    // connect only: an unannounced swap
+    Overclaim,                      // packet recv only: length past the buffer
 }
 pub struct MemoryLink { .. }        // was MemoryTransport
 pub struct MemoryPacketLink { .. }

@@ -14,7 +14,10 @@ use core::fmt;
 
 use mono_clock::Wait;
 
-use crate::{ByteLink, Delivery, LinkError, LinkProperties, PacketLink, Progress, WriteError};
+use crate::{
+    ByteLink, Delivery, Fingerprint, Identified, LinkError, LinkProperties, PacketLink, Progress,
+    WriteError,
+};
 
 /// The largest packet the adapter will buffer for reading. No real transport
 /// comes near it; a link that claims more can still be written to.
@@ -38,7 +41,7 @@ pub struct PacketStream<P: PacketLink> {
     rx: Vec<u8>,
     at: usize,
     len: usize,
-    /// Set for ever by a disconnect or a close.
+    /// Set for ever by a disconnect, a close or a protocol violation.
     dead: Option<LinkError>,
 }
 
@@ -73,7 +76,12 @@ impl<P: PacketLink> PacketStream<P> {
 
     /// Remembers a fatal answer and drops buffered bytes.
     fn note(&mut self, error: LinkError) -> LinkError {
-        if matches!(error, LinkError::Disconnected | LinkError::Closed) {
+        // A peer that broke the rules once may have shifted or invented
+        // bytes, so nothing after it can be trusted either.
+        if matches!(
+            error,
+            LinkError::Disconnected | LinkError::Closed | LinkError::Protocol
+        ) {
             self.dead = Some(error);
             self.at = 0;
             self.len = 0;
@@ -119,7 +127,7 @@ impl<P: PacketLink> ByteLink for PacketStream<P> {
             let got = match self.inner.recv(&mut self.rx, wait) {
                 Ok(n) if n <= self.rx.len() => n,
                 // A link that claims more than the buffer holds is broken.
-                Ok(_) => return Err(LinkError::Protocol),
+                Ok(_) => return Err(self.note(LinkError::Protocol)),
                 Err(error) => return Err(self.note(error)),
             };
             self.at = 0;
@@ -140,5 +148,12 @@ impl<P: PacketLink> ByteLink for PacketStream<P> {
         self.at = 0;
         self.len = 0;
         self.inner.close()
+    }
+}
+
+/// The stream is on whatever device the packet link is on.
+impl<P: PacketLink + Identified> Identified for PacketStream<P> {
+    fn fingerprint(&self) -> Option<Fingerprint> {
+        self.inner.fingerprint()
     }
 }

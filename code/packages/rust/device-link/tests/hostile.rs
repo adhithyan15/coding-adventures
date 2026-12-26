@@ -150,7 +150,12 @@ impl PacketLink for Liar {
 fn a_lying_packet_link_is_a_protocol_error() {
     let mut s = PacketStream::new_lossy(Liar);
     assert_eq!(s.read(&mut [0; 8], Wait::NoWait), Err(LinkError::Protocol));
-    s.write(b"abc", Wait::NoWait).unwrap();
+    // Nothing it says or takes can be trusted any more.
+    assert_eq!(s.read(&mut [0; 8], Wait::NoWait), Err(LinkError::Protocol));
+    assert_eq!(
+        s.write(b"abc", Wait::NoWait),
+        Err(WriteError::nothing_sent(LinkError::Protocol))
+    );
 }
 
 #[test]

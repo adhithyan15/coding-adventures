@@ -11,6 +11,15 @@
 //! | yes   | the same        | connected          |
 //! | yes   | another         | `IdentityChanged`  |
 //! | yes   | nothing         | `IdentityChanged`  |
+//!
+//! **An unbound connector accepts device changes**: each connect may reach a
+//! different device and succeed. A caller that means to stay with one must
+//! bind right after the first connect, having checked that
+//! [`seen`](BoundConnector::seen) is `Some`, or use
+//! [`pin_first`](BoundConnector::pin_first), which does both and refuses a
+//! device that has no fingerprint.
+
+use alloc::boxed::Box;
 
 use mono_clock::Wait;
 
@@ -18,6 +27,10 @@ use crate::{ByteLink, ConnectError, Connector};
 
 /// A hash of what tells one physical device from another, usually its serial
 /// number. Never the number itself, which must not reach a log or a reply.
+///
+/// Serial numbers are short and guessable, so an adapter must use a keyed or
+/// salted hash: a plain one can be reversed by trying every number. The bytes
+/// must never be logged, nor persisted in plain form.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Fingerprint(pub [u8; 32]);
 
@@ -33,11 +46,20 @@ pub trait Identified {
     fn fingerprint(&self) -> Option<Fingerprint>;
 }
 
+/// A boxed link names the same device.
+impl<L: Identified + ?Sized> Identified for Box<L> {
+    fn fingerprint(&self) -> Option<Fingerprint> {
+        (**self).fingerprint()
+    }
+}
+
 /// A [`Connector`] that stays with one device.
 pub struct BoundConnector<C> {
     inner: C,
     bound: Option<Fingerprint>,
     seen: Option<Fingerprint>,
+    /// While unbound, bind to the next device connected.
+    pin: bool,
 }
 
 impl<C> BoundConnector<C> {
@@ -46,10 +68,22 @@ impl<C> BoundConnector<C> {
             inner,
             bound,
             seen: None,
+            pin: false,
         }
     }
 
-    /// From now on connect only to this device; `None`, whichever is there.
+    /// Binds to the first device that connects, and refuses one that has no
+    /// fingerprint since it could not be told from another. After
+    /// `bind(None)` the next device is pinned in the same way.
+    pub fn pin_first(inner: C) -> Self {
+        BoundConnector {
+            pin: true,
+            ..Self::new(inner, None)
+        }
+    }
+
+    /// From now on connect only to this device; `None`, whichever is there
+    /// (with [`pin_first`](Self::pin_first): whichever comes next).
     pub fn bind(&mut self, bound: Option<Fingerprint>) {
         self.bound = bound;
     }
@@ -70,10 +104,17 @@ where
     fn connect(&mut self, wait: Wait) -> Result<C::Link, ConnectError> {
         let mut link = self.inner.connect(wait)?;
         let found = link.fingerprint();
-        if self.bound.is_some() && found != self.bound {
+        let refused = match self.bound {
+            Some(_) => found != self.bound,
+            None => self.pin && found.is_none(),
+        };
+        if refused {
             // Nothing has been written to it, and nothing will be.
             let _ = link.close();
             return Err(ConnectError::IdentityChanged);
+        }
+        if self.pin {
+            self.bound = found;
         }
         self.seen = found;
         Ok(link)

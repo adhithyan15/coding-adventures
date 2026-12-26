@@ -2,7 +2,8 @@
 
 The pipe to one device, with deadlines and connection epochs: `ByteLink` for
 streams, `PacketLink` for packets, `Connector` to make a new one, `BoundConnector` to
-stay with one physical device. Spec:
+stay with one physical device. An unbound connector
+accepts device changes: use `pin_first`, or bind after the first connect. Spec:
 [`DIO00-fault-plan-and-device-link.md`](../../../specs/DIO00-fault-plan-and-device-link.md), part B.
 
 ## Where it sits
@@ -70,7 +71,7 @@ new one with a larger epoch.
 | close | timeout, OS error, access denied, protocol | error returned, link closed anyway; second close `Ok` | new link |
 | connect | timeout, busy, OS, access denied, identity changed, not found, slow | typed `ConnectError`, no epoch used | next connect |
 | send (second packet) | timeout, partial, disconnect before and after, busy, OS, access denied, protocol, slow, drop, duplicate | `AtLeast(whole packets before)`; drop and duplicate are silent, as on real packet links | same link, or a new one |
-| recv | timeout, disconnect, busy, OS, access denied, protocol, slow, zero length, drop, duplicate | typed error or the surviving packet | same link, or a new one |
+| recv | timeout, disconnect, busy, OS, access denied, protocol, overlong length, slow, zero length, drop, duplicate | typed error or the surviving packet | same link, or a new one |
 | connect, bound | another device answers without saying (`OtherDevice`), named or nameless | `IdentityChanged`, nothing read or written | only the original device, or a person rebinding (`tests/bound.rs`) |
 
 Silent packet loss and duplication cannot be detected at this layer: the
@@ -137,5 +138,5 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 `tests/properties.rs` (E3, fixed seeds), `tests/fault_matrix.rs`,
 `tests/fuzz_targets.rs` (100,000 byte-decoded sequences), `tests/hostile.rs`,
 `tests/bound.rs` and `tests/surface.rs`. Measured with cargo-llvm-cov over
-`src/`: 97.8% of lines, 94.4% of branches (nightly), as summarised. `BUILD` does not gate on
+`src/`: 98.1% of lines, 96.0% of branches (nightly). `BUILD` does not gate on
 coverage.
