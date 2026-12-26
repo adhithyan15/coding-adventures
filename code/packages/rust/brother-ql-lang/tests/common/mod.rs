@@ -2,13 +2,16 @@
 //! not use the crate's table to write bytes: the literal bytes are the oracle.
 #![allow(dead_code)]
 
-use brother_ql_lang::{Expectations, Loaded, QlValidator};
+use brother_ql_lang::{Expectations, Loaded, ModelLimits, QlValidator};
 use command_stream::validate::{JobSummary, JobValidator, ValidationError};
 
-pub const CUPS_JOB: &[u8] = include_bytes!("fixtures/ql800-hello-cups.bin");
-pub const IOKIT_JOB: &[u8] = include_bytes!("fixtures/ql800-hello-iokit.bin");
+pub const CUPS_JOB: &[u8] = include_bytes!("../fixtures/ql800-hello-cups.bin");
+pub const IOKIT_JOB: &[u8] = include_bytes!("../fixtures/ql800-hello-iokit.bin");
+
+pub const MODEL: ModelLimits = ModelLimits::QL_800;
 
 pub const HARDWARE: Expectations = Expectations {
+    model: MODEL,
     loaded: Some(Loaded::continuous(62)),
     pages: 1,
 };

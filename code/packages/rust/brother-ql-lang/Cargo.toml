@@ -2,7 +2,7 @@
 name = "brother-ql-lang"
 version = "0.1.0"
 edition = "2021"
-description = "schema"
+description = "The raster command language of one thermal label-printer family: validator, typed jobs, canonical writer and printer-side decoder"
 license = "MIT"
 
 [dependencies]

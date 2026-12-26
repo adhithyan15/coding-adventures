@@ -20,9 +20,6 @@ pub const RASTER_LINE: u16 = 13;
 pub const PRINT: u16 = 14;
 pub const PRINT_FEED: u16 = 15;
 
-/// Bytes in one raster line of a 720-pin head.
-pub const LINE_BYTES: usize = 90;
-
 const NONE: Record = Record {
     name: "none",
     fields: &[],
@@ -214,17 +211,3 @@ pub static ORDER: Order = Order {
         step!(LINES, PRINT_FEED, DONE, [Action::Require(0, 1)]),
     ],
 };
-
-/// `(right pins, print pins)` for a continuous tape width in millimetres.
-/// Stream bit 0 is the most significant bit of the first byte of a line.
-pub const fn media_pins(width_mm: u8) -> Option<(u16, u16)> {
-    match width_mm {
-        12 => Some((29, 106)),
-        29 => Some((6, 306)),
-        38 => Some((12, 413)),
-        50 => Some((12, 554)),
-        54 => Some((0, 590)),
-        62 => Some((12, 696)),
-        _ => None,
-    }
-}

@@ -4,8 +4,9 @@
 
 mod common;
 
+use brother_ql_lang::model::inside_print_area;
 use brother_ql_lang::validator::*;
-use brother_ql_lang::{table, Expectations, QlValidator};
+use brother_ql_lang::{Expectations, QlValidator};
 use command_stream::validate::{JobValidator, RuleId, ValidationError};
 use command_stream::ErrorKind;
 use common::*;
@@ -221,19 +222,33 @@ fn a_page_that_never_ends_stops_at_the_line_limit() {
             break e;
         }
     };
-    assert_eq!((error.rule, sent), (V4, MAX_LINES + 1));
+    assert_eq!((error.rule, sent), (V4, u64::from(MODEL.max_lines) + 1));
 }
 
-/// The print area is exact for every tape width and every pin.
+/// The print area is exact for every tape width and every pin. The oracle is
+/// PRN04's table, written out here.
 #[test]
 fn print_area_exhaustively() {
+    let spec = [
+        (12, 29, 106),
+        (29, 6, 306),
+        (38, 12, 413),
+        (50, 12, 554),
+        (54, 0, 590),
+        (62, 12, 696),
+    ];
     for width in 0..=255u8 {
+        let want = spec.iter().find(|&&(w, _, _)| w == width);
+        let tape = MODEL.tape(width);
+        assert_eq!(tape.is_some(), want.is_some(), "{width}");
+        let (Some(tape), Some(&(_, right, print))) = (tape, want) else {
+            continue;
+        };
         for pin in 0..720u16 {
-            let mut line = [0u8; table::LINE_BYTES];
+            let mut line = [0u8; 90];
             line[usize::from(pin / 8)] = 0x80 >> (pin % 8);
-            let expected = table::media_pins(width)
-                .is_some_and(|(right, print)| pin >= right && pin < right + print);
-            assert_eq!(inside_print_area(&line, width), expected, "{width} {pin}");
+            let expected = pin >= right && pin < right + print;
+            assert_eq!(inside_print_area(&line, tape), expected, "{width} {pin}");
         }
     }
 }

@@ -2,7 +2,7 @@
 
 mod common;
 
-use brother_ql_lang::{frame_status, parse_status, table, TABLE};
+use brother_ql_lang::{frame_status, parse_status, table, DecodedEvent, Job, QlDecoder, TABLE};
 use command_stream::listing::Listing;
 use command_stream::stream::{Event, Mode, StreamParser};
 use command_stream::Error;
@@ -19,6 +19,7 @@ fn the_table_and_order_are_sound() {
     assert!(TABLE.check());
     assert!(table::ORDER.check());
     assert!(table::INFO.check());
+    assert!(MODEL.is_consistent());
     assert!(brother_ql_lang::status::STATUS.check());
     assert_eq!(brother_ql_lang::status::STATUS.fixed_len(), Some(32));
 }
@@ -130,5 +131,26 @@ fn status_framing_always_makes_progress() {
             bytes[i] = v;
             assert_eq!(parse_status(&bytes).is_ok(), i > 2 || bytes[i] == IDLE[i]);
         }
+    }
+}
+
+#[test]
+fn both_hardware_jobs_round_trip_through_the_ast_and_decode() {
+    for fixture in [CUPS_JOB, IOKIT_JOB] {
+        let job = Job::parse(fixture, &MODEL).unwrap();
+        assert_eq!((job.invalidate, job.pages.len()), (400, 1));
+        assert_eq!(job.write(&MODEL).unwrap(), fixture);
+        let mut decoder = QlDecoder::new(MODEL);
+        let events = decoder.push(fixture).unwrap();
+        decoder.finish().unwrap();
+        let Some(DecodedEvent::Page(page)) = events.last() else {
+            panic!("no page");
+        };
+        assert_eq!((page.width(), page.height()), (696, 170));
+        assert!(page.cut && page.last_page && page.first_page);
+        assert_eq!(page.to_mono1().len(), 87 * 170);
+        assert!(page.to_mono1().iter().any(|&b| b != 0));
+        // Outside the page there is no ink.
+        assert!(!page.dot(696, 0) && !page.dot(0, 170) && !page.dot(usize::MAX, usize::MAX));
     }
 }

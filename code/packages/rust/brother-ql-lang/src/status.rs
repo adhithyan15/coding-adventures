@@ -7,6 +7,8 @@
 use command_stream::record::{uint_at, Check, Endian, Field, Len, Record, Value};
 use command_stream::Error;
 
+use crate::flaw::{Flaw, Flaws};
+
 pub const STATUS_BYTES: usize = 32;
 
 pub const STATUS: Record = Record {
@@ -77,15 +79,24 @@ pub struct Status {
 
 /// Parses exactly 32 bytes.
 pub fn parse_status(bytes: &[u8]) -> Result<Status, Error> {
+    parse_with(bytes, Flaws::default())
+}
+
+pub(crate) fn parse_with(bytes: &[u8], flaws: Flaws) -> Result<Status, Error> {
     let values = STATUS.parse_exact(bytes)?;
     let byte = |i| u8::try_from(uint_at(&values, i).unwrap_or(0)).unwrap_or(0);
     let mut raw = [0; STATUS_BYTES];
     // `parse_exact` used all of `bytes` and the layout is 32 long.
     raw.iter_mut().zip(bytes).for_each(|(to, &from)| *to = from);
+    let (low, high) = if flaws.has(Flaw::SwapsErrorBytes) {
+        (byte(7), byte(6))
+    } else {
+        (byte(6), byte(7))
+    };
     Ok(Status {
         raw,
         model: byte(4),
-        errors: u16::from(byte(6)) | (u16::from(byte(7)) << 8),
+        errors: u16::from(low) | (u16::from(high) << 8),
         width_mm: byte(8),
         media: byte(9),
         length_mm: byte(14),
