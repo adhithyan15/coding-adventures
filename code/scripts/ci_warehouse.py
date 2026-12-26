@@ -268,10 +268,11 @@ def read_metadata(commits: Sequence[Commit]) -> Metadata:
     )
 
 
-def read_metadata_base(commits: Sequence[Commit]) -> str | None:
-    """The last ``Warehouse-Base`` as written, ``none`` included."""
+def read_metadata_base(commits: Sequence[Commit]) -> tuple[str, str] | None:
+    """The last ``Warehouse-Base`` as written (``none`` included), and the
+    id of the commit that says it."""
     values = [
-        value
+        (value, commit.sha)
         for commit in commits
         for key, value in parse_trailer_lines(commit.trailers)
         if key == "base"
@@ -408,9 +409,45 @@ class Branch:
 class _Reading:
     """What git alone says about a branch, before GitHub is asked anything."""
 
-    commits: tuple[Commit, ...]
+    commits: tuple[Commit, ...]  # its own commits
     metadata: Metadata
-    implicit_base: str | None
+    implicit_base: str | None  # a branch name
+    base_sha: str | None  # the commit it was found to be stacked on
+    none_at: str | None  # the commit whose "Warehouse-Base: none" is in force
+
+
+class _Survey:
+    """One look at the warehouse: every answer is fetched at most once.
+
+    Comparing each branch with every other would cost n * n processes if each
+    comparison asked git again. Instead there is one ``git log`` per branch,
+    kept here, and the comparisons are set intersections in memory.
+    """
+
+    def __init__(self, github: GitHubApi, git: Git, tips: dict[str, str]) -> None:
+        self.github = github
+        self.git = git
+        self.tips = tips
+        self.readings: dict[str, _Reading | None] = {}
+        self._logs: dict[str, list[Commit]] = {}
+        self._ids: dict[str, frozenset[str]] = {}
+        self._pulls: dict[str, list[PullRequest]] = {}
+
+    def log(self, name: str) -> list[Commit]:
+        """main..branch."""
+        if name not in self._logs:
+            self._logs[name] = self.git.commits(name)
+        return self._logs[name]
+
+    def ids(self, name: str) -> frozenset[str]:
+        if name not in self._ids:
+            self._ids[name] = frozenset(c.sha for c in self.log(name))
+        return self._ids[name]
+
+    def pulls(self, name: str) -> list[PullRequest]:
+        if name not in self._pulls:
+            self._pulls[name] = self.github.pulls_for_head(name)
+        return self._pulls[name]
 
 
 class Warehouse:
@@ -421,6 +458,7 @@ class Warehouse:
 
         base (if any)          reached main?
         every Warehouse-After  merged into main?
+        every commit           clearly this branch's own?
         every Warehouse- line  actually read by git?
     """
 
@@ -441,24 +479,17 @@ class Warehouse:
         # something it could mistake for an option.
         return base is not None and bool(_SHA.match(base)) and self.git.has_commit(base)
 
-    def _implicit_base(
-        self, name: str, commits: Sequence[Commit], tips: dict[str, str]
-    ) -> tuple[str, str] | None:
+    def _implicit_base(self, name: str, survey: _Survey) -> tuple[str, str] | None:
         """The closest other branch this one is stacked on: (name, tip).
 
-        ``commits`` is main..branch, so a tip found in it is by construction
-        an ancestor of this branch that is not on main; a tip equal to our
-        own is not a *proper* ancestor.
-
-        Cost: for n branches under the prefix, one ``git log`` per branch
-        and then only set lookups (O(n * n) of them, about 10,000 for 100
-        branches), plus one more ``git log`` per ancestor found. No
-        ``merge-base`` process per pair.
+        A tip found in main..branch is by construction an ancestor of this
+        branch that is not on main; a tip equal to our own is not a *proper*
+        ancestor. No ``merge-base`` process per pair: just set lookups.
         """
-        below = {c.sha for c in commits} - {tips.get(name)}
+        below = survey.ids(name) - {survey.tips.get(name)}
         found = [
-            (len(self.git.commits(other)), other, tip)
-            for other, tip in tips.items()
+            (len(survey.log(other)), other, tip)
+            for other, tip in survey.tips.items()
             if tip in below and not self.name_problem(other)
         ]
         if not found:
@@ -466,34 +497,110 @@ class Warehouse:
         _, other, tip = max(found)
         return other, tip
 
-    def _read(self, name: str, tips: dict[str, str]) -> _Reading | None:
+    def _read(self, name: str, survey: _Survey) -> _Reading | None:
         """Work out a branch's base and own commits; ``None`` if it has none.
 
         A stacked branch also carries its base's commits, but its title, age
         and trailers must come from its own ones only.
         """
-        commits = self.git.commits(name)
-        stacked_on = self._implicit_base(name, commits, tips)
-        implicit = None
+        if name in survey.readings:
+            return survey.readings[name]
+        commits = survey.log(name)
+        stacked_on = self._implicit_base(name, survey)
+        implicit = base_sha = None
         if stacked_on:
             above = self.git.commits(name, exclude=stacked_on[1])
             # A Warehouse-Base below that point is the base's own statement.
             if read_metadata_base(above) is None:
-                implicit, commits = stacked_on[0], above
+                (implicit, base_sha), commits = stacked_on, above
         if implicit is None:
             base = read_metadata(commits).base
             if self._base_is_present(base):
-                commits = self.git.commits(name, exclude=base)
-        if not commits:
-            return None
-        return _Reading(tuple(commits), read_metadata(commits), implicit)
+                base_sha, commits = base, self.git.commits(name, exclude=base)
+        reading = None
+        if commits:
+            declared = read_metadata_base(commits)
+            reading = _Reading(
+                tuple(commits),
+                read_metadata(commits),
+                implicit,
+                base_sha,
+                declared[1] if declared and declared[0].lower() == "none" else None,
+            )
+        survey.readings[name] = reading
+        return reading
 
-    def _judge(self, name: str, reading: _Reading) -> Branch:
+    def _stacked_on(
+        self, other: str, name: str, own: frozenset[str], survey: _Survey
+    ) -> bool:
+        """Is ``other`` built on top of ``name``, making ``name`` the lower one?"""
+        tip = survey.tips[name]
+        if tip != survey.tips[other] and tip in survey.ids(other):
+            return True
+        theirs = self._read(other, survey)
+        return (
+            theirs is not None
+            and theirs.base_sha in own
+            and own.isdisjoint(c.sha for c in theirs.commits)
+        )
+
+    def _shared_blockers(
+        self, name: str, reading: _Reading, survey: _Survey
+    ) -> list[str]:
+        """Commits this branch cannot clearly call its own.
+
+        Cost: n logs (already made for stack detection) and, for each branch
+        judged, n set intersections: O(n * n * k) set lookups in all for n
+        branches of k commits. GitHub is asked only about branches that do
+        share something.
+        """
+        own = frozenset(c.sha for c in reading.commits)
+        found = []
+        for other in sorted(survey.tips):
+            if other == name:
+                continue
+            shared = own & survey.ids(other)
+            if not shared or self.name_problem(other):
+                continue
+            pulls = survey.pulls(other)
+            merged = [p.number for p in pulls if p.reached_main]
+            if merged:
+                found.append(
+                    f"carries {len(shared)} commits of {other}, merged as PR "
+                    f"#{max(merged)}; replay onto origin/main (CI-S19 O4)"
+                )
+                continue
+            if self._stacked_on(other, name, own, survey):
+                continue
+            # The newest shared commit, which is where the base would be.
+            newest = [c.sha for c in reading.commits if c.sha in shared][-1]
+            reason = f"shares {len(shared)} unmerged commits with {other}"
+            open_prs = [p.number for p in pulls if p.state == "open"]
+            if open_prs:
+                found.append(
+                    f"{reason}, open as PR #{max(open_prs)}; wait for it, or "
+                    f"record Warehouse-Base: {newest}"
+                )
+            # "none" clears it only if the other branch did not write it.
+            elif reading.none_at is None or reading.none_at in survey.ids(other):
+                found.append(
+                    f"{reason}; record Warehouse-Base: {newest} or Warehouse-Base: none"
+                )
+        return found
+
+    def _judge(self, name: str, reading: _Reading, survey: _Survey) -> Branch:
         """Add the blockers, which need GitHub."""
         blockers = self._blockers(reading.metadata)
         base = reading.implicit_base
-        if base and not any(p.reached_main for p in self.github.pulls_for_head(base)):
-            blockers = (f"implicit base {base} has not merged", *blockers)
+        if base and not any(p.reached_main for p in survey.pulls(base)):
+            blockers = (
+                (
+                    f"implicit base {base} has not merged; release it first, or "
+                    "record Warehouse-Base: none if it is not the base"
+                ),
+                *blockers,
+            )
+        blockers = (*blockers, *self._shared_blockers(name, reading, survey))
         return Branch(
             name, reading.commits, reading.metadata, blockers, reading.implicit_base
         )
@@ -521,7 +628,10 @@ class Warehouse:
             return None
         if any(pr.reached_main for pr in self.github.pulls_with_commit(base)):
             return None
-        return f"base {base[:12]} has not reached main"
+        return (
+            f"base {base[:12]} has not reached main; release it first, or replay "
+            "onto origin/main and record Warehouse-Base: none"
+        )
 
     def _after_problem(self, entry: str) -> str | None:
         number = _PR_REFERENCE.match(entry)
@@ -541,17 +651,17 @@ class Warehouse:
 
         ``include_all`` adds the branches without a title that have no PR.
         """
-        tips = self.git.tips(prefix)
+        survey = _Survey(self.github, self.git, self.git.tips(prefix))
         found = []
-        for name in sorted(tips):
+        for name in sorted(survey.tips):
             if self.name_problem(name):
                 continue
-            reading = self._read(name, tips)
+            reading = self._read(name, survey)
             # Untitled branches are dropped before GitHub is asked about them.
             if reading is None or not (include_all or reading.metadata.title):
                 continue
-            if not self.github.pulls_for_head(name):
-                found.append(self._judge(name, reading))
+            if not survey.pulls(name):
+                found.append(self._judge(name, reading, survey))
         return sorted(found, key=lambda b: (b.warehoused_at, b.name))
 
     def next_branch(self, prefix: str) -> Branch | None:
@@ -576,10 +686,11 @@ class Warehouse:
             raise Refusal(f"{name} is not on origin; push it first")
         # Our own tip must be known even if we are outside the prefix, or a
         # second name for the same commit would look like a base.
-        reading = self._read(name, self.git.tips(prefix) | own_tip)
+        survey = _Survey(self.github, self.git, self.git.tips(prefix) | own_tip)
+        reading = self._read(name, survey)
         if reading is None:
             raise Refusal(f"{name} has no commits of its own")
-        branch = self._judge(name, reading)
+        branch = self._judge(name, reading, survey)
         if not branch.warehoused:
             raise Refusal(f"{name} is not warehoused: it has no Warehouse-Title")
         if not branch.releasable:

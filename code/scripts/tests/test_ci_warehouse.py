@@ -409,7 +409,8 @@ class ListingTests(Harness):
         self.assertEqual(top.commits, (high,))
         self.assertEqual((top.title, top.warehoused_at), ("top", 200))
         self.assertIsNone(top.implicit_base)
-        self.assertEqual(top.blockers, (f"base {sha('a')[:12]} has not reached main",))
+        self.assertEqual(len(top.blockers), 1)
+        self.assertIn(f"base {sha('a')[:12]} has not reached main", top.blockers[0])
         self.assertEqual(self.warehouse.next_branch("claude/").name, "claude/base")
 
         # The base merges as a squash: its commit is in a merged PR, not on main.
@@ -531,7 +532,9 @@ class ImplicitStackTests(Harness):
         high = self.load("claude/high")
         self.assertEqual(high.implicit_base, "claude/low")
         self.assertEqual(high.commits, (self.high,))
-        self.assertEqual(high.blockers, ("implicit base claude/low has not merged",))
+        (blocker,) = high.blockers
+        self.assertTrue(blocker.startswith("implicit base claude/low has not merged;"))
+        self.assertIn("Warehouse-Base: none", blocker)
         # The upper one is older, so only the block puts the lower one first.
         self.assertEqual(self.run_cli("next")[1], "claude/low\n")
         listed = self.run_cli("list")[1]
@@ -581,7 +584,9 @@ class ImplicitStackTests(Harness):
         )
         high = self.load("claude/high")
         self.assertIsNone(high.implicit_base)
-        self.assertTrue(high.releasable)
+        # It names another base, yet still carries the lower branch's commit.
+        (blocker,) = high.blockers
+        self.assertIn("shares 1 unmerged commits with claude/low", blocker)
 
     def test_the_bases_own_none_does_not_switch_detection_off(self) -> None:
         low = titled("a", "low", "Warehouse-Base: none")
@@ -589,13 +594,167 @@ class ImplicitStackTests(Harness):
         self.git.branches["claude/high"] = [low, self.high]
         self.assertEqual(self.load("claude/high").implicit_base, "claude/low")
 
-    def test_two_names_for_one_commit_are_not_a_stack(self) -> None:
+    def test_two_names_for_one_commit_are_not_a_stack_but_block(self) -> None:
         self.git.branches["claude/copy"] = [self.low]
-        self.assertIsNone(self.load("claude/copy").implicit_base)
-        self.assertIsNone(self.load("claude/low").implicit_base)
+        for name in ("claude/copy", "claude/low"):
+            self.assertIsNone(self.load(name).implicit_base)
+            self.assertFalse(self.load(name).releasable)
         # ... also when the branch being released is outside the prefix.
         self.git.branches["other/copy"] = [self.low]
-        self.assertEqual(self.run_cli("release", "other/copy")[0], 0)
+        code, _, err = self.run_cli("release", "other/copy")
+        self.assertEqual(code, 1)
+        self.assertIn("shares 1 unmerged commits with claude/copy", err)
+        self.assertEqual(self.github.writes, [])
+
+
+# ---------------------------------------------------------------------------
+# Shared commits: ambiguity blocks
+# ---------------------------------------------------------------------------
+
+
+class SharedCommitTests(Harness):
+    """``lower`` moved on (it merged main), so ``upper``, built on its old
+    tip, no longer has it as an ancestor: the real moslayout case."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.shared = [titled("a", "one", time=1), commit("b", "two", time=2)]
+        self.moved = commit("c", "Merge origin/main", merge=True, time=3)
+        self.top = titled("d", "upper work", time=4)
+        self.git.branches["claude/lower"] = [*self.shared, self.moved]
+        self.git.branches["claude/upper"] = [*self.shared, self.top]
+
+    def shares(self, other: str, count: int = 2) -> str:
+        return (
+            f"shares {count} unmerged commits with {other}; record "
+            f"Warehouse-Base: {sha('b')} or Warehouse-Base: none"
+        )
+
+    def none(self, letter: str = "e") -> cw.Commit:
+        return commit(letter, "these are mine", "Warehouse-Base: none", time=9)
+
+    def test_both_are_blocked_with_a_reason_and_a_remedy(self) -> None:
+        self.assertIsNone(self.load("claude/upper").implicit_base)
+        self.assertEqual(
+            self.load("claude/upper").blockers, (self.shares("claude/lower"),)
+        )
+        self.assertEqual(
+            self.load("claude/lower").blockers, (self.shares("claude/upper"),)
+        )
+        self.assertEqual(self.run_cli("next")[0], 1)
+        self.assertIn(self.shares("claude/upper"), self.run_cli("list")[1])
+        code, _, err = self.run_cli("release", "claude/upper")
+        self.assertEqual(code, 1)
+        self.assertIn(self.shares("claude/lower"), err)
+        self.assertEqual(self.github.writes, [])
+
+    def test_recording_the_base_unblocks_the_lower_one(self) -> None:
+        record = commit("e", "stacked", "Warehouse-Base: " + sha("b"), time=9)
+        self.git.branches["claude/upper"].append(record)
+        self.assertTrue(self.load("claude/lower").releasable)
+        upper = self.load("claude/upper")
+        self.assertEqual(upper.commits, (self.top, record))
+        (blocker,) = upper.blockers
+        self.assertIn("has not reached main", blocker)
+        self.assertEqual(self.run_cli("next")[1], "claude/lower\n")
+
+    def test_a_recorded_base_does_not_excuse_shared_commits_above_it(self) -> None:
+        self.git.branches["claude/upper"].append(
+            commit("e", "stacked", "Warehouse-Base: " + sha("a"), time=9)
+        )
+        self.assertIn("shares 1 unmerged", self.load("claude/upper").blockers[-1])
+        self.assertFalse(self.load("claude/lower").releasable)
+
+    def test_none_clears_the_branch_that_says_it(self) -> None:
+        self.git.branches["claude/upper"].append(self.none())
+        self.assertTrue(self.load("claude/upper").releasable)
+        self.assertFalse(self.load("claude/lower").releasable)
+
+    def test_a_none_inherited_from_the_other_branch_clears_nothing(self) -> None:
+        theirs = titled("a", "one", "Warehouse-Base: none", time=1)
+        self.git.branches["claude/lower"] = [theirs, self.moved]
+        self.git.branches["claude/upper"] = [theirs, self.top]
+        self.assertFalse(self.load("claude/upper").releasable)
+
+    def test_a_closed_unmerged_pr_is_like_no_pr(self) -> None:
+        self.github.add(pull(3, "claude/lower", state="closed"))
+        self.assertEqual(
+            self.load("claude/upper").blockers, (self.shares("claude/lower"),)
+        )
+        self.git.branches["claude/upper"].append(self.none())
+        self.assertTrue(self.load("claude/upper").releasable)
+
+    def test_none_does_not_clear_an_open_pr(self) -> None:
+        self.github.add(pull(3, "claude/lower"))
+        self.git.branches["claude/upper"].append(self.none())
+        (blocker,) = self.load("claude/upper").blockers
+        self.assertIn("with claude/lower, open as PR #3; wait for it", blocker)
+
+    def test_a_merged_pr_means_replay_and_none_does_not_clear_it(self) -> None:
+        self.github.add(pull(8, "claude/lower", merged=True, state="closed"))
+        expected = (
+            "carries 2 commits of claude/lower, merged as PR #8; "
+            "replay onto origin/main (CI-S19 O4)"
+        )
+        self.assertEqual(self.load("claude/upper").blockers, (expected,))
+        self.git.branches["claude/upper"].append(self.none())
+        self.assertEqual(self.load("claude/upper").blockers, (expected,))
+
+    def test_content_merged_through_an_upper_branch_also_blocks(self) -> None:
+        self.git.branches["claude/upper"] = [*self.shared, self.moved, self.top]
+        self.github.add(pull(8, "claude/upper", merged=True, state="closed"))
+        self.assertIn("merged as PR #8", self.load("claude/lower").blockers[0])
+
+    def test_a_branch_stacked_on_this_one_does_not_block_it(self) -> None:
+        self.git.branches["claude/upper"] = [*self.shared, self.moved, self.top]
+        self.assertTrue(self.load("claude/lower").releasable)
+
+    def test_an_untitled_branch_that_shares_commits_still_blocks(self) -> None:
+        self.git.branches["claude/lower"] = [commit("a", "wip"), self.moved]
+        self.git.branches["claude/upper"] = [commit("a", "wip"), self.top]
+        (blocker,) = self.load("claude/upper").blockers
+        self.assertIn("shares 1 unmerged commits with claude/lower", blocker)
+
+    def test_the_bottom_of_a_chain_is_not_blocked_by_the_top(self) -> None:
+        # The top's base is the middle branch, which says nothing about the
+        # bottom one; only ancestry shows that the bottom is underneath.
+        low, mid = titled("a", time=1), titled("b", time=2)
+        self.git.branches = {
+            "claude/low": [low],
+            "claude/mid": [low, mid],
+            "claude/top": [low, mid, titled("c", time=3)],
+        }
+        self.assertTrue(self.load("claude/low").releasable)
+        self.assertEqual(self.run_cli("next")[1], "claude/low\n")
+
+    def test_a_backup_parked_on_an_earlier_commit(self) -> None:
+        del self.git.branches["claude/lower"]
+        self.git.branches["claude/backup"] = [self.shared[0]]
+        upper = self.load("claude/upper")
+        self.assertEqual(upper.implicit_base, "claude/backup")
+        self.assertFalse(upper.releasable)
+        # The backup itself is the lower of the two, so it is not blocked.
+        self.assertTrue(self.load("claude/backup").releasable)
+        self.git.branches["claude/upper"].append(self.none())
+        self.assertTrue(self.load("claude/upper").releasable)
+
+    def test_each_log_and_pr_lookup_is_made_once(self) -> None:
+        asked: list[tuple] = []
+
+        class CountingGit(FakeGit):
+            def commits(self, branch, exclude=None):
+                asked.append(("log", branch, exclude))
+                return super().commits(branch, exclude)
+
+        class CountingGitHub(FakeGitHub):
+            def pulls_for_head(self, branch):
+                asked.append(("pulls", branch))
+                return super().pulls_for_head(branch)
+
+        git = CountingGit()
+        git.branches = self.git.branches
+        cw.Warehouse(CountingGitHub(), git).listing("claude/")
+        self.assertEqual(len(asked), len(set(asked)))
 
 
 # ---------------------------------------------------------------------------
