@@ -2322,7 +2322,7 @@
       "pbt_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
       "feedback": "target-supplied CoverageBitmap semantic feedback; not native instrumentation",
       "outcome_accounting": "fuzz reports callback-returned Timeout/Oom; PBT is separate and has no fuzz-outcome accounting",
-      "current_outcome_accounting": "VER06 section 10 current source: fuzz captures target panics as crashes; fuzz_target_with adds cooperative step/deadline timeouts and a detected allocation ceiling; no watchdog or native coverage is implied"
+      "current_outcome_accounting": "VER06 section 9.5 current source: fuzz_target propagates target panics; fuzz_target_guarded captures them as crashes and adds cooperative step-budget timeouts, a detected allocation budget, a campaign wall-clock budget on an injected clock, hang witnesses and private inputs; no watchdog or native coverage is implied"
     }
   ],
   "evidence_records": [
@@ -2512,8 +2512,8 @@
         "path": "code/packages/rust/test-bootstrap/src/fuzz.rs",
         "historical_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
         "comparison_base_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "reviewed_current_blob_oid": "3064693111b983e7c2cb9d5a15dde8d2753768ed",
-        "reason": "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing"
+        "reviewed_current_blob_oid": "cd28e52c4f94079912b5bb9048016739c691cd6f",
+        "reason": "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing; #22650 adds hang witnesses and private inputs to the same guarded runner"
       },
       {
         "path": "code/packages/python/dsp-filters/pyproject.toml",
@@ -2642,24 +2642,17 @@
         "reason": "AF-04c1 bootstrap fuzz outcome and limit tests; read the fuzz-v1 corpus at module load so a missing fixture fails the run"
       },
       {
-        "path": "code/packages/rust/test-bootstrap/src/fuzz.rs",
-        "historical_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "comparison_base_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
-        "reviewed_current_blob_oid": "435ed23acfa6a2fbf42f2bb22f5720d11e9d98cc",
-        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)"
-      },
-      {
         "path": "code/packages/rust/test-bootstrap/src/pbt.rs",
         "historical_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
         "comparison_base_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
-        "reviewed_current_blob_oid": "c816eef07be32ab555f548cda29d77c4cedd8c8c",
-        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits, and property budgets honoured by every entry point (#22650)"
+        "reviewed_current_blob_oid": "01791253b978f2d1686ca452fef6b3d57b2e3d9e",
+        "reason": "VER05 section 5.3: Rust property budgets honoured by every entry point, and check_property_with step and deadline timeouts (#22650)"
       },
       {
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "bf72c971935ddf18cc63bbdb1d2d4e7aa39411ed",
+        "reviewed_current_blob_oid": "5cb5493732ae68b7b25e63c206c3003bfa068311",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]
