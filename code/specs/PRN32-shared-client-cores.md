@@ -432,6 +432,21 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   `effect_machine::run_blocking` takes a `Driver` trait (now, perform, wait,
   event), an `Outbox` and a **step budget**, so a stalled clock cannot hang a
   host. `host_ports::effect::run_blocking` runs a machine against the six ports.
+* **Turns and early timers.** A due wake-up goes ahead of a waiting effect,
+  but never twice in a row: the two take turns, so a machine that asks to be
+  woken "now" cannot starve its own effects. If `wait_until` returns before the
+  instant asked for, the wake-up stays pending and is asked for again, within
+  the step budget.
+* **No automatic retry.** The driver performs each effect at most once. An
+  effect whose outcome is unknown, or during which the host died, is never
+  performed again by the driver; the machine reports it, and only a person
+  decides on a new attempt (I-1).
+* **Properties of `effect-machine`** (each tested with a broken mutant):
+  EM-P1 ids increase and effects are first in, first out; EM-P2 each effect is
+  performed at most once; EM-P3 work is bounded by the step budget; EM-P4 due
+  timers and effects take turns; EM-P5 a wake-up is not forgotten before its
+  instant; EM-P6 `TableMachine` handles every state, event and guard answer by
+  the listed step or by `rejected`.
 * **Deadlines.** Every effect is a `PortRequest { call, deadline }`. The
   secret, journal, randomness and fact traits of §5 take no `Wait`, so the
   blocking driver ignores the deadline for them; a shell should honour it.
