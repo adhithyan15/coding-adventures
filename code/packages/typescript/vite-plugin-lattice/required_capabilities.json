@@ -5,9 +5,15 @@
   "capabilities": [
     {
       "category": "fs",
+      "action": "list",
+      "target": "caller-named-dist-directory",
+      "justification": "check-dist-cli.mjs lists the one build output directory named on its command line, which must be below the working directory with no '..' or symlink on the way."
+    },
+    {
+      "category": "fs",
       "action": "read",
-      "target": "../../../programs/typescript/*/dist/**",
-      "justification": "check-dist-cli.mjs reads the built files of the one app whose dist directory it is given, to prove the Lattice compiler is not in them."
+      "target": "caller-named-dist-directory",
+      "justification": "check-dist-cli.mjs reads the files of that same directory to prove the Lattice compiler is not in them."
     }
   ],
   "justification": "Reads built app output for the dist check. No write, network, or process access needed."

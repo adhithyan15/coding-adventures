@@ -44,7 +44,9 @@ it from the app directory after `vite build`; the app `BUILD` files do:
 node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 ```
 
-The list of symbols it looks for is in `check-dist.mjs`. The CLI is a
+The list of Lattice-only markers it looks for is in `check-dist.mjs`. The
+directory argument is required and must be below the working directory, with no
+`..` or symlink. The CLI is a
 hand-written filesystem bridge, to be generated from capability contracts.
 
 ## Dependencies

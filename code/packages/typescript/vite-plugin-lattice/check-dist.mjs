@@ -8,11 +8,14 @@
  *
  *     vite build  -->  dist/  -->  any compiler symbol?  -->  fail the BUILD
  *
- * The symbols below are strings of the compiler that survive minification.
- * `lattice_block` and `mixin_definition` are rules of the Lattice grammar.
- * `GrammarLexer` and `LexerError` come from the grammar-driven lexer the
- * compiler is built on, so an app that ships some other grammar lexer on
- * purpose would be reported too.
+ * The markers below are strings that survive minification and belong to
+ * Lattice alone, so an app that ships another grammar-based parser passes:
+ *
+ *     lattice_block, mixin_definition   rules of the Lattice grammar
+ *     Undefined mixin '                 lattice-ast-to-css/src/errors.ts
+ *     List index must be 1 or greater   lattice-ast-to-css/src/values.ts
+ *
+ * A test fails if the compiler's sources stop containing one of them.
  *
  * This module is the only place the list lives.  It is plain JavaScript so that
  * every Node the repository uses can run it without a build step.  It does no
@@ -20,11 +23,42 @@
  */
 
 export const COMPILER_SYMBOLS = Object.freeze([
-  "GrammarLexer",
-  "LexerError",
   "lattice_block",
   "mixin_definition",
+  "Undefined mixin '",
+  "List index must be 1 or greater",
 ]);
+
+const USAGE = "usage: check-dist-cli.mjs <dist directory>";
+
+/**
+ * Turn the command-line argument into the one directory that may be read: a
+ * real directory below the caller's working directory, reached without `..`
+ * or a symlink.
+ *
+ * @param {string | undefined} argument what the caller typed
+ * @param {string} cwd the caller's working directory
+ * @param {{path: import("node:path").PlatformPath, isSymlink(path: string): boolean}} host
+ * @returns {string} the absolute directory
+ */
+export function distDirectory(argument, cwd, { path, isSymlink }) {
+  if (!argument) throw new Error(USAGE);
+  if (argument.split(/[\\/]/).includes("..")) throw new Error(`refusing "..": ${argument}`);
+  const target = path.resolve(cwd, argument);
+  const inside = path.relative(cwd, target);
+  const parts = inside.split(path.sep);
+  // An empty result is the working directory itself; an absolute one is
+  // another drive on Windows.
+  if (!inside || parts[0] === ".." || path.isAbsolute(inside)) {
+    throw new Error(`refusing a directory that is not below ${cwd}: ${argument}`);
+  }
+  let current = cwd;
+  for (const part of parts) {
+    current = path.join(current, part);
+    if (isSymlink(current)) throw new Error(`refusing a symlink: ${current}`);
+  }
+  return target;
+}
 
 /**
  * Check a built output.

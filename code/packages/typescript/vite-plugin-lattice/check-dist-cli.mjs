@@ -5,13 +5,14 @@
  *
  *     node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
  *
- * It reads only the directory it is given, never follows a symlink, and refuses
- * what it cannot read in full.  (Hand-written bridge; see the README.)
+ * The directory is required and must be below the working directory.  It reads
+ * only that directory, never follows a symlink, and refuses what it cannot read
+ * in full.  (Hand-written bridge; see the README.)
  */
 
-import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { checkDist } from "./check-dist.mjs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync } from "node:fs";
+import path, { join } from "node:path";
+import { checkDist, distDirectory } from "./check-dist.mjs";
 
 /** Far above any bundle here; a larger file is a failure, not a skip. */
 const MAX_BYTES = 32 * 1024 * 1024;
@@ -41,8 +42,10 @@ const reporter = {
 };
 
 try {
-  const dir = process.argv[2];
-  if (!dir) throw new Error("usage: check-dist-cli.mjs <dist directory>");
+  const dir = distDirectory(process.argv[2], process.cwd(), {
+    path,
+    isSymlink: (entry) => lstatSync(entry).isSymbolicLink(),
+  });
   if (!checkDist(listFiles(dir), reporter)) process.exitCode = 1;
 } catch (error) {
   reporter.problem(`check-dist: ${error.message}`);
