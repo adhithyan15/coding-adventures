@@ -504,14 +504,19 @@ impl Channel {
         }
     }
 
-    /// May `conn_id` send to the channel, given `+n` and `+m`?
-    fn may_send(&self, conn_id: ConnId) -> bool {
-        match self.members.get(&conn_id) {
-            None => !self.modes.contains(&'n') && !self.modes.contains(&'m'),
-            Some(member) => {
-                !self.modes.contains(&'m') || member.is_operator || member.has_voice
-            }
+    /// May `conn_id`, known as `mask`, send to the channel?
+    ///
+    /// Operators and voiced members always may.  Anyone else is stopped by a
+    /// ban, by `+m`, or by `+n` if they are outside.  The ban applies outside
+    /// too, or a banned member could `PART` and carry on talking.
+    fn may_send(&self, conn_id: ConnId, mask: &str) -> bool {
+        let member = self.members.get(&conn_id);
+        if member.is_some_and(|m| m.is_operator || m.has_voice) {
+            return true;
         }
+        !self.modes.contains(&'m')
+            && (member.is_some() || !self.modes.contains(&'n'))
+            && !self.ban_list.iter().any(|ban| mask_matches(ban, mask))
     }
 }
 
@@ -570,6 +575,8 @@ const ERR_ERRONEUSNICKNAME: &str = "432";   // <nick> :Erroneous nickname
 const ERR_NICKNAMEINUSE: &str = "433";      // <nick> :Nickname is already in use
 const ERR_USERNOTINCHANNEL: &str = "441";   // <nick> <channel> :They aren't on that channel
 const ERR_NOTONCHANNEL: &str = "442";       // <channel> :You're not on that channel
+const RPL_BANLIST: &str = "367";            // <channel> <banmask>
+const RPL_ENDOFBANLIST: &str = "368";       // <channel> :End of channel ban list
 const ERR_CANNOTSENDTOCHAN: &str = "404";   // <channel> :Cannot send to channel
 const ERR_CHANNELISFULL: &str = "471";      // <channel> :Cannot join channel (+l)
 const ERR_UNKNOWNMODE: &str = "472";        // <char> :is unknown mode char to me
@@ -731,6 +738,10 @@ impl IRCServer {
         // CR, LF or NUL inside any field would let one client write protocol
         // lines to another (CWE-93).  Refuse the whole message.
         if has_forbidden_byte(&msg.command) || msg.params.iter().any(|p| has_forbidden_byte(p)) {
+            // Even the refusal is a reply, and a `NOTICE` gets none.
+            if msg.command == "NOTICE" {
+                return vec![];
+            }
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, "NOTICE",
@@ -746,6 +757,9 @@ impl IRCServer {
 
         // Gate: reject post-registration commands from unregistered clients.
         if !registered && !pre_reg_allowed.contains(&msg.command.as_str()) {
+            if msg.command == "NOTICE" {
+                return vec![];
+            }
             return vec![Response {
                 conn_id,
                 msg: self.make_msg(ERR_NOTREGISTERED, &["*", "You have not registered"]),
@@ -1541,12 +1555,9 @@ impl IRCServer {
                         &[echo(&target), "No such channel"]),
                 }];
             }
-            // `+n` and `+m` (CWE-863).  A refused `NOTICE` gets no reply at
-            // all: a `NOTICE` must never cause an automatic one.
-            if !self.channels[&chan_name].may_send(conn_id) {
-                if command == "NOTICE" {
-                    return vec![];
-                }
+            // `+n`, `+m` and bans (CWE-863).
+            let sender = self.clients[&conn_id].mask();
+            if !self.channels[&chan_name].may_send(conn_id, &sender) {
                 return vec![Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_CANNOTSENDTOCHAN,
@@ -1611,7 +1622,12 @@ impl IRCServer {
     }
 
     fn handle_notice(&mut self, conn_id: ConnId, msg: &Message) -> Vec<Response> {
-        self.deliver_message(conn_id, msg, "NOTICE")
+        // A `NOTICE` must never cause an automatic reply (RFC 2812 §3.3.2), so
+        // of everything delivery produces only the relayed `NOTICE` itself is
+        // kept; every error is a numeric, and is dropped here in one place.
+        let mut responses = self.deliver_message(conn_id, msg, "NOTICE");
+        responses.retain(|response| response.msg.command == "NOTICE");
+        responses
     }
 
     fn handle_names(&mut self, conn_id: ConnId, msg: &Message) -> Vec<Response> {
@@ -1983,6 +1999,33 @@ impl IRCServer {
         ]
     }
 
+    /// One `367` per ban and a closing `368`, for members only (CWE-862).  At
+    /// most [`MAX_CHANNEL_BANS`] lines, as that is all a channel holds.
+    fn ban_list_replies(&self, conn_id: ConnId, chan_name: &str) -> Vec<Response> {
+        let channel = &self.channels[chan_name];
+        if !channel.members.contains_key(&conn_id) {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, ERR_NOTONCHANNEL,
+                    &[chan_name, "You're not on that channel"]),
+            }];
+        }
+        let mut responses: Vec<Response> = channel
+            .ban_list
+            .iter()
+            .map(|mask| Response {
+                conn_id,
+                msg: self.client_msg(conn_id, RPL_BANLIST, &[chan_name, mask]),
+            })
+            .collect();
+        responses.push(Response {
+            conn_id,
+            msg: self.client_msg(conn_id, RPL_ENDOFBANLIST,
+                &[chan_name, "End of channel ban list"]),
+        });
+        responses
+    }
+
     /// `MODE <channel> <modestring> [<param>...]`, as `irc-server.md` "MODE and
     /// TOPIC (detail)" describes (RFC 2812 §3.2.3, RFC 2811 §4).
     ///
@@ -2000,6 +2043,11 @@ impl IRCServer {
         chan_name: &str,
         request: &[String],
     ) -> Vec<Response> {
+        // `+b` with no mask asks for the ban list; it changes nothing.
+        if request.len() == 1 && (request[0] == "+b" || request[0] == "b") {
+            return self.ban_list_replies(conn_id, chan_name);
+        }
+
         // Only an operator of this channel may change it (CWE-862).
         let refusal = match self.channels[chan_name].members.get(&conn_id) {
             None => Some((ERR_NOTONCHANNEL, "You're not on that channel")),

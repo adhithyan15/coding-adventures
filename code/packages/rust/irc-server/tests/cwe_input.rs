@@ -58,7 +58,6 @@ fn cwe93_injected_bytes_in_client_input_are_refused_and_never_relayed() {
     for bad in ["a\rERROR :injected", "a\nb", "a\r\nb", "a\0b"] {
         for (command, params) in [
             ("PRIVMSG", vec!["#c", bad]),
-            ("NOTICE", vec!["bob", bad]),
             ("TOPIC", vec!["#c", bad]),
             ("PART", vec!["#c", bad]),
             ("KICK", vec!["#c", "bob", bad]),
@@ -151,7 +150,6 @@ fn cwe400_over_long_relays_get_417_and_change_nothing() {
     let cases: Vec<(&str, Vec<&str>)> = vec![
         ("PRIVMSG", vec!["#c", &long]),
         ("PRIVMSG", vec!["bob", &long]),
-        ("NOTICE", vec!["#c", &long]),
         ("TOPIC", vec!["#c", &text]),
         ("PART", vec!["#c", &text]),
         ("KICK", vec!["#c", "bob", &text]),
@@ -578,7 +576,7 @@ fn cwe20_an_unknown_mode_letter_is_472_and_changes_nothing() {
 fn cwe20_a_missing_mode_param_is_461_and_changes_nothing() {
     let mut s = two_in_a_channel();
     for params in [vec!["#c", ""], vec!["#c", "+to"], vec!["#c", "+tv"], vec!["#c", "+tk"],
-                   vec!["#c", "-k"], vec!["#c", "+tl"], vec!["#c", "+tb"], vec!["#c", "b"],
+                   vec!["#c", "-k"], vec!["#c", "+tl"], vec!["#c", "+tb"], vec!["#c", "-b"],
                    vec!["#c", "+ob", "bob"]] {
         only_to(&mut s, 1, "MODE", &params, " 461 alice MODE ");
     }
@@ -691,6 +689,110 @@ fn cwe863_a_full_channel_refuses_join() {
 fn cannot_send(s: &mut IRCServer, id: u64, channel: &str) {
     only_to(s, id, "PRIVMSG", &[channel, "hi"], " 404 ");
     assert!(say(s, id, "NOTICE", &[channel, "hi"]).is_empty());
+}
+
+#[test]
+fn cwe863_a_banned_user_cannot_speak_unless_voiced_or_operator() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+bbb", "bob", "carol", "alice"]);
+    // A banned member, and a banned outsider on a channel without `+n`.
+    cannot_send(&mut s, 2, "#c");
+    cannot_send(&mut s, 3, "#C");
+    // The operator is exempt, though banned.
+    assert_eq!(say(&mut s, 1, "PRIVMSG", &["#c", "hi"]).len(), 1);
+    // Leaving does not lift it.
+    say(&mut s, 2, "PART", &["#c"]);
+    cannot_send(&mut s, 2, "#c");
+    say(&mut s, 1, "MODE", &["#c", "-b", "bob"]);
+    assert_eq!(say(&mut s, 2, "PRIVMSG", &["#c", "hi"]).len(), 1);
+    // Voice exempts too.
+    assert!(joins(&mut s, 2, "#c"));
+    say(&mut s, 1, "MODE", &["#c", "+b", "bob"]);
+    cannot_send(&mut s, 2, "#c");
+    say(&mut s, 1, "MODE", &["#c", "+v", "bob"]);
+    assert_eq!(say(&mut s, 2, "PRIVMSG", &["#c", "hi"]).len(), 1);
+    assert_eq!(say(&mut s, 2, "NOTICE", &["#c", "hi"]).len(), 1);
+}
+
+#[test]
+fn cwe862_members_can_list_the_bans_and_others_cannot() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    let end = ":irc.test 368 bob #c :End of channel ban list\r\n";
+    assert_eq!(say(&mut s, 2, "MODE", &["#c", "+b"]), vec![(2, end.to_string())]);
+    say(&mut s, 1, "MODE", &["#c", "+bb", "Eve", "*!*@evil"]);
+    for query in ["+b", "b"] {
+        assert_eq!(
+            say(&mut s, 2, "MODE", &["#C", query]),
+            vec![
+                (2, ":irc.test 367 bob #c eve!*@*\r\n".to_string()),
+                (2, ":irc.test 367 bob #c *!*@evil\r\n".to_string()),
+                (2, end.to_string()),
+            ]
+        );
+    }
+    only_to(&mut s, 3, "MODE", &["#c", "+b"], " 442 carol #c ");
+    only_to(&mut s, 3, "MODE", &["#none", "+b"], " 403 carol #none ");
+    // Without operator status it is only a query.
+    only_to(&mut s, 2, "MODE", &["#c", "+b", "x"], " 482 ");
+}
+
+#[test]
+fn cwe770_the_ban_list_reply_is_bounded_and_every_line_fits() {
+    let mut s = two_in_a_channel();
+    for i in 0..MAX_CHANNEL_BANS + 5 {
+        let mask = format!("{i:0>width$}", width = MAX_BAN_MASK_BYTES - "!*@*".len());
+        say(&mut s, 1, "MODE", &["#c", "+b", &mask]);
+    }
+    let out = say(&mut s, 2, "MODE", &["#c", "+b"]);
+    assert_eq!(out.len(), MAX_CHANNEL_BANS + 1);
+}
+
+/// Every way a `NOTICE` can be refused: the sender hears nothing and nothing
+/// is relayed.
+#[test]
+fn cwe406_a_notice_is_never_answered() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "JOIN", &["#n"]);
+    say(&mut s, 1, "JOIN", &["#m"]);
+    say(&mut s, 1, "JOIN", &["#b"]);
+    say(&mut s, 1, "MODE", &["#n", "+n"]);
+    say(&mut s, 1, "MODE", &["#m", "+m"]);
+    say(&mut s, 1, "MODE", &["#b", "+b", "carol"]);
+    let long = "x".repeat(490);
+    let cases: Vec<Vec<&str>> = vec![
+        vec![],                    // no recipient
+        vec!["bob"],               // no text
+        vec!["bob", ""],           // empty text
+        vec!["#c"],                // no text to a channel
+        vec!["nobody", "hi"],      // no such nick
+        vec!["two words", "hi"],   // unusable nick
+        vec!["#none", "hi"],       // no such channel
+        vec!["&none", "hi"],
+        vec!["bob", &long],        // too long to relay
+        vec!["#c", &long],
+        vec!["#n", "hi"],          // +n
+        vec!["#m", "hi"],          // +m
+        vec!["#b", "hi"],          // banned
+        vec!["bob", "a\rb"],       // forbidden bytes
+        vec!["bob", "a\nb"],
+        vec!["bo\0b", "hi"],
+    ];
+    for params in cases {
+        let out = say(&mut s, 3, "NOTICE", &params);
+        assert!(out.is_empty(), "{params:?}: {out:?}");
+    }
+    // A sender that has not registered.
+    s.on_connect(ConnId(9), "10.0.0.9");
+    assert!(say(&mut s, 9, "NOTICE", &["bob", "hi"]).is_empty());
+    // A good one still arrives, and an away target does not answer it.
+    say(&mut s, 2, "AWAY", &["gone"]);
+    assert_eq!(
+        say(&mut s, 3, "NOTICE", &["bob", "hi"]),
+        vec![(2, ":carol!carol@10.0.0.1 NOTICE bob hi\r\n".to_string())]
+    );
 }
 
 #[test]
