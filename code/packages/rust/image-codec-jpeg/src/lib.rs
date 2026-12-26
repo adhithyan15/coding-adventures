@@ -75,7 +75,7 @@ mod upsample;
 use pixel_container::{ImageCodec, PixelContainer};
 
 // Re-export the inner functions for users who want direct access.
-pub use decoder::{decode_jpeg_inner, JpegWarnings};
+pub use decoder::{decode_jpeg_inner, JpegWarnings, NoMeter, WorkMeter};
 pub use encoder::encode_jpeg_inner;
 pub use error::JpegError;
 pub use limits::DecodeLimits;
@@ -226,7 +226,17 @@ pub struct DecodedJpeg {
 /// assert!(decoded.warnings.truncated);
 /// ```
 pub fn decode_jpeg_detailed(bytes: &[u8], limits: &DecodeLimits) -> Result<DecodedJpeg, JpegError> {
-    let raster = decoder::decode_within(bytes, limits)?;
+    decode_jpeg_metered(bytes, limits, &NoMeter)
+}
+
+/// [`decode_jpeg_detailed`], reporting the marker search work to `meter`.
+/// The result is the same whatever the meter does.
+pub fn decode_jpeg_metered(
+    bytes: &[u8],
+    limits: &DecodeLimits,
+    meter: &dyn WorkMeter,
+) -> Result<DecodedJpeg, JpegError> {
+    let raster = decoder::decode_within(bytes, limits, meter)?;
     Ok(DecodedJpeg {
         image: PixelContainer::from_data(raster.width, raster.height, raster.rgba),
         warnings: raster.warnings,

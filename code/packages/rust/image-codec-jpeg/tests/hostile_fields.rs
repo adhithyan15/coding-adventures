@@ -107,9 +107,12 @@ fn cwe_190_dc_category_15_overflows_the_amplitude_subtraction() {
     // overflow checks on, a silent wrap without.
     let unguarded = |category: u32| (1i16 << std::hint::black_box(category)) - 1;
     assert_eq!(1i16 << std::hint::black_box(15u32), -32768);
+    // Whether this build checks for overflow is asked of the build itself:
+    // `debug-assertions` and `overflow-checks` are separate settings.
+    let overflow_checks = std::panic::catch_unwind(|| std::hint::black_box(i16::MIN) - 1).is_err();
     assert_eq!(
         std::panic::catch_unwind(|| unguarded(15)).is_err(),
-        cfg!(debug_assertions)
+        overflow_checks
     );
     // (1i16 << 15) - 1 panicked "attempt to subtract with overflow".
     for category in [12, 15] {

@@ -37,7 +37,9 @@
     {"id": 843, "status": "discharged", "control": "reference-succeeds"},
     {"id": 1287, "status": "discharged", "control": "reference-succeeds"}
   ],
-  "collaborators": [],
+  "collaborators": [
+    { "trait": "WorkMeter", "kind": "meter", "enumerated": false, "seeded": false, "lies": false }
+  ],
   "expects": [
     {"file": "src/color.rs", "item": "clamp_u8", "lints": ["as_conversions", "cast_possible_truncation", "cast_sign_loss"], "test": "cwe_682_extreme_coefficients_give_defined_samples"},
     {"file": "src/quantize.rs", "item": "to_coefficient", "lints": ["as_conversions", "cast_possible_truncation"], "test": "cwe_197_coefficients_saturate_and_never_wrap"}

@@ -45,6 +45,7 @@
 //
 // From BITS + HUFFVAL, we reconstruct the canonical Huffman code assignments.
 
+use crate::decoder::{NoMeter, WorkMeter};
 use crate::error::{malformed, reserve, JpegError};
 
 // ---------------------------------------------------------------------------
@@ -393,16 +394,24 @@ impl BitWriter {
 /// the data ends first. Extra `FF` fill bytes are legal and not "skipped";
 /// `FF 00` is a stuffed data byte, not a marker.
 pub fn next_marker(data: &[u8], pos: &mut usize) -> Option<(u8, bool)> {
+    next_marker_metered(data, pos, &NoMeter)
+}
+
+/// [`next_marker`], telling `meter` about every byte it looks at.
+fn next_marker_metered(data: &[u8], pos: &mut usize, meter: &dyn WorkMeter) -> Option<(u8, bool)> {
     let mut skipped = false;
     loop {
         while *data.get(*pos)? != 0xFF {
+            meter.scanned(1);
             *pos = pos.saturating_add(1);
             skipped = true;
         }
         while *data.get(*pos)? == 0xFF {
+            meter.scanned(1);
             *pos = pos.saturating_add(1);
         }
         let code = *data.get(*pos)?;
+        meter.scanned(1);
         *pos = pos.saturating_add(1);
         if code != 0x00 {
             return Some((code, skipped));
@@ -430,6 +439,8 @@ pub struct BitReader<'a> {
     pub truncated: bool,
     /// Something else had to be skipped or guessed.
     pub corrupt: bool,
+    /// Told about the bytes read while searching for a marker.
+    meter: &'a dyn WorkMeter,
 }
 
 impl<'a> BitReader<'a> {
@@ -444,7 +455,14 @@ impl<'a> BitReader<'a> {
             starved: false,
             truncated: false,
             corrupt: false,
+            meter: &NoMeter,
         }
+    }
+
+    /// The same reader, reporting its marker searches to `meter`.
+    pub fn with_meter(mut self, meter: &'a dyn WorkMeter) -> Self {
+        self.meter = meter;
+        self
     }
 
     /// The next data byte, or `None` once a marker or the end is reached.
@@ -507,7 +525,7 @@ impl<'a> BitReader<'a> {
         if let Some(marker) = self.marker.take() {
             return marker;
         }
-        match next_marker(self.data, &mut self.pos) {
+        match next_marker_metered(self.data, &mut self.pos, self.meter) {
             Some((marker, skipped)) => {
                 self.corrupt |= skipped;
                 marker

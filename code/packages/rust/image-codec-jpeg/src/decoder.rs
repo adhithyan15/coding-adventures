@@ -199,15 +199,38 @@ impl<'a> Stream<'a> {
 // Main decoder entry point
 // ---------------------------------------------------------------------------
 
+/// Counts the work of searching the scan for markers, so that a test can
+/// hold restart resync linear in the file (CWE-407). A wall clock is too
+/// noisy for that.
+///
+/// The search after the scan's start reports every byte it looks at. Nothing
+/// is read back, so a meter cannot change what the decoder does.
+pub trait WorkMeter {
+    /// `bytes` of the scan have just been looked at.
+    fn scanned(&self, bytes: usize);
+}
+
+/// The meter of every decode that is not being measured: it does nothing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoMeter;
+
+impl WorkMeter for NoMeter {
+    fn scanned(&self, _bytes: usize) {}
+}
+
 /// Decode a JPEG/JFIF byte stream into (width, height, RGBA pixels), within
 /// the default [`DecodeLimits`].
 pub fn decode_jpeg_inner(data: &[u8]) -> Result<(u32, u32, Vec<u8>), JpegError> {
-    let raster = decode_within(data, &DecodeLimits::default())?;
+    let raster = decode_within(data, &DecodeLimits::default(), &NoMeter)?;
     Ok((raster.width, raster.height, raster.rgba))
 }
 
 /// Decode with the caller's resource limits.
-pub(crate) fn decode_within(data: &[u8], limits: &DecodeLimits) -> Result<Raster, JpegError> {
+pub(crate) fn decode_within(
+    data: &[u8],
+    limits: &DecodeLimits,
+    meter: &dyn WorkMeter,
+) -> Result<Raster, JpegError> {
     if data.len() > limits.max_input_bytes {
         return Err(JpegError::InputTooLarge {
             len: data.len(),
@@ -233,7 +256,7 @@ pub(crate) fn decode_within(data: &[u8], limits: &DecodeLimits) -> Result<Raster
             M_SOS => {
                 let header = stream.segment()?;
                 // `stream.pos` is now the first byte of entropy-coded data.
-                return decode_scan(header, stream, state);
+                return decode_scan(header, stream, state, meter);
             }
             _ => parse_misc(marker, &mut stream, &mut state)?,
         }
@@ -554,6 +577,7 @@ fn decode_scan(
     header: &[u8],
     mut stream: Stream,
     mut state: DecoderState,
+    meter: &dyn WorkMeter,
 ) -> Result<Raster, JpegError> {
     let frame = state
         .frame
@@ -585,7 +609,8 @@ fn decode_scan(
         decoder.plane = filled(layout.plane_len(decoder.sampling), 128)?;
     }
 
-    let mut reader = BitReader::new(stream.data.get(stream.pos..).unwrap_or_default());
+    let scan = stream.data.get(stream.pos..).unwrap_or_default();
+    let mut reader = BitReader::new(scan).with_meter(meter);
     let idct = Idct::new();
     let mcus = layout.mcus_wide.saturating_mul(layout.mcus_tall);
     for mcu in 0..mcus {

@@ -25,25 +25,23 @@ pub(crate) struct Idct {
     basis: [[f32; 8]; 8],
 }
 
+/// The basis, written out so that the output does not depend on the
+/// platform's `cos()`. A test recomputes it.
+#[rustfmt::skip]
+const BASIS: [[f32; 8]; 8] = [
+    [1.0, 1.3870398, 1.3065629, 1.1758755, 1.0, 0.7856949, 0.5411961, 0.27589926],
+    [1.0, 1.1758755, 0.5411961, -0.27589938, -1.0, -1.3870399, -1.3065629, -0.7856946],
+    [1.0, 0.7856949, -0.5411962, -1.3870399, -1.0, 0.2758995, 1.306563, 1.1758752],
+    [1.0, 0.27589926, -1.306563, -0.7856946, 1.0, 1.1758752, -0.54119676, -1.3870397],
+    [1.0, -0.27589938, -1.3065629, 0.7856952, 1.0, -1.1758758, -0.54119545, 1.38704],
+    [1.0, -0.78569514, -0.54119563, 1.3870398, -1.0, -0.27589923, 1.3065627, -1.1758755],
+    [1.0, -1.1758757, 0.54119635, 0.27589902, -1.0, 1.3870399, -1.3065633, 0.7856962],
+    [1.0, -1.3870399, 1.306563, -1.1758758, 1.0, -0.7856958, 0.54119676, -0.2759011],
+];
+
 impl Idct {
     pub(crate) fn new() -> Self {
-        let mut basis = [[0.0f32; 8]; 8];
-        // Sample positions are the odd numbers 1, 3, ..., 15.
-        let positions = [1.0f32, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0];
-        let frequencies = [0.0f32, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
-        for (row, position) in basis.iter_mut().zip(positions) {
-            for (value, u) in row.iter_mut().zip(frequencies) {
-                let cos = (position * u * std::f32::consts::PI / 16.0).cos();
-                *value = if u < 0.5 {
-                    1.0
-                } else if (u - 4.0).abs() < 0.5 {
-                    cos.signum()
-                } else {
-                    std::f32::consts::SQRT_2 * cos
-                };
-            }
-        }
-        Self { basis }
+        Self { basis: BASIS }
     }
 
     /// The samples, row by row, of coefficients given row by row.
@@ -77,6 +75,27 @@ impl Idct {
 mod tests {
     use super::*;
     use dsp_dct::{idct_2d, DctNorm, DctType};
+
+    /// The literals are the formula's values.
+    #[test]
+    fn basis_literals_match_the_formula() {
+        // Sample positions are the odd numbers 1, 3, ..., 15.
+        let positions = [1.0f32, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0];
+        let frequencies = [0.0f32, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+        for (row, position) in BASIS.iter().zip(positions) {
+            for (&value, u) in row.iter().zip(frequencies) {
+                let cos = (position * u * std::f32::consts::PI / 16.0).cos();
+                let expected = if u < 0.5 {
+                    1.0
+                } else if (u - 4.0).abs() < 0.5 {
+                    cos.signum()
+                } else {
+                    std::f32::consts::SQRT_2 * cos
+                };
+                assert_eq!(value.to_bits(), expected.to_bits(), "{position} {u}");
+            }
+        }
+    }
 
     /// The same answer as the general transform, on every single-coefficient
     /// block and on a dense one.
