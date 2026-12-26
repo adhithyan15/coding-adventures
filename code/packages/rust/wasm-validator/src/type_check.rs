@@ -163,7 +163,7 @@ impl Locals {
 
 /// Every type but a non-null reference has a default value.
 fn is_defaultable(t: ValueType) -> bool {
-    t.ref_type().map_or(true, |r| r.nullable)
+    t.ref_type().is_none_or(|r| r.nullable)
 }
 
 /// What a branch (`br`/`br_if`/`br_table`) targeting `frame` needs on the
