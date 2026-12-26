@@ -524,3 +524,80 @@ fn the_faulty_medium_tracks_segments_apart_and_stays_dead() {
     assert_eq!(&after.segment(0)[..4], &[0xFF; 4]);
     assert_eq!(&after.segment(1)[..4], b"kept");
 }
+
+/// Two half-written headers cannot come from one crash, so `open` refuses;
+/// salvage clears them, marked, even when one of them must hold the mark.
+#[test]
+fn surplus_half_headers_are_salvaged() {
+    let half = b"RLG1".to_vec();
+    for (segments, spare) in [(4u16, true), (3, false)] {
+        let geometry = Geometry {
+            segments,
+            ..GEOMETRY
+        };
+        let mut medium = image(
+            geometry,
+            &[
+                [header(0, 1, 0, 0), record(1, DATA, 1, b"a")].concat(),
+                half.clone(),
+                half.clone(),
+            ],
+        );
+        assert_eq!(
+            open(&mut medium),
+            Err(LogError::Corrupt {
+                segment: 2,
+                offset: 0
+            }),
+            "{spare}"
+        );
+        let limits = LogLimits {
+            reserve_segments: 1,
+            ..LIMITS
+        };
+        // With no erased segment and nothing else wrong, erasing a remnant
+        // alone would make the log open unmarked: refuse.
+        let got = Log::open_salvage(&mut medium, limits, &mut |_, _| {}).map(|x| x.1.salvaged);
+        assert_eq!(
+            got,
+            if spare { Ok(true) } else { Err(LogError::Full) },
+            "{spare}"
+        );
+    }
+}
+
+/// A snapshot whose first segment is gone is never taken for a whole one, and
+/// salvage goes back to what is older and complete.
+#[test]
+fn a_headless_snapshot_is_skipped() {
+    let mut medium = image(
+        GEOMETRY,
+        &[
+            [header(0, 1, 0, 0), record(1, DATA, 1, b"a")].concat(),
+            [header(SNAPSHOT, 3, 2, 40), record(3, END, 9, b"")].concat(),
+        ],
+    );
+    assert!(matches!(open(&mut medium), Err(LogError::Corrupt { .. })));
+    let (entries, _) = salvage(&mut medium).unwrap();
+    assert_eq!(entries, vec![data("a")]);
+}
+
+/// A good record with an older number after a bad one is left-over bytes, not
+/// a later write: the bad one is a torn tail.
+#[test]
+fn an_older_record_after_a_torn_one_is_not_damage() {
+    let mut bad = record(1, DATA, 8, b"torn");
+    *bad.last_mut().unwrap() ^= 1;
+    let mut medium = image(
+        GEOMETRY,
+        &[[
+            header(0, 1, 0, 0),
+            record(1, DATA, 7, b"a"),
+            bad,
+            record(1, DATA, 3, b"old"),
+        ]
+        .concat()],
+    );
+    let (entries, tail, _) = open(&mut medium).unwrap();
+    assert_eq!((entries, tail), (vec![data("a")], Tail::Torn));
+}
