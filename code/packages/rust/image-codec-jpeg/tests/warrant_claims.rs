@@ -6,7 +6,10 @@
 mod support;
 
 use coding_adventures_test_bootstrap::prng::SplitMix64;
-use image_codec_jpeg::{decode_jpeg_with_limits, encode_jpeg_inner, DecodeLimits, JpegError};
+use image_codec_jpeg::{
+    decode_jpeg_detailed, decode_jpeg_with_limits, encode_jpeg_inner, DecodeLimits, JpegError,
+    JpegWarnings,
+};
 use pixel_container::PixelContainer;
 use support::unhex;
 
@@ -99,14 +102,31 @@ fn decode_restart_marker() {
     is_grey(decode(&two_mcus("03ffd003ffd9")), 16, 8);
 }
 
-#[test]
-fn restart_marker_out_of_order_rejected() {
-    refused(decode(&two_mcus("03ffd103ffd9")), "MALFORMED");
+/// Whether the file was (truncated, corrupt).
+fn warnings(data: &[u8]) -> (bool, bool) {
+    let JpegWarnings { truncated, corrupt } = decode_jpeg_detailed(data, &DecodeLimits::default())
+        .expect("accepted")
+        .warnings;
+    (truncated, corrupt)
 }
 
 #[test]
-fn missing_restart_marker_rejected() {
-    refused(decode(&two_mcus("0303ffd9")), "MALFORMED");
+fn restart_marker_out_of_order_is_reported() {
+    let file = two_mcus("03ffd103ffd9");
+    is_grey(decode(&file), 16, 8);
+    assert_eq!(warnings(&file), (true, true));
+}
+
+#[test]
+fn missing_restart_marker_is_reported() {
+    let file = two_mcus("0303ffd9");
+    is_grey(decode(&file), 16, 8);
+    assert_eq!(warnings(&file), (true, true));
+}
+
+#[test]
+fn intact_file_has_no_warnings() {
+    assert_eq!(warnings(&grey()), (false, false));
 }
 
 #[test]
@@ -120,8 +140,18 @@ fn progressive_rejected() {
 }
 
 #[test]
-fn sampling_411_rejected() {
-    refused(decode(&file("00080008", 65, "000f")), "UNSUPPORTED");
+fn decode_grey_411() {
+    is_grey(decode(&file("00080008", 65, "000f")), 8, 8);
+}
+
+#[test]
+fn oversized_mcu_rejected() {
+    refused(decode(&file("00080008", 68, "00")), "UNSUPPORTED");
+}
+
+#[test]
+fn zero_sampling_rejected() {
+    refused(decode(&file("00080008", 0, "00")), "MALFORMED");
 }
 
 #[test]
@@ -135,8 +165,10 @@ fn huge_frame_rejected() {
 }
 
 #[test]
-fn scan_too_short_for_frame_rejected() {
-    refused(decode(&file("10001000", 17, "03")), "TRUNCATED");
+fn short_scan_is_grey_and_reported() {
+    let data = file("00400040", 17, "03");
+    is_grey(decode(&data), 64, 64);
+    assert_eq!(warnings(&data), (true, true));
 }
 
 #[test]
@@ -170,11 +202,19 @@ fn wrong_first_byte_is_rejected() {
 }
 
 #[test]
-fn every_proper_prefix_is_truncated() {
+fn every_header_prefix_is_truncated() {
     let file = grey();
     assert!(file.len() <= 256, "n is a U8 in the claim");
-    for n in 2..file.len() {
+    for n in 2..file.len() - 3 {
         refused(decode(&file[..n]), "TRUNCATED");
+    }
+}
+
+#[test]
+fn every_scan_prefix_is_grey() {
+    let file = grey();
+    for n in file.len() - 3..=file.len() {
+        is_grey(decode(&file[..n]), 8, 8);
     }
 }
 

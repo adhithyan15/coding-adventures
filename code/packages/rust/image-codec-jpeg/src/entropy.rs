@@ -47,8 +47,6 @@
 
 use std::collections::HashMap;
 
-use crate::error::{malformed, JpegError};
-
 // ---------------------------------------------------------------------------
 // Standard Annex K Huffman table data
 // ---------------------------------------------------------------------------
@@ -149,33 +147,31 @@ pub const CHROMA_AC_HUFFVAL: &[u8] = &[
 // A DHT segment comes from the file, so neither its code lengths nor its
 // symbols can be assumed to describe a sensible table.
 
-/// Largest DC difference category in 8-bit baseline JPEG (T.81 Table F.1).
-pub const MAX_DC_CATEGORY: u8 = 11;
+/// Largest DC difference category a table may name. Conforming 8-bit files
+/// stop at 11; libjpeg-turbo accepts up to 15, and so do we.
+pub const MAX_DC_CATEGORY: u8 = 15;
 
-/// Largest AC amplitude size in 8-bit baseline JPEG (T.81 Table F.2).
-pub const MAX_AC_CATEGORY: u8 = 10;
-
-/// Do these code-length counts describe a prefix code?
+/// Can these code-length counts be given out as a JPEG Huffman code?
 ///
-/// Picture the binary tree of codes. At the root there is one free slot.
-/// Each step down a level doubles the free slots, and each code of that
-/// length uses one up. Needing more than are free is "over-subscribed": the
-/// canonical assignment would then hand one bit pattern to two symbols.
+/// Picture the binary tree of codes: a code of length `n` uses up `2^(16-n)`
+/// of the `2^16` leaves at depth 16. JPEG also reserves the all-ones code, so
+/// at least one leaf must be left over (libjpeg refuses a complete code too).
 ///
 /// ```text
-///   counts     free after each level        verdict
-///   [1, 1]     2-1=1,  2-1=1                 ok, one slot unused
-///   [2, 0]     2-2=0,  0                     ok, complete
-///   [2, 1]     2-2=0,  0-1 < 0               over-subscribed
+///   counts     leaves used                      verdict
+///   [1, 1]     2^15 + 2^14         < 2^16        ok
+///   [2, 0]     2 * 2^15            = 2^16        refused: uses all ones
+///   [2, 1]     2 * 2^15 + 2^14     > 2^16        over-subscribed
 /// ```
 ///
-/// `free` never exceeds 2^16, so a `u32` cannot overflow.
+/// Sixteen counts of at most 255 cannot overflow a `u32`.
 pub fn is_prefix_code(bits: &[u8; 16]) -> bool {
-    bits.iter()
-        .try_fold(1u32, |free, &count| {
-            (free * 2).checked_sub(u32::from(count))
-        })
-        .is_some()
+    let used: u32 = bits
+        .iter()
+        .enumerate()
+        .map(|(i, &count)| u32::from(count) << (15 - i))
+        .sum();
+    used < 1 << 16
 }
 
 // ---------------------------------------------------------------------------
@@ -325,6 +321,45 @@ impl BitWriter {
 // ---------------------------------------------------------------------------
 // MSB-first bit reader with 0xFF un-stuffing
 // ---------------------------------------------------------------------------
+//
+// Real files are often damaged: cut off by a lost connection, or with a few
+// stray bytes. Browsers show what they can, because libjpeg-turbo does, so
+// this reader recovers the way libjpeg-turbo recovers:
+//
+// ```text
+//   data ran out, or a marker appeared   -> every further bit is 0
+//   end of file                          -> pretend an EOI marker was there
+//   bytes where a marker should be       -> skip them
+// ```
+//
+// Nothing is hidden: the two flags record that it happened.
+
+/// Read the next marker at or after `data[*pos]`, skipping anything else.
+///
+/// Returns the marker code and whether bytes had to be skipped, or `None` if
+/// the data ends first. Extra `FF` fill bytes are legal and not "skipped";
+/// `FF 00` is a stuffed data byte, not a marker.
+pub fn next_marker(data: &[u8], pos: &mut usize) -> Option<(u8, bool)> {
+    let mut skipped = false;
+    loop {
+        while *data.get(*pos)? != 0xFF {
+            *pos += 1;
+            skipped = true;
+        }
+        while *data.get(*pos)? == 0xFF {
+            *pos += 1;
+        }
+        let code = data[*pos];
+        *pos += 1;
+        if code != 0x00 {
+            return Some((code, skipped));
+        }
+        skipped = true;
+    }
+}
+
+/// End of image.
+const EOI: u8 = 0xD9;
 
 /// JPEG bit reader: reads bits MSB-first, un-stuffing 0xFF 0x00 sequences.
 pub struct BitReader<'a> {
@@ -334,6 +369,14 @@ pub struct BitReader<'a> {
     current_byte: u8,
     /// How many bits remain available in `current_byte`.
     bits_left: u8,
+    /// A marker met while reading bits, not yet dealt with.
+    marker: Option<u8>,
+    /// Bits were wanted beyond the data since the last restart marker.
+    pub starved: bool,
+    /// The data ended too soon, at some point.
+    pub truncated: bool,
+    /// Something else had to be skipped or guessed.
+    pub corrupt: bool,
 }
 
 impl<'a> BitReader<'a> {
@@ -344,82 +387,127 @@ impl<'a> BitReader<'a> {
             pos: 0,
             current_byte: 0,
             bits_left: 0,
+            marker: None,
+            starved: false,
+            truncated: false,
+            corrupt: false,
         }
     }
 
-    /// Read the next byte from the stream, un-stuffing 0xFF 0x00 sequences.
-    ///
-    /// A 0xFF followed by anything but 0x00 is a marker. Meeting one (or the
-    /// end of the data) while bits are still wanted means the scan is short
-    /// or broken.
-    fn next_byte(&mut self) -> Result<u8, JpegError> {
-        const SHORT: JpegError = JpegError::Truncated("the scan ends before the last block");
-        let byte = *self.data.get(self.pos).ok_or(SHORT)?;
+    /// The next data byte, or `None` once a marker or the end is reached.
+    fn next_byte(&mut self) -> Option<u8> {
+        if self.marker.is_some() {
+            return None;
+        }
+        let byte = *self.data.get(self.pos)?;
         self.pos += 1;
         if byte != 0xFF {
-            return Ok(byte);
+            return Some(byte);
         }
-        match self.data.get(self.pos) {
-            Some(0x00) => {
-                self.pos += 1;
-                Ok(0xFF)
-            }
-            _ => match self.take_fill_and_code()? {
-                0xD9 => Err(SHORT),
-                code => Err(malformed(format!(
-                    "unexpected marker FF {code:02X} in the scan"
-                ))),
-            },
-        }
-    }
-
-    /// With `pos` just past a 0xFF: skip any further 0xFF fill bytes and
-    /// consume the marker code after them.
-    fn take_fill_and_code(&mut self) -> Result<u8, JpegError> {
         while self.data.get(self.pos) == Some(&0xFF) {
             self.pos += 1;
         }
-        match self.data.get(self.pos) {
-            None => Err(JpegError::Truncated("the file ends inside a marker")),
-            Some(0x00) => Err(malformed("stuffed byte where a marker was expected")),
-            Some(&code) => {
-                self.pos += 1;
-                Ok(code)
-            }
+        let code = *self.data.get(self.pos)?;
+        self.pos += 1;
+        if code == 0x00 {
+            return Some(0xFF);
         }
+        self.marker = Some(code);
+        None
     }
 
-    /// Drop the padding bits of the current byte and read the marker that
-    /// must follow: a restart marker between intervals, EOI at the end.
-    pub fn take_marker(&mut self) -> Result<u8, JpegError> {
-        self.bits_left = 0;
-        match self.data.get(self.pos) {
-            None => Err(JpegError::Truncated("the scan has no closing marker")),
-            Some(0xFF) => {
-                self.pos += 1;
-                self.take_fill_and_code()
-            }
-            Some(_) => Err(malformed("extraneous data after an interval of the scan")),
-        }
-    }
-
-    /// Read `n` bits from the stream, MSB first.
-    ///
-    /// Fills the internal byte buffer as needed, then extracts bits from the top.
-    pub fn read_bits(&mut self, n: u8) -> Result<u32, JpegError> {
+    /// Read `n` bits from the stream, MSB first. Past the end of the data
+    /// the bits are zeros.
+    pub fn read_bits(&mut self, n: u8) -> u32 {
         let mut result = 0u32;
         for _ in 0..n {
             if self.bits_left == 0 {
-                self.current_byte = self.next_byte()?;
+                self.current_byte = self.next_byte().unwrap_or_else(|| {
+                    // No marker means the file itself ran out.
+                    if self.marker.is_none() {
+                        self.marker = Some(EOI);
+                    }
+                    self.starved = true;
+                    self.truncated = true;
+                    0
+                });
                 self.bits_left = 8;
             }
             // Extract the MSB of the current byte.
             let bit = (self.current_byte >> 7) & 1;
             self.current_byte <<= 1;
             self.bits_left -= 1;
-            result = (result << 1) | (bit as u32);
+            result = (result << 1) | u32::from(bit);
         }
-        Ok(result)
+        result
+    }
+
+    /// How many bytes of the data have been read.
+    pub fn position(&self) -> usize {
+        self.pos
+    }
+
+    /// Drop the padding bits and take the next marker: the one already met,
+    /// or the next in the data. The end of the data reads as EOI.
+    pub fn take_marker(&mut self) -> u8 {
+        self.bits_left = 0;
+        if let Some(marker) = self.marker.take() {
+            return marker;
+        }
+        match next_marker(self.data, &mut self.pos) {
+            Some((marker, skipped)) => {
+                self.corrupt |= skipped;
+                marker
+            }
+            None => {
+                self.truncated = true;
+                EOI
+            }
+        }
+    }
+
+    /// Put a marker back, to be seen by the next read.
+    fn keep_marker(&mut self, marker: u8) {
+        self.marker = Some(marker);
+    }
+
+    /// Cross a restart boundary, expecting `RST0 + number`.
+    ///
+    /// A wrong marker is handled by libjpeg's `jpeg_resync_to_restart`
+    /// rules. With `d` the expected number:
+    ///
+    /// ```text
+    ///   found              guess                      action
+    ///   RST d              all is well                consume it
+    ///   RST d+1, d+2       markers were lost          leave it for later
+    ///   RST d-1, d-2       a stale one                skip to the next
+    ///   any other RST      damaged number             consume it
+    ///   code below C0      garbage                    skip to the next
+    ///   other marker       the scan has ended early   leave it
+    /// ```
+    ///
+    /// While a marker is left in place the reader yields zeros and stays
+    /// `starved`.
+    pub fn restart(&mut self, number: u8) {
+        const RST0: u8 = 0xD0;
+        let mut marker = self.take_marker();
+        let expected = RST0 + (number & 7);
+        while marker != expected {
+            // Meeting the end of the image here is truncation, which the
+            // reads that follow will report; anything else is damage.
+            self.corrupt |= marker != EOI;
+            let ahead = marker.wrapping_sub(RST0).wrapping_sub(number) & 7;
+            let is_restart = (RST0..=RST0 + 7).contains(&marker);
+            if marker < 0xC0 || (is_restart && ahead >= 6) {
+                marker = self.take_marker();
+            } else if !is_restart || ahead <= 2 {
+                self.keep_marker(marker);
+                return;
+            } else {
+                break;
+            }
+        }
+        self.starved = false;
     }
 }
 
@@ -492,22 +580,17 @@ pub fn encode_dc(writer: &mut BitWriter, diff: i16, codes: &[(u8, u16, u8)]) -> 
     Ok(())
 }
 
-/// Decode a DC coefficient from the bit reader.
+/// Decode a DC difference from the bit reader (to be added to the previous
+/// DC value).
 ///
-/// Returns the coefficient difference (to be added to prev_dc).
-pub fn decode_dc(
-    reader: &mut BitReader,
-    decode_table: &HashMap<(u16, u8), u8>,
-) -> Result<i16, JpegError> {
-    let category = decode_huffman_symbol(reader, decode_table)?;
-    // The DHT parser refuses such tables; checked again where the number is
-    // used to size a read and a shift.
-    if category > MAX_DC_CATEGORY {
-        return Err(malformed(format!("DC category {category} out of range")));
-    }
-    // Read `category` amplitude bits (none for a difference of zero).
-    let raw = reader.read_bits(category)? as u16;
-    amplitude_to_signed(raw, category).ok_or_else(|| malformed("bad DC amplitude"))
+/// The table's symbols must be at most [`MAX_DC_CATEGORY`], which the decoder
+/// checks when it builds the table.
+pub fn decode_dc(reader: &mut BitReader, decode_table: &HashMap<(u16, u8), u8>) -> i16 {
+    let category = decode_huffman_symbol(reader, decode_table) & MAX_DC_CATEGORY;
+    // Read `category` amplitude bits (none for a difference of zero). Both
+    // arguments are in range, so the conversion cannot fail.
+    let raw = reader.read_bits(category) as u16;
+    amplitude_to_signed(raw, category).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -581,64 +664,52 @@ fn encode_ac_symbol(
 
 /// Decode 63 AC coefficients from the bit reader.
 ///
-/// `coeffs` must be zeroed. Every symbol has to keep the position inside the
-/// block: a run that leaves it is corrupt data, not something to clip.
+/// `coeffs` must be zeroed. Odd symbols are read as libjpeg reads them: a
+/// size of zero is "16 zeros" for run 15 and end of block otherwise, and a
+/// run past the end of the block lands on the last coefficient.
 pub fn decode_ac(
     reader: &mut BitReader,
     coeffs: &mut [i16; 63],
     decode_table: &HashMap<(u16, u8), u8>,
-) -> Result<(), JpegError> {
-    const PAST_END: &str = "AC run past the end of the block";
+) {
     let mut pos = 0;
     while pos < 63 {
         // Read the Huffman symbol (run_of_zeros | category byte).
-        let symbol = decode_huffman_symbol(reader, decode_table)?;
+        let symbol = decode_huffman_symbol(reader, decode_table);
         let run = usize::from(symbol >> 4);
         let category = symbol & 0x0F;
 
-        if symbol == 0x00 {
-            // EOB: remaining coefficients are zero (already zero-initialised).
-            break;
-        } else if symbol == 0xF0 {
-            // ZRL: 16 consecutive zeros.
-            pos += 16;
-            if pos > 63 {
-                return Err(malformed(PAST_END));
-            }
-        } else if category == 0 {
-            // Only EOB and ZRL carry no amplitude in a sequential scan.
-            return Err(malformed(format!("invalid AC symbol 0x{symbol:02X}")));
-        } else if category > MAX_AC_CATEGORY {
-            return Err(malformed(format!("AC category {category} out of range")));
-        } else {
+        if category != 0 {
             // Skip `run` zero coefficients.
             pos += run;
-            let slot = coeffs.get_mut(pos).ok_or_else(|| malformed(PAST_END))?;
-            // Read `category` amplitude bits.
-            let raw = reader.read_bits(category)? as u16;
-            *slot =
-                amplitude_to_signed(raw, category).ok_or_else(|| malformed("bad AC amplitude"))?;
+            // Read `category` amplitude bits; four bits, so at most 15.
+            let raw = reader.read_bits(category) as u16;
+            coeffs[pos.min(62)] = amplitude_to_signed(raw, category).unwrap_or_default();
             pos += 1;
+        } else if run == 15 {
+            pos += 16; // ZRL
+        } else {
+            break; // EOB: the rest stay zero.
         }
     }
-    Ok(())
 }
 
 /// Read one Huffman-encoded symbol from the bit reader.
-fn decode_huffman_symbol(
-    reader: &mut BitReader,
-    decode_table: &HashMap<(u16, u8), u8>,
-) -> Result<u8, JpegError> {
+///
+/// Bits that match no code give symbol 0 after 17 bits, as in libjpeg, and
+/// mark the stream corrupt.
+fn decode_huffman_symbol(reader: &mut BitReader, decode_table: &HashMap<(u16, u8), u8>) -> u8 {
     // Read bits one at a time, checking for a code at each length.
     let mut code: u16 = 0;
     for len in 1u8..=16 {
-        let bit = reader.read_bits(1)? as u16;
-        code = (code << 1) | bit;
+        code = (code << 1) | reader.read_bits(1) as u16;
         if let Some(&symbol) = decode_table.get(&(code, len)) {
-            return Ok(symbol);
+            return symbol;
         }
     }
-    Err(malformed("no Huffman code matches the scan data"))
+    reader.read_bits(1);
+    reader.corrupt = true;
+    0
 }
 
 // ---------------------------------------------------------------------------
@@ -742,20 +813,22 @@ mod tests {
         // 0xAB = 10101011
         let data = [0xABu8];
         let mut r = BitReader::new(&data);
-        assert_eq!(r.read_bits(4).unwrap(), 0b1010); // high nibble
-        assert_eq!(r.read_bits(4).unwrap(), 0b1011); // low nibble
+        assert_eq!(r.read_bits(4), 0b1010); // high nibble
+        assert_eq!(r.read_bits(4), 0b1011); // low nibble
+        assert!(!r.truncated && !r.corrupt);
     }
 
     #[test]
     fn bitreader_unstuffs_ff00() {
-        // 0xFF 0x00 should be read as a single 0xFF data byte.
-        let data = [0xFF, 0x00, 0b11000000];
-        let mut r = BitReader::new(&data);
-        let byte = r.read_bits(8).unwrap();
-        assert_eq!(byte, 0xFF);
-        // Next 2 bits from the 0b11000000 byte.
-        let top2 = r.read_bits(2).unwrap();
-        assert_eq!(top2, 0b11);
+        // 0xFF 0x00 is a single 0xFF data byte, fill bytes or not.
+        for data in [
+            &[0xFF, 0x00, 0b11000000][..],
+            &[0xFF, 0xFF, 0x00, 0b11000000],
+        ] {
+            let mut r = BitReader::new(data);
+            assert_eq!(r.read_bits(8), 0xFF);
+            assert_eq!(r.read_bits(2), 0b11);
+        }
     }
 
     #[test]
@@ -769,9 +842,77 @@ mod tests {
         let data = w.into_bytes();
 
         let mut r = BitReader::new(&data);
-        assert_eq!(r.read_bits(3).unwrap(), 0b101);
-        assert_eq!(r.read_bits(5).unwrap(), 0b00110);
-        assert_eq!(r.read_bits(8).unwrap(), 0xFF); // un-stuffed back to 0xFF
+        assert_eq!(r.read_bits(3), 0b101);
+        assert_eq!(r.read_bits(5), 0b00110);
+        assert_eq!(r.read_bits(8), 0xFF); // un-stuffed back to 0xFF
+    }
+
+    /// Past the end of the data, or past a marker, the bits are zeros.
+    #[test]
+    fn short_data_reads_as_zeros() {
+        for (data, marker) in [
+            (&[][..], 0xD9),
+            (&[0xFF], 0xD9),
+            (&[0xFF, 0xFF], 0xD9),
+            (&[0xFF, 0xD9], 0xD9),
+            (&[0xFF, 0xC4, 0x55], 0xC4),
+        ] {
+            let mut r = BitReader::new(data);
+            assert_eq!(r.read_bits(16), 0, "{data:02X?}");
+            assert!(r.starved && r.truncated);
+            assert_eq!(r.take_marker(), marker, "{data:02X?}");
+        }
+    }
+
+    #[test]
+    fn markers_are_found_past_anything_else() {
+        let find = |data: &[u8]| next_marker(data, &mut 0);
+        assert_eq!(find(&[0xFF, 0xD9]), Some((0xD9, false)));
+        assert_eq!(find(&[0xFF, 0xFF, 0xFF, 0xD3]), Some((0xD3, false)));
+        assert_eq!(find(&[0x12, 0xFF, 0x00, 0xFF, 0xD9]), Some((0xD9, true)));
+        for none in [&[][..], &[0x12], &[0xFF], &[0xFF, 0xFF], &[0xFF, 0x00]] {
+            assert_eq!(find(none), None, "{none:02X?}");
+        }
+        let mut r = BitReader::new(&[0x12]);
+        assert_eq!(r.take_marker(), 0xD9);
+        assert!(r.truncated && !r.corrupt);
+    }
+
+    /// The resync table of `jpeg_resync_to_restart`, for every expected
+    /// number and every marker found.
+    #[test]
+    fn restart_resync_follows_libjpeg() {
+        for number in 0..8u8 {
+            for offset in 0..8u8 {
+                let found = 0xD0 + (number + offset) % 8;
+                let data = [0xFF, found, 0xFF, 0xC4];
+                let mut r = BitReader::new(&data);
+                r.starved = true;
+                r.restart(number);
+                assert_eq!(r.corrupt, offset != 0, "{number} {offset}");
+                // Lost markers are left in place; stale ones are skipped up
+                // to the next marker, which is then left in place.
+                let (starved, next) = match offset {
+                    1 | 2 => (true, found),
+                    6 | 7 => (true, 0xC4),
+                    _ => (false, 0xC4),
+                };
+                assert_eq!(
+                    (r.starved, r.take_marker()),
+                    (starved, next),
+                    "{number} {offset}"
+                );
+            }
+        }
+        // Garbage codes are skipped; another marker ends the scan.
+        let mut r = BitReader::new(&[0xFF, 0x02, 0xFF, 0xD0]);
+        r.restart(0);
+        assert!(r.corrupt && !r.starved);
+        let mut r = BitReader::new(&[0xFF, 0xD9]);
+        r.starved = true;
+        r.restart(0);
+        assert!(r.starved);
+        assert_eq!(r.take_marker(), 0xD9);
     }
 
     // ── DC category ─────────────────────────────────────────────
@@ -857,7 +998,7 @@ mod tests {
                 *count = rng.bounded(4) as u8;
             }
             let kraft: u64 = (0..16).map(|i| u64::from(bits[i]) << (15 - i)).sum();
-            assert_eq!(is_prefix_code(&bits), kraft <= 1 << 16, "{bits:?}");
+            assert_eq!(is_prefix_code(&bits), kraft < 1 << 16, "{bits:?}");
             if !is_prefix_code(&bits) {
                 refused += 1;
                 continue;
@@ -882,19 +1023,6 @@ mod tests {
         }
     }
 
-    /// The decode functions refuse an out-of-range category on their own,
-    /// even given a table the DHT parser would never have built.
-    #[test]
-    fn decoders_refuse_out_of_range_categories() {
-        let one_code = |symbol: u8| HashMap::from([((0u16, 1u8), symbol)]);
-        let data = [0u8; 4];
-        let dc = decode_dc(&mut BitReader::new(&data), &one_code(12));
-        assert!(dc.unwrap_err().to_string().contains("category 12"));
-        let mut coeffs = [0i16; 63];
-        let ac = decode_ac(&mut BitReader::new(&data), &mut coeffs, &one_code(0x0F));
-        assert!(ac.unwrap_err().to_string().contains("category 15"));
-    }
-
     #[test]
     fn amplitude_roundtrip_dc() {
         let codes = build_huffman_codes(&LUMA_DC_BITS, LUMA_DC_HUFFVAL);
@@ -906,7 +1034,7 @@ mod tests {
             w.flush();
             let bytes = w.into_bytes();
             let mut r = BitReader::new(&bytes);
-            let decoded = decode_dc(&mut r, &decode_table).expect("decode_dc failed");
+            let decoded = decode_dc(&mut r, &decode_table);
             assert_eq!(decoded, diff, "DC round-trip failed for diff={diff}");
         }
     }
@@ -965,7 +1093,7 @@ mod tests {
 
         let mut decoded = [0i16; 63];
         let mut r = BitReader::new(&bytes);
-        decode_ac(&mut r, &mut decoded, &decode_table).expect("decode_ac failed");
+        decode_ac(&mut r, &mut decoded, &decode_table);
 
         assert_eq!(decoded, original, "AC round-trip mismatch");
     }
@@ -984,72 +1112,47 @@ mod tests {
 
         let mut decoded = [0i16; 63];
         let mut r = BitReader::new(&bytes);
-        decode_ac(&mut r, &mut decoded, &decode_table).unwrap();
+        decode_ac(&mut r, &mut decoded, &decode_table);
         assert_eq!(decoded, zeros);
     }
 
-    /// The two symbols JPEG never writes without an amplitude, and runs that
-    /// leave the block.
+    /// Symbols no encoder writes are read as libjpeg reads them.
     #[test]
-    fn decode_ac_refuses_impossible_runs() {
-        let decode = |symbol: u8, data: &[u8]| {
+    fn odd_ac_symbols() {
+        let decode = |symbol: u8, byte: u8| {
             let table = HashMap::from([((0u16, 1u8), symbol)]);
+            let data = [byte; 16];
+            let mut reader = BitReader::new(&data);
             let mut coeffs = [0i16; 63];
-            decode_ac(&mut BitReader::new(data), &mut coeffs, &table)
+            decode_ac(&mut reader, &mut coeffs, &table);
+            assert!(!reader.starved);
+            coeffs
         };
-        // ZRL over and over: 16, 32, 48, then 64 is past the end.
-        assert!(decode(0xF0, &[0]).is_err());
-        // Run 0..15 with size 0 is only legal as EOB or ZRL.
+        // ZRL over and over just walks off the end.
+        assert_eq!(decode(0xF0, 0), [0; 63]);
+        // Run 1..14 with size 0 is an end of block.
         for run in 1..15u8 {
-            assert!(decode(run << 4, &[0]).is_err(), "{run}");
+            assert_eq!(decode(run << 4, 0), [0; 63], "{run}");
         }
-        // (run 9, size 1) lands on 9, 19, ... 59, then past the end.
-        assert!(decode(0x91, &[0; 4]).is_err());
-        // (run 0, size 1) fills all 63 and stops there.
-        assert!(decode(0x01, &[0; 16]).is_ok());
+        // (run 9, size 1): 9, 19, ... 59, then 69 lands on the last one.
+        let coeffs = decode(0x91, 0);
+        let set: Vec<usize> = (0..63).filter(|&i| coeffs[i] != 0).collect();
+        assert_eq!(set, [9, 19, 29, 39, 49, 59, 62]);
     }
 
-    /// A table with no code for what has to be written is an error, not a
-    /// silently missing symbol.
     #[test]
-    fn encoders_report_a_missing_code() {
+    fn a_table_with_no_code_for_what_must_be_written_is_an_error() {
         let mut writer = BitWriter::new();
         assert!(encode_dc(&mut writer, 1, &[]).is_err());
         assert!(encode_ac(&mut writer, &[0; 63], &[]).is_err());
     }
 
-    /// Every bit pattern of a scan either matches a code or is refused.
+    /// Bits matching no code give symbol 0 and are reported.
     #[test]
-    fn an_unmatched_code_is_refused() {
-        let empty = HashMap::new();
-        let error = decode_dc(&mut BitReader::new(&[0; 2]), &empty).unwrap_err();
-        assert!(error.to_string().contains("no Huffman code"), "{error}");
-    }
-
-    #[test]
-    fn markers_and_short_data_end_a_read() {
-        let read = |data: &[u8]| BitReader::new(data).read_bits(8);
-        let truncated = |r| matches!(r, Err(JpegError::Truncated(_)));
-        for data in [
-            &[][..],
-            &[0xFF],
-            &[0xFF, 0xFF],
-            &[0xFF, 0xD9],
-            &[0xFF, 0xFF, 0xD9],
-        ] {
-            assert!(truncated(read(data)), "{data:02X?}");
-        }
-        for data in [&[0xFF, 0xD0][..], &[0xFF, 0xFF, 0x00]] {
-            assert!(
-                matches!(read(data), Err(JpegError::Malformed(_))),
-                "{data:02X?}"
-            );
-        }
-        let marker = |data: &[u8]| BitReader::new(data).take_marker();
-        assert_eq!(marker(&[0xFF, 0xD9]), Ok(0xD9));
-        assert_eq!(marker(&[0xFF, 0xFF, 0xFF, 0xD3]), Ok(0xD3));
-        assert!(matches!(marker(&[]), Err(JpegError::Truncated(_))));
-        assert!(matches!(marker(&[0x12]), Err(JpegError::Malformed(_))));
-        assert!(matches!(marker(&[0xFF]), Err(JpegError::Truncated(_))));
+    fn an_unmatched_code_reads_as_zero() {
+        let data = [0u8; 4];
+        let mut reader = BitReader::new(&data);
+        assert_eq!(decode_dc(&mut reader, &HashMap::new()), 0);
+        assert!(reader.corrupt && !reader.truncated);
     }
 }

@@ -72,7 +72,7 @@ mod upsample;
 use pixel_container::{ImageCodec, PixelContainer};
 
 // Re-export the inner functions for users who want direct access.
-pub use decoder::decode_jpeg_inner;
+pub use decoder::{decode_jpeg_inner, JpegWarnings};
 pub use encoder::encode_jpeg_inner;
 pub use error::JpegError;
 pub use limits::DecodeLimits;
@@ -88,7 +88,7 @@ pub use limits::DecodeLimits;
 /// - 8×8 block DCT (via `dsp-dct`)
 /// - Standard Annex K quantization tables with quality factor 1–100
 /// - Standard Annex K Huffman tables (DC/AC, luma/chroma)
-/// - 4:4:4 chroma sampling on encode; 4:4:4, 4:2:2, 4:4:0 and 4:2:0 on decode
+/// - 4:4:4 chroma sampling on encode; grey, RGB and any whole sampling ratio on decode
 ///
 /// # Examples
 ///
@@ -171,9 +171,10 @@ pub fn encode_jpeg(pixels: &PixelContainer) -> Vec<u8> {
 
 /// Decode JPEG bytes into a `PixelContainer`.
 ///
-/// Returns `Err` with a human-readable message if the bytes are not valid
-/// baseline JFIF JPEG, or if the frame is larger than the default
-/// [`DecodeLimits`].
+/// Returns `Err` with a human-readable message if the bytes are not a
+/// sequential JPEG this crate reads, or if the frame is larger than the
+/// default [`DecodeLimits`]. Damage a browser would show is decoded; use
+/// [`decode_jpeg_detailed`] to learn of it.
 ///
 /// # Examples
 ///
@@ -194,8 +195,39 @@ pub fn decode_jpeg_with_limits(
     bytes: &[u8],
     limits: &DecodeLimits,
 ) -> Result<PixelContainer, JpegError> {
-    let (w, h, rgba) = decoder::decode_within(bytes, limits)?;
-    Ok(PixelContainer::from_data(w, h, rgba))
+    Ok(decode_jpeg_detailed(bytes, limits)?.image)
+}
+
+/// A decoded picture and what had to be forgiven to decode it.
+pub struct DecodedJpeg {
+    /// The picture, complete in size even if the file was not.
+    pub image: PixelContainer,
+    /// Damage that was decoded around.
+    pub warnings: JpegWarnings,
+}
+
+/// [`decode_jpeg_with_limits`] that also reports damage.
+///
+/// A truncated or damaged file decodes as it does in a browser. Callers that
+/// must not accept one check [`JpegWarnings`].
+///
+/// # Examples
+///
+/// ```
+/// use image_codec_jpeg::{decode_jpeg_detailed, encode_jpeg, DecodeLimits};
+/// use pixel_container::PixelContainer;
+///
+/// let mut file = encode_jpeg(&PixelContainer::new(8, 8));
+/// file.truncate(file.len() - 2); // lose the EOI marker
+/// let decoded = decode_jpeg_detailed(&file, &DecodeLimits::default()).unwrap();
+/// assert!(decoded.warnings.truncated);
+/// ```
+pub fn decode_jpeg_detailed(bytes: &[u8], limits: &DecodeLimits) -> Result<DecodedJpeg, JpegError> {
+    let raster = decoder::decode_within(bytes, limits)?;
+    Ok(DecodedJpeg {
+        image: PixelContainer::from_data(raster.width, raster.height, raster.rgba),
+        warnings: raster.warnings,
+    })
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// # decoder.rs — JPEG baseline decoder
+// # decoder.rs — JPEG sequential decoder
 //
 // The decoder reverses every step an encoder performed:
 //
@@ -9,15 +9,21 @@
 //      c. Dequantize: multiply each coefficient by its quantization table entry
 //      d. Inverse 2-D DCT
 //      e. Level un-shift: add 128, clamp to [0, 255]
-//   3. Upsample the chroma planes to full size
-//   4. Convert YCbCr → RGB, output as RGBA (alpha = 255)
+//   3. Upsample the subsampled planes to full size
+//   4. Convert YCbCr (or grey, or RGB) to RGBA (alpha = 255)
 //
 // ## What is accepted
 //
-// Baseline sequential DCT (SOF0), 8-bit samples, three YCbCr components in
-// one interleaved scan, 4:4:4, 4:2:2, 4:4:0 or 4:2:0 sampling, and restart
-// intervals. Everything else is refused by name. Nothing is guessed: data that
-// ends early or breaks a rule is an error, never a partly filled image.
+// Sequential Huffman DCT (SOF0 and SOF1), 8-bit samples, one (grey) or three
+// (YCbCr or RGB) components in one scan, any whole sampling ratio, and
+// restart intervals.
+//
+// ## Damage
+//
+// Browsers show damaged JPEGs as libjpeg-turbo decodes them, so this decoder
+// does the same: what libjpeg only warns about is decoded, and reported in
+// [`JpegWarnings`]; what libjpeg refuses is an error here too. The picture
+// after data runs out is mid grey.
 //
 // ## The shape of a file
 //
@@ -32,47 +38,72 @@ use dsp_dct::{idct_2d, DctNorm, DctType};
 
 use crate::color::ycbcr_to_rgb;
 use crate::entropy::{
-    build_decode_table, decode_ac, decode_dc, is_prefix_code, BitReader, CHROMA_AC_BITS,
-    CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS, LUMA_AC_HUFFVAL,
-    LUMA_DC_BITS, LUMA_DC_HUFFVAL, MAX_AC_CATEGORY, MAX_DC_CATEGORY,
+    build_decode_table, decode_ac, decode_dc, is_prefix_code, next_marker, BitReader,
+    CHROMA_AC_BITS, CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL, LUMA_AC_BITS,
+    LUMA_AC_HUFFVAL, LUMA_DC_BITS, LUMA_DC_HUFFVAL, MAX_DC_CATEGORY,
 };
 use crate::error::{malformed, unsupported, JpegError};
-use crate::limits::{DecodeLimits, FrameLayout, Sampling};
+use crate::limits::{mcu_shape, DecodeLimits, FrameLayout, Sampling};
 use crate::quantize::{dequantize, IZIGZAG};
-use crate::upsample::Chroma;
+use crate::upsample::Plane;
 
 // ---------------------------------------------------------------------------
 // JPEG marker constants
 // ---------------------------------------------------------------------------
 
+const M_TEM: u8 = 0x01;
 const M_SOF0: u8 = 0xC0;
+const M_SOF1: u8 = 0xC1;
 const M_DHT: u8 = 0xC4;
+const M_DAC: u8 = 0xCC;
+const M_RST0: u8 = 0xD0;
+const M_RST7: u8 = 0xD7;
 const M_SOI: u8 = 0xD8;
 const M_EOI: u8 = 0xD9;
 const M_SOS: u8 = 0xDA;
 const M_DQT: u8 = 0xDB;
+const M_DNL: u8 = 0xDC;
 const M_DRI: u8 = 0xDD;
 const M_APP0: u8 = 0xE0;
 const M_APP14: u8 = 0xEE;
 const M_APP15: u8 = 0xEF;
 const M_COM: u8 = 0xFE;
 
-/// The first of the eight restart markers.
-const M_RST0: u8 = 0xD0;
-
 /// What a marker this decoder does not read means, for the error message.
 fn feature_name(marker: u8) -> Option<&'static str> {
     Some(match marker {
-        0xC1 => "extended sequential JPEG (SOF1)",
         0xC2 => "progressive JPEG (SOF2)",
         0xC3 => "lossless JPEG (SOF3)",
         0xC5..=0xC7 => "hierarchical JPEG (SOF5-SOF7)",
         0xC9..=0xCB | 0xCD..=0xCF => "arithmetic-coded JPEG (SOF9-SOF15)",
-        0xCC => "arithmetic coding conditioning (DAC)",
-        0xDC => "a late line count (DNL)",
         0xDE | 0xDF => "hierarchical JPEG (DHP/EXP)",
         _ => return None,
     })
+}
+
+// ---------------------------------------------------------------------------
+// What the decoder had to forgive
+// ---------------------------------------------------------------------------
+
+/// Damage that was decoded around, the way libjpeg-turbo does.
+///
+/// Both are false for an intact file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JpegWarnings {
+    /// The data ended too soon: blocks are missing (they are mid grey), or
+    /// the file has no EOI marker.
+    pub truncated: bool,
+    /// Something was wrong and was skipped or guessed: stray bytes, a bad
+    /// Huffman code, a misnumbered restart marker or odd scan parameters.
+    pub corrupt: bool,
+}
+
+/// A decoded frame: size, RGBA pixels and warnings.
+pub(crate) struct Raster {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba: Vec<u8>,
+    pub(crate) warnings: JpegWarnings,
 }
 
 // ---------------------------------------------------------------------------
@@ -81,17 +112,25 @@ fn feature_name(marker: u8) -> Option<&'static str> {
 
 type HuffmanTable = HashMap<(u16, u8), u8>;
 
-/// One colour component as SOF0 describes it.
+/// A Huffman table as DHT gave it. It is only judged if a scan uses it.
+struct TableSpec {
+    bits: [u8; 16],
+    values: Vec<u8>,
+}
+
+/// One colour component as SOF describes it.
 #[derive(Clone, Copy)]
 struct Component {
     id: u8,
-    qtable: usize,
+    sampling: Sampling,
+    qtable: u8,
 }
 
-/// A frame that has passed every check SOF0 allows.
+/// A frame that has passed every check SOF allows.
 struct Frame {
     layout: FrameLayout,
-    components: [Component; 3],
+    /// One (grey) or three.
+    components: Vec<Component>,
 }
 
 /// Which Huffman tables the scan header gave one component.
@@ -107,14 +146,58 @@ struct DecoderState {
     frame: Option<Frame>,
     /// Quantization tables, row-major, by id.
     qtables: [Option<[u16; 64]>; 4],
-    dc_tables: [Option<HuffmanTable>; 2],
-    ac_tables: [Option<HuffmanTable>; 2],
+    dc_tables: [Option<TableSpec>; 4],
+    ac_tables: [Option<TableSpec>; 4],
     /// MCUs between restart markers; 0 means none.
     restart_interval: usize,
     /// An APP0 segment announced JFIF, which fixes the colour space.
     jfif: bool,
     /// The colour transform byte of an Adobe APP14 segment.
     adobe_transform: Option<u8>,
+    warnings: JpegWarnings,
+}
+
+/// The file and how far it has been read.
+struct Stream<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Stream<'a> {
+    /// The next marker, noting any bytes that had to be skipped to find it.
+    fn marker(&mut self, warnings: &mut JpegWarnings) -> Option<u8> {
+        let (marker, skipped) = next_marker(self.data, &mut self.pos)?;
+        warnings.corrupt |= skipped;
+        Some(marker)
+    }
+
+    /// Read a length-prefixed segment payload (not including the marker).
+    ///
+    /// JPEG segment layout: marker(2) + length(2, big-endian) + payload.
+    /// The length value includes the 2 length bytes themselves.
+    fn segment(&mut self) -> Result<&'a [u8], JpegError> {
+        const SHORT: JpegError = JpegError::Truncated("a segment runs past the end of the file");
+        let rest = self.data.get(self.pos..).unwrap_or_default();
+        let &[high, low, ..] = rest else {
+            return Err(SHORT);
+        };
+        let len = usize::from(u16::from_be_bytes([high, low]));
+        if len < 2 {
+            return Err(malformed("segment length below 2"));
+        }
+        let payload = rest.get(2..len).ok_or(SHORT)?;
+        self.pos += len;
+        Ok(payload)
+    }
+
+    /// Skip a segment nobody reads. libjpeg forgives a length below 2 here.
+    fn skip_segment(&mut self) -> Result<&'a [u8], JpegError> {
+        if matches!(self.data.get(self.pos..), Some([0, 0 | 1, ..])) {
+            self.pos += 2;
+            return Ok(&[]);
+        }
+        self.segment()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -124,14 +207,12 @@ struct DecoderState {
 /// Decode a JPEG/JFIF byte stream into (width, height, RGBA pixels), within
 /// the default [`DecodeLimits`].
 pub fn decode_jpeg_inner(data: &[u8]) -> Result<(u32, u32, Vec<u8>), JpegError> {
-    decode_within(data, &DecodeLimits::default())
+    let raster = decode_within(data, &DecodeLimits::default())?;
+    Ok((raster.width, raster.height, raster.rgba))
 }
 
-/// [`decode_jpeg_inner`] with the caller's resource limits.
-pub(crate) fn decode_within(
-    data: &[u8],
-    limits: &DecodeLimits,
-) -> Result<(u32, u32, Vec<u8>), JpegError> {
+/// Decode with the caller's resource limits.
+pub(crate) fn decode_within(data: &[u8], limits: &DecodeLimits) -> Result<Raster, JpegError> {
     if data.len() > limits.max_input_bytes {
         return Err(JpegError::InputTooLarge {
             len: data.len(),
@@ -144,38 +225,49 @@ pub(crate) fn decode_within(
     }
 
     let mut state = DecoderState::default();
-    let mut pos = 2; // Skip past SOI
+    let mut stream = Stream { data, pos: 2 }; // Skip past SOI
 
     // Parse segments until we hit SOS.
     loop {
-        let marker = read_marker(data, &mut pos)?;
+        let marker = stream
+            .marker(&mut state.warnings)
+            .ok_or(JpegError::Truncated("the file ends before the scan"))?;
         match marker {
             M_EOI => return Err(malformed("hit EOI before SOS: no image data")),
-            M_SOF0 => parse_sof0(read_segment(data, &mut pos)?, limits, &mut state)?,
-            M_DQT => parse_dqt(read_segment(data, &mut pos)?, &mut state)?,
-            M_DHT => parse_dht(read_segment(data, &mut pos)?, &mut state)?,
-            M_DRI => parse_dri(read_segment(data, &mut pos)?, &mut state)?,
+            M_SOF0 | M_SOF1 => parse_sof(stream.segment()?, limits, &mut state)?,
             M_SOS => {
-                let header = read_segment(data, &mut pos)?;
-                // `pos` is now the first byte of entropy-coded data.
-                return decode_scan(header, &data[pos..], &state);
+                let header = stream.segment()?;
+                // `stream.pos` is now the first byte of entropy-coded data.
+                return decode_scan(header, stream, state);
             }
-            M_APP0..=M_APP15 | M_COM => {
-                let segment = read_segment(data, &mut pos)?;
-                if marker == M_APP0 && segment.starts_with(b"JFIF\0") {
-                    state.jfif = true;
-                }
-                if marker == M_APP14 && segment.starts_with(b"Adobe") {
-                    state.adobe_transform = segment.get(11).copied();
-                }
-            }
-            _ => {
-                return Err(match feature_name(marker) {
-                    Some(name) => unsupported(name),
-                    None => malformed(format!("unexpected marker FF {marker:02X}")),
-                })
-            }
+            _ => parse_misc(marker, &mut stream, &mut state)?,
         }
+    }
+}
+
+/// Handle a marker that may stand before or after the scan.
+fn parse_misc(marker: u8, stream: &mut Stream, state: &mut DecoderState) -> Result<(), JpegError> {
+    match marker {
+        M_DQT => parse_dqt(stream.segment()?, state),
+        M_DHT => parse_dht(stream.segment()?, state),
+        M_DRI => parse_dri(stream.segment()?, state),
+        // Markers without a segment.
+        M_TEM | M_RST0..=M_RST7 => Ok(()),
+        M_APP0..=M_APP15 | M_COM | M_DNL | M_DAC => {
+            let segment = stream.skip_segment()?;
+            if marker == M_APP0 && segment.len() >= 14 && segment.starts_with(b"JFIF\0") {
+                state.jfif = true;
+            }
+            if marker == M_APP14 && segment.starts_with(b"Adobe") {
+                state.adobe_transform = segment.get(11).copied();
+            }
+            Ok(())
+        }
+        M_SOI => Err(malformed("a second SOI marker")),
+        _ => Err(match feature_name(marker) {
+            Some(name) => unsupported(name),
+            None => malformed(format!("unexpected marker FF {marker:02X}")),
+        }),
     }
 }
 
@@ -183,53 +275,12 @@ pub(crate) fn decode_within(
 // Segment parsers
 // ---------------------------------------------------------------------------
 
-/// Read `FF xx`, allowing any number of extra `FF` fill bytes.
-fn read_marker(data: &[u8], pos: &mut usize) -> Result<u8, JpegError> {
-    const SHORT: JpegError = JpegError::Truncated("the file ends before the scan");
-    let first = *data.get(*pos).ok_or(SHORT)?;
-    if first != 0xFF {
-        return Err(malformed(format!(
-            "expected a marker at byte {}, found {first:02X}",
-            *pos
-        )));
-    }
-    while data.get(*pos) == Some(&0xFF) {
-        *pos += 1;
-    }
-    let marker = *data.get(*pos).ok_or(SHORT)?;
-    *pos += 1;
-    Ok(marker)
-}
-
-/// Read a length-prefixed segment payload (not including the marker).
-///
-/// JPEG segment layout: marker(2) + length(2, big-endian) + payload.
-/// The length value includes the 2 length bytes themselves.
-fn read_segment<'a>(data: &'a [u8], pos: &mut usize) -> Result<&'a [u8], JpegError> {
-    const SHORT: JpegError = JpegError::Truncated("a segment runs past the end of the file");
-    let rest = &data[*pos..];
-    let &[high, low, ..] = rest else {
-        return Err(SHORT);
-    };
-    let len = usize::from(u16::from_be_bytes([high, low]));
-    if len < 2 {
-        return Err(malformed("segment length below 2"));
-    }
-    let payload = rest.get(2..len).ok_or(SHORT)?;
-    *pos += len;
-    Ok(payload)
-}
-
-/// Parse an SOF0 segment.
+/// Parse an SOF0 or SOF1 segment.
 ///
 /// Layout: precision(1), height(2), width(2), count(1), then
 /// `[id, sampling, qtable]` per component. The frame size is judged here,
 /// before anything is sized from it.
-fn parse_sof0(
-    seg: &[u8],
-    limits: &DecodeLimits,
-    state: &mut DecoderState,
-) -> Result<(), JpegError> {
+fn parse_sof(seg: &[u8], limits: &DecodeLimits, state: &mut DecoderState) -> Result<(), JpegError> {
     if state.frame.is_some() {
         return Err(malformed("a second SOF0 segment"));
     }
@@ -244,53 +295,57 @@ fn parse_sof0(
     if width == 0 || height == 0 {
         return Err(malformed("zero dimensions in SOF0"));
     }
-    if count != 3 {
-        return Err(unsupported(format!("{count} components (only 3 are read)")));
+    if count != 1 && count != 3 {
+        return Err(unsupported(format!(
+            "{count} components (only 1 or 3 are read)"
+        )));
     }
-    let Ok::<[u8; 9], _>([id0, s0, q0, id1, s1, q1, id2, s2, q2]) = specs.try_into() else {
+    if specs.len() != 3 * usize::from(count) {
         return Err(malformed("SOF0 length does not match its component count"));
-    };
-    if id0 == id1 || id0 == id2 || id1 == id2 {
-        return Err(malformed("duplicate component id in SOF0"));
     }
-    let sampling = Sampling::from_bytes(s0, s1, s2)
-        .ok_or_else(|| unsupported(format!("sampling factors {s0:02X} {s1:02X} {s2:02X}")))?;
-    // There are four table slots; the id is later used to pick one.
-    if let Some(id) = [q0, q1, q2].into_iter().find(|&id| id > 3) {
-        return Err(malformed(format!("invalid quantization table ID {id}")));
+
+    let mut components = Vec::with_capacity(usize::from(count));
+    for spec in specs.chunks_exact(3) {
+        let sampling = Sampling::from_byte(spec[1])
+            .ok_or_else(|| malformed(format!("bad sampling factors {:02X}", spec[1])))?;
+        components.push(Component {
+            id: spec[0],
+            sampling,
+            qtable: spec[2],
+        });
     }
-    let component = |id, qtable| Component {
-        id,
-        qtable: usize::from(qtable),
-    };
+    // A lone component is never interleaved: its MCU is one block, whatever
+    // factors it states.
+    if count == 1 {
+        components[0].sampling = Sampling { h: 1, v: 1 };
+    }
+    let factors: Vec<Sampling> = components.iter().map(|c| c.sampling).collect();
+    let max = mcu_shape(&factors).ok_or_else(|| unsupported("these sampling factors"))?;
     state.frame = Some(Frame {
-        layout: FrameLayout::plan(width, height, sampling, limits)?,
-        components: [component(id0, q0), component(id1, q1), component(id2, q2)],
+        layout: FrameLayout::plan(width, height, max, limits)?,
+        components,
     });
     Ok(())
 }
 
-/// Parse a DQT segment, storing one or more 8-bit quantization tables.
+/// Parse a DQT segment, storing one or more 8- or 16-bit quantization tables.
 fn parse_dqt(mut seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> {
     while let Some((&head, rest)) = seg.split_first() {
         let id = usize::from(head & 0x0F);
         if id >= 4 {
             return Err(malformed(format!("DQT: invalid table ID {id}")));
         }
-        if head >> 4 != 0 {
-            return Err(unsupported("16-bit quantization tables"));
-        }
-        if rest.len() < 64 {
+        let size = if head >> 4 == 0 { 1 } else { 2 };
+        if rest.len() < 64 * size {
             return Err(malformed("DQT: table data cut short"));
         }
-        let (values, rest) = rest.split_at(64);
-        if values.contains(&0) {
-            return Err(malformed("DQT: a quantization value of zero"));
-        }
+        let (values, rest) = rest.split_at(64 * size);
         // The file stores values in zigzag order; we store them in row-major order.
         let mut table = [0u16; 64];
-        for (zz_pos, &value) in values.iter().enumerate() {
-            table[IZIGZAG[zz_pos]] = u16::from(value);
+        for (zz_pos, value) in values.chunks_exact(size).enumerate() {
+            table[IZIGZAG[zz_pos]] = value
+                .iter()
+                .fold(0, |acc, &byte| acc << 8 | u16::from(byte));
         }
         state.qtables[id] = Some(table);
         seg = rest;
@@ -298,12 +353,12 @@ fn parse_dqt(mut seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> 
     Ok(())
 }
 
-/// Parse a DHT segment, storing one or more Huffman decode tables.
+/// Parse a DHT segment, storing one or more Huffman tables.
 fn parse_dht(mut seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> {
     while let Some((&head, rest)) = seg.split_first() {
         let class = usize::from(head >> 4); // 0 = DC, 1 = AC
         let id = usize::from(head & 0x0F);
-        if class > 1 || id > 1 {
+        if class > 1 || id > 3 {
             return Err(malformed(format!(
                 "DHT: unsupported table class/id {class}/{id}"
             )));
@@ -315,48 +370,20 @@ fn parse_dht(mut seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> 
         let mut bits = [0u8; 16];
         bits.copy_from_slice(counts);
         let total: usize = bits.iter().map(|&b| usize::from(b)).sum();
-        if rest.len() < total {
-            return Err(malformed("DHT: HUFFVAL array cut short"));
+        if total > 256 || rest.len() < total {
+            return Err(malformed("DHT: HUFFVAL array cut short or too long"));
         }
         let (huffval, rest) = rest.split_at(total);
-        validate_huffman_table(class, &bits, huffval)?;
-        let table = Some(build_decode_table(&bits, huffval));
+        let table = Some(TableSpec {
+            bits,
+            values: huffval.to_vec(),
+        });
         if class == 0 {
             state.dc_tables[id] = table;
         } else {
             state.ac_tables[id] = table;
         }
         seg = rest;
-    }
-    Ok(())
-}
-
-/// Refuse a table that is not a prefix code, that lists a symbol twice, or
-/// that names a category no 8-bit baseline stream can contain.
-///
-/// A DC symbol is a category. An AC symbol is `run << 4 | category`.
-fn validate_huffman_table(class: usize, bits: &[u8; 16], huffval: &[u8]) -> Result<(), JpegError> {
-    if !is_prefix_code(bits) {
-        return Err(malformed("DHT: over-subscribed Huffman code lengths"));
-    }
-    let (kind, mask, max) = if class == 0 {
-        ("DC", 0xFF, MAX_DC_CATEGORY)
-    } else {
-        ("AC", 0x0F, MAX_AC_CATEGORY)
-    };
-    let mut seen = [false; 256];
-    for &symbol in huffval {
-        let category = symbol & mask;
-        if category > max {
-            return Err(malformed(format!(
-                "DHT: {kind} category {category} out of range"
-            )));
-        }
-        if std::mem::replace(&mut seen[usize::from(symbol)], true) {
-            return Err(malformed(format!(
-                "DHT: symbol 0x{symbol:02X} listed twice"
-            )));
-        }
     }
     Ok(())
 }
@@ -370,50 +397,79 @@ fn parse_dri(seg: &[u8], state: &mut DecoderState) -> Result<(), JpegError> {
     Ok(())
 }
 
-/// Parse the SOS header of the one interleaved scan of a baseline file.
+/// Parse the SOS header of the one scan of a sequential file.
 ///
 /// Layout: count(1), `[component id, Td<<4 | Ta]` per component, then
 /// Ss, Se, Ah<<4 | Al. Returns the table ids for each frame component.
-fn parse_sos(seg: &[u8], components: &[Component; 3]) -> Result<[ScanSelectors; 3], JpegError> {
-    if seg.first() != Some(&3) {
-        return Err(unsupported("a scan without all three components"));
-    }
-    let Ok::<[u8; 10], _>([_, c0, t0, c1, t1, c2, t2, ss, se, approx]) = seg.try_into() else {
+fn parse_sos(
+    seg: &[u8],
+    components: &[Component],
+    warnings: &mut JpegWarnings,
+) -> Result<Vec<ScanSelectors>, JpegError> {
+    let count = usize::from(seg.first().copied().unwrap_or(0));
+    if !(1..=4).contains(&count) || seg.len() != 2 * count + 4 {
         return Err(malformed("SOS length does not match its component count"));
-    };
-    if [ss, se, approx] != [0, 63, 0] {
-        return Err(malformed(
-            "SOS spectral selection is not that of a sequential scan",
-        ));
     }
-    let mut selectors = [ScanSelectors { dc: 0, ac: 0 }; 3];
-    for ((slot, component), (id, tables)) in
-        selectors
-            .iter_mut()
-            .zip(components)
-            .zip([(c0, t0), (c1, t1), (c2, t2)])
-    {
-        // T.81 requires the scan to list components in frame order.
-        if id != component.id {
+    if count != components.len() {
+        return Err(unsupported("a scan without all the components"));
+    }
+    let (pairs, parameters) = seg[1..].split_at(2 * count);
+    // A sequential scan has no use for these, so libjpeg only warns.
+    warnings.corrupt |= parameters != [0, 63, 0];
+
+    let mut selectors = Vec::with_capacity(count);
+    for (pair, component) in pairs.chunks_exact(2).zip(components) {
+        // libjpeg-turbo, too, only takes the frame's order.
+        if pair[0] != component.id {
             return Err(malformed("SOS components do not match the frame's"));
         }
-        let (dc, ac) = (usize::from(tables >> 4), usize::from(tables & 0x0F));
-        if dc > 1 || ac > 1 {
-            return Err(malformed("SOS names a Huffman table id above 1"));
-        }
-        *slot = ScanSelectors { dc, ac };
+        selectors.push(ScanSelectors {
+            dc: usize::from(pair[1] >> 4),
+            ac: usize::from(pair[1] & 0x0F),
+        });
     }
     Ok(selectors)
 }
 
+/// Make the lookup table for the scan's DC (`dc`) or AC table number `id`.
+///
+/// Ids 0 and 1 that no DHT defined mean the Annex K tables, as in
+/// libjpeg-turbo (Motion-JPEG frames rely on it). A table must be a prefix
+/// code, and a DC symbol, being a count of bits to read, at most 15.
+fn scan_table(
+    specs: &[Option<TableSpec>; 4],
+    id: usize,
+    dc: bool,
+) -> Result<HuffmanTable, JpegError> {
+    if let Some(spec) = specs.get(id).and_then(Option::as_ref) {
+        if !is_prefix_code(&spec.bits) {
+            return Err(malformed("DHT: over-subscribed Huffman code lengths"));
+        }
+        if let Some(category) = spec.values.iter().find(|&&v| dc && v > MAX_DC_CATEGORY) {
+            return Err(malformed(format!(
+                "DHT: DC category {category} out of range"
+            )));
+        }
+        return Ok(build_decode_table(&spec.bits, &spec.values));
+    }
+    let (bits, values) = match (id, dc) {
+        (0, true) => (&LUMA_DC_BITS, LUMA_DC_HUFFVAL),
+        (1, true) => (&CHROMA_DC_BITS, CHROMA_DC_HUFFVAL),
+        (0, false) => (&LUMA_AC_BITS, LUMA_AC_HUFFVAL),
+        (1, false) => (&CHROMA_AC_BITS, CHROMA_AC_HUFFVAL),
+        _ => return Err(malformed(format!("Huffman table {id} not defined"))),
+    };
+    Ok(build_decode_table(bits, values))
+}
+
 /// Is the data RGB rather than YCbCr? The same precedence libjpeg uses.
-fn is_rgb(state: &DecoderState, components: &[Component; 3]) -> bool {
+fn is_rgb(state: &DecoderState, components: &[Component]) -> bool {
     if state.jfif {
         return false;
     }
     match state.adobe_transform {
         Some(transform) => transform == 0,
-        None => components.map(|c| c.id) == *b"RGB",
+        None => components.iter().map(|c| c.id).eq(*b"RGB"),
     }
 }
 
@@ -422,37 +478,31 @@ fn is_rgb(state: &DecoderState, components: &[Component; 3]) -> bool {
 // ---------------------------------------------------------------------------
 
 /// Everything needed to decode the blocks of one component.
-struct BlockDecoder<'a> {
-    qtable: &'a [u16; 64],
-    dc: &'a HuffmanTable,
-    ac: &'a HuffmanTable,
+struct BlockDecoder {
+    qtable: [u16; 64],
+    dc: HuffmanTable,
+    ac: HuffmanTable,
+    sampling: Sampling,
     /// The DC difference is relative to this component's previous block.
-    predictor: i16,
+    predictor: i32,
+    /// The samples, padded to whole MCUs. Blocks never decoded stay grey.
+    plane: Vec<u8>,
 }
 
-impl BlockDecoder<'_> {
+impl BlockDecoder {
     /// Decode one block and write its 8x8 samples at `plane[origin..]`.
-    fn decode_into(
-        &mut self,
-        reader: &mut BitReader,
-        plane: &mut [u8],
-        origin: usize,
-        stride: usize,
-    ) -> Result<(), JpegError> {
-        // The predictor accumulates across a whole interval, so a file can
-        // walk it past 16 bits one legal step at a time.
-        let diff = decode_dc(reader, self.dc)?;
-        self.predictor = self
-            .predictor
-            .checked_add(diff)
-            .ok_or_else(|| malformed("DC predictor overflow"))?;
+    fn decode_block(&mut self, reader: &mut BitReader, origin: usize, stride: usize) {
+        // libjpeg keeps the sum in an int and the coefficient in 16 bits,
+        // both wrapping; only nonsense data gets that far.
+        let diff = decode_dc(reader, &self.dc);
+        self.predictor = self.predictor.wrapping_add(i32::from(diff));
 
         let mut ac = [0i16; 63];
-        decode_ac(reader, &mut ac, self.ac)?;
+        decode_ac(reader, &mut ac, &self.ac);
 
         // Inverse zigzag to row-major order, dequantizing on the way.
         let mut coefficients = [0.0f32; 64];
-        let zigzag = std::iter::once(self.predictor).chain(ac);
+        let zigzag = std::iter::once(self.predictor as i16).chain(ac);
         for (zz_pos, value) in zigzag.enumerate() {
             let pos = IZIGZAG[zz_pos];
             coefficients[pos] = dequantize(value, self.qtable[pos]);
@@ -463,149 +513,157 @@ impl BlockDecoder<'_> {
 
         // Level un-shift: the encoder subtracted 128 to centre the samples.
         for (row, values) in spatial.chunks_exact(8).enumerate() {
-            let out = &mut plane[origin + row * stride..][..8];
+            let out = &mut self.plane[origin + row * stride..][..8];
             for (sample, &value) in out.iter_mut().zip(values) {
                 *sample = (value + 128.0).round().clamp(0.0, 255.0) as u8;
             }
         }
-        Ok(())
     }
 }
 
-/// Decode the scan that follows the SOS header into RGBA pixels.
+/// Decode the scan that follows the SOS header, then the rest of the file.
 fn decode_scan(
     header: &[u8],
-    data: &[u8],
-    state: &DecoderState,
-) -> Result<(u32, u32, Vec<u8>), JpegError> {
+    mut stream: Stream,
+    mut state: DecoderState,
+) -> Result<Raster, JpegError> {
     let frame = state
         .frame
-        .as_ref()
+        .take()
         .ok_or_else(|| malformed("no SOF0 frame header before the scan"))?;
-    let selectors = parse_sos(header, &frame.components)?;
-    if is_rgb(state, &frame.components) {
-        return Err(unsupported("RGB colour space"));
-    }
+    let selectors = parse_sos(header, &frame.components, &mut state.warnings)?;
+    let rgb = is_rgb(&state, &frame.components);
     let layout = frame.layout;
-    // Before allocating: the file must be long enough to hold every block.
-    if data.len() < layout.min_scan_bytes {
-        return Err(JpegError::Truncated(
-            "the scan is too short for the declared size",
-        ));
+
+    // Judge every table before allocating the planes.
+    let mut decoders = Vec::with_capacity(frame.components.len());
+    for (component, selected) in frame.components.iter().zip(selectors) {
+        let id = component.qtable;
+        decoders.push(BlockDecoder {
+            qtable: state
+                .qtables
+                .get(usize::from(id))
+                .copied()
+                .flatten()
+                .ok_or_else(|| malformed(format!("quantization table {id} not defined")))?,
+            dc: scan_table(&state.dc_tables, selected.dc, true)?,
+            ac: scan_table(&state.ac_tables, selected.ac, false)?,
+            sampling: component.sampling,
+            predictor: 0,
+            plane: Vec::new(),
+        });
+    }
+    for decoder in &mut decoders {
+        decoder.plane = vec![128; layout.plane_len(decoder.sampling)];
     }
 
-    // A table id no DHT defined means the Annex K table for that id, as
-    // libjpeg-turbo does for Motion-JPEG frames.
-    let standard_dc = [
-        build_decode_table(&LUMA_DC_BITS, LUMA_DC_HUFFVAL),
-        build_decode_table(&CHROMA_DC_BITS, CHROMA_DC_HUFFVAL),
-    ];
-    let standard_ac = [
-        build_decode_table(&LUMA_AC_BITS, LUMA_AC_HUFFVAL),
-        build_decode_table(&CHROMA_AC_BITS, CHROMA_AC_HUFFVAL),
-    ];
-    let block_decoder = |index: usize| -> Result<BlockDecoder, JpegError> {
-        let id = frame.components[index].qtable;
-        let selected = selectors[index];
-        Ok(BlockDecoder {
-            qtable: state.qtables[id]
-                .as_ref()
-                .ok_or_else(|| malformed(format!("quantization table {id} not defined")))?,
-            dc: state.dc_tables[selected.dc]
-                .as_ref()
-                .unwrap_or(&standard_dc[selected.dc]),
-            ac: state.ac_tables[selected.ac]
-                .as_ref()
-                .unwrap_or(&standard_ac[selected.ac]),
-            predictor: 0,
-        })
-    };
-    let mut decoders = [block_decoder(0)?, block_decoder(1)?, block_decoder(2)?];
-
-    let Sampling { h, v } = layout.sampling;
-    let mut planes = [
-        vec![0u8; layout.luma_len],
-        vec![0u8; layout.chroma_len],
-        vec![0u8; layout.chroma_len],
-    ];
-    // Luma blocks per MCU in each direction; chroma has one.
-    let blocks = [(h, v), (1, 1), (1, 1)];
-
-    let mut reader = BitReader::new(data);
+    let mut reader = BitReader::new(&stream.data[stream.pos..]);
     let mcus = layout.mcus_wide * layout.mcus_tall;
     for mcu in 0..mcus {
         // Between intervals: a restart marker, numbered modulo 8, after
         // which the bits are byte aligned and the predictors start again.
         if state.restart_interval != 0 && mcu != 0 && mcu % state.restart_interval == 0 {
-            let number = (mcu / state.restart_interval - 1) % 8;
-            let expected = M_RST0 + number as u8;
-            match reader.take_marker()? {
-                marker if marker == expected => {}
-                M_EOI => return Err(JpegError::Truncated("EOI before the last restart interval")),
-                marker => {
-                    return Err(malformed(format!(
-                        "expected restart marker FF {expected:02X}, found FF {marker:02X}"
-                    )))
-                }
-            }
+            reader.restart(((mcu / state.restart_interval - 1) % 8) as u8);
             for decoder in &mut decoders {
                 decoder.predictor = 0;
             }
         }
+        // Once the data has run out, the rest of the interval stays grey.
+        if reader.starved {
+            continue;
+        }
 
         let (row, column) = (mcu / layout.mcus_wide, mcu % layout.mcus_wide);
-        for ((decoder, plane), (across, down)) in decoders.iter_mut().zip(&mut planes).zip(blocks) {
+        for decoder in &mut decoders {
+            let Sampling { h: across, v: down } = decoder.sampling;
             let stride = layout.mcus_wide * across * 8;
             for block_row in 0..down {
                 for block_column in 0..across {
                     let origin = (row * down + block_row) * 8 * stride
                         + (column * across + block_column) * 8;
-                    decoder.decode_into(&mut reader, plane, origin, stride)?;
+                    decoder.decode_block(&mut reader, origin, stride);
                 }
             }
         }
     }
 
-    // Only EOI may follow the last block. Bytes after EOI are ignored.
-    match reader.take_marker()? {
-        M_EOI => {}
-        marker => {
-            return Err(malformed(format!(
-                "expected EOI after the scan, found FF {marker:02X}"
-            )))
+    // The file should end here with EOI. libjpeg reads on to find it, so a
+    // second frame or scan is still an error; running out is only a warning.
+    let mut marker = reader.take_marker();
+    stream.pos += reader.position();
+    state.warnings.truncated |= reader.truncated;
+    state.warnings.corrupt |= reader.corrupt;
+    while marker != M_EOI {
+        let parsed = match marker {
+            M_SOF0 | M_SOF1 => Err(malformed("a second SOF0 segment")),
+            M_SOS => Err(unsupported("a second scan")),
+            _ => parse_misc(marker, &mut stream, &mut state),
+        };
+        match parsed {
+            // A comment or APP segment cut off by the end of the file costs
+            // nothing. A cut-off table is refused, as libjpeg refuses it.
+            Err(JpegError::Truncated(_))
+                if matches!(marker, M_APP0..=M_APP15 | M_COM | M_DNL | M_DAC) =>
+            {
+                state.warnings.truncated = true
+            }
+            other => other?,
         }
+        marker = stream.marker(&mut state.warnings).unwrap_or_else(|| {
+            state.warnings.truncated = true;
+            M_EOI
+        });
     }
 
-    Ok((layout.width, layout.height, to_rgba(&layout, &planes)))
+    let rgba = to_rgba(&layout, &decoders, rgb);
+    Ok(Raster {
+        width: layout.width,
+        height: layout.height,
+        rgba,
+        warnings: state.warnings,
+    })
 }
 
-/// Upsample the chroma planes, convert to RGB and crop to the image size.
-fn to_rgba(layout: &FrameLayout, planes: &[Vec<u8>; 3]) -> Vec<u8> {
+/// Upsample the planes, convert to RGB and crop to the image size.
+fn to_rgba(layout: &FrameLayout, decoders: &[BlockDecoder], rgb: bool) -> Vec<u8> {
     let (width, height) = (layout.width as usize, layout.height as usize);
-    let Sampling { h, v } = layout.sampling;
-    let chroma = |samples| Chroma {
-        samples,
-        stride: layout.mcus_wide * 8,
-        width: width.div_ceil(h),
-        height: height.div_ceil(v),
-        h,
-        v,
-    };
-    let (blue, red) = (chroma(&planes[1]), chroma(&planes[2]));
-    let luma_stride = layout.mcus_wide * h * 8;
+    let planes: Vec<Plane> = decoders
+        .iter()
+        .map(|decoder| {
+            // Image pixels per sample of this component.
+            let h = layout.max.h / decoder.sampling.h;
+            let v = layout.max.v / decoder.sampling.v;
+            Plane {
+                samples: &decoder.plane,
+                stride: layout.mcus_wide * decoder.sampling.h * 8,
+                width: width.div_ceil(h),
+                height: height.div_ceil(v),
+                h,
+                v,
+            }
+        })
+        .collect();
 
     let mut rgba = vec![255u8; layout.rgba_len]; // alpha stays 255
-    let mut cb = vec![0u8; width];
-    let mut cr = vec![0u8; width];
-    for (row, pixels) in rgba.chunks_exact_mut(width * 4).enumerate() {
-        blue.expand_row(row, &mut cb);
-        red.expand_row(row, &mut cr);
-        let luma = &planes[0][row * luma_stride..][..width];
-        for ((pixel, &y), (&cb, &cr)) in
-            pixels.chunks_exact_mut(4).zip(luma).zip(cb.iter().zip(&cr))
-        {
-            let (r, g, b) = ycbcr_to_rgb(y.into(), cb.into(), cr.into());
-            pixel[..3].copy_from_slice(&[r, g, b]);
+    let mut rows = vec![vec![0u8; width]; planes.len()];
+    for (y, pixels) in rgba.chunks_exact_mut(width * 4).enumerate() {
+        for (plane, row) in planes.iter().zip(&mut rows) {
+            plane.expand_row(y, row);
+        }
+        for (x, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+            let colour = match rows.as_slice() {
+                [first, second, third] => {
+                    let (a, b, c) = (first[x], second[x], third[x]);
+                    if rgb {
+                        [a, b, c]
+                    } else {
+                        let (r, g, b) = ycbcr_to_rgb(a.into(), b.into(), c.into());
+                        [r, g, b]
+                    }
+                }
+                grey => [grey[0][x]; 3],
+            };
+            pixel[..3].copy_from_slice(&colour);
         }
     }
     rgba

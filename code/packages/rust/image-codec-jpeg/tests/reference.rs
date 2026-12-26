@@ -7,7 +7,9 @@
 
 mod support;
 
-use image_codec_jpeg::{decode_jpeg_inner, JpegError};
+use image_codec_jpeg::{
+    decode_jpeg_detailed, decode_jpeg_inner, DecodeLimits, JpegError, JpegWarnings,
+};
 
 const TOL_MAX: u8 = 3;
 const TOL_MEAN: f64 = 0.6;
@@ -96,18 +98,95 @@ fn a_shared_quantization_table_and_optimized_huffman_tables() {
 }
 
 #[test]
+fn grey_rgb_and_the_other_sampling_ratios() {
+    for name in [
+        "grayscale",
+        "gray_restart",
+        "rgb",
+        "rgb_420",
+        "sample_411",
+        "sample_4x2",
+        "sample_1x4",
+        "sample_3x1",
+        "sample_3x2",
+        "luma_subsampled",
+        "sof1_16bit",
+    ] {
+        assert_matches_reference(name);
+        assert_eq!(warnings(name), JpegWarnings::default(), "{name}");
+    }
+}
+
+#[test]
 fn features_outside_the_supported_set_are_refused_by_name() {
     for (file, word) in [
         ("progressive.jpg", "progressive"),
         ("arithmetic.jpg", "arithmetic"),
-        ("grayscale.jpg", "1 components"),
-        ("rgb.jpg", "RGB"),
-        ("sample_411.jpg", "sampling factors"),
     ] {
         match decode_jpeg_inner(&fixture(file)) {
             Err(JpegError::Unsupported(what)) => assert!(what.contains(word), "{file}: {what}"),
             other => panic!("{file}: {other:?}"),
         }
+    }
+}
+
+fn warnings(name: &str) -> JpegWarnings {
+    let file = fixture(&format!("{name}.jpg"));
+    let decoded = decode_jpeg_detailed(&file, &DecodeLimits::default());
+    decoded.unwrap_or_else(|e| panic!("{name}: {e}")).warnings
+}
+
+const TRUNCATED: JpegWarnings = JpegWarnings {
+    truncated: true,
+    corrupt: false,
+};
+const CORRUPT: JpegWarnings = JpegWarnings {
+    truncated: false,
+    corrupt: true,
+};
+const BOTH: JpegWarnings = JpegWarnings {
+    truncated: true,
+    corrupt: true,
+};
+
+/// Files cut off part way decode to what djpeg shows, padding and all
+/// (issue #23228: the damage is now reported, not silent).
+#[test]
+fn truncated_files_decode_as_libjpeg_does() {
+    for name in [
+        "cut_no_scan",
+        "cut_first_byte",
+        "cut_quarter",
+        "cut_half",
+        "cut_late",
+        "cut_no_eoi",
+        "cut_mid_eoi",
+        "cut_gray",
+        "early_eoi",
+        "rst_cut",
+    ] {
+        assert_matches_reference(name);
+        assert_eq!(warnings(name), TRUNCATED, "{name}");
+    }
+}
+
+/// The files djpeg decodes with a "Corrupt JPEG data" warning.
+#[test]
+fn damaged_files_decode_as_libjpeg_does() {
+    for (name, expected) in [
+        ("junk_before_eoi", CORRUPT),
+        ("junk_in_header", CORRUPT),
+        ("bad_huffman", CORRUPT),
+        ("odd_sos_parameters", CORRUPT),
+        ("rst_ahead", BOTH),
+        ("rst_behind", BOTH),
+        ("rst_far", CORRUPT),
+        ("rst_missing", BOTH),
+        ("rst_doubled", BOTH),
+        ("rst_without_dri", BOTH),
+    ] {
+        assert_matches_reference(name);
+        assert_eq!(warnings(name), expected, "{name}");
     }
 }
 
@@ -117,84 +196,38 @@ fn scan_start(file: &[u8]) -> usize {
     sos + 2 + usize::from(u16::from_be_bytes([file[sos + 2], file[sos + 3]]))
 }
 
-/// Every proper prefix of an independently encoded file is an error, never a
-/// partly filled image (issue #23228, CWE-252 / CWE-754). libjpeg-turbo pads
-/// such files and warns; we refuse them.
+/// Every proper prefix of a file: cut in the header it is refused as
+/// truncated; cut in the scan it is a full-size picture marked truncated.
 #[test]
-fn every_truncation_is_an_error() {
-    for name in ["mix_420.jpg", "restart_420_4mcus.jpg"] {
+fn every_truncation_is_either_refused_or_reported() {
+    for name in ["mix_420.jpg", "restart_420_4mcus.jpg", "grayscale.jpg"] {
         let file = fixture(name);
-        for cut in 0..file.len() {
-            let result = decode_jpeg_inner(&file[..cut]);
-            assert!(result.is_err(), "{name} cut at {cut}");
-            if cut >= scan_start(&file) {
+        for cut in 2..file.len() {
+            let result = decode_jpeg_detailed(&file[..cut], &DecodeLimits::default());
+            if cut < scan_start(&file) {
                 assert!(
                     matches!(result, Err(JpegError::Truncated(_))),
-                    "{name} cut at {cut}: {result:?}"
+                    "{name} cut at {cut}"
                 );
+            } else {
+                let decoded = result.unwrap_or_else(|e| panic!("{name} cut at {cut}: {e}"));
+                assert!(decoded.warnings.truncated, "{name} cut at {cut}");
+                assert_eq!((decoded.image.width, decoded.image.height), (33, 29));
             }
         }
     }
 }
 
-/// A scan cut short but still closed by EOI is as truncated as one that is
-/// not.
+/// Fill bytes before a restart marker are legal, not damage.
 #[test]
-fn a_shortened_scan_with_an_eoi_is_an_error() {
-    let file = fixture("mix_420.jpg");
-    let start = scan_start(&file);
-    for cut in start..file.len() - 3 {
-        let mut short = file[..cut].to_vec();
-        short.extend_from_slice(&[0xFF, 0xD9]);
-        assert!(decode_jpeg_inner(&short).is_err(), "cut at {cut}");
-    }
-}
-
-/// Restart markers must be present, in order, where DRI says.
-#[test]
-fn damaged_restart_markers_are_errors() {
+fn fill_bytes_before_a_restart_marker() {
     let file = fixture("restart_444_every_mcu.jpg");
-    let start = scan_start(&file);
-    let markers: Vec<usize> = (start..file.len() - 2)
-        .filter(|&i| file[i] == 0xFF && (0xD0..=0xD7).contains(&file[i + 1]))
-        .collect();
-    assert!(
-        markers.len() > 8,
-        "the numbering must wrap: {}",
-        markers.len()
-    );
-    assert_eq!(file[markers[8] + 1], 0xD0);
-
-    let mut misnumbered = file.clone();
-    misnumbered[markers[2] + 1] = 0xD7;
-    assert!(matches!(
-        decode_jpeg_inner(&misnumbered),
-        Err(JpegError::Malformed(_))
-    ));
-
-    let mut missing = file.clone();
-    missing.drain(markers[2]..markers[2] + 2);
-    assert!(decode_jpeg_inner(&missing).is_err());
-
-    // A marker replaced by EOI: the file stops early.
-    let mut early = file.clone();
-    early[markers[2] + 1] = 0xD9;
-    assert!(matches!(
-        decode_jpeg_inner(&early),
-        Err(JpegError::Truncated(_))
-    ));
-
-    // Fill bytes before a marker are legal.
+    let marker = (scan_start(&file)..)
+        .find(|&i| file[i..i + 2] == [0xFF, 0xD0])
+        .unwrap();
     let mut filled = file.clone();
-    filled.insert(markers[2], 0xFF);
-    assert_eq!(decode_jpeg_inner(&filled), decode_jpeg_inner(&file));
-}
-
-/// Without its DRI segment a restart file has markers where none may be.
-#[test]
-fn restart_markers_without_dri_are_errors() {
-    let mut file = fixture("restart_444_every_mcu.jpg");
-    let dri = file.windows(2).position(|w| w == [0xFF, 0xDD]).unwrap();
-    file.drain(dri..dri + 6);
-    assert!(decode_jpeg_inner(&file).is_err());
+    filled.insert(marker, 0xFF);
+    let decoded = decode_jpeg_detailed(&filled, &DecodeLimits::default()).unwrap();
+    assert_eq!(decoded.warnings, JpegWarnings::default());
+    assert_eq!(decoded.image.data, decode_jpeg_inner(&file).unwrap().2);
 }

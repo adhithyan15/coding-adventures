@@ -115,6 +115,11 @@ fn seeds() -> Vec<Vec<u8>> {
         "optimized_420",
         "restart_420_4mcus",
         "restart_444_every_mcu",
+        "grayscale",
+        "rgb_420",
+        "sample_4x2",
+        "sof1_16bit",
+        "rst_missing",
     ] {
         let path = format!("{}/tests/fixtures/{name}.jpg", env!("CARGO_MANIFEST_DIR"));
         out.push(std::fs::read(path).expect("fixture"));

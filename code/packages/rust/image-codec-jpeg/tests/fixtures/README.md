@@ -42,4 +42,36 @@ src.save('oneq.jpg', subsampling=0, qtables=[[16] * 64])   # one shared table
 src.save('pillow420.jpg', subsampling=2, quality=90)
 ```
 
-The files without a `.ppm` use features this decoder refuses.
+Of the first set, the files without a `.ppm` are progressive and arithmetic
+(refused) or are listed again below.
+
+## Other layouts, and damaged files
+
+Each of these has a `.ppm` from `djpeg -rgb` (libjpeg-turbo 2.1.5), identical
+with `JSIMD_FORCENONE=1` and to Pillow 13.0.0 with `LOAD_TRUNCATED_IMAGES`.
+
+```sh
+cjpeg -grayscale -quality 85 -restart 3B mix.ppm > gray_restart.jpg
+cjpeg -rgb -sample 2x2,1x1,1x1 mix.ppm > rgb_420.jpg
+cjpeg -sample 4x2|1x4|3x1|3x2 mix.ppm > sample_*.jpg
+cjpeg -sample 1x1,2x2,2x2 mix.ppm > luma_subsampled.jpg
+cjpeg -quality 5 mix.ppm > sof1_16bit.jpg
+```
+
+Damaged files are byte edits of `mix_420.jpg` (`cut_*`, `early_eoi`,
+`junk_*`, `bad_huffman`, `odd_sos_parameters`), of `grayscale.jpg`
+(`cut_gray`) and of `restart_444_every_mcu.jpg` (`rst_*`):
+
+| name | edit |
+|---|---|
+| cut_no_scan, cut_first_byte | cut after the SOS segment, and one byte later |
+| cut_quarter, cut_half, cut_late | cut 1/4, 1/2, 9/10 into the scan |
+| cut_no_eoi, cut_mid_eoi | the last 2 bytes, or 1 byte, removed |
+| early_eoi | cut half way, then `FF D9` |
+| junk_before_eoi, junk_in_header | stray bytes before `FF D9`, or before DQT |
+| bad_huffman | `FF 00` three times in the middle of the scan |
+| odd_sos_parameters | `Ss` set to 1 |
+| rst_ahead, rst_behind, rst_far | the fourth restart marker renumbered +1, -1, +4 |
+| rst_missing, rst_doubled | the sixth marker removed, or repeated |
+| rst_cut | cut inside a marker |
+| rst_without_dri | the DRI segment removed |

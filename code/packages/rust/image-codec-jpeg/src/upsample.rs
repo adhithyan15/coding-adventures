@@ -20,8 +20,8 @@
 // round the same way. At the edges there is no neighbour, so the sample
 // stands in for it.
 
-/// One decoded chroma plane, and how it relates to the image.
-pub(crate) struct Chroma<'a> {
+/// One decoded component plane, and how it relates to the image.
+pub(crate) struct Plane<'a> {
     /// The samples, `stride` to a row, padded to whole blocks.
     pub(crate) samples: &'a [u8],
     pub(crate) stride: usize,
@@ -29,13 +29,13 @@ pub(crate) struct Chroma<'a> {
     pub(crate) width: usize,
     /// Rows that hold image content: `ceil(image_height / v)`.
     pub(crate) height: usize,
-    /// Pixels per sample horizontally, 1 or 2.
+    /// Pixels per sample horizontally, 1 to 4.
     pub(crate) h: usize,
-    /// Pixels per sample vertically, 1 or 2.
+    /// Pixels per sample vertically, 1 to 4.
     pub(crate) v: usize,
 }
 
-impl Chroma<'_> {
+impl Plane<'_> {
     fn row(&self, y: usize) -> &[u8] {
         &self.samples[y * self.stride..][..self.width]
     }
@@ -46,9 +46,14 @@ impl Chroma<'_> {
     pub(crate) fn expand_row(&self, y: usize, out: &mut [u8]) {
         let near_y = y / self.v;
         let near = self.row(near_y);
-        // libjpeg repeats rather than filters planes of one or two columns.
-        let narrow = self.h == 2 && self.width <= 2;
-        if narrow || (self.h == 1 && self.v == 1) {
+        // libjpeg filters only the 2:1 ratios, and repeats rather than
+        // filters planes of one or two columns. Everything else is repeated.
+        let filtered = match (self.h, self.v) {
+            (2, 1 | 2) => self.width > 2,
+            (1, 2) => true,
+            _ => false,
+        };
+        if !filtered {
             for (x, o) in out.iter_mut().enumerate() {
                 *o = near[x / self.h];
             }
@@ -104,7 +109,7 @@ mod tests {
 
     fn expand(samples: &[u8], width: usize, h: usize, v: usize, y: usize, out: usize) -> Vec<u8> {
         let height = samples.len() / width;
-        let plane = Chroma {
+        let plane = Plane {
             samples,
             stride: width,
             width,
@@ -142,6 +147,14 @@ mod tests {
         for v in [1, 2] {
             assert_eq!(expand(&[10, 90], 2, 2, v, 0, 4), [10, 10, 90, 90]);
         }
+    }
+
+    #[test]
+    fn other_ratios_are_repeated_as_libjpeg_does() {
+        assert_eq!(expand(&[1, 2], 2, 4, 1, 0, 8), [1, 1, 1, 1, 2, 2, 2, 2]);
+        assert_eq!(expand(&[1, 2, 3], 3, 3, 1, 0, 7), [1, 1, 1, 2, 2, 2, 3]);
+        assert_eq!(expand(&[7, 9], 1, 1, 4, 3, 1), [7]);
+        assert_eq!(expand(&[7, 9], 1, 1, 4, 4, 1), [9]);
     }
 
     #[test]

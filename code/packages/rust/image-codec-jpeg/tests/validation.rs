@@ -9,8 +9,8 @@
 mod support;
 
 use image_codec_jpeg::{
-    decode_jpeg_inner, decode_jpeg_with_limits, encode_jpeg, encode_jpeg_inner, DecodeLimits,
-    JpegCodec, JpegError,
+    decode_jpeg_detailed, decode_jpeg_inner, decode_jpeg_with_limits, encode_jpeg,
+    encode_jpeg_inner, DecodeLimits, JpegCodec, JpegError, JpegWarnings,
 };
 use pixel_container::{ImageCodec, PixelContainer};
 use support::{dht, dht_one, dqt, jpeg, seg, sof0, with_sos, SOS};
@@ -69,6 +69,28 @@ fn truncated(file: &[u8]) {
     assert!(matches!(result, Err(JpegError::Truncated(_))), "{result:?}");
 }
 
+/// The warnings and pixels of a file that must decode.
+#[track_caller]
+fn decodes(file: &[u8]) -> (JpegWarnings, Vec<u8>) {
+    let decoded = decode_jpeg_detailed(file, &DecodeLimits::default()).expect("decodes");
+    (decoded.warnings, decoded.image.data)
+}
+
+#[track_caller]
+fn intact(file: &[u8]) {
+    assert_eq!(decodes(file).0, JpegWarnings::default());
+}
+
+#[track_caller]
+fn truncated_picture(file: &[u8]) {
+    assert!(decodes(file).0.truncated);
+}
+
+#[track_caller]
+fn corrupt_picture(file: &[u8]) {
+    assert!(decodes(file).0.corrupt);
+}
+
 #[test]
 fn the_base_file_decodes_to_mid_grey() {
     let (w, h, rgba) = decode_jpeg_inner(&valid()).unwrap();
@@ -103,9 +125,23 @@ fn zero_dimensions() {
 }
 
 #[test]
-fn only_three_components() {
-    for count in [0, 1, 2, 4] {
+fn only_one_or_three_components() {
+    for count in [0, 2, 4] {
         unsupported(&sof_with(5, count), "components");
+    }
+    malformed(&sof_with(5, 1), "length");
+}
+
+/// A grey image is one component, never interleaved: its sampling factors
+/// change nothing.
+#[test]
+fn a_single_component_is_grey_whatever_its_sampling() {
+    for sampling in [0x11, 0x22, 0x44] {
+        let mut segments = header();
+        segments[1] = seg(0xC0, &[8, 0, 8, 0, 8, 1, 7, sampling, 0]);
+        let file = with_sos(&segments, &[1, 7, 0, 0, 63, 0], &[0b0011_1111]);
+        intact(&file);
+        assert_eq!(decodes(&file).1, decodes(&valid()).1);
     }
 }
 
@@ -122,38 +158,33 @@ fn sof0_length_must_match_its_component_count() {
 }
 
 #[test]
-fn one_frame_with_distinct_components() {
+fn one_frame() {
     malformed(&plus(sof0(8, 8, 0)), "second SOF0");
-    for (index, id) in [(9, 1), (12, 1), (12, 2)] {
-        malformed(&sof_with(index, id), "duplicate component");
-    }
 }
 
 #[test]
-fn sampling_factors_outside_the_four_layouts() {
-    for (index, value) in [
-        (7, 0x41),
-        (7, 0x14),
-        (7, 0x31),
-        (7, 0x10),
-        (7, 0x00),
-        (10, 0x22),
-    ] {
-        unsupported(&sof_with(index, value), "sampling factors");
+fn sampling_factors() {
+    // Each factor is 1 to 4.
+    for value in [0x00, 0x10, 0x01, 0x51, 0x15, 0xFF] {
+        malformed(&sof_with(7, value), "sampling factors");
     }
+    // 4:4 luma makes 18 blocks an MCU, and 3x1 beside 2x1 is not a ratio.
+    unsupported(&sof_with(7, 0x44), "sampling factors");
+    let mut payload = SOF;
+    (payload[7], payload[10]) = (0x31, 0x21);
+    unsupported(&with_segment(1, seg(0xC0, &payload)), "sampling factors");
 }
 
 #[test]
 fn other_frame_types_are_named() {
+    // SOF1 is the same coding as SOF0.
+    intact(&with_segment(1, seg(0xC1, &SOF)));
     for (marker, word) in [
-        (0xC1, "extended"),
         (0xC2, "progressive"),
         (0xC3, "lossless"),
         (0xC5, "hierarchical"),
         (0xC9, "arithmetic"),
         (0xCF, "arithmetic"),
-        (0xCC, "DAC"),
-        (0xDC, "DNL"),
         (0xDE, "hierarchical"),
     ] {
         unsupported(&with_segment(1, seg(marker, &SOF)), word);
@@ -161,47 +192,68 @@ fn other_frame_types_are_named() {
 }
 
 #[test]
-fn markers_that_have_no_place_in_a_header() {
-    for marker in [0x01, 0x02, 0xC8, 0xD0, 0xD8, 0xF0] {
-        malformed(&plus(seg(marker, &[])), "unexpected marker");
+fn markers_in_a_header() {
+    for marker in [0x02, 0xBF, 0xC8, 0xD8, 0xF0, 0xFD] {
+        malformed(&plus(seg(marker, &[])), "marker");
+    }
+    // Restart and TEM markers carry nothing and are passed over.
+    for marker in [0x01, 0xD0, 0xD7] {
+        intact(&plus(vec![0xFF, marker]));
     }
 }
 
 #[test]
 fn application_and_comment_segments_are_skipped() {
-    for marker in [0xE0, 0xE1, 0xEE, 0xEF, 0xFE] {
-        assert!(decode_jpeg_inner(&plus(seg(marker, b"anything"))).is_ok());
+    for marker in [0xCC, 0xDC, 0xE0, 0xE1, 0xEE, 0xEF, 0xFE] {
+        intact(&plus(seg(marker, b"anything")));
+        // libjpeg forgives a length too small to count itself.
+        for length in [0, 1] {
+            intact(&plus(vec![0xFF, marker, 0, length]));
+        }
     }
     // Fill bytes before a marker are legal.
     let mut file = valid();
     file.insert(2, 0xFF);
-    assert!(decode_jpeg_inner(&file).is_ok());
+    intact(&file);
+    // Stray bytes before a marker are skipped and reported.
+    file.splice(2..2, [0x12, 0xFF, 0x00]);
+    corrupt_picture(&file);
 }
 
 /// JFIF means YCbCr; else Adobe's transform byte decides; else component ids
 /// spelling "RGB" mean RGB.
 #[test]
 fn colour_space_follows_libjpeg() {
+    const YCC: [u8; 4] = [136, 136, 136, 255];
+    const RGB: [u8; 4] = [136, 128, 128, 255];
     let adobe = |transform: u8| {
         let mut payload = b"Adobe\0\x64\0\0\0\0".to_vec();
         payload.push(transform);
         seg(0xEE, &payload)
     };
-    unsupported(&plus(adobe(0)), "RGB");
-    assert!(decode_jpeg_inner(&plus(adobe(1))).is_ok());
     let jfif = seg(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
-    let mut segments = header();
-    segments.extend([adobe(0), jfif.clone()]);
-    assert!(decode_jpeg_inner(&jpeg(&segments, &SCAN)).is_ok());
-
-    let mut sof = SOF;
-    (sof[6], sof[9], sof[12]) = (b'R', b'G', b'B');
-    let sos = [3, b'R', 0, b'G', 0, b'B', 0, 0, 63, 0];
-    let mut segments = header();
-    segments[1] = seg(0xC0, &sof);
-    unsupported(&with_sos(&segments, &sos, &SCAN), "RGB");
-    segments.push(jfif);
-    assert!(decode_jpeg_inner(&with_sos(&segments, &sos, &SCAN)).is_ok());
+    // Only the first component differs from 128, by 8.
+    let pixel = |ids: [u8; 3], extra: Vec<Vec<u8>>| {
+        let [dc, ac] = tables();
+        let mut sof = SOF;
+        (sof[6], sof[9], sof[12]) = (ids[0], ids[1], ids[2]);
+        let coarse = seg(0xDB, &[&[0u8][..], &[64; 64]].concat());
+        let mut segments = vec![coarse, seg(0xC0, &sof), dc, ac, dht_one(0, 1, 1)];
+        segments.extend(extra);
+        let sos = [3, ids[0], 0x10, ids[1], 0, ids[2], 0, 0, 63, 0];
+        let (.., rgba) = decode_jpeg_inner(&with_sos(&segments, &sos, &[0x41])).unwrap();
+        [rgba[0], rgba[1], rgba[2], rgba[3]]
+    };
+    let numbers = [1, 2, 3];
+    assert_eq!(pixel(numbers, vec![]), YCC);
+    assert_eq!(pixel(numbers, vec![adobe(0)]), RGB);
+    assert_eq!(pixel(numbers, vec![adobe(1)]), YCC);
+    assert_eq!(pixel(numbers, vec![adobe(0), jfif.clone()]), YCC);
+    assert_eq!(pixel(*b"RGB", vec![]), RGB);
+    assert_eq!(pixel(*b"RGB", vec![adobe(1)]), YCC);
+    assert_eq!(pixel(*b"RGB", vec![jfif]), YCC);
+    // Ids may even repeat; the scan lists them in the frame's order.
+    assert_eq!(pixel([1, 1, 1], vec![]), YCC);
 }
 
 // ---------------------------------------------------------------------------
@@ -210,26 +262,57 @@ fn colour_space_follows_libjpeg() {
 
 #[test]
 fn quantization_tables() {
-    let mut zero = vec![0];
-    zero.extend([1; 63]);
-    zero.push(0);
-    malformed(&with_segment(0, seg(0xDB, &zero[..])), "zero");
+    // libjpeg does not judge the values: zero and 16 bits are accepted.
+    intact(&with_segment(0, seg(0xDB, &[0; 65])));
     let mut wide = vec![0x10];
     wide.extend([1; 128]);
-    unsupported(&with_segment(0, seg(0xDB, &wide)), "16-bit");
+    intact(&with_segment(0, seg(0xDB, &wide)));
     malformed(&with_segment(0, seg(0xDB, &[0; 64])), "cut short");
+    malformed(&with_segment(0, seg(0xDB, &wide[..128])), "cut short");
+    malformed(&plus(dqt(4)), "table ID");
 }
 
 #[test]
 fn huffman_tables() {
-    let mut two_codes = [0u8; 16];
-    two_codes[0] = 2;
-    for class in [0, 1] {
-        malformed(&plus(dht(class, 1, two_codes, &[5, 5])), "listed twice");
-    }
+    let counts = |ones: u8| {
+        let mut bits = [0u8; 16];
+        bits[0] = ones;
+        bits
+    };
     malformed(&plus(seg(0xC4, &[0; 16])), "BITS");
-    malformed(&plus(dht(0, 0, two_codes, &[1])), "HUFFVAL");
+    malformed(&plus(dht(0, 0, counts(2), &[1])), "HUFFVAL");
+    let many = dht(
+        1,
+        0,
+        [255, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[0; 257],
+    );
+    malformed(&plus(many), "HUFFVAL");
     malformed(&plus(dht_one(2, 0, 0)), "class/id");
+    malformed(&plus(dht_one(0, 4, 0)), "class/id");
+    // A code is only judged when a scan uses its table.
+    for class in [0, 1] {
+        intact(&plus(dht(class, 1, counts(3), &[0, 1, 2])));
+        // Two one-bit codes would use the reserved all-ones code.
+        for ones in [2, 3] {
+            let symbols = vec![0; ones.into()];
+            malformed(
+                &plus(dht(class, 0, counts(ones), &symbols)),
+                "over-subscribed",
+            );
+        }
+    }
+    // A DC symbol counts bits to read: 15 is the most. A symbol may repeat.
+    let mut segments = header();
+    segments[3] = dht(
+        1,
+        0,
+        [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[0, 0],
+    );
+    // Each block is now three zero bits.
+    intact(&jpeg(&segments, &[0x00, 0x7F]));
+    malformed(&plus(dht_one(0, 0, 16)), "DC category 16");
 }
 
 #[test]
@@ -256,13 +339,19 @@ fn sos_with(index: usize, value: u8) -> Vec<u8> {
 
 #[test]
 fn only_one_interleaved_scan() {
-    for count in [0, 1, 2, 4] {
-        unsupported(&sos_with(0, count), "all three");
+    for length in [0, 9, 11] {
+        let mut sos = SOS.to_vec();
+        sos.resize(length, 0);
+        malformed(&with_sos(&header(), &sos, &SCAN), "length");
     }
-    unsupported(&with_sos(&header(), &[], &SCAN), "all three");
-    malformed(&with_sos(&header(), &SOS[..9], &SCAN), "length");
-    let long = [&SOS[..], &[0]].concat();
-    malformed(&with_sos(&header(), &long, &SCAN), "length");
+    for count in [0, 5] {
+        let sos = vec![count; 2 * usize::from(count) + 4];
+        malformed(&with_sos(&header(), &sos, &SCAN), "length");
+    }
+    for count in [1, 2, 4] {
+        let sos = vec![count; 2 * usize::from(count) + 4];
+        unsupported(&with_sos(&header(), &sos, &SCAN), "all the components");
+    }
 }
 
 #[test]
@@ -272,19 +361,27 @@ fn scan_components_match_the_frame() {
     }
 }
 
+/// Tables 0 and 1 have standard defaults; any other must have been defined.
 #[test]
-fn scan_table_ids_are_0_or_1() {
+fn a_scan_may_only_name_a_table_that_exists() {
     for index in [2, 4, 6] {
-        for tables in [0x20, 0x02, 0xFF] {
-            malformed(&sos_with(index, tables), "table id");
+        for tables in [0x20, 0x02, 0x40, 0x04, 0xFF] {
+            malformed(&sos_with(index, tables), "not defined");
         }
     }
+    let mut segments = header();
+    segments.extend([dht_one(0, 3, 0), dht_one(1, 2, 0)]);
+    let sos = [3, 1, 0x32, 2, 0x32, 3, 0x32, 0, 63, 0];
+    intact(&with_sos(&segments, &sos, &SCAN));
 }
 
+/// libjpeg only warns about these in a sequential scan.
 #[test]
-fn spectral_selection_is_that_of_a_sequential_scan() {
+fn odd_spectral_selection_is_reported() {
     for (index, value) in [(7, 1), (8, 62), (8, 64), (9, 0x10), (9, 0x01)] {
-        malformed(&sos_with(index, value), "spectral");
+        let file = sos_with(index, value);
+        corrupt_picture(&file);
+        assert_eq!(decodes(&file).1, decodes(&valid()).1);
     }
 }
 
@@ -314,29 +411,45 @@ fn a_scan_needs_a_frame() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn only_eoi_may_follow_the_scan() {
+fn what_may_follow_the_scan() {
     let base = valid();
     let body = &base[..base.len() - 2];
     let ending = |tail: &[u8]| [body, tail].concat();
-    truncated(body);
-    truncated(&ending(&[0xFF]));
-    malformed(&ending(&[0x00, 0xFF, 0xD9]), "extraneous");
-    for marker in [0xD0, 0xDA, 0xC4, 0xFE] {
-        malformed(&ending(&[0xFF, marker, 0xFF, 0xD9]), "expected EOI");
+    // The end of the file stands for EOI, as does a segment nobody reads
+    // that is cut off.
+    truncated_picture(body);
+    truncated_picture(&ending(&[0xFF]));
+    truncated_picture(&ending(&[0xFF, 0xFE, 0xFF, 0xD9]));
+    truncated_picture(&ending(&[0xFF, 0xE1, 0x00]));
+    corrupt_picture(&ending(&[0x00, 0xFF, 0xD9]));
+    for tail in [
+        &[0xFF, 0xFF, 0xD9][..],
+        &[0xFF, 0xD9, 1, 2, 3],
+        &[0xFF, 0xD0, 0xFF, 0xD9],
+        &[0xFF, 0xFE, 0, 2, 0xFF, 0xD9],
+    ] {
+        intact(&ending(tail));
     }
-    // Fill bytes before EOI, and anything after it, are fine.
-    for tail in [&[0xFF, 0xFF, 0xD9][..], &[0xFF, 0xD9, 1, 2, 3]] {
-        assert!(decode_jpeg_inner(&ending(tail)).is_ok());
-    }
+    // libjpeg reads on to EOI, so these are still refused.
+    let with = |marker: Vec<u8>| ending(&[&marker[..], &[0xFF, 0xD9]].concat());
+    unsupported(&with(seg(0xDA, &SOS)), "second scan");
+    malformed(&with(sof0(8, 8, 0)), "second SOF0");
+    malformed(&with(vec![0xFF, 0xD8]), "second SOI");
+    malformed(&with(seg(0xF0, &[])), "unexpected marker");
+    malformed(&with(dqt(4)), "table ID");
+    truncated(&with(vec![0xFF, 0xC4]));
 }
 
+/// A marker inside the scan ends the data; it is then read as usual.
 #[test]
 fn an_unexpected_marker_inside_the_scan() {
     let mut segments = header();
     segments[1] = sof0(64, 8, 0);
-    let mut scan = vec![0; 6];
-    scan[3..5].copy_from_slice(&[0xFF, 0xC4]);
-    malformed(&jpeg(&segments, &scan), "unexpected marker");
+    let mut scan = vec![0; 8];
+    scan[3..7].copy_from_slice(&[0xFF, 0xC4, 0, 0]);
+    malformed(&jpeg(&segments, &scan), "length below 2");
+    scan[4] = 0xD9;
+    truncated_picture(&jpeg(&segments, &scan));
 }
 
 #[test]
@@ -347,20 +460,20 @@ fn a_file_that_stops_in_its_header() {
     }
     malformed(&file[..1], "SOI");
     truncated(&[0xFF, 0xD8, 0xFF, 0xFF]);
-    malformed(&[0xFF, 0xD8, 0x00], "expected a marker");
+    truncated(&[0xFF, 0xD8, 0x00]);
     malformed(&[0xFF, 0xD8, 0xFF, 0xD9], "before SOS");
     malformed(&[0xFF, 0xD8, 0xFF, 0xDB, 0, 1], "length below 2");
 }
 
-/// A tiny file claiming a large frame is refused before the planes are
-/// allocated: the scan must hold two bits per block.
+/// A tiny file claiming a large frame is bounded by the pixel limit, and
+/// shows as grey. libjpeg-turbo does the same.
 #[test]
-fn the_scan_must_be_long_enough_for_the_frame() {
+fn a_scan_far_too_short_for_the_frame() {
     let mut segments = header();
-    // 1024 x 1024 at 4:4:4 is 49152 blocks: 12288 bytes of scan at least.
     segments[1] = sof0(1024, 1024, 0);
-    truncated(&jpeg(&segments, &vec![0; 12_285]));
-    assert!(decode_jpeg_inner(&jpeg(&segments, &vec![0; 12_288])).is_ok());
+    let (warnings, rgba) = decodes(&jpeg(&segments, &[0]));
+    assert!(warnings.truncated);
+    assert!(rgba.chunks(4).all(|p| p == [128, 128, 128, 255]));
 }
 
 // ---------------------------------------------------------------------------

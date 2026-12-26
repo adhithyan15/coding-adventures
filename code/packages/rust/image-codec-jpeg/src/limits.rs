@@ -58,64 +58,77 @@ impl Default for DecodeLimits {
     }
 }
 
-/// How the luma plane is sampled relative to chroma. Each factor is 1 or 2;
-/// the two chroma components are always 1x1.
+/// One component's sampling factors, each 1 to 4: how many of its blocks an
+/// MCU holds across and down.
 ///
-/// | h x v | name  |
-/// |-------|-------|
-/// | 1 x 1 | 4:4:4 |
-/// | 2 x 1 | 4:2:2 |
-/// | 1 x 2 | 4:4:0 |
-/// | 2 x 2 | 4:2:0 |
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// | luma, with 1x1 chroma | name  |
+/// |-----------------------|-------|
+/// | 1 x 1                 | 4:4:4 |
+/// | 2 x 1                 | 4:2:2 |
+/// | 1 x 2                 | 4:4:0 |
+/// | 2 x 2                 | 4:2:0 |
+/// | 4 x 1                 | 4:1:1 |
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Sampling {
     pub(crate) h: usize,
     pub(crate) v: usize,
 }
 
 impl Sampling {
-    /// Accept the two sampling bytes of the four supported layouts.
-    pub(crate) fn from_bytes(luma: u8, cb: u8, cr: u8) -> Option<Self> {
-        let (h, v) = (usize::from(luma >> 4), usize::from(luma & 0x0F));
-        let supported = matches!(h, 1 | 2) && matches!(v, 1 | 2) && cb == 0x11 && cr == 0x11;
+    /// Read a sampling byte `H << 4 | V`.
+    pub(crate) fn from_byte(byte: u8) -> Option<Self> {
+        let (h, v) = (usize::from(byte >> 4), usize::from(byte & 0x0F));
+        let supported = (1..=4).contains(&h) && (1..=4).contains(&v);
         supported.then_some(Self { h, v })
     }
 }
 
+/// The largest factor in each direction: the size of an MCU in blocks of
+/// pixels. Every component's factor must divide it (libjpeg has no upsampler
+/// for fractions), and an MCU may hold at most ten blocks (T.81 B.2.3).
+pub(crate) fn mcu_shape(components: &[Sampling]) -> Option<Sampling> {
+    let max = Sampling {
+        h: components.iter().map(|c| c.h).max()?,
+        v: components.iter().map(|c| c.v).max()?,
+    };
+    let whole = components
+        .iter()
+        .all(|c| max.h % c.h == 0 && max.v % c.v == 0);
+    let blocks: usize = components.iter().map(|c| c.h * c.v).sum();
+    (whole && blocks <= 10).then_some(max)
+}
+
 /// The sizes of everything the decoder allocates for one frame.
 ///
-/// An MCU (minimum coded unit) covers `8h x 8v` pixels and holds `h * v`
-/// luma blocks and one block of each chroma component. The planes are padded
-/// to whole MCUs.
+/// An MCU (minimum coded unit) covers `8 max.h x 8 max.v` pixels. Each
+/// component's plane is padded to whole MCUs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FrameLayout {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    pub(crate) sampling: Sampling,
+    pub(crate) max: Sampling,
     pub(crate) mcus_wide: usize,
     pub(crate) mcus_tall: usize,
-    /// Samples in the luma plane.
-    pub(crate) luma_len: usize,
-    /// Samples in each chroma plane.
-    pub(crate) chroma_len: usize,
     /// Bytes of RGBA output: `width * height * 4`.
     pub(crate) rgba_len: usize,
-    /// The fewest scan bytes that could hold every block: one DC code and
-    /// one AC code, a bit each at the least.
-    pub(crate) min_scan_bytes: usize,
 }
 
 impl FrameLayout {
+    /// Samples in the plane of a component with these factors.
+    pub(crate) fn plane_len(&self, component: Sampling) -> usize {
+        self.mcus_wide * component.h * self.mcus_tall * component.v * 64
+    }
+
     /// Check a frame's claimed size and compute its buffer sizes.
     ///
     /// The dimensions are the 16-bit fields of SOF0, neither zero.
     pub(crate) fn plan(
         width: u16,
         height: u16,
-        sampling: Sampling,
+        max: Sampling,
         limits: &DecodeLimits,
     ) -> Result<Self, JpegError> {
-        Self::plan_in(width, height, sampling, limits, isize::MAX as u64)
+        Self::plan_in(width, height, max, limits, isize::MAX as u64)
     }
 
     /// [`plan`](Self::plan) for a target whose largest allocation is
@@ -127,7 +140,7 @@ impl FrameLayout {
     fn plan_in(
         width: u16,
         height: u16,
-        sampling: Sampling,
+        max: Sampling,
         limits: &DecodeLimits,
         max_alloc: u64,
     ) -> Result<Self, JpegError> {
@@ -145,23 +158,14 @@ impl FrameLayout {
             return Err(JpegError::SizeOverflow);
         }
 
-        let mcus_wide = w.div_ceil(8 * sampling.h as u64);
-        let mcus_tall = h.div_ceil(8 * sampling.v as u64);
-        let mcus = mcus_wide * mcus_tall;
-        let luma_blocks = (sampling.h * sampling.v) as u64;
-        let min_scan_bytes = (mcus * (luma_blocks + 2) * 2).div_ceil(8);
-
         // Every value is at most `max_alloc`, so the casts are exact.
         Ok(Self {
             width: width.into(),
             height: height.into(),
-            sampling,
-            mcus_wide: mcus_wide as usize,
-            mcus_tall: mcus_tall as usize,
-            luma_len: (mcus * luma_blocks * 64) as usize,
-            chroma_len: (mcus * 64) as usize,
+            max,
+            mcus_wide: w.div_ceil(8 * max.h as u64) as usize,
+            mcus_tall: h.div_ceil(8 * max.v as u64) as usize,
             rgba_len: rgba_len as usize,
-            min_scan_bytes: min_scan_bytes as usize,
         })
     }
 }
@@ -192,32 +196,39 @@ mod tests {
     }
 
     #[test]
-    fn only_four_sampling_layouts_are_accepted() {
-        let mut accepted = Vec::new();
-        for luma in 0..=u8::MAX {
-            if Sampling::from_bytes(luma, 0x11, 0x11).is_some() {
-                accepted.push(luma);
-            }
-            // Chroma must be 1x1, in both components.
-            if luma != 0x11 {
-                assert_eq!(Sampling::from_bytes(0x22, luma, 0x11), None);
-                assert_eq!(Sampling::from_bytes(0x22, 0x11, luma), None);
-            }
-        }
-        assert_eq!(accepted, [0x11, 0x12, 0x21, 0x22]);
+    fn sampling_factors_are_1_to_4() {
+        let accepted = (0..=u8::MAX).filter_map(Sampling::from_byte).count();
+        assert_eq!(accepted, 16);
+        assert_eq!(Sampling::from_byte(0x41), Some(Sampling { h: 4, v: 1 }));
+    }
+
+    #[test]
+    fn an_mcu_needs_whole_ratios_and_at_most_ten_blocks() {
+        let shape = |bytes: &[u8]| {
+            let components: Vec<Sampling> = bytes
+                .iter()
+                .filter_map(|&b| Sampling::from_byte(b))
+                .collect();
+            mcu_shape(&components).map(|s| (s.h, s.v))
+        };
+        assert_eq!(shape(&[0x22, 0x11, 0x11]), Some((2, 2)));
+        assert_eq!(shape(&[0x42, 0x11, 0x11]), Some((4, 2)));
+        assert_eq!(shape(&[0x11, 0x22, 0x22]), Some((2, 2)));
+        assert_eq!(shape(&[0x31, 0x21, 0x11]), None); // 3/2
+        assert_eq!(shape(&[0x44, 0x11, 0x11]), None); // 18 blocks
+        assert_eq!(shape(&[0x22, 0x22, 0x22]), None); // 12 blocks
+        assert_eq!(shape(&[]), None);
     }
 
     #[test]
     fn a_small_frame_is_padded_to_whole_mcus() {
         let frame = FrameLayout::plan(10, 3, S444, &capped(64)).unwrap();
         assert_eq!((frame.mcus_wide, frame.mcus_tall), (2, 1));
-        assert_eq!((frame.luma_len, frame.chroma_len), (128, 128));
-        assert_eq!((frame.rgba_len, frame.min_scan_bytes), (120, 2));
+        assert_eq!((frame.plane_len(S444), frame.rgba_len), (128, 120));
 
         let frame = FrameLayout::plan(17, 16, S420, &capped(1024)).unwrap();
         assert_eq!((frame.mcus_wide, frame.mcus_tall), (2, 1));
-        assert_eq!((frame.luma_len, frame.chroma_len), (512, 128));
-        assert_eq!((frame.rgba_len, frame.min_scan_bytes), (1088, 3));
+        assert_eq!((frame.plane_len(S420), frame.plane_len(S444)), (512, 128));
     }
 
     #[test]
@@ -248,7 +259,7 @@ mod tests {
             Err(JpegError::SizeOverflow)
         );
         let fits = FrameLayout::plan_in(32768, 16383, S420, &unlimited, max).unwrap();
-        assert!(fits.luma_len as u64 <= max && fits.rgba_len as u64 <= max);
+        assert!(fits.plane_len(S420) as u64 <= max && fits.rgba_len as u64 <= max);
     }
 
     /// Exhaustive check of the size bounds under the default cap.
@@ -259,21 +270,19 @@ mod tests {
     #[test]
     fn default_cap_bounds_every_frame_sof0_can_state() {
         let limits = DecodeLimits::default();
+        let largest = Sampling { h: 4, v: 4 };
         for width in 1..=u16::MAX {
             let tallest =
                 (limits.max_pixels / usize::from(width)).min(usize::from(u16::MAX)) as u16;
-            for sampling in [S444, S420] {
-                let frame = FrameLayout::plan(width, tallest, sampling, &limits).unwrap();
-                assert!(frame.rgba_len <= 4 * limits.max_pixels, "{width}");
-                assert!(
-                    frame.luma_len <= limits.max_pixels + 15 * 65536 + 256,
-                    "{width}"
-                );
-                assert!(frame.chroma_len <= frame.luma_len, "{width}");
-                if tallest < u16::MAX {
-                    let over = FrameLayout::plan(width, tallest + 1, sampling, &limits);
-                    assert!(over.is_err(), "{width}");
-                }
+            let frame = FrameLayout::plan(width, tallest, largest, &limits).unwrap();
+            assert!(frame.rgba_len <= 4 * limits.max_pixels, "{width}");
+            assert!(
+                frame.plane_len(largest) <= limits.max_pixels + 31 * 65536 + 1024,
+                "{width}"
+            );
+            if tallest < u16::MAX {
+                let over = FrameLayout::plan(width, tallest + 1, largest, &limits);
+                assert!(over.is_err(), "{width}");
             }
         }
     }

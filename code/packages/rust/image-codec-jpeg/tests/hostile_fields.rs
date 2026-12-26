@@ -5,8 +5,9 @@
 //! CWE-190: integer overflow or wraparound.
 //! CWE-1335: incorrect bitwise shift of an integer.
 //!
-//! Every case must be an `Err` in debug builds (overflow checks on) and in
-//! release builds alike. A panic fails the test.
+//! Debug builds (overflow checks on) and release builds must behave alike,
+//! and a panic fails the test. Where libjpeg-turbo decodes such a file, so do
+//! we; the arithmetic it lets wrap, wraps here explicitly.
 
 mod support;
 
@@ -18,6 +19,11 @@ fn error_of(bytes: &[u8]) -> String {
         Ok(image) => panic!("accepted as a {}x{} image", image.width, image.height),
         Err(error) => error,
     }
+}
+
+fn decodes(bytes: &[u8], width: u32) {
+    let image = decode_jpeg(bytes).expect("libjpeg-turbo reads this");
+    assert_eq!((image.width, image.height), (width, 8));
 }
 
 /// An 8x8 frame using table set 0 with the given extra DHT segments.
@@ -32,7 +38,7 @@ fn cwe129_quant_table_id_outside_the_four_slots() {
     // 200 is the value in the report; 4 is the first index past the array.
     for qt_id in [4, 200, 255] {
         let error = error_of(&jpeg(&[dqt(0), sof0(8, 8, qt_id)], &[0]));
-        assert!(error.contains("quantization table ID"), "{qt_id}: {error}");
+        assert!(error.contains("not defined"), "{qt_id}: {error}");
     }
 }
 
@@ -46,7 +52,7 @@ fn cwe129_quant_table_id_that_no_dqt_defines() {
 fn cwe129_table_ids_in_dqt_and_dht() {
     let dqt_id_4 = jpeg(&[dqt(4), sof0(8, 8, 0)], &[0]);
     assert!(error_of(&dqt_id_4).contains("invalid table ID"));
-    for (class, id) in [(2, 0), (0, 2), (15, 15)] {
+    for (class, id) in [(2, 0), (0, 4), (15, 15)] {
         let error = error_of(&with_tables(&[dht_one(class, id, 0)], &[0]));
         assert!(error.contains("class/id"), "{class}/{id}: {error}");
     }
@@ -56,7 +62,7 @@ fn cwe129_table_ids_in_dqt_and_dht() {
 fn cwe1335_dc_category_that_overflows_a_shift() {
     // 20 panicked "attempt to shift right with overflow"; 16 panicked
     // "attempt to shift left with overflow".
-    for category in [12, 16, 17, 20, 255] {
+    for category in [16, 17, 20, 255] {
         let file = with_tables(&[dht_one(0, 0, category)], &[0; 33]);
         let error = error_of(&file);
         assert!(error.contains("DC category"), "{category}: {error}");
@@ -66,23 +72,18 @@ fn cwe1335_dc_category_that_overflows_a_shift() {
 #[test]
 fn cwe190_dc_category_15_overflows_the_amplitude_subtraction() {
     // (1i16 << 15) - 1 panicked "attempt to subtract with overflow".
-    let error = error_of(&with_tables(&[dht_one(0, 0, 15)], &[0; 2]));
-    assert!(error.contains("DC category"), "{error}");
+    for category in [12, 15] {
+        for byte in [0x00, 0x7F] {
+            decodes(&with_tables(&[dht_one(0, 0, category)], &[byte; 8]), 8);
+        }
+    }
 }
 
 #[test]
-fn cwe190_ac_category_15_reaches_the_same_subtraction() {
-    // DC symbol 0 then AC symbol "no run, 15 amplitude bits".
-    let tables = [dht_one(0, 0, 0), dht_one(1, 0, 0x0F)];
-    let error = error_of(&with_tables(&tables, &[0; 3]));
-    assert!(error.contains("AC category"), "{error}");
-}
-
-#[test]
-fn ac_sizes_above_ten_are_refused_even_in_an_unused_table() {
-    for symbol in [0x0B, 0xFB] {
-        let error = error_of(&with_tables(&[dht_one(1, 1, symbol)], &[0; 3]));
-        assert!(error.contains("AC category"), "{symbol:#04x}: {error}");
+fn cwe190_ac_sizes_up_to_15_reach_the_same_subtraction() {
+    for symbol in [0x0B, 0x0F, 0xFB, 0xFF] {
+        let tables = [dht_one(0, 0, 0), dht_one(1, 0, symbol)];
+        decodes(&with_tables(&tables, &[0; 3]), 8);
     }
 }
 
@@ -140,19 +141,11 @@ fn strip(columns: u16, amplitude_bit: u8) -> Vec<u8> {
 }
 
 #[test]
-fn cwe190_dc_predictor_overflow_in_both_directions() {
-    // 17 * 2047 = 34799, past i16 on either side.
+fn cwe190_dc_predictor_past_16_bits_wraps_as_in_libjpeg() {
+    // 16 * 2047 = 32752 fits an i16; 17 * 2047 does not, on either side.
     for amplitude_bit in [0, 1] {
-        let error = error_of(&strip(17, amplitude_bit));
-        assert!(error.contains("DC predictor"), "{amplitude_bit}: {error}");
-    }
-}
-
-#[test]
-fn dc_predictor_just_inside_the_range_still_decodes() {
-    // 16 * 2047 = 32752, the largest run of this difference that fits.
-    for amplitude_bit in [0, 1] {
-        let image = decode_jpeg(&strip(16, amplitude_bit)).expect("in range");
-        assert_eq!((image.width, image.height), (128, 8));
+        for columns in [16, 17, 40] {
+            decodes(&strip(columns, amplitude_bit), u32::from(columns) * 8);
+        }
     }
 }
