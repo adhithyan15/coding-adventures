@@ -52,6 +52,13 @@ does not write, such as `icmp` on `ptr` or an aggregate `load`, is
 `Unmodelled`, not rejected; so is an entry point that returns a pointer or an
 aggregate.
 
+An instruction that follows a terminator with no label between starts an
+implicitly numbered block, as in LLVM; nothing can branch to it. In a function
+that also writes numbered names it is `Unmodelled`.
+
+A `void @main` returns no exit status: the machine reports
+`Ub(NoExitStatus)` and does not answer 0 for the register's leftover.
+
 ## Known limits
 
 - A pointer copied byte by byte or as an integer comes back without
