@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist-test",
+    "sourceMap": true,
+    "declaration": false
+  },
+  "files": [
+    "src/index.ts", "src/errors.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/document.ts", "src/environment.ts",
+    "tests/support.ts", "tests/tree.test.ts", "tests/document.test.ts", "tests/attributes.test.ts", "tests/security.test.ts", "tests/no-capability.test.ts"
+  ],
+  "include": []
+}

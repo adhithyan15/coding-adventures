@@ -1,0 +1,7 @@
+# needs-toolchain: python
+call npm ci --prefix ../test-bootstrap --silent
+call npm run build --prefix ../test-bootstrap
+call npm ci --quiet
+python ../../../scripts/check_source_list.py .
+call npm run build
+call npm run test:coverage
