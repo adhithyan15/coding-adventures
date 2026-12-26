@@ -284,6 +284,93 @@ compatibility check across every backend. The set is intended to grow
 This is the same discipline React applies to host components and the
 JSX runtime: `<div>` doesn't change. Userland code depends on it.
 
+### 2.5 The closed node and prop roster (#23294)
+
+A layout is checked against a **closed roster**: every node tag, and every
+prop name on a node, must be listed here, or be part of the interface of
+the component a node mounts. Anything else is a compile error naming it
+and suggesting the nearest valid name. A misspelt prop was accepted before
+and its value silently dropped.
+
+**Node tags.** A tag is one of the kernel tags below; a package reference
+`pkg::P::C` (the package resolver finds it, UI34); or the name of a
+component exported by the layout's own package (UI34 §5). Anything else is
+`UnknownPrimitive`. A layout compiled on its own has no sibling components.
+
+**Props of a kernel tag.** A prop is accepted on a tag if it is in the
+tag's row, or:
+
+- the tag is not `For`, `If` or `Else`, and the prop is one of the *bound
+  style* props of UI36 (`width`, `height`, `min-width`, `max-width`,
+  `min-height`, `max-height`, `background`) or a UI28-1 state predicate
+  `state-when-<state>` (`<state>` not empty; it is matched against the
+  `.msl` state blocks, not here);
+- the node is a generic container (`Box`, `Row`, `Column`, `Stack`, `Text`,
+  `Image`, `Spacer`, `Divider`, `Icon`, `Scroll`, `HostScroll`) with an emit
+  reference whose `.mil` emit declares parameters, and the prop is named
+  after one of them (UI37). With no interface descriptor the parameters are
+  unknown, so any prop is accepted on such a node.
+
+The table is the roster. `moslayout-compiler` holds the same data in
+`NODE_ROSTER`, and its `roster_spec` test fails when the two differ.
+
+<!-- roster:begin -->
+| Tag | Own props |
+|---|---|
+| `Box` | `onClick` `onTap` `a11y-hidden` `a11y-role` `table-cell-role` |
+| `Row` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Column` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Stack` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Spacer` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Divider` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Scroll` | `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Text` | `content` `slot` `font-size` `a11y-label` `a11y-hidden` `a11y-role` `table-cell-role` `onClick` `onTap` |
+| `Image` | `source` `src` `slot` `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Icon` | `glyph` `source` `name` `aria-label` `content-description` `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `Path` | `kind` `cx` `cy` `r` `x1` `y1` `x2` `y2` |
+| `For` | `each` `as` `index` |
+| `If` | `when` |
+| `Else` | |
+| `HostInput` | `value` `placeholder` `disabled` `read-only` `auto-focus` `multiline` `max-length` `a11y-label` `font-size` `onChange` `onCommit` `onCancel` `onFocus` |
+| `HostButton` | `label` `a11y-label` `disabled` `selected` `font-size` `onClick` `onTap` |
+| `HostTable` | `a11y-label` `dir` `focusable` `font-size` `selected-row` `selected-col` `total-rows` `viewport-offset` `onViewportRows` `onViewportShift` |
+| `HostTableColGroup` | |
+| `HostTableHead` | |
+| `HostTableBody` | |
+| `HostTableFoot` | |
+| `Col` | |
+| `HostScroll` | `axis` `onClick` `onTap` `a11y-hidden` `a11y-role` |
+| `HostDialog` | `open` `modal` `title` `dismiss-on-backdrop` `onOpen` `onClose` |
+| `HostSurface` | `content` |
+| `HostCheckbox` | `checked` `disabled` `indeterminate` `label` `onToggle` |
+| `HostRadio` | `checked` `disabled` `group` `label` `value` `onSelect` |
+| `HostLink` | `href` `label` `external` `target` `onActivate` |
+| `HostTooltip` | `text` |
+| `HostNumberInput` | `value` `placeholder` `disabled` `min` `max` `step` `onChange` |
+| `HostSlider` | `value` `min` `max` `step` `disabled` `a11y-label` `onChange` `onCommit` |
+| `HostSwitch` | |
+| `HostDraggable` | `drag-key` `drag-kind` `drag-label` `drag-disabled` `disabled` `onDragStart` `onDragEnd` |
+| `HostDropTarget` | `drop-key` `accepts` `drop-disabled` `disabled` `onDrop` `onDropHover` `onDragEnter` `onDragLeave` |
+| `HostNavigationSplit` | `pane-title` `pane-width` `collapse` |
+| `HostProgressRing` | `value` `a11y-label` |
+<!-- roster:end -->
+
+A row lists what at least one emitter reads. Props an earlier spec names
+that no emitter reads are **not** in the roster, so writing one is an
+error instead of a silent drop: UI14's `direction`, `align`, `justify`,
+`wrap`, `grow`, `shrink`, `clip`, `focusable` and `connects` on layout
+containers; UI31's `edit-row`, `edit-col`, `sticky-header`, `total-height`,
+`onNavigate` and `onCellEdit` on `HostTable`; UI39's `start-angle` and
+`end-angle` (no backend draws `arc`). Each returns with its first lowering.
+Two entries are still read by no emitter: the `slot:` shorthand on `Text`
+and `Image` (write `content:` / `source:`), and the tags `HostSwitch` and
+`Scroll`, which carry no own props beyond the generic ones.
+
+**Component call sites.** The props of a `pkg::P::C` (or sibling) node must
+each be a slot or an emit of `C`'s `.mil`, in its declared spelling. The
+layout compiler cannot see that interface; the package resolver checks it
+(`UnknownSlotBinding`, UI34 §7).
+
 ---
 
 ## 3. New grammar — `If`, `For`, and expression syntax
@@ -475,6 +562,11 @@ type system.
      layout (nested `For`s included; matched exactly as written), or
   2. a slot of the component's own `.mil`, in its declared kebab-case
      spelling or its camelCase form (`display-name` / `displayName`).
+
+  The match is exact: the written word is never case-folded first, so
+  `selected-Index` or `SelectedIndex` for the slot `selected-index` is
+  `UnboundName` with a suggestion (#23294). Emitters camelCase what they
+  lower, so a case-folding check accepted names the author never declared.
 
   Anything else is the compile error `UnboundName`, naming the
   component, the bare name, the prop and the node path

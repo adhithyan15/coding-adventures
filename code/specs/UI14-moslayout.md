@@ -82,6 +82,12 @@ Platform tokens used in file names:
 The primitive vocabulary is closed. The compiler knows every primitive. Any
 identifier used in layout position that is not in this table is a compile error.
 
+> **The roster the compiler enforces is UI29 §2.5** (#23294). It supersedes
+> the tables of this section: the structural props below that no emitter
+> reads (`direction`, `align`, `justify`, `wrap`, `grow`, `shrink`, `clip`,
+> `focusable`, `connects`, `connects-scroll`) and the removed `Grid` are
+> compile errors.
+
 ### Box
 
 A rectangular container. The foundational primitive. Everything else composes
@@ -501,8 +507,11 @@ component_binding = KW_SLOT KEBAB_IDENT COLON KW_SLOT COLON KEBAB_IDENT
 5. **Valid nesting** — `Text`, `Image`, and `Spacer` are leaf nodes; they may
    not contain children. `Box`, `Row`, `Column`, and `Scroll` are containers.
    `Grid` is a self-contained leaf.
-6. **Known primitives** — only the primitives listed in §2 are valid at node
-   positions. An unknown identifier at a node position is a compile error.
+6. **Closed roster** — every node tag and prop name is checked against
+   UI29 §2.5: an unknown tag is `UnknownPrimitive`, an unknown prop on a
+   kernel tag is `UnknownProp`, each with the nearest valid name. Props of a
+   component call site are checked by the package resolver
+   (`UnknownSlotBinding`, UI34 §7). This check needs no interface.
 7. **Bound bare names** — a bare NAME prop value in a name-reference
    position (`Text ( content: hello )`) must name an enclosing `For`'s
    `as:`/`index:` binding or one of the component's slots (kebab-case or
@@ -571,7 +580,8 @@ Each backend translates the layout IR to its native layout primitives:
 | `SlotTypeMismatch` | Slot type incompatible with primitive | `Text node at line 6 requires a text slot, but 'total-rows' is number` |
 | `DuplicatePart` | Two nodes share a part name | `Duplicate part name 'label' at line 15` |
 | `LeafHasChildren` | Children inside Text, Image, or Spacer | `Text is a leaf node and cannot have children at line 9` |
-| `UnknownPrimitive` | Unknown identifier in node position | `Unknown primitive 'Divider' at line 20 — valid primitives are: Box, Row, Column, Text, Image, Spacer, Scroll, Grid` |
+| `UnknownPrimitive` | Node tag that is no kernel tag, `pkg::P::C` or sibling component | ``UnknownPrimitive: `Card` layout: unknown node `Txet` at Column[root] > Txet#1 — no kernel primitive or component of this package has that name (another package's component is written `pkg::name::Component`); did you mean `Text`?`` |
+| `UnknownProp` | Prop not in the tag's UI29 §2.5 row | ``UnknownProp: `Card` layout: `Text` has no prop `contnet` in `Text ( contnet: … )` at Column[root] > Text#1; did you mean `content`?`` |
 | `UnknownComponent` | Component reference not in library | `Component 'FormulaBar' not found in component library at line 25` |
 | `MalformedInterface` | The interface descriptor handed to `validate` is not JSON, or lacks a `slots` or `emits` array, or has a slot or emit without a string `name`. Validation stops: with no trustworthy slot set, nothing can be checked (#22282). Passing no descriptor at all (`None`) still skips interface validation on purpose. | ``MalformedInterface: the interface descriptor is not a valid mosmodel descriptor (missing field `emits` at line 1 column 14); refusing to validate against it`` |
 

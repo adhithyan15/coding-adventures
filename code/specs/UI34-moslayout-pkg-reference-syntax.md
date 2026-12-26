@@ -646,6 +646,7 @@ The resolver surfaces precise, fixable errors:
 | `CircularPackageReference { cycle }` | `pkg::A::X → pkg::B::Y → pkg::A::X` | Refactor the cycle out; package graphs must be DAGs. |
 | `BudgetExceeded(BudgetExceeded { limit, max, mount_chain })` | The composed tree passed `max_depth` levels, `max_nodes` nodes, `max_components` components or `max_bytes` bytes, or substitution nested an expression too deeply (§5.1.1) | Find the component in `mount_chain` that nests or repeats without bound. If the layout is trusted and really this large, raise the limit with `with_budget`. |
 | `SlotBindingMissing { package, component, slot }` | Call site did not supply a required slot | Bind the slot at the call site, or give it a default in the component's `.mil` (`slot x : text = "" ;`). |
+| `UnknownSlotBinding { consumer, package, component, prop, call_site, suggestion }` | A call-site prop names no slot or emit of the component (#23294) | Use the declared name (the message suggests the nearest), or add the slot or emit to the component's `.mil`. |
 | `UndeclaredPackageReference { consumer, package, component, call_site, manifest_path, found_version }` | `pkg::P::C` names a package that is neither the referencing package nor in its `mosaic-package.toml` `[dependencies]` | Add `P = "<version>"` to `[dependencies]` in the named manifest (mosaic-package-publishing-v1 §10 Phase 1b). |
 
 Each error carries the source span of the offending `pkg::` reference
@@ -758,8 +759,9 @@ How it behaves:
 - **Bindings.** Only call-site props that name a declared slot or emit
   become bindings. Inside a `For`, a bare name that matches the loop's
   binding is the loop variable and is not rewritten (UI29 §3.4, "For
-  wins"). Reporting a call-site prop that names nothing is F2
-  (`UnknownSlotBinding`).
+  wins"). A call-site prop that names no slot and no emit of the mounted
+  component is `UnknownSlotBinding` (#23294), naming the prop, the call
+  site and the nearest declared name. It was silently dropped before.
 - **Every error.** Every missing slot at every call site is reported in one
   `Multiple` error, up to 100 of them, followed by "… and N more". The
   callee-scope errors of one component have the same cap, and an error
