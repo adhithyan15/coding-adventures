@@ -129,7 +129,7 @@ class CompatExpectation<T = unknown> {
   private calls(): unknown[][] {
     const fn = this.actual as Partial<MockFn<unknown[], unknown>>;
     if (typeof fn !== "function" || !fn.mock || !Array.isArray(fn.mock.calls)) {
-      throw new AssertionError("expected a mock function created via vi.fn / vi.spyOn", this.actual);
+      throw new AssertionError("expected a mock function created via vi.fn", this.actual);
     }
     return fn.mock.calls;
   }
@@ -250,21 +250,6 @@ expectImpl.objectContaining = (expected: Record<string, unknown>): AsymmetricMat
 
 export const expect = expectImpl;
 
-function spyOn<T extends object, K extends keyof T>(
-  target: T,
-  methodName: K,
-): MockFn<unknown[], unknown> {
-  const original = target[methodName];
-  if (typeof original !== "function") {
-    throw new TypeError(`Cannot spy on non-function property ${String(methodName)}`);
-  }
-  const spy = baseVi.fn((...args: unknown[]) =>
-    (original as (...a: unknown[]) => unknown).apply(target, args),
-  );
-  (target as Record<PropertyKey, unknown>)[methodName] = spy;
-  return spy;
-}
-
 async function waitFor<T>(
   callback: () => T | Promise<T>,
   options: { timeout?: number; interval?: number } = {},
@@ -288,6 +273,5 @@ async function waitFor<T>(
 
 export const vi = {
   fn: baseVi.fn,
-  spyOn,
   waitFor,
 };

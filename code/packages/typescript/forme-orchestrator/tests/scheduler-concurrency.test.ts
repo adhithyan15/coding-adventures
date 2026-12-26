@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "./test-helpers.js";
 import { KERNEL_API_VERSION, Kinds, streamOf } from "@coding-adventures/forme-types";
 import {
   createCancellationTokenSource,
+  type CancellationToken,
   defineStage,
   silentLogger,
 } from "@coding-adventures/forme-stage";
@@ -124,6 +125,30 @@ function controllableCache(): {
       missFollowing = false;
     },
   };
+}
+
+/**
+ * A caller's cancellation token whose abort signal is a recording stand-in.
+ * Every member forwards to `real`, so the token behaves identically.
+ */
+function recordingToken(real: CancellationToken) {
+  const added = vi.fn((...args: Parameters<AbortSignal["addEventListener"]>) =>
+    real.signal.addEventListener(...args));
+  const removed = vi.fn((...args: Parameters<AbortSignal["removeEventListener"]>) =>
+    real.signal.removeEventListener(...args));
+  const signal = {
+    get aborted() { return real.signal.aborted; },
+    addEventListener: added,
+    removeEventListener: removed,
+  } as unknown as AbortSignal;
+  const token: CancellationToken = {
+    get cancelled() { return real.cancelled; },
+    get reason() { return real.reason; },
+    throwIfCancelled: () => real.throwIfCancelled(),
+    onCancel: handler => real.onCancel(handler),
+    signal,
+  };
+  return { token, added, removed };
 }
 
 describe("concurrent scheduler", () => {
@@ -631,8 +656,9 @@ describe("concurrent scheduler", () => {
 
   it("removes the caller-token listener after success and init failure", async () => {
     const cancellation = createCancellationTokenSource();
-    const added = vi.spyOn(cancellation.token.signal, "addEventListener");
-    const removed = vi.spyOn(cancellation.token.signal, "removeEventListener");
+    // The orchestrator only sees the token it is handed, so hand it one whose
+    // signal records each listener and forwards to the real signal.
+    const { token, added, removed } = recordingToken(cancellation.token);
     const success = defineStage({
       name: "@test/listener-success",
       version: "0.1.0",
@@ -665,10 +691,10 @@ describe("concurrent scheduler", () => {
     ], 1));
 
     expect((await orchestrator.runOnce(successfulPipeline, {
-      cancellation: cancellation.token,
+      cancellation: token,
     })).outcome).toBe("success");
     expect((await orchestrator.runOnce(failingPipeline, {
-      cancellation: cancellation.token,
+      cancellation: token,
     })).outcome).toBe("failed");
 
     const abortAdds = added.mock.calls.filter(([type]) => type === "abort");

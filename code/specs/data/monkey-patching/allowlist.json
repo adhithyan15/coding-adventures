@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 706,
+    "tracked-follow-up": 704,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -2616,20 +2616,6 @@
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "JS1 seed (CI-S16 phase 1): prototype write on a class this file does not declare; migrate to an injected collaborator (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/forme-orchestrator/tests/scheduler-concurrency.test.ts::JS3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/forme-orchestrator/tests/test-helpers.ts::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
     },
     {
