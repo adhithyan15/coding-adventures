@@ -5,7 +5,9 @@
 //! never copied and the handler never installed. So it is refused, with the
 //! closest name when one is close.
 
-use mosaic_package_manifest::{parse, BACKENDS};
+use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
+use coding_adventures_test_bootstrap::Verdict;
+use mosaic_package_manifest::{parse, ManifestError, BACKENDS};
 
 /// A valid manifest with `tail` appended.
 fn manifest(tail: &str) -> String {
@@ -109,4 +111,46 @@ fn a_backend_name_is_exact() {
             assert!(parse(&source).is_err(), "{table} {wrong:?}");
         }
     }
+}
+
+/// Any string that is not on the roster is refused in every site, and a
+/// suggestion, when there is one, is a name the site accepts.
+#[test]
+fn property_only_roster_names_pass() {
+    let verdict = check_property(
+        0x0062_6163_6b65_6e64,
+        &PbtOptions {
+            num_tests: 2_000,
+            ..PbtOptions::default()
+        },
+        |rng| {
+            // A roster name with up to two letters changed or added.
+            let base = BACKENDS[rng.bounded(BACKENDS.len() as u64) as usize];
+            let mut name: Vec<char> = base.chars().collect();
+            for _ in 0..=rng.bounded(2) {
+                let letter = char::from(b'a' + rng.bounded(26) as u8);
+                let at = rng.bounded(name.len() as u64 + 1) as usize;
+                if at == name.len() || rng.bounded(2) == 0 {
+                    name.insert(at, letter);
+                } else {
+                    name[at] = letter;
+                }
+            }
+            Ok(name.into_iter().collect::<String>())
+        },
+        |name| {
+            BACKENDS.contains(&name.as_str())
+                || sites(name).iter().all(|(_, source)| {
+                    matches!(
+                        parse(source),
+                        Err(ManifestError::UnknownBackend { suggestion, .. })
+                            if suggestion.as_deref().is_none_or(|s| {
+                                BACKENDS.contains(&s) || s == "compose-android"
+                            })
+                    )
+                })
+        },
+        |name, _| (name, 0),
+    );
+    assert_eq!(verdict, Verdict::Pass);
 }
