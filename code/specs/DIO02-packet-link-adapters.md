@@ -25,7 +25,8 @@ L2 adapters from a packet source to `PacketLink`. Crate name per adapter
 3. `PacketStream` is only valid over a transport that keeps order and does not
    lose packets silently. Over `Delivery::Unacked` it must be an explicit choice
    (`PacketStream::new_lossy`), so nobody gets a "stream" with holes by
-   accident.
+   accident. Built in `device-link`: `PacketStream::new` refuses such a link and
+   returns it as `LossyTransport`.
 4. Types, errors and lifecycle are those of DIO00; an adapter adds no error
    variants, mapping its own to `LinkError`.
 

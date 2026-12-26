@@ -1,0 +1,22 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/device-link",
+  "source_digest": "3b63e9a45ca47a0bcd1bec5dd23b7886e55fa313efe12a40e8ec7fc0986bed70",
+  "manifest_digest": "723030fc5a6d4ae2d912b9fd15881eeb647b1e22a1afacf474299c582b2ccf89",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "at_least",
+      "signature": "pub fn at_least(self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "nothing_sent",
+      "signature": "pub fn nothing_sent(error: LinkError) -> Self",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

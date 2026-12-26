@@ -5749,6 +5749,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "command-stream"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+]
+
+[[package]]
 name = "commonmark"
 version = "0.1.0"
 dependencies = [
@@ -6438,8 +6446,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-capabilities"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "device-driver-framework"
 version = "0.1.0"
+
+[[package]]
+name = "device-identity"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "usb-wire",
+]
+
+[[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "device-link",
+ "fault-plan",
+ "mono-clock",
+]
 
 [[package]]
 name = "device-physics"
@@ -7000,6 +7033,14 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fault-plan"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "rng",
+]
 
 [[package]]
 name = "feature-normalization"
@@ -16809,6 +16850,14 @@ dependencies = [
 [[package]]
 name = "url-parser"
 version = "0.2.0"
+
+[[package]]
+name = "usb-wire"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+]
 
 [[package]]
 name = "utf-8"

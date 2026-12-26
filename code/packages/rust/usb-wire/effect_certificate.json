@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/usb-wire",
+  "source_digest": "50794978ed05da1350a6a654771c4bee880ea640b40d92ae44c15abadd66b4db",
+  "manifest_digest": "1ebee7b1bafe64e190ad1ff8a871fd317770c2fb95697333cce0af0ac3f7e7b4",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

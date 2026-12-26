@@ -36,7 +36,8 @@ dependency on a USB crate becomes a burden, the function moves, not forks.
 ## API
 
 ```rust
-/// UTF-8, at most 128 bytes, control characters rejected.
+/// UTF-8, at most 128 bytes; no control or invisible direction characters.
+/// `Debug` writes "<text>" and there is no `Display`: `as_str()` reads it.
 pub struct BoundedText(/* private */);
 pub enum DeviceAddress {                 // opaque to drivers
     Usb { bus_path: BoundedText }, Net { host: BoundedText, port: u16 },
@@ -62,10 +63,21 @@ pub struct DeviceIdentity {
 pub struct DeviceId1284 { pub manufacturer: Option<String>, pub model: Option<String>,
     pub command_sets: Vec<String>, pub fields: Vec<(String, String)>,
     pub serial: Option<Redacted>,
-    pub truncated: bool }               // set by a transport that received less than announced
-/// Parses the `KEY:VALUE;` text, without any transport framing.
+    pub truncated: bool,                // the text was cut, or a limit dropped part
+    /* private: what the whole ID showed must not be kept */ }
+/// Parses `KEY:VALUE;` text, without framing, that is known to be all of it.
 pub fn parse_device_id(text: &[u8]) -> Result<DeviceId1284, IdError>;
+/// The same for text the transport knows was cut.
+pub fn parse_truncated_device_id(text: &[u8]) -> Result<DeviceId1284, IdError>;
+/// A `GET_DEVICE_ID` response: 2-byte big-endian length, then the text.
+pub fn parse_device_id_response(response: &[u8]) -> Result<DeviceId1284, IdError>;
 pub enum IdError { TooLong, Malformed }
+
+pub trait KeyedHash { fn keyed_hash(&self, message: &[u8]) -> Option<[u8; 32]>; }
+pub struct DeviceFingerprint(/* [u8; 32] */);   // bytes(); Debug writes "<redacted>"
+impl DeviceIdentity {
+    pub fn fingerprint(&self, key: &dyn KeyedHash) -> Option<DeviceFingerprint>;
+}
 ```
 
 ## Parsing rules
@@ -79,41 +91,115 @@ with an empty key is `Malformed` (ignored if the text is truncated). Padding
 (spaces, NULs, other controls, a BOM) is removed from both ends of keys and
 values. `IdError` holds no input bytes.
 
-## Serial numbers
+**Any cut must be reported**, including an announced length that is shorter
+than what arrived. A transport with a length-framed response gives all of it to
+`parse_device_id_response`: a length that promises more, or less (NUL padding
+apart), than arrived marks the result truncated (also when it ends inside a
+key), and serial numbers and unknown
+values are looked for in everything received. Other text known to be short goes
+to `parse_truncated_device_id`. Slicing by the announced length and calling
+`parse_device_id` is wrong: half a serial then passes for a whole one. Setting
+`truncated` afterwards withholds nothing.
 
-Text is compared in canonical form: letters and digits only, upper case. A
-serial key is one whose canonical form contains `SERIAL` or is `SN`, `SER`,
-`SERN`, `SERNUM`, `SERNO`, `CSN` or `USN`. Its value goes into `serial` (cut to
-`BoundedText`'s limit) and appears in `fields` as `<redacted>`. A serial of at
-least four canonical characters is also withheld wherever else it appears:
-`manufacturer` and `model` become `None`, matching command sets are dropped,
-matching field keys and values become `<redacted>`. `Debug` of
-`DeviceIdentity` and `DeviceId1284` checks every text field and the address
-again (the fields are public) and never prints the UUID.
+When the text is truncated for any reason, the last pair kept is withheld: it
+may be half a name, or half a serial number that matches nothing. So no serial
+(and no fingerprint from one) comes from a cut pair. If that pair is under a
+serial or unknown key, its value counts from one character, and if none of it
+arrived, all typed text is withheld.
 
-Limits: a serial that is under no serial key cannot be recognised; a standalone
-`BoundedText` or `DeviceAddress` does not know it holds one.
+## Serial numbers: fail closed
+
+A serial number names one unit. A device may send it under any key or inside
+its product name, so redaction must not rely on the key.
+
+**Formatting** (`Debug`, `Display`, errors) holds no device-supplied text:
+only counts, presence, USB vendor and product numbers, the port and the mode.
+
+**Canonical form** is letters and digits only, upper case, with full-width,
+mathematical letters and digits, and superscript, subscript and circled
+digits made plain first. Punctuation is never made plain: pairs are separated
+only by the ASCII `:` and `;` of the text as sent. A serial key is one
+whose canonical form contains `SERIAL` or is `SN`, `SER`, `SERN`, `SERNUM`,
+`SERNO`, `CSN` or `USN`. The first non-empty value under one goes into `serial`
+(cut to `BoundedText`'s limit).
+
+**Typed text** (`manufacturer`, `model`, command sets, field keys and values,
+and an identity's make, model and command sets) is withheld when it:
+
+1. holds a serial of at least four canonical characters, or the first four
+   characters of one (a shortened copy) or the last four (as labels often do);
+2. holds a value sent under a key that is none of: a serial key, a name key
+   (`MFG`, `MANUFACTURER`, `MDL`, `MODEL`, `CMD`, `COMMAND SET`, `CLS`,
+   `CLASS`) or a description key (`DES`, `DESCRIPTION`, `CID`,
+   `COMPATIBLEID`), in case it is a serial spelled another way;
+3. has a word (run of letters and digits) with 6 digits in a row, or with 5
+   digits in 8 or more characters;
+4. is in the last pair of a truncated text.
+
+`fields` keeps values of name keys only; all others read `<redacted>`. A value
+that is withheld makes its field absent; a later duplicate key does not stand
+in for it. More than 32 serials, serial endings or unknown values withholds
+everything. `apply_device_id` checks text the identity already held, and the
+new text, against the identity's serial and everything the parsed ID showed
+(rules 1 to 3, every serial key and unknown value, not only the first serial).
+Unknown values are not remembered between one ID and the next.
+
+This is deliberately eager: a product name shaped like a serial is lost, and a
+driver then matches on USB numbers. **What remains:** a serial under no serial
+or unknown key and not shaped as in rule 3 (short, mostly letters, or digits
+split into short groups), a copy from the middle of a serial, and a copy in
+lookalike characters that are not made plain (other scripts' letters or digits,
+compatibility forms outside the list above) can stay in typed text. It is never formatted; a caller that stores or sends typed text
+must treat it as private.
+
+## Fingerprint
+
+For `device-link`'s binding (DIO00). The application injects a keyed MAC (for
+example HMAC-SHA-256 with a secret key of at least 128 bits); the crate holds no
+key and draws no randomness. An unkeyed or publicly salted hash is not enough:
+serial numbers can be enumerated.
+
+The message is a domain tag, a kind, the USB vendor (serial only; the product
+number changes with the device's mode) and one identifier: the serial, else a
+non-zero UUID, else a BLE id. `None` when none is usable; a serial is not
+usable if it is over 124 bytes (it may have been cut), holds U+FFFD, or has
+fewer than two different letters or digits. A host name or port path names a
+place, not a unit. The same unit found through sources that learn different
+identifiers gets different fingerprints.
+
+## Budget
+
+Every loop is over a capped amount, so work does not depend on what a device or
+caller put in: parsing refuses over 65,535 bytes; `cut` reads at most 4,096;
+`apply_device_id` reads at most 32 command sets and cuts each; formatting reads
+no text. The step budget (1,000,000 per 4 KiB case) follows from these caps: it
+is not counted at run time. Heap use is measured by the tests.
 
 ## Fake
 
-None needed: pure data. Tests build identities and ID strings directly.
+None needed: pure data. Tests build identities and ID strings directly, and
+inject a fake `KeyedHash` that can fail.
 
 ## Properties
 
 | ID | Property | Mutant it kills |
 |---|---|---|
 | DV-P1 | `parse_device_id(format(id)) == id` for every valid id | splits a value on the second `:` |
-| DV-P2 | any input returns, within 64 KiB of allocation | allocates from a count in the input |
-| DV-P3 | `Debug` and `Display` of any identity or parsed id never contain the serial, over generated serials with padding, mixed case, separators and UTF-16 | derives `Debug` on `Redacted`, or keeps `SN` in `fields` |
-| DV-P4 | `BoundedText` never holds a control character or more than 128 bytes | checks characters instead of bytes |
+| DV-P2 | any input returns, keeping a bounded amount | keeps every part |
+| DV-P3 | no formatted output holds a serial, under any key | derives `Debug` over the fields |
+| DV-P4 | `BoundedText` never holds a control character or more than 128 bytes | counts characters instead of bytes |
+| DV-P5 | typed text does not hold a serial, keyed anyhow, whole or cut | takes the model as sent |
+| DV-P6 | work and heap are bounded by the caps, not the input | copies or reads everything given |
+| DV-P7 | a fingerprint depends on the injected key and the unit, and does not print | ignores the key, or hashes only the kind of device |
 
 ## Test plan, fuzz, hostile, proofs, coverage
 
-- Unit tests per rule above, including the hardware-verified string
-  `MFG:Brother;CMD:PT-CBP;MDL:QL-800;CLS:PRINTER;CID:Brother LabelPrinter TypeE1;`.
-- E4: `parse_device_id` and `BoundedText` construction; 100,000 cases, 4 KiB
-  input, 1 MiB heap, 1,000,000 steps.
+- Unit tests per rule above, including a typical printer string
+  `MFG:Acme;CMD:ACME-RASTER;MDL:LP-800;CLS:PRINTER;CID:Acme Label Printer;`.
+- E4: parsing (whole, truncated and framed), applying, fingerprinting and `BoundedText`
+  construction; 100,000 cases, 4 KiB input, 1 MiB heap.
 - Hostile: no `;`; 33 fields; 257-byte field; only separators; non-UTF-8 and
-  control bytes; serial key repeated.
+  control bytes; duplicate keys; lookalike and zero-width spellings; oversized
+  public fields.
 - Proofs: none; the mapping is `not-yet-provable` (byte-string loops).
-- Coverage 95%.
+- Coverage 95% of branches.

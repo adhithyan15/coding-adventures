@@ -274,7 +274,7 @@ assert handling, assert recovery):
 | `SecretStore` | every `SecretError`; value lost (reinstall); save acknowledged but not kept |
 | `JournalStore` | every `JournalError`; torn tail; crash between any two records; `replace` failing half way; a log from a newer version |
 | `Clock`/`WallClock`/`Entropy` | clock stalls; wall clock unset, wrong, stepping backwards; entropy unavailable |
-| `HardwareFacts` | permission not yet given; a device vanishing between two reads; malformed descriptors (already fuzzed in `usb-wire`) |
+| `HardwareFacts` | permission not yet given; a device vanishing between two reads; malformed descriptors (already fuzzed in `usb-wire`); a failed authenticator, network or form-factor probe, which must give `Unknown`, never `Absent` or a guessed value ([PRN33](PRN33-device-capabilities.md)) |
 
 ## 6. The execution model: sans-IO machines
 
@@ -504,9 +504,11 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   unchanged. The HTTP suite needs a server offering the paths documented on
   `conformance::http`. The suites have run against the fakes only: no real
   adapter exists yet.
-* **Open for Phase 3:** `Connector` has no identity method. The fake shows a
-  swapped device through a greeting byte; §11.1's "printer identity binding, in
-  `Connector`" needs that trait extended.
+* **Connector identity:** `Connector` has no identity method and needs none.
+  `device-link`'s `BoundConnector` wraps any `Connector` whose links implement
+  `Identified`, and answers another or a nameless device with
+  `ConnectError::IdentityChanged` (§11.1, DIO00 rule 9). The `device-link` fake
+  injects that error, and an unannounced swap (`LinkEffect::OtherDevice`).
 * **`mosaic-app-runtime`: not used.** Its trait is a UI view-model protocol
   (props, render revisions, UI events, colour scheme), needs `std` and
   `serde_json`, and passes no time in. Only its JSON-safe effect id limit

@@ -1,0 +1,12 @@
+[package]
+name = "usb-wire"
+version = "0.1.0"
+edition = "2021"
+description = "Bounded, no_std parsing of USB descriptors, SETUP packets and the printer class device id"
+license = "MIT"
+
+[dependencies]
+command-stream = { path = "../command-stream" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

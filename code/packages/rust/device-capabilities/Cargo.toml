@@ -1,0 +1,9 @@
+[package]
+name = "device-capabilities"
+version = "0.1.0"
+edition = "2021"
+description = "Typed facts about what a phone, tablet, desktop or browser can do, with camera grading"
+license = "MIT"
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

@@ -3,7 +3,9 @@
 Parent: [PRN00](PRN00-composable-print-stack.md). Builds on D12. Related:
 [USB01](USB01-usb-host-macos.md)–[USB07](USB07-usb-hcd-bare-metal.md).
 
-Status: **build** (wave A, needed for milestone 1).
+Status: **build** (wave A, needed for milestone 1). The byte layouts and their
+parsers are built in `usb-wire`; `usb-host-core` (types and traits) is
+specified here and not yet built.
 
 ## Purpose and layer
 
@@ -205,12 +207,12 @@ normative.
 
 ## Descriptor parsers
 
-```rust
-pub fn parse_device(bytes: &[u8]) -> Result<DeviceDescriptor, DescriptorError>;
-pub fn parse_configuration(bytes: &[u8]) -> Result<ConfigurationDescriptor, DescriptorError>;
-pub fn parse_string(bytes: &[u8]) -> Result<String, DescriptorError>;   // UTF-16LE, lossy
-pub fn configuration_total_length(header: &[u8; 9]) -> Result<u16, DescriptorError>;
+Two crates share this job. **`usb-wire`** owns bytes: layouts written as
+[`command-stream`](BIN00-command-stream.md) schemas and the functions below.
+**`usb-host-core`** owns the typed values the traits use, built from what
+`usb-wire` returns:
 
+```rust
 pub struct DeviceDescriptor { bcd_usb, class, subclass, protocol, max_packet_size0,
     vendor_id, product_id, bcd_device, manufacturer_index, product_index,
     serial_index, num_configurations }
@@ -220,23 +222,75 @@ pub struct InterfaceDescriptor { pub number: u8, pub alternate: u8, pub class: u
 pub struct EndpointDescriptor { pub address: EndpointAddress, pub transfer: TransferType,
     pub max_packet_size: u16, pub interval: u8 }
 pub enum TransferType { Control, Isochronous, Bulk, Interrupt }
-
-pub enum DescriptorError { Truncated, BadLength, WrongType, TooMany, TooLong,
-    DuplicateEndpoint, BadEndpoint, BadString }
 ```
+
+`DescriptorError` in `UsbError::Descriptor` is `command_stream::Error`: a byte
+offset and a closed `ErrorKind`, never input bytes. `usb-host-core` re-exports
+`usb-wire`'s `SetupPacket` and `configuration_total_length`.
+
+### The `usb-wire` API contract
+
+`no_std + alloc`, `#![forbid(unsafe_code)]`, depends only on `command-stream`,
+capabilities `[]`. Every function is total: any input returns a value or a
+typed error, with no panic, no recursion and no unbounded loop.
+
+```rust
+pub fn configuration_total_length(header: &[u8; 9]) -> Result<u16, Error>;
+pub fn parse_configuration(buffer: &[u8]) -> Result<Tree<'_>, Error>;
+pub fn parse_configuration_tolerant(buffer: &[u8]) -> Result<Tree<'_>, Error>;
+pub fn parse_other_speed(buffer: &[u8]) -> Result<Tree<'_>, Error>;
+pub fn parse_bos(bytes: &[u8]) -> Result<Tree<'_>, Error>;
+pub fn parse_string(bytes: &[u8]) -> Result<DescriptorString, Error>;
+pub fn parse_device_id_response(response: &[u8]) -> Result<DeviceId, IdError>;   // USB03
+pub fn parse_device_id_text(body: &[u8], truncated: bool) -> Result<DeviceId, IdError>;
+pub fn is_serial_key(key: &str) -> bool;
+pub struct SetupPacket { .. }   // as above, plus parse(&[u8]), get_descriptor, get_device_id
+// descriptors::{DEVICE, QUALIFIER, BOS_HEADER, ..}: Record; {BOS, CONFIGURATION,
+// OTHER_SPEED, TOLERANT}: Schema (parse -> Tree, encode, describe). SETUP: Record.
+```
+
+- **Trees.** A `Tree` holds the records. A BOS container ID or a vendor's own
+  record can identify one unit, so its `Debug` is a listing that shows byte
+  runs by length only; `expose()` returns the records with their bytes.
+- **Configurations.** Bytes past `wTotalLength` are ignored; fewer bytes than
+  it says is `Truncated`. The tree lists the records in input order, the
+  configuration first, each with its depth and parent. Unknown (class
+  specific) records are kept as opaque bytes. The `CONFIGURATION`,
+  `OTHER_SPEED` and `TOLERANT` schemas describe the layout for listing and
+  encoding: they want exactly `wTotalLength` bytes and do not apply the
+  interface limit, so untrusted bytes go through the functions.
+- **Strict and tolerant.** The strict functions check `bNumInterfaces` and
+  `bNumEndpoints` and refuse two descriptors for one (interface, alternate).
+  The tolerant one does neither, for devices that miscount. Both check every
+  length and field, and endpoint uniqueness.
+- **Field checks beyond the standard's lengths**, in both modes:
+  `bMaxPacketSize0` is 8, 9, 16, 32 or 64; `bNumConfigurations` is not 0;
+  reserved bits of the configuration and endpoint attributes and address are
+  as USB 2.0 says. A device that breaks them is refused.
+- **Device and qualifier** descriptors are exactly their standard length
+  (`DEVICE.parse_exact`, `QUALIFIER.parse_exact`).
+- **BOS** (`parse_bos`) is exactly `wTotalLength` bytes and holds device
+  capabilities only; anything else is `WrongType`.
+- **Strings.** `bytes` is exactly the descriptor: `bLength` equals its length
+  and is even. UTF-16LE, lone surrogates become U+FFFD. The result is a
+  `DescriptorString`, whose `Debug` shows only a length; `expose()` reads it.
+  String 0 (language ids) comes back as the same code units.
+- **Device ids.** The framing and limits are USB03's. `DeviceId` redacts
+  serial numbers in `Debug`; `pairs()` and `get()` return them to the caller.
+  `IdError` is `TooShort`, `BadLength`, `BadText` or `TooLong` (over 65,535
+  bytes of text) and holds no input bytes.
 
 | Limit | Value |
 |---|---|
 | configuration total length | 9..=4096 |
-| descriptors walked | 256 |
-| interfaces x alternates | 64 |
+| descriptors walked | 256 (BOS: 64) |
+| interface descriptors (interfaces x alternates) | 64 |
 | endpoints per alternate | 30 |
 
-The walk advances by `bLength`. `bLength < 2`, or past the end, is `BadLength`
-(so it cannot loop). Unknown descriptor types (class specific) are skipped. An
-endpoint before any interface, endpoint number 0, max packet size 0, or two
-equal addresses in one alternate is an error. `wTotalLength` larger than the
-buffer is `Truncated`; bytes past it are ignored.
+The walk advances by `bLength`. `bLength < 2` is `BadLength` (so it cannot
+loop); past the end it is `Truncated`. An endpoint before any interface,
+endpoint number 0, max packet size 0, or two equal addresses in one alternate
+is an error.
 
 ## Evidence
 
@@ -251,12 +305,17 @@ buffer is `Truncated`; bytes past it are ignored.
 | UC-P7 | replaying tracker events over the previous set yields the new snapshot | attach emitted before detach for a re-enumerated device |
 | UC-P8 | `valid_in_length` is true exactly for non-zero multiples | accepts 0 |
 
-- E4 fuzz (semantic / black-box-uninstrumented): `parse_device`,
-  `parse_configuration`, `parse_string`, and `DeviceTracker` snapshot sequences;
-  100,000 cases each in the BUILD, longer runs local.
+UC-P1 to UC-P6 are tested in `usb-wire`; UC-P7 and UC-P8 belong to
+`usb-host-core`.
+
+- E4 fuzz (semantic / black-box-uninstrumented): in `usb-wire`, the tree
+  schemas and parsers in one target and the records, strings, SETUP and device
+  ids in another, 100,000 mutated inputs each in the release BUILD step (10,000
+  in debug) under a heap budget; in `usb-host-core`, `DeviceTracker` snapshot
+  sequences.
 - Hostile inputs: `bLength` 0 and 1, `wTotalLength` 0 and 65535, odd string
-  length, lone surrogates, 1000 interfaces, zero max packet size, 10,000-entry
-  snapshot.
+  length, lone surrogates, too many interfaces, zero max packet size,
+  10,000-entry snapshot.
 - SAT/Warrant candidates: setup packet pack/unpack, endpoint address split,
   attribute bits to `TransferType`, fixed-offset field extraction,
   `valid_in_length` over `u16`. Fallback label: `proved-over-model`; the

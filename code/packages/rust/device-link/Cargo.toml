@@ -1,0 +1,21 @@
+[package]
+name = "device-link"
+version = "0.1.0"
+edition = "2021"
+description = "Byte and packet links to one device, with deadlines, connection epochs and a faulty fake"
+license = "MIT"
+
+[features]
+default = []
+# The faulty in-memory links of DIO00 part B.
+fake = ["dep:fault-plan", "mono-clock/sim"]
+
+[dependencies]
+mono-clock = { path = "../mono-clock" }
+fault-plan = { path = "../fault-plan", optional = true }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The crate's own tests always need the fake, so `cargo test -p device-link` can never
+# silently compile them out.
+device-link = { path = ".", features = ["fake"] }
