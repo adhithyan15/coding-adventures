@@ -1525,40 +1525,40 @@ jobs:
           # B06 Phase 0: every tracked Cargo manifest contributes to one exact,
           # monotone inventory. New names fail, and removed names must leave the
           # allowlist in the same change so an old crate cannot silently return.
-          python3 code/scripts/third_party_dependency_policy.py check --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --base-ref origin/main
           # The npm lane applies the same contract to dependencies,
           # devDependencies, peerDependencies and optionalDependencies. Only
           # path edges resolving to tracked in-repository manifests are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
           # Executable npm acquisition in workflows, build scripts, shell
           # entrypoints and package scripts has its own exact monotone set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
           # Python build, runtime, optional and dependency-group declarations
           # are normalized by distribution name. Only explicit tracked uv
           # path/workspace sources are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
           # Ad-hoc pip, pipx and uv tool acquisition in automation and package
           # scripts has a separate exact monotone package-name set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
           # Ruby Gemfiles and gemspecs are parsed as data, never executed. Only
           # literal path edges whose target gemspec declares the same name are
           # local; every remaining gem name belongs to the monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
           # Go requirements are local only through a tracked replacement whose
           # target module declares the same path. Executable Go acquisition in
           # automation and go:generate directives is frozen separately.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
           # Mix dependencies are local only through tracked path targets with
           # matching app identities. Ad-hoc Mix installers are frozen in their
           # own currently-empty monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
           # Gradle scripts and version catalogs are parsed as data, never run.
           # Only literal group:name coordinates and plugin ids are accepted;
           # in-repository com.codingadventures coordinates and includeBuild
           # edges are local. B06a: the name set may only shrink.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
           # B06b: the per-manifest ratchet for legacy JavaScript test tooling
           # (vitest, jsdom, @testing-library/*, jest). One shard per manifest

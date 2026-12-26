@@ -314,6 +314,11 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
              "[patch] redirects"),
             ("Cargo.toml", '[replace]\n', "[replace] redirects"),
             (".cargo/config.toml", 'paths = ["library"]\n', "redirects crate sources"),
+            # Cargo reads these names on case-insensitive file systems
+            # (macOS, Windows), so the check must find them on Linux too.
+            (".cargo/Config.toml", 'paths = ["library"]\n', "redirects crate sources"),
+            (".Cargo/config.toml", 'paths = ["library"]\n', "redirects crate sources"),
+            ("sub/.CARGO/CONFIG", 'paths = ["library"]\n', "redirects crate sources"),
             ("old/Cargo.toml", self.LIBRARY + '[build_dependencies]\noracle = "1"\n',
              "legacy table build_dependencies"),
         ):

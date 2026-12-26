@@ -652,12 +652,23 @@ true.
 - What would blind that check also fails: any tracked symlink (Cargo and the
   checker could disagree about where a path leads), an excepted name in
   `[workspace.dependencies]`, `[patch]` or `[replace]`, a tracked
-  `.cargo/config` that redirects sources, and the legacy `dev_dependencies` /
-  `build_dependencies` spellings.
+  `.cargo/config` that redirects sources (matched without regard to case,
+  because Cargo reads `.cargo/Config.toml` on macOS and Windows), and the
+  legacy `dev_dependencies` / `build_dependencies` spellings.
+- CI runs the checker with `python3 -I`, so a file added next to it (say
+  `code/scripts/json.py`) cannot stand in for a standard-library module.
 
 `publish = false` means "not published to a registry", not "never run by a
 user". A program that ships as a binary can also carry it, which is why
 `allowed_in` names the harnesses one by one.
+
+The exception governs only what our manifests *declare*. A name approved here
+can still be linked into shipping code by another approved crate that depends
+on it: `regex-syntax` and `regex-automata` are both dependencies of the
+already-approved `regex`, so a shipping user of `regex` links them anyway. The
+exception says our code does not reach for them directly outside its tests;
+it says nothing about the transitive graph, which the ordinary allowlist and
+lockfile review cover.
 
 **Approved.** For SafeX v1 (PR #22667) the owner approved two names:
 `regex-automata` (the benchmark baseline, a normal dependency of
