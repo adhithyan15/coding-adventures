@@ -172,6 +172,9 @@ const PADS_A_PAGE_CUT_AT_THE_MIDDLE: u8 = 47;
 const WRITES_ON_THE_FOURTH_CALL_AFTER_DONE: u8 = 48;
 const RESTARTS_AFTER_AN_OPEN_FAILURE: u8 = 49;
 const RESTARTS_IN_THE_FIRST_COPY: u8 = 50;
+const IDLE_IS_PAGE_DONE_WHILE_AWAITING: u8 = 51;
+const IDLE_IS_JOB_DONE_WHILE_AWAITING: u8 = 52;
+const OVERLONG_BEFORE_FAILING: u8 = 53;
 
 /// The toy dialect with one thing wrong.
 struct Broken<const FLAW: u8>(ToyDialect);
@@ -444,6 +447,13 @@ impl<const FLAW: u8> JobEncoder for BrokenEncoder<FLAW> {
         self.failed |= got.is_err();
         if let (Err(error), true) = (got, fresh) {
             // Closes the page, or the whole job, before owning up.
+            if FLAW == OVERLONG_BEFORE_FAILING {
+                self.owed = Some(error);
+                return Ok(Emit::Bytes {
+                    len: out.len() + 1,
+                    boundary: Boundary::MidCommand,
+                });
+            }
             if FLAW == ENDS_THE_PAGE_THEN_FAILS {
                 self.owed = Some(error);
                 out[..5].copy_from_slice(&[0xA5, b'E', 1, 0, 0]);
@@ -539,6 +549,8 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
     }
     fn completion_needs_busy(&self) -> bool {
         ![
+            IDLE_IS_PAGE_DONE_WHILE_AWAITING,
+            IDLE_IS_JOB_DONE_WHILE_AWAITING,
             CLAIMS_COMPLETION_UNREPORTED,
             NEEDS_NO_BUSY_REPORT,
             DONE_ONLY_WHILE_AWAITING,
@@ -552,6 +564,8 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
     fn status_model(&self, id: &DeviceIdentity) -> StatusModel {
         let mut model = self.0.status_model(id);
         if [
+            IDLE_IS_PAGE_DONE_WHILE_AWAITING,
+            IDLE_IS_JOB_DONE_WHILE_AWAITING,
             DENIES_COMPLETION,
             CLAIMS_COMPLETION_UNREPORTED,
             DONE_ONLY_WHILE_AWAITING,
@@ -606,6 +620,27 @@ impl<const FLAW: u8> StreamDialect for Broken<FLAW> {
     }
     fn interpret(&mut self, frame: &Self::Frame, phase: JobPhase) -> Report {
         let mut report = self.0.interpret(frame, phase);
+        if [
+            IDLE_IS_PAGE_DONE_WHILE_AWAITING,
+            IDLE_IS_JOB_DONE_WHILE_AWAITING,
+        ]
+        .contains(&FLAW)
+        {
+            // Honest about the completion replies, which the kit probes, and
+            // wrong only about an ordinary "idle" or "continue".
+            if matches!(report.verdict, Verdict::PageDone | Verdict::JobDone) {
+                report.verdict = Verdict::Continue;
+            } else if matches!(phase, JobPhase::Awaiting { .. })
+                && [event::IDLE, event::CONTINUE].contains(&frame[2])
+                && matches!(report.verdict, Verdict::Idle | Verdict::Continue)
+            {
+                report.verdict = if FLAW == IDLE_IS_PAGE_DONE_WHILE_AWAITING {
+                    Verdict::PageDone
+                } else {
+                    Verdict::JobDone
+                };
+            }
+        }
         match FLAW {
             HOLD_IS_CONTINUE if report.verdict == Verdict::Hold => {
                 report.verdict = Verdict::Continue
@@ -724,6 +759,7 @@ fn every_broken_dialect_is_rejected_by_its_check() {
         (rejected::<CHANGES_ITS_ERROR>(), Check::DiP6),
         (rejected::<RESTARTS_AFTER_AN_OPEN_FAILURE>(), Check::DiP6),
         (rejected::<RESTARTS_IN_THE_FIRST_COPY>(), Check::DiP6),
+        (rejected::<OVERLONG_BEFORE_FAILING>(), Check::Source),
         // Not wrong, but then no fault can come after a byte: refused.
         (rejected::<READS_THE_WHOLE_JOB_FIRST>(), Check::Fixture),
         (rejected::<STICKS_FOR_FOUR_CALLS>(), Check::DiP6),
@@ -1021,4 +1057,22 @@ fn a_printer_with_no_completion_reply_may_say_so() {
     let mut f = fixture(unreported, ToyGate, Completion::None);
     f.completion_replies = CompletionReplies::PrinterHasNone;
     assert!(check_dialect(&f).is_ok());
+}
+
+/// An ordinary reply read as "done", in one phase, under a model that reports
+/// no completion: the completion probes all mean what they should.
+#[test]
+fn an_ordinary_reply_read_as_done_is_rejected() {
+    let page = check_dialect(&fixture(
+        broken::<IDLE_IS_PAGE_DONE_WHILE_AWAITING>,
+        ToyGate,
+        Completion::None,
+    ));
+    assert_eq!(page.expect_err("passed").check, Check::Completion);
+    let job = check_dialect(&fixture(
+        broken::<IDLE_IS_JOB_DONE_WHILE_AWAITING>,
+        ToyGate,
+        Completion::None,
+    ));
+    assert_eq!(job.expect_err("passed").check, Check::Completion);
 }
