@@ -1,8 +1,9 @@
 //! # Allocation budgets for `mosaic-emit-compose`
 //!
 //! The compose backend turns a `.mil` / `.mll` / `.msl` triple into source code.
-//! Compiling one small component has a ceiling, and a component name that
-//! is not an identifier is refused before any code is written.
+//! Compiling one small component has a ceiling. A triple whose files disagree
+//! about the component's name, and a name that is not an identifier, are each
+//! refused before any code is written.
 //!
 //! The counting allocator forwards every request to the system allocator and
 //! tallies it per thread. The number asserted here is the total bytes asked
@@ -54,13 +55,28 @@ fn a_small_component_is_emitted_within_budget() {
     assert!(bytes <= 44 * 1024, "{bytes} bytes");
 }
 
-/// This emitter has no component-name check, so its early refusal is the
-/// identifier check: a hand-built interface whose name is not a Kotlin
+/// A layout for a different component is refused on the name check, so
+/// the only allocations are the two names in the error.
+#[test]
+fn a_name_mismatch_is_refused_without_emitting() {
+    let (interface, layout, style) = front_end("layout Other { Column [ root ] { } }");
+    let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style));
+    assert!(matches!(
+        output,
+        Err(PipelineEmitError::ComponentNameMismatch { .. })
+    ));
+    // Measured 16 bytes on Linux x86-64, rustc 1.100.
+    assert!(bytes <= 64, "{bytes} bytes");
+}
+
+/// A name the two files agree on passes the name check, so the next refusal is
+/// the identifier check: a hand-built component whose name is not a Kotlin
 /// identifier is rejected before a line of output is written.
 #[test]
 fn an_unsafe_component_name_is_refused_without_emitting() {
-    let (mut interface, layout, style) = front_end(MLL);
+    let (mut interface, mut layout, style) = front_end(MLL);
     interface.component = "Card { }".to_string();
+    layout.component_name = interface.component.clone();
     let (output, bytes) = allocated(|| from_pipeline(&interface, &layout, &style));
     // Several checks raise this variant; the payload says it was this one.
     assert!(matches!(
