@@ -151,6 +151,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
   // Sharded so concurrent TLS changes stop sharing one append point (#22149).
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
+  // Sharded with the LANG83 A3 host byte ops, which add an entry to each.
+  "code/packages/rust/aot-core/CHANGELOG.md": 7,
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
