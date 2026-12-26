@@ -10,7 +10,7 @@
 //! `LAMBDA`/`LABEL` (F7) is covered by `lambda_and_label_f7` (W15b) — the JIT is now
 //! McCarthy-complete (F1–F7), the eighth and final backend.
 
-use lang_aot::run_mccarthy_on_jit;
+use lang_aot::{run_mccarthy_on_jit, run_mccarthy_on_jit_traced};
 
 fn run(src: &str) -> i64 {
     run_mccarthy_on_jit(src)
@@ -72,6 +72,25 @@ fn lambda_and_label_f7() {
     // LABEL: a recursive closure. `FF` descends the car-spine to the leftmost atom.
     assert_eq!(run("((LABEL FF (LAMBDA (X) (COND ((ATOM X) X) ((QUOTE T) (FF (CAR X)))))) (CONS (CONS 7 8) 9))"), 7);
     assert_eq!(run("((LABEL FF (LAMBDA (X) (COND ((ATOM X) X) ((QUOTE T) (FF (CAR X)))))) 42)"), 42);
+}
+
+/// A function that returns or forwards a builtin's result really runs as
+/// compiled code. The answer alone cannot show it (the interpreter gives the
+/// same one), so the run reports which functions ran compiled. (`EQ` is not
+/// here: it `call`s `__lisp_equal`, and the generic JIT compiles no `call`.)
+#[test]
+fn functions_over_builtin_results_are_jit_compiled() {
+    for (src, want) in [
+        ("((LAMBDA (X) X) 5)", 5),
+        ("((LAMBDA (X) (CAR X)) (CONS 7 9))", 7),
+        ("((LAMBDA (X) (CDR X)) (CONS 7 9))", 9),
+        ("((LAMBDA (X) (CAR (CONS X X))) 3)", 3),
+        ("((LAMBDA (X) (ATOM X)) 7)", 1),
+    ] {
+        let run = run_mccarthy_on_jit_traced(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+        assert_eq!(run.value, Some(want), "{src}");
+        assert!(run.ran_compiled.iter().any(|f| f == "lambda_0"), "{src}: {:?}", run.ran_compiled);
+    }
 }
 
 /// #18417: `CAR` / `CDR` of a value that is not a pair fail the run on the

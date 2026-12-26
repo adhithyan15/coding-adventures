@@ -66,22 +66,24 @@ fn to_lv(v: &Value) -> LispyValue {
     unsafe { LispyValue::from_raw_bits(v.as_i64().unwrap_or(0) as u64) }
 }
 
-/// Carry a tagged `LispyValue` back into the JIT as an opaque `Value::Int`.
-fn from_lv(lv: LispyValue) -> Value {
-    Value::Int(lv.bits() as i64)
+/// Carry a tagged `LispyValue` back as the integer word the registers hold.
+/// Every callback below returns such a word, which is why the compiled side
+/// registers them with `register_int_builtin`.
+fn from_lv(lv: LispyValue) -> i64 {
+    lv.bits() as i64
 }
 
-/// `nil` as a JIT value — the placeholder a callback returns when it cannot
+/// `nil` as a JIT word — the placeholder a callback returns when it cannot
 /// produce a value: a malformed call (a missing argument), or a `car` of a
 /// non-pair, which also records an error so the run stops (#18417).
-fn nil() -> Value {
+fn nil() -> i64 {
     from_lv(LispyValue::NIL)
 }
 
 // ── The lisp builtins, as JIT callbacks (each `fn` is a `Copy` pointer so it can
 //    be registered on both the VM interpreter and the compiled JIT path). ──
 
-fn b_cons(a: &[Value]) -> Value {
+fn b_cons(a: &[Value]) -> i64 {
     match (a.first(), a.get(1)) {
         (Some(x), Some(y)) => builtins::cons(&[to_lv(x), to_lv(y)]).map(from_lv).unwrap_or_else(|_| nil()),
         _ => nil(),
@@ -97,35 +99,38 @@ fn b_cons(a: &[Value]) -> Value {
 ///
 /// The text is `dynval-runtime`'s (`abi::not_a_pair_message`), the words the
 /// C runtime prints on LLVM and native: the tag and its kind, never the word.
-fn pair_read(op: &'static str, a: &[Value]) -> Result<Value, String> {
+fn pair_read(op: &'static str, a: &[Value]) -> Result<i64, String> {
     let read = if op == "dyn_pair_first" { builtins::car } else { builtins::cdr };
     let word = a.first().map(to_lv).ok_or_else(|| format!("{op}: missing argument"))?;
     read(&[word]).map(from_lv).map_err(|_| dynval_runtime::abi::not_a_pair_message(op, word.bits()))
 }
-fn b_pair_p(a: &[Value]) -> Value {
+fn b_pair_p(a: &[Value]) -> i64 {
     a.first().map(|x| builtins::pair_p(&[to_lv(x)]).map(from_lv).unwrap_or_else(|_| nil())).unwrap_or_else(nil)
 }
 /// `dyn_unbox_int` — a tagged integer → its raw machine value, the program-exit
 /// coercion for an integer result. Derived from `LispyValue::as_int` (`>> 3`).
-fn b_unbox_int(a: &[Value]) -> Value {
-    Value::Int(a.first().and_then(|x| to_lv(x).as_int()).unwrap_or(0))
+fn b_unbox_int(a: &[Value]) -> i64 {
+    a.first().and_then(|x| to_lv(x).as_int()).unwrap_or(0)
 }
 /// `dyn_tag` — the tag number (`bits & 7`), the one query the Lisp lowering's
 /// compiler-written truthiness, `not`, `equal?` and exit coercion need (LANG83
 /// PR7f-2; they were the `dyn_truthy` / `dyn_not` / `dyn_equal` /
 /// `dyn_to_exit_code` callbacks here before).
-fn b_tag(a: &[Value]) -> Value {
-    Value::Int(a.first().map(|x| (to_lv(x).bits() & dynval_runtime::TAG_BITS) as i64).unwrap_or(0))
+fn b_tag(a: &[Value]) -> i64 {
+    a.first().map(|x| (to_lv(x).bits() & dynval_runtime::TAG_BITS) as i64).unwrap_or(0)
 }
 /// `dyn_is_nil` — the nil test as a tagged boolean.
-fn b_is_nil(a: &[Value]) -> Value {
+fn b_is_nil(a: &[Value]) -> i64 {
     a.first().map(|x| builtins::null_p(&[to_lv(x)]).map(from_lv).unwrap_or_else(|_| nil())).unwrap_or_else(nil)
 }
 
 /// Register every McCarthy `dyn_*` builtin on a VM + JIT pair, backed by the
 /// shared `dynval_runtime` crate. Each is registered on both the VM (the
 /// interpreter fallback for cold/untyped frames) and the `GenericCirJit` (the
-/// compiled path) so the two agree.
+/// compiled path) so the two agree. The compiled side declares each one's
+/// result an integer (`register_int_builtin`): a McCarthy function that returns
+/// or forwards a `car` or a `cons` could not compile without that, since its
+/// IIR type is `ref<…>` and says nothing about the word's kind.
 ///
 /// `dyn_pair_first` / `dyn_pair_rest` are the two that can fail, and they fail
 /// the run on both tiers (#18417):
@@ -137,7 +142,7 @@ fn b_is_nil(a: &[Value]) -> Value {
 fn register_lispy_builtins(vm: &mut VMCore, backend: &GenericCirJit) {
     for op in ["dyn_pair_first", "dyn_pair_rest"] {
         vm.builtins_mut().register(op, move |args: &[Value]| {
-            pair_read(op, args).map_err(|context| VMError::TypeError {
+            pair_read(op, args).map(Value::Int).map_err(|context| VMError::TypeError {
                 expected: "a pair".into(),
                 actual: args.first().map_or_else(|| "no argument".into(), |x| {
                     format!("a value with tag {}", to_lv(x).bits() & dynval_runtime::TAG_BITS)
@@ -146,7 +151,7 @@ fn register_lispy_builtins(vm: &mut VMCore, backend: &GenericCirJit) {
             })
         });
         let error_slot = backend.error_handle();
-        backend.register_builtin(op, move |args: &[Value]| {
+        backend.register_int_builtin(op, move |args: &[Value]| {
             pair_read(op, args).unwrap_or_else(|message| {
                 // First error wins, as in the JIT's own `set_error`.
                 error_slot
@@ -158,14 +163,14 @@ fn register_lispy_builtins(vm: &mut VMCore, backend: &GenericCirJit) {
         });
     }
     for (name, f) in [
-        ("dyn_pair_new", b_cons as fn(&[Value]) -> Value),
+        ("dyn_pair_new", b_cons as fn(&[Value]) -> i64),
         ("dyn_is_pair", b_pair_p),
         ("dyn_is_nil", b_is_nil),
         ("dyn_tag", b_tag),
         ("dyn_unbox_int", b_unbox_int),
     ] {
-        vm.builtins_mut().register(name, move |args: &[Value]| Ok(f(args)));
-        backend.register_builtin(name, move |args: &[Value]| f(args));
+        vm.builtins_mut().register(name, move |args: &[Value]| Ok(Value::Int(f(args))));
+        backend.register_int_builtin(name, f);
     }
 }
 
@@ -181,6 +186,22 @@ fn register_lispy_builtins(vm: &mut VMCore, backend: &GenericCirJit) {
 /// Covers all of McCarthy F1–F7 (scalar / cons / ATOM / EQ / COND / symbols /
 /// `LAMBDA` / `LABEL` / recursion) — the JIT is the eighth and final backend.
 pub fn run_mccarthy_on_jit(source: &str) -> Result<Option<i64>, LangAotError> {
+    run_mccarthy_on_jit_traced(source).map(|run| run.value)
+}
+
+/// What [`run_mccarthy_on_jit_traced`] saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JitRun {
+    /// The entry point's return value, as [`run_mccarthy_on_jit`] gives it.
+    pub value: Option<i64>,
+    /// The functions whose **compiled** code ran, sorted by name. A function
+    /// the JIT refused runs interpreted and is not listed, so a test can tell
+    /// the two tiers apart: the answer alone cannot.
+    pub ran_compiled: Vec<String>,
+}
+
+/// [`run_mccarthy_on_jit`], also reporting which functions ran compiled.
+pub fn run_mccarthy_on_jit_traced(source: &str) -> Result<JitRun, LangAotError> {
     let mut module = compile_source_to_iir(Language::McCarthyLisp, source, "jit")?;
     iir_builtin_lowering::lower_heap_builtins_runtime(&mut module).map_err(|e| LangAotError::JitBackendError(e.to_string()))?;
     iir_builtin_lowering::intern_symbols(&mut module);
@@ -199,7 +220,14 @@ pub fn run_mccarthy_on_jit(source: &str) -> Result<Option<i64>, LangAotError> {
     if let Some(msg) = error_handle.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return Err(LangAotError::JitBackendError(msg));
     }
-    Ok(result.and_then(|v| v.as_i64()))
+    let mut ran_compiled: Vec<String> = jit
+        .cache_stats()
+        .into_iter()
+        .filter(|(_, stats)| stats.get("exec_count").is_some_and(|n| n != "0"))
+        .map(|(name, _)| name)
+        .collect();
+    ran_compiled.sort();
+    Ok(JitRun { value: result.and_then(|v| v.as_i64()), ran_compiled })
 }
 
 /// Compile Macsyma `source` and run its scalar integer subset on the universal

@@ -85,7 +85,7 @@ use interpreter_ir::module::IIRModule;
 
 /// Lisp-family languages on the universal JIT backend.
 pub mod jit_lisp;
-pub use jit_lisp::{run_macsyma_on_jit, run_mccarthy_on_jit};
+pub use jit_lisp::{run_macsyma_on_jit, run_mccarthy_on_jit, run_mccarthy_on_jit_traced, JitRun};
 
 /// LANG83: the nine backend columns and the compile-time standard-operation
 /// check every code-generation entry point runs first.

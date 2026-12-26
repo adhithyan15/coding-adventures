@@ -2431,6 +2431,44 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Oct — a `bool` PARAMETER. Oct types every parameter `i64`, but the caller
+    // hands over the `Bool` its comparison produced. Compiled code that took only an
+    // `Int` there aborted mid-run; the JIT now interprets that call.
+    Prog {
+        lang: Language::Oct,
+        ext: "oct",
+        src: "fn pick(b: bool) -> u8 { if b { return 7; } return 9; } \
+               fn main() { let x: u8 = 1; out(1, pick(x < 2)); }",
+        expect: Expect::Stdout("7"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Oct — `bool` parameters forwarded to something that observes their kind:
+    // equality, which vm-core answers by kind (`Bool(true) != Int(1)`).
+    Prog {
+        lang: Language::Oct,
+        ext: "oct",
+        src: "fn same(a: bool, b: bool) -> u8 { if a == b { return 7; } return 9; } \
+               fn main() { let x: u8 = 1; out(1, same(x < 2, x < 3)); }",
+        expect: Expect::Stdout("7"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Oct — a `bool` parameter stored into a `static` and returned: both keep the
+    // value's kind, so the caller's branch and the static see the `Bool` itself.
+    Prog {
+        lang: Language::Oct,
+        ext: "oct",
+        src: "static s: bool = false; fn keep(b: bool) -> bool { s = b; return b; } \
+               fn main() { let x: u8 = 1; let y: bool = keep(x < 2); \
+               if y == s { out(1, 7); } else { out(1, 9); } }",
+        expect: Expect::Stdout("7"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Oct — the `out` intrinsic prints to stdout (LANG-FULL O-OUT). The 8008 writes a
     // value to an I/O port; on the general backends all ports collapse to stdout via
     // `call_builtin "print_i64"`. This is Oct's FIRST observable output — until now an
@@ -17361,7 +17399,7 @@ fn feature_coverage_doc_counts_match_programs_source() {
         (Language::Nib, 85, 676),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
-        (Language::Oct, 14, 112),
+        (Language::Oct, 17, 136),
         // MacroOct: 9 rows at PREP01 slice 1 (`@include`/`@if`/`@else`/`@end`),
         // plus slice 2's five `@define` rows — object-like, function-like with
         // an argument used twice, argument pre-expansion, the self-referential
@@ -30921,7 +30959,7 @@ fn portable_text_stdout_oct_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 14);
+    assert_eq!(executed, 17);
     eprintln!("Oct BEAM corpus: {executed} programs executed");
 }
 

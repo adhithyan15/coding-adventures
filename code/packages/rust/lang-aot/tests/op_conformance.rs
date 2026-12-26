@@ -1624,6 +1624,8 @@ impl Case {
     fn stdin(&self) -> &'static [u8] {
         match self.name {
             "prelude getchar and input_more share one position" => return b"A",
+            "prelude peek holds byte 0x00" => return b"\x00",
+            "prelude peek holds byte 0xFF" => return b"\xff",
             "prelude input_i64 parses a line" => return b" \t-9223372036854775808 \r\nrest",
             "prelude input_i64 overflow traps" => return b"9223372036854775808\n",
             "prelude input_i64 bad line traps" => return b"1x\n",
@@ -4113,6 +4115,11 @@ fn read_form(name: &str, d: &str, ty: &str) -> IIRInstr {
 }
 
 /// The stdin of each case is chosen by name in [`Case::stdin`].
+///
+/// The peek cases hold each end of the byte range. The prelude stores a peeked
+/// byte `b` as `b + 1` and asks `peek > 0`, so `0x00` (held as 1) must not
+/// read as "nothing held", and `0xFF` (held as 256) must come back whole, not
+/// as -1.
 fn prelude_cases() -> Vec<Case> {
     vec![
         Case {
@@ -4138,6 +4145,26 @@ fn prelude_cases() -> Vec<Case> {
                 read_form("getchar", "h", "i64"), print_i64("h"),
             ]),
             expect: Expect::Stdout("1\n65\n0\n-1"),
+        },
+        Case {
+            name: "prelude peek holds byte 0x00",
+            build: || prelude_program(vec![
+                read_form("input_more", "m", "i64"), print_i64("m"),
+                read_form("getchar", "g", "i64"), print_i64("g"),
+                read_form("input_more", "n", "i64"), print_i64("n"),
+                read_form("getchar", "h", "i64"), print_i64("h"),
+            ]),
+            expect: Expect::Stdout("1\n0\n0\n-1"),
+        },
+        Case {
+            name: "prelude peek holds byte 0xFF",
+            build: || prelude_program(vec![
+                read_form("input_more", "m", "i64"), print_i64("m"),
+                read_form("getchar", "g", "i64"), print_i64("g"),
+                read_form("input_more", "n", "i64"), print_i64("n"),
+                read_form("getchar", "h", "i64"), print_i64("h"),
+            ]),
+            expect: Expect::Stdout("1\n255\n0\n-1"),
         },
         Case {
             name: "prelude input_i64 parses a line",
