@@ -197,7 +197,18 @@ impl FaultyMedium {
         &self.faults
     }
 
-    /// Restart after a process crash: unsynced appends reached the medium.
+    /// The process dies but the machine does not: the next process sees every
+    /// appended byte, yet what was not synced is still only in a cache and a
+    /// later power cut can lose it. `faults` is the new process's plan.
+    pub fn restart(self, faults: FaultPlan<MediumOp, MediumEffect>) -> FaultyMedium {
+        FaultyMedium {
+            faults,
+            dead: false,
+            ..self
+        }
+    }
+
+    /// Restart after a crash in which every unsynced append reached the medium.
     /// (A power cut that loses them is [`MediumEffect::LoseUnsynced`].)
     pub fn reboot(self) -> MemoryMedium {
         self.reboot_keeping(&mut |_| true)
@@ -228,6 +239,7 @@ impl FaultyMedium {
         match self.faults.next(op) {
             Some(MediumEffect::CrashBefore) => self.die(),
             Some(MediumEffect::LoseUnsynced) => {
+                self.current = self.durable.clone();
                 self.unsynced.clear();
                 self.die()
             }

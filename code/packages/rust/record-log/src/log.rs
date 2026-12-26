@@ -200,8 +200,8 @@ impl<M: LogMedium> Log<M> {
             let beyond = reader.used_end(last.index, last.end)?;
             dropped += u64::from(beyond.map_or(0, |used| used - last.end));
             marked = beyond.is_none() && last.end == layout.first && last.header.is_salvaged();
-            reader.medium.sync(last.index).map_err(LogError::Medium)?;
         }
+        sync_all(reader.medium, &analysis.kept)?;
         if !marked {
             Self::write_marker(&mut reader, &mut analysis)?;
         }
@@ -357,6 +357,10 @@ impl<M: LogMedium> Log<M> {
             policy,
         };
         let analysis = analyze(&mut reader, false)?;
+        // What is erased below is chosen by what was just read, and some of
+        // that may exist only in a cache (a process died between an append and
+        // its sync). Make every segment the decision rests on durable first.
+        sync_all(reader.medium, &analysis.kept)?;
         for &index in &analysis.erase {
             reader.medium.erase(index).map_err(LogError::Medium)?;
         }
@@ -364,9 +368,6 @@ impl<M: LogMedium> Log<M> {
         if let Some(last) = analysis.kept.last() {
             appendable =
                 !policy.leave_torn_segment || reader.used_end(last.index, last.end)?.is_none();
-            // A record that survived only in a cache must be made durable
-            // before anyone acts on having seen it.
-            reader.medium.sync(last.index).map_err(LogError::Medium)?;
         }
         let records = replay(&mut reader, &analysis.kept, visit)?;
         let log = Self::assemble(medium, limits, layout, policy, &analysis, appendable)?;
@@ -657,6 +658,14 @@ impl<M: LogMedium> RecordReader<M::Error> for Log<M> {
     fn read(&mut self, at: Position, out: &mut Vec<u8>) -> Result<(), LogError<M::Error>> {
         Log::read(self, at, out)
     }
+}
+
+/// Syncs every segment of the recovered log.
+fn sync_all<M: LogMedium>(medium: &mut M, kept: &[Segment]) -> Result<(), LogError<M::Error>> {
+    for s in kept {
+        medium.sync(s.index).map_err(LogError::Medium)?;
+    }
+    Ok(())
 }
 
 /// Passes every record of the recovered log to `visit`.
