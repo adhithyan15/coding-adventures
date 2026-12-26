@@ -28,6 +28,7 @@ src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRs
 src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES
 src/models/port_latch.rs     LatchModel { p, fault }, native(p), LatchCell, LatchRst, FILES
 src/models/read_reg.rs       ReadRegModel { p, fault }, native(p), ReadRegCell, ReadRegRst, FILES
+src/models/reset_sync.rs     ResetModel { p, fault }, native(p), released (closed form), ResetRst, FILES
 src/models/rom_image.rs      RomImageModel (new/wrong), native(rom), Fault, FILES (imports rom_model)
 src/models/rom_model.rs      RomModel: the image as a function, the model of the rom-cut
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES

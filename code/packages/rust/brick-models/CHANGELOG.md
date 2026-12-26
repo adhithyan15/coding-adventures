@@ -1,5 +1,10 @@
 # Changelog: `brick-models`
 
+## Unreleased (B9, #21584)
+
+- `reset_sync` (`ResetModel`, five wrong variants, `ResetRst`, `native`, and the closed form
+  `released` as third oracle).  Stages 2 to 8; anything else is refused with release-mode asserts.
+
 ## Unreleased (B2 and B4 security review)
 
 - **Behaviour change.** `LatchCell::clock`, and likewise the `port-latch`, `input-sync`, `gpio` and
