@@ -22,6 +22,8 @@
 use std::collections::VecDeque;
 use std::fmt;
 
+use crate::audit::Suppressed;
+
 use mosaic_semantics::{ActionKind, NodeId, RiskClass, TextClasses};
 
 /// Most acts, or snapshots, a budget may allow in one window. It bounds the
@@ -170,7 +172,7 @@ struct Folded {
     /// When a clock failure was last written.
     clock: Option<u64>,
     /// Requests counted and not yet reported.
-    count: u32,
+    counts: Suppressed,
 }
 
 /// An issued grant: sealed authority and the budget already spent.
@@ -223,11 +225,19 @@ impl Grant {
         &self.spec
     }
 
-    /// Refused requests not yet reported in any record. A composition root
-    /// reads it when it drops a grant, so that a flood that simply stopped is
-    /// still known about.
-    pub fn suppressed(&self) -> u32 {
-        self.folded.count
+    /// Refused requests not yet reported in any record.
+    pub fn suppressed(&self) -> Suppressed {
+        self.folded.counts
+    }
+
+    /// End the grant and take the counts no record has carried.
+    ///
+    /// A host **must** call this when it is done with a grant, and keep what
+    /// it returns beside the audit log. A flood that simply stopped is known
+    /// about nowhere else: a grant that is merely dropped loses it.
+    #[must_use = "these refusals are in no audit record"]
+    pub fn close(self) -> Suppressed {
+        self.folded.counts
     }
 
     /// `true`, having counted it, when a refusal like this one is already in
@@ -242,15 +252,23 @@ impl Grant {
             Repeat::Clock => recent(self.folded.clock),
         };
         if folded {
-            self.folded.count = self.folded.count.saturating_add(1);
+            let count = match kind {
+                Repeat::Act => &mut self.folded.counts.act_budget,
+                Repeat::Snapshot => &mut self.folded.counts.snapshot_budget,
+                Repeat::Clock => &mut self.folded.counts.clock,
+            };
+            *count = count.saturating_add(1);
         }
         folded
     }
 
     /// A record was written that reported `count` folded requests, and was
     /// itself the refusal `kind`, if it was one.
-    pub(crate) fn written(&mut self, count: u32, kind: Option<Repeat>) {
-        self.folded.count = self.folded.count.saturating_sub(count);
+    pub(crate) fn written(&mut self, told: Suppressed, kind: Option<Repeat>) {
+        let left = &mut self.folded.counts;
+        left.act_budget = left.act_budget.saturating_sub(told.act_budget);
+        left.snapshot_budget = left.snapshot_budget.saturating_sub(told.snapshot_budget);
+        left.clock = left.clock.saturating_sub(told.clock);
         match kind {
             Some(Repeat::Act) => self.folded.act = Some(self.latest),
             Some(Repeat::Snapshot) => self.folded.snapshot = Some(self.latest),
@@ -292,10 +310,10 @@ mod tests {
             max_snapshot_text_bytes: 0,
         };
         let mut grant = Grant::issue(GrantSpec::read_only(GrantId(1), 1, 1, budget)).unwrap();
-        grant.written(0, Some(Repeat::Clock));
-        grant.folded.count = u32::MAX - 1;
+        grant.written(Suppressed::default(), Some(Repeat::Clock));
+        grant.folded.counts.clock = u32::MAX - 1;
         assert!(grant.fold(Repeat::Clock));
         assert!(grant.fold(Repeat::Clock));
-        assert_eq!(grant.suppressed(), u32::MAX);
+        assert_eq!(grant.close().clock, u32::MAX);
     }
 }

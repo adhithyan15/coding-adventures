@@ -355,9 +355,9 @@ fn holds(program: &[u8]) -> bool {
         .records
         .borrow()
         .iter()
-        .map(|r| 1 + u64::from(r.suppressed))
+        .map(|r| 1 + r.suppressed.total())
         .sum();
-    logged + u64::from(allowed.suppressed()) + unwritable == asked
+    logged + allowed.suppressed().total() + unwritable == asked
 }
 
 #[test]
