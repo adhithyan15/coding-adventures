@@ -293,6 +293,26 @@ as dependencies.
 already offers for AES-128. Key unwrap needs the inverse cipher in fixed-work
 form, which does not exist yet and is part of C5.
 
+### 6.6 `aes-keywrap` (C5): contract
+
+One crate, `no_std`, no allocation, no capabilities, on the fixed-work AES-128
+block. It holds key wrap and unwrap (RFC 3394; NIST SP 800-38F, KW) under a
+128-bit key-encryption key, with the default integrity value
+`A6A6A6A6A6A6A6A6`. It needs the inverse cipher in fixed-work form, which is
+added to `aes` as `aes128_decrypt_block_fixed` and held to the same
+optimized-code gate as the encryption.
+
+- Input and output are the caller's buffers. Plaintext is a whole number of
+  8-byte units, at least two, at most 2^54 - 1; the wrapped form is one unit
+  longer. A wrong input or output length is a typed error, and nothing is
+  written.
+- Unwrap checks the integrity value in constant time. If it is wrong the call
+  returns a typed error and the whole output buffer is zero: no unwrapped byte
+  is released.
+- The key is wiped on drop and never appears in `Debug` output.
+- Not here: key wrap with padding (RFC 5649, KWP), and 192 or 256 bit
+  key-encryption keys, which have no fixed-work block yet.
+
 ## 7. Security invariants and fail-closed rules
 
 Where a chip performs a step, the rules for that step are the vendor's. The
