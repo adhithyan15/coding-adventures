@@ -37,10 +37,10 @@ pushed to `origin` with no pull request yet. All of these are true of it:
 4. The review verdict is recorded against an **exact commit SHA**. A verdict on
    "the branch" is not a verdict: the branch can move after the review.
 
-It is pushed as soon as it is committed and reviewed.
+It is pushed as soon as its security review passes.
 
-A branch missing any of these is **WIP**. WIP is committed, and may be pushed
-too, but it is not in the PR queue.
+A branch missing any of these is **WIP**. WIP is committed locally. Until its
+security review passes it is not pushed, and it is not in the PR queue.
 
 The **gate** is the answer to "may I start CI now?". It is **open** or
 **closed**.
@@ -50,24 +50,24 @@ almost nothing is in progress.
 
 ## Durability: the pushed branch is the record
 
-The branch on `origin` is the record. The working copy is not, and a local
-commit alone is one lost disk or reclaimed cloud container away from gone.
+Once reviewed, the branch on `origin` is the record. The working copy is not,
+and a local commit alone is one lost disk or reclaimed cloud container away
+from gone.
 
 * Commit early. A WIP commit is cheap; a lost working tree is not.
 * Never leave PR-ready work only in a working tree or a stash. Do not use a
   bare `git stash`: the stash is shared by all worktrees of a repository.
-* Push every branch to `origin` without opening a PR: each warehoused branch as
-  soon as it is committed and reviewed, and WIP whenever losing it would hurt.
-  This does not wait for the gate.
+* **Push each warehoused branch to `origin`, with no PR, as soon as its
+  security review passes.** This does not wait for the gate.
+* **Unreviewed WIP stays local**, protected only by local commits. CLAUDE.md
+  requires `/security-review` before any push, and a branch-only push is still a
+  push. So review soon: until then there is one copy.
 * **Push one branch per `git push`.** The repository's ruleset refuses a push
   that updates more than 2 branches or tags (error `GH013`).
 * A worktree may be removed once `git status --porcelain` is empty and its
   head is on `origin`. `git worktree add <path> <branch>` recreates it.
 * Never delete a warehoused branch, locally or on `origin`, before its PR has
   merged.
-
-Anything pushed is visible to everyone who can read the repository. Never push
-a secret, and keep an unreviewed security fix local until its review passes.
 
 ## What a push costs
 
@@ -89,11 +89,6 @@ fails on:
 * a workflow it cannot read or parse, or finding no workflows at all.
 
 Changing this invariant means changing this spec first.
-
-The security review CLAUDE.md requires before a push applies in full before a
-branch is warehoused, before a PR is opened and before any push to an open PR.
-A WIP backup push of a branch with no PR may precede it: nothing is built,
-merged or released from such a branch.
 
 ## Stacking
 
@@ -205,8 +200,8 @@ For each branch, in order:
    the expected head has merged.
 
 CLAUDE.md says "push early and often" and to open a PR as soon as a branch has
-meaningful work. Push the branch early and often. While the gate is closed,
-this spec decides *when* the PR is opened. A closed gate is never a reason to
+meaningful work. Commit early and often, and push the branch once reviewed.
+While the gate is closed, this spec decides *when* the PR is opened. A closed gate is never a reason to
 skip the review or the BUILD.
 
 ## A queued run checks out a stale merge ref
@@ -254,6 +249,8 @@ Check `df -h` before starting work.
 * **Ledgers are not shared between agents.** Two agents can warehouse work that
   conflicts or duplicates, and each sees only its own queue. The "3 pushes per
   check" limit is per agent, so several agents together can exceed it.
+* **Unreviewed WIP has one copy.** It is lost with the disk or a reclaimed
+  cloud container.
 * **The push-trigger check reads this repository's workflow files only.** A
   webhook or third-party CI app could still react to a branch push.
 * **A workflow added on a branch runs from that branch.** A push of a branch
