@@ -344,7 +344,6 @@ pub struct StreamReactor<P, S = ()> {
     accept_connections: bool,
     stream_options: StreamOptions,
     policy: ConnectionPolicy,
-    /// The last `accept` failed: try again without waiting to be told.
     /// When to try `accept` again after it failed. Until then the listener
     /// is not watched, so a platform that keeps reporting it cannot spin us.
     accept_retry_at: Option<Instant>,
