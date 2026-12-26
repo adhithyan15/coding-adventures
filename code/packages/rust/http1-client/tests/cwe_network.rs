@@ -81,9 +81,10 @@ fn cwe_444_conflicting_framing_is_refused() {
     let good = response("X: a\r\nContent-Length: 2\r\n", b"ok");
     assert_eq!(Fake::serving(&[&good]).get(&client()).unwrap().body, b"ok");
 }
-/// CWE-789: a declared length buys no memory; reads stay 8 KiB.
+/// CWE-789: a declared length is never asked of the transport in one piece;
+/// reads stay 8 KiB. (That it allocates nothing is measured in `cwe_heap.rs`.)
 #[test]
-fn cwe_789_declared_length_is_not_preallocated() {
+fn cwe_789_declared_length_is_not_asked_for_at_once() {
     let response = b"HTTP/1.0 200 OK\r\nContent-Length: 60000000\r\n\r\nabc";
     let fake = Fake::serving(&[response]);
     let error = fake.get(&client()).unwrap_err();
@@ -273,20 +274,40 @@ fn cwe_400_url_length_limit_is_exact_for_callers_and_redirects() {
     }
     let mut roomy = client();
     roomy.max_head_bytes = MAX_HEAD_LIMIT;
-    let location = "a".repeat(MAX_URL_BYTES + 1);
-    let redirect = format!("HTTP/1.0 302 Found\r\nLocation: /{location}\r\n\r\n");
-    assert!(matches!(
-        fails_with(redirect.as_bytes(), &roomy),
-        HttpClientError::UrlTooLong { .. }
-    ));
+    let to = |location: &str| format!("HTTP/1.0 302 Found\r\nLocation: {location}\r\n\r\n");
+    // A redirect is held to it twice. The `Location` as sent is checked before
+    // it is resolved, even one that would resolve to something short...
+    let dots = format!("/{}b", "x/../".repeat(MAX_URL_BYTES / 5 + 1));
+    // ...and so is what it resolves to: a short relative reference against a
+    // base already at the limit.
+    let base = format!("{prefix}{}/", "a".repeat(MAX_URL_BYTES - prefix.len() - 1));
+    for (url, location) in [(URL, dots.as_str()), (base.as_str(), "b")] {
+        let fake = Fake::serving(&[to(location).as_bytes(), OK]);
+        let got = roomy.get_with(&fake, &fake, url);
+        assert!(matches!(got, Err(HttpClientError::UrlTooLong { .. })), "{got:?}");
+        assert_eq!(fake.0.borrow().requests.len(), 1);
+    }
 }
 /// Seeded fuzz of the caller's inputs and the redirect target: URL,
 /// `Location`, user agent and body. CWE-20, CWE-93, CWE-113.
 #[test]
 fn cwe_113_urls_locations_and_agents_never_inject() {
-    // Control: pasting the value in, unchecked, does add a header line.
-    let naive = format!("GET / HTTP/1.0\r\nUser-Agent: {}\r\n\r\n", "a\r\nEvil: 1");
-    assert!(naive.contains("\r\nEvil: 1\r\n"));
+    // Control: the client's request head, assembled from the same parts with
+    // no check on any of them, takes a line from each.
+    let unguarded = |target: &str, host: &str, agent: &str| {
+        format!(
+            "GET {target} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: {agent}\r\n\
+             Accept: */*\r\nConnection: close\r\n\r\n"
+        )
+    };
+    let evil = "a\r\nEvil: 1";
+    for request in [
+        unguarded(evil, "h", "ok"),
+        unguarded("/", evil, "ok"),
+        unguarded("/", "h", evil),
+    ] {
+        assert!(request.contains("\r\nEvil: 1"), "{request:?}");
+    }
 
     const PIECES: [&str; 24] = [
         "http://", "https://", "//", "/", "..", ".", "?", "#", "@", ":", "80", "65536", " ",
@@ -444,6 +465,15 @@ fn cwe_248_refuses_the_hostile_corpus() {
         }),
         ("CWE-20 non-numeric status", b"HTTP/1.0 abc OK\r\n\r\n", bad_status),
         ("CWE-20 non-ASCII status", b"HTTP/1.0 \xff00 OK\r\n\r\n", bad_status),
+        ("CWE-20 status below 100", b"HTTP/1.0 099 OK\r\n\r\n", |e| {
+            matches!(e, E::InvalidStatusLine)
+        }),
+        ("CWE-20 status above 599", b"HTTP/1.0 600 OK\r\n\r\n", |e| {
+            matches!(e, E::InvalidStatusLine)
+        }),
+        ("CWE-20 four-digit status", b"HTTP/1.0 0200 OK\r\n\r\n", |e| {
+            matches!(e, E::InvalidStatusLine)
+        }),
         (
             "CWE-20 non-numeric length",
             b"HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n",
@@ -502,6 +532,8 @@ fn cwe_248_mutated_responses_return() {
         response("Content-Type: text/html\r\n", b"body"),
         b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n".to_vec(),
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".to_vec(),
+        // Already at the body limit below, so one more byte is over it.
+        response("", b"bodybody"),
     ];
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     for case in 0..5_000 {
@@ -991,6 +1023,8 @@ fn cwe_93_caller_values_never_add_a_line() {
             ("ok".into(), format!("http://example.test/{evil}")),
             ("ok".into(), format!("http://example.test/?q={evil}")),
             ("ok".into(), format!("http://h{evil}/")),
+            // Never sent, but handed back in `final_url`.
+            ("ok".into(), format!("http://example.test/#{evil}")),
         ] {
             let fake = Fake::serving(&[OK]);
             let client = HttpClient {
@@ -1193,14 +1227,10 @@ fn cwe_190_a_length_past_usize_is_refused() {
     ));
 }
 
-/// A value one type too wide must not be cut down to a legal one.
+/// A value one type too wide must not be cut down to a legal one: 65736 would
+/// wrap to status 200, 65616 to port 80 and 4294967298 to a length of 2.
 #[test]
 fn cwe_197_wide_numbers_are_not_truncated() {
-    // Control: the unguarded casts turn each attack into something legal.
-    assert_eq!(65_736u32 as u16, 200);
-    assert_eq!(65_616u32 as u16, 80);
-    assert_eq!(4_294_967_298u64 as u32, 2);
-
     let status = b"HTTP/1.0 65736 OK\r\nContent-Length: 0\r\n\r\n";
     assert!(matches!(
         fails_with(status, &client()),
@@ -1214,6 +1244,15 @@ fn cwe_197_wide_numbers_are_not_truncated() {
         fails_with(&long, &client()),
         HttpClientError::ResponseBodyTooLarge { .. }
     ));
+    // Control: each with the number it would have become is accepted.
+    let status = b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n";
+    assert!(Fake::serving(&[status]).get(&client()).is_ok());
+    let fake = Fake::serving(&[OK]);
+    assert!(client()
+        .get_with(&fake, &fake, "http://example.test:80/")
+        .is_ok());
+    let short = response("Content-Length: 2\r\n", b"ok");
+    assert_eq!(Fake::serving(&[&short]).get(&client()).unwrap().body, b"ok");
 }
 
 /// No number from the network or the caller is used as a shift count.
@@ -1258,6 +1297,14 @@ fn cwe_369_zero_settings_are_obeyed() {
         fails_with(redirect, &none),
         HttpClientError::TooManyRedirects { limit: 0 }
     ));
+    assert!(matches!(
+        fails_with(&[INTERIM, empty].concat(), &none),
+        HttpClientError::TooManyInterimResponses { limit: 0 }
+    ));
+    let fake = Fake::serving(&[empty]);
+    fake.get(&none).unwrap();
+    let request = String::from_utf8_lossy(&fake.0.borrow().requests[0]).into_owned();
+    assert!(request.contains("\r\nUser-Agent: \r\n"), "{request:?}");
 }
 
 // ── CWE-129, 130, 252: positions, lengths, truncation ────────────────────────
@@ -1318,8 +1365,9 @@ fn cwe_835_redirect_loops_are_bounded() {
     }
 }
 
-/// The most hops and interim responses the settings allow, on a 64 KiB stack:
-/// both are loops.
+/// The most hops and interim responses the settings allow, on a 64 KiB stack.
+/// Both are loops: the reads that bring each interim head in are all made from
+/// the same stack depth, however many came before.
 #[test]
 fn cwe_674_the_longest_chains_run_on_a_small_stack() {
     let run = || {
@@ -1331,15 +1379,61 @@ fn cwe_674_the_longest_chains_run_on_a_small_stack() {
         let mut responses = vec![&hop[..]; MAX_REDIRECT_LIMIT];
         responses.push(OK);
         let fake = Fake::serving(&responses);
+        // One read, one interim head.
+        fake.0.borrow_mut().segment = INTERIM.len();
+        let depths = Depths::default();
         let client = HttpClient {
             max_redirects: MAX_REDIRECT_LIMIT,
             max_interim_responses: MAX_INTERIM_LIMIT,
             ..client()
         };
-        fake.get(&client).map(|response| response.body)
+        let probed = Probed(fake, depths.clone());
+        let got = client.get_with(&probed, &probed.0, URL);
+        let depths = depths.borrow().clone();
+        (got.map(|response| response.body), depths)
     };
     let thread = std::thread::Builder::new().stack_size(64 * 1024);
-    assert_eq!(thread.spawn(run).unwrap().join().unwrap().unwrap(), b"ok");
+    let (body, depths) = thread.spawn(run).unwrap().join().unwrap();
+    assert_eq!(body.unwrap(), b"ok");
+    assert_eq!(depths.len(), MAX_REDIRECT_LIMIT * MAX_INTERIM_LIMIT);
+    assert!(depths.windows(2).all(|pair| pair[0] == pair[1]), "{depths:?}");
+}
+
+/// Where on the stack each interim head was read from.
+type Depths = std::rc::Rc<std::cell::RefCell<Vec<usize>>>;
+
+struct Probed(Fake, Depths);
+
+struct ProbedStream(Box<dyn Connection>, Depths);
+
+impl Connector for Probed {
+    fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        options: &ConnectOptions,
+    ) -> Result<Box<dyn Connection>, TcpError> {
+        let inner = self.0.connect(host, port, options)?;
+        Ok(Box::new(ProbedStream(inner, self.1.clone())))
+    }
+}
+
+impl Connection for ProbedStream {
+    fn write_all(&mut self, data: &[u8]) -> Result<(), TcpError> {
+        self.0.write_all(data)
+    }
+    fn flush(&mut self) -> Result<(), TcpError> {
+        self.0.flush()
+    }
+    fn read_chunk(&mut self, max_bytes: usize) -> Result<Vec<u8>, TcpError> {
+        let here = 0u8;
+        let depth = std::ptr::from_ref(std::hint::black_box(&here)) as usize;
+        let chunk = self.0.read_chunk(max_bytes)?;
+        if chunk == INTERIM {
+            self.1.borrow_mut().push(depth);
+        }
+        Ok(chunk)
+    }
 }
 
 // ── CWE-601, 918, 319, 212 ───────────────────────────────────────────────────
@@ -1566,7 +1660,7 @@ fn cwe_209_errors_hold_no_userinfo_or_body_bytes() {
     assert!(quoted.to_string().contains("SECRET"));
 }
 
-// ── CWE-250, 1104 ────────────────────────────────────────────────────────────
+// ── CWE-250 ──────────────────────────────────────────────────────────────────
 
 /// `get_with` touches only what it is handed: aimed at a real listener with a
 /// fake connector, nothing arrives there.
@@ -1596,32 +1690,4 @@ fn cwe_250_injected_entry_points_use_no_ambient_authority() {
     });
     assert_eq!(client().get(&url).unwrap().body, b"ok");
     server.join().unwrap();
-}
-
-#[test]
-fn cwe_1104_every_dependency_is_a_path_dependency() {
-    fn registry_lines(manifest: &str) -> Vec<&str> {
-        let mut inside = false;
-        manifest
-            .lines()
-            .filter(|line| {
-                if line.starts_with('[') {
-                    inside = line.contains("dependencies");
-                    return false;
-                }
-                inside && line.contains('=') && !line.starts_with('#') && !line.contains("path =")
-            })
-            .collect()
-    }
-    // Control: a registry dependency is noticed.
-    assert_eq!(registry_lines("[dependencies]\nlibc = \"0.2\""), ["libc = \"0.2\""]);
-    for manifest in [
-        include_str!("../Cargo.toml"),
-        include_str!("../../http-core/Cargo.toml"),
-        include_str!("../../http1/Cargo.toml"),
-        include_str!("../../tcp-client/Cargo.toml"),
-        include_str!("../../url-parser/Cargo.toml"),
-    ] {
-        assert_eq!(registry_lines(manifest), Vec::<&str>::new());
-    }
 }

@@ -116,9 +116,13 @@ impl World {
                 hit.then(|| {
                     // Mostly legal short reads, so that a run lives long
                     // enough to meet several faults.
+                    // A body that ends early is rare by chance and is what
+                    // G2 and G3 are about, so it is picked half the time.
                     let faults = catalogue(site.0);
                     if site.0 == "read" && self.rng.below(4) != 0 {
                         Fault::Short
+                    } else if site == ("read", "body") && self.rng.below(2) == 0 {
+                        Fault::Empty
                     } else {
                         faults[self.rng.below(faults.len())]
                     }
@@ -290,6 +294,10 @@ fn check(
     let world = net.0.borrow();
     let context = format!("{plan:?} post={post} {:?} {:?}", world.injected, world.trace);
     assert_eq!(world.open, 0, "G4: {context}");
+    // Before G2, so that a secret carried by a wrong error is named as one.
+    if let Err(error) = outcome {
+        assert!(!format!("{error} {error:?}").contains("SECRET"), "G7: {context}");
+    }
 
     let fatal = world
         .injected
@@ -325,9 +333,6 @@ fn check(
             }
             Err(error) => panic!("G2: {context}: {error}"),
         }
-    }
-    if let Err(error) = outcome {
-        assert!(!format!("{error} {error:?}").contains("SECRET"), "G7: {context}");
     }
     let trace = world.trace.clone();
     drop(world);
@@ -396,6 +401,9 @@ fn fault_connection_every_call_site() {
 fn fault_connection_seeded_schedules() {
     let mut outcomes = [0, 0];
     let mut most_faults = 0;
+    // Runs that met a body cut short, and nothing fatal: G2 and G3 are only
+    // put to the test by these.
+    let mut cut_bodies = 0;
     for seed in 0..32 {
         for rate_per_1024 in [32, 256] {
             for responses in scenarios() {
@@ -409,12 +417,18 @@ fn fault_connection_seeded_schedules() {
                     most_faults = most_faults.max(net.0.borrow().injected.len());
                     check(&client, &net, &outcome, plan, &responses, post);
                     outcomes[usize::from(outcome.is_ok())] += 1;
+                    let cut = matches!(
+                        outcome,
+                        Err(HttpClientError::Tcp(TcpError::UnexpectedEof { expected: 30, .. }))
+                    );
+                    cut_bodies += usize::from(cut);
                 }
             }
         }
     }
     assert!(outcomes[0] > 100 && outcomes[1] > 100, "{outcomes:?}");
     assert!(most_faults > 3, "schedules never stack faults");
+    assert!(cut_bodies > 0, "no schedule cuts a body short");
 }
 
 // ── Lies that never end ──────────────────────────────────────────────────────
@@ -486,6 +500,26 @@ fn fault_connection_a_stream_that_never_ends_meets_a_limit() {
     ));
 }
 
+/// A stream that has ended stays ended: empty reads for ever. The client takes
+/// the first one as the end, in a head and in a body of declared length.
+#[test]
+fn fault_connection_a_stream_that_has_ended_is_not_read_for_ever() {
+    let client = HttpClient::new();
+    let get = |head| client.get_with(&Endless { head, repeat: b"" }, &Still, SECRET_URL);
+    assert!(matches!(
+        get(b"HTTP/1.0 200 OK\r\n"),
+        Err(HttpClientError::IncompleteResponseHead)
+    ));
+    assert!(matches!(
+        get(b"HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nabc"),
+        Err(HttpClientError::Tcp(TcpError::UnexpectedEof {
+            expected: 9,
+            received: 3
+        }))
+    ));
+    assert_eq!(get(b"HTTP/1.0 200 OK\r\n\r\nabc").unwrap().body, b"abc");
+}
+
 /// What a lying connector hands over in place of the stream asked for.
 #[derive(Debug, Clone, Copy)]
 enum Lie {
@@ -512,6 +546,8 @@ impl Connector for Liar {
         port: u16,
         options: &ConnectOptions,
     ) -> Result<Box<dyn Connection>, TcpError> {
+        // A client that never stops following is stopped here.
+        assert!(self.fake.0.borrow().hosts.len() < 100, "G1: the client does not stop");
         if !self.fake.0.borrow().hosts.is_empty() {
             let answer: &[u8] = match self.lie {
                 Lie::WrongAuthority => AWAY,
@@ -608,6 +644,9 @@ fn fault_clock_stalls_leaps_and_saturation() {
         // The same leap after the exchange is under way.
         assert!(!on_time_or_late(vec![seconds(0), seconds(1), seconds(1), leap]));
     }
+    // A step back and then the top: what was spent plus the leap is past the
+    // largest `Duration`, and must not overflow.
+    assert!(!on_time_or_late(vec![seconds(0), seconds(2), seconds(0), Duration::MAX]));
     // Saturating: from just under the top, the top is one second on.
     assert!(on_time_or_late(vec![near_max, Duration::MAX]));
     // Backwards is no time at all.
