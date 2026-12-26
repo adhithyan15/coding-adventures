@@ -7,7 +7,8 @@ counters, budgets); [VER07b](VER07b-polyglot-microbenchmark-comparisons.md) and
 [VER07e](VER07e-rust-microbenchmark-port.md) (paired comparisons, Rust);
 [VER07t](VER07t-paired-report-runner.md) (report replay); B06 (only shipping
 third-party dependencies are gated); BR10 (Venture fault-injection and CWE
-standard: hardening declarations);
+standard: hardening declarations, PR #23615); BR12 (the Venture headless
+engine, PR #23614);
 [PF02](PF02-every-page-responsive-acceptance.md); `CLAUDE.md` rules 16, 17, 20.
 **Scope:** every Rust package in the dependency closure of a Venture
 composition root (same scope as BR10).
