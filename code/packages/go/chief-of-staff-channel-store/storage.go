@@ -308,7 +308,8 @@ func (s *ChannelStore) CommitReserved(header MessageHeader, plaintext, channelMa
 //	holds other bytes, or unread  | nothing                 | both failures
 //
 // "Both failures" is a *ReservationNotReleasedError, which is also returned
-// when the abandon or the clear itself fails. Each is tried once.
+// when the abandon or the clear itself fails. Each is tried once;
+// AbandonPendingAt recovers later.
 //
 // A failed reservation is not settled: without the header there is nothing
 // this call can safely claim as its own.
@@ -378,8 +379,32 @@ func (s *ChannelStore) settleFailedCommit(header MessageHeader, plaintext, chann
 
 // AbandonPending clears whatever append is pending, permanently consuming its
 // sequence. It returns the abandoned header, or nil if nothing was pending.
+//
+// It does not ask whose append that is. To recover a known reservation use
+// AbandonPendingAt, which cannot consume another writer's newer one.
 func (s *ChannelStore) AbandonPending() (*MessageHeader, error) {
 	return s.abandonPendingIf(func(MessageHeader) bool { return true })
+}
+
+// AbandonPendingAt abandons the pending append only if it is at sequence, and
+// reports whether it did (D18S P2.6d). Use it to recover from a
+// *ReservationNotReleasedError, passing that error's Sequence.
+//
+// A recovering caller may run late, after its reservation is already gone and
+// another writer has taken the next one:
+//
+//	pending before   | AbandonPendingAt(4) | pending after
+//	-----------------+---------------------+---------------
+//	sequence 4       | true                | nothing
+//	sequence 5       | false               | sequence 5
+//	nothing          | false               | nothing
+//
+// The sequence is checked again after every lost compare-and-swap, so a
+// reservation that replaces ours mid-call is left alone too. Sequences are never
+// reused, so a match cannot be a later reservation in disguise.
+func (s *ChannelStore) AbandonPendingAt(sequence uint64) (bool, error) {
+	header, err := s.abandonPendingIf(func(pending MessageHeader) bool { return pending.Sequence() == sequence })
+	return header != nil, err
 }
 
 // abandonPendingIf abandons the pending append only if owned accepts its
