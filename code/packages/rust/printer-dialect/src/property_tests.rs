@@ -106,7 +106,7 @@ fn di_p1_job_bytes_do_not_depend_on_buffer_sizes() {
     fn prop(sizes: &Vec<usize>) -> bool {
         let one = drain_encoder(&mut encoder(40, 1), &mut job(40), &[MIN_CHUNK << 8]);
         let cut = drain_encoder(&mut encoder(40, 1), &mut job(40), sizes);
-        cut.is_some() && (one == cut || one.is_none())
+        one.is_some() && one == cut
     }
     holds_and_kills(
         sizes,

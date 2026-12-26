@@ -15,15 +15,14 @@ no link. `no_std + alloc`.
 With the `testing` feature:
 
 - `testing::conformance::check_dialect` is the kit every dialect must pass:
-  DI-P1 to DI-P6, reply meanings, completion, model, refusals, the gate and a
-  changing page. Its module documentation has the table; `tests/conformance.rs`
+  DI-P1 to DI-P7, reply meanings, completion, model, refusals, the gate and a
+  page that fails part way through the job. Its module documentation has the table; `tests/conformance.rs`
   shows a fixture and one broken dialect per check that the kit rejects.
 - `testing::toy` is `ToyDialect`, a tiny fully specified printer language
   (PRN03) with a configurable status model, its gate and a reply builder.
 - `testing::FaultyDialect` wraps any dialect and makes its encoder fail
   (source error, changed page) or lie (flipped bit, dropped byte). Handling and
-  recovery are asserted in `tests/toy.rs` and, with a session, in
-  `print-session` (`tests/faults.rs`).
+  recovery are asserted in `tests/toy.rs`, on the first call and mid-job.
 
 A `Report` also says whether the reply came from the expected model
 (`ModelMatch`); the session refuses a job for any other.
@@ -32,12 +31,17 @@ Coverage: see `cargo llvm-cov --branch -p printer-dialect`. No machine proof: `n
 
 ## Properties
 
-DI-P1 to DI-P9 of PRN03 are shown on the toy, each with a defect that falsifies
-it (`src/property_tests.rs`; the switches exist under `cfg(test)` only, and
+DI-P1 to DI-P9 of PRN03 are shown on the toy (the kit runs DI-P1 to DI-P7 on
+every dialect; DI-P8's line count and DI-P9 are toy-only), each with a defect
+that falsifies it (`src/property_tests.rs`; the switches exist under `cfg(test)` only, and
 `tests/no_test_hooks.rs` holds that). `tests/hostile.rs` has the hostile inputs
 and `tests/toy.rs` a 10,000-case fuzz of replies and job bytes.
 
 A failed encoder never resumes and a finished one never writes again (DI-P6).
+Every dialect must also say `completion_needs_busy` (no default), report no
+completion its status model does not claim, and leave `loaded_width_mm` to the
+engine, which has the device's report.
+
 Whether a job whose outcome is unknown may be printed again is not decided
 here: that latch is the print driver's (`printer-model`, PRN02).
 

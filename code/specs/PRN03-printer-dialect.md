@@ -223,8 +223,15 @@ first `Violation`. A fixture with nothing to check is a violation. The kit also
 checks that each sample reply means what is claimed, that completion replies
 exist exactly when the status model says `Reported`, that another model is told
 apart, that impossible jobs are refused, that the gate accepts the encoder's
-job and refuses damaged ones and another page count, that a page
-that changes stops the encoder, and contract item 7.
+job and refuses damaged ones and another page count, and that neither the
+dialect nor the gate claims a media check. It fails one page at a time (will
+not open, changes shape, loses a row, ends early, has a row over) on the first
+page and, after bytes have left, on the last: the encoder must stop without
+ending that page and return the same error from then on (contract item 7,
+DI-P7). The kit runs DI-P1 to DI-P7. DI-P8 is run in part (page counts, not
+raster lines, which not every gate counts) and DI-P9 not at all: it cannot know
+a dialect's unknown bits. Both are shown on the toy only, and each dialect owes
+its own tests of them.
 `ToyDialect` and `Ql800` pass it; broken dialects, one per check, are rejected.
 
 | ID | Property | Mutant it kills |
