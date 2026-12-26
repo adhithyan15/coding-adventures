@@ -167,3 +167,55 @@ fn a_pair_word_at_the_top_of_the_address_space() {
     ub(top, "  %x = call i64 @__dyn_pair_rest(i64 -1)\n  ret i64 %x", UbKind::NullAccess);
     ub(top, "  %x = call i64 @__dyn_pair_first(i64 -1)\n  ret i64 %x", UbKind::OutOfBounds);
 }
+
+/// An object sits at exactly its alignment, so bytes are never 8-aligned by
+/// luck: an `i64` access to a `[N x i8]` is misaligned.
+#[test]
+fn an_i64_access_to_bytes_is_misaligned() {
+    ub("", "  %p = alloca [16 x i8]\n  %v = load i64, ptr %p\n  ret i64 %v", UbKind::Misaligned);
+    ub("", "  %p = alloca [16 x i8]\n  store i64 1, ptr %p\n  ret i64 0", UbKind::Misaligned);
+    ub("@g = internal global [16 x i8] c\"0123456789abcdef\"", "  %v = load i64, ptr @g\n  ret i64 %v", UbKind::Misaligned);
+    // The address really is odd, and an `i64` object is not 16-aligned.
+    let low = |ty: &str, m: u32| {
+        format!("  %p = alloca {ty}\n  %i = ptrtoint ptr %p to i64\n  %r = and i64 %i, {m}\n  ret i64 %r")
+    };
+    returns("", &low("[3 x i8]", 1), 1);
+    returns("", &low("i16", 3), 2);
+    returns("", &low("i64", 15), 8);
+}
+
+/// A stored pointer keeps its provenance: loaded back, it still may not reach
+/// into a neighbour, until something else writes over its bytes.
+#[test]
+fn a_pointer_keeps_its_provenance_through_memory() {
+    let prelude = "  %slot = alloca ptr\n  %a = alloca i64\n  %b = alloca i64\n  \
+                   %ai = ptrtoint ptr %a to i64\n  %bi = ptrtoint ptr %b to i64\n  %d = sub i64 %bi, %ai\n  \
+                   %q = getelementptr i8, ptr %a, i64 %d\n  store ptr %q, ptr %slot\n";
+    ub(
+        "",
+        &format!("{prelude}  %r = load ptr, ptr %slot\n  store i64 1, ptr %r\n  ret i64 0"),
+        UbKind::OutOfBounds,
+    );
+    // The same bytes written as an integer are a pointer without provenance.
+    returns(
+        "",
+        &format!("{prelude}  store i64 %bi, ptr %slot\n  %r = load ptr, ptr %slot\n  store i64 1, ptr %r\n  ret i64 0"),
+        0,
+    );
+    // And a returned frame stays dead through the round trip.
+    ub(
+        "define ptr @f() {\n  %a = alloca i64\n  ret ptr %a\n}",
+        "  %slot = alloca ptr\n  %p = call ptr @f()\n  store ptr %p, ptr %slot\n  \
+         %r = load ptr, ptr %slot\n  %v = load i64, ptr %r\n  ret i64 %v",
+        UbKind::UseAfterFree,
+    );
+}
+
+#[test]
+fn printf_reads_the_width_it_names() {
+    let top = "declare i32 @printf(ptr, ...)\n@f = private constant [5 x i8] c\"%lld\\00\"";
+    for arg in ["i32 1", "i8 1", "double 1.0e0", "ptr @f"] {
+        ub(top, &format!("  %r = call i32 (ptr, ...) @printf(ptr @f, {arg})\n  ret i64 0"), UbKind::BadFormat);
+    }
+    returns(top, "  %r = call i32 (ptr, ...) @printf(ptr @f, i64 1)\n  ret i64 0", 0);
+}

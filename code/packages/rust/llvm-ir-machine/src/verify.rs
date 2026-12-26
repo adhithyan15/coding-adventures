@@ -22,9 +22,14 @@ use crate::types::*;
 
 const UNREACHABLE: u32 = u32::MAX;
 
-/// Check every function of `module`.
-pub(crate) fn verify(module: &Module) -> Result<(), LoadError> {
-    module.functions.iter().try_for_each(|f| Check { module, f }.function())
+/// How often the dominator fixpoint may go round one function. Code from a
+/// compiler settles in two or three.
+const MAX_PASSES: usize = 64;
+
+/// Check every function of `module`. `work` bounds the dominator steps of the
+/// whole module, the one part of loading that is not linear in the text.
+pub(crate) fn verify(module: &Module, mut work: u64) -> Result<(), LoadError> {
+    module.functions.iter().try_for_each(|f| Check { module, f }.function(&mut work))
 }
 
 struct Check<'a> {
@@ -55,7 +60,24 @@ impl Check<'_> {
         reject(code, &self.f.name, line, detail.as_ref())
     }
 
-    fn function(&self) -> Result<(), LoadError> {
+    /// Valid LLVM that this machine does not run.
+    fn unmodelled(&self, line: u32, what: &str) -> LoadError {
+        LoadError::Unmodelled { what: what.to_string(), line }
+    }
+
+    /// An instruction over the value type `ty`: scalars run, aggregates are
+    /// LLVM this machine does not model, and `void` is ill-typed.
+    fn value_type(&self, ty: TyId, line: u32, what: &str) -> Result<(), LoadError> {
+        if self.module.types.is_scalar(ty) {
+            Ok(())
+        } else if ty == VOID {
+            Err(self.fail(LoadCode::Type, line, format!("{what} of void")))
+        } else {
+            Err(self.unmodelled(line, &format!("{what} of an aggregate")))
+        }
+    }
+
+    fn function(&self, work: &mut u64) -> Result<(), LoadError> {
         let blocks = &self.f.blocks;
         let mut preds: Vec<Vec<u32>> = vec![Vec::new(); blocks.len()];
         for (i, block) in blocks.iter().enumerate() {
@@ -75,7 +97,8 @@ impl Check<'_> {
                 preds[s as usize].push(i as u32);
             }
         }
-        let dom = dominators(blocks, &preds);
+        let dom = dominators(blocks, &preds, work)
+            .ok_or(LoadError::Limit { what: "dominator work", line: self.f.line })?;
         // Where each value is defined: (block, position), parameters first.
         let mut def: Vec<(usize, usize)> = vec![(0, 0); self.f.values.len()];
         for (b, block) in blocks.iter().enumerate() {
@@ -117,9 +140,7 @@ impl Check<'_> {
         let Op::Phi { ty, incoming } = op else {
             return Ok(());
         };
-        if !self.module.types.is_scalar(*ty) {
-            return Err(self.fail(LoadCode::Type, line, "phi of a non-scalar type"));
-        }
+        self.value_type(*ty, line, "phi")?;
         let mut got: Vec<(u32, Operand)> = incoming.iter().map(|(v, b)| (*b, *v)).collect();
         got.sort_by_key(|(b, _)| *b);
         if got.len() != expected.len() || got.iter().zip(expected).any(|((b, _), want)| b != want) {
@@ -169,8 +190,12 @@ impl Check<'_> {
             Op::FBin { a, b, .. } | Op::FCmp { a, b, .. } => all(&[(*a, DOUBLE), (*b, DOUBLE)]),
             Op::FNeg { a } => self.operand(*a, DOUBLE, line),
             Op::ICmp { ty, a, b, .. } => {
-                need(types.int_bits(*ty).is_some(), "icmp on a non-integer")?;
-                all(&[(*a, *ty), (*b, *ty)])
+                need(types.int_bits(*ty).is_some() || *ty == PTR, "icmp on a non-integer")?;
+                all(&[(*a, *ty), (*b, *ty)])?;
+                if *ty == PTR {
+                    return Err(self.unmodelled(line, "icmp on ptr"));
+                }
+                Ok(())
             }
             Op::Cast { op, from, to, a } => {
                 let (f, t) = (types.int_bits(*from), types.int_bits(*to));
@@ -183,26 +208,36 @@ impl Check<'_> {
                     CastOp::SiToFp => f.is_some() && *to == DOUBLE,
                     CastOp::FpToSi => *from == DOUBLE && t.is_some(),
                 };
-                need(ok, "this cast does not exist between these types")?;
-                self.operand(*a, *from, line)
+                // LLVM also has the bitcast of a scalar to its own type.
+                let identity = *op == CastOp::Bitcast && from == to && types.is_scalar(*from);
+                need(ok || identity, "this cast does not exist between these types")?;
+                self.operand(*a, *from, line)?;
+                if identity {
+                    return Err(self.unmodelled(line, "a bitcast to the same type"));
+                }
+                Ok(())
             }
             Op::Alloca { ty } => need(*ty != VOID, "alloca of void"),
             Op::Load { ty, ptr } => {
-                need(types.is_scalar(*ty), "load of a non-scalar")?;
-                self.operand(*ptr, PTR, line)
+                self.operand(*ptr, PTR, line)?;
+                self.value_type(*ty, line, "load")
             }
             Op::Store { ty, value, ptr } => {
-                need(types.is_scalar(*ty), "store of a non-scalar")?;
-                all(&[(*value, *ty), (*ptr, PTR)])
+                all(&[(*value, *ty), (*ptr, PTR)])?;
+                self.value_type(*ty, line, "store")
             }
             Op::Gep { elem, ptr, index_ty, index, .. } => {
-                need(types.is_scalar(*elem), "getelementptr over a non-scalar")?;
-                need(*index_ty == I64 || *index_ty == I32, "getelementptr index is not i32 or i64")?;
-                all(&[(*ptr, PTR), (*index, *index_ty)])
+                need(types.int_bits(*index_ty).is_some(), "getelementptr index is not an integer")?;
+                all(&[(*ptr, PTR), (*index, *index_ty)])?;
+                self.value_type(*elem, line, "getelementptr")?;
+                if *index_ty != I64 && *index_ty != I32 {
+                    return Err(self.unmodelled(line, "a getelementptr index other than i32 or i64"));
+                }
+                Ok(())
             }
             Op::Select { cond, ty, a, b } => {
-                need(types.is_scalar(*ty), "select of a non-scalar")?;
-                all(&[(*cond, I1), (*a, *ty), (*b, *ty)])
+                all(&[(*cond, I1), (*a, *ty), (*b, *ty)])?;
+                self.value_type(*ty, line, "select")
             }
             Op::ExtractValue { agg_ty, agg, .. } => self.operand(*agg, *agg_ty, line),
             Op::Call { args, .. } => args.iter().try_for_each(|(t, o)| self.operand(*o, *t, line)),
@@ -242,7 +277,10 @@ fn operands(op: &Op) -> Vec<Operand> {
 }
 
 /// Immediate dominators by iteration over reverse postorder, then numbered.
-fn dominators(blocks: &[Block], preds: &[Vec<u32>]) -> Dom {
+///
+/// Each pass costs its blocks, its edges and its walks up the tree, all taken
+/// from `work`. `None` when that runs out, or after [`MAX_PASSES`].
+fn dominators(blocks: &[Block], preds: &[Vec<u32>], work: &mut u64) -> Option<Dom> {
     let n = blocks.len();
     let succ = |b: usize| {
         blocks[b].insts.last().map(|x| x.op.successors()).unwrap_or([None, None]).into_iter().flatten()
@@ -270,9 +308,15 @@ fn dominators(blocks: &[Block], preds: &[Vec<u32>]) -> Dom {
     let mut idom = vec![usize::MAX; n];
     idom[0] = 0;
     let mut changed = true;
+    let mut passes = 0;
     while changed {
         changed = false;
+        passes += 1;
+        if passes > MAX_PASSES {
+            return None;
+        }
         for &b in order.iter().rev().filter(|&&b| b != 0) {
+            *work = work.checked_sub(1 + preds[b].len() as u64)?;
             let mut new = usize::MAX;
             for &p in &preds[b] {
                 let mut p = p as usize;
@@ -283,9 +327,11 @@ fn dominators(blocks: &[Block], preds: &[Vec<u32>]) -> Dom {
                     // Walk both up to their common ancestor.
                     while p != new {
                         while number[p] < number[new] {
+                            *work = work.checked_sub(1)?;
                             p = idom[p];
                         }
                         while number[new] < number[p] {
+                            *work = work.checked_sub(1)?;
                             new = idom[new];
                         }
                     }
@@ -317,5 +363,5 @@ fn dominators(blocks: &[Block], preds: &[Vec<u32>]) -> Dom {
             dom.post[b] = clock;
         }
     }
-    dom
+    Some(dom)
 }

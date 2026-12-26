@@ -106,6 +106,9 @@ struct Stdout<'h> {
     spilled: bool,
 }
 
+/// What `malloc` and the collector promise on x86-64.
+const HEAP_ALIGN: u64 = 16;
+
 /// How much unflushed output a real C library is assumed to hold at least.
 const BUFFER: usize = 4096;
 
@@ -212,7 +215,7 @@ impl Machine<'_, '_> {
     fn start(&mut self, function: usize, args: &[u64]) -> Result<(), Stop> {
         let module = self.module;
         for g in &module.globals {
-            let base = self.memory.alloc(g.size, &g.init, true, g.constant)?;
+            let base = self.memory.alloc(g.size, g.align, &g.init, true, g.constant)?;
             self.globals.push(base);
         }
         let f = &module.functions[function];
@@ -233,6 +236,9 @@ impl Machine<'_, '_> {
             return Err(Stop::Frames);
         }
         let values = self.module.functions[function].values.len();
+        // Filling the registers is work in proportion to their number, so a
+        // call of a function with many values is not one step.
+        self.tick(values as u64 / 64)?;
         self.memory.charge(frame_cost(values))?;
         regs.resize(values, V::Poison(Poison::Uninitialised));
         self.frames.push(Frame { function, block: 0, ip: 0, regs, allocas: Vec::new(), dst });
@@ -274,10 +280,12 @@ impl Machine<'_, '_> {
         let mut writes = Vec::new();
         for inst in insts {
             let Op::Phi { ty, incoming } = &inst.op else { break };
-            let Some((op, _)) = incoming.iter().find(|(_, b)| *b == from) else {
+            // The parser sorted the entries by predecessor, so a wide `phi`
+            // costs a search, not a scan, on every jump.
+            let Ok(edge) = incoming.binary_search_by_key(&from, |(_, b)| *b) else {
                 return Err(Stop::Unmodelled("phi without the edge taken".into()));
             };
-            writes.push((inst.dst, self.value(*op, *ty)?));
+            writes.push((inst.dst, self.value(incoming[edge].0, *ty)?));
         }
         self.tick(writes.len() as u64)?;
         let skip = writes.len();
@@ -387,7 +395,8 @@ impl Machine<'_, '_> {
                     self.set(dst, v)?;
                 }
                 Op::Alloca { ty } => {
-                    let base = self.memory.alloc(module.types.size(*ty), &[], false, false)?;
+                    let (size, align) = (module.types.size(*ty), module.types.align(*ty));
+                    let base = self.memory.alloc(size, align, &[], false, false)?;
                     self.tick(module.types.size(*ty) / 64)?;
                     self.frame()?.allocas.push(base);
                     self.set(dst, V::P(Pointer { addr: base, base }))?;
@@ -395,6 +404,7 @@ impl Machine<'_, '_> {
                 Op::Load { ty, ptr } => {
                     let p = self.pointer(*ptr)?;
                     let (size, align) = (module.types.size(*ty), module.types.align(*ty));
+                    let kept = self.memory.pointer_base(p);
                     let (bytes, bad) = self.memory.read(p, size, align)?;
                     let v = match bad {
                         Some(why) => V::Poison(why),
@@ -405,7 +415,9 @@ impl Machine<'_, '_> {
                             match module.types.get(*ty) {
                                 Ty::Int(b) => V::Int(word & mask(*b)),
                                 Ty::Double => V::F(word),
-                                _ => V::P(Pointer { addr: word, base: 0 }),
+                                // A pointer comes back with the object it was
+                                // derived from, if a pointer store put it there.
+                                _ => V::P(Pointer { addr: word, base: kept }),
                             }
                         }
                     };
@@ -425,6 +437,9 @@ impl Machine<'_, '_> {
                         V::Pair(..) => return Err(shape()),
                     };
                     self.memory.write(p, &word.to_le_bytes()[..size as usize], align)?;
+                    if let V::P(q) = v {
+                        self.memory.keep_pointer(p, q.base)?;
+                    }
                 }
                 Op::Gep { inbounds, elem, ptr, index_ty, index } => {
                     let bits = module.types.int_bits(*index_ty).unwrap_or(64);
@@ -463,11 +478,13 @@ impl Machine<'_, '_> {
                             v => values.push(v),
                         }
                     }
+                    // What a variadic callee reads is named by the call.
+                    let second = args.get(1).map(|(t, _)| *t);
                     match callee {
                         Callee::Function(f) => self.push(*f as usize, values, dst)?,
                         Callee::Extern(e) => {
                             let ext = &module.externs[*e as usize];
-                            let v = self.shim(crate::shims::SHIMS[ext.shim].shim, &values)?;
+                            let v = self.shim(crate::shims::SHIMS[ext.shim].shim, &values, second)?;
                             if ext.noreturn {
                                 return Err(UbKind::NoReturnReturned.into());
                             }
@@ -500,10 +517,12 @@ impl Machine<'_, '_> {
                     }
                     self.memory.refund(frame_cost(done.regs.len()));
                     if self.frames.is_empty() {
-                        return Ok(match v {
-                            Some(V::Int(w) | V::F(w)) => w,
-                            _ => 0,
-                        });
+                        return match v {
+                            Some(V::Int(w) | V::F(w)) => Ok(w),
+                            None => Ok(0),
+                            // An address or an aggregate is not an exit word.
+                            Some(_) => Err(Stop::Unmodelled("an entry point returning a pointer or an aggregate".into())),
+                        };
                     }
                     if let Some(v) = v {
                         self.set(done.dst, v)?;
@@ -614,13 +633,13 @@ impl Machine<'_, '_> {
             return Ok(0);
         }
         self.tick(n as u64 / 64)?;
-        self.memory.alloc(n as u64, &[], true, false).map_err(|_| Stop::Heap)
+        self.memory.alloc(n as u64, HEAP_ALIGN, &[], true, false).map_err(|_| Stop::Heap)
     }
 
     /// A fresh `[i64 len][bytes]` string block.
     fn new_string(&mut self, bytes: &[u8]) -> Result<u64, Stop> {
         let len = bytes.len() as u64;
-        let handle = self.heap((len + 8) as i64)?;
+        let handle = self.heap(i64::try_from(len.saturating_add(8)).map_err(|_| Stop::Heap)?)?;
         let mut block = len.to_le_bytes().to_vec();
         block.extend_from_slice(bytes);
         self.memory.write(Pointer { addr: handle, base: handle }, &block, 8)?;
@@ -667,7 +686,9 @@ impl Machine<'_, '_> {
         Ok((!line.is_empty()).then_some(line))
     }
 
-    fn shim(&mut self, shim: Shim, args: &[V]) -> Result<Option<V>, Stop> {
+    /// Run one library function. `second` is the written type of the second
+    /// argument, which `printf`'s conversion must match.
+    fn shim(&mut self, shim: Shim, args: &[V], second: Option<TyId>) -> Result<Option<V>, Stop> {
         let int = |i: usize| match args.get(i) {
             Some(V::Int(v)) => Ok(*v),
             _ => Err(shape()),
@@ -703,7 +724,9 @@ impl Machine<'_, '_> {
                 if self.bytes(p, 5)? != b"%lld\0" {
                     return Err(Stop::Unmodelled("a printf format other than %lld".into()));
                 }
-                let (Some(V::Int(v)), 2) = (args.get(1), args.len()) else {
+                // `%lld` reads a `long long`: passing any other type is
+                // undefined behaviour in C, whatever the bits hold.
+                let (Some(V::Int(v)), 2, Some(I64)) = (args.get(1), args.len(), second) else {
                     return Err(UbKind::BadFormat.into());
                 };
                 let text = (*v as i64).to_string();
@@ -828,9 +851,13 @@ impl Machine<'_, '_> {
             Shim::PairFirst | Shim::PairRest => {
                 let pair = int(0)?;
                 if pair & 7 != 7 {
-                    // Fails closed: a message on stderr, then `abort`.
+                    // Fails closed, in `dynval_runtime.c`'s words
+                    // (`lispy_not_a_pair`): flush, name the tag, `abort`.
+                    let op = if shim == Shim::PairRest { "dyn_pair_rest" } else { "dyn_pair_first" };
+                    let tag = pair & 7;
                     self.stdout.flush()?;
-                    writeln!(self.stderr, "dynamic value is not a pair").map_err(|e| Stop::Io(e.to_string()))?;
+                    writeln!(self.stderr, "{op}: argument with tag {tag} ({}) is not a pair", tag_kind(tag))
+                        .map_err(|e| Stop::Io(e.to_string()))?;
                     return Err(Stop::Abort);
                 }
                 // The word is program data: `-1` clears to the last cell of
@@ -853,6 +880,19 @@ impl Machine<'_, '_> {
                 Ok(Some(V::Pair(r as u64, o)))
             }
         }
+    }
+}
+
+/// `lispy_tag_kind` of `dynval_runtime.c`. Tag 7 is a pair, never refused.
+fn tag_kind(tag: u64) -> &'static str {
+    match tag {
+        0 => "int",
+        1 => "nil",
+        2 => "symbol",
+        3 => "#f",
+        5 => "#t",
+        7 => "heap object",
+        _ => "unused tag",
     }
 }
 
