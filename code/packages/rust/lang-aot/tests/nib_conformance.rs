@@ -57,6 +57,7 @@ mod nib_conformance {
     pub mod ledger;
     pub mod observe;
     pub mod runners;
+    pub mod sim_llvm;
 }
 
 use nib_conformance::corpus::{self, Entry, Kind};
