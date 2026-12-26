@@ -53,7 +53,7 @@ assert_eq!(ui.press(button)?, Press::Dispatched);
 | A press on a disabled or hidden button | dispatches nothing, recorded as ignored |
 | A pointer press | does not move keyboard focus |
 | `Tab` | reading order, skipping disabled and hidden elements (UI81) |
-| `Enter`, `Space` | press the focused button |
+| `Enter`, `Space` | press the focused button; if an agent put focus there, as `PersonAtAgentFocus` |
 | A refused dispatch | recorded, returned, never retried |
 | A failed clock, or a full log (`MAX_RECORDS`) | nothing happens |
 
@@ -89,6 +89,8 @@ Each negative control was run: the check was removed and the named test failed.
 | 20, 1284 bad fixture props | `InputDriver::start` | `vectors.rs`: `a_misspelt_or_hostile_fixture_is_never_mounted` | ignore unknown keys |
 | 441 a confused target | `act` | `steps_the_recorder_cannot_do...`, `two_buttons_of_one_name...` (driver unit test) | take the first match |
 | 290, 346 an input run passed off as an agent | driver slots; dispatch actor | `the_input_driver_in_the_agent_slot_is_refused`, `a_persons_press_cannot_pass_as_an_agents` | report `agent` as the mode; hard-code the actor |
+| 441 an agent aiming a person's key | focus placed by the agent | `agent_host.rs`: `a_key_on_agent_placed_focus_says_so...`, `a_focus_only_safe_grant_cannot_redirect...` | do not mark; do not clear the mark; drop the surface's focus check |
+| 345 a pass without asking the surface | recorded outcomes | `vectors.rs`: `a_driver_that_never_acts_passes_no_agent_vector` | report no recorded outcomes |
 | 862 a vector's refusal not really given | agent driver | `each_refusal_vector_fails_without_its_cause` | the test is the control |
 | 672 a reference kept too long | held references | `agent_host.rs`: `a_held_reference_lasts_one_vector` | keep `held` across `start` |
 | 754 ignored failure | sink, clock | `faults.rs`: `a_refused_dispatch...`, `a_failed_clock...`; `vectors.rs` | record a refused dispatch as sent |
