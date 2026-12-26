@@ -48,6 +48,42 @@ traps, never panics.
   distinguishes a `funcref` from an `anyref` from a `structref`. See
   `code/specs/W08-wasm-funcref-externref.md`.
 
+## Step budget
+
+A WebAssembly program may loop forever. `set_step_budget` bounds the number of
+instructions each top-level call may dispatch, and exhausting it is a typed
+error, not a hang:
+
+```rust,ignore
+use wasm_execution::{Limit, StepBudget};
+
+engine.set_step_budget(StepBudget::Limited(1_000_000));
+let error = engine.call_function(0, &[]).unwrap_err();
+assert_eq!(error.limit, Some(Limit::StepBudget { budget: 1_000_000 }));
+```
+
+The default is `StepBudget::Unlimited`. See `src/budget.rs` for what counts as
+a step.
+
+## Unsafe code and host APIs (inventory)
+
+[LANG110](../../../specs/LANG110-iir-strict-machines.md) SM05 and SM05a require
+a strict machine to hold no `unsafe` and no ambient host access. This crate does
+not meet that yet. The inventory, and where each item should go:
+
+| Where (`src/lib.rs`) | What | Why it is there | Proposed home |
+|---|---|---|---|
+| `LinearMemory::copy_between`, `Table::copy_between`, and their call sites in the `0xFC` handler | `unsafe fn` over raw pointers | `memory.copy`/`table.copy` may name one object twice, so two references would alias | Delete the `unsafe`: index the context's `Vec` and compare indices (same index: copy within one borrow) |
+| `WasmExecutionContext.memories`/`.tables` and every dereference (`get_memory_at`, `get_table`, `memory.size`, `memory.grow`, SIMD, host-call memory argument) | `*mut LinearMemory`/`*mut Table` | the context borrows the engine's boxed storage for one call | Delete: move the `Box`es into the context and move them back, as `host_functions` already is |
+| `AssertSend`, the two derefs of `vm_ptr`/`ctx_ptr`, `std::thread` spawn, `thread_local!` depth, `catch_unwind` | `unsafe impl Send`; a thread per top-level call | recursion needs a known 16 MiB stack (`MAX_CALL_DEPTH`) | Preferred: make calls non-recursive (an explicit frame stack), which removes the thread and the `unsafe`. Otherwise a `wasm-stack` crate exposing `run_on_big_stack`, listed on the UI10 allowlist |
+| `NEXT_INSTANCE_ID` | process-wide `AtomicU64` | unique exception identity | Not host authority; keep, or inject an id source |
+| `HashMap` | std's randomly seeded hasher (OS entropy) | control-flow map | `BTreeMap` or a fixed hasher |
+
+`src/gc.rs` and `src/budget.rs` hold neither. The dependency `gc-core` contains
+`unsafe` (`flat_heap.rs`), so SM05a needs it on the allowlist or the profile
+types this crate uses moved out of it. No `std::fs`, clock, environment,
+network, process or stdio use.
+
 ## Dependencies
 
 - gc-core (W04 — `GcProfile`/`GcCycleStats` diagnostics for the object-heap collector)
