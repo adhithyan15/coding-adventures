@@ -42,7 +42,9 @@ execution, so ``RunResult.var_values`` is always empty for the JVM backend.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 
 class BasicError(Exception):
@@ -91,6 +93,9 @@ def run_basic(
     source: str,
     *,
     max_steps: int = 100_000,  # noqa: ARG001 — accepted for API parity with GE-225 runner
+    parse: Callable[[str], Any] | None = None,
+    lower: Callable[..., Any] | None = None,
+    runtime_factory: Callable[[], Any] | None = None,
 ) -> RunResult:
     """Compile and run a Dartmouth BASIC program via the JVM simulator.
 
@@ -101,6 +106,11 @@ def run_basic(
         source:    Dartmouth BASIC source text.  Lines must begin with a line
                    number followed by a statement.  Newlines between lines are
                    required.
+        parse, lower, runtime_factory:
+                   The stages this function wires together: the parser,
+                   ``lower_ir_to_jvm_class_file`` and the ``JVMRuntime``
+                   class. ``None`` means the real one. Tests pass a failing
+                   stage to check how it is reported.
         max_steps: Accepted for interface parity with the GE-225 runner but
                    not enforced; the JVM simulator has no step counter.
 
@@ -129,7 +139,7 @@ def run_basic(
     # ── Stage 1: parse ───────────────────────────────────────────────────────
     try:
         from dartmouth_basic_parser import parse_dartmouth_basic
-        ast = parse_dartmouth_basic(source)
+        ast = (parse_dartmouth_basic if parse is None else parse)(source)
     except Exception as exc:
         raise BasicError(f"parse error: {exc}") from exc
 
@@ -143,7 +153,8 @@ def run_basic(
     # ── Stage 3: JVM lower ───────────────────────────────────────────────────
     try:
         from ir_to_jvm_class_file import JvmBackendConfig, lower_ir_to_jvm_class_file
-        artifact = lower_ir_to_jvm_class_file(
+        lower_stage = lower_ir_to_jvm_class_file if lower is None else lower
+        artifact = lower_stage(
             ir_result.program,
             JvmBackendConfig(
                 class_name="BasicProgram",
@@ -156,7 +167,7 @@ def run_basic(
     # ── Stage 4: run ─────────────────────────────────────────────────────────
     try:
         from jvm_runtime import JVMRuntime
-        runtime = JVMRuntime()
+        runtime = (JVMRuntime if runtime_factory is None else runtime_factory)()
         jvm_result = runtime.run_method(
             artifact.class_bytes,
             method_name="_start",

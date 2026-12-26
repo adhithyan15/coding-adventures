@@ -11,7 +11,6 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
-from unittest.mock import patch
 
 from coding_adventures_test_bootstrap import (
     PASS,
@@ -393,6 +392,30 @@ class TestClassicPrograms:
 # ---------------------------------------------------------------------------
 # Error paths
 # ---------------------------------------------------------------------------
+# Fault-injecting pipeline stages
+# ---------------------------------------------------------------------------
+
+
+def _failing(error: Exception) -> Callable[..., Any]:
+    """A pipeline stage that always fails with ``error``."""
+
+    def stage(*_args: object, **_kwargs: object) -> Any:  # noqa: ANN401
+        raise error
+
+    return stage
+
+
+def _runtime_raising(error: Exception) -> Callable[..., Any]:
+    """A runtime class whose ``run_method`` always fails with ``error``."""
+
+    class _Runtime:
+        def __init__(self, **_kwargs: object) -> None:
+            self.run_method = _failing(error)
+
+    return _Runtime
+
+
+# ---------------------------------------------------------------------------
 
 
 class TestErrors:
@@ -408,37 +431,27 @@ class TestErrors:
 
     def test_parse_error_wraps_as_basic_error(self) -> None:
         """A parser failure in stage 1 is wrapped as BasicError."""
-        with patch("dartmouth_basic_parser.parse_dartmouth_basic", side_effect=ValueError("bad input")):
-            with _raises(BasicError, match="parse error"):
-                run_basic("10 END\n")
+        with _raises(BasicError, match="parse error"):
+            run_basic("10 END\n", parse=_failing(ValueError("bad input")))
 
     def test_jvm_lowering_error_wraps_as_basic_error(self) -> None:
         """A JvmBackendError in stage 3 is wrapped as BasicError."""
-        with patch(
-            "ir_to_jvm_class_file.lower_ir_to_jvm_class_file",
-            side_effect=RuntimeError("lowering failed"),
-        ):
-            with _raises(BasicError):
-                run_basic("10 END\n")
+        with _raises(BasicError):
+            run_basic("10 END\n", lower=_failing(RuntimeError("lowering failed")))
 
     def test_runtime_error_wraps_as_basic_error(self) -> None:
-        """An unexpected exception from the JVM runtime in stage 4 is wrapped as BasicError."""
-        with patch(
-            "jvm_runtime.JVMRuntime.run_method",
-            side_effect=RuntimeError("execution fault"),
-        ):
-            with _raises(BasicError, match="runtime error"):
-                run_basic("10 END\n")
+        """An unexpected exception from the runtime is wrapped as BasicError."""
+        with _raises(BasicError, match="runtime error"):
+            run_basic(
+                "10 END\n",
+                runtime_factory=_runtime_raising(RuntimeError("execution fault")),
+            )
 
     def test_basic_error_from_runtime_propagates_unchanged(self) -> None:
-        """A BasicError raised during stage 4 is re-raised without wrapping."""
+        """A BasicError raised by the runtime is re-raised without wrapping."""
         original = BasicError("inner error")
-        with patch(
-            "jvm_runtime.JVMRuntime.run_method",
-            side_effect=original,
-        ):
-            with _raises(BasicError) as exc_info:
-                run_basic("10 END\n")
+        with _raises(BasicError) as exc_info:
+            run_basic("10 END\n", runtime_factory=_runtime_raising(original))
         assert exc_info.value is original
 
 
