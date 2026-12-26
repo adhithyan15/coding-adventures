@@ -617,15 +617,24 @@ fn frames_pending(air: &Air, at: u64) -> bool {
         .any(|r| r.event == TraceEvent::Rx && r.at == at)
 }
 
-/// A held frame with no time to wait is handed over at once.
+/// A held frame with the shortest wait is handed over by its deadline; no wait
+/// at all is refused.
 #[test]
-fn reorder_with_no_wait() {
+fn reorder_with_the_shortest_wait() {
     let (mut air, a, b) = pair(Limits::default());
     air.add_rule(Rule::always(Effect::Reorder {
         after: 1,
-        deadline_ns: 0,
+        deadline_ns: 1,
     }))
     .unwrap();
+    let none = Effect::Reorder {
+        after: 1,
+        deadline_ns: 0,
+    };
+    assert_eq!(
+        air.add_rule(Rule::always(none)),
+        Err(AirError::InvalidValue)
+    );
     assert_eq!(send(&mut air, a, b, &[1]), [vec![1]]);
 }
 

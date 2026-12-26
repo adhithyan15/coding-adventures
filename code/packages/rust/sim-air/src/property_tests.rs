@@ -235,7 +235,7 @@ fn p6_every_change_is_recorded() {
             let effect = match c % 3 {
                 0 => Effect::FlipBit(c as u32),
                 1 => Effect::Truncate((c % 8) as u16),
-                _ => Effect::Delay(c % 100),
+                _ => Effect::Delay(1 + c % 100),
             };
             air.add_rule(Rule::always(effect)).expect("valid");
             let sent = [0x5a; 16];
@@ -723,7 +723,9 @@ fn effect_of(r: &mut SplitMix64) -> Effect {
             after: 1,
             deadline_ns: 1_000_000,
         },
-        4 => Effect::FlipBit((r.next_u64() % 4) as u32 * 8),
+        // Bits 0, 9, 18 and 27: distinct in a frame of any length, cut or not,
+        // so that two different flips never undo each other.
+        4 => Effect::FlipBit((r.next_u64() % 4) as u32 * 9),
         _ => Effect::Truncate((r.next_u64() % 6) as u16),
     }
 }
@@ -967,4 +969,27 @@ fn fuzz_extreme_values() {
         );
     }
     assert!(outcomes.iter().all(|&n| n >= 100), "{outcomes:?}");
+}
+
+/// SA-5: a delay or a hold of no time is refused: it would fire and change
+/// nothing.
+#[test]
+fn sa5_a_fault_of_no_time_is_refused() {
+    holds_and_kills(
+        |&c| {
+            let ns = c % 3;
+            let hold = Effect::Reorder {
+                after: 1,
+                deadline_ns: ns,
+            };
+            [Effect::Delay(ns), hold].iter().all(|&effect| {
+                let added = Air::new(c, Limits::default()).add_rule(Rule::always(effect));
+                match ns {
+                    0 => added == Err(AirError::InvalidValue),
+                    _ => added.is_ok(),
+                }
+            })
+        },
+        on(|f| f.accepts_a_null_hold = true),
+    );
 }

@@ -48,6 +48,8 @@ pub(crate) struct Flaws {
     pub(crate) work_not_counted: bool,
     /// SA-4.
     pub(crate) forgets_ended_power: bool,
+    /// SA-5.
+    pub(crate) accepts_a_null_hold: bool,
 }
 
 std::thread_local! {

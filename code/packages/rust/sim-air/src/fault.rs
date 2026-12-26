@@ -49,7 +49,7 @@ pub enum Effect {
     Reorder {
         /// Frames to wait for, at least 1.
         after: u8,
-        /// The longest hold.
+        /// The longest hold, at least 1.
         deadline_ns: u64,
     },
     /// Flip one bit; the offset is taken modulo the frame's bits.
@@ -98,8 +98,10 @@ impl Rule {
     pub(crate) fn sound(&self) -> bool {
         let effect = match self.effect {
             Effect::Copies(k) => (2..=16).contains(&k),
-            Effect::Reorder { after, .. } => after >= 1,
-            Effect::Delay(ns) => ns >= 1,
+            Effect::Reorder { after, deadline_ns } => {
+                after >= 1 && ((deadline_ns >= 1) | flawed!(accepts_a_null_hold))
+            }
+            Effect::Delay(ns) => (ns >= 1) | flawed!(accepts_a_null_hold),
             _ => true,
         };
         effect && self.chance_ppb <= 1_000_000_000
