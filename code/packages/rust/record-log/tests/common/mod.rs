@@ -10,6 +10,7 @@ pub const PART: u8 = 2;
 pub const END: u8 = 3;
 pub const SNAPSHOT: u16 = 1;
 pub const FIRST: u16 = 2;
+pub const SALVAGED: u16 = 4;
 
 pub const GEOMETRY: Geometry = Geometry {
     segments: 4,

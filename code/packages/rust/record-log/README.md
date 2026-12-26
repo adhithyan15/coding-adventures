@@ -42,6 +42,20 @@ the discard, so a user that answers it with a hold cannot lose the warning to a
 second crash (`tests/torn_warning.rs`). A compaction writes records too, so such
 a user appends its hold before anything else.
 
+## Salvage
+
+`open_salvage` throws away whatever follows the first damage, any number of
+records. It first writes a segment header flagged `SALVAGED`, and
+`Recovery::salvaged` stays true, through crashes, later opens and compactions,
+until the caller's next `append` is durable. A user that guards an irreversible
+effect appends its hold first. `tests/salvage_hold.rs` crashes salvage at every
+medium call and checks that no later open succeeds unmarked.
+
+The mark needs one erased segment. Without one the answer is `Full` and nothing
+changes; this can happen if the only free segment is the one that rotted. Copy
+the segments to a medium with more of them (the count is not stored) and salvage
+there.
+
 ## The store seam
 
 A crate built on the log takes `RecordSource` / `RecordStore`, not `Log<M>`.
@@ -81,6 +95,8 @@ record is there, none twice, and that a new append is accepted and kept.
 | sync error | `Medium(SyncFailed)`, then `Poisoned` | reopen, whether or not the bytes landed | `sync_error` |
 | device full | `Medium(Full)`, then `Poisoned` | reopen | `medium_full` |
 | read error | `Medium(ReadFailed)`; outside compaction the log stays usable | retry, or reopen | `read_error` |
+| crash or torn write during salvage (every call) | the log stays `Corrupt`, or opens with `salvaged` | `open_salvage` again, then `append` | `salvage_hold.rs` |
+| no erased segment for the salvage mark | `Full`, medium unchanged | copy to a larger medium | `salvage_without_room_for_the_mark_changes_nothing`, `rot_in_the_only_free_segment_needs_a_larger_medium` |
 | bit flip at rest (every byte) | unchanged, `Torn` (last record only) or `Corrupt` with nothing changed | `open_salvage` keeps a prefix and reports the loss | `bit_flip` |
 | bit flip under an open log | `read` answers `Corrupt` | `open_salvage` | `bit_flip_under_an_open_log` |
 | second crash during recovery | `Medium(Crashed)` from `open` | reopen again | `crash_during_recovery` |

@@ -170,6 +170,12 @@ fn open_anything(input: &[u8], edges: &mut dyn FnMut(usize)) {
         edges(48 + kept.len().min(15));
         medium.reads = 0;
         assert_eq!(replay(&mut medium, false), Ok(kept));
+        // What was damaged and then salvaged says so on every later open.
+        if matches!(strict, Err(LogError::Corrupt { .. })) {
+            medium.reads = 0;
+            let (_, recovery) = Log::open(&mut medium, LIMITS, &mut |_, _| {}).unwrap();
+            assert!(recovery.salvaged, "salvaged log reads as clean");
+        }
     }
 }
 

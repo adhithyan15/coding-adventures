@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! segment header (32 bytes, padded to the write unit)
-//!    0  "RLG1"           4  version u16 = 1     6  flags u16
+//!    0  "RLG1"           4  version u16 = 1     6  flags u16 (1 snapshot,
+//!                                                  2 first of it, 4 salvaged)
 //!    8  generation u64  16  prev_generation u64 (0 = none)
 //!   24  prev_valid_end u32                     28  crc u32 of bytes 0..28
 //!
@@ -30,6 +31,8 @@ pub(crate) const VERSION: u16 = 1;
 pub(crate) const FLAG_SNAPSHOT: u16 = 1;
 /// The segment is the first of its snapshot.
 pub(crate) const FLAG_FIRST: u16 = 2;
+/// Written while the log was salvaged and the caller had not yet appended.
+pub(crate) const FLAG_SALVAGED: u16 = 4;
 
 /// An ordinary appended record.
 pub(crate) const KIND_DATA: u8 = 1;
@@ -67,11 +70,15 @@ impl Header {
         self.flags & FLAG_FIRST != 0
     }
 
+    pub(crate) fn is_salvaged(&self) -> bool {
+        self.flags & FLAG_SALVAGED != 0
+    }
+
     /// Fields that no writer of this format produces together.
     fn is_sane(&self) -> bool {
         self.generation != 0
             && (self.prev_generation == 0 || self.prev_generation == self.generation - 1)
-            && self.flags & !(FLAG_SNAPSHOT | FLAG_FIRST) == 0
+            && self.flags & !(FLAG_SNAPSHOT | FLAG_FIRST | FLAG_SALVAGED) == 0
             && (!self.is_first() || self.is_snapshot())
     }
 

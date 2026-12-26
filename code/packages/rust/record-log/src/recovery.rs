@@ -21,6 +21,17 @@
 //! the old segments newest first, and only after `SNAP_END` is durable. So an
 //! unfinished snapshot whose predecessor is missing cannot be an interrupted
 //! compaction: its `SNAP_END` has been damaged.
+//!
+//! ## Is it salvaged?
+//!
+//! [`Log::open_salvage`](crate::Log::open_salvage) writes a header flagged
+//! `SALVAGED` before it erases anything, and every segment started until the
+//! caller's next `append` carries the flag too. So the log is salvaged if no
+//! data record follows the newest flagged header. Two things cannot follow a
+//! flagged segment that holds no data record: an unflagged segment, and, if the
+//! flagged one is entirely empty, anything but a compaction. Either would have
+//! been written before the salvage and pass for the caller's own record, so it
+//! is damage.
 
 use alloc::vec::Vec;
 
@@ -36,6 +47,8 @@ pub(crate) struct Segment {
     pub header: Header,
     /// Offset just past the last valid record.
     pub end: u32,
+    /// Holds a record the caller appended (kind `DATA`).
+    pub has_data: bool,
 }
 
 #[derive(Default)]
@@ -52,8 +65,15 @@ pub(crate) struct Analysis {
     pub abandoned_snapshot: bool,
     pub discarded_bytes: u64,
     pub last_lsn: u64,
+    /// The log was salvaged and the caller has appended nothing since.
+    pub salvaged: bool,
     /// Lenient mode only: something was cut off because it was damaged.
     pub damaged: bool,
+    /// Lenient mode only: more than one segment looks like an interrupted
+    /// creation, which no crash of a writer leaves.
+    pub surplus_headers: bool,
+    /// Segments that hold nothing but part of a header.
+    pub unfinished: Vec<u16>,
     /// Lenient mode only: the kept log ends inside a snapshot that has no
     /// older state behind it, so it must be closed to be kept.
     pub close_snapshot: bool,
@@ -64,6 +84,7 @@ struct Walk {
     end: u32,
     /// Offset of damage, if any.
     damage: Option<u32>,
+    has_data: bool,
     /// Bytes of an interrupted last write.
     torn_bytes: u32,
 }
@@ -100,6 +121,7 @@ fn walk<M: LogMedium>(
     let mut walk = Walk {
         end: at,
         damage: None,
+        has_data: false,
         torn_bytes: 0,
     };
     loop {
@@ -115,6 +137,7 @@ fn walk<M: LogMedium>(
                     walk.damage = Some(at);
                     return Ok(walk);
                 }
+                walk.has_data |= head.kind == KIND_DATA;
                 at += size;
             }
             found => {
@@ -229,6 +252,7 @@ fn survey<M: LogMedium>(reader: &mut Reader<'_, M>) -> Result<Survey, LogError<M
                 index,
                 header,
                 end: first,
+                has_data: false,
             }),
             HeaderRead::Version(v) => return Err(LogError::VersionUnsupported(v)),
             HeaderRead::Invalid => {
@@ -246,7 +270,11 @@ fn survey<M: LogMedium>(reader: &mut Reader<'_, M>) -> Result<Survey, LogError<M
             }
         }
     }
-    survey.segments.sort_by_key(|s| s.header.generation);
+    // Two segments share a generation only if a salvage was interrupted; its
+    // flagged header then comes first, so that a second salvage keeps it.
+    survey
+        .segments
+        .sort_by_key(|s| (s.header.generation, !s.header.is_salvaged()));
     Ok(survey)
 }
 
@@ -305,8 +333,13 @@ pub(crate) fn analyze<M: LogMedium>(
         if !lenient {
             return Err(corrupt(index, 0));
         }
-        out.damaged = true;
+        if foreign.is_empty() {
+            out.surplus_headers = true;
+        } else {
+            out.damaged = true;
+        }
     }
+    out.unfinished = unfinished.iter().map(|&(index, _)| index).collect();
     for &(index, used) in unfinished.iter().chain(foreign.iter()) {
         out.erase.push(index);
         out.discarded_bytes += u64::from(used);
@@ -353,7 +386,17 @@ pub(crate) fn analyze<M: LogMedium>(
         } else {
             header.is_snapshot() == order.in_snapshot
         };
-        if !linked || !in_place {
+        // What may follow a flagged segment with no data record (see above).
+        let follows_marker = match out.kept.last() {
+            Some(s) if s.header.is_salvaged() && !s.has_data => {
+                header.is_salvaged()
+                    && (s.end > reader.layout.first
+                        || header.is_first()
+                        || reader.used_end(s.index, s.end)?.is_some())
+            }
+            _ => true,
+        };
+        if !linked || !in_place || !follows_marker {
             if !lenient {
                 return Err(corrupt(segment.index, 0));
             }
@@ -370,6 +413,7 @@ pub(crate) fn analyze<M: LogMedium>(
             .map(|next| next.header.prev_valid_end);
         let walked = walk(reader, &segment, limit, &mut order)?;
         segment.end = walked.end;
+        segment.has_data = walked.has_data;
         out.kept.push(segment);
         if walked.torn_bytes > 0 {
             out.torn = true;
@@ -398,6 +442,26 @@ pub(crate) fn analyze<M: LogMedium>(
         }
     }
 
+    // A salvage that found no valid prefix left an empty marker beside the old
+    // segments. Keep it, so that trying again needs no further room.
+    if lenient && out.kept.is_empty() {
+        for s in &segments {
+            let h = s.header;
+            if h.is_salvaged()
+                && !h.is_snapshot()
+                && h.prev_generation == 0
+                && reader.used_end(s.index, reader.layout.first)?.is_none()
+            {
+                out.kept.push(*s);
+                break;
+            }
+        }
+    }
+
+    for s in &out.kept {
+        out.salvaged |= s.header.is_salvaged();
+        out.salvaged &= !s.has_data;
+    }
     out.unanswered_discard = discard_on_show(reader, &out.kept)?;
 
     // Newest first: first whatever follows the log, then whatever precedes it.

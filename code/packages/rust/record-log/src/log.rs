@@ -4,8 +4,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::crc::Crc32;
-use crate::format::{self, Head, Header, FLAG_FIRST, FLAG_SNAPSHOT, HEAD_LEN};
-use crate::format::{KIND_DATA, KIND_SNAP_END, KIND_SNAP_PART};
+use crate::format::{self, Head, Header, FLAG_FIRST, FLAG_SALVAGED, FLAG_SNAPSHOT, HEAD_LEN};
+use crate::format::{HeaderRead, HEADER_LEN, KIND_DATA, KIND_SNAP_END, KIND_SNAP_PART};
 use crate::medium::LogMedium;
 use crate::recovery::{analyze, Analysis, Segment};
 use crate::segment::{Found, Layout, Policy, Reader};
@@ -52,6 +52,9 @@ pub struct Recovery {
     pub tail: Tail,
     /// Bytes that are not part of the log any more.
     pub discarded_bytes: u32,
+    /// [`Log::open_salvage`] has cut records from this log and the caller has
+    /// appended none since. Any number of records may be missing.
+    pub salvaged: bool,
 }
 
 /// How the log ended.
@@ -126,6 +129,9 @@ pub struct Log<M: LogMedium> {
     /// Whether the newest segment is erased past its end.
     appendable: bool,
     next_lsn: u64,
+    /// Salvaged, and nothing appended by the caller since. New segments are
+    /// flagged while this holds.
+    salvaged: bool,
     poisoned: bool,
 }
 
@@ -145,8 +151,14 @@ impl<M: LogMedium> Log<M> {
     }
 
     /// Explicit and lossy: keeps the longest valid prefix of a damaged log and
-    /// reports how much was dropped. It needs one free segment to fence off
-    /// damage. A log whose beginning is lost has an empty valid prefix.
+    /// reports how much was dropped. A log whose beginning is lost has an empty
+    /// valid prefix.
+    ///
+    /// Before anything is erased, a segment header flagged `SALVAGED` is
+    /// written and synced, so that [`Recovery::salvaged`] stays true, across any
+    /// crash, until the caller's next [`Log::append`]. That needs one free
+    /// segment; without it the answer is [`LogError::Full`] and the medium is
+    /// unchanged.
     pub fn open_salvage(
         mut medium: M,
         limits: LogLimits,
@@ -159,6 +171,13 @@ impl<M: LogMedium> Log<M> {
     }
 
     /// Makes a damaged medium one that `open` accepts.
+    ///
+    /// ```text
+    ///   1. sync the last kept segment (the marker will point at its end)
+    ///   2. write and sync a SALVAGED header           <- from here on, no
+    ///   3. close a snapshot that has lost its end        successful open is
+    ///   4. erase what is being dropped, newest first     unmarked
+    /// ```
     fn repair(medium: &mut M, limits: LogLimits) -> Result<u32, LogError<M::Error>> {
         let layout = Self::layout(medium, limits)?;
         let mut reader = Reader {
@@ -166,39 +185,124 @@ impl<M: LogMedium> Log<M> {
             layout,
             policy: Policy::SOUND,
         };
-        let analysis = analyze(&mut reader, true)?;
-        if !analysis.damaged {
+        let mut analysis = analyze(&mut reader, true)?;
+        if !analysis.damaged && !analysis.surplus_headers {
             return Ok(0);
         }
         let mut dropped = analysis.discarded_bytes;
         for &index in &analysis.erase {
             dropped += u64::from(reader.used_end(index, 0)?.unwrap_or(0));
-            reader.medium.erase(index).map_err(LogError::Medium)?;
         }
+        // Is there an empty flagged segment at the end already, left by an
+        // earlier attempt?
+        let mut marked = false;
         if let Some(&last) = analysis.kept.last() {
             let beyond = reader.used_end(last.index, last.end)?;
             dropped += u64::from(beyond.map_or(0, |used| used - last.end));
-            if beyond.is_some() || analysis.close_snapshot {
-                let mut log = Log::<&mut M>::assemble(
-                    medium,
-                    limits,
-                    layout,
-                    Policy::SOUND,
-                    &analysis,
-                    false,
-                )?;
-                let flags = if analysis.close_snapshot {
-                    FLAG_SNAPSHOT
-                } else {
-                    0
-                };
-                log.start_segment(flags, false)?;
-                if analysis.close_snapshot {
-                    log.write_record(KIND_SNAP_END, &[], flags, false)?;
-                }
-            }
+            marked = beyond.is_none() && last.end == layout.first && last.header.is_salvaged();
+            reader.medium.sync(last.index).map_err(LogError::Medium)?;
+        }
+        if !marked {
+            Self::write_marker(&mut reader, &mut analysis)?;
+        }
+        if analysis.close_snapshot {
+            let mut log = Log::<&mut M>::assemble(
+                &mut *medium,
+                limits,
+                layout,
+                Policy::SOUND,
+                &analysis,
+                true,
+            )?;
+            log.write_record(KIND_SNAP_END, &[], FLAG_SNAPSHOT, false)?;
+        }
+        for &index in &analysis.erase {
+            medium.erase(index).map_err(LogError::Medium)?;
         }
         Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+    }
+
+    /// Writes the `SALVAGED` header after the last kept segment, in a segment
+    /// that is erased now, and adds it to the analysis.
+    fn write_marker(
+        reader: &mut Reader<'_, M>,
+        analysis: &mut Analysis,
+    ) -> Result<(), LogError<M::Error>> {
+        let layout = reader.layout;
+        let count = u32::from(layout.geometry.segments);
+        let last = analysis.kept.last().copied();
+        let after = last.map_or(0, |s| u32::from(s.index) + 1);
+        let mut free = None;
+        for step in 0..count {
+            let index = ((after + step) % count) as u16;
+            if reader.used_end(index, 0)?.is_none() {
+                free = Some(index);
+                break;
+            }
+        }
+        let index = match free {
+            Some(index) => index,
+            None => {
+                // The remnant of an interrupted segment creation (perhaps of
+                // this very header) holds nothing of the log. It may be reused
+                // if erasing it cannot by itself make the log acceptable.
+                let spare = analysis
+                    .unfinished
+                    .first()
+                    .copied()
+                    .filter(|_| analysis.unfinished.len() == 1 || analysis.damaged)
+                    .ok_or(LogError::Full)?;
+                reader.medium.erase(spare).map_err(LogError::Medium)?;
+                spare
+            }
+        };
+        let generation = match last {
+            Some(s) => s.header.generation,
+            // No valid prefix: any unused number will do.
+            None => Self::newest_generation(reader)?,
+        }
+        .checked_add(1)
+        .ok_or(LogError::Full)?;
+        let flags = if analysis.close_snapshot {
+            FLAG_SNAPSHOT | FLAG_SALVAGED
+        } else {
+            FLAG_SALVAGED
+        };
+        let header = Header {
+            flags,
+            generation,
+            prev_generation: last.map_or(0, |s| s.header.generation),
+            prev_valid_end: last.map_or(0, |s| s.end),
+        };
+        let mut bytes = vec![0u8; layout.first as usize];
+        let encoded = header.encode();
+        bytes[..encoded.len()].copy_from_slice(&encoded);
+        reader
+            .medium
+            .append(index, 0, &bytes)
+            .map_err(LogError::Medium)?;
+        reader.medium.sync(index).map_err(LogError::Medium)?;
+        analysis.erase.retain(|&i| i != index);
+        analysis.kept.push(Segment {
+            index,
+            header,
+            end: layout.first,
+            has_data: false,
+        });
+        Ok(())
+    }
+
+    /// The highest generation any valid header carries.
+    fn newest_generation(reader: &mut Reader<'_, M>) -> Result<u64, LogError<M::Error>> {
+        let mut newest = 0;
+        for index in 0..reader.layout.geometry.segments {
+            let mut bytes = [0u8; HEADER_LEN];
+            reader.read(index, 0, &mut bytes)?;
+            if let HeaderRead::Valid(header) = format::decode_header(&bytes) {
+                newest = newest.max(header.generation);
+            }
+        }
+        Ok(newest)
     }
 
     fn layout(medium: &M, limits: LogLimits) -> Result<Layout, LogError<M::Error>> {
@@ -235,6 +339,7 @@ impl<M: LogMedium> Log<M> {
             newest: analysis.kept.last().map(|s| s.index),
             appendable,
             next_lsn: last_lsn.checked_add(1).ok_or(LogError::Full)?,
+            salvaged: analysis.salvaged,
             poisoned: false,
         })
     }
@@ -280,6 +385,7 @@ impl<M: LogMedium> Log<M> {
             records,
             tail,
             discarded_bytes: u32::try_from(analysis.discarded_bytes).unwrap_or(u32::MAX),
+            salvaged: analysis.salvaged,
         };
         Ok((log, recovery))
     }
@@ -309,7 +415,10 @@ impl<M: LogMedium> Log<M> {
         if record.len() as u64 > u64::from(self.limits.max_record) {
             return Err(LogError::TooLarge);
         }
-        self.write_record(KIND_DATA, record, 0, true)
+        let at = self.write_record(KIND_DATA, record, 0, true)?;
+        // Durable, and the caller's own: the salvage has been answered.
+        self.salvaged = false;
+        Ok(at)
     }
 
     /// Replaces `out` with the payload of the record at `at`.
@@ -471,8 +580,9 @@ impl<M: LogMedium> Log<M> {
             .ok_or(LogError::Full)?;
         let previous = self.active();
         let prev_generation = previous.map_or(0, |(h, _)| h.generation);
+        let salvaged = if self.salvaged { FLAG_SALVAGED } else { 0 };
         let header = Header {
-            flags,
+            flags: flags | salvaged,
             generation: prev_generation.checked_add(1).ok_or(LogError::Full)?,
             prev_generation,
             prev_valid_end: previous.map_or(0, |(_, end)| end),
