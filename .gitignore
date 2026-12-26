@@ -180,6 +180,8 @@ build_output.txt
 /code/packages/rust/wasm-conformance/CHANGELOG.md
 /code/packages/rust/diagram-ir/CHANGELOG.md
 /code/packages/rust/diagram-to-paint/CHANGELOG.md
+/code/packages/rust/interpreter-ir/CHANGELOG.md
+/code/packages/rust/vm-core/CHANGELOG.md
 /code/packages/rust/spice-netlist-parser/CHANGELOG.md
 /code/packages/rust/venture-browser-core/CHANGELOG.md
 /code/packages/rust/oauth-broker/CHANGELOG.md
