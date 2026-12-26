@@ -16798,6 +16798,14 @@ name = "url-parser"
 version = "0.2.0"
 
 [[package]]
+name = "usb-wire"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "command-stream",
+]
+
+[[package]]
 name = "utf-8"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

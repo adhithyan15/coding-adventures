@@ -9,6 +9,7 @@ resolver = "2"
 exclude = ["os-kernel"]
 members = [
     "command-stream",
+    "usb-wire",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",
