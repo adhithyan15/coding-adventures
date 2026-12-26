@@ -320,7 +320,7 @@ not our code.
 | SM28 | The LLVM machine interprets textual IR for exactly the constructs `iir-to-llvm` emits. |
 | SM29 | Its memory is a set of allocations with bounds, liveness and per-byte initialised and poison marks. The table of SM29a is committed as data in the machine crate. An instruction, flag, attribute or intrinsic not in it is `Unmodelled`. Every condition marked UB or poison in it is detected. |
 | SM29a | In the table below, **UB** faults at once. **Poison** (and an uninitialised load, treated as poison) propagates, and faults when used as a pointer, a divisor, a call argument, a branch condition or a return value, or when stored and then observed by one of those or by output. This is stricter than LLVM, which permits some of these uses. |
-| SM30 | The allocator shim does not collect. A program that reaches the memory ceiling for that reason is `unmodelled` (`detail` `no-gc`), never `pass` and never a back-end failure. |
+| SM30 | The allocator shim does not collect. The machine reports reaching its memory ceiling as `Limit(Memory)`, a typed ending like every other ceiling, never as `Unmodelled`. A column classifies that ending as `unmodelled` (`detail` `no-gc`), never `pass` and never a back-end failure, unless the oracle also ends at a heap limit. |
 
 **Emitted by `iir-to-llvm`** (from the string literals of `lib.rs` and `lang83_f64.rs`, 2026-12-26).
 Conditions are those of the LLVM LangRef entry for each instruction.
