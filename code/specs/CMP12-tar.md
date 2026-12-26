@@ -558,7 +558,7 @@ those development dependency trees, and must be kept on a patched version, until
 each app stops using Electron's build tooling. Those packages do not ship `tar`
 in the built app as far as the lockfiles show (every entry is `dev`).
 
-**The npm `tar` copies inside node-gyp and the Electron builders stay, kept on patched versions, until each app leaves Electron (UI93 / D-tar).**
+**The npm `tar` copies inside node-gyp and the Electron builders stay, kept on patched versions, until each app leaves Electron (UI93; tracked in #22979).**
 
 Other archive code in the repository, none of it npm `tar`:
 
