@@ -671,11 +671,14 @@ torn slot from matching a later one; the position lock makes that unnecessary.
 
   So **the owner of a forced reset holds the request until a write returns
   `Committed { sealed: true }`**, and until then repeats whatever the store
-  answers: reset on `Current` (whatever `sealed` and `recovered` say), format
-  on `Unformatted` or `Corrupt`, forced reset on `Unknown`. E2 of that write
-  erases every other slot however it reads, so its seal is true: the store
-  then holds the empty record and nothing else. An owner that lost the request
-  in the cut has a store that was not wiped and may show the old record; that
+  answers: reset on `Current` (whatever `sealed` and `recovered` say; if the
+  handle is closed, open again first), format on `Unformatted` or `Corrupt`,
+  forced reset on `Unknown`. The owner bounds these attempts per request; a
+  store that never reaches `Committed { sealed: true }` is reported as not
+  wiped, never as done, and the request is kept. E2 of that write erases
+  every other slot however it reads, so its seal is true: the store then
+  holds the empty record and nothing else. An owner that lost the request in
+  the cut has a store that was not wiped and may show the old record; that
   is the state before the request, and the request is made again.
 
   **Caller requirement.** Before it calls forced reset, the owner records the
@@ -880,11 +883,15 @@ These break F1 to F7, so the store detects and reports; it cannot exclude.
   **with `sealed: true`**, by an open or by a write, becomes current. An
   answer with `sealed: false` sets no such floor: a slot its E2 could not
   erase may hold an older record, and if the new slot is then lost that
-  record is current again. A caller acts on a new record as final only
-  after a sealed answer (6.4.11 does). With `keep_fallback` true, at most
-  the record one write older than the last sealed answer becomes current,
-  and the open that returns it reports `recovered: true`, at that open and
-  at every later one until the caller writes.
+  record is current again. A caller acts on a new record as final only after
+  a sealed answer (6.4.11 does). With `keep_fallback` true, at most the
+  record one write older than the last sealed answer becomes current, and
+  the open that returns it reports `recovered: true`, at that open and at
+  every later one until the caller writes. An unfinished forced reset is the
+  exception (6.4.6): a `sealed: true` answer from an open during it sets no
+  floor, and if the top is then lost, the remains of the record erased in
+  step 3 can become current. The floor holds again from the reset's
+  `Committed { sealed: true }`.
 - **Not promised:** that the answer never changes. If the new top is lost
   while an old top is only part erased, that old record can read clean (F5
   lets its marks read either way), be returned, and later give way to a slot
@@ -1107,7 +1114,7 @@ store's properties; section 13 does not repeat them.
 | RS-P10 | after a failed commit the result is `Failed` only if the target was erased, verified blank and the source re-read; otherwise `Unknown` | failure reported as rolled back without the erase or the read |
 | RS-P11 | a failed commit erases the target and no other slot | failure path erases the source or the fallback |
 | RS-P12 | with `keep_fallback` false, after a sealed commit or sealed open, no byte of an earlier record is at rest (an unfinished forced reset excepted, RS-P41) | the second-newest slot is kept |
-| RS-P13 | with `keep_fallback` false, an earlier record never becomes current after a sealed commit, even if the new slot is then corrupted | recovery falls back to a lower generation left on flash |
+| RS-P13 | with `keep_fallback` false, an earlier record never becomes current after a sealed commit, even if the new slot is then corrupted. An unfinished forced reset is the exception (6.4.6): a `sealed: true` answer from an open during it sets no floor, and if the top is then lost, the remains of the record erased in step 3 can become current. The floor holds again from the reset's `Committed { sealed: true }` | recovery falls back to a lower generation left on flash |
 | RS-P14 | with `keep_fallback` true, the kept slot is the source of the top. After a caller's sealed write with no media fault it is a complete copy of the record replaced, and losing the top yields it, reported `recovered: true`. After a scrub it may be the damaged source: it is not promised to read valid, and if it does not the answer is `Corrupt` or `Unknown` | fallback chosen as second-highest generation, or the older fallback kept instead of the source; `recovered` not set |
 | RS-P15 | blank is never empty; `Unformatted`, `Corrupt` and `Unknown` are never read as a record | all-blank read as empty |
 | RS-P16 | a failed read never makes a slot blank, an E1 target, or the store `Corrupt` | `ReadFailed` mapped to invalid |
@@ -1130,7 +1137,7 @@ store's properties; section 13 does not repeat them.
 | RS-P33 | a cut after a BUSY pair is complete uses up no further pair, for any number of such cuts | ack unit not written, so every attempt takes a new pair |
 | RS-P34 | a forced reset never yields a record older than the top it started from; once a write of it returns `Committed { sealed: true }` the empty record is alone at rest | the blocked store is formatted in slot order |
 | RS-P41 | between the start of a forced reset and that sealed write, an open's `sealed: true` is not taken as proof of what is at rest: the owner repeats (reset, format or forced reset by answer), and no slot behind such an answer can read as a record older than the top other than the remains of the one erased in step 3 | the owner stops at the first `Current` with `sealed: true` |
-| RS-P42 | the floor "never an older record" is set only by an answer with `sealed: true`; after `sealed: false` the record returned before it may return | an unsealed answer taken as the floor |
+| RS-P42 | the floor "never an older record" is set only by an answer with `sealed: true`; after `sealed: false` the record returned before it may return. An unfinished forced reset is the exception (6.4.6): a `sealed: true` answer from an open during it sets no floor, and if the top is then lost, the remains of the record erased in step 3 can become current. The floor holds again from the reset's `Committed { sealed: true }` | an unsealed answer taken as the floor |
 | RS-P35 | a slot whose CRC does not match, or whose COMMIT is not exactly set, is never valid; a SEAL that is not exactly set is not sealed (F7) | CRC not checked; a mark accepted when merely not clear |
 | RS-P36 | an error, `Timeout` or `Disconnected` from any flash call stops the procedure at that step | the error ignored and the next step issued |
 | RS-P37 | a SEAL or BUSY unit that reads differently on the two reads never makes a slot invalid, unreadable or an E1 target | the two reads compared over the whole slot |
@@ -1279,8 +1286,8 @@ faults; section 12 does not repeat them.
   how an owner keeps a forced-reset request across a cut (a caller
   requirement, 6.4.6). RS-P31, P32 and P39 are covered only by one mutant
   each (for P39 the absent-sender one; admission is not modelled). RS-P1,
-  P3, P7 to P9, P11 to P17, P19 to P22, P24 to P29, P35 and P36 have no
-  model evidence at all.
+  P3, P7 to P9, P11 to P13, P15 to P17, P19 to P22, P24 to P29, P35 and P36
+  have no model evidence at all.
 - The integrity check does not resist tampering, and the store does not
   detect an older image of the region being restored.
 - Liveness is not unconditional: blocked recovery (6.4.9) and a block that
