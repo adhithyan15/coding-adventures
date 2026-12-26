@@ -133,11 +133,11 @@ the next round, after everything already queued. Within a round:
 | 1 | delivery or transmission end | `(sequence, copy_index, receiver id)` |
 | 2 | timer | `(device id, timer number for that device)` |
 
-A transmission end sorts before the deliveries of the same `sequence`, which
-matters when the propagation delay is zero.
-
 So a script action at an instant takes effect before a delivery or timer at the
 same instant.
+
+A transmission end sorts before the deliveries of the same `sequence`, which
+matters when the propagation delay is zero.
 
 Stepping that produces work without time advancing is capped (default 10,000
 rounds); past the cap the run ends with `Livelock`, which is a test failure.

@@ -296,7 +296,11 @@ form, which does not exist yet and is part of C5.
 ## 7. Security invariants and fail-closed rules
 
 Where a chip performs a step, the rules for that step are the vendor's. The
-adapter lists them as `not-ours` in its assurance report, never as passed.
+adapter lists them as `not-ours` in its assurance report, never as passed. Only
+RAD-I1 to RAD-I3, RAD-I11, RAD-F4, RAD-F20 and RAD-F21 may be `not-ours`; all
+others stay ours. The conformance cases of a `not-ours` rule count as `not-run`.
+Test: an adapter report that marks any other id `not-ours` is rejected; mutant:
+any id is accepted.
 RAD-F12 and RAD-F19 are checked against what the chip reports, and `Unknown`
 fails. Test: a full-MAC fake reporting `Unknown` is refused; mutant: the adapter
 assumes the requested level. Section 7.3 names, for each rule, the test that
@@ -338,14 +342,17 @@ checks it and the mutant that test must fail.
   frame numbered at or below `rsc`.
 - **RAD-I12** A link-layer retransmission sends the identical secured bytes. The
   receiver acknowledges the duplicate and does not deliver it again.
-- **RAD-I13** After recovering the counter or bond store from a torn write or a
-  damaged log, a whole counter block beyond the highest recorded reservation is
+- **RAD-I13** After recovering the counter or bond store from a torn write at
+  the end of its log, a whole counter block beyond the highest recorded reservation is
   skipped before anything is sent. A rollback that is detected (generation or
   anchor mismatch) retires the keys. A rollback nothing can detect, such as
   restoring an old flash image on a part with no monotonic counter, is a stated
   residual risk.
   After recovery, every replay ceiling also advances by one block, or freshness
   is re-established before anything is accepted.
+  Recovery applies to a torn tail only; any other damage is RAD-F2. Rollback
+  detection needs an anchor outside the store (a monotonic counter or a separate
+  region); an adapter without one reports rollback protection as `not-live`.
 
 **Fail-closed rules**
 
@@ -402,7 +409,7 @@ Every test uses fakes and, where air is involved, [RAD01](RAD01-simulated-air.md
 | RAD-I10 | fill the table, add a peer, replay an old peer's frame: peer refused, frame rejected | least-recently-used eviction |
 | RAD-I11 | group key with `rsc = n`: frame `n` dropped, `n + 1` delivered | replay counter starts at 0 |
 | RAD-I12 | lose an acknowledgement: second transmission is byte-identical and delivered once | frame secured again on retry |
-| RAD-I13 | tear every store write: the next counter sent is past a skipped block. Damage the last ceiling record, then replay: rejected. Restore an older store generation: the keys are retired | resumes at the last recorded value; recovered ceiling used as is; rollback accepted |
+| RAD-I13 | tear every store write: the next counter sent is past a skipped block. Damage the last ceiling record, then replay: rejected. Roll the store back to an older generation while the fake keeps its anchor: the keys are retired | resumes at the last recorded value; recovered ceiling used as is; rollback accepted; anchor stored in the same generation as the store |
 | RAD-F1 | source off or stuck output: key generation fails, and still fails after good samples return | register returned without checking; health failure not latched |
 | RAD-F2 | store unreadable or full: nothing secured is sent | carries on from memory |
 | RAD-F3 | counter at the last block: rekey, else stop | counter wraps |
