@@ -33,6 +33,8 @@ static-image subset of the format.
 
 The formal contract is
 [`code/specs/image-codec-gif.warrant`](../../../specs/image-codec-gif.warrant).
+CWE classes and exploit tests:
+[`image-codec-gif.hardening.json`](../../../specs/image-codec-gif.hardening.json).
 
 ## Limits and refusals
 
@@ -45,6 +47,11 @@ and delegate to them.
 |-------|-------|
 | `MAX_PIXELS` (decoder only: frame and canvas) | 4096 x 4096 |
 | `MAX_DIMENSION` (encoder) | 65535 |
+| `MAX_INPUT_BYTES` (decoder) | 64 MiB |
+
+`try_decode_gif_with_limits` takes a `DecodeLimits` to lower or raise the two
+decoder limits. A buffer the machine will not give is `OutOfMemory`, not an
+abort.
 
 Also refused: images with no pixels, a buffer whose length does not match its
 dimensions, codes cut off mid-way and malformed Graphic Control Extensions. A
@@ -160,7 +167,8 @@ image-codec-gif/
     property.rs — every stream that follows the width rule decodes
     hostile.rs  — malformed and mutated inputs, seeded decoder fuzz
     validation.rs — every error variant and limit
-    encoder_limits.rs — encoder memory and the decoder-only pixel limit
+    cwe_decoder.rs — one exploit test per declared CWE class
+    cwe_heap_*.rs, cwe_refusal.rs — peak memory and refused allocations
     properties.rs — round trips, prefixes, seeded encoder fuzz
     proofs.rs   — SAT proofs of the width rule and size arithmetic
     fixtures/   — see fixtures/README.md for provenance

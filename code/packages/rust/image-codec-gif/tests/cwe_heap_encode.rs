@@ -3,6 +3,22 @@
 //!
 //! This is its own test binary because it installs a counting allocator.
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::integer_division_remainder_used
+)]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
@@ -58,7 +74,7 @@ fn noise(width: u32, height: u32, colors: u32, holes: bool) -> PixelContainer {
 
 /// One test, so that no other thread allocates while we measure.
 #[test]
-fn encoder_is_bounded_by_its_input_and_not_by_the_decoder_budget() {
+fn cwe_770_encoder_memory_follows_its_input_not_the_decoder_budget() {
     for (colors, holes) in [(2, false), (256, false), (1 << 24, false), (1 << 24, true)] {
         let pixels = noise(512, 512, colors, holes);
         let (bytes, peak) = peak_of(|| try_encode_gif(&pixels).unwrap());
@@ -77,6 +93,10 @@ fn encoder_is_bounded_by_its_input_and_not_by_the_decoder_budget() {
     assert!(peak <= 3 * pixels.data.len(), "{peak}");
     assert_eq!(&bytes[6..10], [1, 255, 1, 1]);
     assert_eq!(bytes.last(), Some(&0x3B));
-    let error = GifDecodeError::TooManyPixels { width, height };
+    let error = GifDecodeError::TooManyPixels {
+        width,
+        height,
+        limit: MAX_PIXELS,
+    };
     assert_eq!(try_decode_gif(&bytes).unwrap_err(), error);
 }

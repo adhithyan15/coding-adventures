@@ -2,6 +2,22 @@
 //! rule, including choices our own encoder never makes: CLEAR at arbitrary
 //! points and a full table kept in use ("deferred clear").
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use std::collections::HashMap;

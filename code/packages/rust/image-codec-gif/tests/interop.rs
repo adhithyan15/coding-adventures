@@ -14,6 +14,22 @@
 //!
 //! Fixtures are compiled in with `include_bytes!`, so the tests read no files.
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::integer_division_remainder_used
+)]
+
 use image_codec_gif::{try_decode_gif, try_encode_gif};
 use pixel_container::PixelContainer;
 
@@ -206,7 +222,7 @@ fn assert_tight(name: &str, trace: &Trace) {
 // ── Tests against independent implementations ────────────────────────────────
 
 #[test]
-fn decodes_streams_from_independent_encoders() {
+fn cwe_436_matches_independent_decoders() {
     let mut failures = Vec::new();
     for f in fixtures() {
         match try_decode_gif(f.independent) {

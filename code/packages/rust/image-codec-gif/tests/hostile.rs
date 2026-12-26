@@ -1,65 +1,30 @@
 //! Hostile inputs: every malformed file must come back as `Err` or as an image
 //! of the declared size, never as a panic or an oversized allocation.
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use image_codec_gif::{try_decode_gif, try_encode_gif};
 use pixel_container::PixelContainer;
-use support::{gif, image, pack, screen, sub_blocks, Rng};
+use support::{codes, featureful, gif, pack, Rng};
 
 fn error(file: &[u8]) -> String {
-    match try_decode_gif(file) {
-        Ok(_) => panic!("accepted {file:02X?}"),
-        Err(e) => e.to_string(),
-    }
-}
-
-/// A 2x1 file (mcs 2, so CLEAR = 4, EOI = 5) with these 3-bit codes.
-fn codes(list: &[u16]) -> Vec<u8> {
-    let list: Vec<(u16, u8)> = list.iter().map(|&c| (c, 3)).collect();
-    gif(2, 1, 2, &pack(&list))
-}
-
-/// The same, declared 100 pixels wide, so the image is never complete.
-fn wide(list: &[u16]) -> Vec<u8> {
-    let list: Vec<(u16, u8)> = list
-        .iter()
-        .enumerate()
-        .map(|(i, &c)| (c, if i < 4 { 3 } else { 4 }))
-        .collect();
-    gif(100, 1, 2, &pack(&list))
-}
-
-/// CWE-20, CWE-129, CWE-125: codes that point outside the table, streams that
-/// stop early and code sizes outside 2..=8.
-#[test]
-fn malformed_lzw_is_rejected() {
-    for (file, expected) in [
-        (codes(&[1, 5]), "expected CLEAR_CODE"),
-        (codes(&[4, 7]), "invalid first code"),
-        (codes(&[4, 1, 7]), "invalid code"),
-        (codes(&[4, 1, 4, 6]), "invalid first code"),
-        (codes(&[4, 1, 4, 5]), "decoded 1 indices"),
-        (gif(2, 1, 2, &[0x0C]), "decoded 1 indices"),
-        // Four 3-bit and five 4-bit codes end exactly on a byte boundary.
-        (wide(&[4, 1, 1, 1, 1, 1, 1, 1, 4]), "indices"),
-        (wide(&[4, 1, 1, 1, 1, 1, 1, 1, 1]), "indices"),
-        (codes(&[4, 5]), "decoded 0 indices"),
-        (gif(2, 1, 2, &[]), "truncated before first code"),
-        (gif(2, 1, 8, &[0x00, 0x01]), "indices"),
-        (gif(2, 1, 1, &[0]), "invalid lzw_minimum_code_size"),
-        (gif(2, 1, 9, &[0]), "invalid lzw_minimum_code_size"),
-    ] {
-        let got = error(&file);
-        assert!(got.contains(expected), "{expected}: {got}");
-    }
-    // The stream may end without EOI once the image is complete.
-    let mut complete = wide(&[4, 1, 1, 1, 1, 1, 1, 1, 1]);
-    complete[6] = 8; // screen width
-    complete[13 + 768 + 5] = 8; // image width
-    assert!(try_decode_gif(&complete).is_ok());
-    // An 8-bit CLEAR and nothing after it.
-    assert!(error(&gif(2, 1, 7, &[128])).contains("decoded 0 indices"));
+    try_decode_gif(file).expect_err("accepted").to_string()
 }
 
 /// A repeated CLEAR resets an already empty table: it must not be read as a
@@ -79,57 +44,9 @@ fn repeated_clear_is_a_reset_not_data() {
 
     // What follows the CLEARs must still be a literal (CWE-129).
     for bad in [6, 7] {
-        let got = error(&codes(&[4, 4, bad, 5]));
+        let got = error(&gif(2, 1, 2, &codes(&[4, 4, bad, 5])));
         assert!(got.contains("invalid first code"), "{got}");
     }
-}
-
-/// CWE-409, CWE-789: output larger than the declared image, and declared sizes
-/// past the pixel limit.
-#[test]
-fn oversized_output_and_dimensions_are_rejected() {
-    for list in [
-        &[4, 1, 1, 1][..],   // third literal is one too many
-        &[4, 1, 6][..],      // a two-byte entry overshoots
-        &[4, 1, 1, 4, 1][..] // literal after CLEAR overshoots
-    ] {
-        assert!(error(&codes(list)).contains("exceeds declared image size"));
-    }
-    assert!(error(&gif(65535, 65535, 2, &[0])).contains("safety limit"));
-}
-
-/// CWE-125: lengths that run past the end of the file.
-#[test]
-fn truncated_and_overlong_blocks_are_rejected() {
-    let mut extension = screen(1, 1, 0);
-    extension.extend([0x21, 0xFE, 200, b'x']);
-    assert!(error(&extension).contains("past end of data"));
-
-    let mut no_data = screen(1, 1, 0);
-    no_data.extend([0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
-    assert!(error(&no_data).contains("unexpected end of data"));
-
-    // Every proper prefix of a file using most block types.
-    let file = featureful();
-    for len in 0..file.len() {
-        assert!(try_decode_gif(&file[..len]).is_err(), "prefix {len}");
-    }
-    assert!(try_decode_gif(&file).is_ok());
-}
-
-/// A file with extensions, a local color table and interlacing.
-fn featureful() -> Vec<u8> {
-    let mut file = screen(2, 2, 1);
-    file.extend([0x21, 0xFE]);
-    file.extend(sub_blocks(b"comment"));
-    // GCE: index 0 is transparent.
-    file.extend([0x21, 0xF9, 4, 1, 0, 0, 0, 0]);
-    let lzw = pack(&[(4, 3), (0, 3), (1, 3), (1, 3), (0, 4), (5, 4)]);
-    let mut frame = image(2, 2, 0xC0, 2, &lzw); // local table of 2, interlaced
-    frame.splice(10..10, [10, 10, 10, 20, 20, 20]);
-    file.extend(frame);
-    file.push(0x3B);
-    file
 }
 
 #[test]
@@ -141,65 +58,6 @@ fn local_table_and_interlace() {
     assert_eq!(decoded.pixel_at(1, 0), (20, 20, 20, 255));
     assert_eq!(decoded.pixel_at(0, 1), (20, 20, 20, 255));
     assert_eq!(decoded.pixel_at(1, 1), (10, 10, 10, 0));
-}
-
-/// CWE-20: structural errors.
-#[test]
-fn structural_errors_are_reported() {
-    let with = |tail: &[u8]| {
-        let mut file = screen(2, 1, 1);
-        file.extend_from_slice(tail);
-        error(&file)
-    };
-    assert!(with(&[0x99]).contains("unknown block introducer"));
-    assert!(with(&[0x3B]).contains("no image"));
-    assert!(with(&[0x21, 0xF9, 3]).contains("unexpected end of data"));
-
-    let one = image(2, 1, 0, 2, &pack(&[(4, 3), (1, 3), (1, 3), (5, 3)]));
-    assert!(with(&[&one[..], &one[..], &[0x3B]].concat()).contains("animated"));
-
-    assert!(error(b"GIF87a\x02\0").contains("truncated header"));
-}
-
-/// The same bytes the LZW layer rejects must not panic when the sub-block
-/// framing is wrong or missing. CWE-125.
-#[test]
-fn random_and_mutated_inputs_never_panic() {
-    let mut rng = Rng::new(7);
-    let mut source = PixelContainer::new(40, 40);
-    for y in 0..40 {
-        for x in 0..40 {
-            let v = rng.below(8) as u8 * 30;
-            source.set_pixel(x, y, v, v, v, 255);
-        }
-    }
-    let seeds = [try_encode_gif(&source).unwrap(), featureful(), codes(&[4, 1, 6, 5])];
-    for seed in &seeds {
-        for _ in 0..1500 {
-            let mut file = seed.clone();
-            for _ in 0..=rng.below(4) {
-                // Keep the header so mutations reach the deeper parsers.
-                let at = 13 + rng.below(file.len() as u32 - 13) as usize;
-                file[at] = rng.below(256) as u8;
-            }
-            file.truncate(14 + rng.below(file.len() as u32) as usize);
-            check(&file);
-        }
-    }
-    // Arbitrary code streams at every minimum code size.
-    for _ in 0..3000 {
-        let min_code_size = 2 + rng.below(7) as u8;
-        let mut lzw = pack(&[(1u16 << min_code_size, min_code_size + 1)]);
-        lzw.extend((0..rng.below(300)).map(|_| rng.below(256) as u8));
-        check(&gif(1 + rng.below(30) as u16, 8, min_code_size, &lzw));
-    }
-}
-
-fn check(file: &[u8]) {
-    if let Ok(decoded) = try_decode_gif(file) {
-        let expected = decoded.width as usize * decoded.height as usize * 4;
-        assert_eq!(decoded.data.len(), expected);
-    }
 }
 
 /// More than 256 colours takes the median-cut path, with and without a slot

@@ -1,5 +1,6 @@
 -- IC07 -- GIF87a / GIF89a codec: the public API of rust/image-codec-gif.
 --
+-- CWE classes and their exploit tests: image-codec-gif.hardening.json.
 -- Operations: `try_decode_gif` (untrusted network bytes in) and `try_encode_gif`.
 -- `encode_gif` and `decode_gif` delegate to them: an empty Bytes stands for
 -- every refusal of the former, the message text for the latter.
@@ -16,7 +17,7 @@
 --   * `try_encode_gif` takes a PixelContainer; a binding needs a test-side
 --     adapter from (width, height, rgba).
 warrant image_codec_gif v1
-  error GifDecodeError = TOO_SHORT | NOT_GIF | UNKNOWN_VERSION | TRUNCATED_HEADER | UNEXPECTED_END | GRAPHIC_CONTROL | ANIMATED | ZERO_DIMENSION | TOO_MANY_PIXELS | SHORT_IMAGE | LZW | UNKNOWN_BLOCK | NO_IMAGE
+  error GifDecodeError = INPUT_TOO_LARGE | OUT_OF_MEMORY | TOO_SHORT | NOT_GIF | UNKNOWN_VERSION | TRUNCATED_HEADER | UNEXPECTED_END | GRAPHIC_CONTROL | ANIMATED | ZERO_DIMENSION | TOO_MANY_PIXELS | SHORT_IMAGE | LZW | UNKNOWN_BLOCK | NO_IMAGE
   error GifEncodeError = ZERO_DIMENSION | DIMENSION_TOO_LARGE | DATA_LENGTH
 
   record Image(width: U32, height: U32, rgba: Bytes)
@@ -67,6 +68,7 @@ warrant image_codec_gif v1
   -- ---- untrusted-input contract --------------------------------------------
   input try_decode_gif.data:
     hostile
+    rejects len(data) > 67108864 with GifDecodeError.INPUT_TOO_LARGE
     rejects len(data) < 6 with GifDecodeError.TOO_SHORT
     ensures no_panic, terminates
 
@@ -95,7 +97,7 @@ warrant image_codec_gif v1
     heap <= 134217728 + 4 * len(data) + 1048576
     steps <= 64 * len(data) + 268435456
     depth <= 8
-  -- Measured by tests/encoder_limits.rs, output included.
+  -- Measured by tests/cwe_heap_encode.rs, output included.
   bound try_encode_gif:
     heap <= 3 * len(rgba) + 262144
     output <= 2 * len(rgba) + 1024

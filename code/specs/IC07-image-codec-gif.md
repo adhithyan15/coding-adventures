@@ -427,6 +427,18 @@ Phase 2 (future): add `decode_gif_animated()` returning `Vec<(PixelContainer, Du
 ```rust
 pub const MAX_PIXELS: usize = 4096 * 4096;   // decoder only: frame and canvas
 pub const MAX_DIMENSION: u32 = 65535;        // GIF's 16-bit sides
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Every value is legal; 0 refuses everything.
+pub struct DecodeLimits { pub max_input_bytes: usize, pub max_pixels: usize }
+
+pub fn try_decode_gif_with_limits(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<PixelContainer, GifDecodeError>;
+/// Also the work done: LZW codes read, and quantizer pixel visits.
+pub fn try_decode_gif_counting(bytes: &[u8], limits: &DecodeLimits)
+    -> Result<(PixelContainer, u64), GifDecodeError>;
+pub fn try_encode_gif_counting(pixels: &PixelContainer)
+    -> Result<(Vec<u8>, u64), GifEncodeError>;
 
 /// A static GIF87a, or GIF89a when a pixel has alpha < 128.
 pub fn try_encode_gif(pixels: &PixelContainer) -> Result<Vec<u8>, GifEncodeError>;
@@ -492,12 +504,14 @@ pixels, and older callers of `encode_gif` rely on large images being written.
 So the encoder can produce a valid GIF that `try_decode_gif` declines.
 
 **Encoder memory.** Peak working heap, output included, is at most
-`3 * data.len() + 256 KiB` (`tests/encoder_limits.rs` measures it).
+`3 * data.len() + 256 KiB` (`tests/cwe_heap_encode.rs` measures it).
 
 `try_decode_gif`:
 
 | `GifDecodeError` | Condition |
 |------------------|-----------|
+| `InputTooLarge` | longer than `max_input_bytes`, checked first |
+| `OutOfMemory` | the allocator refused a buffer (`try_reserve`); no abort |
 | `TooShort` | fewer than 6 bytes |
 | `NotGif` / `UnknownVersion` | bad signature or version |
 | `TruncatedHeader` | Logical Screen Descriptor cut off |
@@ -505,13 +519,15 @@ So the encoder can produce a valid GIF that `try_decode_gif` declines.
 | `GraphicControl` | malformed Graphic Control Extension |
 | `Animated` | a second image |
 | `ZeroDimension` | frame with no pixels |
-| `TooManyPixels` | frame or canvas over `MAX_PIXELS` |
+| `TooManyPixels` | frame or canvas over `max_pixels` |
 | `ShortImage` | data ends before the image is full |
 | `Lzw` | invalid code size, first code or code, or too many pixels |
 | `UnknownBlock` | introducer other than `0x21`, `0x2C`, `0x3B` |
 | `NoImage` | trailer before any image |
 
 The formal contract is [image-codec-gif.warrant](image-codec-gif.warrant).
+The weakness classes and their exploit tests are declared in
+[image-codec-gif.hardening.json](image-codec-gif.hardening.json).
 
 ---
 

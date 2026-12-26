@@ -42,6 +42,8 @@
 //! width in bits        3   3   3   4   4  ...   4   5
 //! ```
 
+use std::collections::BTreeMap;
+
 use crate::error::LzwError;
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -62,7 +64,7 @@ const MAX_CODE_SIZE: u8 = 12;
 /// code is one bit wider. The encoder asks the same question once, before EOI,
 /// because by then the decoder has caught up with it.
 fn decoder_widens(next_code: u16, code_size: u8) -> bool {
-    code_size < MAX_CODE_SIZE && next_code >= (1u16 << code_size)
+    code_size < MAX_CODE_SIZE && next_code >= 1u16.wrapping_shl(u32::from(code_size))
 }
 
 /// Encoder side: after adding an entry, must the code width grow?
@@ -70,7 +72,7 @@ fn decoder_widens(next_code: u16, code_size: u8) -> bool {
 /// The encoder is one entry ahead of the decoder, so its threshold is one
 /// higher than [`decoder_widens`].
 fn encoder_widens(next_code: u16, code_size: u8) -> bool {
-    code_size < MAX_CODE_SIZE && next_code > (1u16 << code_size)
+    code_size < MAX_CODE_SIZE && next_code > 1u16.wrapping_shl(u32::from(code_size))
 }
 
 /// Where the encoder sends its codes: a bit stream in production, a recorder
@@ -105,7 +107,7 @@ impl BitWriter {
     /// Flush any remaining bits (padding with zeros) and return the byte stream.
     fn finish(mut self) -> Vec<u8> {
         if self.bits > 0 {
-            self.buf.push((self.acc & 0xFF) as u8);
+            self.buf.push(low_byte(self.acc));
         }
         self.buf
     }
@@ -115,15 +117,21 @@ impl CodeSink for BitWriter {
     /// Push `width` low-order bits of `code`.
     fn write(&mut self, code: u16, width: u8) {
         // Append bits LSB-first into the accumulator.
-        self.acc |= (code as u32) << self.bits;
-        self.bits += width;
+        self.acc |= u32::from(code).wrapping_shl(u32::from(self.bits));
+        self.bits = self.bits.saturating_add(width);
         // Flush complete bytes.
         while self.bits >= 8 {
-            self.buf.push((self.acc & 0xFF) as u8);
+            self.buf.push(low_byte(self.acc));
             self.acc >>= 8;
-            self.bits -= 8;
+            self.bits = self.bits.saturating_sub(8);
         }
     }
+}
+
+/// The least significant byte.
+fn low_byte(value: u32) -> u8 {
+    let [byte, ..] = value.to_le_bytes();
+    byte
 }
 
 // ── Bit reader (LSB-first, byte-buffered) ──────────────────────────────────────
@@ -157,13 +165,15 @@ impl<'a> BitReader<'a> {
         // Refill accumulator until we have enough bits.
         while self.bits < width {
             let byte = *self.data.get(self.pos)?;
-            self.acc |= u32::from(byte) << self.bits;
-            self.bits += 8;
-            self.pos += 1;
+            self.acc |= u32::from(byte).wrapping_shl(u32::from(self.bits));
+            self.bits = self.bits.saturating_add(8);
+            self.pos = self.pos.saturating_add(1);
         }
-        let val = (self.acc & ((1u32 << width) - 1)) as u16;
+        // Widths are at most 12, so the masked value fits.
+        let mask = 1u32.wrapping_shl(u32::from(width)).wrapping_sub(1);
+        let val = u16::try_from(self.acc & mask).unwrap_or(u16::MAX);
         self.acc >>= width;
-        self.bits -= width;
+        self.bits = self.bits.saturating_sub(width);
         Some(val)
     }
 }
@@ -177,7 +187,7 @@ impl<'a> BitReader<'a> {
 fn to_sub_blocks(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for chunk in data.chunks(255) {
-        out.push(chunk.len() as u8);
+        out.push(u8::try_from(chunk.len()).unwrap_or(u8::MAX));
         out.extend_from_slice(chunk);
     }
     out.push(0x00); // terminator
@@ -193,12 +203,6 @@ fn to_sub_blocks(data: &[u8]) -> Vec<u8> {
 /// - `pixels`: flat slice of palette indices (row-major)
 /// - `min_code_size`: `lzw_minimum_code_size` (2–8)
 pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
-    assert!(
-        (2..=8).contains(&min_code_size),
-        "lzw_minimum_code_size must be 2-8, got {}",
-        min_code_size
-    );
-
     let mut bw = BitWriter::new();
     encode_codes(pixels, min_code_size, &mut bw);
     let raw = bw.finish();
@@ -209,29 +213,30 @@ pub fn encode(pixels: &[u8], min_code_size: u8) -> Vec<u8> {
 
 /// The LZW half of [`encode`]: turn `pixels` into codes and their widths.
 fn encode_codes(pixels: &[u8], min_code_size: u8, sink: &mut dyn CodeSink) {
-    let clear_code = 1u16 << min_code_size;
-    let eoi_code = clear_code + 1;
-    let first_dynamic = eoi_code + 1;
+    let clear_code = 1u16.wrapping_shl(u32::from(min_code_size));
+    let eoi_code = clear_code.saturating_add(1);
+    let first_dynamic = eoi_code.saturating_add(1);
 
     // Code table: each entry is (parent_code: Option<u16>, byte: u8).
     // We only need to find whether (current_string + next_byte) is in the table.
-    // We use a HashMap keyed by (parent_code, byte) → code for fast lookup.
-    let mut table: std::collections::HashMap<(u16, u8), u16> = std::collections::HashMap::new();
+    // A BTreeMap keyed by (parent_code, byte) → code: its behaviour depends on
+    // the keys alone, so nothing ambient (a hash seed) enters the codec.
+    let mut table: BTreeMap<(u16, u8), u16> = BTreeMap::new();
 
     let mut next_code = first_dynamic;
-    let mut code_size = min_code_size + 1;
+    let mut code_size = min_code_size.saturating_add(1);
 
     // Emit initial CLEAR.
     sink.write(clear_code, code_size);
 
-    if pixels.is_empty() {
+    let Some((&first, rest)) = pixels.split_first() else {
         sink.write(eoi_code, code_size);
         return;
-    }
+    };
 
-    let mut prev_code = pixels[0] as u16; // first code = first pixel index
+    let mut prev_code = u16::from(first); // first code = first pixel index
 
-    for &byte in &pixels[1..] {
+    for &byte in rest {
         let key = (prev_code, byte);
         if let Some(&code) = table.get(&key) {
             // Current string + byte is in the table.
@@ -242,19 +247,19 @@ fn encode_codes(pixels: &[u8], min_code_size: u8, sink: &mut dyn CodeSink) {
 
             if next_code < MAX_TABLE_SIZE {
                 table.insert(key, next_code);
-                next_code += 1;
+                next_code = next_code.saturating_add(1);
                 if encoder_widens(next_code, code_size) {
-                    code_size += 1;
+                    code_size = code_size.saturating_add(1);
                 }
             } else {
                 // Table full: emit CLEAR and reset.
                 sink.write(clear_code, code_size);
                 table.clear();
                 next_code = first_dynamic;
-                code_size = min_code_size + 1;
+                code_size = min_code_size.saturating_add(1);
             }
 
-            prev_code = byte as u16;
+            prev_code = u16::from(byte);
         }
     }
 
@@ -265,73 +270,63 @@ fn encode_codes(pixels: &[u8], min_code_size: u8, sink: &mut dyn CodeSink) {
     // code since CLEAR the decoder adds nothing, and `next_code` is still
     // `first_dynamic`, which never triggers.)
     if decoder_widens(next_code, code_size) {
-        code_size += 1;
+        code_size = code_size.saturating_add(1);
     }
     sink.write(eoi_code, code_size);
 }
 
 // ── Decoder ───────────────────────────────────────────────────────────────────
 
-/// Decode GIF image data into a flat vector of palette indices.
+/// One code's string, stored as its last byte and the code for the rest.
+#[derive(Clone, Copy, Default)]
+struct Entry {
+    parent: u16,
+    suffix: u8,
+    first: u8,
+    length: usize,
+}
+
+/// Decode GIF image data into a flat vector of palette indices, and count the
+/// codes read.
 ///
 /// `raw` is the image's sub-block data with the framing removed, and
 /// `min_code_size` the byte that preceded it.
 ///
 /// `max_output` caps the number of decoded bytes to prevent decompression-bomb
 /// attacks.  Pass `width * height` (the declared pixel count) from the caller;
-/// any stream that expands beyond this returns `Err`.
-pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<Vec<u8>, LzwError> {
+/// any stream that would expand beyond this returns `Err` before the excess is
+/// written. Strings are rebuilt into the output in place, walking the parent
+/// chain in a loop: no recursion and no per-code allocation.
+pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<(Vec<u8>, u64), LzwError> {
     if !(2..=8).contains(&min_code_size) {
         return Err(LzwError::MinimumCodeSize(min_code_size));
     }
 
-    let clear_code = 1u16 << min_code_size;
-    let eoi_code = clear_code + 1;
-    let first_dynamic = eoi_code + 1;
+    let clear_code = 1u16.wrapping_shl(u32::from(min_code_size));
+    let eoi_code = clear_code.saturating_add(1);
+    let first_dynamic = eoi_code.saturating_add(1);
 
-    // Code table stored as (parent: u16, byte: u8). Index = code number.
     // Codes 0..clear_code are literals; clear_code and eoi_code are special.
-    // Dynamic codes start at first_dynamic.
-    //
-    // To reconstruct a code's string: walk the parent chain and reverse; the
-    // last byte reached (the root) is the string's first byte.
-    const TABLE_CAP: usize = 4096;
-    let mut parent: [u16; TABLE_CAP] = [0u16; TABLE_CAP];
-    // `code_byte[i]` = the byte appended at code i (= last byte of its string).
-    let mut code_byte: [u8; TABLE_CAP] = [0u8; TABLE_CAP];
-
-    // Initialize literal entries.
-    for i in 0..(clear_code as usize) {
-        code_byte[i] = i as u8;
-        parent[i] = u16::MAX; // no parent (root)
+    // On the heap: 64 KiB would not fit a small thread stack.
+    let mut table = vec![Entry::default(); 4096];
+    for (byte, entry) in (0..=u8::MAX).zip(table.iter_mut()) {
+        *entry = Entry {
+            parent: 0,
+            suffix: byte,
+            first: byte,
+            length: 1,
+        };
     }
+    // `code` is below 4096 wherever this is called.
+    let entry = |table: &[Entry], code: u16| {
+        table.get(usize::from(code)).copied().unwrap_or_default()
+    };
 
     let mut next_code = first_dynamic;
-    let mut code_size = min_code_size + 1;
+    let mut code_size = min_code_size.saturating_add(1);
 
     let mut br = BitReader::new(raw);
     let mut output: Vec<u8> = Vec::new();
-
-    // Helper: reconstruct the byte string for a code (appended in reverse).
-    // Returns (string_in_forward_order, first_byte_of_string).
-    let decode_string = |code: u16,
-                         parent: &[u16; TABLE_CAP],
-                         code_byte: &[u8; TABLE_CAP]|
-     -> (Vec<u8>, u8) {
-        let mut stack = Vec::new();
-        let mut c = code;
-        loop {
-            stack.push(code_byte[c as usize]);
-            let p = parent[c as usize];
-            if p == u16::MAX {
-                break;
-            }
-            c = p;
-        }
-        let first = *stack.last().unwrap();
-        stack.reverse();
-        (stack, first)
-    };
 
     // Read and discard the first CLEAR code (required by GIF spec).
     let first = br.read(code_size).ok_or(LzwError::Truncated)?;
@@ -341,6 +336,7 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<Vec<u8
             got: first,
         });
     }
+    let mut codes: u64 = 1;
 
     // The last data code since CLEAR, or `None` right after a CLEAR, when
     // the next code starts a fresh run.
@@ -348,6 +344,7 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<Vec<u8
 
     // A stream that simply stops (no EOI) ends the loop too.
     while let Some(code) = br.read(code_size) {
+        codes = codes.saturating_add(1);
         if code == eoi_code {
             break;
         }
@@ -357,69 +354,84 @@ pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<Vec<u8
             // that follows a CLEAR resets an empty table again: harmless, and
             // other decoders accept it (IC07 §7.5.1).
             next_code = first_dynamic;
-            code_size = min_code_size + 1;
+            code_size = min_code_size.saturating_add(1);
             previous = None;
             continue;
         }
 
-        let Some(prev_code) = previous else {
+        match previous {
             // First code of a run: the table holds only literals, and there is
             // no previous string to extend, so nothing is added.
-            if code >= clear_code {
+            None if code >= clear_code => {
                 return Err(LzwError::NotLiteral {
                     code,
                     clear: clear_code,
                 });
             }
-            output.push(code as u8);
-            if output.len() > max_output {
-                return Err(LzwError::OutputTooLarge);
+            Some(_) if code > next_code => {
+                return Err(LzwError::InvalidCode { code, next_code });
             }
-            previous = Some(code);
-            continue;
+            _ => {}
+        }
+
+        // The "KwKwK" case: the code is the entry about to be added, whose
+        // string is the previous one followed by its own first byte.
+        let pending = previous.filter(|_| code == next_code);
+        let (mut walk, length, first_of_entry) = match pending {
+            Some(prev) => {
+                let e = entry(&table, prev);
+                (prev, e.length.saturating_add(1), e.first)
+            }
+            None => {
+                let e = entry(&table, code);
+                (code, e.length, e.first)
+            }
         };
 
-        // Normal code.
-        let entry: Vec<u8>;
-        let first_of_entry: u8;
-
-        if code < next_code {
-            // Code is in the table.
-            let (s, fb) = decode_string(code, &parent, &code_byte);
-            first_of_entry = fb;
-            entry = s;
-        } else if code == next_code {
-            // Special case: code is the next entry being added.
-            // Its string = string(prev_code) + first_byte(string(prev_code)).
-            let (s, fb) = decode_string(prev_code, &parent, &code_byte);
-            first_of_entry = fb;
-            let mut s2 = s.clone();
-            s2.push(fb);
-            entry = s2;
-        } else {
-            return Err(LzwError::InvalidCode { code, next_code });
-        }
-
-        output.extend_from_slice(&entry);
-        if output.len() > max_output {
-            return Err(LzwError::OutputTooLarge);
-        }
-
-        // Add new entry to the table: string(prev_code) + first_byte(entry).
-        if next_code < MAX_TABLE_SIZE {
-            parent[next_code as usize] = prev_code;
-            code_byte[next_code as usize] = first_of_entry;
-            next_code += 1;
-            if decoder_widens(next_code, code_size) {
-                code_size += 1;
+        let end = output
+            .len()
+            .checked_add(length)
+            .filter(|&end| end <= max_output)
+            .ok_or(LzwError::OutputTooLarge)?;
+        let start = output.len();
+        output
+            .try_reserve(length)
+            .map_err(|_| LzwError::OutOfMemory { bytes: end })?;
+        output.resize(end, 0);
+        let mut slots = output.get_mut(start..).unwrap_or_default().iter_mut().rev();
+        if pending.is_some() {
+            if let Some(last) = slots.next() {
+                *last = first_of_entry;
             }
         }
-        // When table full we stop adding but keep decoding.
+        for slot in slots {
+            let e = entry(&table, walk);
+            *slot = e.suffix;
+            walk = e.parent;
+        }
+
+        // Add new entry to the table: string(previous) + first_byte(current).
+        // When the table is full we stop adding but keep decoding.
+        if let Some(prev) = previous {
+            let e = entry(&table, prev);
+            if let Some(free) = table.get_mut(usize::from(next_code)) {
+                *free = Entry {
+                    parent: prev,
+                    suffix: first_of_entry,
+                    first: e.first,
+                    length: e.length.saturating_add(1),
+                };
+                next_code = next_code.saturating_add(1);
+                if decoder_widens(next_code, code_size) {
+                    code_size = code_size.saturating_add(1);
+                }
+            }
+        }
 
         previous = Some(code);
     }
 
-    Ok(output)
+    Ok((output, codes))
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -438,7 +450,7 @@ mod tests {
             pos += 1 + len;
         }
         assert_eq!(pos + 1, section.len(), "bytes after the terminator");
-        decode(section[0], &raw, max_output)
+        decode(section[0], &raw, max_output).map(|(pixels, _)| pixels)
     }
 
     fn round_trip(pixels: &[u8], min_code_size: u8) {
@@ -542,7 +554,7 @@ mod tests {
     #[test]
     fn a_partial_final_code_is_not_read() {
         // CLEAR (4) and literal 1, then two bits of a third code.
-        assert_eq!(decode(2, &[0x0C], usize::MAX), Ok(vec![1]));
+        assert_eq!(decode(2, &[0x0C], usize::MAX), Ok((vec![1], 2)));
         let mut reader = BitReader::new(&[0xFF]);
         assert_eq!(reader.read(5), Some(31));
         assert_eq!(reader.read(5), None);

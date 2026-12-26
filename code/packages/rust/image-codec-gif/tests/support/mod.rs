@@ -75,3 +75,36 @@ pub fn gif(width: u16, height: u16, min_code_size: u8, lzw: &[u8]) -> Vec<u8> {
     out.push(0x3B);
     out
 }
+
+/// A file with extensions, a local color table and interlacing.
+pub fn featureful() -> Vec<u8> {
+    let mut file = screen(2, 2, 1);
+    file.extend([0x21, 0xFE]);
+    file.extend(sub_blocks(b"comment"));
+    // GCE: index 0 is transparent.
+    file.extend([0x21, 0xF9, 4, 1, 0, 0, 0, 0]);
+    let lzw = pack(&[(4, 3), (0, 3), (1, 3), (1, 3), (0, 4), (5, 4)]);
+    let mut frame = image(2, 2, 0xC0, 2, &lzw); // local table of 2, interlaced
+    frame.splice(10..10, [10, 10, 10, 20, 20, 20]);
+    file.extend(frame);
+    file.push(0x3B);
+    file
+}
+
+/// Three-bit codes, packed (minimum code size 2: CLEAR = 4, EOI = 5).
+pub fn codes(list: &[u16]) -> Vec<u8> {
+    let list: Vec<(u16, u8)> = list.iter().map(|&c| (c, 3)).collect();
+    pack(&list)
+}
+
+/// Screen, one frame at `at` and the trailer. The table has two entries:
+/// black (0, 0, 0) and (1, 1, 1).
+pub fn file(screen_size: (u16, u16), at: (u16, u16), size: (u16, u16), list: &[u16]) -> Vec<u8> {
+    let mut out = screen(screen_size.0, screen_size.1, 0);
+    let mut frame = image(size.0, size.1, 0, 2, &codes(list));
+    frame[1..3].copy_from_slice(&at.0.to_le_bytes());
+    frame[3..5].copy_from_slice(&at.1.to_le_bytes());
+    out.extend(frame);
+    out.push(0x3B);
+    out
+}

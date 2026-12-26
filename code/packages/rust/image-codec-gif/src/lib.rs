@@ -35,8 +35,27 @@
 //! assert_eq!(recovered.height, 2);
 //! ```
 
-pub use decoder::try_decode_gif;
-pub use encoder::try_encode_gif;
+// Code in this crate never panics on any input: the lints in Cargo.toml say
+// so, and only test builds relax them.
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_lossless,
+        clippy::integer_division_remainder_used
+    )
+)]
+
+pub use decoder::{try_decode_gif, try_decode_gif_counting, try_decode_gif_with_limits};
+pub use encoder::{try_encode_gif, try_encode_gif_counting};
 pub use error::{GifDecodeError, GifEncodeError, LzwError};
 use paint_instructions::ImageCodec;
 use pixel_container::PixelContainer;
@@ -56,7 +75,7 @@ pub const VERSION: &str = "0.1.0";
 pub const MAX_PIXELS: usize = 4096 * 4096;
 
 /// Largest width or height GIF's 16-bit fields can store.
-pub const MAX_DIMENSION: u32 = u16::MAX as u32;
+pub const MAX_DIMENSION: u32 = 65535;
 
 /// [`try_encode_gif`] for callers that have not moved to it yet.
 ///
@@ -73,6 +92,27 @@ pub fn encode_gif(pixels: &PixelContainer) -> Vec<u8> {
 /// The message of the [`GifDecodeError`].
 pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, String> {
     try_decode_gif(bytes).map_err(|e| e.to_string())
+}
+
+/// The longest file [`DecodeLimits::default`] admits: 64 MiB.
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// What a decode may cost. The caller may lower or raise either value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeLimits {
+    /// Longest file accepted, in bytes.
+    pub max_input_bytes: usize,
+    /// Most pixels the frame, and the canvas around it, may have.
+    pub max_pixels: usize,
+}
+
+impl Default for DecodeLimits {
+    fn default() -> Self {
+        Self {
+            max_input_bytes: MAX_INPUT_BYTES,
+            max_pixels: MAX_PIXELS,
+        }
+    }
 }
 
 /// GIF image codec implementing `paint_instructions::ImageCodec`.

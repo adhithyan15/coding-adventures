@@ -1,5 +1,21 @@
 //! Properties of the public API over seeded random images and streams.
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::integer_division_remainder_used
+)]
+
 mod support;
 
 use std::collections::HashSet;
@@ -99,7 +115,7 @@ fn quantized_images_keep_size_mask_and_palette_bound() {
 /// panics, and what it accepts decodes to an image of the same size.
 /// CWE-20, CWE-129, CWE-190, CWE-197, CWE-789.
 #[test]
-fn encoder_fuzz_over_arbitrary_containers() {
+fn cwe_20_encoder_fuzz_over_arbitrary_containers() {
     const SIDES: [u32; 10] = [
         0, 1, 2, 4096, 65535, 65536, 70_000, 1 << 24, 1 << 31, u32::MAX,
     ];
@@ -144,14 +160,3 @@ fn encoder_fuzz_over_arbitrary_containers() {
     }
 }
 
-/// Cutting a valid file anywhere never yields an image.
-#[test]
-fn every_proper_prefix_is_refused() {
-    let mut rng = Rng::new(5);
-    for holes in [false, true] {
-        let bytes = try_encode_gif(&random_image(&mut rng, 7, holes)).unwrap();
-        for len in 0..bytes.len() {
-            assert!(try_decode_gif(&bytes[..len]).is_err(), "prefix {len}");
-        }
-    }
-}

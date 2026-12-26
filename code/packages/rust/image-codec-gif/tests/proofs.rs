@@ -11,6 +11,22 @@
 //!   length under 2^35, which needs `u64` and never wraps it. A pixel count
 //!   within the decoder's limit gives a canvas that fits 32 bits.
 
+// Test code may panic; the library may not (BR10 §3.9).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    clippy::integer_division_remainder_used
+)]
+
 use bit_blaster::aig::{Aig, Edge};
 use bit_blaster::bv::{self, BitVec};
 use bit_blaster::tseitin::Tseitin;

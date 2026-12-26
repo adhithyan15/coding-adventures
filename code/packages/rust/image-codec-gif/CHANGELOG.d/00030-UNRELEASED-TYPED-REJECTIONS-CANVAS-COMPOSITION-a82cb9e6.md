@@ -11,8 +11,16 @@
   refuses only what GIF cannot hold, and its peak heap is measured.
 - Property tests, an encoder fuzz test, SAT proofs of the LZW width step and
   the size arithmetic, and `code/specs/image-codec-gif.warrant`.
+- `DecodeLimits`, `try_decode_gif_with_limits`, the `_counting` forms,
+  `InputTooLarge` and `OutOfMemory`.
+- A CWE declaration with an exploit test per class, no-panic and numeric
+  lints, `forbid(unsafe_code)` and an empty capability manifest.
 
 ### Changed
+
+- Size-derived allocations are fallible; LZW strings are rebuilt in place
+  without per-code allocation, and de-interlacing no longer copies.
+- Files over 64 MiB are refused by default.
 
 - The decoded image is the canvas: the frame is placed at its offset on the
   logical screen, which grows to fit it.

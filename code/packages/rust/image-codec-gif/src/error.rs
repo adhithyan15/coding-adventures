@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use crate::{MAX_DIMENSION, MAX_PIXELS};
+use crate::MAX_DIMENSION;
 
 /// Why [`crate::try_encode_gif`] refused an image.
 ///
@@ -57,6 +57,8 @@ pub enum LzwError {
     InvalidCode { code: u16, next_code: u16 },
     /// More pixels than the Image Descriptor declares (CWE-409).
     OutputTooLarge,
+    /// The allocator refused to hold this many decoded bytes.
+    OutOfMemory { bytes: usize },
 }
 
 impl fmt::Display for LzwError {
@@ -77,6 +79,7 @@ impl fmt::Display for LzwError {
                 write!(f, "invalid code {code} (next_code = {next_code})")
             }
             Self::OutputTooLarge => f.write_str("decompressed output exceeds declared image size"),
+            Self::OutOfMemory { bytes } => write!(f, "cannot allocate {bytes} bytes"),
         }
     }
 }
@@ -86,6 +89,10 @@ impl std::error::Error for LzwError {}
 /// Why [`crate::try_decode_gif`] refused a byte stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GifDecodeError {
+    /// The file is longer than [`crate::DecodeLimits::max_input_bytes`].
+    InputTooLarge { len: usize, limit: usize },
+    /// The allocator refused a buffer of this many bytes.
+    OutOfMemory { bytes: usize },
     /// Fewer than 6 bytes.
     TooShort,
     /// The signature is not `GIF`.
@@ -102,8 +109,9 @@ pub enum GifDecodeError {
     Animated,
     /// An image with no pixels.
     ZeroDimension { width: u32, height: u32 },
-    /// The frame, or the canvas that holds it, is over [`MAX_PIXELS`].
-    TooManyPixels { width: u32, height: u32 },
+    /// The frame, or the canvas that holds it, is over
+    /// [`crate::DecodeLimits::max_pixels`].
+    TooManyPixels { width: u32, height: u32, limit: usize },
     /// The LZW data stops before the image is full.
     ShortImage { decoded: usize, expected: usize },
     /// The LZW data itself is invalid.
@@ -118,6 +126,10 @@ impl fmt::Display for GifDecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("GIF: ")?;
         match *self {
+            Self::InputTooLarge { len, limit } => {
+                write!(f, "file of {len} bytes exceeds the {limit} byte input limit")
+            }
+            Self::OutOfMemory { bytes } => write!(f, "cannot allocate {bytes} bytes"),
             Self::TooShort => f.write_str("file too short to be a GIF"),
             Self::NotGif => f.write_str("not a GIF file"),
             Self::UnknownVersion(v) => write!(
@@ -136,9 +148,13 @@ impl fmt::Display for GifDecodeError {
             Self::ZeroDimension { width, height } => {
                 write!(f, "image dimensions {width}x{height} hold no pixels")
             }
-            Self::TooManyPixels { width, height } => write!(
+            Self::TooManyPixels {
+                width,
+                height,
+                limit,
+            } => write!(
                 f,
-                "image dimensions {width}x{height} exceed the {MAX_PIXELS} pixel safety limit"
+                "image dimensions {width}x{height} exceed the {limit} pixel safety limit"
             ),
             Self::ShortImage { decoded, expected } => {
                 write!(f, "decoded {decoded} indices but image needs {expected}")
