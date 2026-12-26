@@ -229,27 +229,27 @@ class PublicationDecisionTests(unittest.TestCase):
         self.assertIn("actions: read", preflight)
         self.assertNotIn("contents: write", preflight_code)
         self.assertIn("contents: write", publish)
-        # One checkout, for the Pages publisher alone: after the release, into
-        # its own directory, without credentials, and only code/scripts.
+        # One checkout, for the Pages publisher alone: only code/scripts, no
+        # credentials, and before the download it would otherwise wipe.
         self.assertEqual(publish.count("uses: actions/checkout@"), 1)
         checkout = publish.split("- name: Checkout the Pages publisher", 1)[1]
         checkout = checkout.split("- name: ", 1)[0]
         for setting in (
             "persist-credentials: false",
             "sparse-checkout: code/scripts\n",
-            "path: publisher\n",
         ):
             self.assertIn(setting, checkout)
+        self.assertNotIn("path:", checkout)
         self.assertLess(
-            publish.index("- name: Publish GitHub Release"),
             publish.index("- name: Checkout the Pages publisher"),
+            publish.index("- name: Download the publication bundle"),
         )
         publish_code = "\n".join(
             line for line in publish.splitlines() if not line.lstrip().startswith("#")
         )
         self.assertEqual(
             re.findall(r"[\w./-]+\.(?:py|sh)\b", publish_code),
-            ["publisher/code/scripts/deploy_gh_pages.py"],
+            ["code/scripts/deploy_gh_pages.py"],
         )
         # The release is made by the preinstalled gh, create-only: never a
         # third-party action, and never an overwrite of an existing release.

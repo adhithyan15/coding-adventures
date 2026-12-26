@@ -1236,8 +1236,8 @@ jobs:
   # through this workflow.
   #
   # The one repository file it runs is the Pages publisher, deploy_gh_pages.py,
-  # which replaced a third-party action. Its checkout is sparse (code/scripts),
-  # keeps no credentials and happens after the release exists. The books'
+  # which replaced a third-party action. Its checkout is sparse (code/scripts)
+  # and keeps no credentials. The books'
   # sources -- the things a build turns into code -- are never used here, and
   # `release-notes.md` is written from the artifact's own contents and
   # `github.sha`.
@@ -1256,6 +1256,14 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
+      # Only for the Pages publisher below. It comes first because a checkout
+      # clears the workspace, which would delete the downloaded bundle.
+      - name: Checkout the Pages publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
+
       - name: Download the publication bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -1320,16 +1328,6 @@ jobs:
             --latest \
             dist/human-languages/books/*.pdf
 
-      # Checked out only now, so the release above was made with no repository
-      # file on disk. `path:` leaves the downloaded bundle where it is.
-      - name: Checkout the Pages publisher
-        if: needs.publication_preflight.outputs.pages == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: code/scripts
-          path: publisher
-
       - name: Publish books to GitHub Pages
         if: needs.publication_preflight.outputs.pages == 'true'
         env:
@@ -1337,7 +1335,7 @@ jobs:
           PUBLISH_DIR: dist/human-languages/books
           DESTINATION_DIR: human-languages/books
         run: >-
-          python3 -I publisher/code/scripts/deploy_gh_pages.py
+          python3 -I code/scripts/deploy_gh_pages.py
           --publish-dir "$PUBLISH_DIR" --destination-dir "$DESTINATION_DIR"
 
   books-gate:
