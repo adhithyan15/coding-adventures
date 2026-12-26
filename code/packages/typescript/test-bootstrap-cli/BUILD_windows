@@ -1,0 +1,45 @@
+# needs-toolchain: python
+@echo off
+setlocal enabledelayedexpansion
+
+call npm ci --prefix ../test-bootstrap --silent
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+call npm run build --prefix ../test-bootstrap
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+call npm ci --prefix ../directed-graph --silent
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+call npm ci --prefix ../state-machine --silent
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+call npm ci --prefix ../cli-builder --silent
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+call npm ci --silent
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+python ../../../scripts/check_source_list.py .
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+call npm run build
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+node --experimental-strip-types --import ./bin/resolve-ts.mjs --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=dist/coverage.lcov --test tests/cli.test.ts tests/host.test.ts tests/e2e.test.ts
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+node ../test-bootstrap/tests/coverage_gate.mjs dist/coverage.lcov
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+node bin/cli.mjs --help >nul
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+node bin/cli.mjs --version >nul
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+node bin/cli.mjs --self-corpus >nul
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+python ../../../scripts/warrant_negctl.py -- node bin/cli.mjs --sabotage always-pass
+if %ERRORLEVEL% neq 0 exit /b 1

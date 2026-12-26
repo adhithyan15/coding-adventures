@@ -1356,8 +1356,10 @@ are kept by the target itself, since the engine does not report them.
 Outside this pilot's slices, and tracked separately:
 
 - `typescript/test-bootstrap` stays a library with no dependencies. Its CLI
-  moves to a composition package, `typescript/test-bootstrap-cli`, on
-  `cli-builder`.
+  is a composition package, `typescript/test-bootstrap-cli`, on `cli-builder`
+  (done; VER38 §9.4 records how it was built). §4.2's observation about "its
+  CLI" now concerns that package, which still ignores `--reporter`, `--filter`,
+  `--bail` and `--timeout` and refuses every file sabotage but `never-pass`.
 - The CLI's runtime closure, `cli-builder`, `directed-graph` and
   `state-machine`, is tested from outside by
   `code/programs/typescript/<pkg>-test-cli`. Those programs depend on neither

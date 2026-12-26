@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "types": ["node"]
+  },
+  "files": [
+    "src/cli.host.ts",
+    "src/cli.ts",
+    "src/cli_spec.ts",
+    "src/host-ports.ts"
+  ]
+}

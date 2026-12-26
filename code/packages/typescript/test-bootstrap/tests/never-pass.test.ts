@@ -371,18 +371,4 @@ describe("never-pass sabotage mode (P19)", () => {
     expect(snippet(body, true)).toBe("fail fail");
   });
 
-  it("CLI: --sabotage never-pass applies to test files, other modes are refused", () => {
-    const cli = path.join(PACKAGE, "bin", "cli.mjs");
-    const file = path.join(PACKAGE, "tests", "fixtures", "never-pass", "suite.ts");
-    expect(run([cli, file]).status).toBe(0);
-    const outcome = run([cli, "--sabotage", "never-pass", file]);
-    expect(outcome.status).toBe(1);
-    expect(outcome.unasserted.length).toBe(UNASSERTED.length);
-    for (const mode of ["always-pass", "invert", "timeout", "crash"]) {
-      const refused = run([cli, "--sabotage", mode, file]);
-      expect(refused.status).toBe(2);
-      expect(refused.results.size).toBe(0);
-      expect(refused.stderr).toContain("does not apply to test files");
-    }
-  });
 });

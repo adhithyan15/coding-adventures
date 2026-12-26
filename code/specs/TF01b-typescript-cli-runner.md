@@ -2,40 +2,29 @@
 
 **Parent:** [TF00](TF00-portable-test-framework.md), [TF01](TF01-bootstrap-harness.md), [TF01a](TF01a-typescript-test-bootstrap.md), [VER00 §7.1](VER00-verified-shipping-program.md).
 
-This specification defines the declarative command-line interface for `@coding-adventures/test-bootstrap`, powered by the internal `@coding-adventures/cli-builder` engine.
+This specification defines the `test-bootstrap` command. Since VER38 section 9.4
+(owner decisions P23, P24) it is its own composition package,
+`code/packages/typescript/test-bootstrap-cli`; the library
+`@coding-adventures/test-bootstrap` has no command and no dependencies.
 
-It delivers **VER-P030**: a robust, drop-in CLI test runner supporting self-corpus execution, standalone test file execution, deterministic PRNG seeding, fault-injected sabotage verification, regex filtering, and fail-closed exit codes with zero external third-party dependencies.
+It delivers **VER-P030**: a CLI test runner supporting self-corpus execution, standalone test file execution, deterministic PRNG seeding, fault-injected sabotage verification and fail-closed exit codes with zero external third-party dependencies.
 
 ---
 
 ## 1. Architecture and Design
 
-The CLI runner bridges the pure verification harness (`@coding-adventures/test-bootstrap`) and declarative CLI argument parsing (`@coding-adventures/cli-builder`):
-
 ```text
-┌────────────────────────────────────────────────────────┐
-│             CLI Entry Point (bin/cli.mjs)              │
-└──────────────────────────┬─────────────────────────────┘
-                           │
-       ┌───────────────────┴───────────────────┐
-       ▼                                       ▼
-┌─────────────────────────────┐ ┌─────────────────────────────┐
-│  @coding-adventures/        │ │  @coding-adventures/        │
-│  cli-builder                │ │  test-bootstrap             │
-│  - Parser                   │ │  - testBootstrapCliSpec    │
-│  - HelpGenerator            │ │  - parseFile / TFV v1       │
-│  - TokenClassifier          │ │  - buildSelfCorpusSuite     │
-│  - PositionalResolver       │ │  - Matchers & Assertions    │
-└──────────────┬──────────────┘ └──────────────┬──────────────┘
-               │                               │
-               └───────────────┬───────────────┘
-                               ▼
-            ┌────────────────────────────────────┐
-            │ Execution Target:                  │
-            │ 1. Self-corpus (cases.tfv)         │
-            │ 2. Test files (**/*.test.ts)       │
-            └────────────────────────────────────┘
+bin/cli.mjs ─► src/cli.host.ts ─► src/cli.ts ─► @coding-adventures/test-bootstrap
+               grants and          plan()        (TFV, corpus, harness)
+               adapters            execute()
+                                      │
+                                      └──────► @coding-adventures/cli-builder
+                                               (core entry: no file access)
 ```
+
+`cli.host.ts` is the only source file that touches the host. It builds four
+ports (`TapOut`, `Reporter`, `TextReader`, `TestRunner`; in-package mirrors of
+the VER38 contracts) and `cli.ts` receives them.
 
 ---
 
@@ -44,7 +33,7 @@ The CLI runner bridges the pure verification harness (`@coding-adventures/test-b
 The CLI is defined declaratively using `CliSpec`:
 
 - **Name**: `test-bootstrap`
-- **Version**: `0.1.0`
+- **Version**: `0.2.0`
 - **Parsing Mode**: `gnu` (standard GNU-style option processing with `--` operand delimiter)
 - **Builtin Flags**:
   - `help`: `true` (auto-generates standard help text via `HelpGenerator`)
@@ -66,31 +55,44 @@ The CLI is defined declaratively using `CliSpec`:
 
 | Argument ID | Type | Variadic | Description |
 |---|---|---|---|
-| `files` | `string` | `true` (0 or more) | Paths or glob patterns of test files to execute |
+| `files` | `string` | `true` (0 or more) | Paths of test files to execute (`.js`, `.ts`, `.mjs`, `.mts`, `.cjs`, `.cts`; no `* ? [ {`) |
 
 ---
 
 ## 3. Execution Semantics
 
 1. **Argument Parsing**:
-   - `Parser` from `@coding-adventures/cli-builder` parses `process.argv`.
-   - If a `HelpResult` is returned: prints help text to `stdout` and exits with code `0`.
-   - If a `VersionResult` is returned: prints version to `stdout` and exits with code `0`.
-   - If `ParseErrors` is thrown: prints error details to `stderr` and exits with code `2` (`USAGE_EXIT`).
+   - `Parser` and `SpecLoader` from `cli-builder`'s core entry read the spec of
+     section 2 and the arguments.
+   - Help or version: the text goes to `stdout`, exit `0`.
+   - Parse errors: one `problem:` line each on `stderr`, exit `2`.
 
 2. **Target Dispatch**:
-   - If `--self-corpus` is specified, or if no `files` are passed and `cases.tfv` is located in standard paths: runs the TFV v1 self-corpus runner (`buildSelfCorpusSuite`).
-   - If `files` are provided: executes the specified test files using Node 22 native test runner with `--experimental-strip-types --test`.
+   - With `--self-corpus`, or with no files: the TFV v1 self-corpus
+     (`buildSelfCorpusSuite`). The corpus is the first of: `TF_CORPUS`, the one
+     beside the checkout, `specs/...` and `code/specs/...` under the working
+     directory. A corpus with no cases fails.
+   - With files: `node --experimental-strip-types --test` on them, by absolute
+     path, with an **empty environment** (VER38 section 9.4), a 10 minute limit
+     and 16 MiB of output per stream. `--sabotage never-pass` adds the preload;
+     no other mode applies to files.
+   - `--reporter`, `--filter`, `--bail` and `--timeout` are accepted and have no
+     effect. The seed orders the self-corpus and does not reach test files.
 
 3. **Closed Exit Codes**:
    - `0`: All tests passed.
-   - `1`: One or more tests failed, or sabotage assertion triggered.
-   - `2`: Invalid CLI invocation, unparseable flags, or missing required arguments.
+   - `1`: A test failed, sabotage was caught, or the run could not be made (a
+     missing file, a runner that did not start or was ended by a signal).
+   - `2`: Invalid CLI invocation.
+   - A test run that finishes passes the runner's own status through.
 
 ---
 
-## 4. Zero External Dependencies & Build-Tool Contracts
+## 4. Dependencies & Build-Tool Contracts
 
-- Zero external runtime npm dependencies (`"dependencies": {}`). Self-contained declarative CLI engine adhering to `@coding-adventures/cli-builder` specification.
-- Standalone clean build without inter-package coupling.
-- Strict compiler portability: `src/` files do not reference Node.js APIs or `@types/node`. All Node I/O is isolated to `bin/cli.mjs`.
+- Runtime dependencies are in-repository only: `cli-builder` (and its
+  `directed-graph`, `state-machine`) and `test-bootstrap`. No `*-contracts`
+  package (KILN22 P27).
+- `bin/resolve-ts.mjs` lets Node load the dependencies that ship TypeScript
+  sources.
+- `required_capabilities.json` of the package declares what the host file does.

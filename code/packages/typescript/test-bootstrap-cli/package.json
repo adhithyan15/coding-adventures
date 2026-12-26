@@ -1,0 +1,27 @@
+{
+  "name": "@coding-adventures/test-bootstrap-cli",
+  "version": "0.1.0",
+  "description": "The test-bootstrap command line: cli-builder parsing and the host ports, wired around the dependency-free test-bootstrap library (VER38 9.4)",
+  "type": "module",
+  "main": "dist/cli.js",
+  "bin": {
+    "test-bootstrap": "./bin/cli.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-strip-types --import ./bin/resolve-ts.mjs --test tests/cli.test.ts tests/host.test.ts tests/e2e.test.ts"
+  },
+  "license": "MIT",
+  "author": "Adhithya Rajasekaran",
+  "dependencies": {
+    "@coding-adventures/cli-builder": "file:../cli-builder",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "typescript": "^5.0.0"
+  }
+}

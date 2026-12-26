@@ -48,7 +48,7 @@ code/packages/typescript/test-bootstrap/
   │   ├── prng.ts                # SplitMix64, FNV-1a 64, bounded draw
   │   ├── harness.ts             # L0 runner, shuffling, isolation, TAP v14 reporter
   │   ├── matchers.ts            # expect() assertions built on deep_equal
-  │   ├── runner.ts              # node:test bridge & CLI entry point
+  │   ├── runner.ts              # node:test bridge (the command is test-bootstrap-cli, TF01b)
   │   └── index.ts               # Public exports
   └── tests/
       ├── conformance.test.ts    # 1,256 TF01 self-corpus test cases
@@ -130,7 +130,7 @@ those, the preload
 every assertion helper of this package fail (KILN22 §4.2, decision P19). The
 library reads no environment variable: the preload injects the mode, which can
 be set only once and not after the first test definition or assertion. This
-replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
+replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. `test-bootstrap-cli` (TF01b) adds the preload
 for `--sabotage never-pass` with test files and rejects every other mode there
 (exit 2). `Suite.run` writes TAP only to an
 injected `HostTapOut` and other diagnostics only to a `HostReport`

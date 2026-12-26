@@ -6,7 +6,6 @@
  */
 import { describe, it } from "node:test";
 import { expect, AssertionError } from "../dist/matchers.js";
-import { Parser, ParseErrors, HelpGenerator, type CliSpec } from "../dist/cli_builder.js";
 import { checkRecord, buildSelfCorpusSuite } from "../dist/corpus.js";
 import { Ctx, Suite } from "../dist/harness.js";
 import { pass } from "../dist/verdict.js";
@@ -33,38 +32,6 @@ describe("sabotage guards outside a sabotaged run", () => {
     }
   });
 });
-
-const spec: CliSpec = {
-  specVersion: "1.0",
-  name: "tool",
-  description: "A tool",
-  version: "1.2.3",
-  parsingMode: "gnu",
-  builtinFlags: { help: true, version: true },
-  globalFlags: [{ id: "g", long: "gg", description: "global", type: "count" }],
-  flags: [
-    { id: "num", short: "n", long: "num", description: "number", type: "integer" },
-    { id: "mode", short: "m", long: "mode", description: "mode", type: "enum", enumValues: ["a", "b"], default: "a" },
-    { id: "force", short: "f", description: "force", type: "boolean" },
-    { id: "rec", short: "r", description: "recurse", type: "boolean" },
-    { id: "out", short: "o", description: "out", type: "string", valueName: "FILE" },
-  ],
-  arguments: [
-    { id: "src", display_name: "source", description: "source", type: "string", required: true },
-    { id: "dst", description: "destination", type: "string" },
-    { id: "rest", description: "rest", type: "string", variadic: true },
-  ],
-};
-
-const errorsOf = (argv: string[], s: CliSpec = spec): string[] => {
-  try {
-    new Parser(s, ["tool", ...argv]).parse();
-  } catch (error) {
-    if (error instanceof ParseErrors) return error.errors.map((e) => e.code);
-    throw error;
-  }
-  return [];
-};
 
 describe("harness edges", () => {
   // A test that throws becomes `panic`.  What was thrown goes to the host's
@@ -113,68 +80,6 @@ describe("harness edges", () => {
     expect(summary.bailed).toBe(true);
     expect(summary.exitCode).toBe(1);
     expect(summary.tapOutput[summary.tapOutput.length - 1]).toBe("Bail out! invalid test id ");
-  });
-});
-
-describe("cli_builder edges", () => {
-  it("renders usage, arguments and options, required or not, variadic or not", () => {
-    const help = new HelpGenerator(spec).generate();
-    expect(help).toContain("tool [OPTIONS] <SOURCE> [DST] [REST...]");
-    expect(help).toContain("<SOURCE>");
-    expect(help).toContain("source. Required.");
-    expect(help).toContain("rest. Optional. Repeatable.");
-    expect(help).toContain("-o <FILE>");
-    expect(help).toContain("[default: a]");
-    const bare: CliSpec = {
-      specVersion: "1.0",
-      name: "bare",
-      description: "d",
-      parsingMode: "gnu",
-      builtinFlags: { help: false, version: false },
-      globalFlags: [],
-      flags: [],
-      arguments: [{ id: "all", description: "all", type: "string", required: true, variadic: true }],
-    };
-    expect(new HelpGenerator(bare).generate()).toBe(
-      "USAGE\n  bare <ALL...>\n\nDESCRIPTION\n  d\n\nARGUMENTS\n  <ALL...>          all. Required. Repeatable.",
-    );
-  });
-
-  it("strips the program name, or node and the script, or nothing from empty argv", () => {
-    const argvs = [["tool", "x"], ["/bin/tool", "x"], ["c:\\tool", "x"], ["node", "cli.mjs", "x"]];
-    for (const argv of argvs) {
-      const result = new Parser(spec, argv).parse() as { arguments: Record<string, unknown> };
-      expect(result.arguments).toEqual({ src: "x", dst: null, rest: [] });
-    }
-    expect(() => new Parser(spec, []).parse()).toThrow("Required argument 'src'");
-    expect(new Parser(spec, ["tool", "-h"]).parse()).toHaveProperty("text");
-    expect(new Parser(spec, ["tool", "--version"]).parse()).toEqual({ version: "1.2.3" });
-  });
-
-  it("accepts short flags with and without =, stacks, and variadic arguments", () => {
-    const result = new Parser(spec, ["tool", "-n", "3", "-m=b", "-o", "f", "-fr", "s", "d", "a", "b", "--", "-x"]).parse() as {
-      flags: Record<string, unknown>;
-      arguments: Record<string, unknown>;
-    };
-    expect(result.flags).toEqual({ num: 3, mode: "b", out: "f", force: true, rec: true, g: null });
-    expect(result.arguments).toEqual({ src: "s", dst: "d", rest: ["a", "b", "-x"] });
-    const single = new Parser(spec, ["tool", "-f", "--num=-4", "-fo", "s"]).parse() as { flags: Record<string, unknown> };
-    expect(single.flags.force).toBe(true);
-    expect(single.flags.num).toBe(-4);
-  });
-
-  it("reports every error at once", () => {
-    expect(errorsOf(["-z", "-fz", "-n", "-f", "s"])).toEqual(["UNKNOWN_FLAG", "UNKNOWN_FLAG", "MISSING_FLAG_VALUE"]);
-    expect(errorsOf(["--num"])).toEqual(["MISSING_FLAG_VALUE", "MISSING_REQUIRED_ARGUMENT"]);
-    expect(errorsOf(["-o"])).toEqual(["MISSING_FLAG_VALUE", "MISSING_REQUIRED_ARGUMENT"]);
-    expect(errorsOf(["--num=x", "--mode=z", "--nope=1", "s"])).toEqual([
-      "INVALID_INTEGER_VALUE",
-      "INVALID_ENUM_VALUE",
-      "UNKNOWN_FLAG",
-    ]);
-    expect(() => new Parser(spec, ["tool", "--a", "--b"]).parse()).toThrow("3 parse errors");
-    const needs: CliSpec = { ...spec, flags: [{ id: "k", description: "k", type: "string", required: true }] };
-    expect(errorsOf(["s"], needs)).toEqual(["MISSING_REQUIRED_FLAG"]);
   });
 });
 

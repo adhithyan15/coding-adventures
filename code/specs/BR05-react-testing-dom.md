@@ -306,7 +306,7 @@ test-bootstrap owns one module,
 
 ```sh
 node --import @coding-adventures/test-bootstrap/dom --test dist-test/*.test.js
-test-bootstrap --dom dist-test/*.test.js        # the CLI adds that --import
+test-bootstrap --dom dist-test/*.test.js        # typescript/test-bootstrap-cli adds that --import
 ```
 
 It:

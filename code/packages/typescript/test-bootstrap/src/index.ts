@@ -9,8 +9,6 @@ export * from "./harness.js";
 export * from "./matchers.js";
 export * from "./runner.host.js";
 export * from "./corpus.js";
-export * from "./cli_builder.js";
-export * from "./cli_spec.js";
 export * from "./pbt.js";
 export * from "./fuzz.js";
 export * from "./warrant.js";

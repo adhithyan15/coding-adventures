@@ -468,6 +468,25 @@ value receives it by injection, not from the environment.
 **Control:** put a marker variable in the parent environment; a test that lists `process.env` must
 not see it.
 
+**As built** (`test-bootstrap-cli` 0.1.0). Where this differs from the text above:
+
+- The host file and `bin/cli.mjs` also link `bin/resolve-ts.mjs`, a resolve hook, because
+  `cli-builder`, `state-machine` and `directed-graph` ship TypeScript sources.
+- "The operating system's own directories" on Windows are read from the composer's `SYSTEMDRIVE`,
+  `SYSTEMROOT` and `WINDIR` (as KILN22 §4 does); Node offers no other source. The rest are empty.
+- `NODE_V8_COVERAGE`, which Node's `child_process` adds by itself, is set empty when the parent
+  has it.
+- The runner also refuses a path that is not `.js`, `.ts`, `.mjs`, `.mts`, `.cjs` or `.cts`, and
+  `TF_CORPUS` must name a `.tfv` file, so that the manifest's read grants can be narrow.
+- Errors carry no key, so `NOT_FOUND` with several files names all of them.
+- A test run is limited to 10 minutes and 16 MiB of output; a stopped run's grandchildren are not
+  killed. The text reader does not check the directories above a file for links.
+- `test-bootstrap/src/cli_builder.ts` and `cli_spec.ts` remain as empty modules. The KILN22 shadow
+  job builds `test-bootstrap` from base and reads lz77's declared outputs from head, so a pull
+  request cannot remove a source file and its declared outputs together.
+- The package's own tests are in its `tests/`, on `node:test` and `node:assert`. The outside test
+  programs of §9.6 are for its runtime closure.
+
 ### 9.5 `cli-builder`
 
 `cli-builder` reaches the file system in three files, although its manifest declares no

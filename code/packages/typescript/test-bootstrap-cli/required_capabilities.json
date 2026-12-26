@@ -1,0 +1,92 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/test-bootstrap-cli",
+  "capabilities": [
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "node",
+      "justification": "The test files named on the command line run under `node --test`: the running Node executable by absolute path, fixed flags, an environment built from nothing, a time limit and an output limit."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.ts",
+      "justification": "The command checks that each test file named on the command line exists. Which files is known only at run time; the adapter refuses other extensions."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.mts",
+      "justification": "As for **/*.ts: a test file named on the command line."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.cts",
+      "justification": "As for **/*.ts: a test file named on the command line."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.js",
+      "justification": "As for **/*.ts: a test file named on the command line."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.mjs",
+      "justification": "As for **/*.ts: a test file named on the command line."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.cjs",
+      "justification": "As for **/*.ts: a test file named on the command line."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "**/*.tfv",
+      "justification": "The self-corpus, test-bootstrap-v1/cases.tfv, at up to four fixed places, one of which TF_CORPUS names. The adapter refuses a TF_CORPUS that is not a .tfv file."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "TF_CORPUS",
+      "justification": "Names another copy of the self-corpus; read only to decide what the reader is granted."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "NODE_V8_COVERAGE",
+      "justification": "Node adds this variable to a child by itself when the parent has it; it is read only so that it can be emptied."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "SYSTEMDRIVE",
+      "justification": "Windows only: programs do not start without it. Passed to the test run."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "SYSTEMROOT",
+      "justification": "Windows only: programs do not start without it. Passed to the test run."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "WINDIR",
+      "justification": "Windows only: programs do not start without it. Passed to the test run."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "TAP, diagnostics, help and version, and the copied output of the test run, on standard output and standard error."
+    }
+  ],
+  "justification": "A composition package: src/cli.host.ts is the only source file that touches the host, and hands the core four narrow ports. No file is created, written or deleted and there is no network access. The test files themselves run with whatever authority the user's process has; the port narrows the CLI, not the code under test. cli-builder is linked by its core entry only, so its file adapters are not loaded. Hand-written bridge, to be generated from Warrant capability contracts."
+}

@@ -9,7 +9,7 @@ Zero-dependency TypeScript/JavaScript Level 0 bootstrap harness, TFV v1 parser, 
 3. **Pure Deep Equality:** Spec-compliant float bit pattern comparisons, arbitrary-precision integers up to 1000 digits, byte arrays, strings, lists, and maps.
 4. **Deterministic Run Protocol:** Seeded SplitMix64 pseudo-random ordering with isolated sub-seeds and TAP version 14 output.
 5. **Drop-in Matchers:** Familiar `describe`, `it`, and `expect` assertions to retire third-party test runners cleanly.
-6. **Declarative CLI Runner:** Built with internal `@coding-adventures/cli-builder` supporting `--seed`, `--sabotage`, `--reporter`, `--filter`, and `--bail`.
+6. **Library only:** the `test-bootstrap` command is a separate composition package, [`typescript/test-bootstrap-cli`](../test-bootstrap-cli/README.md), so this one has no dependencies.
 
 ## Sabotage: proving a suite can fail (`never-pass`)
 
@@ -41,10 +41,8 @@ Rules:
 
 - The mode is injected, not read from the environment. The preload runs before
   any test module (in the runner and in each test file's process) and the mode
-  can be set only once, so a test cannot change it. The CLI's
-  `--sabotage never-pass FILES` adds the preload for you. Any other `--sabotage`
-  mode with test files is a usage error (exit 2); it used to be accepted and
-  ignored.
+  can be set only once, so a test cannot change it. `test-bootstrap-cli`'s
+  `--sabotage never-pass FILES` adds the preload for you.
 - The preload and the tests must resolve to the same copy of this package. With
   two copies the run passes, which a judge rejects.
 - Assertions in hooks and directly in `describe` bodies keep their real
@@ -60,9 +58,6 @@ Rules:
   A `t.todo()`/`t.skip()` placed after an assertion never runs under sabotage, so
   a judge must reject `TODO` and `SKIP` in the normal run too.
 - It detects tests that assert **nothing**, not tests that assert too little.
-
-`--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
-test files.
 
 ## toEqual and toStrictEqual
 
@@ -119,7 +114,7 @@ stand-in test filters out its failure too.
 file on its own (`tests/coverage_gate.mjs`). An empty report, a missing file, a
 coverage-ignore comment or a report that contradicts itself (more hits than
 found, a repeated count, a count outside a record, one file under two spellings)
-fails. `bin/cli.mjs` is not yet gated. `BUILD` also checks that the `files` list
+fails. `BUILD` also checks that the `files` list
 in `tsconfig.json` matches `src/`.
 
 ## Host services
@@ -150,11 +145,9 @@ Only `index.ts` and the `./runner` subpath (both serve `runner.host`) and the
 self-test holds `src/` to this and bans host globals. These are hand-written
 bridges, to be generated from Warrant capability contracts.
 
-`bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
-declares none of that authority; rebuilding it as a composition package is
-separate work.
-
-The self-corpus run accepts only `--sabotage always-pass`; other modes exit 2.
+The command line is in `typescript/test-bootstrap-cli`, which builds these ports
+and declares that authority. `BUILD` here runs the self-corpus and its sabotage
+check through the library (`tests/self_corpus.mjs`).
 
 ## Frozen public objects (CI-S16 R5)
 
