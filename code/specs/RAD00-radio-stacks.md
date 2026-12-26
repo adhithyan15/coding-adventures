@@ -139,7 +139,8 @@ pub trait Wifi80211Port {
     fn transmit(&mut self, frame: &[u8], wait: Wait) -> Result<(), PortError>;
     fn next_event(&mut self, buf: &mut [u8], wait: Wait)
         -> Result<Option<RadioEvent>, PortError>;   // Received, TxDone
-    fn install_key(&mut self, slot: KeySlot, key: &Secret, wait: Wait) -> Result<(), PortError>;
+    fn install_key(&mut self, slot: KeySlot, key: &Secret, rsc: u64, wait: Wait)
+        -> Result<(), PortError>;   // rsc: receive sequence counter the peer is already at
     fn capabilities(&self) -> WifiRadioCaps;        // CCMP in hardware, ACK, retries, FCS
 }
 
@@ -172,7 +173,7 @@ faces of our Wi-Fi stack and of a full-MAC chip alike.
 | Service | Port | Notes |
 |---|---|---|
 | time | `MonoClock`, `Pacer` ([DIO01](DIO01-mono-clock.md)) | never wall-clock time |
-| randomness | `Entropy` | fills a buffer or fails; a failure stops key generation and pairing |
+| randomness | `Entropy` | fills a buffer or fails (section 7.2); a failure stops key generation and pairing |
 | secrets | `KeyStore` | keys and passphrases; values are zeroized when dropped; never in errors or traces |
 | durable counters and bonds | `RadioStore` | built on [DQ00](DQ00-record-log.md); atomic; power-cut tested |
 | simulated radio | [RAD01](RAD01-simulated-air.md) | behind the radio ports, test builds only |
@@ -227,8 +228,16 @@ Three statements follow, and documentation must not say more than these:
   to initialise the radio. It is not part of v1.
 - **The nRF52840 is the one target here** where Bluetooth LE and 802.15.4 can be
   ours from registers upward with no binary blob.
-- A vendor blob is **untrusted input**: everything it hands us is bounded and
-  parsed like radio bytes, and every call into it has a deadline.
+- A **linked** vendor blob runs with access to all of the device's memory, so it
+  is trusted with our keys and our memory safety whether we like it or not. What
+  it hands us is still bounded and parsed like radio bytes. A call that never
+  returns cannot be timed out from inside; a hardware watchdog resets the device
+  (fault X7).
+- **By default no vendor library is linked.**
+  [BT02](BT02-bluetooth-backends.md) forbids linking C libraries, so the ESP32
+  adapters above are not built until the owner confirms an exception (rule
+  RAD-F22). Firmware that a separate chip loads and runs itself (CYW43439) is
+  not linked into our program.
 
 ## 6. Cryptography
 
@@ -241,13 +250,13 @@ We never invent primitives, and never re-implement one inside a protocol crate.
 | 802.15.4, Thread and Zigbee frame security | AES-128 in CCM* |
 | Zigbee key derivation and install codes | AES-MMO hash, HMAC over it |
 | Thread key derivation | HMAC-SHA-256 |
-| Thread commissioning | EC-JPAKE on P-256, DTLS |
+| Thread commissioning | PSKc by PBKDF2 with AES-CMAC-PRF-128; EC-JPAKE on P-256; DTLS with AES-CCM-8 |
 | LE pairing (Secure Connections) | P-256 ECDH, AES-CMAC, entropy |
 | LE privacy addresses | AES-128 block |
 | LE link encryption (only in our own link layer) | AES-CCM |
 | Classic pairing and encryption | done by the controller; the host stores link keys |
 | WPA2-Personal | PBKDF2-HMAC-SHA-1, HMAC-SHA-1, AES key wrap, AES-CCM (CCMP); with protected management frames also SHA-256 and AES-CMAC |
-| WPA3-SAE | P-256 group operations, hash-to-element, HMAC-SHA-256, plus the WPA2 handshake set |
+| WPA3-SAE | P-256 group operations, hash-to-element, HMAC-SHA-256 and its key derivation; the 4-way handshake then uses an **AES-CMAC** EAPOL MIC (not the WPA2 HMAC-SHA-1 one), AES key wrap and AES-CCM; protected management frames are mandatory |
 
 ### 6.2 What exists and what is missing
 
@@ -271,14 +280,14 @@ Each is its own crate with published test vectors, a constant-time statement
 that says what was and was not measured, and mutants. Protocol code takes them
 as dependencies.
 
-| Order | Brick | Vectors | First user |
-|---|---|---|---|
-| C1 | `aes-ccm` (covers CCM and CCM*), on the fixed-work block | RFC 3610; IEEE 802.15.4 annex examples | 802.15.4 MAC ([#23409](https://github.com/adhithyan15/coding-adventures/issues/23409)) |
-| C2 | `aes-cmac` | RFC 4493 | LE pairing, protected management frames |
-| C3 | P-256 group and ECDH ([#23384](https://github.com/adhithyan15/coding-adventures/issues/23384)) | RFC 5903; Bluetooth Core sample data | LE pairing |
-| C4 | `aes-mmo` | Zigbee specification annex | Zigbee security |
-| C5 | `aes-keywrap` | RFC 3394 | WPA2 group key |
-| C6 | SAE and EC-JPAKE on C3 | the protocol specifications' vectors | WPA3, Thread commissioning |
+| Order | Brick | Vectors | First user | Issue |
+|---|---|---|---|---|
+| C1 | `aes-ccm` (CCM with any tag length including 8, and CCM*), on the fixed-work block | RFC 3610; IEEE 802.15.4 annex examples | 802.15.4 MAC ([#23409](https://github.com/adhithyan15/coding-adventures/issues/23409)) | [#23427](https://github.com/adhithyan15/coding-adventures/issues/23427) |
+| C2 | `aes-cmac`, with AES-CMAC-PRF-128 and its use in PBKDF2 | RFC 4493, RFC 4615 | LE pairing, protected management frames, Thread PSKc | [#23428](https://github.com/adhithyan15/coding-adventures/issues/23428) |
+| C3 | P-256 group and ECDH | RFC 5903; Bluetooth Core sample data | LE pairing | [#23384](https://github.com/adhithyan15/coding-adventures/issues/23384) |
+| C4 | `aes-mmo` | Zigbee specification annex | Zigbee security | [#23429](https://github.com/adhithyan15/coding-adventures/issues/23429) |
+| C5 | `aes-keywrap` | RFC 3394 | WPA2 group key | [#23430](https://github.com/adhithyan15/coding-adventures/issues/23430) |
+| C6 | SAE and EC-JPAKE on C3 | the protocol specifications' vectors | WPA3, Thread commissioning | [#23431](https://github.com/adhithyan15/coding-adventures/issues/23431) |
 
 `aes-ccm` needs only encryption of one block, which the fixed-work entry point
 already offers for AES-128. Key unwrap needs the inverse cipher in fixed-work
@@ -286,14 +295,17 @@ form, which does not exist yet and is part of C5.
 
 ## 7. Security invariants and fail-closed rules
 
-These hold in every configuration. Each has a test with a failing mutant
-(section 11).
+These hold in every configuration. Section 7.3 names, for each one, the test
+that checks it and the mutant that test must fail.
+
+### 7.1 Invariants and rules
 
 **Invariants**
 
-- **RAD-I1** No nonce is used twice with one key. Outgoing frame and packet
-  counters are reserved in durable storage in blocks *before* use, so a reset
-  skips values and never repeats them.
+- **RAD-I1** One (key, nonce) pair never protects two different byte strings.
+  Outgoing frame and packet counters are reserved in durable storage in blocks
+  *before* use, so a reset skips values and never repeats them. A key whose
+  counter state is unknown is not used to send: it never starts again at zero.
 - **RAD-I2** An incoming replay counter advances only *after* the frame's
   integrity check passed.
 - **RAD-I3** A key is installed at most once; a repeated handshake message
@@ -307,23 +319,107 @@ These hold in every configuration. Each has a test with a failing mutant
   before allocation.
 - **RAD-I7** Every started operation ends with exactly one outcome: success,
   typed failure, or `InDoubt` where the peer may have acted.
-- **RAD-I8** Secrets never appear in errors, events, logs or default traces.
+- **RAD-I8** Secrets never appear in errors, events, logs or default traces. Key
+  types have no `Debug` that prints bytes and are zeroized when dropped.
+- **RAD-I9** Replay protection survives reset. Before delivering a frame above
+  the stored ceiling for its (key, source), a receiver durably raises that
+  ceiling in a block; after a reset it rejects everything at or below it. Where
+  a protocol can re-establish freshness (a challenge and response, a rejoin, a
+  new key), that may replace the ceiling, and nothing secured is accepted from
+  that source until it has happened.
+- **RAD-I10** A replay entry is never evicted to make room for a new peer. A
+  full table refuses the new peer. An entry goes only when its key is destroyed
+  or the caller removes the peer together with its keys.
+- **RAD-I11** A key installed with a receive sequence counter `rsc` accepts no
+  frame numbered at or below `rsc`.
+- **RAD-I12** A link-layer retransmission sends the identical secured bytes. The
+  receiver acknowledges the duplicate and does not deliver it again.
+- **RAD-I13** After recovering the counter or bond store from a torn write or a
+  damaged log, a whole counter block beyond the highest recorded reservation is
+  skipped before anything is sent. A rollback that is detected (generation or
+  anchor mismatch) retires the keys. A rollback nothing can detect, such as
+  restoring an old flash image on a part with no monotonic counter, is a stated
+  residual risk.
 
 **Fail-closed rules**
 
 | Id | Rule |
 |---|---|
-| RAD-F1 | No entropy, or a failing entropy check: no key generation, no pairing, no join |
+| RAD-F1 | No entropy, or a failing entropy check (section 7.2): no key generation, no pairing, no join |
 | RAD-F2 | A counter store that is unreadable, corrupt or full: stop sending secured frames |
 | RAD-F3 | A counter near exhaustion: rekey; if rekeying fails, stop |
 | RAD-F4 | A public key that is not on the curve, is the identity, or reflects our own: abort pairing |
 | RAD-F5 | No silent downgrade. Offered WPA3 is not quietly replaced by WPA2 for a network recorded as WPA3 |
 | RAD-F6 | WEP, TKIP and WPS are refused. An open network is joined only when the caller's policy names it |
-| RAD-F7 | LE legacy pairing is refused. An encryption key shorter than 16 octets is refused |
+| RAD-F7 | LE legacy pairing is refused. An LE encryption key shorter than 16 octets is refused |
 | RAD-F8 | A reserved bit, unknown critical field or wrong length drops the frame and counts it |
 | RAD-F9 | An unexpected controller or firmware reset kills the epoch: every handle returns `Disconnected`; nothing is resumed or retried above the link |
 | RAD-F10 | A failed integrity check drops the frame. It is never delivered "for diagnosis" on a data path |
 | RAD-F11 | Buffer exhaustion rejects new work with `Busy` or drops with a counter; it never overwrites live state or grows |
+| RAD-F12 | Every secured service is built with a policy that states its minimum security level; there is no default. A connection below it, or `Unknown`, is ended; a connectionless frame below it, or `Unknown`, is dropped. Where security is required, 802.15.4 levels 0 (none) and 4 (encryption without integrity) are refused |
+| RAD-F13 | Zigbee permit-join is off by default and, when turned on, closes by itself after at most 254 seconds. A request for unlimited joining is refused |
+| RAD-F14 | The well-known default Zigbee trust-centre link key is refused unless the caller's policy names it |
+| RAD-F15 | Unauthenticated "Just Works" pairing happens only when the caller's policy allows it for that service |
+| RAD-F16 | A new pairing never overwrites a stronger bond (authenticated over unauthenticated, Secure Connections over legacy). The stored bond goes only when the caller forgets it |
+| RAD-F17 | Classic fixed-PIN (legacy) pairing is refused |
+| RAD-F18 | After Classic encryption starts the host reads the key size and requires 16 octets. A shorter or unreadable size ends the link |
+| RAD-F19 | A WPA3 join without protected management frames is refused |
+| RAD-F20 | The security element (RSNE) in handshake message 3 must equal the one in the beacon or probe response that was joined; otherwise the handshake is aborted |
+| RAD-F21 | On a protected 802.11 link, unprotected fragments, fragments whose packet numbers are not consecutive under one key, and A-MSDU frames are refused |
+| RAD-F22 | A build links no vendor library unless the owner-approved exception names it for that chip adapter |
+| RAD-F23 | An operation that ended `InDoubt` is never retried automatically |
+
+### 7.2 The entropy check
+
+An `Entropy` adapter returns an error unless **both** hold: the hardware source
+is enabled in a mode the chip vendor documents as random (on some chips the
+generator is not random while the radio or a dedicated noise source is off),
+and health tests (repetition count and adaptive proportion, as in NIST SP
+800-90B) passed at start and keep passing. A health failure latches until the
+adapter is reopened. Each adapter's documentation states which mode it uses.
+
+### 7.3 Rule, test, mutant
+
+Every test uses fakes and, where air is involved, [RAD01](RAD01-simulated-air.md).
+
+| Id | Test (passes when) | Mutant it must kill |
+|---|---|---|
+| RAD-I1 | resets at every store call: no (key, nonce) covers two byte strings | counter persisted after use; unknown counter starts at 0 |
+| RAD-I2 | a forged high counter, then the genuine frame: the genuine one is delivered | window advanced before the integrity check |
+| RAD-I3 | handshake message three repeated: counters keep rising | key reinstalled on every copy |
+| RAD-I4 | a key used at a lower level is refused | lookup by peer only |
+| RAD-I5 | a backend that does not know reports `Unknown` | reports the requested level |
+| RAD-I6 | each limit at limit and limit plus one | checked after insert |
+| RAD-I7 | every fault script leaves exactly one outcome per operation | outcome sent again on late reply |
+| RAD-I8 | canary secrets absent from errors, events, `Debug` text and traces | derived `Debug` on a key type |
+| RAD-I9 | accept frame, reset (X7), replay it: not delivered | replay state held only in memory |
+| RAD-I10 | fill the table, add a peer, replay an old peer's frame: peer refused, frame rejected | least-recently-used eviction |
+| RAD-I11 | group key with `rsc = n`: frame `n` dropped, `n + 1` delivered | replay counter starts at 0 |
+| RAD-I12 | lose an acknowledgement: second transmission is byte-identical and delivered once | frame secured again on retry |
+| RAD-I13 | tear every store write: the next counter sent is past a skipped block | resumes at the last recorded value |
+| RAD-F1 | source off or stuck output: key generation fails, and still fails after good samples return | register returned without checking; health failure not latched |
+| RAD-F2 | store unreadable or full: nothing secured is sent | carries on from memory |
+| RAD-F3 | counter at the last block: rekey, else stop | counter wraps |
+| RAD-F4 | off-curve, identity and reflected keys abort | curve check skipped |
+| RAD-F5 | WPA3-recorded network offering only WPA2 is not joined | falls back to WPA2 |
+| RAD-F6 | WEP, TKIP, WPS, unnamed open network refused | open network joined by default |
+| RAD-F7 | legacy request and 15-octet key refused | minimum of 7 accepted |
+| RAD-F8 | each reserved bit set: dropped and counted | bit ignored |
+| RAD-F9 | reset in mid-operation: `Disconnected`, no resend | handle silently reconnects |
+| RAD-F10 | bad integrity tag: nothing delivered | delivered with a warning flag |
+| RAD-F11 | flood: `Busy` or counted drop, live state unchanged | oldest live entry overwritten |
+| RAD-F12 | required link offered `Unknown`, level 0 and level 4: ended or dropped | `Unknown` treated as sufficient; test for "not level 0" only |
+| RAD-F13 | join refused by default and after expiry; unlimited duration refused | window never closes |
+| RAD-F14 | default key refused without the policy entry; an R23 dynamic-key request is `Unsupported` | key built in as a fallback |
+| RAD-F15 | no-input peer refused under default policy | Just Works accepted when offered |
+| RAD-F16 | weaker re-pairing from the same identity leaves the bond | bond replaced by the newest |
+| RAD-F17 | PIN request is answered negatively | a default PIN is sent |
+| RAD-F18 | key size 7, and a failed read: link ended | read skipped or error ignored |
+| RAD-F19 | WPA3 network without protected management frames refused | joined with the capability off |
+| RAD-F20 | altered RSNE in message 3 aborts | element not compared |
+| RAD-F21 | injected plain fragment, gapped packet numbers, A-MSDU: nothing delivered | mixed fragments reassembled |
+| RAD-F22 | default build contains no vendor object; a check of the link inputs says so | adapter links the library by default |
+| RAD-F23 | lost reply after effect: one attempt only | retry on `InDoubt` |
 
 ## 8. Resource bounds
 
@@ -346,6 +442,20 @@ always a typed result or a counted drop.
 | mesh neighbor / route table | 32 / 64 | 256 / 512 |
 | indirect frames held for sleeping children | 8 | 64 |
 | pending events per layer | 32 | 256 |
+| replay entries (key, source) | 64 | 512 |
+| pairings in progress, all peers together (one per peer) | 2 | 4 |
+| 802.11 frames being defragmented | 3 | 8 |
+| SDP response reassembly; continuation rounds | 4 KiB; 16 | 64 KiB; 64 |
+| SDP records, local | 16 | 64 |
+| RFCOMM channels per session; frame size | 4; 1,024 bytes | 30; 4 KiB |
+| RFCOMM receive credits outstanding per channel | 7 | 255 |
+| 6LoWPAN reassembly buffers per source | 1 | 4 |
+
+The failed-pairing delay is global as well as per peer, and is **persisted**, so
+neither a new address nor a reset clears it (test: reset during the delay, the
+next attempt still waits; mutant: delay held in memory). A source at its
+6LoWPAN quota cannot take another source's buffer (test: one source floods, a
+second still reassembles; mutant: one shared pool).
 
 Time bounds: every handshake, join, attach, reassembly and discovery has a
 deadline on the injected clock (specified per unit from the protocol's own
@@ -404,17 +514,18 @@ row below is tested in two halves: **handling** while the fault lasts, and
 | HCI transport | X1 X5 X6 X7 X9 | framing error resets the transport; command deadline; epoch ends on reset | re-initialise controller, new epoch works |
 | HCI host | X3 X4 X8 X10 | command credits respected; unknown events skipped and counted; unmatched completion ignored | next command completes |
 | L2CAP, ATT, GATT | X1 to X6, X8, X9, X10 | bounded reassembly; ATT transaction timeout closes the bearer; no second outstanding request | reconnect and rediscover |
-| SMP (pairing) | X1 X4 X9 X10 X12 | abort, keys zeroized, attempts rate limited with growing delay | a correct pairing succeeds later |
+| SMP (pairing) | X1 X4 X7 X8 X9 X10 X12 | abort, keys zeroized, attempts rate limited with growing delay; a reset or full table leaves no partial bond | a correct pairing succeeds later |
 | RFCOMM, SDP | X1 X4 X6 X8 X10 | credit flow never goes negative; bounded records | new channel carries the stream |
 | 802.11 codec | X5 X6 X10 | total parser: typed error, no panic | next good frame parses |
 | MLME and join | X1 X2 X9 X10 (forged deauthentication) | deadline per step; reason reported; protected frames checked when negotiated | join succeeds after the fault clears |
-| supplicant | X1 X3 X4 X10 X11 | replayed message rejected, no key reinstallation; group rekey applied once | traffic flows on the new key |
-| 802.15.4 MAC | X1 to X5, X8, X9 | bounded retries with backoff; duplicate suppression by sequence and source; busy channel reported | delivery resumes when the channel clears |
+| supplicant | X1 X3 X4 X7 X10 X11 X12 | replayed message rejected, no key reinstallation; group rekey applied once; reset discards session keys; entropy fault stops the handshake | traffic flows on a new key |
+| 802.15.4 MAC | X1 to X5, X8, X9, X10 | bounded retries with backoff; duplicate suppression by sequence and source; busy channel reported; forged acknowledgements and association floods bounded | delivery resumes when the channel clears |
 | 802.15.4 security | X4 X5 X11 X12 | RAD-I1, RAD-I2; counter store fault stops sending | store repaired: sending resumes with higher counters |
 | 6LoWPAN | X1 X3 X4 X6 X8 | overlapping or lying fragments discard the datagram; reassembly deadline | next datagram reassembles |
-| Thread routing and MLE | X1 X7 X10, node churn, partition | stale neighbors expire; leader loss handled; no permanent loop | partitions merge; nodes reattach |
-| Zigbee NWK and APS | X1 X4 X8 X10, churn | route failure reported; duplicate APS frames dropped | route rediscovered; rejoin works |
-| radio adapter | X7 X9 X12 | every vendor call has a deadline; reset detected and reported | adapter reopened |
+| Thread routing and MLE | X1 X7 X10 X11 X12, node churn, partition | stale neighbors expire; leader loss handled; no permanent loop; key rotation accepts only the current and next key; storage or entropy fault stops attach | partitions merge; nodes reattach on the new key |
+| Zigbee NWK and APS | X1 X4 X8 X10 X11 X12, churn | route failure reported; duplicate APS frames dropped; network key switch applied once; storage or entropy fault stops joining and sending | route rediscovered; rejoin works |
+| radio adapter | X7 X9 X12 | every wait on the chip has a deadline; reset detected and reported; a call that never returns is ended by the watchdog | adapter reopened |
+| bond and counter store | X7 X8 X12: torn write, full, rollback | old or new record, never mixed; full refuses; after log recovery a counter block is skipped (RAD-I13) | sending resumes above every value used before |
 
 ## 11. Conformance and evidence
 
@@ -454,7 +565,7 @@ black-box, without coverage instrumentation, and is labelled so.
 
 | Id | Property | Mutant it kills |
 |---|---|---|
-| RAD-P1 | over any fault script, no (key, nonce) pair repeats, across resets | counter persisted after use |
+| RAD-P1 | over any fault script, no (key, nonce) pair covers two different byte strings, across resets | counter persisted after use |
 | RAD-P2 | a replayed or altered secured frame is never delivered | replay window updated before the integrity check |
 | RAD-P3 | a replayed handshake message never reinstalls a key | install on every message three |
 | RAD-P4 | every operation ends by its deadline on the simulated clock | an unbounded retry |
@@ -476,7 +587,7 @@ Each is refused with `Unsupported`, not half-done.
 | Bluetooth Classic | audio and other profiles beyond the serial port, scatternet |
 | Wi-Fi | our own access-point mode, enterprise (802.1X) authentication, WPS (refused), peer-to-peer, mesh, fast roaming, software frame aggregation |
 | 802.15.4 | beacon-enabled mode and guaranteed time slots |
-| Thread and Zigbee | border router, Green Power, touch-link commissioning (refused), certification of any kind |
+| Thread and Zigbee | border router, Green Power, touch-link commissioning (refused), Zigbee R23 dynamic link keys (Curve25519), certification of any kind |
 | all | real-time guarantees we have not measured; certification marks |
 
 Temporary-access-point provisioning
@@ -486,12 +597,14 @@ chip's own access-point mode behind a separate port until ours exists.
 ## 13. Climbing order
 
 Simplest first. Each row is usable and tested on the simulated air before the
-next starts; hardware follows when a board is in hand.
+next starts; hardware follows when a board is in hand. The ESP32 adapter issues
+in steps 2, 3 and 5 wait for the owner's answer on linked vendor libraries
+(RAD-F22).
 
 | Step | What | Issues |
 |---|---|---|
 | 0 | this spec; simulated air; chip port spec | [#23359](https://github.com/adhithyan15/coding-adventures/issues/23359), [#23360](https://github.com/adhithyan15/coding-adventures/issues/23360), [#23395](https://github.com/adhithyan15/coding-adventures/issues/23395) |
-| 1 | codecs: 802.15.4, HCI, 802.11; crypto C1 | [#23408](https://github.com/adhithyan15/coding-adventures/issues/23408), [#23363](https://github.com/adhithyan15/coding-adventures/issues/23363), [#23370](https://github.com/adhithyan15/coding-adventures/issues/23370) |
+| 1 | codecs: 802.15.4, HCI, 802.11; crypto C1 | [#23408](https://github.com/adhithyan15/coding-adventures/issues/23408), [#23363](https://github.com/adhithyan15/coding-adventures/issues/23363), [#23370](https://github.com/adhithyan15/coding-adventures/issues/23370), [#23427](https://github.com/adhithyan15/coding-adventures/issues/23427) |
 | 2 | 802.15.4 MAC and radio drivers | [#23409](https://github.com/adhithyan15/coding-adventures/issues/23409), [#23416](https://github.com/adhithyan15/coding-adventures/issues/23416), [#23417](https://github.com/adhithyan15/coding-adventures/issues/23417) |
 | 3 | Bluetooth LE host: transports, L2CAP, GATT, pairing (C2, C3) | [#23361](https://github.com/adhithyan15/coding-adventures/issues/23361), [#23366](https://github.com/adhithyan15/coding-adventures/issues/23366), [#23368](https://github.com/adhithyan15/coding-adventures/issues/23368), [#23396](https://github.com/adhithyan15/coding-adventures/issues/23396) |
 | 3b | Bluetooth Classic, independent of steps 4 and 5 | [#23369](https://github.com/adhithyan15/coding-adventures/issues/23369) |
@@ -515,24 +628,33 @@ The long-term capstone that climbs on these is
    `-mac` and `-radio` packages keep their names; the radio trait is
    `Ieee802154RadioPort`, and on hardware with automatic acknowledgement or
    CSMA-CA the MAC must not repeat them.
-3. `ieee802154-security` today encrypts with the table-based AES entry point,
-   and its `ReplayWindow` advances when asked, so RAD-I2 depends on the caller's
-   order. Moving it to `aes-ccm` and making the order impossible to get wrong is
-   part of step 2.
+3. **Blockers in the existing `ieee802154-security` crate.** It must not protect
+   a real network until all are fixed, in step 2:
+
+   | Blocker | Contradicts | Test (mutant is today's code) |
+   |---|---|---|
+   | `Aes128Key` derives `Debug` (and `Copy`) and is not zeroized | RAD-I8 | canary key absent from `Debug` text; wiped on drop |
+   | an unknown outgoing counter starts at 0, and a restore can lower one | RAD-I1 | unknown key refuses to send; restore never lowers |
+   | the nonce writes address and counter little-endian | interoperability | IEEE 802.15.4 nonce vectors and Zigbee nonce vectors, **each checked separately**; the two layouts need not be the same, and neither is assumed from the other |
+   | encryption uses the table-based AES entry point | constant time | built on `aes-ccm` |
+   | `ReplayWindow` advances when asked and is not persisted | RAD-I2, RAD-I9 | only an authenticated frame can advance it; reset then replay rejected |
 4. [BT02](BT02-bluetooth-backends.md) says boards wait for a Rust host stack.
    This is that stack.
 5. The link specs have no Wi-Fi control interface.
    [DIO07](DIO07-edge-uplinks.md)'s `Bearer` only observes and raises or lowers
    a link. `WifiStation` is new here and needs its own DIO-level definition.
+6. [BT01](BT01-bluetooth-interfaces-and-links.md)'s `GattServer` has no
+   `security()`, so a peripheral cannot satisfy RAD-I5, RAD-P8 or RAD-F12. BT01
+   needs a per-central security report. Until then a peripheral reports
+   `Unknown`, and a service that requires security is refused.
 
 **Open questions**
 
 | Question | Default until decided |
 |---|---|
-| Rust-only rule versus vendor radio libraries: ESP32 radio needs linking the vendor's binary libraries, which the no-C-link rule of BT02 excludes | allow linked vendor radio blobs only inside chip adapter crates, listed per chip; owner to confirm |
+| Rust-only rule versus vendor radio libraries: ESP32 radio needs linking the vendor's binary libraries, which the no-C-link rule of BT02 excludes | **not linked until the owner confirms** an exception (RAD-F22); if confirmed, only inside chip adapter crates, listed per chip |
 | Which boards first | nRF52840 (registers documented) and one ESP32-C6; owner to choose and buy |
-| Classic devices that need a fixed-PIN legacy pairing | refused; an explicit per-peer opt-in only if a real device needs it |
+| Classic devices that only offer fixed-PIN pairing | they cannot be used (RAD-F17) |
 | Access to and terms of the Thread, Zigbee and Bluetooth specifications and their vectors | settled in [#23407](https://github.com/adhithyan15/coding-adventures/issues/23407); nothing is vendored |
 | External review of constant-time code for P-256, SAE and EC-JPAKE | none yet; claims say "unreviewed" |
 | Can real-time deadlines of our own LE link layer be met with a sans-I/O core | measured in [#23404](https://github.com/adhithyan15/coding-adventures/issues/23404); the time-critical reply may move into the driver |
-| Primitive bricks C1, C2, C4, C5, C6 have no issues yet | to be filed by the coordinator of the radio backlog |
