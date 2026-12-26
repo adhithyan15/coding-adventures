@@ -382,28 +382,37 @@ each package's tests and `CHANGELOG.d`:
   - `paint-vm-svg`:
     - 3,000 typed scenes render well-formed or are refused deliberately,
       with output bounded by input size;
+    - over 6,000 scenes, every `filter` and `clip-path` is one `url(#id)` to
+      an id the SVG defines;
     - 3,000 corrupted scenes never yield malformed output;
     - 3,000 caller strings round-trip exactly.
   - `paint-vm`:
     - routing in painter's order over 2,000 scenes;
     - an exact nesting limit;
+    - an exact work limit, including 60 levels of shared children (2^60
+      leaves) refused after 2^20 dispatches;
     - `patch()` deletions and insertions over 2,000 pairs.
   - `pixel-container`:
     - 5,000 round trips;
-    - 5,000 invalid coordinates;
+    - 5,000 invalid coordinates and capped sides;
     - 3,000 writes that each touch exactly four bytes.
   - `paint-instructions`: own fields win over options in all eleven
     builders.
 - *Found and fixed*:
   - Unbounded nesting and self-containing scenes overflowed the stack. The VM
     now refuses them with `NestingTooDeepError`.
+  - Total work was unbounded for scenes that share children. Renders and
+    `deepEqual` now have budgets, enforced by `SceneTooLargeError`.
+  - Layer and clip ids could break out of `url(...)`, or collide with
+    generated ids. They must now be plain names.
   - Characters XML cannot carry made the SVG malformed. They are now refused
     by field and code point.
   - Forbidden glyph references are no longer written.
   - Tab, newline and carriage return did not round-trip.
   - Path coordinates were not checked for finiteness.
   - Fractional and `NaN` pixel coordinates read across two pixels.
-  - Pixel dimensions were unchecked, with no allocation cap.
+  - Pixel dimensions were unchecked, with no allocation cap and no cap on
+    either side.
   - Options could override a builder's `kind`.
   - The SVG README wrongly said `http:` images were allowed.
 - *Escaping property*: done (the round-trip test above).
@@ -411,14 +420,17 @@ each package's tests and `CHANGELOG.d`:
 
   | package | tests | lines | branches |
   |---|---|---|---|
-  | `paint-vm-svg` | 116 | 100% | 99.03% (was 90.76%) |
-  | `paint-vm` | 54 | 100% | 98.89% |
-  | `pixel-container` | 31 | 100% | 100% |
+  | `paint-vm-svg` | 118 | 100% | 99.05% (was 90.76%) |
+  | `paint-vm` | 59 | 100% | 99.03% |
+  | `pixel-container` | 32 | 100% | 100% |
   | `paint-instructions` | 69 | 100% | 100% |
 - *Dependents*: every library that depends on `pixel-container` still
   passes its own suite: the image transforms, point operations, four codecs,
-  `path-raster`, and `diagram-to-paint`. The three programs that depend on it
+  `path-raster`, and `diagram-to-paint`. The canvas and ASCII backends pass
+  against the changed VM. The three programs that depend on `pixel-container`
   were not run.
+- *Security review*: passed. Its three LOW findings are fixed above, each
+  with a negative control.
 - *Still open*:
   - the macOS and Windows runs;
   - capability declarations (`pixel-container` has no
