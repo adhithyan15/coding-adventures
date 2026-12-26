@@ -288,14 +288,22 @@ impl StreamDialect for Ql800 {
             };
         }
         // A header inside the frame means the first reply was cut short: drop
-        // it rather than let it swallow the next one.
+        // it rather than let it swallow the next one. The header may only
+        // have begun: its first one or two bytes end the frame. A real reply
+        // ends in reserved zeros.
         if let Some(whole) = bytes.get(..STATUS_BYTES) {
-            let next = whole
+            let inside = whole
                 .windows(3)
                 .enumerate()
                 .skip(1)
-                .find(|(_, w)| *w == [0x80, 0x20, 0x42]);
-            if let Some((at, _)) = next {
+                .find(|(_, w)| *w == [0x80, 0x20, 0x42])
+                .map(|(at, _)| at);
+            let begun = match whole {
+                [.., 0x80, 0x20] => Some(STATUS_BYTES - 2),
+                [.., 0x80] => Some(STATUS_BYTES - 1),
+                _ => None,
+            };
+            if let Some(at) = inside.or(begun) {
                 return Framed {
                     consumed: at,
                     frame: None,

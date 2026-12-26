@@ -416,3 +416,25 @@ fn every_status_field_value_round_trips() {
     assert!(idle_status(0).media.is_none());
     assert!(to_printer_status(&idle_status(0)).loaded_media.is_none());
 }
+
+/// A reply cut at any offset, and another right behind it: the second is
+/// delivered, however the bytes are chunked.
+#[test]
+fn a_cut_reply_never_swallows_the_next() {
+    use printer_dialect::testing::frame_all;
+    let mut first = idle_status(62);
+    first.kind = StatusKind::PhaseChange;
+    first.phase = Phase::Printing;
+    let mut second = idle_status(62);
+    second.kind = StatusKind::Completed;
+    for cut in 0..32 {
+        let mut stream = encode_status(&first)[..cut].to_vec();
+        stream.extend(encode_status(&second));
+        for chunk in [1, 7, stream.len()] {
+            let mut d = Ql800::new(ModelLimits::QL_800);
+            let (frames, _) = frame_all(&mut d, &stream, chunk);
+            let want = parse_status(&encode_status(&second)).unwrap();
+            assert_eq!(frames, vec![want], "cut {cut}, chunk {chunk}");
+        }
+    }
+}
