@@ -42,6 +42,11 @@ or v2 manifest declaring `allowed_tools` is rejected, so a consumer that trusts
 }
 ```
 
+`net:dns` targets must be one exact DNS name and `net:connect` targets one
+exact `name:port`. Wildcards, IP literals and URL syntax are refused with
+`InvalidField("capabilities[].target")`; `net:listen` is not validated. The
+grammar is D18V V-A0, and `valid_net_target` exposes it to manifest producers.
+
 The codec rejects malformed JSON, duplicate or unknown fields, invalid nested
 structures, unsupported capability pairs, incomplete schema-version maps, and
 agents that read and write the same channel. Parsed manifests render back to
