@@ -1253,6 +1253,39 @@ oracle a `VecDeque` model, invariant "occupancy <= depth", sabotage: full flag o
 entry late. `irq-controller`: single line, then vectored with priority and masking;
 needed from Ingot-80 on, **not** by the first MCUs.
 
+**As built (B9, #21584): `reset-sync`.** Decisions the card above left open.
+
+* **Interface.** `clk rst_in -> rst_out`, both resets active high (the kit's `DFF_R` polarity).
+  One bit; a chip wanting several reset domains uses several instances.
+* **Params.** `stages`, 2 to 8 (one flop would pass the release straight to logic after a single
+  sample, so it is refused).  Registered sets: real `stages=3`, twin `stages=2`.
+* **Netlist.** `stages` `DFF_S` in a chain, set pin `rst_in`, first `D` the constant 0, `rst_out`
+  the last `Q`.  No combinational cell: `rst_out` comes straight from a flop.
+* **What the synchronous check covers.** In VER18's cut model `q_eff = S | Q`, so the `miter` row
+  says that `rst_out` is high in the very clock `rst_in` is high, from every state, and that the
+  release walks down the chain one rising edge at a time.  It works in whole clocks.
+* **The asynchronous assert between edges** (a pulse with no clock edge) is `tested` in the cycle
+  simulator and checked by the external vote (`hnl-verilog-votes`, Icarus event simulation and
+  Yosys equivalence).  It is not a receipt row.
+* **Assumption ids** (no new id is proposed): `gate.sequential.ideal-dff`;
+  `gate.cdc.async-input-synchronised`, which carries the **metastability margin** of a release that
+  is not timed to the clock (its proposed statement names `input-sync` only; widening that text to
+  `reset-sync` is left to the owner's review of the proposed ids);
+  `gate.reset.async-controls-state-independent`; `gate.reset.single-clock` (the `reset` row).
+  Metastability is assumed, never claimed.
+* **Structural check.** `brick-proofs` `kit::check_reset_synchroniser` runs inside `prove`: no
+  combinational cell; exactly `stages` flops, each `DFF_S` on `clk` with set `rst_in` (assert
+  reaches every flop); `rst_in` read by the set pins only; first `D` is 0, each later `D` is the
+  previous `Q`, each `Q` but the last read by nothing else, `rst_out` the last `Q` (only the
+  release is registered).
+* **Composition limit (found in this slice).** `rst_out` is a flop output.  VER18 section 3.5
+  requires asynchronous controls to depend on primary inputs only, so a netlist in which `rst_out`
+  drives another flop's reset or set pin is refused (`HW01`; the cycle simulator refuses it too).
+  `reset-sync` therefore lives in a wrapper **outside** the cut: a chip's claims take its reset as
+  a primary input, and the wrapper connection is an assumption of that chip
+  (`gate.reset.single-clock`), not a discharged obligation.  Checking the connected whole needs a
+  VER18 amendment and is not done here.  This narrows section 5.2 items 4 and 8.
+
 ### 4.3 The Ingot-4X memory-chip set
 
 The MCS-4-style chips are bricks whose **slave interface is `cbus4`**, the bus
