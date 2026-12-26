@@ -118,3 +118,81 @@ fn a_short_error_debugs_as_it_is_written() {
     let pretty = format!("{:#?}", ManifestError::FileTooLarge { limit: 7 });
     assert_eq!(pretty, "FileTooLarge {\n    limit: 7,\n}");
 }
+
+/// Text that closes the quote a message opened, then writes its own.
+const FORGED: &str = "x` is fine; delete `~";
+
+/// Messages put values in backticks, so no value may contain a raw one. The
+/// message around the value must be what it would be for a harmless value,
+/// backtick for backtick.
+#[test]
+fn a_backtick_in_a_value_cannot_write_message_text() {
+    let harmless = errors_carrying("x");
+    for (forged, harmless) in errors_carrying(FORGED).into_iter().zip(harmless) {
+        // These three carry whole messages from this crate or the TOML
+        // reader, backticks and all, not a value on its own.
+        if matches!(
+            forged,
+            ManifestError::TomlSyntax(_)
+                | ManifestError::InvalidLayoutRule(_)
+                | ManifestError::RegexCompileError { .. }
+                | ManifestError::RegexMatchError { .. }
+        ) {
+            continue;
+        }
+        let ticks = |e: &ManifestError| e.to_string().matches('`').count();
+        assert_eq!(ticks(&forged), ticks(&harmless), "{forged}");
+    }
+}
+
+/// The same through `parse`, for the values a manifest can reach, including
+/// the layout messages built in `layouts.rs`.
+#[test]
+fn a_parsed_value_is_escaped_in_its_message() {
+    let base = "[package]\nname = \"a\"\nversion = \"0.1.0\"\ndescription = \"d\"\n\
+                license = \"MIT\"\n[components]\nexports = [\"A\"]\n[kernel]\nversion = \"1\"\n";
+    let cases = [
+        base.replace("name = \"a\"", "name = \"@\""),
+        base.replace("version = \"0.1.0\"", "version = \"@\""),
+        base.replace("[\"A\"]", "[\"@\"]"),
+        base.replace("version = \"1\"", "version = \"@\""),
+        format!("{base}[dependencies]\n\"@\" = \"1.0.0\"\n"),
+        format!("{base}[dependencies]\nb = \"@\"\n"),
+        format!("{base}[dependencies]\nb = \">=@\"\n"),
+        format!("{base}[app]\nbundle-identifier = \"@\"\n"),
+        format!("{base}[styles]\ntoken_palette = \"@\"\n"),
+        format!("{base}[[app.layouts]]\nvariant = \"@\"\n"),
+        format!("{base}[[app.layouts]]\nvariant = \"a\"\npointer = \"@\"\n"),
+        format!("{base}[[host_assets.files]]\nbackend = \"qt\"\nsource = \"@\"\ntarget = \"a\"\n"),
+        format!("{base}[[host_assets.files]]\nbackend = \"@\"\nsource = \"a\"\ntarget = \"a\"\n"),
+        format!("{base}[[host_effects.handlers]]\nbackend = \"qt\"\ninstall = \"@\"\n"),
+        format!(
+            "{base}[[host_effects.handlers]]\nbackend = \"qt\"\ninstall = \"f\"\ninclude = \"@\"\n"
+        ),
+        format!(
+            "{base}[[host_effects.handlers]]\nbackend = \"qt\"\ninstall = \"f\"\nkinds = [\"@\"]\n"
+        ),
+        format!("{base}[[host_effects.files]]\nbackend = \"qt\"\nsource = \"@\"\ntarget = \"a\"\n"),
+    ];
+    for case in cases {
+        let message = parse(&case.replace('@', FORGED))
+            .expect_err(&case)
+            .to_string();
+        assert!(!message.contains(FORGED), "{message}");
+        assert!(
+            message.contains("x\\u{60} is fine; delete \\u{60}~"),
+            "{message}"
+        );
+    }
+}
+
+/// A value of ordinary length is printed whole, however it is escaped.
+#[test]
+fn an_ordinary_value_is_printed_whole() {
+    let path = "src/main/kotlin/com/example/application/EffectsForTheAndroidProjectOnly.kt";
+    let error = ManifestError::DuplicateHostEffectFile {
+        backend: "qt".into(),
+        target: path.into(),
+    };
+    assert!(error.to_string().contains(&format!("`{path}`")), "{error}");
+}

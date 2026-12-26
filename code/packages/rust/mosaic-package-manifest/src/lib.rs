@@ -528,21 +528,36 @@ fn bounded(message: String, multiline: bool) -> String {
     message
 }
 
-/// A key as an error message shows it: escaped, and cut after 64 characters.
-/// Messages put names in backticks, so a backtick in the key is escaped too:
-/// otherwise a key could close the quote and write its own "did you mean".
-fn shown(key: &str) -> String {
-    let mut text = String::new();
-    for c in key.chars().take(64) {
+/// Text from the manifest as a message may hold it: escaped, and cut after
+/// `max_chars` characters.
+///
+/// Messages put what was written in backticks, so a backtick in it is
+/// escaped too: otherwise a value could close the quote and write the rest of
+/// the message itself. **Every** value a message quotes goes through here.
+fn escaped(text: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for c in text.chars().take(max_chars) {
         match c {
-            '`' => text.push_str("\\u{60}"),
-            _ => text.extend(c.escape_debug()),
+            '`' => out.push_str("\\u{60}"),
+            _ => out.extend(c.escape_debug()),
         }
     }
-    if key.chars().nth(64).is_some() {
-        text.push_str("...");
+    if text.chars().nth(max_chars).is_some() {
+        out.push_str("...");
     }
-    text
+    out
+}
+
+/// A key or a name in a message: the first 64 characters, [`escaped`].
+fn shown(key: &str) -> String {
+    escaped(key, 64)
+}
+
+/// A value in a message, [`escaped`]. Values are paths, versions and symbols,
+/// so more is kept than of a key: as much as the longest valid package name,
+/// which is printed whole.
+pub(crate) fn quoted(value: &str) -> String {
+    escaped(value, MAX_PACKAGE_NAME_BYTES)
 }
 
 /// `[table]` or `[[table]]`.
@@ -826,7 +841,7 @@ impl std::fmt::Display for Unbounded<'_> {
             ManifestError::InvalidPackageName(n) if n.len() > MAX_PACKAGE_NAME_BYTES => {
                 // A name past the cap can be up to 1 MiB: print the first
                 // 64 characters (on a character boundary) and the length.
-                let prefix: String = n.chars().take(64).collect();
+                let prefix = shown(&n.chars().take(64).collect::<String>());
                 write!(
                     f,
                     "invalid package name `{prefix}…` ({} bytes; a package name is at most \
@@ -837,21 +852,24 @@ impl std::fmt::Display for Unbounded<'_> {
             ManifestError::InvalidPackageName(n) => {
                 write!(
                     f,
-                    "invalid package name `{n}` (must be kebab-case starting with a letter)"
+                    "invalid package name `{}` (must be kebab-case starting with a letter)",
+                    quoted(n)
                 )
             }
             ManifestError::InvalidComponentName(n) => {
-                write!(f, "invalid component name `{n}` (must be PascalCase)")
+                write!(f, "invalid component name `{}` (must be PascalCase)", quoted(n))
             }
             ManifestError::InvalidKernelVersion(v) => {
                 write!(
                     f,
-                    "invalid kernel version `{v}` (only \"1\" is currently supported)"
+                    "invalid kernel version `{}` (only \"1\" is currently supported)",
+                    quoted(v)
                 )
             }
             ManifestError::InvalidSemverString(v) => write!(
                 f,
-                "invalid version string `{v}` (must be strict SemVer, e.g. `0.16.0` or `1.0.0-rc.1`)"
+                "invalid version string `{}` (must be strict SemVer, e.g. `0.16.0` or `1.0.0-rc.1`)",
+                quoted(v)
             ),
             ManifestError::UnsupportedVersionRequirement {
                 dependency,
@@ -861,7 +879,9 @@ impl std::fmt::Display for Unbounded<'_> {
                 "unsupported version requirement `{dependency} = \"{requirement}\"`: \
                  write a bare version such as \"0.16.0\" (compatible releases) or \
                  \"=0.16.0\" (exactly that release); operators, wildcards and \
-                 ranges are not supported"
+                 ranges are not supported",
+                dependency = quoted(dependency),
+                requirement = quoted(requirement)
             ),
             ManifestError::InvalidInitialWindowSize { width, height } => write!(
                 f,
@@ -869,18 +889,21 @@ impl std::fmt::Display for Unbounded<'_> {
             ),
             ManifestError::InvalidDisplayName(name) => write!(
                 f,
-                "invalid `[app]` display-name {name:?} (1 to 64 characters, no control characters)"
+                "invalid `[app]` display-name \"{}\" (1 to 64 characters, no control characters)",
+                quoted(name)
             ),
             ManifestError::InvalidBundleIdentifier(identifier) => write!(
                 f,
-                "invalid `[app]` bundle-identifier {identifier:?} (reverse DNS: two or more dot-separated parts of letters, digits and `-`)"
+                "invalid `[app]` bundle-identifier \"{}\" (reverse DNS: two or more dot-separated parts of letters, digits and `-`)",
+                quoted(identifier)
             ),
             ManifestError::InvalidLayoutRule(detail) => {
                 write!(f, "invalid `[[app.layouts]]` rule: {detail}")
             }
             ManifestError::InvalidStylePath(path) => write!(
                 f,
-                "invalid style resource path `{path}` (must be a package-relative .json path without `.` or `..` components)"
+                "invalid style resource path `{}` (must be a package-relative .json path without `.` or `..` components)",
+                quoted(path)
             ),
             ManifestError::InvalidStyleVersion(version) => write!(
                 f,
@@ -890,27 +913,33 @@ impl std::fmt::Display for Unbounded<'_> {
                 f,
                 "invalid `[host_effects]` handler kind `{value}` (kinds are dotted \
                  names such as `files.save`, listed once each, and the list may not \
-                 be empty)"
+                 be empty)",
+                value = quoted(value)
             ),
             ManifestError::InvalidHostEffectSymbol(value) => write!(
                 f,
                 "invalid `[host_effects]` install symbol `{value}` (must be an \
-                 identifier, optionally qualified with `.` or `::`)"
+                 identifier, optionally qualified with `.` or `::`)",
+                value = quoted(value)
             ),
             ManifestError::InvalidHostEffectInclude(value) => write!(
                 f,
                 "invalid `[host_effects]` include `{value}` (must be a relative \
-                 header path or an import name, with no `..` component)"
+                 header path or an import name, with no `..` component)",
+                value = quoted(value)
             ),
             ManifestError::InvalidHostAssetPath { field, value } => write!(
                 f,
                 "invalid `[host_assets]` {field} `{value}` (must be a relative \
-                 file path of plain name segments, with no `..` component)"
+                 file path of plain name segments, with no `..` component)",
+                field = quoted(field),
+                value = quoted(value)
             ),
             ManifestError::InvalidHostEffectTarget(value) => write!(
                 f,
                 "invalid `[host_effects]` target `{value}` (must be a relative \
-                 file path of plain name segments, with no `..` component)"
+                 file path of plain name segments, with no `..` component)",
+                value = quoted(value)
             ),
             ManifestError::RegexCompileError { rule, message } => {
                 write!(f, "could not compile checked manifest pattern `{rule}`: {message}")
@@ -926,24 +955,30 @@ impl std::fmt::Display for Unbounded<'_> {
                 f,
                 "`[host_effects].{section}` used `*` as a backend; one handler \
                  cannot serve every backend, because what `install` receives \
-                 differs per backend"
+                 differs per backend",
+                section = quoted(section)
             ),
             ManifestError::DuplicateHostEffectFile { backend, target } => write!(
                 f,
                 "two `[host_effects].files` entries write `{target}` for backend \
-                 `{backend}`; the later copy would silently win"
+                 `{backend}`; the later copy would silently win",
+                target = quoted(target),
+                backend = quoted(backend)
             ),
             ManifestError::DuplicateHostEffectHandler { backend } => write!(
                 f,
                 "two `[host_effects].handlers` entries for backend `{backend}`; \
                  one backend installs one handler, and a second would overwrite \
-                 the first's registration"
+                 the first's registration",
+                backend = quoted(backend)
             ),
             ManifestError::HostEffectFileWithoutHandler { backend, source } => write!(
                 f,
                 "`[host_effects].files` entry `{source}` targets backend `{backend}`, \
                  which declares no handler; the file would be copied and compiled \
-                 with nothing calling into it"
+                 with nothing calling into it",
+                source = quoted(source),
+                backend = quoted(backend)
             ),
         }
     }
