@@ -561,18 +561,29 @@ pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText> {
 /// name can look like a serial number (and a device can put its serial there),
 /// yet a driver still has to be chosen by it. It does not print and has no way
 /// to get the text out.
+///
+/// An ID that names two different models (`MDL:A;MODEL:B;`) gives a key that
+/// is [conflicting](Self::is_conflicting): it matches nothing, so no driver is
+/// chosen by whichever pair happened to come first.
 #[derive(Clone, PartialEq, Eq)]
-pub struct ModelKey(BoundedText);
+pub struct ModelKey(Option<BoundedText>);
 
 impl ModelKey {
     fn of(value: &str) -> Option<Self> {
         let text = BoundedText::cut(value.trim());
-        (!text.as_str().is_empty()).then_some(ModelKey(text))
+        (!text.as_str().is_empty()).then_some(ModelKey(Some(text)))
+    }
+
+    /// Did the ID name disagreeing models? Holds neither of them.
+    pub fn is_conflicting(&self) -> bool {
+        self.0.is_none()
     }
 
     /// Is this the model `candidate`, ignoring ASCII case and outer spaces?
     pub fn matches(&self, candidate: &str) -> bool {
-        same_model(self.0.as_str(), candidate)
+        self.0
+            .as_ref()
+            .is_some_and(|model| same_model(model.as_str(), candidate))
     }
 }
 
@@ -739,6 +750,14 @@ impl DeviceIdentity {
             }
             (None, None) => false,
         }
+    }
+
+    /// Did the last device ID that named a model name disagreeing ones? Then
+    /// [`model_matches`](Self::model_matches) refuses every candidate.
+    pub fn model_conflict(&self) -> bool {
+        self.model_key
+            .as_ref()
+            .is_some_and(ModelKey::is_conflicting)
     }
 
     /// The model if it may be shown to a person.
@@ -920,6 +939,16 @@ pub struct DeviceId1284 {
     withheld: Withheld,
 }
 
+impl DeviceId1284 {
+    /// Did the ID name disagreeing models? Then `model` is absent and
+    /// `model_key` matches nothing.
+    pub fn model_conflict(&self) -> bool {
+        self.model_key
+            .as_ref()
+            .is_some_and(ModelKey::is_conflicting)
+    }
+}
+
 /// Why a device-ID string was refused. Holds none of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IdError {
@@ -1008,6 +1037,7 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
             })
             .map(|(_, (_, value))| value.clone())
     };
+    let disagree = models_disagree(raw, whole_pairs);
     let command_sets = first(["CMD", "COMMAND SET"])
         .map(|list| {
             list.split(',')
@@ -1046,14 +1076,56 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     }
     DeviceId1284 {
         manufacturer: first(["MFG", "MANUFACTURER"]),
-        model: first(["MDL", "MODEL"]),
-        model_key: whole(["MDL", "MODEL"]).and_then(|(_, (_, value))| ModelKey::of(value)),
+        model: first(["MDL", "MODEL"]).filter(|_| !disagree),
+        model_key: if disagree {
+            Some(ModelKey(None))
+        } else {
+            whole(["MDL", "MODEL"]).and_then(|(_, (_, value))| ModelKey::of(value))
+        },
         command_sets,
         fields,
         serial,
         truncated: cut,
         withheld,
     }
+}
+
+/// Do the model pairs name more than one model? Every `MDL` and `MODEL` pair
+/// is read, not only the first. Empty values name nothing. The pair a cut ran
+/// through (at `whole_pairs` or later) may be half a name, so it disagrees only
+/// if a whole name does not begin with it.
+///
+/// ```text
+///   MDL:QL-800;MODEL:ql-800      agree
+///   MDL:QL-800;MDL:QL-810W;      disagree
+///   MDL:QL-800;MDL:QL-8  (cut)   agree: QL-800, perhaps
+///   MDL:QL-800;MDL:QL-81 (cut)   disagree: not the start of QL-800
+/// ```
+fn models_disagree(raw: &usb_wire::DeviceId, whole_pairs: usize) -> bool {
+    let mut named: Option<&str> = None;
+    for (at, (key, value)) in raw.pairs().iter().enumerate() {
+        let value = value.trim();
+        let names_model = key.eq_ignore_ascii_case("MDL") || key.eq_ignore_ascii_case("MODEL");
+        if !names_model || value.is_empty() {
+            continue;
+        }
+        match named {
+            Some(model) if at < whole_pairs => {
+                if !same_model(model, value) {
+                    return true;
+                }
+            }
+            Some(model) => {
+                let start = model.as_bytes().get(..value.len());
+                if !start.is_some_and(|s| s.eq_ignore_ascii_case(value.as_bytes())) {
+                    return true;
+                }
+            }
+            // The cut pair is last, so nothing is compared with it.
+            None => named = Some(value),
+        }
+    }
+    false
 }
 
 /// Compiles and runs the README's example with the documentation tests.

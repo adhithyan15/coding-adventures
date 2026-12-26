@@ -32,7 +32,10 @@ The shape rule is eager, and drivers are chosen by model, so the two are kept
 apart. `model_matches(candidate)` compares with the model the device ID named,
 shown or not (`ModelKey`: no text comes out, `Debug` is redacted).
 `shown_model()` is for a person and is absent when the name may identify the
-unit. Real names it withholds:
+unit. A device ID that names two different models (`MDL:A;MDL:B;` or
+`MDL:A;MODEL:B;`) names neither: `model_conflict()` is true, `model_matches`
+refuses every candidate and no model is shown. Pairs past the parser's limits
+are not read; such an ID is marked `truncated`. Real names it withholds:
 
 | model | letters and digits | why |
 |---|---|---|
@@ -168,6 +171,6 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 ## Tests
 
 `tests/properties.rs`, `review.rs`, `fail_closed.rs`, `fingerprint.rs`, `budget.rs`,
-`serial.rs`, `hostile.rs`, `broken_up.rs`, `model.rs` and `fuzz_targets.rs` (100,000 cases). Measured
+`serial.rs`, `hostile.rs`, `broken_up.rs`, `model.rs`, `model_conflict.rs` and `fuzz_targets.rs` (100,000 cases). Measured
 2026-12-26 with `cargo llvm-cov --branch`: lines of `src/lib.rs` 100%, branches
-98% (118 of 120). No gate enforces it.
+99% (132 of 134). No gate enforces it.
