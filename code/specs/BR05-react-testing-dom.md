@@ -805,3 +805,50 @@ Building events changed or settled this spec as follows.
 **To be verified by slice 8.** `new EventTarget()` is refused, because a
 target belongs to an environment, and §7.3 has this class replace Node's. The
 conformance run must show that no library constructs one.
+
+## Amendments from slice 4
+
+Building forms changed or settled this spec as follows.
+
+**Not built.** Text selection (`selectionStart`, `selectionEnd`,
+`setSelectionRange`) stays unpromised, as §4 has it, and is absent. So are
+`selectedIndex`, `selectedOptions`, `select.length`, `form.elements`,
+`valueAsNumber`, `requestSubmit` and constraint validation: §4 lists none.
+
+**Controls and React's tracker (§6.2).**
+
+- The accessors are on each control class's own prototype, which stays frozen,
+  so they are not configurable there. React does not need them to be: it reads
+  the descriptor and defines a configurable property on the instance.
+- The conformance test reproduces React's `inputValueTracking` steps. React
+  itself has not been run: `onChange` through React remains the slice 8 check.
+- Internal reads (`FormData`, `select.value`) use private state, so a property
+  defined on an instance does not change what they see (CWE-693).
+
+**Settled behaviour.**
+
+- Each input type has the standard's value mode, and `number`, `range`, the
+  date and time types, `color`, `url`, `email` and the text types sanitize.
+  A value kept across a `type` change is cleaned once, for the new type. A
+  file input's value is always empty, and setting any other text is
+  `InvalidStateError`.
+- `form="id"` names the owner of a connected control, and only a `form`
+  element counts. A radio group is re-checked when `checked`, `name`, `type`
+  or `form` changes, when a radio is inserted and on reset; **not** when a
+  form's `id` changes.
+- A single-choice `select` keeps one selected option across insertion,
+  removal and `selected` changes; a drop-down (`size` absent or 1) takes the
+  first enabled one.
+- `labels` is a list taken when asked, not a live one. `FormData` takes a form
+  and a submitter, holds strings only, and has no entries for file inputs.
+- `click()` exists on HTML elements only. It dispatches an untrusted,
+  composed `MouseEvent`, does nothing on a disabled control and does not
+  re-enter on one element.
+
+**Budget (§3).** A value set by script is bounded by `maxValueBytes` and
+counted in its tree's `maxTreeBytes`. `maxOptionsPerSelect`, 10,000, is new.
+Searches for a form, labels, a radio group or options are work for
+`maxWorkPerTask`. Once a task has spent it, further changes and lookups that
+need such a search are refused before anything changes. Outside a task a walk
+is one operation: inserting *n* checked radios one at a time walks the tree *n*
+times (CWE-407).
