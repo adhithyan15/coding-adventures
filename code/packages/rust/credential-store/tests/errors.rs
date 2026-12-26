@@ -792,3 +792,12 @@ fn a_failed_seal_is_not_delivered() {
         );
     }
 }
+
+#[test]
+fn a_key_reference_never_prints_its_check_value() {
+    let key = KeyRef {
+        id: 7,
+        check: [0xAB; 8],
+    };
+    assert_eq!(format!("{key:?}"), "KeyRef { id: 7, .. }");
+}

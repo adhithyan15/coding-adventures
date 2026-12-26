@@ -40,12 +40,22 @@ const RETIRED: usize = 9;
 
 /// A key, named by its identifier and a one-way check value of the key itself
 /// (never by a sequence number that wraps).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct KeyRef {
     /// The protocol's key identifier.
     pub id: u8,
     /// A one-way check value computed from the key.
     pub check: [u8; 8],
+}
+
+/// Shows the identifier only. The check value is derived from the key and
+/// does not belong in a log.
+impl core::fmt::Debug for KeyRef {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("KeyRef")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A sender's address, for example an 802.15.4 extended address.
