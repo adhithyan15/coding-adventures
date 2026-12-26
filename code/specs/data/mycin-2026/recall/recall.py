@@ -194,6 +194,14 @@ def parse_edges(path: Path) -> RelationStore:
         # next line would have its text read as clauses and labels.
         if '"' in NOT_CODE_RE.sub(" ", line):
             raise ValueError(f"{path.name}: string not closed on its line: {line.strip()!r}")
+        # ADJ lets an annotation run over lines. A value or `::key` on the next
+        # line would change what the line above meant, so neither is accepted.
+        if pending is not None and line.lstrip().startswith(("(", "::")):
+            raise ValueError(f"{path.name}: annotation split over lines: {line.strip()!r}")
+        # `cites` and `quote` are legal but not read here; skipping one would end
+        # the edge and drop the `source` after it.
+        if pending is not None and re.match(r"\s*(?:cites|quote)\b", line):
+            raise ValueError(f"{path.name}: unsupported annotation: {line.strip()!r}")
         m = RELATE_RE.match(line)
         if not m and re.search(r"(?<![\w$@:])relate(?!\w)", NOT_CODE_RE.sub(" ", line)):
             raise ValueError(f"{path.name}: unreadable relate clause: {line.strip()!r}")
@@ -222,6 +230,8 @@ def parse_edges(path: Path) -> RelationStore:
             if not a:
                 raise ValueError(f"{path.name}: unreadable annotation: {line.strip()!r}")
             if a.group(1) == "source":
+                if src is not None:
+                    raise ValueError(f"{path.name}: second source: {line.strip()!r}")
                 src = a.group(2)
             continue
         # Any other line (dictionary/rulebook/use/braces) ends the current edge block.

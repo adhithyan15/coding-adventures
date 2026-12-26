@@ -141,6 +141,14 @@ def test_multi_society_is_the_label_and_is_never_dropped() -> None:
             relate + '    source "s" relate r(c, d)\n    @trust(authoritative)\n',
             relate + '    source "s" rule\n    @multi_society\n',
             "rulebook m { relate r(a, b)\n",
+            relate + '    @multi_society\n    ("false")\n',
+            relate + '    @multi_society\n    % why\n    (inferred)\n',
+            relate + "    @multi_society\n    ::x\n",
+            relate + '    cites "a" locator "b"\n    source "s"\n',
+            relate + '    quote "a" at 0 snapshot "b"\n    source "s"\n',
+            relate + '    source "s"\n    source "t"\n',
+            # only the unclosed-string guard stands between this and an edge r(c, d)
+            'dictionary d {\n define e : entity surface "x\nrelate r(c, d)\n"\n}\n',
         ):
             path.write_text(bad)
             try:

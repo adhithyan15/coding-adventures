@@ -76,6 +76,16 @@ assert gate.tiers_in('rulebook m { prior 0.1 for x(f(g(h))) @trust(inferred) '
 assert gate.tiers_in('contributes 2 from csf(high) to x\n @trust(inferred)\n'
                      'prior 0.1 for x\n source "from csf(high) for y"\n @trust(authoritative)\n') == {
     "x::csf(high)": "inferred", "x::prior": "authoritative"}
+assert gate.tiers_in("contributes 2 from exam(check) to x @trust(inferred)\n"
+                     "@prior contributes 2 from a(b) to y @er::grade(prior)\n") == {
+    "x::exam(check)": "inferred", "y::a(b)": "unattributed"}
+# a `contributes` with no `to` must not swallow the clause after it
+try:
+    gate.tiers_in("contributes 2 from a(b)\ncontributes 3 from c(d) to y\n")
+except ValueError:
+    pass
+else:
+    raise AssertionError("a missing `to` was read past")
 for twice in (CLAUSE + CLAUSE, 'prior 0.1 for x\n source "unterminated\n'):
     try:
         gate.tiers_in(twice)

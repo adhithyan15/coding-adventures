@@ -122,7 +122,8 @@ class _Reader:
         depth = 0
         while depth or self.peek() != "to":
             word = self.peek()
-            if not word or word == "@" or word in _STATEMENTS:
+            # Inside brackets a word such as `check` is just a name.
+            if not word or word == "@" or (not depth and word in _STATEMENTS):
                 raise ValueError("a `contributes` has no readable `to`")
             depth += {"(": 1, ")": -1}.get(word, 0)
             parts.append(word)
