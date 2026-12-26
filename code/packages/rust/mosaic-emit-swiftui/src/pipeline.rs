@@ -3598,8 +3598,8 @@ fn emit_component(
     //    style IR's name is not yet enforced (matches React backend behaviour).
     if interface.component != layout.component_name {
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: interface.component.clone(),
-            moslayout: layout.component_name.clone(),
+            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
+            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
         });
     }
 

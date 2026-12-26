@@ -1636,8 +1636,8 @@ pub fn from_pipeline_with_slot_values(
     //    (UI23 §4 — styles can target a layout variant).
     if interface.component != layout.component_name {
         return Err(PipelineEmitError::ComponentNameMismatch {
-            mosmodel: interface.component.clone(),
-            moslayout: layout.component_name.clone(),
+            mosmodel: moslayout_compiler::echo_component_name(&interface.component),
+            moslayout: moslayout_compiler::echo_component_name(&layout.component_name),
         });
     }
 

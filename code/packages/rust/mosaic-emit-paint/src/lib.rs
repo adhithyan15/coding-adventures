@@ -910,8 +910,9 @@ pub fn render_scene_from_pipeline_with_slot_values(
 ) -> Result<PaintScene, String> {
     if interface.component != layout.component_name {
         return Err(format!(
-            "component mismatch: mosmodel '{}' != moslayout '{}'",
-            interface.component, layout.component_name
+            "component name mismatch: mosmodel says '{}', moslayout says '{}'",
+            moslayout_compiler::echo_component_name(&interface.component),
+            moslayout_compiler::echo_component_name(&layout.component_name)
         ));
     }
 
