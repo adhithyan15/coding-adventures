@@ -1,0 +1,16 @@
+[package]
+name = "coding_adventures_aes_ccm"
+version = "0.1.0"
+edition = "2021"
+description = "AES-CCM (RFC 3610, NIST SP 800-38C) and CCM* (IEEE 802.15.4) on the fixed-work AES-128 block"
+license = "MIT"
+
+[dependencies]
+coding_adventures_aes = { path = "../aes", default-features = false }
+coding_adventures_ct_compare = { path = "../ct-compare" }
+coding_adventures_zeroize = { path = "../zeroize" }
+
+[dev-dependencies]
+# With default features, for the table-based block the fuzz reference uses.
+coding_adventures_aes = { path = "../aes" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

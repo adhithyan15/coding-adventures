@@ -1,0 +1,57 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/aes-ccm",
+  "source_digest": "2221d3987902c49c09f4541cfc0c1ca55e2a1649e7a205547eead21baeab0560",
+  "manifest_digest": "22be89354b72e238be507405aff748b187a6bf8ecf217e5f65c186e7e5bd0f95",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "from_bits",
+      "signature": "pub const fn from_bits(bits: u8) -> Option<Self>",
+      "effects": []
+    },
+    {
+      "name": "mic_len",
+      "signature": "pub const fn mic_len(self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "encrypts",
+      "signature": "pub const fn encrypts(self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(key: &[u8; KEY_LEN]) -> Self",
+      "effects": []
+    },
+    {
+      "name": "seal",
+      "signature": "pub fn seal<const M: usize>( &self, nonce: &[u8], aad: &[u8], payload: &mut [u8], ) -> Result<[u8; M], CcmError>",
+      "effects": []
+    },
+    {
+      "name": "open",
+      "signature": "pub fn open<const M: usize>( &self, nonce: &[u8], aad: &[u8], payload: &mut [u8], tag: &[u8; M], ) -> Result<(), CcmError>",
+      "effects": []
+    },
+    {
+      "name": "seal_level",
+      "signature": "pub fn seal_level( &self, level: SecurityLevel, nonce: &[u8; CCM_STAR_NONCE_LEN], header: &[u8], payload: &mut [u8], mic: &mut [u8], ) -> Result<(), CcmError>",
+      "effects": []
+    },
+    {
+      "name": "open_level",
+      "signature": "pub fn open_level( &self, level: SecurityLevel, nonce: &[u8; CCM_STAR_NONCE_LEN], header: &[u8], payload: &mut [u8], mic: &[u8], ) -> Result<(), CcmError>",
+      "effects": []
+    },
+    {
+      "name": "decrypt_unauthenticated",
+      "signature": "pub fn decrypt_unauthenticated( &self, nonce: &[u8; CCM_STAR_NONCE_LEN], payload: &mut [u8], ) -> Result<(), CcmError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

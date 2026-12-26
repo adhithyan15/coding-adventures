@@ -866,6 +866,7 @@ members = [
     "des",
     "ed25519",
     "aes",
+    "aes-ccm",
     "aes-cmac",
     "aes-modes",
     "chacha20-poly1305",
