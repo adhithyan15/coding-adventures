@@ -18,7 +18,6 @@ fn algol_scalar_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -26,9 +25,6 @@ fn algol_scalar_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(21));
 }
 
@@ -44,7 +40,6 @@ fn algol_for_while_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -52,9 +47,6 @@ fn algol_for_while_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(15));
 }
 
@@ -70,7 +62,6 @@ fn algol_for_list_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -78,9 +69,6 @@ fn algol_for_list_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(39));
 }
 
@@ -96,7 +84,6 @@ fn algol_dynamic_step_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -104,9 +91,6 @@ fn algol_dynamic_step_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(18));
 }
 
@@ -122,7 +106,6 @@ fn algol_proper_procedure_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -130,9 +113,6 @@ fn algol_proper_procedure_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(42));
 }
 
@@ -148,7 +128,6 @@ fn algol_conditional_expression_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -156,9 +135,6 @@ fn algol_conditional_expression_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(42));
 }
 
@@ -174,7 +150,6 @@ fn algol_nested_block_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
 
     let result = jit
@@ -182,9 +157,6 @@ fn algol_nested_block_program_runs_through_generic_jit() {
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(42));
 }
 
@@ -201,16 +173,12 @@ fn algol_runtime_string_local_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result = jit
         .execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(42));
 }
 
@@ -227,16 +195,12 @@ fn algol_runtime_string_ordering_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result = jit
         .execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(42));
 }
 
@@ -250,15 +214,11 @@ fn algol_string_array_program_runs_through_generic_jit() {
 
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result = jit
         .execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
 
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     assert_eq!(result.as_i64(), Some(42));
 }

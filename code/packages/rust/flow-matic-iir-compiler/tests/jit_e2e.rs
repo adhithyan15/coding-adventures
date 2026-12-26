@@ -45,13 +45,12 @@ fn run_pipe(source: &str, input: &[i64]) -> String {
         });
     }
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    jit.execute_with_jit(&mut vm, &mut module, "main", &[])
+    // A failure in either tier is this call's `Err`; `STOP` returns 0.
+    let result = jit
+        .execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution should succeed");
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
+    assert_eq!(result.and_then(|v| v.as_i64()), Some(0));
     let bytes = chars.lock().unwrap().clone();
     String::from_utf8(bytes).expect("output must be valid UTF-8")
 }
@@ -114,13 +113,12 @@ fn run_output(source: &str) -> String {
         });
     }
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    jit.execute_with_jit(&mut vm, &mut module, "main", &[])
+    // A failure in either tier is this call's `Err`; `STOP` returns 0.
+    let result = jit
+        .execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution should succeed");
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
+    assert_eq!(result.and_then(|v| v.as_i64()), Some(0));
     let bytes = chars.lock().unwrap().clone();
     String::from_utf8(bytes).expect("WRITE-ITEM output must be valid UTF-8")
 }
@@ -152,15 +150,11 @@ fn run(source: &str) -> i64 {
     );
     let mut vm = VMCore::new();
     let backend = GenericCirJit::new();
-    let error_handle = backend.error_handle();
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let result = jit
         .execute_with_jit(&mut vm, &mut module, "main", &[])
         .expect("JIT execution should succeed")
         .unwrap_or(Value::Null);
-    if let Some(err) = error_handle.lock().unwrap().clone() {
-        panic!("GenericCirJit reported an error: {err}");
-    }
     result.as_i64().expect("main returns an i64 exit code")
 }
 
