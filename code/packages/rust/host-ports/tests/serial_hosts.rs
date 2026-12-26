@@ -46,7 +46,7 @@ fn addresses_and_ordinary_names_are_still_shown() {
     for url in [
         "https://192.168.100.200:631",
         "https://[2001:db8::4821:3977]:631",
-        "https://[fe80::1%251]",
+        "https://[2001:db8::1%251]",
         "https://office-printer.local.:631",
         "https://h.test",
     ] {
@@ -100,5 +100,51 @@ fn ordinary_names_are_both_shown() {
             names(manufacturer, name),
             (Some(manufacturer.into()), Some(name.into()))
         );
+    }
+}
+
+/// Digits where the port goes may be anything, a serial among them.
+#[test]
+fn a_port_that_is_not_a_u16_hides_the_url() {
+    for url in [
+        "https://h.test:48213977/",
+        "https://u:48213977/",
+        "https://h.test:65536",
+        "https://h.test:000048213/",
+        "https://h.test:/",
+        "https://[2001:db8::1]:48213977/",
+    ] {
+        let text = shown(url);
+        assert!(text.contains("url: \"<url>\""), "{url}: {text}");
+    }
+    assert!(shown("https://h.test:65535/").contains("url: \"https://h.test:65535\""));
+}
+
+/// A hardware address names one unit, as a serial number does.
+#[test]
+fn a_hardware_address_in_a_host_is_not_shown() {
+    for url in [
+        "https://BRWAABBCCDDEEFF.local:631/",
+        "https://aabbccddeeff/",
+        "https://AA-BB-CC-DD-EE-FF.local:631/",
+        "https://aa_bb_cc_dd_ee_ff:631/",
+        "https://aabb.ccdd.eeff:631/",
+        "https://ＡＡＢＢＣＣＤＤＥＥＦＦ.local:631/",
+        "https://[fe80::0211:22ff:fe33:4455]:631/",
+        "https://[febf::1]:631/",
+        "https://[fe80::1%251]:631/",
+        "https://[2001:db8::0211:22ff:fe33:4455]:631/",
+    ] {
+        let text = shown(url);
+        assert!(text.contains("url: \"https://<host>"), "{url}: {text}");
+    }
+    for url in [
+        "https://aabbccdde.local",
+        "https://office-cafe.example",
+        "https://[fec0::1]",
+        "https://[2001:db8::22ff:4455:6677]",
+    ] {
+        let text = shown(url);
+        assert!(text.contains(&format!("url: \"{url}\"")), "{url}: {text}");
     }
 }

@@ -26,7 +26,7 @@ pub enum Method {
 /// `Debug` shows neither headers nor body: they carry tokens and pairing
 /// codes, and a `{:?}` in a log line is how such things escape. Of the URL it
 /// shows `scheme://host[:port]` at most, with `<host>` for a host name that is
-/// shaped like a serial number.
+/// shaped like a serial number or carries a hardware (MAC) address.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HttpRequest {
     pub method: Method,
@@ -61,7 +61,8 @@ impl fmt::Debug for HttpRequest {
 /// ```
 ///
 /// Printers often name themselves on a network after their serial numbers, so
-/// a host name is shown only if device-identity would show it. IP addresses are not serial numbers and stay.
+/// a host name is shown only if device-identity would show it and it spells no
+/// MAC address. IP addresses stay, except those that carry one.
 ///
 /// A path may itself be a token, so it is never shown. An `@` after the
 /// authority means a password with an unescaped `/`, `?` or `#` may have been
@@ -110,13 +111,41 @@ fn host_may_be_shown(host: &str) -> bool {
             Some((address, zone)) => (address, Some(zone.strip_prefix("25").unwrap_or(zone))),
             None => (inside, None),
         };
-        return address.parse::<Ipv6Addr>().is_ok()
+        return address
+            .parse::<Ipv6Addr>()
+            .is_ok_and(|a| !holds_hardware_address(a))
             && zone.is_none_or(|zone| !looks_like_serial(zone));
     }
     // The check reads the letters and digits of the whole name as one, so a
     // label that looks like a serial makes the whole look like one too: there
     // is no need to go label by label.
-    host.parse::<Ipv4Addr>().is_ok() || !looks_like_serial(host)
+    host.parse::<Ipv4Addr>().is_ok() || !(looks_like_serial(host) || spells_hardware_address(host))
+}
+
+/// Twelve hex digits in a row, `-`, `_` and `.` aside, spell a MAC address,
+/// which names one unit as a serial does (`BRWAABBCCDDEEFF`, `aa-bb-..`).
+/// Full-width forms count as the plain ones.
+fn spells_hardware_address(host: &str) -> bool {
+    let mut run = 0_usize;
+    host.chars().any(|c| {
+        let plain = match u32::from(c) {
+            code @ 0xff01..=0xff5e => char::from_u32(code.saturating_sub(0xfee0)).unwrap_or(c),
+            _ => c,
+        };
+        if plain.is_ascii_hexdigit() {
+            run = run.saturating_add(1);
+        } else if !"-_.".contains(plain) {
+            run = 0;
+        }
+        run >= 12
+    })
+}
+
+/// Link-local addresses (`fe80::/10`) are built from the interface's MAC
+/// address, and so is any address with the `ff:fe` mark of that scheme.
+fn holds_hardware_address(address: Ipv6Addr) -> bool {
+    let [first, _, _, _, _, fifth, sixth, _] = address.segments();
+    first & 0xffc0 == 0xfe80 || (fifth & 0x00ff == 0x00ff && sixth & 0xff00 == 0xfe00)
 }
 
 fn is_scheme(text: &str) -> bool {
@@ -147,10 +176,11 @@ fn is_host_port(text: &str) -> bool {
             (named, port)
         }
     };
+    // A port is a `u16`. Anything longer is not a port and may be anything.
     let port_ok = port.is_empty()
-        || port
-            .strip_prefix(':')
-            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+        || port.strip_prefix(':').is_some_and(|n| {
+            n.len() <= 5 && n.chars().all(|c| c.is_ascii_digit()) && n.parse::<u16>().is_ok()
+        });
     name_ok && port_ok
 }
 

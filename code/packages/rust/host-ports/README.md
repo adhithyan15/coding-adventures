@@ -56,7 +56,9 @@ that parses them; what it returns is never logged or stored.
 `Debug` also hides `Secret`, random bytes, HTTP headers and bodies, everything of a
 URL but `scheme://host[:port]` (`<url>` when even that is unclear, and `<host>`
 for a host name that device-identity would withhold, which covers each label:
-printers often name themselves after their serials; IP addresses stay), and shows the bytes of port writes, reads and the journal
+printers often name themselves after their serials; also for twelve hex digits
+in a row, a MAC address, and for IPv6 addresses built from one, link-local
+among them; other IP addresses stay; a port that is not a `u16` makes it `<url>`), and shows the bytes of port writes, reads and the journal
 only as counts.
 
 ## Deadlines and lapsed calls
