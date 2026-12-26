@@ -39,7 +39,13 @@ function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}) {
   const child = spawnSync(
     process.execPath,
     ["--import", TSX, script, ...args],
-    { cwd: tmp, env: { ...env, ...overrides }, encoding: "utf-8", timeout: 30_000 },
+    {
+      cwd: tmp,
+      env: { ...env, ...overrides },
+      encoding: "utf-8",
+      timeout: 30_000,
+      maxBuffer: 16 * 1024 * 1024,
+    },
   );
   return { code: child.status, out: child.stdout, err: child.stderr };
 }
@@ -60,31 +66,6 @@ function exists(name: string): boolean {
 }
 
 describe("positional operands take effect", { timeout: 60_000 }, () => {
-  it("chmod MODE FILE... changes each named file", () => {
-    file("a", "");
-    file("b", "");
-
-    expect(run("chmod", ["444", "a", "b"]).code).toBe(0);
-
-    // The owner's write bit is the one every platform can express.
-    for (const name of ["a", "b"]) {
-      expect(fs.statSync(path.join(tmp, name)).mode & 0o200).toBe(0);
-    }
-  });
-
-  it("chown OWNER[:GROUP] FILE... visits each named file", () => {
-    file("a", "");
-    file("b", "");
-    // Giving a file to its present owner needs no privilege.
-    const owner = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
-
-    const result = run("chown", ["-v", owner, "a", "b"]);
-
-    expect(result.code).toBe(0);
-    expect(result.out).toContain("'a'");
-    expect(result.out).toContain("'b'");
-  });
-
   it("cmp FILE1 FILE2 compares the two named files", () => {
     file("a", "same\nleft\n");
     file("b", "same\nright\n");
@@ -93,15 +74,6 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
 
     expect(result.code).toBe(1);
     expect(result.out).toContain("a b differ: byte 6, line 2");
-  });
-
-  it("cp SOURCE DEST copies the source to the destination", () => {
-    file("source", "payload");
-
-    expect(run("cp", ["source", "dest"]).code).toBe(0);
-
-    expect(read("dest")).toBe("payload");
-    expect(read("source")).toBe("payload");
   });
 
   it("diff FILE1 FILE2 compares the two named files", () => {
@@ -175,26 +147,6 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
     expect(result.out).toBe("inside\n");
   });
 
-  it("mv SOURCE DEST moves the source to the destination", () => {
-    file("source", "payload");
-
-    expect(run("mv", ["source", "dest"]).code).toBe(0);
-
-    expect(read("dest")).toBe("payload");
-    expect(exists("source")).toBe(false);
-  });
-
-  it("split FILE PREFIX splits that file under that prefix", () => {
-    file("whole", "one\ntwo\n");
-
-    expect(run("split", ["-l", "1", "whole", "part-"]).code).toBe(0);
-
-    expect(read("part-aa")).toBe("one\n");
-    expect(read("part-ab")).toBe("two\n");
-  });
-
-  // `-a FILE` rather than a pipe: xargs reads its standard input through the
-  // path /dev/stdin, which a spawned child (and Windows) does not offer.
   it("xargs COMMAND ARG... runs that command on the input", () => {
     file("items", "a b\n");
 
@@ -212,6 +164,68 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
     expect(result.code).toBe(0);
     expect(result.out.trim()).toBe("a b");
   });
+});
+
+/** Every name under `tmp`, with its permission bits and contents. */
+function snapshot(dir: string = tmp): string[] {
+  return fs.readdirSync(dir).sort().flatMap((name) => {
+    const full = path.join(dir, name);
+    const stat = fs.lstatSync(full);
+    const what = stat.isDirectory() ? "" : fs.readFileSync(full, "utf-8");
+    const line = `${path.relative(tmp, full)} ${stat.mode} ${what}`;
+    return stat.isDirectory() ? [line, ...snapshot(full)] : [line];
+  });
+}
+
+describe("tools that are not yet safe refuse to run (#23066)", { timeout: 60_000 }, () => {
+  /** Each of these changed the filesystem once operands reached the tool. */
+  const commands: Array<[string, string[]]> = [
+    ["chmod", ["444", "a"]],
+    ["chmod", ["-R", "000", "dir"]],
+    ["chown", ["0:0", "a"]],
+    ["chown", ["-R", "-h", "0:0", "dir"]],
+    ["cp", ["a", "b"]],
+    ["cp", ["-f", "a", "a"]],
+    ["cp", ["-R", "-f", "dir", "dir"]],
+    ["cp", ["-t", "dir", "a", "b"]],
+    ["mv", ["a", "b"]],
+    ["mv", ["-f", "a", "dir"]],
+    ["split", ["-l", "1", "a", "part-"]],
+    ["split", ["a"]],
+    // With no operand split reads standard input, and still writes files.
+    ["split", []],
+  ];
+
+  for (const [tool, args] of commands) {
+    it(`${[tool, ...args].join(" ")} changes nothing`, () => {
+      file("a", "one\ntwo\n");
+      file("b", "other\n");
+      fs.mkdirSync(path.join(tmp, "dir"));
+      file("dir/inside", "kept\n");
+      const before = snapshot();
+
+      const result = run(tool, args);
+
+      expect(result.code).toBe(2);
+      expect(result.err).toBe(
+        `${tool}: disabled pending safety fixes (see #23066)\n`,
+      );
+      expect(result.out).toBe("");
+      expect(snapshot()).toEqual(before);
+    });
+  }
+
+  for (const tool of ["chmod", "chown", "cp", "mv", "split"]) {
+    it(`${tool} still answers --help and --version`, () => {
+      const help = run(tool, ["--help"]);
+      const version = run(tool, ["--version"]);
+
+      expect(help.code).toBe(0);
+      expect(help.out).toContain(tool);
+      expect(version.code).toBe(0);
+      expect(version.out).toMatch(/\d+\.\d+/);
+    });
+  }
 });
 
 describe("xargs passes input to the command, never to a shell", { timeout: 60_000 }, () => {

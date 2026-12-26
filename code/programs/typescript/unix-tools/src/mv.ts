@@ -48,7 +48,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands } from "./unix-parser.js";
+import { Parser, flagValues, operands, refuseWhileUnsafe } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -237,6 +237,9 @@ function main(): void {
     process.stdout.write(result.version + "\n");
     process.exit(0);
   }
+
+  // Switched off until its handling of files is safe.
+  if (refuseWhileUnsafe("mv")) return;
 
   const flags = flagValues(result);
   const args = operands(result).sources as string[];

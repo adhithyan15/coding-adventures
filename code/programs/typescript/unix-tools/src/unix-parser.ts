@@ -100,3 +100,24 @@ export function flagValues(result: Parsed): Readonly<Record<string, any>> {
 export function givenFlags(result: Parsed): ReadonlySet<string> {
   return new Set(invocation(result).explicitFlags);
 }
+
+// ---------------------------------------------------------------------------
+// Tools that are switched off.
+// ---------------------------------------------------------------------------
+//
+// Some tools change files, and until their operands reached them nobody could
+// find out how: `cp -Rf` can delete its own source, and `chmod -R` follows
+// symbolic links out of the tree (issue #23066). Until that is fixed their
+// command lines refuse to run. --help and --version are answered first.
+
+/**
+ * Say that `tool` is switched off, and set exit status 2.
+ *
+ * It returns true so that `main` can write `if (...) return;`, which keeps the
+ * code after it type-checked. Re-enabling a tool is deleting that line.
+ */
+export function refuseWhileUnsafe(tool: string): boolean {
+  process.stderr.write(`${tool}: disabled pending safety fixes (see #23066)\n`);
+  process.exitCode = 2;
+  return true;
+}

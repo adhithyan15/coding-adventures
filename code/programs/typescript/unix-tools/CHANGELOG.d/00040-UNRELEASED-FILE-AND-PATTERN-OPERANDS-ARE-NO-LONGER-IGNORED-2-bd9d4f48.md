@@ -24,6 +24,16 @@
   table.
 - `xargs` stops reading its own options at the command name, as POSIX
   requires: `xargs grep -n x` passes `-n x` to `grep`.
+- **`chmod`, `chown`, `cp`, `mv` and `split` are switched off.** With operands
+  reaching them they can destroy files, so each prints
+  `disabled pending safety fixes (see #23066)` and exits 2 before touching
+  anything. `--help` and `--version` work.
+- `xargs -I` takes whole lines, so `my file` is one name, not two.
+- `xargs` refuses `-p`, `-E`, `-L` and `-P`, and `grep` refuses `-e` and `-f`.
+  They were accepted and ignored.
+- `xargs` commands write straight to its standard output and error, so long
+  output is no longer cut off or lost. An argument list the system will not
+  take is reported.
 - `tests/operands.test.ts` runs each affected tool as a program, and `BUILD`
   runs it.
 - `@types/node` is a dev dependency, so `tsc --noEmit` can check the sources.

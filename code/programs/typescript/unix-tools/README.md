@@ -36,6 +36,12 @@ Each tool has a corresponding `.json` spec file (e.g., `pwd.json`) that declarat
 3. Add a script entry in `package.json`.
 4. Update the BUILD file to run the new tool.
 
+### Switched off: chmod, chown, cp, mv, split
+
+These refuse to run (exit 2) until their handling of files is safe; only
+`--help` and `--version` work. See #23066. `xargs` refuses `-p`, `-E`, `-L` and
+`-P`, and `grep` refuses `-e` and `-f`, rather than ignore them.
+
 `env` and `xargs` start programs directly, without a shell, so on Windows they
 cannot run shell built-ins or `.cmd` files (`xargs` still handles `echo`).
 
