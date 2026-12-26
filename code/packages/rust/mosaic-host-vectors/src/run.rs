@@ -444,11 +444,14 @@ fn same_call(a: &PortCall, b: &PortCall) -> bool {
 }
 
 fn same_node(a: &Node, b: &Node) -> bool {
-    let mut states = b.states.clone();
-    states.sort();
+    let sorted = |states: &[State]| {
+        let mut states = states.to_vec();
+        states.sort();
+        states
+    };
     a.role == b.role
         && a.name == b.name
-        && a.states == states
+        && sorted(&a.states) == sorted(&b.states)
         && match (&a.value, &b.value) {
             (Some(a), Some(b)) => same(a, b),
             (a, b) => a.is_none() && b.is_none(),

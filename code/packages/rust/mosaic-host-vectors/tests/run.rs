@@ -362,6 +362,17 @@ fn key_order_and_state_order_do_not_matter() {
 }
 
 #[test]
+fn two_drivers_may_list_states_in_different_orders() {
+    for swap_input in [true, false] {
+        let report = both(|input, agent| {
+            let driver = if swap_input { input } else { agent };
+            driver.observation.tree[0].states.reverse();
+        });
+        assert_eq!(report.status, Status::Pass);
+    }
+}
+
+#[test]
 fn modes_that_both_pass_but_differ_still_fail() {
     // `props` is not listed, so each run passes alone.
     let mut vector = full();
