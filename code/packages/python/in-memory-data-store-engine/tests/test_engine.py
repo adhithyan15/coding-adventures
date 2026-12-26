@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from typing import cast
-from unittest.mock import patch
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from in_memory_data_store_protocol import CommandFrame, EngineResponse
 
-import in_memory_data_store_engine.engine as engine_module
 from in_memory_data_store_engine import (
     Database,
     DataStoreEngine,
@@ -175,32 +174,31 @@ def test_sets_sorted_sets_and_hyperloglog() -> None:
 
 def test_expiry_database_and_admin_commands() -> None:
     now = 2_000_000
-    with patch.object(engine_module, "_now_ms", lambda: now):
-        engine = DataStoreEngine()
-        execute(engine, "SET", "temporary", "value")
-        assert execute(engine, "TTL", "temporary").value == -1
-        assert execute(engine, "PERSIST", "temporary").value == 0
-        assert execute(engine, "EXPIRE", "temporary", "10").value == 1
-        assert execute(engine, "TTL", "temporary").value == 10
-        assert execute(engine, "PTTL", "temporary").value == 10_000
-        assert execute(engine, "PERSIST", "temporary").value == 1
-        assert execute(engine, "TTL", "temporary").value == -1
-        assert execute(engine, "EXPIREAT", "temporary", "1999").value == 1
-        assert execute(engine, "GET", "temporary") == EngineResponse.null()
-        assert execute(engine, "TTL", "temporary").value == -2
-        assert execute(engine, "EXPIRE", "missing", "1").value == 0
+    engine = DataStoreEngine(Store(clock=lambda: now))
+    execute(engine, "SET", "temporary", "value")
+    assert execute(engine, "TTL", "temporary").value == -1
+    assert execute(engine, "PERSIST", "temporary").value == 0
+    assert execute(engine, "EXPIRE", "temporary", "10").value == 1
+    assert execute(engine, "TTL", "temporary").value == 10
+    assert execute(engine, "PTTL", "temporary").value == 10_000
+    assert execute(engine, "PERSIST", "temporary").value == 1
+    assert execute(engine, "TTL", "temporary").value == -1
+    assert execute(engine, "EXPIREAT", "temporary", "1999").value == 1
+    assert execute(engine, "GET", "temporary") == EngineResponse.null()
+    assert execute(engine, "TTL", "temporary").value == -2
+    assert execute(engine, "EXPIRE", "missing", "1").value == 0
 
-        execute(engine, "SET", "db0", "zero")
-        assert execute(engine, "SELECT", "1") == EngineResponse.ok()
-        execute(engine, "SET", "db1", "one")
-        assert execute(engine, "DBSIZE").value == 1
-        assert b"active_db:1" in cast(bytes, execute(engine, "INFO").value)
-        assert execute(engine, "FLUSHDB") == EngineResponse.ok()
-        assert execute(engine, "DBSIZE").value == 0
-        execute(engine, "SET", "again", "one")
-        assert execute(engine, "FLUSHALL") == EngineResponse.ok()
-        execute(engine, "SELECT", "0")
-        assert execute(engine, "DBSIZE").value == 0
+    execute(engine, "SET", "db0", "zero")
+    assert execute(engine, "SELECT", "1") == EngineResponse.ok()
+    execute(engine, "SET", "db1", "one")
+    assert execute(engine, "DBSIZE").value == 1
+    assert b"active_db:1" in cast(bytes, execute(engine, "INFO").value)
+    assert execute(engine, "FLUSHDB") == EngineResponse.ok()
+    assert execute(engine, "DBSIZE").value == 0
+    execute(engine, "SET", "again", "one")
+    assert execute(engine, "FLUSHALL") == EngineResponse.ok()
+    execute(engine, "SELECT", "0")
+    assert execute(engine, "DBSIZE").value == 0
 
 
 _ARITY_CASES: list[tuple[tuple[str, ...], str]] = [
@@ -323,17 +321,16 @@ def test_storage_helpers_and_sorted_set_edges() -> None:
     assert store.active_db == 1
 
     now = 50_000
-    with patch.object(engine_module, "_now_ms", lambda: now):
-        database = Database()
-        database.set(b"live", Entry(EntryType.STRING, b"yes"))
-        database.set(b"old", Entry(EntryType.STRING, b"no", now - 1))
-        assert database.get(b"missing") is None
-        assert database.get(b"old") is None
-        assert database.delete(b"missing") is False
-        assert database.keys(b"l?ve") == [b"live"]
-        database.expire_lazy(b"live")
-        database.clear()
-        assert database.entries == {}
+    database = Database(clock=lambda: now)
+    database.set(b"live", Entry(EntryType.STRING, b"yes"))
+    database.set(b"old", Entry(EntryType.STRING, b"no", now - 1))
+    assert database.get(b"missing") is None
+    assert database.get(b"old") is None
+    assert database.delete(b"missing") is False
+    assert database.keys(b"l?ve") == [b"live"]
+    database.expire_lazy(b"live")
+    database.clear()
+    assert database.entries == {}
 
     sorted_set = SortedSet()
     assert sorted_set.range_by_index(0, 1) == []
@@ -350,11 +347,14 @@ def test_storage_helpers_and_sorted_set_edges() -> None:
 
 
 def test_public_frame_and_time_helpers() -> None:
-    with patch.object(engine_module, "_now_ms", lambda: 1234):
-        engine = DataStoreEngine()
-        assert engine.current_time_ms() == 1234
-        frame = CommandFrame.new("ping")
-        assert engine.execute_frame(frame).value == "PONG"
+    # current_time_ms() is the real clock (a static helper other packages
+    # call), so bracket it between two readings of our own.
+    before = time.time_ns() // 1_000_000
+    engine = DataStoreEngine()
+    now = engine.current_time_ms()
+    assert before <= now <= time.time_ns() // 1_000_000
+    frame = CommandFrame.new("ping")
+    assert engine.execute_frame(frame).value == "PONG"
 
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:

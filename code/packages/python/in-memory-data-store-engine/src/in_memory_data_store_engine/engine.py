@@ -93,7 +93,11 @@ class SortedSet:
 class Database:
     """One logical database with lazy and active expiry."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, clock: Callable[[], int] | None = None) -> None:
+        # ``clock`` answers "what time is it, in milliseconds since 1970?".
+        # Expiry is the only thing here that depends on the time, so a test
+        # can pass its own and move it by hand.
+        self.clock: Callable[[], int] = _now_ms if clock is None else clock
         self.entries: dict[bytes, Entry] = {}
         self.ttl_heap: list[tuple[int, bytes]] = []
 
@@ -101,7 +105,7 @@ class Database:
         entry = self.entries.get(key)
         if entry is None:
             return None
-        if entry.expires_at_ms is not None and entry.expires_at_ms <= _now_ms():
+        if entry.expires_at_ms is not None and entry.expires_at_ms <= self.clock():
             self.delete(key)
             return None
         return entry
@@ -122,7 +126,7 @@ class Database:
         self.get(key)
 
     def active_expire(self) -> None:
-        now = _now_ms()
+        now = self.clock()
         while self.ttl_heap and self.ttl_heap[0][0] <= now:
             expires_at, key = heapq.heappop(self.ttl_heap)
             entry = self.entries.get(key)
@@ -141,10 +145,13 @@ class Database:
 class Store:
     """A fixed collection of logical databases."""
 
-    def __init__(self, database_count: int = 16) -> None:
+    def __init__(
+        self, database_count: int = 16, *, clock: Callable[[], int] | None = None
+    ) -> None:
         if database_count <= 0:
             raise ValueError("database_count must be positive")
-        self.databases = [Database() for _ in range(database_count)]
+        self.clock: Callable[[], int] = _now_ms if clock is None else clock
+        self.databases = [Database(clock=self.clock) for _ in range(database_count)]
         self.active_db = 0
 
     @property
@@ -729,7 +736,7 @@ class DataStoreEngine:
         seconds = _parse_i64(args[1])
         if seconds is None:
             return _integer_error()
-        expires_at = seconds * 1000 if absolute else _now_ms() + seconds * 1000
+        expires_at = seconds * 1000 if absolute else self.store.clock() + seconds * 1000
         entry.expires_at_ms = expires_at
         heapq.heappush(self.store.active_database.ttl_heap, (expires_at, bytes(args[0])))
         return EngineResponse.one()
@@ -742,7 +749,7 @@ class DataStoreEngine:
             return _integer(-2)
         if entry.expires_at_ms is None:
             return _integer(-1)
-        return _integer(max(-2, (entry.expires_at_ms - _now_ms()) // 1000))
+        return _integer(max(-2, (entry.expires_at_ms - self.store.clock()) // 1000))
 
     def _pttl(self, args: tuple[bytes, ...]) -> EngineResponse:
         if len(args) != 1:
@@ -752,7 +759,7 @@ class DataStoreEngine:
             return _integer(-2)
         if entry.expires_at_ms is None:
             return _integer(-1)
-        return _integer(max(-1, entry.expires_at_ms - _now_ms()))
+        return _integer(max(-1, entry.expires_at_ms - self.store.clock()))
 
     def _persist(self, args: tuple[bytes, ...]) -> EngineResponse:
         if len(args) != 1:
