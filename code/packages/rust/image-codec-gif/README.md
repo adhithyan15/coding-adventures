@@ -156,4 +156,4 @@ pixel-container  (RGBA8 buffer)
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md).
+See [CHANGELOG.d/](CHANGELOG.d/_meta.md); a higher ordinal is a newer entry.
