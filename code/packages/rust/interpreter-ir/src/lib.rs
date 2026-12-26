@@ -95,13 +95,18 @@ pub mod opcodes;
 pub mod serialise;
 pub mod slot_state;
 pub mod source_loc;
+pub mod verify;
 
 // Re-export the most commonly used types at the crate root for ergonomic use.
 pub use exception_kind::{kind_matches, CATCH_ANY, TRAP_KIND};
-pub use function::{FunctionTypeStatus, IIRFunction};
+pub use function::{FunctionTypeStatus, IIRFunction, MAX_FRAME_REGISTERS};
 pub use instr::{IIRInstr, Operand};
 pub use module::{IIRModule, STR_MAX_BYTES};
 pub use module_exports::{IIRExport, IIRImport};
 pub use op_registry::{OpKind, OpSpec, OpSupport, STANDARD_OPS};
 pub use slot_state::{SlotKind, SlotState, MAX_POLYMORPHIC_OBSERVATIONS};
 pub use source_loc::SourceLoc;
+pub use verify::{
+    verify, verify_portable, verify_with, ColumnId, ExtensionOp, Portable, StageId, VerifiedModule,
+    VerifyError, VerifyOptions, VerifyReport,
+};
