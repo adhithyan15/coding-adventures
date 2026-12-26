@@ -1,0 +1,9 @@
+[package]
+name = "lrat-check"
+version = "0.1.0"
+edition = "2021"
+description = "VER11 part 3 — a second, independently written SAT proof checker: a small, dependency-free LRAT (RUP, hinted) checker with its own strict DIMACS and LRAT readers. Shares no code with drat-check."
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
