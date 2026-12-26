@@ -156,6 +156,8 @@ fn an_effect_function_that_dies_leaves_the_table_where_it_was() {
         }));
         assert!(died.is_err());
         assert_eq!(machine.state(), State::Ready);
+        // The row's only effect died before it queued anything.
+        assert_eq!((out.queued_effects(), out.owed_reports()), (0, 0));
     }
     assert_eq!(machine.run().trace().count(), 0);
     assert_eq!(machine.data().rejected, 0);

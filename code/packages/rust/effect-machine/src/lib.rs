@@ -544,11 +544,12 @@ impl<Effect, Event> Outbox<Effect, Event> {
             Phase::Performing(id) => self.owe_first(id, Outcome::InDoubt),
             Phase::Handling { mark, source } => {
                 self.torn += 1;
-                // Ids only grow along the queue, so this step's effects are
-                // its tail.
-                let at = self.effects.iter().position(|(id, _)| id.0 > mark);
-                let at = at.filter(|_| !self.has(Flaw::KeepAboveMark));
-                let abandoned = at.map(|at| self.effects.split_off(at));
+                let mark = if self.has(Flaw::KeepAboveMark) {
+                    MAX_EFFECT_ID
+                } else {
+                    mark
+                };
+                let abandoned = self.abandon_above(mark);
                 match source {
                     Source::Timer(at) => {
                         self.wake_at(at);
@@ -562,15 +563,23 @@ impl<Effect, Event> Outbox<Effect, Event> {
                     }
                     Source::Owed | Source::First => {}
                 }
-                if let Some(queue) = &abandoned {
-                    if let (Some((low, _)), Some((high, _))) = (queue.front(), queue.back()) {
-                        self.owe(low.0, high.0, Outcome::Abandoned);
-                    }
-                }
                 // A payload's `Drop` is the caller's code: it runs last.
                 drop(abandoned);
             }
         }
+    }
+
+    /// Moves what was queued after id `mark` to the owed reports, as
+    /// [`Lapsed::Abandoned`], and returns the payloads so that they are
+    /// dropped after every field is written.
+    fn abandon_above(&mut self, mark: u64) -> Option<VecDeque<(EffectId, Effect)>> {
+        // Ids only grow along the queue, so they are its tail.
+        let at = self.effects.iter().position(|(id, _)| id.0 > mark)?;
+        let queue = self.effects.split_off(at);
+        if let (Some((low, _)), Some((high, _))) = (queue.front(), queue.back()) {
+            self.owe(low.0, high.0, Outcome::Abandoned);
+        }
+        Some(queue)
     }
 
     /// Moves the oldest queued effect whose deadline has been reached at `now`
@@ -903,6 +912,13 @@ pub trait TableData<T: TableSpec>: Sized {
 /// an effect function made to the data are *not* undone: change the data only
 /// after queuing and cancelling.
 ///
+/// **A caller of `handle` that is not [`run_blocking`]** (a shell) may catch a
+/// panic and call again with the same machine and outbox: what the torn call
+/// queued is then withdrawn first (owed as [`Lapsed::Abandoned`]), not queued
+/// twice. Until that call those effects are still queued, so take none after a
+/// panic before handling again. Events it queued stay, and what it cancelled
+/// stays cancelled.
+///
 /// There is no hand-written `match` on states. Because `State`, `Guard` and
 /// `Effect` are enums, one exhaustive `match` in `guard` and in `effect` gives
 /// each name exactly one function, and the compiler says so if one is missing.
@@ -1023,6 +1039,18 @@ pub trait TableData<T: TableSpec>: Sized {
 pub struct TableMachine<T: TableSpec, D> {
     run: TableRun<T>,
     data: D,
+    /// Set while a step runs, and left set if it unwinds.
+    handling: Option<Began>,
+}
+
+/// What the outbox held when a step began.
+#[derive(Clone, Copy)]
+struct Began {
+    /// The last id issued before.
+    mark: u64,
+    /// [`Outbox::torn_steps`] then: if it has moved since, [`run_blocking`]
+    /// has already sorted the torn step out.
+    torn: u64,
 }
 
 impl<T: TableSpec, D: TableData<T>> TableMachine<T, D> {
@@ -1031,6 +1059,7 @@ impl<T: TableSpec, D: TableData<T>> TableMachine<T, D> {
         TableMachine {
             run: TableRun::new(),
             data,
+            handling: None,
         }
     }
 
@@ -1039,6 +1068,7 @@ impl<T: TableSpec, D: TableData<T>> TableMachine<T, D> {
         TableMachine {
             run: TableRun::resume(state),
             data,
+            handling: None,
         }
     }
 
@@ -1078,6 +1108,18 @@ impl<T: TableSpec, D: TableData<T>> Machine for TableMachine<T, D> {
     }
 
     fn handle(&mut self, input: D::Input, now: Ticks, out: &mut Outbox<D::Effect, D::Event>) {
+        // A step that did not return left its effects queued. `run_blocking`
+        // withdraws them; a caller of `handle` does not, so do it here rather
+        // than queue them twice.
+        let began = Began {
+            mark: out.last_id,
+            torn: out.torn,
+        };
+        let torn = self.handling.replace(began);
+        if let Some(torn) = torn.filter(|torn| torn.torn == out.torn) {
+            drop(out.abandon_above(torn.mark));
+        }
+        // From here `mark` is above anything just withdrawn.
         self.data.arrived(&input, now);
         let data = &self.data;
         let event = D::event(&input);
@@ -1102,6 +1144,7 @@ impl<T: TableSpec, D: TableData<T>> Machine for TableMachine<T, D> {
             }
             Err(error) => self.data.rejected(error, &input, out),
         }
+        self.handling = None;
     }
 }
 

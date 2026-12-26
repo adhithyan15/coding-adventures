@@ -70,7 +70,10 @@ ask a person. That works only if the machine meets the redelivered input in
 the state it was in before: in a hand-written machine, **change your own state
 only after queuing and cancelling**. `TableMachine` does this for the table
 state, which moves after the row's effect functions return; data they changed
-is not undone. `cancel` returns `false` for an effect that is no longer queued,
+is not undone. A shell that calls a `TableMachine`'s `handle` itself and catches
+a panic must take no effects before handling again: that call first withdraws
+what the torn one queued (`Abandoned`), so it is not sent twice. A hand-written
+machine driven that way has no such protection. `cancel` returns `false` for an effect that is no longer queued,
 and after an unwound `handle` until `out.recover()` (which `run_blocking` also
 does on entry) has sorted it out; call that to cancel by hand before running
 again.

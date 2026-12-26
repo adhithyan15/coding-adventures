@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/effect-machine",
-  "source_digest": "589cb2893db1a543e6ceae917021e45709b5f4bb716c6c890ee3b6a25dca7ff8",
+  "source_digest": "d373bd6ec9bb55f79f04abfcaf6c5cecbfad7aee6f29d12c92f35f92280486d9",
   "manifest_digest": "6361483a8b6ba2a8ad3e357b2b9b18b332e9efdf2380d4fb2b69081e73afbd43",
   "declared_effects": [],
   "entry_points": [

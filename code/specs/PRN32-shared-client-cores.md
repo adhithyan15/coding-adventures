@@ -475,7 +475,8 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   `Outbox::recover` lets a caller cancel by hand after an unwind. The torn
   timer goes ahead of owed reports too. A machine changes its own state only
   after queuing and cancelling; `TableMachine` moves its state only after every
-  effect function has returned.
+  effect function has returned. Driven by hand, a `TableMachine` withdraws what
+  a torn call queued (`Abandoned`) before it handles again.
 * **Deadlines are enforced by the driver.** `Machine::Effect` implements
   `Timed { deadline() -> Ticks }` and `Machine` requires
   `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A shell driver must

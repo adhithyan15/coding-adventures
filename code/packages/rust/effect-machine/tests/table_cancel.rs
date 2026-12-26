@@ -5,7 +5,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use effect_machine::{
-    run_blocking, Driver, EffectId, End, Lapsed, Outbox, TableData, TableMachine, Timed,
+    run_blocking, Driver, EffectId, End, Lapsed, Machine, Outbox, TableData, TableMachine, Timed,
 };
 use mono_clock::Ticks;
 use state_machine::table::{ErrorOf, Row, Symbol, Table, TableSpec};
@@ -194,4 +194,101 @@ fn a_torn_row_that_cancelled_is_taken_again() {
         got.sort_unstable();
         assert_eq!(got, sent, "tears={tears} queues={queues}");
     }
+}
+
+/// Guards are asked once per step: an effect may change what its own guard
+/// reads, and a second asking would then take another row.
+#[test]
+fn a_row_whose_effect_changes_its_guards_answer_is_still_the_row_taken() {
+    names!(Phase {
+        Waiting,
+        Tried,
+        Dead
+    });
+    names!(Go { Go });
+    names!(Count { Up });
+    names!(Left { Left });
+    const COUNTING: Table<Phase, Go, Left, Count> = Table {
+        name: "count",
+        initial: Phase::Waiting,
+        final_states: &[],
+        rows: &[
+            Row {
+                from: Phase::Waiting,
+                on: Go::Go,
+                guard: Some(Left::Left),
+                to: Phase::Tried,
+                effects: &[Count::Up],
+            },
+            Row {
+                from: Phase::Waiting,
+                on: Go::Go,
+                guard: None,
+                to: Phase::Dead,
+                effects: &[],
+            },
+        ],
+        refusals: &[],
+    };
+    struct Counting;
+    impl TableSpec for Counting {
+        type State = Phase;
+        type Event = Go;
+        type Guard = Left;
+        type Effect = Count;
+        const TABLE: &'static Table<Phase, Go, Left, Count> = &COUNTING;
+    }
+    struct Attempts(u32);
+    impl TableData<Counting> for Attempts {
+        type Input = ();
+        type Effect = Chunk;
+        type Event = ();
+        fn lapsed(_: Lapsed<()>) {}
+        fn event((): &()) -> Go {
+            Go::Go
+        }
+        fn guard(_: Left) -> fn(&Self, &()) -> bool {
+            |attempts, ()| attempts.0 < 1
+        }
+        fn effect(_: Count) -> fn(&mut Self, &(), &mut Outbox<Chunk, ()>) {
+            |attempts, (), _| attempts.0 += 1
+        }
+        fn rejected(&mut self, _: ErrorOf<Counting>, (): &(), _: &mut Outbox<Chunk, ()>) {}
+    }
+    let mut machine = TableMachine::<Counting, _>::new(Attempts(0));
+    machine.set_trace_limit(4);
+    machine.handle((), Ticks(0), &mut Outbox::new());
+    assert_eq!((machine.state(), machine.data().0), (Phase::Tried, 1));
+    let traced: Vec<Phase> = machine.run().trace().map(|step| step.to).collect();
+    assert_eq!(traced, [Phase::Tried]);
+}
+
+/// A shell calls `handle` itself, so no [`run_blocking`] sorts out a torn
+/// step. The machine does: what the torn call queued is withdrawn before the
+/// input is handled again, so it is not queued twice.
+#[test]
+fn a_torn_step_driven_by_hand_does_not_queue_twice() {
+    let job = Job {
+        tears: 2,
+        queues: true,
+        ..Job::default()
+    };
+    let mut machine = TableMachine::<Send, _>::new(job);
+    let mut out = Outbox::new();
+    // Something queued and not yet taken by the shell stays.
+    machine.handle(Input::Start, Ticks(1), &mut out);
+    for _ in 0..2 {
+        let died = catch_unwind(AssertUnwindSafe(|| {
+            machine.handle(Input::Timer, Ticks(1), &mut out)
+        }));
+        assert!(died.is_err());
+    }
+    machine.handle(Input::Timer, Ticks(1), &mut out);
+    let sent: Vec<u32> = out.take_effects().into_iter().map(|(_, c)| c.0).collect();
+    // Chunk 1 from the start, chunk 3 once.
+    assert_eq!(sent, [1, 3]);
+    // Each effect that left the queue unsent is owed its one report: chunk 2,
+    // cancelled, and the two withdrawn writes.
+    assert_eq!(out.owed_reports(), 3);
+    assert_eq!(machine.state(), State::Stopped);
 }
