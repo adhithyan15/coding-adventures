@@ -15,6 +15,8 @@ cd ext/irc_native_node && cargo build --release && cd ../..
 node -e "const p='ext/irc_native_node/target/release/',os=process.platform,src=os==='darwin'?p+'libirc_native_node.dylib':os==='win32'?p+'irc_native_node.dll':p+'libirc_native_node.so',fs=require('fs');if(!fs.existsSync(src))throw new Error('Built .node not found at '+src);fs.copyFileSync(src,'irc_native_node.node');console.log('Copied',src,'-> irc_native_node.node');"
 
 # Step 3: install npm dependencies.
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --quiet
 
 # Step 4: type-check (emit dist/ for publishing, and check the tests).
@@ -22,4 +24,4 @@ npx tsc --project tsconfig.json
 npx tsc --project tsconfig.test.json --noEmit
 
 # Step 5: run the test suite (real-socket E2E tests against the Rust engine).
-npx vitest run
+npm test
