@@ -76,6 +76,7 @@
 
 use lang_aot::Language;
 use std::process::Command;
+use jit_core::ExecutionTier;
 
 /// A backend the matrix proves languages on. Each new column the campaign
 /// lands adds a variant here and a `run` arm; each `Prog` lists the backends it is
@@ -15046,7 +15047,16 @@ fn run_vm(p: &Prog) -> Option<RunResult> {
 /// path) and the `GenericCirJit` backend (the compiled path) so output is captured
 /// regardless of which tier a given function lands on. Each closure appends a bounded
 /// amount per call — no DoS vector.
-fn run_jit(p: &Prog) -> Option<RunResult> {
+///
+/// # A right answer is not proof the JIT ran (#21482, #22950)
+///
+/// Both tiers print the same thing, so a green cell here says the *pipeline*
+/// is right, not that compiled code is. This runner therefore also returns the
+/// JIT's own report of which tier ran ([`ExecutionTier`]): `compiled`,
+/// `partial-jit` or `interpreted`. A fallback is not a failure — the answer is
+/// still checked — but the sweep counts only `compiled` cells as passes of the
+/// JIT, and names the rest.
+fn run_jit_reported(p: &Prog) -> Option<(RunResult, ExecutionTier)> {
     use std::sync::{Arc, Mutex};
     use jit_core::core::JITCore;
     use jit_core::GenericCirJit;
@@ -15202,17 +15212,22 @@ fn run_jit(p: &Prog) -> Option<RunResult> {
     // `JITCore::new` takes `&mut vm` only to thread thresholds — it does not hold the
     // borrow, so `execute_with_jit` can re-borrow `vm` for the interpreter tier.
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
-    let result = match jit.execute_with_jit(&mut vm, &mut module, &entry, &[]) {
+    let outcome = jit.execute_with_jit(&mut vm, &mut module, &entry, &[]);
+    // Read after the run, whatever its outcome: a trapping program ran on
+    // some tier too.
+    let tier = jit.report().tier();
+    let result = match outcome {
         Ok(result) => result,
-        Err(_) if matches!(&p.expect, Expect::Trap) => return Some(RunResult::Trapped),
+        Err(_) if matches!(&p.expect, Expect::Trap) => return Some((RunResult::Trapped, tier)),
         // LANG83: a trap on either tier surfaces as `VMError::Trap { kind }`
         // (`JITCore` drains the JIT's error slot, so it fails closed).
         Err(vm_core::errors::VMError::Trap { kind }) if expects_trap_after_output(p) => {
             let printed = printed_bytes.lock().expect("lang-matrix JIT output buffer poisoned");
-            return Some(RunResult::TrappedAfter {
+            let trapped = RunResult::TrappedAfter {
                 stdout: String::from_utf8_lossy(&printed).trim().to_string(),
                 kind: Some(kind),
-            });
+            };
+            return Some((trapped, tier));
         }
         Err(e) => cell_failed("Jit", p, "JITCore execution", format!("{e:?}")),
     };
@@ -15222,7 +15237,79 @@ fn run_jit(p: &Prog) -> Option<RunResult> {
     let code = vm_exit_code(result);
     let byte_buf = printed_bytes.lock().expect("lang-matrix JIT output buffer poisoned");
     let stdout = String::from_utf8_lossy(&byte_buf).trim().to_string();
-    Some(RunResult::Completed { code, stdout })
+    Some((RunResult::Completed { code, stdout }, tier))
+}
+
+/// The JIT column's answer alone, for the callers that only compare results.
+fn run_jit(p: &Prog) -> Option<RunResult> {
+    run_jit_reported(p).map(|(result, _)| result)
+}
+
+/// Run one cell, saying for a JIT cell which tier did the running.
+fn run_cell(backend: Backend, p: &Prog) -> Option<(RunResult, Option<ExecutionTier>)> {
+    match backend {
+        Backend::Jit => run_jit_reported(p).map(|(result, tier)| (result, Some(tier))),
+        _ => run(backend, p).map(|result| (result, None)),
+    }
+}
+
+/// How the sweep's JIT cells split by the tier that ran them.
+///
+/// ```text
+/// jit-column: #12 Twig interpreted          (one line per cell that fell back)
+/// jit-column: Nib       compiled 40, partial-jit 25, interpreted 20
+/// ```
+#[derive(Default)]
+struct JitColumn {
+    by_language: std::collections::BTreeMap<String, std::collections::BTreeMap<ExecutionTier, usize>>,
+}
+
+impl JitColumn {
+    fn record(&mut self, index: usize, p: &Prog, tier: ExecutionTier) {
+        let language = format!("{:?}", p.lang);
+        if tier != ExecutionTier::Compiled {
+            eprintln!("jit-column: #{index} {language} {}", tier.label());
+        }
+        *self.by_language.entry(language).or_default().entry(tier).or_default() += 1;
+    }
+
+    fn count(&self, tier: ExecutionTier) -> usize {
+        self.by_language.values().filter_map(|tiers| tiers.get(&tier)).sum()
+    }
+
+    fn report(&self) {
+        let line = |tiers: &dyn Fn(ExecutionTier) -> usize| {
+            [ExecutionTier::Compiled, ExecutionTier::PartialJit, ExecutionTier::Interpreted, ExecutionTier::NotRun]
+                .map(|t| format!("{} {}", t.label(), tiers(t)))
+                .join(", ")
+        };
+        for (language, tiers) in &self.by_language {
+            eprintln!("jit-column: {language}: {}", line(&|t| tiers.get(&t).copied().unwrap_or(0)));
+        }
+        eprintln!(
+            "jit-column: {} (only `compiled` cells are passes of the JIT; the others \
+             checked the interpreter, wholly or partly)",
+            line(&|t| self.count(t))
+        );
+    }
+}
+
+/// The JIT column's labels mean what they say: a call-free integer program
+/// runs compiled, and one whose `main` prints through a builtin the JIT backend
+/// does not have is interpreted, not a silent pass.
+#[test]
+fn the_jit_column_labels_the_tier_that_actually_ran() {
+    let row = |lang, ext, src, expect| Prog { lang, ext, src, expect, backends: &[Jit], release: None, case: None };
+    let compiled = row(Language::Nib, "nib", "fn main() -> u8 { return 42; }", Expect::Exit(42));
+    let (result, tier) = run_jit_reported(&compiled).expect("the JIT is in-process");
+    assert_cell(Jit, &compiled, result);
+    assert_eq!(tier, ExecutionTier::Compiled);
+
+    // A string print: `print_str` is registered on the VM tier only.
+    let printing = row(Language::DartmouthBasic, "bas", "10 PRINT \"HI\"\n20 END\n", Expect::Stdout("HI"));
+    let (result, tier) = run_jit_reported(&printing).expect("the JIT is in-process");
+    assert_cell(Jit, &printing, result);
+    assert_eq!(tier, ExecutionTier::Interpreted);
 }
 
 /// Dispatch a program to a backend runner. `None` = the backend's toolchain is
@@ -16596,14 +16683,16 @@ fn matrix_every_proven_cell_agrees() {
     let mut ran = 0usize;
     let mut skipped = 0usize;
     let mut failures: Vec<(usize, Backend, String)> = Vec::new();
+    let mut jit_column = JitColumn::default();
     for (i, p) in PROGRAMS.iter().enumerate() {
         for &backend in p.backends {
             let cell = if report_all {
                 // A failing runner panics by design (`cell_failed`), so collecting
                 // rather than aborting means catching the unwind.
                 let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    run(backend, p).map(|r| {
+                    run_cell(backend, p).map(|(r, tier)| {
                         assert_cell(backend, p, r);
+                        tier
                     })
                 }));
                 match caught {
@@ -16620,11 +16709,17 @@ fn matrix_every_proven_cell_agrees() {
                     }
                 }
             } else {
-                run(backend, p).map(|r| assert_cell(backend, p, r))
+                run_cell(backend, p).map(|(r, tier)| {
+                    assert_cell(backend, p, r);
+                    tier
+                })
             };
-            if cell.is_none() {
+            let Some(tier) = cell else {
                 skipped += 1;
                 continue;
+            };
+            if let Some(tier) = tier {
+                jit_column.record(i, p, tier);
             }
             ran += 1;
         }
@@ -16632,6 +16727,7 @@ fn matrix_every_proven_cell_agrees() {
     if let Some(hook) = restore_hook {
         std::panic::set_hook(hook);
     }
+    jit_column.report();
     eprintln!("lang-matrix: {ran} proven cells exercised, {skipped} skipped");
 
     if !failures.is_empty() {
@@ -16945,6 +17041,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         "javascript_reference_errors_trap_after_output_on_every_available_backend",
         "javascript_rows_run_their_corpus_case",
         "jvm_runtime_helper_artifacts_match_and_remain_private",
+        "the_jit_column_labels_the_tier_that_actually_ran",
     ];
     for name in EXACT_INTENTS {
         assert!(
@@ -16953,7 +17050,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         );
         required.insert((*name).to_owned());
     }
-    assert_eq!(required.len(), 80, "reviewed CI selection intent changed");
+    assert_eq!(required.len(), 81, "reviewed CI selection intent changed");
 
     let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
         .expect("read lang-aot BUILD");
@@ -16997,7 +17094,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         .cloned()
         .chain(std::iter::once(guard.to_owned()))
         .collect();
-    assert_eq!(actual_set.len(), 81, "required tests plus this guard");
+    assert_eq!(actual_set.len(), 82, "required tests plus this guard");
     assert_eq!(
         actual_set,
         expected_set.iter().map(String::as_str).collect(),
@@ -17005,7 +17102,7 @@ fn build_filter_inventory_matches_intended_test_set() {
     );
     assert_eq!(
         groups[0].0.len(),
-        76,
+        77,
         "safe exact group plus inventory guard"
     );
     assert!(!groups[0].1, "ordinary tests should retain captured output");
