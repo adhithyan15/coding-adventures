@@ -233,3 +233,103 @@ fn a_failed_request_waits_then_retries_and_succeeds() {
     assert!(matches!(&seen[1], PortResult::Http(Ok(r)) if r.body == b"hi"));
     assert_eq!(host.sim.now(), Ticks(2_000_000), "it waited on the pacer");
 }
+
+/// Asks for each call once, a second from now, and says how each one ended.
+/// It never asks again for a call that lapsed.
+struct Once(Vec<PortCall>, usize);
+
+enum Said {
+    Port(PortInput),
+    Lapsed(Lapsed<Said>),
+}
+
+impl From<PortInput> for Said {
+    fn from(input: PortInput) -> Self {
+        Said::Port(input)
+    }
+}
+
+impl Machine for Once {
+    type Input = Said;
+    type Effect = PortRequest;
+    type Event = &'static str;
+    fn lapsed(lapsed: Lapsed<Said>) -> Said {
+        Said::Lapsed(lapsed)
+    }
+    fn handle(&mut self, input: Said, now: Ticks, out: &mut Outbox<PortRequest, &'static str>) {
+        match input {
+            Said::Port(PortInput::Timer) => {}
+            Said::Port(PortInput::Done(..)) => out.event("done"),
+            Said::Lapsed(Lapsed::InDoubt { late, .. }) => out.event(match late {
+                Some(_) => "in doubt, late",
+                None => "in doubt",
+            }),
+            Said::Lapsed(Lapsed::NotStarted { .. }) => out.event("not started"),
+            Said::Lapsed(_) => out.event("to a person"),
+        }
+        if let Some(call) = self.0.get(self.1) {
+            self.1 += 1;
+            out.effect(PortRequest {
+                call: call.clone(),
+                deadline: now.saturating_add(Duration::from_secs(1)),
+            });
+        }
+    }
+}
+
+/// Inject: an HTTP reply that takes longer than the request had. Handle: the
+/// machine hears `InDoubt`, and the server saw the request once. Recover: the
+/// next call is performed and answers normally.
+#[test]
+fn a_late_call_is_in_doubt_once_and_the_next_one_works() {
+    let mut host = Host::new();
+    // `echo` succeeds late: the fake itself would report a timeout, so the
+    // time passes in a port that has no deadline of its own.
+    struct SlowJournal<'a>(&'a mut FakeJournal, SimClock, bool);
+    impl JournalStore for SlowJournal<'_> {
+        fn load(&mut self) -> Result<Vec<u8>, JournalError> {
+            self.0.load()
+        }
+        fn append(&mut self, bytes: &[u8]) -> Result<(), JournalError> {
+            if std::mem::take(&mut self.2) {
+                self.1.advance(Duration::from_secs(5));
+            }
+            self.0.append(bytes)
+        }
+        fn replace(&mut self, bytes: &[u8]) -> Result<(), JournalError> {
+            self.0.replace(bytes)
+        }
+        fn truncate(&mut self, len: usize) -> Result<(), JournalError> {
+            self.0.truncate(len)
+        }
+    }
+    let append = |bytes: &[u8]| PortCall::JournalAppend {
+        bytes: bytes.to_vec(),
+    };
+    let mut journal = SlowJournal(&mut host.journal, host.sim.clone(), true);
+    let mut pacer = host.sim.clone();
+    let mut ports = Ports {
+        connector: &mut host.connector,
+        http: &mut host.http,
+        secrets: &mut host.secrets,
+        journal: &mut journal,
+        clock: &host.sim,
+        pacer: &mut pacer,
+        wall: &host.wall,
+        entropy: &mut host.entropy,
+        facts: &mut host.facts,
+        link: None,
+    };
+    let mut seen = Vec::new();
+    let end = run_blocking(
+        &mut Once(vec![append(b"a"), append(b"b")], 0),
+        &mut ports,
+        &mut Outbox::new(),
+        &mut Some(PortInput::Timer.into()),
+        100,
+        &mut |e: &&str| seen.push(*e),
+    );
+    assert_eq!(end, End::Idle);
+    assert_eq!(seen, ["in doubt, late", "done"]);
+    assert_eq!(host.journal.durable(), b"ab", "each was written once");
+}
