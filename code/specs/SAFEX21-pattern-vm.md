@@ -463,9 +463,13 @@ one search of a text of `N` bytes it is `O(N)`. The built-in scan is handed the
 whole of the budget's cut: it reads at most one 32-byte chunk past where it
 stops.
 
-The bound is on reading **from the offset on**. The text before the offset is
-part of what a scanner is handed and reading it is not bounded by this; no scan
-has a use for it.
+**An injected scanner is handed only the bytes from the offset to the cut**,
+with 0 as its offset, and the VM adds the offset back to the landing (a sum
+that does not fit is rejected like any other bad landing). It has nothing
+before the offset to read, so the total above covers everything it can read.
+It needs nothing from there: a program whose start closure holds a test that
+looks back (`Assert`, `Look`) has no skip, so no scanner is asked. The contract
+below still holds for any offset, which the conformance suite tries.
 
 The contract of an implementation:
 - the landing is at or after the offset, at most the limit beyond it, not past
@@ -1249,7 +1253,7 @@ For the start skip (§5.2):
 | The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
 | An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit | `tested` (`skip_tests.rs`, `conformance`) |
 | A scanner is handed no more than the budget pays for | A recording scanner under a small step budget, on both routes; a skip that ignores the budget and one that hands over the whole window as negative controls | `tested` (`skip_tests.rs`, `hostile.rs`) |
-| What injected scanners are handed past the offset is linear in the text, summed over a call | A recording scanner on a text that makes it be asked once every three bytes, and on one with no member, on both routes; a skip without the growing window as the negative control | `tested` (`skip_tests.rs`); the bound is modelled |
+| What injected scanners are handed past the offset is linear in the text, summed over a call | A recording scanner, handed the text from the offset only, on a text that makes it be asked once every three bytes, and on one with no member, on both routes; a skip without the growing window as the negative control | `tested` (`skip_tests.rs`); the bound is modelled |
 
 The sweep does not take the workspace, output or result budgets, which the
 skip cannot move: the workspace is admitted before the search; the one charge
