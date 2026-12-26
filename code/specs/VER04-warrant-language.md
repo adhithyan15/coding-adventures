@@ -539,6 +539,11 @@ and source span. Cross-language adoption remains owned by package parity.
 
 ## 11. Grammar artifacts and syntax-corpus staging (P006)
 
+> **Amended by [VER04za](VER04za-warrant-generated-parsers.md) (draft):** the lexer and parser
+> are to be generated from `warrant.tokens`/`warrant.grammar` in every language; the
+> hand-written parsers this section describes become differential oracles until VER04za §6
+> passes, then are removed.
+
 P006 is delivered in bounded slices. **P006a** supplies canonical
 `code/grammars/warrant/warrant.tokens` / `warrant.grammar`, compiled Rust grammar
 data in `code/packages/rust/warrant-grammar`, and a data-only syntax corpus.
