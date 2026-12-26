@@ -31,6 +31,8 @@ import type { DomEnvBudget } from "./budget.js";
 import type { Step } from "./meter.js";
 import type { Element } from "./element.js";
 import { RadioIndex } from "./radios.js";
+import { MutationHub } from "./observers.js";
+import type { Scheduler } from "./scheduler.js";
 import type { EventTarget } from "./target.js";
 import type { HTMLOptionsCollection } from "./forms.js";
 import type { Node, NodeList } from "./node.js";
@@ -100,6 +102,10 @@ export class Realm {
   focused: Element | null = null;
   /** The checked radios of this environment's trees. */
   readonly radios = new RadioIndex<Element, Node>();
+  /** What this environment observes, and the records waiting to be read. */
+  readonly mutations: MutationHub = new MutationHub(this);
+  /** Where "later" comes from; `null` if none was injected. */
+  readonly scheduler: Scheduler | null;
   /** Entries into {@link finishing} not yet finished. */
   #finishing = 0;
   /** What the meter threw first while a change was being finished. */
@@ -107,7 +113,15 @@ export class Realm {
   /** Bumped by every focus change, so that an overtaken one can stop. */
   focusChanges = 0;
 
-  constructor(budget: DomEnvBudget, step: Step, window: object, report: (error: unknown) => void, behaviour: Behaviour) {
+  constructor(
+    budget: DomEnvBudget,
+    step: Step,
+    window: object,
+    report: (error: unknown) => void,
+    behaviour: Behaviour,
+    scheduler: Scheduler | null,
+  ) {
+    this.scheduler = scheduler;
     this.budget = budget;
     this.#step = step;
     this.window = window;

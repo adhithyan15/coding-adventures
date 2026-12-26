@@ -92,11 +92,19 @@ describe("CWE-1321 prototype pollution", () => {
     expect(() => {
       (made.document.createElement("p") as unknown as { __proto__: Record<string, unknown> }).__proto__.polluted = 1;
     }).toThrow(TypeError);
-    const { document, addEventListener, removeEventListener, dispatchEvent, getComputedStyle, ...classes } = made;
+    const {
+      document, addEventListener, removeEventListener, dispatchEvent, getComputedStyle,
+      matchMedia, requestAnimationFrame, cancelAnimationFrame, navigator, location, devicePixelRatio,
+      ...classes
+    } = made;
     expect(Object.isExtensible(document)).toBe(true);
-    for (const method of [addEventListener, removeEventListener, dispatchEvent, getComputedStyle]) {
-      expect(Object.isFrozen(method)).toBe(true);
+    for (const value of [
+      addEventListener, removeEventListener, dispatchEvent, getComputedStyle,
+      matchMedia, requestAnimationFrame, cancelAnimationFrame, navigator, location,
+    ]) {
+      expect(Object.isFrozen(value)).toBe(true);
     }
+    expect(devicePixelRatio).toBe(1);
     for (const Class of Object.values(classes)) {
       for (let at: object | null = Class.prototype; at !== null && at !== Object.prototype; at = Object.getPrototypeOf(at)) {
         expect(Object.isFrozen(at)).toBe(true);
@@ -115,8 +123,13 @@ describe("CWE-1321 prototype pollution", () => {
 
   it("nodes cannot be forged or constructed by a caller (CWE-843)", () => {
     const made = env();
-    // `FormData` is the one class a caller may construct.
-    const { document, FormData: _data, ...classes } = made;
+    // `FormData` and `MutationObserver` are the classes a caller may construct.
+    const {
+      document, FormData: _data, MutationObserver: _observer, navigator, location, devicePixelRatio,
+      addEventListener, removeEventListener, dispatchEvent, getComputedStyle,
+      matchMedia, requestAnimationFrame, cancelAnimationFrame,
+      ...classes
+    } = made;
     for (const Class of Object.values(classes)) {
       expect(() => Reflect.construct(Class, [])).toThrow(TypeError);
     }

@@ -31,13 +31,16 @@
  * | `maxMarkupBytes` | 1 MiB | a huge `innerHTML` string | 400, 770 |
  * | `maxStyleDeclarations` | 1,024 | a `style` of very many properties | 400 |
  * | `maxMarkupFormReferences` | 1,000 | markup whose `form="id"` radios are compared pair by pair | 407 |
+ * | `maxMutationObservers` | 1,000 | observed nodes, which every change below them looks at | 407, 770 |
+ * | `maxMutationRecords` | 100,000 | records, and the nodes they list, that nobody reads | 400, 770 |
+ * | `maxMutationOldValueBytes` | 16 MiB | old values kept by those records | 400, 770 |
+ * | `maxMutationDeliveryChain` | 1,000 | callbacks that change what they observe, for ever | 835 |
+ * | `maxAnimationFrames` | 1,000 | frames requested and never run | 400, 770 |
  *
  * The tree values are BR04's (`dom-port`), whose depth is the one Blink allows.
  * A value set by script counts as attribute bytes do. `maxTextOutputBytes` also
  * bounds the text joined for a textarea or an option, and the names and values
  * one `FormData` holds.
- *
- * Later slices add their own fields (records).
  *
  * `maxNodes` and `maxTreeBytes` count **one tree**: the document's, or a detached
  * one. A garbage-collected library cannot know how many unreferenced nodes are
@@ -69,6 +72,11 @@ export const DEFAULT_DOM_ENV_BUDGET: DomEnvBudget = Object.freeze({
   maxMarkupBytes: 1024 * 1024,
   maxStyleDeclarations: 1024,
   maxMarkupFormReferences: 1000,
+  maxMutationObservers: 1000,
+  maxMutationRecords: 100_000,
+  maxMutationOldValueBytes: 16 * 1024 * 1024,
+  maxMutationDeliveryChain: 1000,
+  maxAnimationFrames: 1000,
 });
 
 /** Every limit of one environment. */
@@ -96,6 +104,11 @@ export interface DomEnvBudget {
   readonly maxMarkupBytes: number;
   readonly maxStyleDeclarations: number;
   readonly maxMarkupFormReferences: number;
+  readonly maxMutationObservers: number;
+  readonly maxMutationRecords: number;
+  readonly maxMutationOldValueBytes: number;
+  readonly maxMutationDeliveryChain: number;
+  readonly maxAnimationFrames: number;
 }
 
 /**

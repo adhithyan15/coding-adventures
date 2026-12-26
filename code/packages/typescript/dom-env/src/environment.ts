@@ -50,7 +50,12 @@ import type { Element } from "./element.js";
 import { closest, matches, querySelector, querySelectorAll } from "./selectors.js";
 import { stepOf } from "./meter.js";
 import type { DomEnvMeter } from "./meter.js";
+import { schedulerOf } from "./scheduler.js";
+import type { DomEnvScheduler } from "./scheduler.js";
+import { AnimationFrames, LOCATION, matchMedia, NAVIGATOR } from "./window.js";
+import type { MediaQueryList } from "./window.js";
 import { Comment, CONSTRUCT, Node, Text } from "./node.js";
+import { MutationObserver } from "./observers.js";
 import { Realm } from "./realm.js";
 import type { Behaviour } from "./realm.js";
 import { EventTarget, realmOf } from "./target.js";
@@ -64,6 +69,8 @@ export interface DomEnvironmentOptions {
   readonly budget?: Partial<DomEnvBudget>;
   /** Hears the work this environment does; nothing does by default. */
   readonly meter?: DomEnvMeter;
+  /** What runs observer callbacks and frames; without one they are refused. */
+  readonly scheduler?: DomEnvScheduler;
   /** Told what a listener threw. By default it is rethrown asynchronously. */
   readonly reportError?: (error: unknown) => void;
 }
@@ -86,6 +93,13 @@ export type DomEnvironment = Readonly<typeof ELEMENT_CLASSES> &
     readonly CSSStyleDeclaration: typeof CSSStyleDeclaration;
     readonly getComputedStyle: (element: Element, pseudoElement?: string | null) => CSSStyleDeclaration;
     readonly FormData: typeof FormData;
+    readonly MutationObserver: typeof MutationObserver;
+    readonly navigator: typeof NAVIGATOR;
+    readonly location: typeof LOCATION;
+    readonly devicePixelRatio: number;
+    readonly matchMedia: (query: string) => MediaQueryList;
+    readonly requestAnimationFrame: (callback: (time: number) => void) => number;
+    readonly cancelAnimationFrame: (handle: number) => void;
     /** The `window`'s own listener methods; they need no `this`. */
     readonly addEventListener: (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions) => void;
     readonly removeEventListener: (type: string, callback: EventListenerValue, options?: boolean | ListenerOptions) => void;
@@ -99,6 +113,7 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
   const budget = Object.hasOwn(options, "budget") ? options.budget : undefined;
   const meter = Object.hasOwn(options, "meter") ? options.meter : undefined;
   const report = (Object.hasOwn(options, "reportError") ? options.reportError : undefined) ?? rethrowLater;
+  const scheduler = schedulerOf(Object.hasOwn(options, "scheduler") ? options.scheduler : undefined);
   if (typeof window !== "object" || window === null) throw new TypeError("options.window must be an object");
   if (typeof report !== "function") throw new TypeError("options.reportError must be a function");
 
@@ -134,8 +149,9 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     setInnerHTML,
     style: inlineStyle,
   });
-  const realm = new Realm(createDomEnvBudget(budget), stepOf(meter), window, report, behaviour);
+  const realm = new Realm(createDomEnvBudget(budget), stepOf(meter), window, report, behaviour, scheduler);
   windowTarget = new EventTarget(CONSTRUCT, realm, window);
+  const frames = new AnimationFrames(realm);
   return Object.freeze({
     document: new Document(CONSTRUCT, realm),
     EventTarget,
@@ -144,6 +160,13 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
     Comment,
     CSSStyleDeclaration,
     FormData,
+    MutationObserver,
+    navigator: NAVIGATOR,
+    location: LOCATION,
+    devicePixelRatio: 1,
+    matchMedia: Object.freeze((query: string): MediaQueryList => matchMedia(realm, query)),
+    requestAnimationFrame: Object.freeze((callback: (time: number) => void): number => frames.request(callback)),
+    cancelAnimationFrame: Object.freeze((...handle: [number]): void => frames.cancel(...handle)),
     getComputedStyle: Object.freeze((element: Element, pseudo?: string | null): CSSStyleDeclaration => {
       // This environment's elements only: it is this budget that pays.
       if (typeof element !== "object" || element === null || !isElement(element)) {

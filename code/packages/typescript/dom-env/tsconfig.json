@@ -13,5 +13,5 @@
     "declaration": true,
     "noEmitOnError": true
   },
-  "files": ["src/index.ts", "src/errors.ts", "src/later.ts", "src/meter.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/realm.ts", "src/events.ts", "src/target.ts", "src/handlers.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/values.ts", "src/selector-parse.ts", "src/selectors.ts", "src/style.ts", "src/styles.ts", "src/markup-allow.ts", "src/markup-parse.ts", "src/markup.ts", "src/radios.ts", "src/controls.ts", "src/forms.ts", "src/formdata.ts", "src/registry.ts", "src/activation.ts", "src/dispatch.ts", "src/focus.ts", "src/document.ts", "src/environment.ts"]
+  "files": ["src/index.ts", "src/errors.ts", "src/meter.ts", "src/budget.ts", "src/names.ts", "src/lists.ts", "src/realm.ts", "src/events.ts", "src/target.ts", "src/handlers.ts", "src/node.ts", "src/attributes.ts", "src/element.ts", "src/values.ts", "src/selector-parse.ts", "src/selectors.ts", "src/scheduler.ts", "src/observers.ts", "src/window.ts", "src/style.ts", "src/styles.ts", "src/markup-allow.ts", "src/markup-parse.ts", "src/markup.ts", "src/radios.ts", "src/controls.ts", "src/forms.ts", "src/formdata.ts", "src/registry.ts", "src/activation.ts", "src/dispatch.ts", "src/focus.ts", "src/document.ts", "src/environment.ts"]
 }

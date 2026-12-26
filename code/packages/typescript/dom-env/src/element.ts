@@ -15,7 +15,7 @@
 import { AttributeStore, createTokenList } from "./attributes.js";
 import type { Attr, DOMTokenList, NamedNodeMap } from "./attributes.js";
 import type { EventHandler } from "./handlers.js";
-import { asciiUpper, requireArgument } from "./names.js";
+import { asciiUpper, parseInteger, requireArgument } from "./names.js";
 import { budgetOf, charge, CONSTRUCT, Node, work } from "./node.js";
 import type { NodeList } from "./node.js";
 import type { CSSStyleDeclaration } from "./style.js";
@@ -88,8 +88,12 @@ export class Element extends Node {
       (name, old) => {
         if (name === "class") this.#classList?.forget();
         realm.behaviour.attributeChanged(realm, this, name, old);
+        realm.mutations.attributes(this, name, old);
       },
-      (name, data) => realm.behaviour.attributeChanging(realm, this, name, data),
+      (name, data) => {
+        realm.mutations.room(this);
+        realm.behaviour.attributeChanging(realm, this, name, data);
+      },
     );
   }
 
@@ -202,6 +206,12 @@ export class Element extends Node {
     this.setAttribute("class", value);
   }
 
+  /** There is no layout (BR05 §3): geometry reads as zero. */
+  get clientWidth(): number {
+    this.#localName;
+    return 0;
+  }
+
   get classList(): DOMTokenList {
     this.#classList ??= createTokenList(
       Object.freeze({
@@ -266,7 +276,52 @@ export class SVGElement extends Element {
   }
 }
 export class HTMLAnchorElement extends HTMLElement {}
-export class HTMLCanvasElement extends HTMLElement {}
+/**
+ * A canvas that draws nothing: `getContext` is `null`, as in jsdom without its
+ * canvas package. A component that draws takes a context as a parameter
+ * (BR05 §7.5). `width` and `height` are its attributes.
+ */
+export class HTMLCanvasElement extends HTMLElement {
+  readonly #canvas = true;
+
+  getContext(contextId: string): null {
+    this.#canvas;
+    requireArgument(arguments.length, "getContext");
+    `${contextId}`;
+    return null;
+  }
+
+  get width(): number {
+    this.#canvas;
+    return dimension(this, "width", 300);
+  }
+
+  set width(value: number) {
+    this.#canvas;
+    setDimension(this, "width", value, 300);
+  }
+
+  get height(): number {
+    this.#canvas;
+    return dimension(this, "height", 150);
+  }
+
+  set height(value: number) {
+    this.#canvas;
+    setDimension(this, "height", value, 150);
+  }
+}
+
+/** A canvas side, by the HTML rules for a non-negative integer. */
+function dimension(element: Element, name: string, fallback: number): number {
+  const read = parseInteger(attributeOf(element, name) ?? "");
+  return read === null || read < 0 ? fallback : read;
+}
+
+function setDimension(element: Element, name: string, value: unknown, fallback: number): void {
+  const side = Number(value) >>> 0;
+  setAttributeOf(element, name, String(side > 0x7fffffff ? fallback : side));
+}
 export class HTMLLabelElement extends HTMLElement {}
 export class HTMLStyleElement extends HTMLElement {}
 
@@ -281,4 +336,4 @@ export class HTMLIFrameElement extends HTMLElement {
   }
 }
 
-for (const helper of [localNameOf, isHTML, isElement, tagOf, attributeOf, attributesOf, setAttributeOf, namespaceOf, documentOf, attributeCount]) Object.freeze(helper);
+for (const helper of [localNameOf, isHTML, isElement, tagOf, attributeOf, attributesOf, setAttributeOf, namespaceOf, documentOf, attributeCount, dimension, setDimension]) Object.freeze(helper);

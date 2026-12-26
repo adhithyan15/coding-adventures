@@ -9,7 +9,6 @@
  * | {@link DomBudgetError} | a {@link DomEnvBudget} limit would be passed | 400, 674, 770 |
  * | {@link DomRefusedError} | something dom-env refuses on principle, such as a `script` element | 79, 94 |
  * | {@link DomError} | what a browser reports as a `DOMException` | 20 |
- * | {@link DomNotImplementedError} | a member a later BR05 slice delivers | |
  *
  * Messages name the rule or the limit, never the hostile input, so an error
  * that reaches a log cannot carry a payload into it (CWE-117).
@@ -68,16 +67,8 @@ export class DomSyntaxError extends DomError {
   }
 }
 
-/** A member that belongs to a later slice of BR05 §9, named by its number. */
-export class DomNotImplementedError extends Error {
-  constructor(member: string, slice: number) {
-    super(`${member} is not implemented in dom-env slice ${slice}`);
-    this.name = "DomNotImplementedError";
-  }
-}
-
 // Exported classes and prototypes are frozen by their owner (CWE-471, CWE-1321).
-for (const exported of [DomBudgetError, DomRefusedError, DomError, DomSyntaxError, DomNotImplementedError]) {
+for (const exported of [DomBudgetError, DomRefusedError, DomError, DomSyntaxError]) {
   Object.freeze(exported.prototype);
   Object.freeze(exported);
 }

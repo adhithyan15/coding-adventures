@@ -1,7 +1,7 @@
 /**
  * # Which class each element gets
  *
- * Every element class, the reservations for members of later slices, and what
+ * Every element class, and what
  * each HTML and SVG element shares: focus and the `on…` handlers. It
  * sits above `element.ts` and `controls.ts`, so neither imports the other back.
  */
@@ -24,7 +24,6 @@ import {
   SVGElement,
 } from "./element.js";
 import { installHandlers } from "./handlers.js";
-import { reserve } from "./later.js";
 import { realmOf } from "./target.js";
 
 /** Every element class, under the name it has on a browser's `window`. */
@@ -66,11 +65,6 @@ const BY_TAG: ReadonlyMap<string, typeof HTMLElement> = new Map<string, typeof H
 export function htmlClassFor(localName: string): typeof HTMLElement {
   return BY_TAG.get(localName) ?? HTMLElement;
 }
-
-// ── Reserved for later slices (see `later.ts`) ─────────────────────────────
-
-reserve(Element.prototype, 7, ["clientWidth"]);
-reserve(HTMLCanvasElement.prototype, 7, ["getContext", "width", "height"]);
 
 // What HTML and SVG elements share in a browser.
 for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) {

@@ -55,6 +55,7 @@ import { CONSTRUCT, EventTarget, realmOf, sweep } from "./target.js";
 import type { Tally } from "./target.js";
 import type { DomEnvBudget } from "./budget.js";
 import type { Realm } from "./realm.js";
+import type { Watcher } from "./observers.js";
 import { LiveList, makeLive } from "./lists.js";
 import { utf8LengthUpTo, withinBytes } from "./names.js";
 
@@ -81,7 +82,7 @@ export let roomFor: (node: Node, delta: number) => void;
 /** Report work to the meter of a node's environment (see `meter.ts`). */
 export let work: (node: Node, amount: number) => void;
 /** Remove every child of a node. */
-let removeAllChildren: (node: Node) => void;
+let removeAllChildren: (node: Node) => Node[];
 /** A comment's data, or `null` if the node is not a comment. */
 export let commentOf: (node: Node) => string | null;
 /** The nodes from the root down to this one, itself included. */
@@ -113,6 +114,9 @@ export let markFormPart: (node: Node, part: "input" | "option" | "select" | "for
 export let markedInputs: (node: Node) => number;
 /** A number that changes whenever anything is linked or unlinked below. */
 export let versionOf: (node: Node) => number;
+/** The observers of this node, `null` if none; `undefined` if not a node. */
+export let watchersOf: (node: Node) => readonly Watcher[] | null | undefined;
+export let setWatchers: (node: Node, watchers: readonly Watcher[] | null) => void;
 
 export class Node extends EventTarget {
   readonly #type: NodeType;
@@ -153,8 +157,13 @@ export class Node extends EventTarget {
   /** Levels in this subtree when last measured; 0 once anything below changes. */
   #height = 0;
   #list: NodeList | null = null;
+  #watchers: readonly Watcher[] | null = null;
 
   static {
+    watchersOf = (node) => (#watchers in node ? node.#watchers : undefined);
+    setWatchers = (node, watchers) => {
+      node.#watchers = watchers;
+    };
     following = (node, root) => {
       if (node.#first !== null) return node.#first;
       for (let at: Node | null = node; at !== null && at !== root; at = at.#parent) {
@@ -231,9 +240,10 @@ export class Node extends EventTarget {
         target.#formsMatter(target, root) ||
         target.#formsMatter(source, root);
       if (settles) realm.ready();
+      realm.mutations.room(target);
       // From here nothing refuses: not once half way.
       realm.finishing(() => {
-        removeAllChildren(target);
+        const gone = removeAllChildren(target);
         const arrived: Node[] = [];
         while (source.#first !== null) {
           const child = source.#first;
@@ -241,6 +251,7 @@ export class Node extends EventTarget {
           target.#attach(child, null);
           arrived.push(child);
         }
+        realm.mutations.childList(target, arrived, gone, null, null);
         // Together: settling after each would survey the tree for each.
         const controls = arrived.filter((child) => child.#inputs + child.#options > 0);
         if (controls.length > 0) realm.behaviour.inserted(realm, controls);
@@ -251,17 +262,20 @@ export class Node extends EventTarget {
       const root = Node.#rootOf(node);
       // Not once half way, nor once the task is spent.
       if (node.#options > 0 || node.#formsMatter(node, root)) node.#realm.ready();
-      node.#realm.finishing(() => {
+      return node.#realm.finishing(() => {
         const withForms: Node[] = [];
+        const gone: Node[] = [];
         const options = node.#options;
         while (node.#first !== null) {
           const child = node.#first;
           node.#detach(child, false);
+          gone.push(child);
           if (child.#forms > 0) withForms.push(child);
         }
         // Once for them all: settling after each would cost their square.
         if (options > 0) node.#realm.behaviour.removed(node.#realm, node);
         node.#noteForms(withForms, root);
+        return gone;
       });
     };
   }
@@ -444,8 +458,11 @@ export class Node extends EventTarget {
     const root = Node.#rootOf(this);
     // The select settles after, and so may the radios that name a form.
     if (node.#options > 0 || this.#formsMatter(node, root)) this.#realm.ready();
+    this.#realm.mutations.room(this);
     this.#realm.finishing(() => {
+      const { previousSibling, nextSibling } = node;
       this.#detach(node);
+      this.#realm.mutations.childList(this, [], [node], previousSibling, nextSibling);
       this.#noteForms([node], root);
     });
     return child;
@@ -508,14 +525,23 @@ export class Node extends EventTarget {
       this.#formsMatter(child, root) ||
       this.#formsMatter(child, Node.#rootOf(child));
     if (settles) this.#realm.ready();
+    this.#realm.mutations.room(this);
+    if (child.#parent !== null) this.#realm.mutations.room(child.#parent);
 
     // Inserting a node before itself means "leave it where it is".
     const next = before === child ? child.#next : before;
     this.#realm.finishing(() => {
       // Settled after the attach, so that a move within a tree changes nothing.
       const from = child.#parent === null ? null : Node.#rootOf(child);
-      if (child.#parent !== null) child.#parent.#detach(child);
+      const left = child.#parent;
+      if (left !== null) {
+        const previous = child.#previous;
+        const after = child.#next;
+        left.#detach(child);
+        this.#realm.mutations.childList(left, [], [child], previous, after);
+      }
       this.#attach(child, next);
+      this.#realm.mutations.childList(this, [child], [], child.#previous, child.#next);
       if (child.#inputs + child.#options > 0) this.#realm.behaviour.inserted(this.#realm, [child]);
       this.#noteForms([child], root);
       if (from !== null && from !== root) this.#noteForms([child], from);
@@ -729,9 +755,11 @@ export class Node extends EventTarget {
         throw new DomBudgetError("maxTreeBytes", maxTreeBytes);
       }
     }
+    this.#realm.mutations.room(this);
     this.#realm.finishing(() => {
-      removeAllChildren(this);
+      const gone = removeAllChildren(this);
       if (text !== null) this.#attach(text, null);
+      this.#realm.mutations.childList(this, text === null ? [] : [text], gone, null, null);
     });
   }
 }
@@ -755,8 +783,13 @@ export class CharacterData extends Node {
     const budget = budgetOf(this);
     withinBytes(data, budget, "maxTextBytes");
     const bytes = (text: string): number => utf8LengthUpTo(text, budget.maxTextBytes);
-    charge(this, bytes(data) - bytes(this.#data));
+    const { mutations } = realmOf(this);
+    mutations.room(this);
+    const old = this.#data;
+    charge(this, bytes(data) - bytes(old));
     this.#data = data;
+    // The constructor writes too, to a node nothing can be watching yet.
+    mutations.characterData(this, old);
   }
 
   get data(): string {

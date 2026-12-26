@@ -65,3 +65,13 @@ export function nest(made: DomEnvironment): { div: HTMLElement; p: HTMLElement; 
   button.setAttribute("type", "button");
   return { div, p, button };
 }
+
+/** What `run` threw, or `undefined`. */
+export function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}

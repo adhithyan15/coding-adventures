@@ -131,3 +131,23 @@ export function requireArgument(given: number, operation: string): void {
   if (given === 0) throw new TypeError(`dom-env ${operation}: an argument is required`);
 }
 Object.freeze(requireArgument);
+
+/**
+ * The HTML rules for parsing an integer: ASCII whitespace, a sign, digits, and
+ * whatever follows is ignored. `null` if there are no digits or the result is
+ * outside 32 bits. A plain loop, no regular expression (CWE-1333).
+ */
+export function parseInteger(value: string): number | null {
+  let i = 0;
+  while (i < value.length && " \t\n\f\r".includes(value[i])) i++;
+  const sign = value[i] === "-" ? -1 : 1;
+  if (value[i] === "-" || value[i] === "+") i++;
+  let digits = 0;
+  let result = 0;
+  for (; value[i] >= "0" && value[i] <= "9" && result <= 0x80000000; i++, digits++) {
+    result = result * 10 + (value.charCodeAt(i) - 48);
+  }
+  const signed = sign * result;
+  return digits > 0 && signed >= -0x80000000 && signed <= 0x7fffffff ? signed + 0 : null;
+}
+Object.freeze(parseInteger);

@@ -3,7 +3,6 @@ import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   createDomEnvironment,
   DomError,
-  DomNotImplementedError,
   HTML_NAMESPACE,
   SVG_NAMESPACE,
 } from "../src/index.js";
@@ -140,38 +139,7 @@ describe("elements", () => {
   });
 });
 
-describe("members of later slices", () => {
-  /** Read and write `member`; both must name the slice that owns it. */
-  function refuses(node: object, member: string, slice: number): void {
-    const bag = node as Record<string, unknown>;
-    const message = `${member} is not implemented in dom-env slice ${slice}`;
-    expect(() => bag[member]).toThrow(message);
-    expect(() => {
-      bag[member] = "x";
-    }).toThrow(message);
-    expect(() => {
-      bag[member] = "x";
-    }).toThrow(DomNotImplementedError);
-    expect(Object.hasOwn(node, member)).toBe(false);
-  }
-
-  it("throw on read and on write, naming their slice", () => {
-    const { document } = env();
-    const make = (tag: string): object => document.createElement(tag);
-    const table: [object, number, string[]][] = [
-      [make("div"), 7, ["clientWidth"]],
-      [make("canvas"), 7, ["getContext", "width", "height"]],
-    ];
-    for (const [node, slice, members] of table) for (const member of members) refuses(node, member, slice);
-  });
-
-  it("assigning canvas.width throws instead of storing a silent expando", () => {
-    const canvas = env().document.createElement("canvas") as unknown as { width: number };
-    expect(() => {
-      canvas.width = 1;
-    }).toThrow("width is not implemented in dom-env slice 7");
-  });
-
+describe("expandos", () => {
   it("leaves React's expandos working on every kind of node", () => {
     const { document } = env();
     const nodes = [document, document.createTextNode("t"), document.createElement("input"), document.body!];
