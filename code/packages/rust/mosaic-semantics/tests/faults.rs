@@ -233,7 +233,7 @@ fn hostile_names_are_refused_without_being_echoed() {
     let cases = [
         ("", TextError::Empty),
         ("   ", TextError::Invisible),
-        ("\u{200B}\u{FEFF}", TextError::Invisible),
+        ("\u{200B}\u{FEFF}", TextError::Forbidden { at: 0 }),
         ("ok\nnot ok 2 - forged", TextError::Forbidden { at: 2 }),
         ("a\u{1B}[2J", TextError::Forbidden { at: 1 }),
         ("pay \u{202E}01$", TextError::Forbidden { at: 4 }),
@@ -448,7 +448,6 @@ fn unspeakable_names_are_refused() {
         "\u{0301}",
         "\u{0301}\u{20DD}",
         "\u{0E31}",
-        "\u{13430}\u{1343F}",
         "\u{16FE4}",
         "\u{1D159}",
         "\u{E000}",
@@ -648,6 +647,71 @@ fn hidden_text_cannot_ride_in_a_name() {
         "\u{FFF9}x\u{FFFA}y\u{FFFB}",
     ] {
         let name = format!("Save{tail}");
+        assert_eq!(slot.name(&name, Origin::Remote).err(), refused, "{name:?}");
+    }
+}
+
+/// The joiners ZWNJ and ZWJ spell Persian and Indic words and build emoji, so
+/// they are allowed, but only with something visible on each side.
+#[test]
+fn joiners_are_allowed_only_inside_a_name() {
+    let slot = NameSlot::declare("subject");
+    for name in [
+        // Persian "I want", written with ZWNJ.
+        "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}",
+        // A family: man, ZWJ, woman, ZWJ, girl.
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+        // Heart on fire: the joiner follows a variation selector.
+        "\u{2764}\u{FE0F}\u{200D}\u{1F525}",
+        // Devanagari: the joiner follows a virama.
+        "\u{0915}\u{094D}\u{200D}\u{0937}",
+    ] {
+        assert!(slot.name(name, Origin::User).is_ok(), "{name:?}");
+    }
+    for (name, at) in [
+        ("\u{200D}Save", 0),
+        ("\u{200C}Save", 0),
+        ("Save\u{200D}", 4),
+        ("Save\u{200C}", 4),
+        ("Sa\u{200D}\u{200D}ve", 2),
+        ("Sa\u{200C}\u{200D}ve", 2),
+        ("Sa \u{200C}ve", 3),
+        ("Sa\u{200C} ve", 2),
+        ("\u{0301}\u{200D}a", 2),
+        ("a\u{200D}\u{0301}", 1),
+    ] {
+        let refused = Some(TextError::Forbidden { at });
+        assert_eq!(slot.name(name, Origin::Remote).err(), refused, "{name:?}");
+    }
+}
+
+/// Every other format character (Unicode Cf) is refused, so two names that
+/// look alike cannot differ by one.
+#[test]
+fn format_characters_are_refused_in_names() {
+    let slot = NameSlot::declare("subject");
+    for c in [
+        '\u{AD}',
+        '\u{600}',
+        '\u{605}',
+        '\u{6DD}',
+        '\u{70F}',
+        '\u{890}',
+        '\u{8E2}',
+        '\u{180E}',
+        '\u{200B}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{FEFF}',
+        '\u{110BD}',
+        '\u{110CD}',
+        '\u{13430}',
+        '\u{1BCA0}',
+        '\u{1D173}',
+        '\u{E0001}',
+    ] {
+        let name = format!("Sa{c}ve");
+        let refused = Some(TextError::Forbidden { at: 2 });
         assert_eq!(slot.name(&name, Origin::Remote).err(), refused, "{name:?}");
     }
 }
