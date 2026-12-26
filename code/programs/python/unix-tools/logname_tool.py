@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -60,13 +61,18 @@ SPEC_FILE = str(Path(__file__).parent / "logname.json")
 # ---------------------------------------------------------------------------
 
 
-def get_login_name() -> str:
+def get_login_name(getlogin: Callable[[], str] | None = None) -> str:
     """Return the login name of the current user.
 
     This calls ``os.getlogin()`` to find who originally logged in.
     Unlike ``getpass.getuser()`` (used by ``whoami``), this does NOT
     fall back to environment variables — it queries the system's login
     records directly.
+
+    Args:
+        getlogin: The login-record query to use. ``None`` means the real
+                  host, ``os.getlogin``. Tests inject a fake here, which is
+                  how they reach the "no terminal" failure on any machine.
 
     Returns:
         The login name as a string.
@@ -76,18 +82,28 @@ def get_login_name() -> str:
                  there is no controlling terminal (cron jobs, Docker
                  containers, CI pipelines, etc.).
     """
-    return os.getlogin()
+    return (getlogin or os.getlogin)()
 
 
-def main() -> None:
-    """Entry point: parse args via CLI Builder, then print the login name."""
+def main(
+    argv: list[str] | None = None,
+    *,
+    getlogin: Callable[[], str] | None = None,
+) -> None:
+    """Entry point: parse args via CLI Builder, then print the login name.
+
+    Args:
+        argv: The full argument vector, program name first. ``None`` means
+              the process's own ``sys.argv``.
+        getlogin: Passed to :func:`get_login_name`.
+    """
     # Import CLI Builder. This import will fail if the package is not
     # installed — see the BUILD file for how dependencies are set up.
     from cli_builder import HelpResult, ParseErrors, Parser, ParseResult, VersionResult
 
     # --- Step 1: Parse arguments -------------------------------------------
     try:
-        result = Parser(SPEC_FILE, sys.argv).parse()
+        result = Parser(SPEC_FILE, sys.argv if argv is None else argv).parse()
     except ParseErrors as exc:
         for error in exc.errors:
             print(f"logname: {error.message}", file=sys.stderr)
@@ -108,7 +124,7 @@ def main() -> None:
     assert isinstance(result, ParseResult)
 
     try:
-        login_name = get_login_name()
+        login_name = get_login_name(getlogin)
         print(login_name)
     except OSError:
         print("logname: no login name", file=sys.stderr)

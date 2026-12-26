@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import getpass
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -61,7 +62,7 @@ SPEC_FILE = str(Path(__file__).parent / "whoami.json")
 # ---------------------------------------------------------------------------
 
 
-def get_effective_username() -> str:
+def get_effective_username(getuser: Callable[[], str] | None = None) -> str:
     """Return the effective username of the current process.
 
     We use ``getpass.getuser()`` which tries multiple strategies:
@@ -76,24 +77,38 @@ def get_effective_username() -> str:
     environments without a controlling terminal (like cron jobs, Docker
     containers, or CI pipelines).
 
+    Args:
+        getuser: The user-name lookup to use. ``None`` means the real host,
+                 ``getpass.getuser``. Tests inject a fake here.
+
     Returns:
         The effective username as a string.
 
     Raises:
         OSError: If no method can determine the username (very rare).
     """
-    return getpass.getuser()
+    return (getuser or getpass.getuser)()
 
 
-def main() -> None:
-    """Entry point: parse args via CLI Builder, then print the username."""
+def main(
+    argv: list[str] | None = None,
+    *,
+    getuser: Callable[[], str] | None = None,
+) -> None:
+    """Entry point: parse args via CLI Builder, then print the username.
+
+    Args:
+        argv: The full argument vector, program name first. ``None`` means
+              the process's own ``sys.argv``.
+        getuser: Passed to :func:`get_effective_username`.
+    """
     # Import CLI Builder. This import will fail if the package is not
     # installed — see the BUILD file for how dependencies are set up.
     from cli_builder import HelpResult, ParseErrors, Parser, ParseResult, VersionResult
 
     # --- Step 1: Parse arguments -------------------------------------------
     try:
-        result = Parser(SPEC_FILE, sys.argv).parse()
+        result = Parser(SPEC_FILE, sys.argv if argv is None else argv).parse()
     except ParseErrors as exc:
         for error in exc.errors:
             print(f"whoami: {error.message}", file=sys.stderr)
@@ -112,7 +127,7 @@ def main() -> None:
     # Print the effective username. That's it — this is one of the simplest
     # possible Unix tools.
     assert isinstance(result, ParseResult)
-    print(get_effective_username())
+    print(get_effective_username(getuser))
 
 
 if __name__ == "__main__":

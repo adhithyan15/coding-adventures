@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 721,
+    "tracked-follow-up": 709,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -3837,48 +3837,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/python/unix-tools/tests/test_logname.py::PY1",
-      "count": 6,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_logname.py::PY2",
-      "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_logname.py::PY3",
-      "count": 6,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_nproc.py::PY1",
-      "count": 6,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_nproc.py::PY2",
-      "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_nproc.py::PY3",
-      "count": 6,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/python/unix-tools/tests/test_printenv.py::PY3",
       "count": 6,
       "category": "tracked-follow-up",
@@ -3907,27 +3865,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/python/unix-tools/tests/test_tty.py::PY1",
-      "count": 12,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_tty.py::PY2",
-      "count": 9,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_tty.py::PY3",
-      "count": 12,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/python/unix-tools/tests/test_wc.py::PY1",
       "count": 2,
       "category": "tracked-follow-up",
@@ -3937,27 +3874,6 @@
     {
       "key": "code/programs/python/unix-tools/tests/test_wc.py::PY3",
       "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_whoami.py::PY1",
-      "count": 4,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_whoami.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/unix-tools/tests/test_whoami.py::PY3",
-      "count": 4,
       "category": "tracked-follow-up",
       "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
       "reference": "unfiled"

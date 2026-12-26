@@ -51,6 +51,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Locate the JSON spec file.
@@ -67,7 +68,7 @@ SPEC_FILE = str(Path(__file__).parent / "nproc.json")
 # ---------------------------------------------------------------------------
 
 
-def get_available_cpus() -> int:
+def get_available_cpus(host: Any = None) -> int:  # noqa: ANN401
     """Return the number of CPUs available to the current process.
 
     On Linux, we use ``os.sched_getaffinity(0)`` which respects CPU
@@ -80,19 +81,26 @@ def get_available_cpus() -> int:
     If even ``os.cpu_count()`` returns ``None`` (which would be very
     unusual), we return 1 as a safe default.
 
+    Args:
+        host: The object that answers CPU questions: it has ``cpu_count()``
+              and, on Linux, ``sched_getaffinity(pid)``. ``None`` means the
+              real ``os`` module. A test passes a fake, so both branches
+              below can be exercised on any platform.
+
     Returns:
         The number of available CPUs, always >= 1.
     """
     # Try the Linux-specific affinity API first.
-    if hasattr(os, "sched_getaffinity"):
-        return len(os.sched_getaffinity(0))
+    host = os if host is None else host
+    if hasattr(host, "sched_getaffinity"):
+        return len(host.sched_getaffinity(0))
 
     # Fall back to os.cpu_count() on macOS and other platforms.
-    count = os.cpu_count()
+    count = host.cpu_count()
     return count if count is not None else 1
 
 
-def get_installed_cpus() -> int:
+def get_installed_cpus(host: Any = None) -> int:  # noqa: ANN401
     """Return the total number of installed CPUs.
 
     This ignores any affinity restrictions and reports the full number
@@ -103,10 +111,13 @@ def get_installed_cpus() -> int:
     of logical processors. If it returns ``None`` (very rare — only on
     exotic platforms), we default to 1.
 
+    Args:
+        host: As for :func:`get_available_cpus`.
+
     Returns:
         The number of installed CPUs, always >= 1.
     """
-    count = os.cpu_count()
+    count = (os if host is None else host).cpu_count()
     return count if count is not None else 1
 
 
@@ -136,15 +147,21 @@ def apply_ignore(cpu_count: int, ignore: int) -> int:
     return max(1, cpu_count - ignore)
 
 
-def main() -> None:
-    """Entry point: parse args via CLI Builder, then print CPU count."""
+def main(argv: list[str] | None = None, *, host: Any = None) -> None:  # noqa: ANN401
+    """Entry point: parse args via CLI Builder, then print CPU count.
+
+    Args:
+        argv: The full argument vector, program name first. ``None`` means
+              the process's own ``sys.argv``.
+        host: Passed to the two CPU-counting functions.
+    """
     # Import CLI Builder. This import will fail if the package is not
     # installed — see the BUILD file for how dependencies are set up.
     from cli_builder import HelpResult, ParseErrors, Parser, ParseResult, VersionResult
 
     # --- Step 1: Parse arguments -------------------------------------------
     try:
-        result = Parser(SPEC_FILE, sys.argv).parse()
+        result = Parser(SPEC_FILE, sys.argv if argv is None else argv).parse()
     except ParseErrors as exc:
         for error in exc.errors:
             print(f"nproc: {error.message}", file=sys.stderr)
@@ -165,7 +182,7 @@ def main() -> None:
     # Determine whether to count all installed CPUs or just available ones.
     use_all = result.flags.get("all", False)
 
-    count = get_installed_cpus() if use_all else get_available_cpus()
+    count = get_installed_cpus(host) if use_all else get_available_cpus(host)
 
     # Apply the --ignore flag if present.
     ignore = result.flags.get("ignore", 0)

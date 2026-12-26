@@ -13,11 +13,9 @@ These tests exercise:
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 from _harness import CaptureFixture
 
@@ -26,6 +24,31 @@ SPEC_FILE = str(Path(__file__).parent.parent / "nproc.json")
 
 # Add the tool directory to sys.path for imports.
 sys.path.insert(0, str(Path(__file__).parent.parent))
+
+
+# ---------------------------------------------------------------------------
+# Fake CPU hosts
+# ---------------------------------------------------------------------------
+# A host is anything with ``cpu_count()``. A Linux host also has
+# ``sched_getaffinity``; a macOS host does not. Two small classes let one
+# machine test both, including the "the OS does not know" answer (None).
+
+
+class _MacHost:
+    def __init__(self, count: int | None) -> None:
+        self._count = count
+
+    def cpu_count(self) -> int | None:
+        return self._count
+
+
+class _LinuxHost(_MacHost):
+    def __init__(self, count: int | None, affinity: set[int]) -> None:
+        super().__init__(count)
+        self._affinity = affinity
+
+    def sched_getaffinity(self, _pid: int) -> set[int]:
+        return self._affinity
 
 
 # ---------------------------------------------------------------------------
@@ -105,21 +128,22 @@ class TestGetAvailableCpus:
         assert result >= 1
 
     def test_fallback_when_cpu_count_none(self) -> None:
-        """When os.cpu_count() returns None, should return 1."""
+        """When the host's cpu_count() returns None, should return 1."""
         from nproc_tool import get_available_cpus
 
-        # Only test fallback on platforms without sched_getaffinity
-        if not hasattr(os, "sched_getaffinity"):
-            with patch("nproc_tool.os.cpu_count", return_value=None):
-                assert get_available_cpus() == 1
+        assert get_available_cpus(_MacHost(None)) == 1
 
     def test_uses_cpu_count_on_macos(self) -> None:
-        """On macOS (no sched_getaffinity), falls back to os.cpu_count()."""
+        """Without sched_getaffinity, falls back to cpu_count()."""
         from nproc_tool import get_available_cpus
 
-        if not hasattr(os, "sched_getaffinity"):
-            with patch("nproc_tool.os.cpu_count", return_value=4):
-                assert get_available_cpus() == 4
+        assert get_available_cpus(_MacHost(4)) == 4
+
+    def test_prefers_affinity_over_cpu_count(self) -> None:
+        """A restricted affinity mask wins over the installed count."""
+        from nproc_tool import get_available_cpus
+
+        assert get_available_cpus(_LinuxHost(16, {0, 1})) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -140,14 +164,12 @@ class TestGetInstalledCpus:
     def test_fallback_when_none(self) -> None:
         from nproc_tool import get_installed_cpus
 
-        with patch("nproc_tool.os.cpu_count", return_value=None):
-            assert get_installed_cpus() == 1
+        assert get_installed_cpus(_MacHost(None)) == 1
 
     def test_returns_count(self) -> None:
         from nproc_tool import get_installed_cpus
 
-        with patch("nproc_tool.os.cpu_count", return_value=16):
-            assert get_installed_cpus() == 16
+        assert get_installed_cpus(_MacHost(16)) == 16
 
 
 # ---------------------------------------------------------------------------
@@ -161,14 +183,7 @@ class TestMain:
     def test_default_prints_number(self, capsys: CaptureFixture[str]) -> None:
         from nproc_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["nproc"]
-            main()
-        except SystemExit:
-            pass
-        finally:
-            sys.argv = old_argv
+        main(["nproc"])
         captured = capsys.readouterr()
         count = int(captured.out.strip())
         assert count >= 1
@@ -176,14 +191,7 @@ class TestMain:
     def test_all_flag(self, capsys: CaptureFixture[str]) -> None:
         from nproc_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["nproc", "--all"]
-            main()
-        except SystemExit:
-            pass
-        finally:
-            sys.argv = old_argv
+        main(["nproc", "--all"])
         captured = capsys.readouterr()
         count = int(captured.out.strip())
         assert count >= 1
@@ -191,14 +199,7 @@ class TestMain:
     def test_ignore_flag(self, capsys: CaptureFixture[str]) -> None:
         from nproc_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["nproc", "--ignore", "1"]
-            main()
-        except SystemExit:
-            pass
-        finally:
-            sys.argv = old_argv
+        main(["nproc", "--ignore", "1"])
         captured = capsys.readouterr()
         count = int(captured.out.strip())
         assert count >= 1

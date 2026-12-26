@@ -13,9 +13,9 @@ These tests exercise:
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 from _harness import CaptureFixture, raises
 
@@ -24,6 +24,26 @@ SPEC_FILE = str(Path(__file__).parent.parent / "tty.json")
 
 # Add the tool directory to sys.path for imports.
 sys.path.insert(0, str(Path(__file__).parent.parent))
+
+
+# ---------------------------------------------------------------------------
+# Fake terminal queries
+# ---------------------------------------------------------------------------
+
+
+def _terminal(path: str) -> Callable[[int], str]:
+    """A host where file descriptor 0 is the terminal at ``path``."""
+
+    def ttyname(fd: int) -> str:
+        assert fd == 0, "tty must ask about standard input"
+        return path
+
+    return ttyname
+
+
+def _not_a_tty(_fd: int) -> str:
+    """A host where standard input is a pipe or a file."""
+    raise OSError("not a tty")
 
 
 # ---------------------------------------------------------------------------
@@ -56,24 +76,21 @@ class TestGetTtyName:
         """When os.ttyname raises OSError, get_tty_name returns None."""
         from tty_tool import get_tty_name
 
-        with patch("tty_tool.os.ttyname", side_effect=OSError("not a tty")):
-            assert get_tty_name() is None
+        assert get_tty_name(_not_a_tty) is None
 
     def test_returns_path_when_tty(self) -> None:
         """When os.ttyname succeeds, get_tty_name returns the path."""
         from tty_tool import get_tty_name
 
-        with patch("tty_tool.os.ttyname", return_value="/dev/ttys003"):
-            assert get_tty_name() == "/dev/ttys003"
+        assert get_tty_name(_terminal("/dev/ttys003")) == "/dev/ttys003"
 
     def test_returns_absolute_path_when_tty(self) -> None:
         """The returned path should be absolute (starts with /)."""
         from tty_tool import get_tty_name
 
-        with patch("tty_tool.os.ttyname", return_value="/dev/pts/0"):
-            result = get_tty_name()
-            assert result is not None
-            assert result.startswith("/")
+        result = get_tty_name(_terminal("/dev/pts/0"))
+        assert result is not None
+        assert result.startswith("/")
 
 
 # ---------------------------------------------------------------------------
@@ -87,45 +104,27 @@ class TestMainWithTty:
     def test_prints_tty_name(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tty"]
-            with patch("tty_tool.get_tty_name", return_value="/dev/ttys003"):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 0
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["tty"], ttyname=_terminal("/dev/ttys003"))
+        assert exc_info.value.code == 0
         captured = capsys.readouterr()
         assert captured.out.strip() == "/dev/ttys003"
 
     def test_silent_prints_nothing(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tty", "-s"]
-            with patch("tty_tool.get_tty_name", return_value="/dev/ttys003"):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 0
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["tty", "-s"], ttyname=_terminal("/dev/ttys003"))
+        assert exc_info.value.code == 0
         captured = capsys.readouterr()
         assert captured.out == ""
 
     def test_exit_code_zero(self) -> None:
         from tty_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tty"]
-            with patch("tty_tool.get_tty_name", return_value="/dev/ttys003"):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 0
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["tty"], ttyname=_terminal("/dev/ttys003"))
+        assert exc_info.value.code == 0
 
 
 # ---------------------------------------------------------------------------
@@ -139,45 +138,27 @@ class TestMainWithoutTty:
     def test_prints_not_a_tty(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tty"]
-            with patch("tty_tool.get_tty_name", return_value=None):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 1
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["tty"], ttyname=_not_a_tty)
+        assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert captured.out.strip() == "not a tty"
 
     def test_silent_prints_nothing(self, capsys: CaptureFixture[str]) -> None:
         from tty_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tty", "-s"]
-            with patch("tty_tool.get_tty_name", return_value=None):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 1
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["tty", "-s"], ttyname=_not_a_tty)
+        assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert captured.out == ""
 
     def test_exit_code_one(self) -> None:
         from tty_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["tty"]
-            with patch("tty_tool.get_tty_name", return_value=None):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 1
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["tty"], ttyname=_not_a_tty)
+        assert exc_info.value.code == 1
 
 
 # ---------------------------------------------------------------------------

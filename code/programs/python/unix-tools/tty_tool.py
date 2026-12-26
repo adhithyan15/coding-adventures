@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -73,7 +74,7 @@ SPEC_FILE = str(Path(__file__).parent / "tty.json")
 # ---------------------------------------------------------------------------
 
 
-def get_tty_name() -> str | None:
+def get_tty_name(ttyname: Callable[[int], str] | None = None) -> str | None:
     """Return the terminal device path for stdin, or None if not a tty.
 
     We call ``os.ttyname(0)`` which asks the operating system what
@@ -82,6 +83,11 @@ def get_tty_name() -> str | None:
     - If stdin is a terminal (e.g., ``/dev/ttys003``), we return that path.
     - If stdin is a pipe, file, or socket, ``os.ttyname`` raises ``OSError``
       and we return ``None``.
+
+    Args:
+        ttyname: The terminal query to use. ``None`` means the real host,
+                 ``os.ttyname``. It is looked up at call time because
+                 Windows has no ``os.ttyname`` at all.
 
     Returns:
         The terminal device path as a string, or None if stdin is not
@@ -92,20 +98,30 @@ def get_tty_name() -> str | None:
         If running from a pipe:    None
     """
     try:
-        return os.ttyname(0)
+        return (ttyname or os.ttyname)(0)
     except OSError:
         return None
 
 
-def main() -> None:
-    """Entry point: parse args via CLI Builder, then print the tty name."""
+def main(
+    argv: list[str] | None = None,
+    *,
+    ttyname: Callable[[int], str] | None = None,
+) -> None:
+    """Entry point: parse args via CLI Builder, then print the tty name.
+
+    Args:
+        argv: The full argument vector, program name first. ``None`` means
+              the process's own ``sys.argv``.
+        ttyname: Passed to :func:`get_tty_name`.
+    """
     # Import CLI Builder. This import will fail if the package is not
     # installed — see the BUILD file for how dependencies are set up.
     from cli_builder import HelpResult, ParseErrors, Parser, ParseResult, VersionResult
 
     # --- Step 1: Parse arguments -------------------------------------------
     try:
-        result = Parser(SPEC_FILE, sys.argv).parse()
+        result = Parser(SPEC_FILE, sys.argv if argv is None else argv).parse()
     except ParseErrors as exc:
         for error in exc.errors:
             print(f"tty: {error.message}", file=sys.stderr)
@@ -124,7 +140,7 @@ def main() -> None:
     assert isinstance(result, ParseResult)
 
     silent = result.flags.get("silent", False)
-    tty_name = get_tty_name()
+    tty_name = get_tty_name(ttyname)
 
     if tty_name is not None:
         # stdin IS a terminal.

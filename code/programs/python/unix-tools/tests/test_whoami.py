@@ -15,7 +15,6 @@ import getpass
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 from _harness import CaptureFixture, raises
 
@@ -68,8 +67,17 @@ class TestGetEffectiveUsername:
         """Verify we correctly use getpass.getuser()."""
         from whoami_tool import get_effective_username
 
-        with patch("whoami_tool.getpass.getuser", return_value="testuser"):
-            assert get_effective_username() == "testuser"
+        assert get_effective_username(lambda: "testuser") == "testuser"
+
+    def test_lookup_failure_propagates(self) -> None:
+        """A host that cannot name the user is an error, not an empty name."""
+        from whoami_tool import get_effective_username
+
+        def _no_user() -> str:
+            raise OSError("no user")
+
+        with raises(OSError):
+            get_effective_username(_no_user)
 
 
 # ---------------------------------------------------------------------------
@@ -83,28 +91,14 @@ class TestMain:
     def test_main_prints_username(self, capsys: CaptureFixture[str]) -> None:
         from whoami_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["whoami"]
-            main()
-        except SystemExit:
-            pass
-        finally:
-            sys.argv = old_argv
+        main(["whoami"])
         captured = capsys.readouterr()
         assert len(captured.out.strip()) > 0
 
     def test_main_output_matches(self, capsys: CaptureFixture[str]) -> None:
         from whoami_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["whoami"]
-            main()
-        except SystemExit:
-            pass
-        finally:
-            sys.argv = old_argv
+        main(["whoami"])
         captured = capsys.readouterr()
         assert captured.out.strip() == getpass.getuser()
 

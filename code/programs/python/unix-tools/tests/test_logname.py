@@ -16,7 +16,6 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 from _harness import CaptureFixture, raises
 
@@ -25,6 +24,16 @@ SPEC_FILE = str(Path(__file__).parent.parent / "logname.json")
 
 # Add the tool directory to sys.path for imports.
 sys.path.insert(0, str(Path(__file__).parent.parent))
+
+
+# ---------------------------------------------------------------------------
+# Fault-injecting fake for the host's login records
+# ---------------------------------------------------------------------------
+
+
+def _no_login() -> str:
+    """A login query on a host with no controlling terminal."""
+    raise OSError("no login")
 
 
 # ---------------------------------------------------------------------------
@@ -73,11 +82,8 @@ class TestGetLoginName:
         """When os.getlogin() fails, get_login_name should propagate the error."""
         from logname_tool import get_login_name
 
-        with (
-            patch("logname_tool.os.getlogin", side_effect=OSError("no login")),
-            raises(OSError),
-        ):
-            get_login_name()
+        with raises(OSError):
+            get_login_name(_no_login)
 
 
 # ---------------------------------------------------------------------------
@@ -91,45 +97,25 @@ class TestMain:
     def test_main_success_prints_name(self, capsys: CaptureFixture[str]) -> None:
         from logname_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["logname"]
-            with patch("logname_tool.get_login_name", return_value="alice"):
-                main()
-        except SystemExit:
-            pass
-        finally:
-            sys.argv = old_argv
+        main(["logname"], getlogin=lambda: "alice")
         captured = capsys.readouterr()
         assert captured.out.strip() == "alice"
 
     def test_main_failure_prints_err(self, capsys: CaptureFixture[str]) -> None:
         from logname_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["logname"]
-            with patch("logname_tool.get_login_name", side_effect=OSError("no login")):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 1
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["logname"], getlogin=_no_login)
+        assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert "no login name" in captured.err
 
     def test_main_failure_exit_code(self) -> None:
         from logname_tool import main
 
-        old_argv = sys.argv
-        try:
-            sys.argv = ["logname"]
-            with patch("logname_tool.get_login_name", side_effect=OSError("no login")):
-                with raises(SystemExit) as exc_info:
-                    main()
-                assert exc_info.value.code == 1
-        finally:
-            sys.argv = old_argv
+        with raises(SystemExit) as exc_info:
+            main(["logname"], getlogin=_no_login)
+        assert exc_info.value.code == 1
 
 
 # ---------------------------------------------------------------------------
