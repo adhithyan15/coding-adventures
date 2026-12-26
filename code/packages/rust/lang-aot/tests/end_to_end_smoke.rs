@@ -1027,21 +1027,10 @@ fn basic_fractional_real_arithmetic_executes_in_the_riscv_simulator() {
 //   addi a7, x0, 0       ; 0x0000_0893
 //   ecall                ; 0x0000_0073   (halt)
 //   jal  x0, 0           ; 0x0000_006F   (spin if the ecall returns)
-// main:
-//   addi t0, x0, 42      ; 0x02A0_0293
-//   addi a0, t0, 0       ; 0x0002_8513   (mv a0, t0)
-//   jalr x0, x1, 0       ; 0x0000_8067   (canonical ret)
-//
-// Little-endian on disk:
-//   [0x63, 0x14, 0x01, 0x00,
-//    0x37, 0x01, 0x01, 0x00,
-//    0xEF, 0x00, 0x00, 0x01,
-//    0x93, 0x08, 0x00, 0x00,
-//    0x73, 0x00, 0x00, 0x00,
-//    0x6F, 0x00, 0x00, 0x00,
-//    0x93, 0x02, 0xA0, 0x02,
-//    0x13, 0x85, 0x02, 0x00,
-//    0x67, 0x80, 0x00, 0x00]
+// `main` follows at 0x18.  It keeps every variable in a frame slot (#23340),
+// checks that the frame does not reach into the image, stores 42, reloads it
+// into `a0` and returns.  Its words are pinned in riscv-backend's own tests;
+// here the invariant is the stub, a closing `ret`, and the value 42.
 #[test]
 fn end_to_end_twig_42_emits_riscv32_bin_via_lang_aot() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1054,20 +1043,18 @@ fn end_to_end_twig_42_emits_riscv32_bin_via_lang_aot() {
 
     let bytes = std::fs::read(&bin).expect("read .bin");
     assert_eq!(
-        bytes,
-        vec![
+        bytes[..riscv_backend::ENTRY_STUB_BYTES],
+        [
             0x63, 0x14, 0x01, 0x00, // bne  x2, x0, +8
             0x37, 0x01, 0x01, 0x00, // lui  x2, 0x10
             0xEF, 0x00, 0x00, 0x01, // jal  x1, +16   (main)
             0x93, 0x08, 0x00, 0x00, // addi a7, x0, 0
             0x73, 0x00, 0x00, 0x00, // ecall          (halt)
             0x6F, 0x00, 0x00, 0x00, // jal  x0, 0     (spin)
-            0x93, 0x02, 0xA0, 0x02, // addi t0, x0, 42
-            0x13, 0x85, 0x02, 0x00, // addi a0, t0, 0  (mv a0, t0)
-            0x67, 0x80, 0x00, 0x00, // jalr x0, x1, 0  (ret)
         ],
-        "Twig 42 -> RV32I byte sequence is the migration-pinned regression invariant for Phase 7"
+        "the entry stub is the pinned start of every module image"
     );
+    assert_eq!(bytes[bytes.len() - 4..], [0x67, 0x80, 0x00, 0x00], "main ends in ret");
 
     let run = riscv_backend::run_binary(&bytes, &[])
         .expect("the emitted RV32I binary must execute in the in-tree simulator");
