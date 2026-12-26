@@ -40,8 +40,11 @@ use crate::fence::Lease;
 use crate::record::{state_byte, state_of, Delivery, Envelope, MessageRec, Record, Summary};
 use crate::types::*;
 
-/// Test-only switches, each reintroducing one bug. Production always uses
-/// [`Switches::SOUND`].
+/// Test-only switches, each reintroducing one bug. They exist under
+/// `cfg(test)` only, so no feature and no dependent's build can turn one on
+/// (`tests/no_test_hooks.rs`). In a real build [`Switches`] holds nothing and
+/// every [`flawed!`] is `false`.
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Switches {
     pub split_key: bool,
@@ -60,6 +63,7 @@ pub(crate) struct Switches {
     pub lapse_only_in_maintain: bool,
 }
 
+#[cfg(test)]
 impl Switches {
     pub(crate) const SOUND: Switches = Switches {
         split_key: false,
@@ -77,6 +81,30 @@ impl Switches {
         lapse_only_in_maintain: false,
     };
 }
+
+#[cfg(not(test))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Switches;
+
+#[cfg(not(test))]
+impl Switches {
+    pub(crate) const SOUND: Switches = Switches;
+}
+
+/// Whether the named defect is switched on.
+macro_rules! flawed {
+    ($switches:expr, $name:ident) => {{
+        #[cfg(test)]
+        let on = $switches.$name;
+        #[cfg(not(test))]
+        let on = {
+            let _: crate::state::Switches = $switches;
+            false
+        };
+        on
+    }};
+}
+pub(crate) use flawed;
 
 /// Facts about a message that live only as long as this run.
 #[derive(Clone, Default, Debug)]
@@ -482,7 +510,7 @@ impl State {
                 at: when,
                 payload,
             } => {
-                if !self.switches.split_key {
+                if !flawed!(self.switches, split_key) {
                     let begin = Op::Begin {
                         key: env.key.clone(),
                         fp: env.fp,

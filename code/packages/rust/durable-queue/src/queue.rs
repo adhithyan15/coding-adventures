@@ -32,7 +32,7 @@ use crate::record::{
     MAX_OWNER, WORST_KEY, WORST_LATEST, WORST_SUBSCRIBER,
 };
 use crate::space::Packer;
-use crate::state::{note_of, read_outcome, Illegal, Message, State, Switches};
+use crate::state::{flawed, note_of, read_outcome, Illegal, Message, State, Switches};
 use crate::types::*;
 
 /// Ids above this are not given out (the ready index refuses them).
@@ -125,6 +125,7 @@ impl<M: LogMedium> Queue<Log<M>> {
         nonces: &mut dyn NonceSource,
         switches: Switches,
     ) -> Opened<Log<M>> {
+        #[cfg(test)]
         if switches.salvage {
             let source = Salvaging { medium, limits };
             return Queue::recover(source, config, policies, time, nonces, switches);
@@ -194,8 +195,8 @@ impl<S: RecordStore> Queue<S> {
                 Err(DecodeError::Bad) => return failure = Some(QueueError::BadRecord),
             };
             let placed_well = record.is_snapshot() == in_snapshot
-                || (switches.split_key && matches!(record, Record::Key { .. }));
-            if switches.index_from_publish {
+                || (flawed!(switches, split_key) && matches!(record, Record::Key { .. }));
+            if flawed!(switches, index_from_publish) {
                 if let Record::Publish { env, .. } = &record {
                     published.push((env.id, env.priority));
                 }
@@ -310,7 +311,7 @@ impl<S: RecordStore> Queue<S> {
             queue.reindex(id)?;
         }
         queue.exhaust_due(&mut Vec::new())?;
-        if switches.index_from_publish {
+        if flawed!(switches, index_from_publish) {
             // The mutant: the index keeps the priority first published.
             let now = queue.now();
             for (id, priority) in published {
@@ -694,7 +695,7 @@ impl<S: RecordStore> Queue<S> {
         }
         let at = self.wall_secs();
         self.transition(Record::Publish { env, at, payload })?;
-        if self.state.switches.split_key {
+        if flawed!(self.state.switches, split_key) {
             self.commit(Record::Key { op: begin })?;
         }
         Ok(Published::New(self.id(id)))
@@ -718,7 +719,7 @@ impl<S: RecordStore> Queue<S> {
     ) -> Result<(), S> {
         self.enter()?;
         let id = self.number(id)?;
-        if self.state.switches.split_reprioritize {
+        if flawed!(self.state.switches, split_reprioritize) {
             // The mutant: two records.
             let old = self.state.live(id).map_err(refusal)?.env.deadline;
             self.transition(Record::Reprioritize {
@@ -801,7 +802,7 @@ impl<S: RecordStore> Queue<S> {
         // A lease past its deadline is over whether or not anybody has run
         // `maintain`: record that first, so a dead consumer neither holds a
         // place under `max_in_flight` nor keeps its message.
-        if !self.state.switches.lapse_only_in_maintain {
+        if !flawed!(self.state.switches, lapse_only_in_maintain) {
             self.lapse_due(Some(topic), &mut ignored)?;
         }
         self.expire_due(Some(topic), &mut ignored)?;
@@ -824,7 +825,7 @@ impl<S: RecordStore> Queue<S> {
                 busy.extend(m.env.latest.as_ref().map(|l| l.0.clone()));
             }
         }
-        if self.state.switches.ignore_key {
+        if flawed!(self.state.switches, ignore_key) {
             busy.clear();
         }
         if in_flight >= u32::from(settings.max_in_flight) {
@@ -891,7 +892,7 @@ impl<S: RecordStore> Queue<S> {
     /// boundary [`maintain`](Self::maintain) uses, so nothing depends on how
     /// often anybody calls it.
     fn current(&self, token: &ClaimToken, mono: Ticks) -> Result<&Message, S> {
-        let lapses = !self.state.switches.lapse_only_in_maintain;
+        let lapses = !flawed!(self.state.switches, lapse_only_in_maintain);
         let id = self.number(token.id)?;
         let slot = Some(token.subscription.clone());
         let m = self.state.messages.get(&id).ok_or(QueueError::StaleClaim)?;
@@ -904,7 +905,7 @@ impl<S: RecordStore> Queue<S> {
             Some(d)
                 if d.state == DeliveryState::Leased
                     && (fence::admits(d.fence, token.fence)
-                        || self.state.switches.accept_stale)
+                        || flawed!(self.state.switches, accept_stale))
                     && !(over && lapses) =>
             {
                 Ok(m)
@@ -960,7 +961,7 @@ impl<S: RecordStore> Queue<S> {
         let release = self.policies.settings(&m.env.topic).key_release;
         let hold_key = keyed && release == KeyRelease::OnComplete;
         let at = self.wall_secs();
-        let split = self.state.switches.split_ack && !hold_key;
+        let split = flawed!(self.state.switches, split_ack) && !hold_key;
         self.transition(Record::Ack {
             id,
             subscription: token.subscription.clone(),
@@ -1438,7 +1439,7 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
                 epoch: self.state.epoch,
                 incarnation: self.state.incarnation,
                 losses: self.state.losses.clone(),
-                owner: match switches.snapshot_drops_owner {
+                owner: match flawed!(switches, snapshot_drops_owner) {
                     true => None,
                     false => self.state.owner.clone(),
                 },
@@ -1461,17 +1462,17 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
                     payload,
                 };
                 for (_, d) in &mut rec.deliveries {
-                    if switches.snapshot_drops_hold {
+                    if flawed!(switches, snapshot_drops_hold) {
                         d.hold = None;
                     }
-                    if switches.snapshot_drops_failures {
+                    if flawed!(switches, snapshot_drops_failures) {
                         d.failures = 0;
                     }
                 }
-                if switches.snapshot_drops_priority {
+                if flawed!(switches, snapshot_drops_priority) {
                     rec.env.priority = Priority::default();
                 }
-                if switches.snapshot_resets_fence {
+                if flawed!(switches, snapshot_resets_fence) {
                     rec.fences = 0;
                 }
                 self.last = Some(id);
@@ -1493,11 +1494,13 @@ impl<E, I: Iterator<Item = Step>> SnapshotSource<E> for Snapshot<'_, I> {
 
 /// The mutant of "damage is detected, never applied": keeps what can be kept of
 /// a damaged log. Only a test switch reaches it.
+#[cfg(test)]
 struct Salvaging<M: LogMedium> {
     medium: M,
     limits: LogLimits,
 }
 
+#[cfg(test)]
 impl<M: LogMedium> RecordSource for Salvaging<M> {
     type Error = M::Error;
     type Store = Log<M>;
