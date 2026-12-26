@@ -123,10 +123,12 @@ use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
 use crate::cir::CIRInstr;
 use crate::errors::{JITError, UnspecializableError};
-use crate::operand_kinds::operand_kind_mismatch;
+use crate::operand_kinds::{
+    assigns, is_standard_op, operand_count_mismatch, operand_kind_mismatch, value_reads,
+};
 use crate::optimizer::CIROptimizer;
 use crate::report::{FunctionReport, JitReport, RefusalReason, TierLimit, JIT_REPORT_VERSION};
-use crate::specialise::{label_operand, specialise};
+use crate::specialise::{label_operand, rewritten_builtin, specialise};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -436,35 +438,157 @@ fn malformed_label(f: &IIRFunction) -> Option<&str> {
 /// Both ways of every branch are followed, whatever its condition, and a jump
 /// to a label that does not exist counts as falling off.
 fn may_fall_off_end(f: &IIRFunction) -> bool {
-    // The first `label` of a name wins, as in the interpreter's `label_index`.
-    let mut labels: HashMap<&str, usize> = HashMap::new();
+    let labels = label_positions(f);
+    let mut seen = vec![false; f.instructions.len()];
+    let mut todo = vec![0];
+    while let Some(ip) = todo.pop() {
+        if ip >= f.instructions.len() {
+            return true;
+        }
+        if std::mem::replace(&mut seen[ip], true) {
+            continue;
+        }
+        match successors(f, &labels, ip) {
+            Some(next) => todo.extend(next.into_iter().flatten()),
+            None => return true,
+        }
+    }
+    false
+}
+
+/// Where each label of `f` is. The first of a name wins, as in the
+/// interpreter's `label_index`.
+fn label_positions(f: &IIRFunction) -> HashMap<&str, usize> {
+    let mut labels = HashMap::new();
     for (ip, i) in f.instructions.iter().enumerate() {
         if let ("label", Some(name)) = (i.op.as_str(), i.srcs.first().and_then(Operand::as_var)) {
             labels.entry(name).or_insert(ip);
         }
     }
-    let mut seen = vec![false; f.instructions.len()];
-    let mut todo = vec![0];
-    while let Some(ip) = todo.pop() {
-        let Some(i) = f.instructions.get(ip) else { return true };
-        if std::mem::replace(&mut seen[ip], true) {
+    labels
+}
+
+/// Where control can go after instruction `ip`, both ways of a branch whatever
+/// its condition. `None` for a jump to a label that does not exist.
+fn successors(
+    f: &IIRFunction,
+    labels: &HashMap<&str, usize>,
+    ip: usize,
+) -> Option<[Option<usize>; 2]> {
+    let i = &f.instructions[ip];
+    let target = |n: usize| {
+        i.srcs.get(n).and_then(Operand::as_var).and_then(|l| labels.get(l)).copied()
+    };
+    Some(match i.op.as_str() {
+        "ret" | "ret_void" | "trap" => [None, None],
+        "jmp" => [Some(target(0)?), None],
+        "jmp_if_true" | "jmp_if_false" => [Some(target(1)?), Some(ip + 1)],
+        _ => [Some(ip + 1), None],
+    })
+}
+
+/// The most variables [`may_read_undefined`] follows one by one; a function
+/// reading more is far past the backend's registers anyway.
+const MAX_TRACKED_VARIABLES: usize = 1024;
+
+/// A variable `f` may read before writing it, if any.
+///
+/// The interpreter fails such a read (`UndefinedVariable`); compiled code has
+/// no such state and would read a fresh register, or drop the read with the
+/// dead instruction around it. Two checks:
+///
+/// 1. a read of a name that is no parameter and that no instruction assigns,
+///    anywhere, reachable or not;
+/// 2. for each other name read, a walk from the entry that stops at every
+///    assignment of it: a read the walk still reaches has a path to it on
+///    which the name was never written.
+///
+/// ```text
+///   0  jmp_if_false c, L          walk for `x`:  0 -> 1 (assigns: stop)
+///   1  const x <- 1                              0 -> 2 -> 3 reads x
+///   2  label L
+///   3  ret x                      -> `x` may be undefined
+/// ```
+///
+/// Both ways of every branch are walked whatever its condition, so this can
+/// refuse a function that would never fail; it cannot pass one that would.
+///
+/// `Err(())` when there are too many names to check.
+fn may_read_undefined(f: &IIRFunction) -> Result<Option<&str>, ()> {
+    let params: HashSet<&str> = f.params.iter().map(|(name, _)| name.as_str()).collect();
+    let assigned: HashSet<&str> = f.instructions.iter().filter_map(assigns).collect();
+    let mut names = Vec::new();
+    let mut seen_names = HashSet::new();
+    for name in f.instructions.iter().flat_map(value_reads) {
+        if params.contains(name) || !seen_names.insert(name) {
             continue;
         }
-        let target = |n: usize| i.srcs.get(n).and_then(Operand::as_var).and_then(|l| labels.get(l));
-        match i.op.as_str() {
-            "ret" | "ret_void" | "trap" => {}
-            "jmp" => match target(0) {
-                Some(&t) => todo.push(t),
-                None => return true,
-            },
-            "jmp_if_true" | "jmp_if_false" => match target(1) {
-                Some(&t) => todo.extend([t, ip + 1]),
-                None => return true,
-            },
-            _ => todo.push(ip + 1),
+        if !assigned.contains(name) {
+            return Ok(Some(name));
+        }
+        names.push(name);
+    }
+    if names.len() > MAX_TRACKED_VARIABLES {
+        return Err(());
+    }
+    let labels = label_positions(f);
+    Ok(names.into_iter().find(|&name| {
+        let mut seen = vec![false; f.instructions.len()];
+        let mut todo = vec![0];
+        while let Some(ip) = todo.pop() {
+            if ip >= f.instructions.len() || std::mem::replace(&mut seen[ip], true) {
+                continue;
+            }
+            // The read comes first: `add i <- i, 1` needs an `i` already.
+            if value_reads(&f.instructions[ip]).any(|read| read == name) {
+                return true;
+            }
+            if assigns(&f.instructions[ip]) != Some(name) {
+                // A jump to nowhere fails the run: nothing follows it.
+                todo.extend(successors(f, &labels, ip).into_iter().flatten().flatten());
+            }
+        }
+        false
+    }))
+}
+
+/// The first op of `f` that `vm` has its own handler for, if any.
+fn language_opcode<'a>(vm: &VMCore, f: &'a IIRFunction) -> Option<&'a str> {
+    f.instructions.iter().map(|i| i.op.as_str()).find(|op| vm.has_opcode_handler(op))
+}
+
+/// Why `f`, as written, cannot be compiled to agree with the interpreter,
+/// for the reasons that are about single instructions and their operands.
+fn instruction_refusal(
+    vm: &VMCore,
+    f: &IIRFunction,
+    min_observations: u32,
+) -> Option<RefusalReason> {
+    if let Some(op) = language_opcode(vm, f) {
+        return Some(RefusalReason::LanguageOpcode { op: op.to_string() });
+    }
+    // Every instruction is checked, reachable or not.
+    for i in &f.instructions {
+        let op = || i.op.clone();
+        if !is_standard_op(&i.op) {
+            return Some(RefusalReason::UnsupportedOp { op: op() });
+        }
+        if let Some((expected, got)) = operand_count_mismatch(i) {
+            return Some(RefusalReason::OperandCountMismatch { op: op(), expected, got });
+        }
+        // CIR has one spelling for a register and a name, so an operand of the
+        // wrong kind can mean something else compiled (see `operand_kinds`).
+        if let Some(index) = operand_kind_mismatch(i) {
+            return Some(RefusalReason::OperandKindMismatch { op: op(), index });
+        }
+        if let Some(name) = rewritten_builtin(i, min_observations) {
+            return Some(RefusalReason::BuiltinLoweringMismatch { name: name.to_string() });
         }
     }
-    false
+    match may_read_undefined(f) {
+        Ok(name) => name.map(|name| RefusalReason::MayReadUndefined { name: name.to_string() }),
+        Err(()) => Some(RefusalReason::RegisterLimit),
+    }
 }
 
 /// Keep the tier limit the last run stopped at, if it stopped at one.
@@ -828,6 +952,18 @@ impl JITCore {
                 vm.unregister_jit_handler(&f.name);
             }
         }
+        // A handler registered since (or a different VM) may override an op of
+        // code already compiled, of any module.
+        for (name, ledger) in &mut self.ledger {
+            let overridden = ledger.source.as_ref().and_then(|f| language_opcode(vm, f));
+            if let Some(op) = overridden.map(str::to_string) {
+                ledger.source = None;
+                ledger.entry_fallback = None;
+                ledger.refusal = Some(RefusalReason::LanguageOpcode { op });
+                self.cache.invalidate(name);
+                vm.unregister_jit_handler(name);
+            }
+        }
         let blocked = self.blocked(vm);
         for (name, ledger) in &mut self.ledger {
             if let Some(reason) = &blocked {
@@ -1061,14 +1197,8 @@ impl JITCore {
         };
 
         // After the backend, so that a function it refuses keeps its reason.
-        // Every instruction is checked, reachable or not: CIR has one
-        // spelling for a register and a name, so an operand of the wrong kind
-        // can mean something else compiled (see `operand_kinds`).
-        let mismatch = fn_.instructions.iter().find_map(|i| {
-            operand_kind_mismatch(i).map(|index| (i.op.clone(), index))
-        });
-        if let Some((op, index)) = mismatch {
-            self.refuse(fn_, RefusalReason::OperandKindMismatch { op, index }, t0);
+        if let Some(reason) = instruction_refusal(vm, fn_, self.min_observations) {
+            self.refuse(fn_, reason, t0);
             return false;
         }
 

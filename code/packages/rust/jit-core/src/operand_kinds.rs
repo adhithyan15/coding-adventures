@@ -35,8 +35,10 @@ enum Read {
     Value,
     /// `Operand::as_var` only: a name written as a variable.
     VarName,
-    /// `Operand::Str` only: a name or literal written as a string.
+    /// `Operand::Str` only: a name written as a string.
     StrName,
+    /// `Operand::as_lit_bytes`: a string literal, `Str` or `Bytes`.
+    StrLit,
 }
 
 /// One row of the table: the leading positions, then how any further
@@ -47,7 +49,7 @@ type Reads = (&'static [Read], Option<Read>);
 /// (dispatch.rs:2466) and `call`. Line numbers are
 /// `vm-core/src/dispatch.rs`, the handler for each row.
 fn reads(op: &str) -> Option<Reads> {
-    use Read::{StrName, Value as V, VarName};
+    use Read::{StrLit, StrName, Value as V, VarName};
     let fixed: &'static [Read] = match op {
         // 281 handle_const, 825 handle_mov
         "const" | "mov" => &[V],
@@ -88,7 +90,7 @@ fn reads(op: &str) -> Option<Reads> {
         "global_load" => &[StrName],
         "global_store" => &[StrName, V],
         // 994 handle_str_const: a literal (`as_lit_bytes`), never a register
-        "str_const" => &[StrName],
+        "str_const" => &[StrLit],
         // 1009-1128: string_src (983) resolves a value and requires a string
         "str_len" | "print_str" => &[V],
         "str_index" | "str_concat" | "str_eq" | "str_cmp" => &[V, V],
@@ -128,11 +130,80 @@ pub(crate) fn operand_kind_mismatch(instr: &IIRInstr) -> Option<usize> {
         match read {
             Some(Read::Value) => matches!(operand, Operand::Str(_)),
             Some(Read::VarName) => !matches!(operand, Operand::Var(_)),
-            Some(Read::StrName) => !matches!(operand, Operand::Str(_) | Operand::Bytes(_)),
+            Some(Read::StrName) => !matches!(operand, Operand::Str(_)),
+            Some(Read::StrLit) => !matches!(operand, Operand::Str(_) | Operand::Bytes(_)),
             // Not read, or an op this table does not know: fail closed.
             None => matches!(operand, Operand::Str(_)),
         }
     })
+}
+
+/// Is `op` one the interpreter has a handler for (without any registered by a
+/// language)? Anything else is `UnknownOpcode` when it is reached.
+pub(crate) fn is_standard_op(op: &str) -> bool {
+    reads(op).is_some()
+}
+
+/// How many operands `op` takes: the fewest and, unless variadic, the most.
+///
+/// Every position is required except these, which vm-core treats as optional:
+///
+/// | op | optional | handler |
+/// |---|---|---|
+/// | `ret` | `srcs[0]` (none: returns `Null`) | `handle_ret` |
+/// | `alloc`, `gc_alloc` | `srcs[0]` (none: 16 bytes) | `handle_gc_alloc` |
+/// | `alloc_bytes` | `srcs[0]` (never read) | `handle_alloc_bytes` |
+/// | `cast`, `type_assert` | `srcs[1]` (none: the type hint) | `handle_cast`, `handle_type_assert` |
+///
+/// An operand past the most is one vm-core ignores. It is refused too: the
+/// backend is a trait, and one that read it would not agree.
+fn arity(op: &str) -> Option<(usize, Option<usize>)> {
+    let (fixed, rest) = reads(op)?;
+    let n = fixed.len();
+    Some(match op {
+        "ret" | "alloc" | "gc_alloc" => (0, Some(1)),
+        "alloc_bytes" => (0, Some(1)),
+        "cast" | "type_assert" => (1, Some(2)),
+        _ => (n, rest.is_none().then_some(n)),
+    })
+}
+
+/// `(expected, got)` when `instr` has fewer operands than its handler needs,
+/// or more than it reads. `expected` is the bound that was missed.
+pub(crate) fn operand_count_mismatch(instr: &IIRInstr) -> Option<(usize, usize)> {
+    let (min, max) = arity(&instr.op)?;
+    let got = instr.srcs.len();
+    if got < min {
+        Some((min, got))
+    } else {
+        max.filter(|&max| got > max).map(|max| (max, got))
+    }
+}
+
+/// The variables `instr` reads from registers.
+pub(crate) fn value_reads(instr: &IIRInstr) -> impl Iterator<Item = &str> {
+    let row = reads(&instr.op);
+    instr.srcs.iter().enumerate().filter_map(move |(index, operand)| {
+        let read = row.and_then(|(fixed, rest)| fixed.get(index).copied().or(rest));
+        match read {
+            Some(Read::Value) => operand.as_var(),
+            _ => None,
+        }
+    })
+}
+
+/// The variable `instr` writes when it completes, if any.
+///
+/// A `dest` on an op whose handler assigns nothing (`label`, `jmp`, a store,
+/// `type_assert`, …) defines no register in the interpreter.
+pub(crate) fn assigns(instr: &IIRInstr) -> Option<&str> {
+    match instr.op.as_str() {
+        "trap" | "label" | "jmp" | "jmp_if_true" | "jmp_if_false" | "ret" | "ret_void"
+        | "store_reg" | "store_mem" | "store_byte" | "io_out" | "global_store" | "print_str"
+        | "array_set" | "field_store" | "gc_field_store" | "safepoint" | "gc_collect"
+        | "type_assert" => None,
+        _ => instr.dest.as_deref(),
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +246,42 @@ mod tests {
             assert_eq!(at(op, vec![text()]), None, "{op}");
             assert_eq!(at(op, vec![var()]), Some(0), "{op}");
         }
+    }
+
+    #[test]
+    fn only_a_literal_position_takes_raw_bytes() {
+        let bytes = || Operand::Bytes(vec![1]);
+        assert_eq!(at("str_const", vec![bytes()]), None);
+        for op in ["trap", "global_load", "global_store"] {
+            assert_eq!(at(op, vec![bytes()]), Some(0), "{op}");
+        }
+    }
+
+    #[test]
+    fn operand_counts_have_only_the_interpreters_optional_positions() {
+        let count = |op: &str, n: usize| {
+            operand_count_mismatch(&IIRInstr::new(op, None, vec![var(); n], "any"))
+        };
+        for (op, min, max) in [
+            ("const", 1, 1),
+            ("add", 2, 2),
+            ("ret", 0, 1),
+            ("alloc", 0, 1),
+            ("gc_alloc", 0, 1),
+            ("alloc_bytes", 0, 1),
+            ("cast", 1, 2),
+            ("type_assert", 1, 2),
+        ] {
+            for n in min..=max {
+                assert_eq!(count(op, n), None, "{op} {n}");
+            }
+            if min > 0 {
+                assert_eq!(count(op, min - 1), Some((min, min - 1)), "{op}");
+            }
+            assert_eq!(count(op, max + 1), Some((max, max + 1)), "{op}");
+        }
+        assert_eq!(count("call", 0), Some((1, 0)));
+        assert_eq!(count("call_builtin", 9), None);
     }
 
     #[test]

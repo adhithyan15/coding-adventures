@@ -204,6 +204,7 @@ failed `execute` clears its frames, releasing that memory immediately.
 | `execute(module, fn_name, args)` | Run a function to completion |
 | `register_jit_handler(name, fn)` | Short-circuit interpreter with native code |
 | `register_opcode(op, handler)` | Add / override an opcode |
+| `has_opcode_handler(op)` | Has a language registered its own handler for `op`? |
 | `builtins_mut()` | Access the built-in function registry |
 | `metrics_instrs()` | Total instructions dispatched |
 | `metrics_jit_hits()` | Total JIT handler invocations |

@@ -148,8 +148,17 @@ position (`OperandKindMismatch { op, index }`). CIR spells a string and a
 variable the same way, so a string where vm-core reads a value, a variable where
 it reads a string name (`trap`, `global_load`, `global_store`, `str_const`), or
 anything but a variable where it reads a name (`call`, `call_builtin`, the type
-of `cast` / `type_assert`) stays interpreted. An op the table does not list
-(`src/operand_kinds.rs`) takes no string.
+of `cast` / `type_assert`) stays interpreted.
+
+These stay interpreted too:
+
+| `RefusalReason` | the function has |
+|---|---|
+| `OperandCountMismatch` | fewer operands than vm-core requires, or more than it reads |
+| `MayReadUndefined` | a read that some path reaches before any write |
+| `BuiltinLoweringMismatch` | a `call_builtin` that would become a typed op |
+| `LanguageOpcode` | an op the VM has a `register_opcode` handler for |
+| `UnsupportedOp` | an op the interpreter has no handler for (or the backend none) |
 
 `GenericCirJit` applies no backward-jump cap by default, as the interpreter
 applies none. `with_step_cap(Some(n))` opts in to one; it is a budget per run,

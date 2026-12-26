@@ -309,12 +309,30 @@ The Rust `jit-core` differs from the sketch above in two ways.
   reads a value (`resolve_operand`), a string is a string value, so it is not
   compiled. Where it reads a variable name (`call` and `call_builtin`
   `srcs[0]`, the type of `cast` and `type_assert`, a label), only a variable is
-  compiled. Where it reads a string name or literal (`trap`, `global_load`,
-  `global_store` `srcs[0]`, `str_const`), only a string is. A position vm-core
-  does not read, and every position of an op it does not list, takes no string.
+  compiled. Where it reads a string name (`trap`, `global_load`,
+  `global_store` `srcs[0]`), only a string is, and `str_const` takes a string or
+  raw-byte literal. A position vm-core does not read takes no string.
   The refusal is `OperandKindMismatch { op, index }`; a branch or label is
   still `MalformedLabel`. The check is made by `JITCore`; `GenericCirJit`
   driven directly does not make it.
+- **Operand counts.** Every operand vm-core requires must be there, and no
+  operand it ignores (`OperandCountMismatch { op, expected, got }`). The
+  optional ones are `ret` `srcs[0]`, `alloc` / `gc_alloc` / `alloc_bytes`
+  `srcs[0]`, and `cast` / `type_assert` `srcs[1]`.
+- **Defined reads.** A variable read as a value must be a parameter, or be
+  assigned on every path from the entry to the read
+  (`MayReadUndefined { name }`). Both ways of every branch are followed. A
+  function reading more than 1024 distinct non-parameter names is not checked
+  and not compiled (`RegisterLimit`).
+- **Builtins.** A `call_builtin` that the specialiser would rewrite into a typed
+  op (`+ - * /`, the comparisons and `_move`, with a concrete type) is not
+  compiled (`BuiltinLoweringMismatch { name }`): the typed op masks widths,
+  accepts other operand types and exists under names the VM has no builtin for.
+- **Language opcodes.** A function using an op the VM has a registered handler
+  for (`VMCore::register_opcode`) is not compiled (`LanguageOpcode { op }`),
+  and code compiled before the handler was registered is withdrawn at the next
+  run through `JITCore`. An op the interpreter has no handler for at all is
+  `UnsupportedOp`.
 - **Diagnostics.** `JITCore::report()` gives, per function: compiled,
   compiled and interpreted entries, deopts, invalidation, compile time and a
   typed refusal reason. It is engine-private (LANG108 §16.3); no program can
