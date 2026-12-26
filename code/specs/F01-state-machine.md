@@ -1027,6 +1027,80 @@ mode_transitions:
     style_data,  end_style    -> data
 ```
 
+## Event-Driven Control Machines (Table Runtime)
+
+The effectful transducer above was built for tokenizers. A *control* machine
+(a message's life, a job, a pairing) needs more: guards that are really
+evaluated, a runtime that works without `std`, and checks that the definition
+is complete. These are additions. No existing behaviour of
+`EffectfulStateMachine` changes. PRN32 section 6A is the first consumer; the
+definition format is the `control/v1` profile of F07.
+
+### The table
+
+A definition is compiled (F09) to four field-less enums and a `static` table:
+
+```text
+State, Event, Guard, Effect        generated enums, variants sorted by name
+Row      { from, on, guard: Option<Guard>, to, effects: &[Effect] }
+Table    { name, initial, final_states, rows: &[Row], refusals: &[(State, Event)] }
+```
+
+One step, for (state, event): the rows for that pair are tried in declaration
+order. The first whose guard is absent, or for which the caller's resolver
+answers `true`, is taken: the state becomes `to`, and the row's effect names
+are returned for the caller to run. Otherwise the state is unchanged and a
+typed error says why:
+
+| Error | Meaning |
+|---|---|
+| `Refused` | the definition has a `refusals` entry for the pair |
+| `Blocked` | the pair has rows, and every guard answered `false` |
+| `Unlisted` | the definition says nothing about the pair |
+
+Requirements on the runtime:
+
+* **T1 guards.** A guard is a variant of `Guard`, so an unknown name cannot
+  exist at run time. The compiler refuses a definition that names an
+  undeclared guard. `EffectfulStateMachine::from_definition` never evaluated
+  guards; it now refuses a `control/v1` definition, so one cannot be run with
+  its guards silently ignored.
+* **T2 `no_std`.** The crate has a default feature `std`. Without it only the
+  `table` module is built, with `core` and `alloc`: no string or hash set is
+  created by a step.
+* **T3 trace.** Off by default. `set_trace_limit(n)` keeps the last `n` steps.
+  `EffectfulStateMachine` keeps its unbounded trace unless the same method is
+  called.
+* **T4 refusal.** A pair is either handled or refused, never neither.
+* **T6 resume.** A runtime can be created in, or set to, any typed state. This
+  runs no guard and no effect. `Symbol::from_name` recovers a state from a
+  journal.
+
+### Checks
+
+`analysis::check(definition)` returns the findings; a definition is accepted
+only with none. The definition is untrusted, so the check is bounded: more than
+65,536 (state, event) pairs is refused before any pair is examined, and past
+256 findings the rest are only counted.
+
+1. **Exhaustive**: every (state, event) pair, over all states and the whole
+   alphabet, has a transition or a refusal, not both. Where guards split a
+   pair the last transition is unguarded, and nothing follows an unguarded one.
+2. **Reachable**: every state is reachable from the initial state, and every
+   non-final state can reach a final one (so there must be a final state).
+3. **Closed**: every guard a transition names is declared, every declared
+   guard is used, and every machine, state, event, guard and effect name is
+   an identifier (F07, "Names"; no parameters). In Rust, one exhaustive `match`
+   per generated enum then gives each name exactly one function.
+4. **Drawn**: `analysis::to_mermaid` and `analysis::to_dot` export the
+   diagram. `analysis::diagram_is_current(document, definition)` compares the
+   block between `<!-- state-diagram:NAME -->` and `<!-- /state-diagram -->`
+   with a fresh export.
+5. **One definition, two runtimes**: `table::vectors` walks a table: for every
+   state and event, and every combination of answers of the guards used by
+   that pair, the next state and effect names, or the error. Its JSON form is
+   committed, and the Rust and TypeScript packages must each reproduce it.
+
 ## Data Structures
 
 ### Internal Representation

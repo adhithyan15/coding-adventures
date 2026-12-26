@@ -255,11 +255,24 @@ a box never paired in this mode and a failing `https` request, and checks that
 nothing is sent and the mode does not turn on.
 
 `Secret` has a hidden `Debug` and one `expose()`. `UsbFacts` has no field for
-the serial number string; the IEEE 1284 device ID may still contain one, so it
-is a `DeviceIdBytes`, hidden from `Debug` in the same way. `UsbFacts`'s own
-`Debug` hides the ID, shows the status reply as a byte count and scrubs the
-declared serial from the manufacturer and product names; `DeviceIdBytes::expose` is the
-only raw accessor, for drivers that parse the ID.
+the serial number string, but a device's own strings may still contain it and
+may be hostile. So the names are `BoundedText` (bounded, no control or direction
+characters, not shown by `Debug`), the IEEE 1284 device ID is a `DeviceIdBytes`
+and the status reply a `StatusBytes` (both bounded and hidden from `Debug`).
+`shown_name()` and `shown_manufacturer()` return nothing for a name that may
+identify the unit, by the device-identity check (DIO06), with or without a
+device ID, and neither is returned when the two read as one would be withheld.
+`Debug` of an HTTP request shows `scheme://host[:port]` at most, with `<host>`
+for a host name that the check would withhold or that spells a MAC address
+(after DIO06's folding; half a MAC is not recognised),
+and for an IPv6 address built from one (link-local); other IP addresses stay.
+A port that is not a `u16` makes the URL unshown.
+`expose_with_serial()` is the one escape hatch to raw bytes,
+for drivers that parse them. `Debug` of port calls and results shows written,
+read and journal bytes only as counts.
+
+**Deadlines.** A port request is a timed effect (section 6): an expired one is
+never performed and a late result reaches the machine as in doubt.
 Logging is not a port: the core emits `Event::Diagnostic` without secrets, and
 a host prints it or not. Camera pixels are not a port.
 
@@ -274,7 +287,7 @@ assert handling, assert recovery):
 | `SecretStore` | every `SecretError`; value lost (reinstall); save acknowledged but not kept |
 | `JournalStore` | every `JournalError`; torn tail; crash between any two records; `replace` failing half way; a log from a newer version |
 | `Clock`/`WallClock`/`Entropy` | clock stalls; wall clock unset, wrong, stepping backwards; entropy unavailable |
-| `HardwareFacts` | permission not yet given; a device vanishing between two reads; malformed descriptors (already fuzzed in `usb-wire`) |
+| `HardwareFacts` | permission not yet given; a device vanishing between two reads; malformed descriptors (already fuzzed in `usb-wire`); a failed authenticator, network or form-factor probe, which must give `Unknown`, never `Absent` or a guessed value ([PRN33](PRN33-device-capabilities.md)) |
 
 ## 6. The execution model: sans-IO machines
 
@@ -288,9 +301,11 @@ port. Time arrives with each input.
 pub trait Machine {
     type Input; type Effect; type Event;
     fn handle(&mut self, input: Self::Input, now: Ticks, out: &mut Outbox<Self::Effect, Self::Event>);
+    fn lapsed(lapsed: Lapsed<Self::Input>) -> Self::Input;   // Effect: Timed; NotStarted | InDoubt | Abandoned | Cancelled | CommandLost
 }
 pub struct EffectId(pub u64);
 // Outbox::effect(e) -> EffectId      Outbox::event(e)      Outbox::wake_at(ticks)
+// Outbox::cancel(id) -> bool       Outbox::recover()
 ```
 
 A machine asks for work with an effect (`Write{bytes, deadline}`,
@@ -432,6 +447,57 @@ Built in `code/packages/rust/`. Where this differs from, or fills in, the text a
   `effect_machine::run_blocking` takes a `Driver` trait (now, perform, wait,
   event), an `Outbox` and a **step budget**, so a stalled clock cannot hang a
   host. `host_ports::effect::run_blocking` runs a machine against the six ports.
+* **A step commits when `handle` returns.** `run_blocking` takes
+  `first: &mut Option<Input>`. Its memory between calls is a phase (idle,
+  performing an id, or handling with the last id issued before and the
+  source of the input), the owed reports (ids only), and the counts
+  `accepted` and `torn`. On entry, without calling anybody: an unwound
+  `perform` becomes `InDoubt`; a torn step counts, its queued effects become
+  `Abandoned`, a torn result becomes `InDoubt` (it goes to a person), a torn
+  report is given again and a torn timer is owed again. Each turn delivers
+  events, picks one input (owed report, then `first`, then timer, expiry,
+  effect or wait), hands it over and commits.
+* **Turns and early timers.** A due wake-up goes ahead of a waiting effect,
+  but never twice in a row. A wait that returns early keeps the wake-up.
+* **No automatic retry.** The driver performs each effect at most once and
+  never re-asks an abandoned or doubted one (I-1).
+* **Invariants of `effect-machine`** (each tested with a defect switched on
+  by a `cfg(test)` switch that no feature or dependent's build can reach (a
+  gate test checks it), and by a sweep that makes the Nth, and
+  the Nth and Mth, call into the machine or driver panic): EM-P1 ids increase
+  and effects are first in, first out; EM-P2 performed at most once; EM-P3
+  work bounded by the step budget; EM-P4 due timers and effects take turns;
+  EM-P5 a wake-up is not forgotten before its instant; EM-P6 `TableMachine`
+  handles every state, event and guard answer; EM-P7 every issued id gets one
+  committed report (result, `NotStarted`, `InDoubt`, `Abandoned`,
+  `Cancelled`); EM-P8 the
+  commit is field writes only; EM-P9 only effects of committed steps are
+  performed; EM-P10 a torn step's effects are `Abandoned`; EM-P11
+  `NotStarted`, `Abandoned` and `Cancelled` mean never performed, and nothing is performed
+  at or after its deadline; EM-P12 `first` is untouched (`Some`), accepted
+  (`accepted` up by one) or torn (`None`, `torn` up); EM-P13 owed reports and
+  waiting events go before `first`; EM-P14 events leave only after the sink
+  returns; EM-P15 a wake-up is cleared only as its timer is handed to a step;
+  EM-P16 exactly what a committed step cancelled is `Cancelled`;
+  EM-P17 after a torn step no previously queued effect is performed until the
+  machine has reacted.
+* **Cancel.** A step may cancel queued effects (`Outbox::cancel`), so the rest
+  of a job in doubt is not sent. It applies at commit; a torn step cancels
+  nothing, so a torn timer step is given a timer again and a torn command
+  (not replayed) is reported `Lapsed::CommandLost`, both ahead of any effect.
+  `Outbox::recover` lets a caller cancel by hand after an unwind. The torn
+  timer goes ahead of owed reports too. A machine changes its own state only
+  after queuing and cancelling; `TableMachine` moves its state only after every
+  effect function has returned. Driven by hand, a `TableMachine` withdraws what
+  a torn call queued (`Abandoned`) before it handles again.
+* **Deadlines are enforced by the driver.** `Machine::Effect` implements
+  `Timed { deadline() -> Ticks }` and `Machine` requires
+  `lapsed(Lapsed<Input>) -> Input` (`TableData` likewise). A shell driver must
+  give the same guarantees itself (deadlines, the in-doubt report and torn-step
+  handling): `next_effect` and `take_effects` give none.
+* **The outbox is memory.** A process crash, abort or power cut loses it: that
+  needs the durable `Began`/`Ended` ledger of I-1, a restored "sending" state
+  mapped to in doubt, and `Outbox::starting_after`.
 * **Deadlines.** Every effect is a `PortRequest { call, deadline }`. The
   secret, journal, randomness and fact traits of §5 take no `Wait`, so the
   blocking driver ignores the deadline for them; a shell should honour it.
@@ -515,9 +581,9 @@ Where this differs from, or fills in, the text above:
   copy), not a `build.rs`.
 * **Shared vectors** are in `state-machine-source-compiler/tests/fixtures/`.
   A change there does not by itself rebuild the TypeScript test package.
-* **The effect certificate** of `effect-machine` was re-emitted; its entry
-  points do not list `TableMachine` (the analyzer's output changed only in the
-  source digest).
+* **The effect certificate** of `effect-machine` was re-emitted. It reads
+  entry points from `src/lib.rs` only, so `TableMachine` lives there and its
+  public functions are listed.
 
 #### Phase 4s: remaining
 

@@ -19,15 +19,24 @@ None. `no_std + alloc`, no I/O, no host API, empty capability manifest.
 
 ## Facts
 
-* Cameras (list): facing, has autofocus (yes, no, unknown), minimum focus
-  distance in diopters (0 = fixed focus; may be unknown), analysis resolution
-  (may be unknown), torch.
-* USB host: yes, no or unknown. Bluetooth LE: yes, no or unknown.
-* Platform authenticator (biometric or passkey): present or not.
-* Form factor: phone, tablet, desktop. Network: reachable or not.
+* Cameras: a list, or unknown when they could not be listed (an empty list
+  means none). Each camera: facing, has autofocus (yes, no, unknown), minimum
+  focus distance in diopters (0 = fixed focus; may be unknown), analysis
+  resolution (may be unknown), torch.
+* USB host, Bluetooth LE, platform authenticator (biometric or passkey),
+  network reachability: present, absent or unknown.
+* Form factor: phone, tablet, desktop or unknown.
 
-A fact a host cannot learn is unknown, never a guess. The default value is a
-device that has proved nothing.
+A fact a host cannot learn is unknown, never a guess. Absent means a definite
+"there is none"; errors, lockout, refused permission and missing APIs are
+unknown. The default value has every fact unknown. A caller must not treat
+unknown as absent (to take a weaker path) or an unknown form factor as a
+personal device.
+
+Because each fact has its own unknown, a host reports one failed sub-probe
+without discarding the other facts. Follow-up: PRN32's
+`HardwareFacts::device` still returns all or nothing (`Result`); that is a
+later concern.
 
 ## Camera grade
 
@@ -39,12 +48,23 @@ device that has proved nothing.
 | sharp | autofocus and distance of at least 5 diopters |
 
 Broken cameras are ignored. The best of the rest is chosen by grade, then
-facing (rear, external, front, unknown), then pixel count, then torch.
+facing (rear, external, front, unknown), then pixel count (an unknown
+resolution counts as none), then torch. Of equals, the first listed is chosen.
+The answer is a place in the list asked about.
 
 ## Limits
 
 A device states its own facts and can lie. The answer is not authorization.
 The printer's state is still `printer-probe`'s answer.
+
+## Properties
+
+DC-P1 nonsense is never counted. DC-P2 a doubt is never sharp. DC-P3
+contradictions read cautiously. DC-P4 the answer is a place in the caller's
+list. DC-P5 nothing in the list beats it. DC-P6 of equals, the first. DC-P7
+list order does not change the choice. DC-P8 a nonsense camera changes nothing.
+DC-P9 the default leaves every fact unknown. Each has a test and a stand-in mutant in
+`tests/properties.rs`.
 
 ## Not built
 

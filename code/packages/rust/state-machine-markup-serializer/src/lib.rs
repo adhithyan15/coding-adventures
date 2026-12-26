@@ -35,6 +35,11 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
     ));
     lines.push(format!("name = {}", toml_string(&definition.name)));
     lines.push(format!("kind = {}", toml_string(definition.kind.as_str())));
+    // Only control machines write these, so other output is unchanged.
+    let control = definition.profile.as_deref() == Some("control/v1");
+    if control {
+        lines.push("profile = \"control/v1\"".to_string());
+    }
     if let Some(initial) = &definition.initial {
         lines.push(format!("initial = {}", toml_string(initial)));
     }
@@ -49,6 +54,14 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
     }
     if let Some(initial_stack) = &definition.initial_stack {
         lines.push(format!("initial_stack = {}", toml_string(initial_stack)));
+    }
+
+    if control {
+        for guard in &definition.guards {
+            lines.push(String::new());
+            lines.push("[[guards]]".to_string());
+            lines.push(format!("id = {}", toml_string(&guard.id)));
+        }
     }
 
     let mut states = definition.states.clone();
@@ -73,6 +86,10 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
 
     let mut transitions = definition.transitions.clone();
     transitions.sort_by(|a, b| {
+        // Declaration order is priority among the rows of one pair.
+        if control {
+            return (&a.from, &a.on).cmp(&(&b.from, &b.on));
+        }
         (
             &a.from,
             a.on.as_deref().unwrap_or(""),
@@ -114,12 +131,22 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
                 toml_array(&transition.stack_push)
             ));
         }
+        if let Some(guard) = transition.guard.as_ref().filter(|_| control) {
+            lines.push(format!("guard = {}", toml_string(guard)));
+        }
         if !transition.actions.is_empty() {
             lines.push(format!("actions = {}", toml_array(&transition.actions)));
         }
         if !transition.consume {
             lines.push("consume = false".to_string());
         }
+    }
+
+    for refusal in &definition.refusals {
+        lines.push(String::new());
+        lines.push("[[refusals]]".to_string());
+        lines.push(format!("from = {}", toml_string(&refusal.from)));
+        lines.push(format!("on = {}", toml_string(&refusal.on)));
     }
 
     lines.push(String::new());

@@ -32,12 +32,13 @@
 //!                         - it holds a known serial, or its first or last 4
 //!                           characters, also written full-width
 //!                         - it holds a value sent under a key we do not know
-//!                         - it is shaped like a serial number
+//!                         - its letters and digits, whatever stands between
+//!                           them, are shaped like a serial number
 //!                         - it was the last pair of a cut text
 //! ```
 //!
 //! What is left (a short or all-letter serial inside a product name, under no
-//! key; lookalike letters; digits split into short groups) is only reachable
+//! key; lookalike letters) is only reachable
 //! through `as_str()`, never through formatting.
 //!
 //! **A cut must be reported.** Text that lost its end, including because the
@@ -100,20 +101,95 @@ fn forbidden(c: char) -> bool {
         || matches!(
             c,
             '\u{ad}'
+                | '\u{34f}'
                 | '\u{61c}'
                 | '\u{180e}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2069}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
                 | '\u{feff}'
                 | '\u{fff9}'..='\u{fffb}'
                 | '\u{e0000}'..='\u{e007f}'
         )
 }
 
+/// Superscript, subscript and ordinal letters, and the letter each stands for.
+/// Their code points are scattered, so they are listed.
+const RAISED_LETTERS: [(char, char); 66] = [
+    ('\u{aa}', 'a'),
+    ('\u{ba}', 'o'),
+    ('\u{1d2c}', 'A'),
+    ('\u{1d2e}', 'B'),
+    ('\u{1d30}', 'D'),
+    ('\u{1d31}', 'E'),
+    ('\u{1d33}', 'G'),
+    ('\u{1d34}', 'H'),
+    ('\u{1d35}', 'I'),
+    ('\u{1d36}', 'J'),
+    ('\u{1d37}', 'K'),
+    ('\u{1d38}', 'L'),
+    ('\u{1d39}', 'M'),
+    ('\u{1d3a}', 'N'),
+    ('\u{1d3c}', 'O'),
+    ('\u{1d3e}', 'P'),
+    ('\u{1d3f}', 'R'),
+    ('\u{1d40}', 'T'),
+    ('\u{1d41}', 'U'),
+    ('\u{1d42}', 'W'),
+    ('\u{1d43}', 'a'),
+    ('\u{1d47}', 'b'),
+    ('\u{1d48}', 'd'),
+    ('\u{1d49}', 'e'),
+    ('\u{1d4d}', 'g'),
+    ('\u{1d4f}', 'k'),
+    ('\u{1d50}', 'm'),
+    ('\u{1d52}', 'o'),
+    ('\u{1d56}', 'p'),
+    ('\u{1d57}', 't'),
+    ('\u{1d58}', 'u'),
+    ('\u{1d5b}', 'v'),
+    ('\u{1d62}', 'i'),
+    ('\u{1d63}', 'r'),
+    ('\u{1d64}', 'u'),
+    ('\u{1d65}', 'v'),
+    ('\u{2090}', 'a'),
+    ('\u{2091}', 'e'),
+    ('\u{2092}', 'o'),
+    ('\u{2093}', 'x'),
+    ('\u{2095}', 'h'),
+    ('\u{2096}', 'k'),
+    ('\u{2097}', 'l'),
+    ('\u{2098}', 'm'),
+    ('\u{2099}', 'n'),
+    ('\u{209a}', 'p'),
+    ('\u{209b}', 's'),
+    ('\u{209c}', 't'),
+    ('\u{2071}', 'i'),
+    ('\u{207f}', 'n'),
+    ('\u{2b0}', 'h'),
+    ('\u{2b2}', 'j'),
+    ('\u{2b3}', 'r'),
+    ('\u{2b7}', 'w'),
+    ('\u{2b8}', 'y'),
+    ('\u{2e1}', 'l'),
+    ('\u{2e2}', 's'),
+    ('\u{2e3}', 'x'),
+    ('\u{1d9c}', 'c'),
+    ('\u{1da0}', 'f'),
+    ('\u{1dbb}', 'z'),
+    ('\u{2c7c}', 'j'),
+    ('\u{2c7d}', 'V'),
+    ('\u{a7f2}', 'C'),
+    ('\u{a7f3}', 'F'),
+    ('\u{a7f4}', 'Q'),
+];
+
 /// The plain letter or digit that a compatibility character stands for (never
-/// punctuation, which would add separators): full-width, mathematical letters and digits, superscript, subscript
-/// and circled digits. Other lookalikes are left as they are.
+/// punctuation, which would add separators): full-width, mathematical,
+/// superscript and subscript (letters and digits), segmented and enclosed (circled, parenthesized,
+/// squared, dingbat) letters and digits. An enclosed number of two digits is
+/// left as it is, one numeric character. Other lookalikes are left too.
 fn plain(c: char) -> char {
     let code = u32::from(c);
     // The `n`th character after `first`.
@@ -136,7 +212,26 @@ fn plain(c: char) -> char {
         0x2074..=0x2079 => from('4', offset(0x2074)),
         0x2080..=0x2089 => from('0', offset(0x2080)),
         0x2460..=0x2468 => from('1', offset(0x2460)),
-        _ => None,
+        0x2474..=0x247c => from('1', offset(0x2474)),
+        0x2488..=0x2490 => from('1', offset(0x2488)),
+        0x24f5..=0x24fd => from('1', offset(0x24f5)),
+        0x2776..=0x277e => from('1', offset(0x2776)),
+        0x2780..=0x2788 => from('1', offset(0x2780)),
+        0x278a..=0x2792 => from('1', offset(0x278a)),
+        0x24ea | 0x24ff | 0x1f100 | 0x1f10b | 0x1f10c => Some('0'),
+        0x1f101..=0x1f10a => from('0', offset(0x1f101)),
+        0x1fbf0..=0x1fbf9 => from('0', offset(0x1fbf0)),
+        0x249c..=0x24b5 => from('a', offset(0x249c)),
+        0x24b6..=0x24cf => from('A', offset(0x24b6)),
+        0x24d0..=0x24e9 => from('a', offset(0x24d0)),
+        0x1f110..=0x1f129 => from('A', offset(0x1f110)),
+        0x1f130..=0x1f149 => from('A', offset(0x1f130)),
+        0x1f150..=0x1f169 => from('A', offset(0x1f150)),
+        0x1f170..=0x1f189 => from('A', offset(0x1f170)),
+        0x1f1e6..=0x1f1ff => from('A', offset(0x1f1e6)),
+        _ => RAISED_LETTERS
+            .iter()
+            .find_map(|&(raised, letter)| (raised == c).then_some(letter)),
     }
     .unwrap_or(c)
 }
@@ -144,6 +239,13 @@ fn plain(c: char) -> char {
 /// `text` with compatibility characters made plain.
 fn fold(text: &str) -> String {
     text.chars().map(plain).collect()
+}
+
+/// `text` with its compatibility letters and digits made plain, as this crate
+/// compares it: full-width, mathematical, superscript, subscript, segmented
+/// and enclosed forms. For a caller with a check of its own to make.
+pub fn plain_form(text: &str) -> String {
+    fold(text)
 }
 
 /// Letters and digits only, upper case: the form text is compared in.
@@ -155,32 +257,37 @@ fn canonical(text: &str) -> String {
         .collect()
 }
 
-/// Does `text` hold a word that looks like one unit's number rather than a
-/// model's name? A word is a run of letters and digits. It looks like a serial
+/// Does `text` look like one unit's number rather than a model's name?
+///
+/// Only letters and digits are looked at, as one string: whatever stands
+/// between them (spaces, punctuation, combining marks, variation selectors,
+/// zero-width characters) is skipped, so it cannot break a serial into
+/// harmless pieces. Some marks and invisible fillers count as letters to
+/// Rust, so only an ASCII letter ends a run of digits. It looks like a serial
 /// with 6 digits in a row, or with 5 digits in 8 or more characters.
 ///
-/// | word           | verdict                      |
-/// |----------------|------------------------------|
-/// | `LP-800`       | kept (two short words)       |
-/// | `X1234AB`      | kept (4 digits)              |
-/// | `X7Q123456`    | withheld (6 digits in a row) |
-/// | `4F9A2C7B1`    | withheld (5 digits of 9)     |
+/// | text             | letters and digits | verdict                      |
+/// |------------------|--------------------|------------------------------|
+/// | `LP-800`         | `LP800`            | kept (3 digits)              |
+/// | `X1234AB`        | `X1234AB`          | kept (4 digits)              |
+/// | `X7Q123456`      | `X7Q123456`        | withheld (6 digits in a row) |
+/// | `4F9A-2C7B-1`    | `4F9A2C7B1`        | withheld (5 digits of 9)     |
+/// | `4 8 2 1 3 9`    | `482139`           | withheld (6 digits in a row) |
+///
+/// This is eager on purpose: a long name with many digits is lost too.
 fn serial_shaped(text: &str) -> bool {
-    let visible: String = text.chars().filter(|&c| !forbidden(c)).collect();
-    visible.split(|c: char| !c.is_alphanumeric()).any(|word| {
-        let (mut length, mut digits, mut run, mut longest) = (0_usize, 0_usize, 0_usize, 0_usize);
-        for c in word.chars() {
-            length = length.saturating_add(1);
-            if c.is_numeric() {
-                digits = digits.saturating_add(1);
-                run = run.saturating_add(1);
-                longest = longest.max(run);
-            } else {
-                run = 0;
-            }
+    let (mut length, mut digits, mut run, mut longest) = (0_usize, 0_usize, 0_usize, 0_usize);
+    for c in text.chars().filter(|c| c.is_alphanumeric()) {
+        length = length.saturating_add(1);
+        if c.is_numeric() {
+            digits = digits.saturating_add(1);
+            run = run.saturating_add(1);
+            longest = longest.max(run);
+        } else if c.is_ascii() {
+            run = 0;
         }
-        longest >= 6 || (length >= 8 && digits >= 5)
-    })
+    }
+    longest >= 6 || (length >= 8 && digits >= 5)
 }
 
 /// Keys whose values are names of a kind of device: exposed in `fields`.
@@ -223,6 +330,36 @@ fn keep(list: &mut Vec<String>, value: String) -> bool {
         list.push(value);
     }
     room
+}
+
+/// Is this key's value a comma-separated list of command sets?
+fn is_list_key(key: &str) -> bool {
+    matches!(canonical(key).as_str(), "CMD" | "COMMANDSET")
+}
+
+/// The serial keys as devices write them, beside the name and description ones.
+const PLAIN_SERIAL_KEYS: [&str; 10] = [
+    "SN",
+    "SER",
+    "SERN",
+    "SERNUM",
+    "SERNO",
+    "CSN",
+    "USN",
+    "SERIAL",
+    "SERIALNUMBER",
+    "SERIAL NUMBER",
+];
+
+/// Does `bytes` start with a key that device IDs are known to start with? If
+/// not, its first two bytes may be a length header, whatever their values.
+fn starts_with_known_key(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    text.split_once(':').is_some_and(|(key, _)| {
+        let key = fold(key).to_uppercase();
+        // Exactly: header bytes glued to a key must not pass as part of it.
+        is_known_key(&key) || key == "COMMAND SET" || PLAIN_SERIAL_KEYS.contains(&key.as_str())
+    })
 }
 
 /// Is a value under this key free to be a name or a description?
@@ -301,7 +438,45 @@ impl Withheld {
         }
     }
 
+    /// Also withholds what `other` withholds.
+    fn merge(&mut self, other: Withheld) {
+        self.serials.merge(other.serials);
+        for tail in other.tails {
+            self.all |= !keep(&mut self.tails, tail);
+        }
+        for value in other.unknown {
+            self.all |= !keep(&mut self.unknown, value);
+        }
+        self.all |= other.all;
+    }
+
+    /// The serial keys alone, of a length-framed answer read from its first
+    /// byte, in case it had no header after all (a stray NUL before the text).
+    /// Only serials: a real header glued to the first key would otherwise make
+    /// that key unknown and hide an ordinary name.
+    fn serial_keys(&mut self, received: &[u8]) {
+        self.serials.merge(Serials::from_id_text(received, false));
+        for part in String::from_utf8_lossy(received).split(';') {
+            match part.split_once(':') {
+                Some((key, value)) if usb_wire::is_serial_key(&fold(key)) => self.serial(value),
+                _ => {}
+            }
+        }
+    }
+
     fn withholds(&self, text: &str) -> bool {
+        self.knows(text) || serial_shaped(&fold(text))
+    }
+
+    /// As [`withholds`](Self::withholds), for a list of command sets: each
+    /// command is judged by its own shape, so that the digits of several do
+    /// not add up to a serial. Known values are looked for in the whole list.
+    fn withholds_list(&self, list: &str) -> bool {
+        self.knows(list) || list.split(',').any(|item| serial_shaped(&fold(item)))
+    }
+
+    /// Does `text` hold anything the ID gave away?
+    fn knows(&self, text: &str) -> bool {
         let text = fold(text);
         let form = canonical(&text);
         self.all
@@ -311,13 +486,103 @@ impl Withheld {
                 .iter()
                 .chain(&self.unknown)
                 .any(|v| form.contains(v.as_str()))
-            || serial_shaped(&text)
     }
 
     /// `text` made to fit, unless it may identify a unit or nothing is left.
     fn admit(&self, text: &str) -> Option<BoundedText> {
         let text = BoundedText::cut(text);
         (!text.as_str().is_empty() && !self.withholds(text.as_str())).then_some(text)
+    }
+}
+
+/// The pair at the end of `text` that no `;` closes: it may be half of what
+/// was sent.
+fn unterminated(text: &[u8]) -> Option<(String, String)> {
+    let text = String::from_utf8_lossy(text);
+    let (key, value) = text.rsplit(';').next()?.split_once(':')?;
+    Some((key.to_string(), value.to_string()))
+}
+
+/// The last pair of a text known to be cut, closed by a `;` or not.
+fn last_pair(text: &[u8]) -> Option<(String, String)> {
+    let text = String::from_utf8_lossy(text);
+    let (key, value) = text.rsplit(';').find_map(|part| part.split_once(':'))?;
+    Some((key.to_string(), value.to_string()))
+}
+
+/// A device's own words, made to fit, if they may be shown as the name of a
+/// kind of device: `None` if they may identify the unit, or nothing is left.
+/// This is the check [`DeviceIdentity::apply_device_id`] applies to names, for
+/// a caller that holds raw descriptor strings.
+///
+/// `device_id` is the `GET_DEVICE_ID` answer, with or without its two length
+/// bytes, if the device gave one. It need not parse: an answer the parser
+/// refuses still hides its serial. A last pair that no `;` closes is taken as
+/// possibly cut, and so is the last pair of an answer whose length header does
+/// not match. Without an ID, text shaped like a serial is still refused.
+///
+/// What it cannot do: recognise a short or word-like serial that the ID does
+/// not put under any key.
+pub fn admit_name(device_id: Option<&[u8]>, text: &str) -> Option<BoundedText> {
+    let mut withheld = Withheld::default();
+    if let Some(bytes) = device_id {
+        // No text ID starts below a space, so such a first byte is a header.
+        // Any other first byte may be a header too (8192 bytes announced, or
+        // more), unless the text starts with a key we know. When unsure, the
+        // answer is read both ways: an extra reading can only hide more.
+        let binary = bytes.first().is_some_and(|&b| b < 0x20);
+        if binary {
+            withheld.serial_keys(bytes);
+        } else {
+            // Parsing would add nothing: nobody said this text was cut, and
+            // `in_text` reads all of it, past every limit of the parser.
+            let last = unterminated(bytes);
+            withheld.merge(Withheld::in_text(bytes, &Serials::default(), last.as_ref()));
+        }
+        if binary || !starts_with_known_key(bytes) {
+            // The parser applies a length that is too long or too short.
+            if let Ok(id) = parse_device_id_response(bytes) {
+                withheld.merge(id.withheld);
+            }
+            let body = bytes.get(2..).unwrap_or_default();
+            // It refuses a length too small to count its own two bytes, so
+            // that cut is applied here.
+            let last = match bytes {
+                [0, 0 | 1, ..] => last_pair(body),
+                _ => unterminated(body),
+            };
+            withheld.merge(Withheld::in_text(body, &Serials::default(), last.as_ref()));
+        }
+    }
+    withheld.admit(text)
+}
+
+/// The model a device named, kept to be compared and never read back: a model
+/// name can look like a serial number (and a device can put its serial there),
+/// yet a driver still has to be chosen by it. It does not print and has no way
+/// to get the text out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ModelKey(BoundedText);
+
+impl ModelKey {
+    fn of(value: &str) -> Option<Self> {
+        let text = BoundedText::cut(value.trim());
+        (!text.as_str().is_empty()).then_some(ModelKey(text))
+    }
+
+    /// Is this the model `candidate`, ignoring ASCII case and outer spaces?
+    pub fn matches(&self, candidate: &str) -> bool {
+        same_model(self.0.as_str(), candidate)
+    }
+}
+
+fn same_model(model: &str, candidate: &str) -> bool {
+    model.trim().eq_ignore_ascii_case(candidate.trim())
+}
+
+impl fmt::Debug for ModelKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
     }
 }
 
@@ -435,7 +700,11 @@ pub struct UsbIds {
 pub struct DeviceIdentity {
     pub address: DeviceAddress,
     pub make: Option<BoundedText>,
+    /// The model as it may be shown: absent if it may identify the unit. To
+    /// choose a driver use [`model_matches`](Self::model_matches), not this.
     pub model: Option<BoundedText>,
+    /// The model as the last device ID named it, for comparing only.
+    pub model_key: Option<ModelKey>,
     /// At most [`MAX_COMMAND_SETS`].
     pub command_sets: Vec<BoundedText>,
     pub usb: Option<UsbIds>,
@@ -451,12 +720,30 @@ impl DeviceIdentity {
             address,
             make: None,
             model: None,
+            model_key: None,
             command_sets: Vec::new(),
             usb: None,
             serial: None,
             uuid: None,
             mode: DeviceMode::Unknown,
         }
+    }
+
+    /// Is this the model `candidate`? Answers by what the device ID named,
+    /// shown or not; without one, by [`model`](Self::model).
+    pub fn model_matches(&self, candidate: &str) -> bool {
+        match (&self.model_key, &self.model) {
+            (Some(key), _) => key.matches(candidate),
+            (None, Some(model)) => {
+                !model.as_str().is_empty() && same_model(model.as_str(), candidate)
+            }
+            (None, None) => false,
+        }
+    }
+
+    /// The model if it may be shown to a person.
+    pub fn shown_model(&self) -> Option<&str> {
+        self.model.as_ref().map(BoundedText::as_str)
     }
 
     /// Fills in what a device-ID string says. Fields it does not mention are
@@ -480,8 +767,10 @@ impl DeviceIdentity {
         if let Some(make) = &id.manufacturer {
             self.make = withheld.admit(make);
         }
-        if let Some(model) = &id.model {
-            self.model = withheld.admit(model);
+        if id.model_key.is_some() || id.model.is_some() {
+            self.model_key = id.model_key.clone();
+            // Also when it may not be shown: the older name is gone.
+            self.model = id.model.as_deref().and_then(|m| withheld.admit(m));
         }
         if !id.command_sets.is_empty() {
             self.command_sets = id
@@ -584,6 +873,7 @@ impl fmt::Debug for DeviceIdentity {
             .field("address", &self.address)
             .field("make", &self.make)
             .field("model", &self.model)
+            .field("model_key", &self.model_key)
             .field("command_sets", &self.command_sets.len())
             .field("usb", &self.usb)
             .field("serial", &self.serial)
@@ -612,7 +902,10 @@ impl fmt::Debug for DeviceId1284 {
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceId1284 {
     pub manufacturer: Option<String>,
+    /// The model if it may be shown. To choose a driver use `model_key`.
     pub model: Option<String>,
+    /// The model for comparing only, whether or not it may be shown.
+    pub model_key: Option<ModelKey>,
     pub command_sets: Vec<String>,
     /// Every pair in order. Only the values of make, model, command-set and
     /// class keys are kept; the rest, and anything that may identify the unit,
@@ -691,8 +984,8 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     // When anything was cut, the last pair kept may be a fragment: of a name,
     // or of a serial number which then matches nothing.
     let whole_pairs = raw.pairs().len().saturating_sub(usize::from(cut));
-    // The first pair with one of these keys, if it may be shown.
-    let first = |names: [&str; 2]| {
+    // The first pair with one of these keys, unless it may be cut.
+    let whole = |names: [&str; 2]| {
         names
             .iter()
             .find_map(|name| {
@@ -701,7 +994,18 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
                     .enumerate()
                     .find(|(_, (key, _))| key.eq_ignore_ascii_case(name))
             })
-            .filter(|(at, (_, value))| *at < whole_pairs && !withheld.withholds(value))
+            .filter(|(at, _)| *at < whole_pairs)
+    };
+    // The same, if it may be shown.
+    let first = |names: [&str; 2]| {
+        whole(names)
+            .filter(|(_, (key, value))| {
+                if is_list_key(key) {
+                    !withheld.withholds_list(value)
+                } else {
+                    !withheld.withholds(value)
+                }
+            })
             .map(|(_, (_, value))| value.clone())
     };
     let command_sets = first(["CMD", "COMMAND SET"])
@@ -725,7 +1029,11 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
         let shown = at < whole_pairs
             && !is_serial
             && NAME_KEYS.contains(&canonical(key).as_str())
-            && !withheld.withholds(value);
+            && if is_list_key(key) {
+                !withheld.withholds_list(value)
+            } else {
+                !withheld.withholds(value)
+            };
         let redacted = || usb_wire::serial::REDACTED.to_string();
         fields.push((
             if withheld.withholds(key) {
@@ -739,6 +1047,7 @@ fn read(raw: &usb_wire::DeviceId, received: &[u8], cut: bool) -> DeviceId1284 {
     DeviceId1284 {
         manufacturer: first(["MFG", "MANUFACTURER"]),
         model: first(["MDL", "MODEL"]),
+        model_key: whole(["MDL", "MODEL"]).and_then(|(_, (_, value))| ModelKey::of(value)),
         command_sets,
         fields,
         serial,
