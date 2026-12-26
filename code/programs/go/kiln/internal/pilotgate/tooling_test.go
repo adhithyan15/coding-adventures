@@ -53,7 +53,9 @@ func TestCWE427_ToolingFromElsewhereIsRefused(t *testing.T) {
 		// its actions still plan.
 		{`"@coding-adventures/test-bootstrap": "file:../evil", "x": "file:../test-bootstrap"`, "dependency-outside-judge"},
 		{`"@coding-adventures/test-bootstrap": "9.9.9", "x": "file:../test-bootstrap"`, "dependency-replaced"},
-		{`"@coding-adventures/test-bootstrap": "npm:evil@1", "x": "file:../test-bootstrap"`, "dependency-replaced"},
+		// An alias is not a version: the pack refuses the manifest itself
+		// (CWE-494), before there is anything to compare with base.
+		{`"@coding-adventures/test-bootstrap": "npm:evil@1", "x": "file:../test-bootstrap"`, "marker-stale"},
 	} {
 		head := repository(t)
 		head.edit(t, manifest, spec, c.new)

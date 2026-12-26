@@ -2,6 +2,25 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "rust/http1-client",
-  "capabilities": [],
-  "justification": "Library substrate. It performs no ambient filesystem, process, environment, or network access unless a caller explicitly invokes the GET API; the browser host remains responsible for concrete origin policy."
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "dns",
+      "target": "*",
+      "justification": "HttpClient::get and post_form resolve the host of the URL the caller passes, and of each redirect, through tcp-client."
+    },
+    {
+      "category": "net",
+      "action": "connect",
+      "target": "*:*",
+      "justification": "HttpClient::get and post_form open TCP connections to the host and port of the URL the caller passes, and of each redirect. A browser cannot name these in advance."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "SystemClock reads the monotonic clock to enforce the overall deadline of get and post_form."
+    }
+  ],
+  "justification": "get and post_form carry native network and clock defaults. get_with and post_form_with take every one of these as an argument and need no capability. Removing the defaults is tracked so that the library can declare none."
 }
