@@ -450,12 +450,11 @@ pub fn run(
 }
 
 /// Whether `mode` can apply `step` at all.
+///
+/// Only events need a rule here. A vector with an `act` or `back` step is a UI
+/// vector, so `core` is never asked to run it in the first place.
 fn applies_in(step: &Step, mode: DriveMode) -> bool {
-    match step {
-        Step::Event { .. } => mode == DriveMode::Core,
-        Step::Act { .. } | Step::Back => mode != DriveMode::Core,
-        Step::Advance { .. } | Step::Lifecycle(_) => true,
-    }
+    !step.needs_core() || mode == DriveMode::Core
 }
 
 /// One mode's run of one vector.
