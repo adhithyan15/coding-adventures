@@ -125,7 +125,8 @@ A policy or filter that **panics** is not caught: the panic reaches the caller,
 and no item is lost. A failed `insert` adds nothing and a failed `update`
 leaves the item where it was. A re-ranking that panicked is tried once more by
 the next call. If it panics again, the call after that does not ask the policy:
-it sets the item aside, behind every other item (rank `i64::MAX`), stops
+it sets the item aside, behind every other item (rank `i64::MAX` and a tie key
+after every id), stops
 re-arming it, and names it in `stuck()` until `update` or `remove`. So a
 policy that panics every time for one item fails at most two calls for it, and
 the other items are served. The count is kept in the item itself; nothing is
@@ -200,7 +201,8 @@ call, and the wholly affordable buckets are still read. So expensive items
 cannot starve a wholly affordable one. An affordable item behind them in the
 cut bucket is not reached: a budget equal to a bucket limit cuts no bucket. If
 a call that left the bucket out finds nothing, it answers
-`scan_limited: true`. With `max_scan = 0` one item is still examined.
+`scan_limited: true`. With `max_scan = 0` up to one of each kind is
+still examined: one over-budget item and one other (refused, or the answer).
 
 | Operation | Cost (`n` items, `B <= 17` buckets) |
 |---|---|
@@ -232,7 +234,7 @@ stuck at zero, a policy that breaks its laws.
 | SP-P6 | `Escalate`: an item's effective priority never falls as `now` rises | stages compared in reverse |
 | SP-P7 | a backwards clock changes nothing | high-water mark dropped |
 | SP-P8 | the same operations and times give the same picks, and rebuilding the index from items alone at the same time gives the same order | rank depends on history |
-| SP-P9 | work per call is bounded as stated (operation counter in test builds) | linear scan |
+| SP-P9 | work per call is bounded as stated (operation counter in test builds): a filtered `first` examines at most `2 * max(max_scan, 1)` items | linear scan |
 | SP-P10 | each provided policy passes the law conformance function | `changes_at` one second late |
 
 E4: byte-decoded operation, time and policy sequences against a naive

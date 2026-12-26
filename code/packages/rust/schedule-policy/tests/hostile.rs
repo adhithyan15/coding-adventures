@@ -297,3 +297,28 @@ fn the_partly_affordable_bucket_is_scanned_only_so_far() {
         Pick::NoneEligible { scan_limited: true }
     );
 }
+
+/// The sizing rule for `accept`: `max_scan` must be more than the number of
+/// items it can refuse, not merely equal to it.
+#[test]
+fn max_scan_must_exceed_the_refusals() {
+    for (max_scan, expected) in [
+        (4, Pick::NoneEligible { scan_limited: true }),
+        (5, Pick::Item(ItemId(5))),
+    ] {
+        let mut ready = index(Fifo, config(8, &[], max_scan));
+        for id in 1..=5 {
+            ready.insert(item(id, 0, None, 1), WallSecs(0)).unwrap();
+        }
+        let accept = |id: ItemId| id.0 > 4;
+        let filter = Filter {
+            budget: None,
+            accept: Some(&accept),
+        };
+        assert_eq!(
+            ready.first(WallSecs(0), &filter),
+            expected,
+            "max_scan {max_scan}"
+        );
+    }
+}

@@ -8,8 +8,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
 use schedule_policy::{
-    Cost, Filter, IndexConfig, ItemId, ItemOrder, OrderingPolicy, Pick, Priority, Rank, Ranked,
-    ReadyIndex, WallSecs,
+    Cost, EarliestDeadline, Filter, IndexConfig, ItemId, ItemOrder, OrderingPolicy, Pick, Priority,
+    Rank, Ranked, ReadyIndex, WallSecs,
 };
 
 /// Higher priority first; an item with a deadline goes before everything once
@@ -187,4 +187,37 @@ fn a_stuck_item_recovers_by_update_or_remove() {
     index.update(item(1, 1, Some(10)), WallSecs(10)).unwrap();
     assert_eq!(index.stuck(), None);
     assert_eq!(drain(&mut index, 10), [1, 2]);
+}
+
+/// `EarliestDeadline`, except that re-ranking item 1 always panics. Items
+/// without a deadline rank `i64::MAX`, the same rank a set-aside item gets.
+struct PoisonedEdf;
+
+impl OrderingPolicy for PoisonedEdf {
+    fn rank(&self, item: &ItemOrder, now: WallSecs) -> Ranked {
+        assert!(item.id.0 != 1 || now.0 < 10, "injected persistent fault");
+        Ranked {
+            changes_at: (item.id.0 == 1).then_some(WallSecs(10)),
+            ..EarliestDeadline.rank(item, now)
+        }
+    }
+}
+
+#[test]
+fn a_set_aside_item_goes_behind_items_that_share_its_rank() {
+    let config = IndexConfig {
+        capacity: 8,
+        cost_bounds: vec![Cost(4)],
+        max_scan: 8,
+    };
+    let mut index = ReadyIndex::new(Box::new(PoisonedEdf), config).unwrap();
+    for id in 1..=3 {
+        index.insert(item(id, 0, None), WallSecs(0)).unwrap();
+    }
+    for now in [10, 11] {
+        assert!(panics(|| {
+            index.first(WallSecs(now), &Filter::ALL);
+        }));
+    }
+    assert_eq!(drain(&mut index, 12), [2, 3, 1]);
 }

@@ -38,7 +38,7 @@ pub struct IndexConfig {
     /// [`MAX_BUCKET_BOUNDS`]); one more bucket holds anything larger.
     pub cost_bounds: Vec<Cost>,
     /// Most items a single `first` may reject through `accept` before giving
-    /// up (at least one item is always examined). Apart from those, the one
+    /// up (with 0, the first refusal ends it). Apart from those, the one
     /// bucket a budget cuts through may show as many over-budget items again
     /// before the rest of it is left out of that call.
     pub max_scan: u16,
@@ -132,6 +132,9 @@ struct Held {
 
 /// How often one due re-ranking is begun before the item is set aside.
 const MAX_ATTEMPTS: u8 = 2;
+
+/// Set in the tie key of a set-aside item; ids stop at [`MAX_ID`], below it.
+const AFTER_EVERY_ID: u64 = 1 << 63;
 
 type Set = BTreeSet<(Rank, u64, ItemId)>;
 
@@ -331,19 +334,22 @@ impl ReadyIndex {
             self.entries.entry(id).and_modify(|held| {
                 // Count the attempt before making it: if the policy panics,
                 // the count is what tells the next call.
-                let (rank, wake) = if held.unfinished < MAX_ATTEMPTS {
+                let (rank, wake, tie) = if held.unfinished < MAX_ATTEMPTS {
                     held.unfinished += 1;
                     let ranked =
                         rank_of(&*self.policy, self.switches, &held.item, now, held.arrival);
                     held.unfinished = 0;
-                    ranked
+                    (ranked.0, ranked.1, held.tie)
                 } else {
                     self.stuck.insert(id);
-                    (Rank(i64::MAX), None)
+                    // Real items may rank `i64::MAX` too, so the tie key puts
+                    // this one after every id.
+                    (Rank(i64::MAX), None, AFTER_EVERY_ID | id.0)
                 };
                 self.buckets[held.bucket].remove(&(held.rank, held.tie, id));
-                self.buckets[held.bucket].insert((rank, held.tie, id));
+                self.buckets[held.bucket].insert((rank, tie, id));
                 held.rank = rank;
+                held.tie = tie;
                 held.rearms = held.rearms.saturating_add(1);
                 held.wake = wake.filter(|_| held.rearms < MAX_TRANSITIONS);
                 if let Some(next) = held.wake {

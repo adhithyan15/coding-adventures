@@ -52,7 +52,7 @@ A filter can also make an item wait. Sizing `max_scan` and the cost buckets:
 |---|---|---|
 | over-budget items, its whole bucket within the budget | no | nothing |
 | `max_scan` over-budget items, in the bucket the budget cuts through | yes | make the budgets you use bucket limits (then no bucket is cut), or set `max_scan` above the number of dearer items that bucket can hold |
-| `max_scan` items that `accept` refuses | yes | set `max_scan` to at least the number of items `accept` can refuse at once (at most `capacity`), or remove them |
+| `max_scan` items that `accept` refuses | yes | set `max_scan` to **more than** the number of items `accept` can refuse at once (refusals never exceed `capacity`), or remove them |
 
 Stacked `Escalate` wrappers add their chains: all layers and the inner policy
 must change at most 16 times per item (`MAX_TRANSITIONS`), or the index stops
@@ -64,8 +64,9 @@ re-ranking it. `check_laws` reports such a stack.
 filter (`B <= 17` cost buckets), **not counting pending re-rankings**: each is
 `O(log n)` and, after a clock jump, up to `capacity` of them fall due in one
 call (`advance` spreads them). With a filter it passes over at most `max_scan`
-items that `accept` refuses, and at most `max_scan` over-budget ones. Even
-`max_scan = 0` examines one item.
+items that `accept` refuses, and at most `max_scan` over-budget ones. With
+`max_scan = 0` it can still examine one of each kind: up to one over-budget item
+and one other (refused, or the answer).
 
 ## Properties
 

@@ -521,13 +521,7 @@ fn sp_p9_work_per_call_is_bounded() {
     let p9 = |switches: Switches| {
         check(
             300,
-            |rng| {
-                (
-                    20 + rng.bounded(200),
-                    1 + rng.bounded(8) as u16,
-                    rng.bounded(3),
-                )
-            },
+            |rng| (20 + rng.bounded(200), rng.bounded(9) as u16, rng.bounded(3)),
             move |&(n, max_scan, shape)| {
                 let cfg = IndexConfig {
                     capacity: 1000,
@@ -557,7 +551,7 @@ fn sp_p9_work_per_call_is_bounded() {
                 };
                 index.work = 0;
                 index.first(WallSecs(0), &filter);
-                index.work <= 2 * u64::from(max_scan) + 1
+                index.work <= 2 * u64::from(max_scan.max(1))
             },
         )
     };
