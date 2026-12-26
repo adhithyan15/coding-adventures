@@ -2658,7 +2658,8 @@ func emitBuildPlanAgainst(
 			packages, closed, planPlatforms, platformGraphResolver(known))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, logtext.Inert(err.Error()))
-			return 1
+			_, exitCode := formatResolverError(err)
+			return exitCode
 		}
 		if len(selection.Selected) == 0 {
 			fmt.Fprintf(os.Stderr, "Error: -plan-closed-language %s selects no packages (%d excluded for a non-%s prerequisite); is the language spelled correctly?\n",
@@ -2722,7 +2723,8 @@ func emitBuildPlanAgainst(
 		platformGraph, platformTriggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformKnown)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, logtext.Inert(err.Error()))
-			return 1
+			_, exitCode := formatResolverError(err)
+			return exitCode
 		}
 		platformChanged, platformLocal, selectionErr := selectPackageRoots(changedFiles, changeStatuses, platformPackages, repoRoot, goos, language)
 		if selectionErr != nil {

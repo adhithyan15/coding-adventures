@@ -59,3 +59,43 @@ func TestRunRefusesAdjManifestUnderSkippedDirectory(t *testing.T) {
 		t.Fatalf("output lacks %q:\n%s", want, output)
 	}
 }
+
+// A deps= line can be valid on the host and wrong in another platform's BUILD.
+// Only plan emission reads that file, and it must stop with the same exit
+// status the spec gives the host's refusal.
+func TestPlanRefusesBadAdjDepsInAnotherPlatformsBuild(t *testing.T) {
+	root := t.TempDir()
+	const good = "# build-tool: deps=rust/adj-lang-cli\necho ok\n"
+	for name, content := range map[string]string{
+		"code/packages/rust/adj-lang-cli/BUILD":         "echo ok\n",
+		"code/packages/adj/facts/a/BUILD":               good,
+		"code/packages/adj/facts/a/BUILD_windows":       "echo ok\n",
+		"code/packages/adj/facts/a/BUILD_mac_and_linux": good,
+		"code/packages/adj/facts/a/adj-package.json":    "{}\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, output)
+	}
+	program := filepath.Join(t.TempDir(), "build-tool.exe")
+	if output, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, output)
+	}
+	// On Windows the host's own resolve refuses first; the status is the same.
+	output, err := exec.Command(program, "-root", root, "-force",
+		"-emit-plan", filepath.Join(root, "plan.json")).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
+		t.Fatalf("err = %v, want exit 2; output:\n%s", err, output)
+	}
+	if !strings.Contains(string(output), "ADJ_DEPENDENCY_INVALID: package=adj/facts/a") {
+		t.Fatalf("output lacks the refusal:\n%s", output)
+	}
+}
