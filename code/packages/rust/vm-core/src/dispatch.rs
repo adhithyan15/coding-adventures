@@ -839,7 +839,7 @@ fn handle_mov(ctx: &mut DispatchCtx<'_>, instr: &IIRInstr) -> Result<Option<Valu
 fn handle_load_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let value = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let raw = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
+        let raw = int_operand(frame, instr, 0)?;
         if raw < 0 || raw as usize > MAX_REGISTER_IDX {
             return Err(VMError::Custom(format!("invalid register index: {raw}")));
         }
@@ -854,7 +854,7 @@ fn handle_load_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Val
 fn handle_store_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (idx, value) = {
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let raw = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
+        let raw = int_operand(frame, instr, 0)?;
         if raw < 0 || raw as usize > MAX_REGISTER_IDX {
             return Err(VMError::Custom(format!("invalid register index: {raw}")));
         }
@@ -888,22 +888,34 @@ fn handle_store_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 
 /// Size of the flat memory `load_mem` and `store_mem` address (LANG83 A2).
 ///
+/// Known gap against A2 ("65,536 bytes per run"): vm-core stores the whole
+/// value, unmasked, and never resets the memory between runs (#22978).
+///
 /// An engine that keeps its own copy of flat memory (a JIT tier) must use this
 /// same size, or refuse the ops.
 pub const FLAT_MEMORY_BYTES: i64 = 65_536;
 
-/// Read `srcs[idx]` of `instr` as an integer (`Bool` counts as 0/1).
+/// Read `srcs[idx]` of `instr` as an address, index or length: an `Int` and
+/// nothing else.
 ///
-/// A float, string or reference used as an address or index is a type error.
-/// Reading it as `0` would silently turn a wrong program into an access of the
-/// first cell.
+/// A float, `Bool`, string or reference is a type error.  Reading it as `0`
+/// (or `true` as `1`) would silently turn a wrong program into an access of
+/// some real cell.  A `Bool` is no more a buffer handle than it is an index,
+/// so both refuse it.
 fn int_operand(frame: &VMFrame, instr: &IIRInstr, idx: usize) -> Result<i64, VMError> {
-    let value = resolve_src(frame, &instr.srcs, idx)?;
-    value.as_i64().ok_or_else(|| VMError::TypeError {
+    match resolve_src(frame, &instr.srcs, idx)? {
+        Value::Int(n) => Ok(n),
+        other => Err(operand_type_error(instr, idx, &other)),
+    }
+}
+
+/// The type error for operand `idx` of `instr` when it should be an integer.
+fn operand_type_error(instr: &IIRInstr, idx: usize, actual: &Value) -> VMError {
+    VMError::TypeError {
         expected: "integer".into(),
-        actual: value.iir_type_name().into(),
+        actual: actual.iir_type_name().into(),
         context: format!("{} operand {idx}", instr.op),
-    })
+    }
 }
 
 /// The address operand of a flat-memory op, range-checked.
@@ -1218,16 +1230,21 @@ impl ByteBuffers {
     /// Allocate `len` zero bytes and return the new buffer's handle.
     fn alloc(&mut self, len: usize, max_count: usize, max_bytes: usize) -> Result<i64, VMError> {
         if self.blocks.len() >= max_count {
-            return Err(VMError::Custom(format!(
-                "byte buffer count exceeds the {max_count} allocation cap"
-            )));
+            return Err(VMError::HeapLimitExceeded {
+                resource: "byte buffers",
+                requested: 1,
+                live: self.blocks.len(),
+                limit: max_count,
+            });
         }
         let total = self.total_bytes.saturating_add(len);
         if total > max_bytes {
-            return Err(VMError::Custom(format!(
-                "byte buffer length {len} would exceed the {max_bytes} total-byte cap (live: {})",
-                self.total_bytes
-            )));
+            return Err(VMError::HeapLimitExceeded {
+                resource: "byte-buffer bytes",
+                requested: len,
+                live: self.total_bytes,
+                limit: max_bytes,
+            });
         }
         self.blocks.push(vec![0; len]);
         self.total_bytes = total;
@@ -1307,7 +1324,11 @@ fn handle_store_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<V
         (
             resolve_src(frame, &instr.srcs, 0)?,
             int_operand(frame, instr, 1)?,
-            int_operand(frame, instr, 2)?,
+            // The stored value is data, not an index: a `Bool` stores 0 or 1.
+            {
+                let v = resolve_src(frame, &instr.srcs, 2)?;
+                v.as_i64().ok_or_else(|| operand_type_error(instr, 2, &v))?
+            },
         )
     };
     *ctx.buffers.byte_mut(&handle, idx)? = (val & 0xFF) as u8;
