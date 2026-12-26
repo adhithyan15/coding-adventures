@@ -205,6 +205,7 @@ build_output.txt
 /code/packages/rust/mosaic-emit-paint/CHANGELOG.md
 /code/packages/rust/mosaic-emit-qt/CHANGELOG.md
 /code/packages/rust/mosaic-emit-react/CHANGELOG.md
+/code/packages/rust/mosaic-emit-webcomponent/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
