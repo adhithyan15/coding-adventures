@@ -11,7 +11,8 @@ use coding_adventures_aes::aes128_encrypt_block_fixed;
 use coding_adventures_ct_compare::ct_eq;
 use coding_adventures_zeroize::{Zeroize, Zeroizing};
 use ieee802154_core::{
-    Address, AuxiliarySecurityHeader, FrameCounter, KeyIdentifier, MacFrame, SecurityLevel,
+    Address, AuxiliarySecurityHeader, FrameCounter, FrameType, FrameVersion, KeyIdentifier,
+    MacFrame, SecurityLevel,
 };
 use std::collections::BTreeMap;
 use std::fmt;
@@ -31,8 +32,16 @@ pub struct SecurityContext {
 }
 
 impl SecurityContext {
+    /// The IEEE 802.15.4 nonce. Zigbee builds its own with
+    /// [`NonceLayout::Zigbee`].
     pub fn nonce(&self) -> CcmStarNonce {
-        build_ccm_star_nonce(self.source_address, self.frame_counter, self.security_level)
+        build_ccm_star_nonce(
+            self.source_address,
+            self.frame_counter,
+            NonceLayout::Ieee802154 {
+                security_level: self.security_level,
+            },
+        )
     }
 }
 
@@ -49,15 +58,50 @@ impl CcmStarNonce {
     }
 }
 
+/// Which standard's rules build the 13-byte nonce.
+///
+/// Both concatenate *source address, frame counter, one security byte*, but
+/// they disagree about byte order and about what the last byte is:
+///
+/// ```text
+///               source (8)     counter (4)    last byte
+/// 802.15.4      big-endian     big-endian     security level (0..=7)
+/// Zigbee        little-endian  little-endian  whole security control field
+/// ```
+///
+/// Using one for the other fails authentication on every frame, so the choice
+/// is always spelled out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NonceLayout {
+    /// IEEE 802.15.4 MAC-layer security (2006 and later, not TSCH).
+    Ieee802154 { security_level: SecurityLevel },
+    /// Zigbee network and application-support security. `security_control`
+    /// must already carry the real security level: Zigbee sends those three
+    /// bits as zero and the receiver restores them before this step.
+    Zigbee { security_control: u8 },
+}
+
 pub fn build_ccm_star_nonce(
     source_address: u64,
     frame_counter: u32,
-    security_level: SecurityLevel,
+    layout: NonceLayout,
 ) -> CcmStarNonce {
+    let (source, counter, last) = match layout {
+        NonceLayout::Ieee802154 { security_level } => (
+            source_address.to_be_bytes(),
+            frame_counter.to_be_bytes(),
+            security_level_bits(security_level),
+        ),
+        NonceLayout::Zigbee { security_control } => (
+            source_address.to_le_bytes(),
+            frame_counter.to_le_bytes(),
+            security_control,
+        ),
+    };
     let mut nonce = [0u8; CCM_STAR_NONCE_LEN];
-    nonce[..8].copy_from_slice(&source_address.to_le_bytes());
-    nonce[8..12].copy_from_slice(&frame_counter.to_le_bytes());
-    nonce[12] = security_level_bits(security_level);
+    nonce[..8].copy_from_slice(&source);
+    nonce[8..12].copy_from_slice(&counter);
+    nonce[12] = last;
     CcmStarNonce(nonce)
 }
 
@@ -84,11 +128,25 @@ pub fn security_context_from_parts(
     })
 }
 
+/// A secured frame cut into the pieces CCM* consumes.
+///
+/// The MAC payload has a clear ("open") front part and a private rest:
+///
+/// ```text
+/// | header | open payload | private payload | MIC |
+/// \__ authenticated_data __/\ encrypted_payload /
+/// ```
+///
+/// Without encryption the whole payload is open. An encrypted data frame has
+/// no open part; a pre-2015 MAC command keeps its command identifier open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecuredFrameParts {
     pub context: SecurityContext,
     pub nonce: CcmStarNonce,
+    /// Header bytes followed by `open_payload`.
     pub authenticated_data: Vec<u8>,
+    /// The part of the MAC payload that travels in the clear.
+    pub open_payload: Vec<u8>,
     pub encrypted_payload: Vec<u8>,
     pub mic: Vec<u8>,
 }
@@ -111,15 +169,23 @@ impl SecuredFrameParts {
         }
 
         let encrypted_len = frame.payload.len() - mic_len;
-        let encrypted_payload = frame.payload[..encrypted_len].to_vec();
-        let mic = frame.payload[encrypted_len..].to_vec();
-        let authenticated_data = authenticated_data_without_payload(frame)?;
+        let (body, mic) = frame.payload.split_at(encrypted_len);
+        let open_len = open_payload_len(frame, context.security_level, body)?;
+        let (open_payload, encrypted_payload) = body.split_at(open_len);
+        let mut authenticated_data = authenticated_data_without_payload(frame)?;
+        authenticated_data.extend_from_slice(open_payload);
+        let (open_payload, encrypted_payload, mic) = (
+            open_payload.to_vec(),
+            encrypted_payload.to_vec(),
+            mic.to_vec(),
+        );
         let nonce = context.nonce();
 
         Ok(Self {
             context,
             nonce,
             authenticated_data,
+            open_payload,
             encrypted_payload,
             mic,
         })
@@ -129,15 +195,18 @@ impl SecuredFrameParts {
         self.context.security_level.encrypts()
     }
 
+    /// Authenticate and return the whole MAC payload (open part, then the
+    /// decrypted private part). This says nothing about freshness.
     pub fn decrypt_and_verify(&self, key: &Aes128Key) -> Result<Vec<u8>, SecurityError> {
-        ccm_star_decrypt(
+        let private = ccm_star_decrypt(
             key,
             self.nonce,
             &self.authenticated_data,
             &self.encrypted_payload,
             &self.mic,
             self.context.security_level,
-        )
+        )?;
+        Ok([self.open_payload.as_slice(), &private].concat())
     }
 }
 
@@ -157,17 +226,13 @@ pub fn ccm_star_encrypt(
     let mic_len = security_level.mic_len();
     validate_mic_len(mic_len)?;
 
+    validate_message_len(plaintext.len())?;
+
     let mic = if mic_len == 0 {
         Vec::new()
     } else {
-        encrypted_mic(
-            key,
-            nonce,
-            authenticated_data,
-            plaintext,
-            security_level,
-            mic_len,
-        )?
+        let (a, m) = ccm_inputs(authenticated_data, plaintext, security_level);
+        encrypted_mic(key, nonce, &a, m, security_level, mic_len)?
     };
 
     let payload = if security_level.encrypts() {
@@ -196,27 +261,24 @@ pub fn ccm_star_decrypt(
         });
     }
 
-    let plaintext = if security_level.encrypts() {
+    validate_message_len(encrypted_payload.len())?;
+
+    // Wiped if authentication fails below; handed to the caller only after.
+    let mut plaintext = Zeroizing::new(if security_level.encrypts() {
         ctr_crypt(key, nonce, encrypted_payload)?
     } else {
         encrypted_payload.to_vec()
-    };
+    });
 
     if mic_len != 0 {
-        let expected = encrypted_mic(
-            key,
-            nonce,
-            authenticated_data,
-            &plaintext,
-            security_level,
-            mic_len,
-        )?;
+        let (a, m) = ccm_inputs(authenticated_data, &plaintext, security_level);
+        let expected = encrypted_mic(key, nonce, &a, m, security_level, mic_len)?;
         if !ct_eq(&expected, mic) {
             return Err(SecurityError::AuthenticationFailed);
         }
     }
 
-    Ok(plaintext)
+    Ok(std::mem::take(&mut *plaintext))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -534,13 +596,25 @@ pub enum SecurityError {
     ExtendedSourceAddressRequired,
     FrameCounterRequired,
     UnsupportedFrameCounterSize,
-    PayloadShorterThanMic { payload_len: usize, mic_len: usize },
+    /// An encrypted frame whose clear payload prefix cannot be located.
+    UnsupportedOpenPayload,
+    PayloadShorterThanMic {
+        payload_len: usize,
+        mic_len: usize,
+    },
     UnknownKeyIdentifier,
     FrameEncodingFailed(String),
-    InvalidMicLength { expected: usize, actual: usize },
+    InvalidMicLength {
+        expected: usize,
+        actual: usize,
+    },
     UnsupportedMicLength(usize),
-    MessageTooLong { len: usize },
-    AuthenticatedDataTooLong { len: usize },
+    MessageTooLong {
+        len: usize,
+    },
+    AuthenticatedDataTooLong {
+        len: usize,
+    },
     AuthenticationFailed,
     OutgoingFrameCounterExhausted,
 }
@@ -563,6 +637,9 @@ impl fmt::Display for SecurityError {
             }
             Self::UnsupportedFrameCounterSize => {
                 write!(f, "40-bit frame counters are not supported yet")
+            }
+            Self::UnsupportedOpenPayload => {
+                write!(f, "encrypted frame type has an unsupported open payload")
             }
             Self::PayloadShorterThanMic {
                 payload_len,
@@ -601,6 +678,59 @@ fn security_level_bits(security_level: SecurityLevel) -> u8 {
         SecurityLevel::EncMic32 => 5,
         SecurityLevel::EncMic64 => 6,
         SecurityLevel::EncMic128 => 7,
+    }
+}
+
+/// CCM*'s two inputs. When a level does not encrypt, the standard moves the
+/// message into the authenticated data `a` and leaves the message `m` empty,
+/// which changes the length encoded in the first CBC-MAC block.
+fn ccm_inputs<'m>(
+    authenticated_data: &[u8],
+    message: &'m [u8],
+    security_level: SecurityLevel,
+) -> (Vec<u8>, &'m [u8]) {
+    if security_level.encrypts() {
+        (authenticated_data.to_vec(), message)
+    } else {
+        ([authenticated_data, message].concat(), &[])
+    }
+}
+
+/// With L = 2 the message length, and the CTR block counter, are 16 bits.
+fn validate_message_len(len: usize) -> Result<(), SecurityError> {
+    if len > u16::MAX as usize {
+        return Err(SecurityError::MessageTooLong { len });
+    }
+    Ok(())
+}
+
+/// How many leading payload bytes stay in the clear.
+///
+/// Beacons, 2015 MAC commands and frames with information elements have
+/// variable-length clear parts that the parser does not separate yet, so
+/// encrypted ones are refused.
+fn open_payload_len(
+    frame: &MacFrame,
+    security_level: SecurityLevel,
+    body: &[u8],
+) -> Result<usize, SecurityError> {
+    if !security_level.encrypts() {
+        return Ok(body.len());
+    }
+    if frame.frame_control.information_elements_present {
+        return Err(SecurityError::UnsupportedOpenPayload);
+    }
+    match (
+        frame.frame_control.frame_type,
+        frame.frame_control.frame_version,
+    ) {
+        (FrameType::Data, _) => Ok(0),
+        (FrameType::MacCommand, FrameVersion::Ieee8021542003 | FrameVersion::Ieee8021542006)
+            if !body.is_empty() =>
+        {
+            Ok(1)
+        }
+        _ => Err(SecurityError::UnsupportedOpenPayload),
     }
 }
 
@@ -805,9 +935,7 @@ fn xor_block(left: &[u8; AES_BLOCK_LEN], right: &[u8; AES_BLOCK_LEN]) -> [u8; AE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ieee802154_core::{
-        AddressMode, FrameControl, FrameType, FrameVersion, KeyIdentifierMode, SecurityControl,
-    };
+    use ieee802154_core::{AddressMode, FrameControl, KeyIdentifierMode, SecurityControl};
 
     fn secured_header() -> AuxiliarySecurityHeader {
         AuxiliarySecurityHeader {
@@ -824,12 +952,17 @@ mod tests {
 
     #[test]
     fn builds_ccm_star_nonce() {
-        let nonce =
-            build_ccm_star_nonce(0x8877_6655_4433_2211, 0xaabb_ccdd, SecurityLevel::EncMic64);
+        let nonce = build_ccm_star_nonce(
+            0x8877_6655_4433_2211,
+            0xaabb_ccdd,
+            NonceLayout::Ieee802154 {
+                security_level: SecurityLevel::EncMic64,
+            },
+        );
 
         assert_eq!(
             nonce.as_bytes(),
-            &[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0xdd, 0xcc, 0xbb, 0xaa, 0x06,]
+            &[0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0xaa, 0xbb, 0xcc, 0xdd, 0x06,]
         );
     }
 
@@ -1076,7 +1209,7 @@ mod tests {
         assert_eq!(parts.mic, vec![0x10, 0x11, 0x12, 0x13]);
         assert_eq!(
             parts.nonce.as_bytes(),
-            &[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x04, 0x03, 0x02, 0x01, 0x05,]
+            &[0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x01, 0x02, 0x03, 0x04, 0x05,]
         );
         assert_eq!(
             parts.authenticated_data,
