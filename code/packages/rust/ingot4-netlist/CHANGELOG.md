@@ -4,10 +4,10 @@
 
 ### Fixed
 
-- The BUILD's coverage step passes `--timeout 3600`. cargo-tarpaulin 0.38 applies
-  its 60 s per-test-binary default to the LLVM engine (0.37.2, which CI pins,
-  waits without a limit), so the step failed locally in `test_seq`. No test is
-  skipped or shortened, and the 95% threshold is unchanged.
+- The BUILD's coverage step passes `--timeout 3600`. cargo-tarpaulin 0.37.4 and
+  later apply the 60 s per-test-binary default to the LLVM engine (0.37.2, which
+  CI pins, waits without a limit), so the step failed in `test_seq` under a local
+  0.38.1. No test is skipped or shortened, and the 95% threshold is unchanged.
 
 ### Changed
 
