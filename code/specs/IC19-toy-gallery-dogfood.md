@@ -39,12 +39,15 @@ benchmarking, replacing each package's own unit and CWE tests.
 | `image-geometric-transforms` | `flip_*`, `rotate_90_cw/ccw`, `rotate_180`, `crop`, `pad`, `scale`, `rotate`, `affine`, `perspective_warp` | |
 | `image-point-ops` | invert, threshold, posterize, brightness, contrast, gamma, greyscale, sepia, saturate, hue_rotate, colour matrix, LUTs | |
 
-**Unmerged hardening.** Local branches `venture/jpeg-hardening` (typed
-`JpegError`, `DecodeLimits`, `decode_jpeg_detailed` with damage warnings,
-sampling and restart support, libjpeg-turbo reference fixtures) and
-`venture/gif-lzw-width` (`try_decode_gif_with_limits`, `try_encode_gif`, typed
-errors) are not on origin/main. IC19 builds on those APIs. Run against today's
-origin/main decoder, P0 must fail; that is its first acceptance test.
+**Hardened decoders.** The JPEG hardening (PR #23315: typed `JpegError`,
+`DecodeLimits`, `decode_jpeg_detailed` with damage warnings, sampling and
+restart support) and the GIF fix (PR #23304: `try_decode_gif_with_limits`,
+typed errors, a canvas-sized result) replace the decoders P0 was written
+against, which the table above describes. The adapters use those entry points.
+The JPEG adapter reports either warning (`truncated`, `corrupt`) as damage; the
+GIF decoder has no damage report, it decodes or refuses. Both adapters pass the
+gallery's own pixel limit to the decoder, so a sweep that admits large
+photographs is not refused by the decoder's smaller default.
 
 **No EXIF orientation anywhere.** The JPEG README says so. Tracked as #23339.
 
@@ -134,12 +137,11 @@ such cases `Validity::Unknown`, and then:
 A `false-accept` here is reported as "silent accept of damaged input". The only
 reference that gives a whole picture with damage is `djpeg` exit 2 whose output
 parses at the stated size. "We flag damage" is whatever the codec's API can
-say: the JPEG adapter on main cannot, and passes `decode_jpeg_detailed`'s
-warnings through once PR #23315 lands. Example (ianare `corrupted.jpg`):
-`djpeg` warns "premature end of data segment" and writes a whole picture. Main
-accepts it cleanly with different pixels (`mismatch`). The decoder of #23315
-flags it truncated and corrupt and is within tolerance, which is `rejected`
-once the adapter passes the flag. Committed-corpus cases are unaffected.
+say: the JPEG adapter passes `decode_jpeg_detailed`'s warnings through. Example
+(ianare `corrupted.jpg`): `djpeg` warns "premature end of data segment" and
+writes a whole picture. The decoder flags the file and is within tolerance,
+which is `rejected`. The same decoder behind an adapter that drops the flag is
+a `false-accept`.
 
 ## 3. Oracles
 
@@ -187,9 +189,7 @@ image's colour table to the whole screen, so real files give false mismatches
 `giftext` for the screen size and the first image's position,
 `giftopnm -image=1` for its colours, and `giftopnm -image=1 -alphaout=-` for
 its transparency mask. The reference is the logical screen, transparent black,
-with the first image placed on it. `image-codec-gif` returns the image
-rectangle, not the screen, so a first image that does not cover the screen will
-be reported as a mismatch; that is a decoder gap, not an oracle one.
+with the first image placed on it. `image-codec-gif` returns the same canvas.
 
 `djpeg` exit 1 (gave up) and exit 2 (decoded with warnings) both mean "the
 reference says damaged", never `inconclusive`. A whole picture written with
@@ -378,7 +378,15 @@ and the checks are those of section 3 (pixels, determinism, prefixes capped by
 a byte budget so large photographs stay affordable, restart twins). Every file
 is named in the output before it is decoded. The run reports how many files
 held each structure and fails if a structure listed in
-`required-structures.txt` occurred in none, or if it checked no file.
+`required-structures.txt` occurred in none, or if it checked no file. Its
+summary also counts the checks that ended `rejected`: they pass, so without a
+count a decoder that began refusing or flagging sound files of unknown validity
+would look like nothing had changed.
+
+An archive member too large to inflate has only its name to go by. It fails the
+run when the name ends in `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.gif` or `.png`
+(any case) and is counted as ignored otherwise. A picture under another name is
+missed by this one check.
 
 | Format | A refusal is a bug when the file is |
 |---|---|
@@ -530,7 +538,8 @@ loose. For `pixels` that rule applies only when the reference is the stored
 one the ceiling was measured against: a live tool of another version may
 disagree slightly less, which says nothing about our codec. A live tool that
 disagrees *more* still fails. Prefix and restart numbers compare our codec with
-itself, so they are always tightened. The prefix check tries every prefix
+itself, so they are always tightened. The committed corpus has had no rows since PRs #23315 and
+#23304. The prefix check tries every prefix
 and reports the worst verdict (`crash`, then `mismatch`, then `false-accept`),
 so a known accepted prefix cannot hide a wrong one. The cases still run. A row whose mismatch no longer reproduces fails the run, so the
 change that fixes a decoder must delete its rows in the same pull request
