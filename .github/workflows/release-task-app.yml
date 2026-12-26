@@ -76,12 +76,20 @@ jobs:
       # The helpers' own tests, before anything is built with them. Nothing else
       # in CI runs test_taskapp_release.py, so without this step it guarded
       # nothing. It is a pytest suite (the shared gate's is unittest); pytest is
-      # pinned to an exact release rather than taken at whatever is newest.
+      # pinned to an exact release, and uv verifies the sha256 hashes that
+      # python-constraints.txt lists for pytest and its dependencies.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+
       - name: Test the release helpers themselves
         shell: bash
+        env:
+          UV_CONSTRAINT: ${{ github.workspace }}/code/specs/data/third-party-dependencies/python-constraints.txt
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check pytest==9.0.3
+          uv pip install --system pytest==9.2.0
           python -m pytest code/scripts/tests/test_taskapp_release.py
           python -m unittest discover -s code/scripts/tests \
             -p 'test_mosaic_release_state_gate.py'
