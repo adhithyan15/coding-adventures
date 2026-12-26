@@ -59,7 +59,26 @@ Persian and Indic words and emoji sequences. Some format characters are visible
 signs (Arabic number signs U+0600 to U+0605, U+06DD, U+08E2, U+0890, U+0891,
 Syriac U+070F, Kaithi U+110BD and U+110CD); they are refused with the rest, so
 a name that uses one is refused. Flag emoji built from tag characters are
-refused too. This is the rule `mosaic-host-vectors` applies.
+refused too.
+
+Also refused: the unassigned default-ignorables (U+2065, U+FFF0 to U+FFF8,
+U+E0080 to U+E00FF, U+E01F0 to U+E0FFF), U+034F, U+17B4, U+17B5 and U+16FE4; a
+leading mark; a ninth mark in a row; a variation selector that is not the only
+one, directly after a visible non-mark; and a Hangul filler or blank braille
+cell next to another character that shows nothing.
+
+**What a name can still carry unseen.** A name is not proof that nothing is
+hidden in it:
+
+- each place a joiner is allowed is one bit;
+- each visible character may carry one variation selector, up to eight bits,
+  so a long name can still spell a long message;
+- private-use and unassigned code points, and the different widths of space,
+  are accepted after a visible character.
+
+Narrowing the joiners or selectors to particular scripts would refuse honest
+names. A surface that shows names to an agent must treat them as untrusted
+data whatever this rule accepts.
 
 Strings from a bundled translation catalog are not literals. Brick 7 needs a
 route of their own for them (for example a `Bundled` provenance); they must not
@@ -72,6 +91,7 @@ Each negative control was run: the check was removed and the named test failed.
 | CWE | Where it could bite | Test | Negative control |
 |---|---|---|---|
 | 74, 117, 150, 451 injection and spoofing through names | controls and every format character (Unicode Cf) except the joiners; a joiner without a visible character on each side | `faults::hostile_names_are_refused_without_being_echoed`; `format_characters_are_refused_in_names`; `joiners_are_allowed_only_inside_a_name`; `hidden_text_cannot_ride_in_a_name` | allow controls, isolates, marks, tags or zero-width space; skip the joiner check |
+| 451, 506 data hidden in a name | selector byte alphabets, ignorables, blank runs, mark piles | `faults::a_variation_selector_byte_alphabet_is_refused` and the four tests after it | allow a second selector, a ninth mark, a leading mark, a blank run or an ignorable |
 | 451, 20 names nobody can hear | invisible, combining-only, private use | `faults::unspeakable_names_are_refused` | count marks as visible; allow noncharacters |
 | 862, 1021 operating the nameless | containers, decorative images | no nameless `Node` value exists outside the crate (compile-fail tests); `tree::tests::a_nameless_actionable_node_is_refused`; `faults::a_nameless_element_cannot_be_given_a_value` | drop the check on insert, replace or `set_value` |
 | 345, 290 forged provenance | run-time text or numbers claiming `authored` | guaranteed by the type system: compile-fail doc tests in `lib.rs`, `text.rs`, `node.rs` | accept any expression in a macro |

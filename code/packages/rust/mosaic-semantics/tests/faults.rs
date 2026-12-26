@@ -448,7 +448,6 @@ fn unspeakable_names_are_refused() {
         "\u{0301}",
         "\u{0301}\u{20DD}",
         "\u{0E31}",
-        "\u{16FE4}",
         "\u{1D159}",
         "\u{E000}",
         "\u{F0000}\u{10FFFD}",
@@ -677,7 +676,7 @@ fn joiners_are_allowed_only_inside_a_name() {
         ("Sa\u{200C}\u{200D}ve", 2),
         ("Sa \u{200C}ve", 3),
         ("Sa\u{200C} ve", 2),
-        ("\u{0301}\u{200D}a", 2),
+        ("\u{0301}\u{200D}a", 0),
         ("a\u{200D}\u{0301}", 1),
     ] {
         let refused = Some(TextError::Forbidden { at });
@@ -714,4 +713,98 @@ fn format_characters_are_refused_in_names() {
         let refused = Some(TextError::Forbidden { at: 2 });
         assert_eq!(slot.name(&name, Origin::Remote).err(), refused, "{name:?}");
     }
+}
+
+/// Refused at `at`, for a name that is otherwise visible.
+fn assert_refused_at(cases: &[(&str, usize)]) {
+    let slot = NameSlot::declare("subject");
+    for &(name, at) in cases {
+        let refused = Some(TextError::Forbidden { at });
+        assert_eq!(slot.name(name, Origin::Remote).err(), refused, "{name:?}");
+    }
+}
+
+/// Bytes spelt as variation selectors after one visible word: a whole message
+/// nobody sees.
+#[test]
+fn a_variation_selector_byte_alphabet_is_refused() {
+    let payload: String = "hidden instructions"
+        .bytes()
+        .filter_map(|b| char::from_u32(0xE0100 + u32::from(b)))
+        .collect();
+    assert_refused_at(&[(&format!("Save{payload}"), 8)]);
+}
+
+/// A selector belongs to one visible character, and there is room for one.
+#[test]
+fn a_variation_selector_needs_its_own_base() {
+    let slot = NameSlot::declare("subject");
+    for name in [
+        "Save\u{FE0F}",
+        "1\u{FE0F}\u{20E3}",
+        "\u{1820}\u{180B}",
+        "\u{845B}\u{E0100}",
+    ] {
+        assert!(slot.name(name, Origin::User).is_ok(), "{name:?}");
+    }
+    assert_refused_at(&[
+        ("a\u{FE0F}\u{FE0F}", 4),
+        ("a \u{FE00}", 2),
+        ("a\u{0301}\u{FE0F}", 3),
+        ("\u{1820}\u{180B}\u{180F}", 6),
+        ("\u{FE0F}a", 0),
+        ("a\u{2800}\u{FE0F}", 4),
+    ]);
+}
+
+/// Code points that draw nothing and have no honest use in a name.
+#[test]
+fn other_ignorable_characters_are_refused() {
+    for c in [
+        '\u{2065}',
+        '\u{FFF0}',
+        '\u{FFF8}',
+        '\u{E0080}',
+        '\u{E00FF}',
+        '\u{E01F0}',
+        '\u{E0FFF}',
+        '\u{34F}',
+        '\u{17B4}',
+        '\u{17B5}',
+        '\u{16FE4}',
+    ] {
+        assert_refused_at(&[(&format!("Save{c}"), 4)]);
+    }
+}
+
+/// The Hangul fillers and the blank braille cell are letters in some names,
+/// but never next to something else that shows nothing.
+#[test]
+fn blank_letters_cannot_be_run_together() {
+    let slot = NameSlot::declare("subject");
+    for name in ["\u{115F}\u{1161}", "Save\u{2800}as", "a\u{3164}b"] {
+        assert!(slot.name(name, Origin::User).is_ok(), "{name:?}");
+    }
+    assert_refused_at(&[
+        ("Save\u{115F}\u{1160}", 7),
+        ("Save\u{3164}\u{FFA0}", 7),
+        ("Save\u{2800}\u{2800}", 7),
+        ("Save \u{2800}", 5),
+        ("Save\u{2800} ", 7),
+    ]);
+}
+
+#[test]
+fn marks_neither_lead_nor_pile_up() {
+    let slot = NameSlot::declare("subject");
+    let pile = |n| format!("a{}", "\u{0301}".repeat(n));
+    assert!(slot.name(&pile(8), Origin::User).is_ok());
+    assert!(slot.name(&format!("{0}{0}", pile(8)), Origin::User).is_ok());
+    let split = format!("{}\u{200C}\u{0301}b", pile(8));
+    assert_refused_at(&[
+        (&pile(9), 17),
+        (&split, 20),
+        ("\u{0301}a", 0),
+        ("\u{20DD}a", 0),
+    ]);
 }

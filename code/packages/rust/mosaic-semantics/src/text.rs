@@ -108,8 +108,11 @@ impl fmt::Display for TextError {
 impl std::error::Error for TextError {}
 
 /// Characters no name may hold: controls, line and paragraph separators,
-/// noncharacters, and every format character (Unicode Cf) except the two
-/// joiners, which [`check_name`] places. `const` so that
+/// noncharacters, every format character (Unicode Cf) except the two
+/// joiners, which [`check_name`] places, and characters that draw nothing and
+/// have no honest use in a name: the unassigned default-ignorables, the
+/// combining grapheme joiner, the two inherent Khmer vowels and the Khitan
+/// filler. `const` so that
 /// [`authored_name!`](crate::authored_name) can check at compile time with the
 /// very same rule.
 ///
@@ -134,16 +137,20 @@ const fn is_forbidden(c: u32) -> bool {
             | 0x200E..=0x200F
             | 0x2028..=0x202E
             | 0x2060..=0x2064
-            | 0x2066..=0x206F
+            | 0x2065..=0x206F
             | 0xFDD0..=0xFDEF
             | 0xFEFF
-            | 0xFFF9..=0xFFFB
+            | 0xFFF0..=0xFFFB
             | 0x110BD
             | 0x110CD
             | 0x13430..=0x1343F
             | 0x1BCA0..=0x1BCA3
             | 0x1D173..=0x1D17A
-            | 0xE0000..=0xE007F
+            | 0x34F
+            | 0x17B4..=0x17B5
+            | 0x16FE4
+            | 0xE0000..=0xE00FF
+            | 0xE01F0..=0xE0FFF
     ) || (c & 0xFFFE) == 0xFFFE
 }
 
@@ -169,33 +176,63 @@ const fn is_mark(c: u32) -> bool {
     false
 }
 
+/// A variation selector picks a glyph for the character before it.
+const fn is_selector(c: u32) -> bool {
+    matches!(c, 0x180B..=0x180D | 0x180F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// The Hangul fillers and the blank braille cell: blank, yet letters.
+const fn is_blank_letter(c: u32) -> bool {
+    matches!(c, 0x115F..=0x1160 | 0x2800 | 0x3164 | 0xFFA0)
+}
+
+/// Combining marks allowed in a row.
+const MARK_RUN_MAX: usize = 8;
+
+/// Whether `c` cannot stand where it does, `marks` being the length of the
+/// run of marks that it ends (0 if it is not a mark).
+///
+/// | Refused | Why |
+/// |---|---|
+/// | a mark first | it has nothing to decorate |
+/// | a ninth mark in a row | it buries the text, and can carry data |
+/// | a selector not directly after a visible non-mark | a second selector, or one after a space, only carries data |
+/// | a blank letter beside another blank | the run reads as nothing |
+const fn is_misplaced(previous: Option<u32>, c: u32, marks: usize) -> bool {
+    let Some(previous) = previous else {
+        return is_mark(c);
+    };
+    if marks > MARK_RUN_MAX {
+        return true;
+    }
+    if is_selector(c) && (is_mark(previous) || is_invisible(previous)) {
+        return true;
+    }
+    (is_blank_letter(c) && is_invisible(previous)) || (is_blank_letter(previous) && is_invisible(c))
+}
+
 /// Characters that show or say nothing, though they are not forbidden: white
 /// space, the joiners, other default-ignorables, blank glyphs and private use.
 const fn is_invisible(c: u32) -> bool {
     matches!(
         c,
         0x20 | 0xA0
-            | 0x34F
             | 0x115F..=0x1160
             | 0x1680
-            | 0x17B4..=0x17B5
             | 0x180B..=0x180D
             | 0x180F
             | 0x2000..=0x200A
             | 0x200C..=0x200D
             | 0x202F
             | 0x205F
-            | 0x2065
             | 0x2800
             | 0x3000
             | 0x3164
             | 0xFE00..=0xFE0F
             | 0xFFA0
-            | 0xFFF0..=0xFFF8
             | 0xE000..=0xF8FF
-            | 0x16FE4
             | 0x1D159
-            | 0xE0000..=0xE0FFF
+            | 0xE0100..=0xE01EF
             | 0xF0000..=0x10FFFF
     )
 }
@@ -211,6 +248,14 @@ const fn is_invisible(c: u32) -> bool {
 ///   mi <ZWNJ> khaham       heart <VS16> <ZWJ> fire      allowed
 ///   <ZWJ> ab    ab <ZWJ>   a <ZWJ><ZWJ> b               refused
 /// ```
+///
+/// Where a mark, selector or blank letter may stand is [`is_misplaced`].
+///
+/// **What a name can still carry unseen.** Each place where a joiner is
+/// allowed is one bit (there or not), and each visible character may carry one
+/// variation selector, up to eight bits. Narrowing either to particular
+/// scripts would refuse honest names, so a name is not proof that nothing is
+/// hidden in it.
 const fn check_name(text: &str) -> Result<(), TextError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
@@ -228,6 +273,9 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     let mut after_visible = false;
     let mut waiting: Option<usize> = None;
     let mut stray: Option<usize> = None;
+    let mut previous: Option<u32> = None;
+    // Marks since the last character that was neither a mark nor a joiner.
+    let mut marks = 0;
     while at < bytes.len() {
         let lead = bytes[at] as u32;
         let (width, mut c) = match lead {
@@ -244,6 +292,15 @@ const fn check_name(text: &str) -> Result<(), TextError> {
         if is_forbidden(c) {
             return Err(TextError::Forbidden { at });
         }
+        if is_mark(c) {
+            marks += 1;
+        } else if !is_joiner(c) {
+            marks = 0;
+        }
+        if is_misplaced(previous, c, if is_mark(c) { marks } else { 0 }) && stray.is_none() {
+            stray = Some(at);
+        }
+        previous = Some(c);
         if !is_mark(c) {
             let seen = !is_invisible(c);
             visible = visible || seen;
