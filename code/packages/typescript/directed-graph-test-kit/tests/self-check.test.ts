@@ -66,7 +66,7 @@ describe("shatter coverage", () => {
  * compile, because the wrappers implement `GraphPort` (every `keyof Graph`).
  */
 const PRIVATE = new Set([
-  "checkName", "checkValue", "checkProperties", "propertyGrowth", "insertNode", "setWeight", "reach",
+  "checkName", "checkValue", "checkProperties", "propertyGrowth", "insertNode", "setWeight", "reach", "metered",
   "_labelSet",
 ]);
 

@@ -17,21 +17,24 @@
  * behind a wrapper, and their refusals are shattered like any other.
  *
  * Options and the step meter
- * --------------------------
+ * ---------------------------
  *
- * `new Graph(options)` reads each field of `options` once (the package's
- * input.ts). The kit must not read them a second time -- a getter could
- * answer differently, or throw, the second time -- and it must still put its
- * own meter in place of the caller's. So it hands the package a stand-in
- * whose getters read the caller's fields at the moment the package reads
- * them, once each, and wrap the meter if it is a function:
+ * `new Graph(options)` reads each option once, and only the caller's OWN
+ * properties (the package's input.ts). The kit must not read them a second
+ * time -- a getter could answer differently, or throw, the second time --
+ * and it must still put its own meter in place of the caller's. So it hands
+ * the package a stand-in: a Proxy that answers every question by asking the
+ * caller's object at that moment, and wraps `meter` if it is a function.
  *
- *     caller's options              stand-in given to the package
- *     { limits: L,           ──▶    { get limits()  { return options.limits },
- *       meter: m }                    get meter()   { return shatter(options.meter) } }
+ *     package asks the stand-in       stand-in asks the caller's options
+ *     Object.hasOwn(o, "limits")  ──▶ getOwnPropertyDescriptor(options, "limits")
+ *     o.limits                    ──▶ options.limits
+ *     o.meter                     ──▶ options.meter, then shattered (dimensions.ts)
  *
- * A caller's value that is not an object (undefined, null, a number) is
- * passed on as it is, so the package refuses it exactly as it would have.
+ * However the package reads its options, the caller's object sees the same
+ * reads in the same order, and a caller's getter that throws still throws
+ * inside the package, where it becomes the package's own refusal. A value
+ * that is not an object (undefined, null, a number) is passed on as it is.
  */
 
 import {
@@ -73,24 +76,26 @@ export interface Kit {
 }
 
 /**
- * The stand-in for a caller's options: `fields` are read through, `meter`
- * is read through and shattered.
+ * The stand-in for a caller's options (see above). The Proxy's own target is
+ * an empty object nobody else sees; descriptors are reported configurable,
+ * which is what lets a Proxy describe properties its target does not have.
  */
-function forwardOptions(given: unknown, fields: readonly string[], dims: Dimensions): unknown {
+export function forwardOptions(given: unknown, dims: Dimensions): unknown {
   if (typeof given !== "object" || given === null) return given;
-  const source = given as Record<string, unknown>;
-  const stand: Record<string, unknown> = {};
-  for (const field of fields) {
-    Object.defineProperty(stand, field, { enumerable: true, get: () => source[field] });
-  }
-  Object.defineProperty(stand, "meter", {
-    enumerable: true,
-    get: () => {
-      const meter = source.meter;
-      return typeof meter === "function" ? dims.meter(meter as StepMeter) : meter;
+  const source = given;
+  return new Proxy({}, {
+    get: (_target, key) => {
+      const value: unknown = Reflect.get(source, key);
+      return key === "meter" && typeof value === "function" ? dims.meter(value as StepMeter) : value;
     },
+    has: (_target, key) => Reflect.has(source, key),
+    ownKeys: () => Reflect.ownKeys(source),
+    getOwnPropertyDescriptor: (_target, key) => {
+      const descriptor = Reflect.getOwnPropertyDescriptor(source, key);
+      return descriptor === undefined ? undefined : { ...descriptor, configurable: true };
+    },
+    getPrototypeOf: () => Reflect.getPrototypeOf(source),
   });
-  return Object.freeze(stand);
 }
 
 /** Calls `operation`; a refusal is thrown shattered. */
@@ -111,11 +116,11 @@ export function createKit(schedule: Schedule, dims: Dimensions): Kit {
     seed: seedText(schedule.seed),
     schedule,
     graph: (options?: GraphOptions): GraphPort => {
-      const forwarded = forwardOptions(options, ["allowSelfLoops", "limits"], dims) as GraphOptions;
+      const forwarded = forwardOptions(options, dims) as GraphOptions;
       return shimGraph(guarded(dims, () => new Graph(forwarded)), dims);
     },
     labeledGraph: (options?: LabeledGraphOptions): LabeledGraphPort => {
-      const forwarded = forwardOptions(options, ["limits"], dims) as LabeledGraphOptions;
+      const forwarded = forwardOptions(options, dims) as LabeledGraphOptions;
       return shimLabeledGraph(guarded(dims, () => new LabeledDirectedGraph(forwarded)), dims);
     },
     toDot: (graph: RenderableGraph, options?: DotOptions): string =>
@@ -123,7 +128,7 @@ export function createKit(schedule: Schedule, dims: Dimensions): Kit {
     toMermaid: (graph: RenderableGraph, options?: MermaidOptions): string =>
       guarded(dims, () => toMermaid(unwrap(graph) as Graph, options)),
     toAsciiTable: (graph: RenderableGraph, options?: AsciiTableOptions): string => {
-      const forwarded = forwardOptions(options, ["maxOutputBytes"], dims) as AsciiTableOptions;
+      const forwarded = forwardOptions(options, dims) as AsciiTableOptions;
       return guarded(dims, () => toAsciiTable(unwrap(graph) as Graph, forwarded));
     },
   });

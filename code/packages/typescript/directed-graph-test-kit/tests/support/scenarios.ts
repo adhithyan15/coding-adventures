@@ -79,6 +79,10 @@ const GRAPH_OPTIONS: unknown[] = [
   { limits: { maxNodes: 2_000_000 } },
   null,
   7,
+  // Frozen options: a Proxy stand-in must still describe them (kit.ts).
+  Object.freeze({ allowSelfLoops: true, limits: Object.freeze({ maxNodes: 3 }) }),
+  // Inherited options are not the caller's: the package ignores them.
+  Object.create({ limits: { maxNodes: 1 }, allowSelfLoops: true }),
 ];
 const LABELED_OPTIONS: unknown[] = [
   undefined,

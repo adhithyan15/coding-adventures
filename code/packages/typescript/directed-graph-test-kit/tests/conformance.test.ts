@@ -24,7 +24,7 @@ import {
   toDot,
 } from "@coding-adventures/directed-graph";
 import { shimSuite } from "../src/index.js";
-import { createKit } from "../src/kit.js";
+import { createKit, forwardOptions } from "../src/kit.js";
 import { shatteringDimensions } from "../src/dimensions.js";
 import { schedulesFor } from "../src/seeds.js";
 import { compareRun, scenarioGen } from "./support/scenarios.js";
@@ -116,5 +116,22 @@ describe("conformance negative controls", () => {
     const [schedule] = schedulesFor("negative control", 0n, 0);
     expect(failures(shatteringDimensions(schedule))).toBe(0);
     expect(failures(inertDimensions)).toBe(0);
+  });
+});
+
+describe("the options stand-in", () => {
+  it("answers every question about the caller's options from the caller's object", () => {
+    const [schedule] = schedulesFor("stand-in", 0n, 0);
+    const proto = { inherited: 1 };
+    const given = Object.assign(Object.create(proto) as object, { limits: { maxNodes: 2 }, meter: 5 });
+    const stand = forwardOptions(given, shatteringDimensions(schedule)) as Record<string, unknown>;
+    expect("limits" in stand).toBe(true);
+    expect("inherited" in stand).toBe(true);
+    expect(Object.hasOwn(stand, "inherited")).toBe(false);
+    expect(Reflect.ownKeys(stand)).toEqual(["limits", "meter"]);
+    expect(Object.getPrototypeOf(stand)).toBe(proto);
+    expect(stand.limits).toBe((given as { limits: unknown }).limits);
+    expect(stand.meter).toBe(5); // not a function: passed on as it is
+    expect(forwardOptions(7, inertDimensions)).toBe(7);
   });
 });
