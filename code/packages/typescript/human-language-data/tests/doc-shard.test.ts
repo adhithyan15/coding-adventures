@@ -153,6 +153,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // Sharded for the IIR work, whose branches each add an entry.
+  "code/packages/rust/aot-core/CHANGELOG.md": 7,
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
   // A 0.1.0 and an Unreleased section each; sharded before the #23619 change.
   "code/packages/rust/html-lexer/CHANGELOG.md": 2,
   "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
