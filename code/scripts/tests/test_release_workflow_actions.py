@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -34,6 +35,21 @@ class LiveRepositoryTests(unittest.TestCase):
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
         document = json.loads(policy.ALLOWLIST.read_text(encoding="utf-8"))
         self.assertGreater(policy.check(workflows, document), 0)
+
+    def test_script_runs_isolated_as_the_portfolio_runner_starts_it(self) -> None:
+        # Importing the module above cannot catch this: this file has already
+        # put the scripts directory on sys.path, and ``-I`` does not.
+        script = "code/scripts/check_release_workflow_actions.py"
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", script],
+            cwd=policy.ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        self.assertNotIn("ModuleNotFoundError", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_release_step_uses_our_script_or_gh(self) -> None:
         directory = policy.ROOT / ".github/workflows"

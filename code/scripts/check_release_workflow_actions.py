@@ -64,6 +64,14 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import yaml
+
+# The portfolio runner starts this script with ``python3 -I``, which leaves the
+# script's own directory off the import path, so the sibling module below would
+# not be found. Add it here, after ``yaml``, so a file in this directory cannot
+# stand in for that package. See lessons.d/standalone-isolated-python-entries-
+# must-stage-their-trusted-sibling-dependencies.md.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from release_write_jobs import job_problems
 
 ROOT = Path(__file__).resolve().parents[2]
