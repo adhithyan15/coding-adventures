@@ -24,6 +24,7 @@ model and the check would agree with itself. This crate is therefore kept apart 
 
 ```
 src/models/mod.rs            generated index, one `pub mod` per file (merge=union)
+src/models/clock_enable_div.rs  DivModel, native(p), DivOracle, closed_tick, DivRst, DivInRange, FILES
 src/models/gpio.rs           GpioModel { p, fault }, native(p), PortFile, GpioRst, FILES
 src/models/input_sync.rs     SyncModel { p, fault }, native(p), delayed (closed form), SyncRst, FILES
 src/models/port_latch.rs     LatchModel { p, fault }, native(p), LatchCell, LatchRst, FILES
@@ -32,6 +33,7 @@ src/models/reset_sync.rs     ResetModel { p, fault }, native(p), released (close
 src/models/rom_image.rs      RomImageModel (new/wrong), native(rom), Fault, FILES (imports rom_model)
 src/models/rom_model.rs      RomModel: the image as a function, the model of the rom-cut
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES
+src/models/timer.rs          TimerModel { p, fault }, native(p), TimerOracle, closed_count, TimerRst, FILES
 src/models/vga_timing.rs     VgaModel { p, fault }, native(p), machine_*, frame_pins, check_sequence, FILES
 ```
 

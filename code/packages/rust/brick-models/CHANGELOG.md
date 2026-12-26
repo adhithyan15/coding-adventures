@@ -1,5 +1,13 @@
 # Changelog: `brick-models`
 
+## Unreleased (B6, #21582)
+
+- `timer` (`TimerModel`, nine wrong variants, `TimerRst`, `native`, the countdown oracle
+  `TimerOracle` and the closed form `closed_count`).
+- `clock_enable_div` (`DivModel`, five wrong variants, `DivRst`, `DivInRange`, `native`, the
+  timestamp oracle `DivOracle` and the closed form `closed_tick`).
+- Out-of-range parameters are refused with release-mode asserts and checked shifts.
+
 ## Unreleased (B9, #21584)
 
 - `reset_sync` (`ResetModel`, five wrong variants, `ResetRst`, `native`, and the closed form
