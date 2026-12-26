@@ -7,6 +7,9 @@
   `stages` clock edges.  `rst_out` cannot drive an asynchronous pin inside one checked netlist
   (VER18 3.5); use it in a wrapper around the chip.
   Recovery and removal times are not claimed: `gate.reset.recovery-removal-met` (proposed).
+- Security review: `reset_sync_module` reuses an existing `reset_sync_s<n>` only if it is this
+  brick's circuit, and records `BuildError::ModuleExists` otherwise (before, any module of that
+  name was instantiated silently).
 
 ## 0.2.0
 
