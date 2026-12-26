@@ -51,6 +51,19 @@ See the crate documentation for a full example.
 A `HostButton`'s `invoke` declares no risk class, so it is `Irreversible`, and
 a grant must say `max_risk: Irreversible` to press one.
 
+## Focus is not harmless
+
+Focus decides what a person's next Enter or Space does. So:
+
+- `focus` is refused unless the grant covers the target's riskiest activation
+  action (`OutOfGrant` when it does not name it, `NeedsConfirmation` above its
+  risk ceiling).
+- `AgentHost::focus` is told the actor. A host marks agent-placed focus until a
+  person moves focus, and dispatches a person's key activation in that time as
+  `Actor::PersonAtAgentFocus`. **An app that requires real confirmation must
+  refuse that**, as it refuses `Actor::Agent`. The surface cannot enforce this
+  for a host; `mosaic-kit-fake` shows how.
+
 ## Snapshots
 
 `snapshot` returns the granted part of `agent_view`, in reading order: hidden

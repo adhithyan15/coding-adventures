@@ -20,7 +20,7 @@ use crate::grant::GrantId;
 /// use mosaic_kit::Actor;
 /// fn who(actor: &Actor<AgentStamp>) -> Option<u32> {
 ///     match actor {
-///         Actor::Person => None,
+///         Actor::Person | Actor::PersonAtAgentFocus => None,
 ///         Actor::Agent(stamp) => Some(stamp.grant().0),
 ///     }
 /// }
@@ -70,8 +70,13 @@ pub trait AgentHost {
     fn tree(&self) -> &SemanticTree;
     /// The event that invoking `id` dispatches, if it dispatches one.
     fn binding(&self, id: NodeId) -> Option<EventName>;
-    /// Give `id` keyboard focus, as a person's Tab would.
-    fn focus(&mut self, id: NodeId) -> Result<(), HostFault>;
+    /// Give `id` keyboard focus on behalf of `actor`, who is always an agent.
+    ///
+    /// The host **must remember** that an agent put focus there, until a
+    /// person moves focus, and dispatch a person's key activation in that time
+    /// as [`Actor::PersonAtAgentFocus`]. Otherwise an agent that may only move
+    /// focus chooses what a person's Enter does, under the person's name.
+    fn focus(&mut self, id: NodeId, actor: &Actor<AgentStamp>) -> Result<(), HostFault>;
     /// Hand `event` to the app core, saying who caused it. A failure is final:
     /// the surface never retries.
     fn dispatch(

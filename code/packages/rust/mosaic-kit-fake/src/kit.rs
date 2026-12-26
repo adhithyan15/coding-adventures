@@ -119,6 +119,8 @@ pub enum RecordKind {
 pub enum RecordedBy {
     /// A pointer or a keyboard.
     Person,
+    /// A person's key on an element an agent, under this grant, had focused.
+    PersonAtAgentFocus(GrantId),
     /// The agent surface, under this grant.
     Agent(GrantId),
 }
@@ -180,6 +182,9 @@ pub struct Mounted<C, S> {
     buttons: Vec<NodeId>,
     on_click: BTreeMap<NodeId, EventName>,
     focused: Option<NodeId>,
+    /// The grant under which an agent put focus where it is. `None` once a
+    /// person moves focus, or nothing has it.
+    agent_focus: Option<GrantId>,
     log: Vec<Record>,
     clock: C,
     sink: S,
@@ -219,6 +224,7 @@ impl<C: RecordClock, S> Mounted<C, S> {
             buttons,
             on_click,
             focused: None,
+            agent_focus: None,
             log: Vec::new(),
             clock,
             sink,
@@ -272,8 +278,22 @@ impl<C: RecordClock, S> Mounted<C, S> {
             .collect()
     }
 
-    /// Press `id` with a pointer.
+    /// Press `id` with a pointer. The person named the target by pointing at
+    /// it, whoever moved focus last.
     pub fn press<A>(&mut self, id: NodeId) -> Result<Press, KitError>
+    where
+        S: DispatchSink<A>,
+    {
+        self.press_as(id, Actor::Person, RecordedBy::Person)
+    }
+
+    /// Activate `id` for a person, saying how the target was chosen.
+    fn press_as<A>(
+        &mut self,
+        id: NodeId,
+        actor: Actor<A>,
+        by: RecordedBy,
+    ) -> Result<Press, KitError>
     where
         S: DispatchSink<A>,
     {
@@ -286,7 +306,7 @@ impl<C: RecordClock, S> Mounted<C, S> {
         let event = event.clone();
         let (kind, result) = match eligible {
             Err(why) => (RecordKind::Ignored(why), Ok(Press::Ignored(why))),
-            Ok(()) => match self.sink.dispatch(&event, &Actor::Person) {
+            Ok(()) => match self.sink.dispatch(&event, &actor) {
                 Ok(()) => (RecordKind::Dispatched(event), Ok(Press::Dispatched)),
                 Err(refused) => (
                     RecordKind::DispatchFailed(event),
@@ -298,13 +318,14 @@ impl<C: RecordClock, S> Mounted<C, S> {
             at_millis,
             id,
             kind,
-            by: RecordedBy::Person,
+            by,
         });
         result
     }
 
     /// Press a key. `Enter` and `Space` press the focused button and return
-    /// what that did; with nothing focused they do nothing.
+    /// what that did; with nothing focused they do nothing. If an agent put
+    /// focus there, the press says so ([`Actor::PersonAtAgentFocus`]).
     pub fn key<A>(&mut self, key: Key) -> Result<Option<Press>, KitError>
     where
         S: DispatchSink<A>,
@@ -325,10 +346,19 @@ impl<C: RecordClock, S> Mounted<C, S> {
                 self.set_focus(next)?;
                 Ok(None)
             }
-            Key::Enter | Key::Space => match self.focused {
-                Some(id) => self.press(id).map(Some),
-                None => Ok(None),
-            },
+            Key::Enter | Key::Space => {
+                let Some(id) = self.focused else {
+                    return Ok(None);
+                };
+                let (actor, by) = match self.agent_focus {
+                    Some(grant) => (
+                        Actor::PersonAtAgentFocus,
+                        RecordedBy::PersonAtAgentFocus(grant),
+                    ),
+                    None => (Actor::Person, RecordedBy::Person),
+                };
+                self.press_as(id, actor, by).map(Some)
+            }
         }
     }
 
@@ -343,6 +373,8 @@ impl<C: RecordClock, S> Mounted<C, S> {
             self.tree.set_states(id, states)?;
         }
         self.focused = to;
+        // Whoever moves focus says afterwards if it was not the person.
+        self.agent_focus = None;
         Ok(())
     }
 
@@ -391,6 +423,7 @@ impl<C: RecordClock, S> Mounted<C, S> {
         self.on_click.retain(|&b, _| tree.get(b).is_ok());
         if self.focused.is_some_and(|f| tree.get(f).is_err()) {
             self.focused = None;
+            self.agent_focus = None;
         }
         Ok(())
     }
@@ -408,8 +441,16 @@ impl<C: RecordClock, S: DispatchSink<AgentStamp>> AgentHost for Mounted<C, S> {
         self.on_click.get(&id).cloned()
     }
 
-    fn focus(&mut self, id: NodeId) -> Result<(), HostFault> {
-        self.set_focus(Some(id)).map_err(|_| HostFault)
+    fn focus(&mut self, id: NodeId, actor: &Actor<AgentStamp>) -> Result<(), HostFault> {
+        // Focus that is already there was not placed by this request.
+        if self.focused == Some(id) {
+            return Ok(());
+        }
+        self.set_focus(Some(id)).map_err(|_| HostFault)?;
+        if let Actor::Agent(stamp) = actor {
+            self.agent_focus = Some(stamp.grant());
+        }
+        Ok(())
     }
 
     fn dispatch(
@@ -423,7 +464,8 @@ impl<C: RecordClock, S: DispatchSink<AgentStamp>> AgentHost for Mounted<C, S> {
         }
         let at_millis = self.clock.now_millis().map_err(|_| HostFault)?;
         let by = match actor {
-            Actor::Person => RecordedBy::Person,
+            // The surface only ever says `Agent`.
+            Actor::Person | Actor::PersonAtAgentFocus => RecordedBy::Person,
             Actor::Agent(stamp) => RecordedBy::Agent(stamp.grant()),
         };
         let sent = self.sink.dispatch(event, actor);

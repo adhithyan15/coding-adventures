@@ -7,7 +7,12 @@
 //! ```text
 //!   pointer / keys ──► kit ─────────────► sink.dispatch(event, Actor::Person)
 //!   agent ──► AgentSurface (stamps) ────► sink.dispatch(event, Actor::Agent(stamp))
+//!   agent moves focus, person hits Enter ► sink.dispatch(event, Actor::PersonAtAgentFocus)
 //! ```
+//!
+//! The third line matters because an agent that may move focus chooses **what**
+//! a person's next key does. **An application that needs real confirmation
+//! must refuse `PersonAtAgentFocus`**, exactly as it refuses `Agent`.
 //!
 //! ## Why the stamp is a type parameter
 //!
@@ -36,6 +41,12 @@ pub enum Actor<A> {
     Person,
     /// An agent, through the agent surface, with that surface's stamp.
     Agent(A),
+    /// A person's key activation of an element an **agent** had moved focus
+    /// to. The key was the person's; the choice of target was not, so this is
+    /// not a confirmation of anything. A sink that asks "did a person do
+    /// this?" by comparing with [`Actor::Person`] gets "no", which is the safe
+    /// answer.
+    PersonAtAgentFocus,
 }
 
 /// The stamp of an application that binds no agent surface. It has no values,

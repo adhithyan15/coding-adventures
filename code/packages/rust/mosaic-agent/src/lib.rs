@@ -36,7 +36,7 @@
 //! impl AgentHost for Screen {
 //!     fn tree(&self) -> &SemanticTree { &self.tree }
 //!     fn binding(&self, _: NodeId) -> Option<EventName> { EventName::new("onSave").ok() }
-//!     fn focus(&mut self, _: NodeId) -> Result<(), HostFault> { Ok(()) }
+//!     fn focus(&mut self, _: NodeId, _: &Actor<AgentStamp>) -> Result<(), HostFault> { Ok(()) }
 //!     fn dispatch(&mut self, _: NodeId, event: &EventName, actor: &Actor<AgentStamp>)
 //!         -> Result<(), HostFault>
 //!     {

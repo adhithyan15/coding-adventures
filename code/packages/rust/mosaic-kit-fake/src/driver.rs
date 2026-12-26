@@ -215,7 +215,7 @@ pub(crate) fn observe<C: RecordClock, S>(screen: &Mounted<C, S>) -> Observation 
                 name: event.as_str().to_owned(),
                 payload: JsonValue::Object(Vec::new()),
                 actor: match record.by {
-                    RecordedBy::Person => Actor::Person,
+                    RecordedBy::Person | RecordedBy::PersonAtAgentFocus(_) => Actor::Person,
                     RecordedBy::Agent(_) => Actor::Agent,
                 },
             }),
