@@ -1371,6 +1371,7 @@ members = [
     "ingot4-netlist",
     "ingot4-oracles",
     "ingot4-isa",
+    "ingot4m-sim",
     "ingotg1-isa",
     "ingotg1-netlist",
     "ingot8-isa-table-check",
