@@ -143,6 +143,12 @@ func Validate(in Input) (Validation, error) {
 	for _, alias := range judgeAliases(headFiles, JudgeSources(in.Packs)) {
 		v.fail("judge-path-alias", alias+" is another spelling of a path of the judge; some file systems would make them one")
 	}
+	for _, name := range sortedKeys(names) {
+		contract := contractPath(path.Join("code/packages", name))
+		for _, alias := range contractAliases(headFiles, contract) {
+			v.fail("judge-path-alias", alias+" is another spelling of "+name+"'s contract path; some file systems would make them one")
+		}
+	}
 	overlay := Overlay{Head: in.Head, Base: in.Base, Prefixes: JudgeSources(in.Packs)}
 	for _, name := range sortedKeys(names) {
 		h, inHead := head[name]

@@ -1209,7 +1209,8 @@ takes two pull requests, the validator first.
    the base tree when it runs the actions. So that the tooling used is the one
    at those paths, the validator also refuses a head path that is another
    spelling of one (`judge-path-alias`: letter case, trailing dots or spaces,
-   a `~` beside a judge path), a declared input or output outside both the
+   a `~` beside a judge path, and any such spelling of a marked package's
+   contract path), a declared input or output outside both the
    package and the judge (`input-outside-judge`; the package's own contract is
    the one input let in, and §5.1 holds it to both trees), a directory dependency
    outside the judge (`dependency-outside-judge`) and a base directory
