@@ -201,7 +201,8 @@ pub enum DeviceSignal {
 ///
 /// * a job ends `InDoubt` (a page that fails once anything may have been sent
 ///   is one such end);
-/// * a job is cancelled after any step ran;
+/// * a job is cancelled after anything may have been sent (`effect_started` is
+///   true);
 /// * [`reconcile`](PrintDevice::reconcile) answers with an in-doubt outcome.
 ///
 /// Only [`acknowledge_in_doubt`](PrintDevice::acknowledge_in_doubt), called
