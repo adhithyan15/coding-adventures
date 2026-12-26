@@ -421,11 +421,28 @@ use jit_core::backend::FunctionContext;
 pub enum AotError {
     /// `twig-ir-compiler` failed to parse / compile the source.
     Compile(String),
-    /// The ARM64 backend rejected one of the functions (untyped or
-    /// unsupported opcode).
+    /// A native backend (ARM64 or x86-64) rejected one of the functions.
     BackendRefused {
         /// Function name that the backend declined to compile.
         function: String,
+        /// The backend's own reason.
+        cause: BackendRefusal,
+    },
+    /// The in-process caller was given a function name that has no offset
+    /// in the code image.
+    MissingFunctionOffset {
+        /// The name that was looked up.
+        function: String,
+    },
+    /// The in-process caller's offset for a function lies outside the code
+    /// image, so the `(code, offsets)` pair does not belong together.
+    FunctionOffsetOutOfRange {
+        /// The function that was to be called.
+        function: String,
+        /// Its recorded byte offset.
+        offset: usize,
+        /// Length of the code image in bytes.
+        code_len: usize,
     },
     /// The IIR module has no `entry_point` set.
     NoEntryPoint,
@@ -477,12 +494,40 @@ pub enum AotError {
     },
 }
 
+/// The reason a native backend gave for refusing a function.
+///
+/// The two backends have their own error types because their limits differ
+/// (only ARM64 has a frame limit, for instance), so this keeps whichever one
+/// spoke instead of flattening both into one list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackendRefusal {
+    /// From `x86_64-backend` (the Linux and Windows targets).
+    X86_64(x86_64_backend::BackendError),
+    /// From `aarch64-backend` (the macOS target).
+    Aarch64(aarch64_backend::BackendError),
+}
+
+impl std::fmt::Display for BackendRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BackendRefusal::X86_64(e) => e.fmt(f),
+            BackendRefusal::Aarch64(e) => e.fmt(f),
+        }
+    }
+}
+
 impl std::fmt::Display for AotError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AotError::Compile(s)            => write!(f, "twig compile: {s}"),
-            AotError::BackendRefused { function } =>
-                write!(f, "backend refused function '{function}' (untyped or unsupported op)"),
+            AotError::BackendRefused { function, cause } =>
+                write!(f, "backend refused function '{function}': {cause}"),
+            AotError::MissingFunctionOffset { function } =>
+                write!(f, "no code offset for function '{function}'"),
+            AotError::FunctionOffsetOutOfRange { function, offset, code_len } => write!(
+                f,
+                "'{function}': offset {offset} >= code length {code_len}"
+            ),
             AotError::NoEntryPoint          => write!(f, "module has no entry point"),
             AotError::Packager(s)           => write!(f, "packager: {s}"),
             AotError::Io(e)                 => write!(f, "io: {e}"),
@@ -713,6 +758,30 @@ pub fn pre_lower_aot_builtins_on_module(module: &mut IIRModule) {
     }
 }
 
+/// Find `fn_name`'s byte offset in a code image of `code_len` bytes.
+///
+/// Both failures mean the caller's `(code, offsets)` pair is wrong; neither
+/// is a backend refusing to compile. It is a function of its own, apart from
+/// [`call_arm64_function_in_process`], so it can be tested on every host.
+#[cfg(any(test, all(target_os = "macos", target_arch = "aarch64")))]
+fn function_offset(
+    offsets: &HashMap<String, usize>,
+    fn_name: &str,
+    code_len: usize,
+) -> Result<usize, AotError> {
+    let offset = offsets.get(fn_name).copied().ok_or_else(|| AotError::MissingFunctionOffset {
+        function: fn_name.to_string(),
+    })?;
+    if offset >= code_len {
+        return Err(AotError::FunctionOffsetOutOfRange {
+            function: fn_name.to_string(),
+            offset,
+            code_len,
+        });
+    }
+    Ok(offset)
+}
+
 /// Execute compiled ARM64 code in-process by mapping it into executable memory,
 /// calling `fn_name(arg)`, and returning the result.
 ///
@@ -766,9 +835,9 @@ pub fn call_arm64_function_in_process(
     const MAP_PRIVATE: i32 = 0x0002;
     const MAP_ANON:    i32 = 0x1000; // macOS anonymous mapping flag
 
-    let fn_offset = offsets.get(fn_name).copied().ok_or_else(|| AotError::BackendRefused {
-        function: fn_name.to_string(),
-    })?;
+    // Checked before anything is mapped, so a bad pair leaves nothing to
+    // clean up.
+    let fn_offset = function_offset(offsets, fn_name, code.len())?;
 
     // Round length up to a multiple of the page size (4096 on ARM64).
     let len = (code.len() + 4095) & !4095;
@@ -808,20 +877,9 @@ pub fn call_arm64_function_in_process(
         });
     }
 
-    // Step 4: validate fn_offset is within the code buffer before pointer
-    // arithmetic, then jump to it and call the function.
+    // Step 4: jump to the function (`function_offset` has already checked
+    // that the offset is inside the code) and call it.
     // AAPCS64: argument in x0, result in x0.
-    if fn_offset >= code.len() {
-        // Offset out of range — compiler bug or mismatched (code, offsets) pair.
-        // munmap before returning to avoid leaking the executable mapping.
-        unsafe { munmap(ptr, len) };
-        return Err(AotError::BackendRefused {
-            function: format!(
-                "{fn_name}: offset {fn_offset} >= code length {}",
-                code.len()
-            ),
-        });
-    }
     let fn_ptr = (ptr as *const u8).wrapping_add(fn_offset);
     let f: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(fn_ptr) };
     let result = f(arg);
@@ -1975,7 +2033,10 @@ fn compile_one_x86_64(
         return_type: &fn_.return_type,
     };
     let (bytes, relocs, stack_map) = x86_64_compile_with_stackmap(&ctx, &cir, abi, global_slots)
-        .map_err(|_| AotError::BackendRefused { function: fn_.name.clone() })?;
+        .map_err(|e| AotError::BackendRefused {
+            function: fn_.name.clone(),
+            cause: BackendRefusal::X86_64(e),
+        })?;
     let records = stack_map.into_iter().map(|r| (r.pc_offset, r.slots)).collect();
     Ok((bytes, relocs, records))
 }
@@ -4521,8 +4582,10 @@ fn compile_module_to_text_raw(
     let mut fn_maps: Vec<FnStackMap> = Vec::with_capacity(module.functions.len());
     for fn_ in &module.functions {
         let (bytes, ext_relocs, glob_relocs, records) =
-            compile_one_with_globals(fn_, &global_slots)
-                .ok_or_else(|| AotError::BackendRefused { function: fn_.name.clone() })?;
+            compile_one_with_globals(fn_, &global_slots).map_err(|e| AotError::BackendRefused {
+                function: fn_.name.clone(),
+                cause: BackendRefusal::Aarch64(e),
+            })?;
         fn_maps.push(FnStackMap { name: fn_.name.clone(), len: bytes.len(), records });
         fn_results.push((fn_.name.clone(), bytes, ext_relocs, glob_relocs));
     }
@@ -4772,12 +4835,16 @@ fn compile_module_to_text_raw(
 /// any cross-function call relocations, global-access relocations, and the
 /// function's **GC stack-map records** — `(pc_offset, live-ref frame slots)` per
 /// safepoint — which `__gc_init_stackmaps` registers with the GC runtime.
-/// Returns `None` if the function contains opcodes the backend doesn't support.
+/// Returns the backend's [`BackendError`](aarch64_backend::BackendError) if it
+/// refuses the function.
 #[allow(clippy::type_complexity)]
 fn compile_one_with_globals(
     fn_: &IIRFunction,
     global_slots: &HashMap<String, usize>,
-) -> Option<(Vec<u8>, Vec<Reloc>, Vec<GlobalWordReloc>, Vec<(u32, Vec<i32>)>)> {
+) -> Result<
+    (Vec<u8>, Vec<Reloc>, Vec<GlobalWordReloc>, Vec<(u32, Vec<i32>)>),
+    aarch64_backend::BackendError,
+> {
     // Typed view for the specialiser; declared params for the stack map (#18492).
     let typed = specialisation_view(fn_);
     let inferred = infer_types(&typed);
@@ -4790,14 +4857,14 @@ fn compile_one_with_globals(
         return_type: &fn_.return_type,
     };
     let (bytes, ext, glob, stack_map) =
-        compile_with_globals_and_stackmap(&ctx, &cir, global_slots).ok()?;
+        compile_with_globals_and_stackmap(&ctx, &cir, global_slots)?;
     // Flatten each record to the fields the registration codegen needs; drop the
     // walker-only frame_size / callee_saved_mask (unused by the current ABI call).
     let records = stack_map
         .into_iter()
         .map(|r| (r.pc_offset, r.slots))
         .collect();
-    Some((bytes, ext, glob, records))
+    Ok((bytes, ext, glob, records))
 }
 
 // ===========================================================================
@@ -8266,5 +8333,128 @@ mod gc_global_and_buffer_root_tests {
         };
         assert_eq!(count("(define g (cons 7 8))\n(define (f) (car g))\n(f)\n"), 1);
         assert_eq!(count("(define (f) (car (cons 7 8)))\n(f)\n"), 0);
+    }
+}
+
+// ── Refusal causes reach the caller (#23031) ─────────────────────────────
+#[cfg(test)]
+mod refusal_reason_tests {
+    use super::*;
+
+    /// A module whose entry point is `main` and which also holds `f`.
+    fn module_with_f(params: usize, body: Vec<IIRInstr>) -> IIRModule {
+        let params = (0..params).map(|i| (format!("p{i}"), "i64".to_string())).collect();
+        let mut body = body;
+        body.push(IIRInstr::new("ret_void", None, vec![], "void"));
+        let mut module = IIRModule::new("refuse", "twig");
+        module.add_or_replace(IIRFunction::new("f", params, "void", body));
+        module.add_or_replace(IIRFunction::new(
+            "main",
+            vec![],
+            "void",
+            vec![IIRInstr::new("ret_void", None, vec![], "void")],
+        ));
+        module.entry_point = Some("main".to_string());
+        module
+    }
+
+    /// Compile for each of the three native object targets and hand back why
+    /// `f` was refused.
+    fn refusals(module: &IIRModule) -> [BackendRefusal; 3] {
+        [
+            compile_module_linux_x86_64_object(module),
+            compile_module_windows_x86_64_object(module),
+            compile_module_macos_arm64_object(module),
+        ]
+        .map(|result| match result {
+            Err(AotError::BackendRefused { function, cause }) => {
+                assert_eq!(function, "f");
+                cause
+            }
+            other => panic!("expected a backend refusal, got {other:?}"),
+        })
+    }
+
+    #[test]
+    fn an_unsupported_op_reaches_the_caller_on_both_backends() {
+        use aarch64_backend::BackendError as Arm;
+        use x86_64_backend::BackendError as X86;
+        let module = module_with_f(0, vec![IIRInstr::new("frobnicate", None, vec![], "i64")]);
+        for cause in refusals(&module) {
+            assert!(
+                matches!(
+                    &cause,
+                    BackendRefusal::X86_64(X86::UnsupportedOp(op))
+                        | BackendRefusal::Aarch64(Arm::UnsupportedOp(op))
+                        if op.starts_with("frobnicate")
+                ),
+                "{cause:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn too_many_parameters_reach_the_caller_on_both_backends() {
+        use aarch64_backend::BackendError as Arm;
+        use x86_64_backend::BackendError as X86;
+        let [linux, windows, macos] = refusals(&module_with_f(300, vec![]));
+        assert!(matches!(linux, BackendRefusal::X86_64(X86::TooManyParams { abi: "SysV", got: 300, .. })));
+        assert!(matches!(windows, BackendRefusal::X86_64(X86::TooManyParams { abi: "MsX64", got: 300, .. })));
+        assert_eq!(macos, BackendRefusal::Aarch64(Arm::TooManyParams(300)));
+    }
+
+    /// x86-64 has no frame limit, so only the ARM64 target refuses this.
+    #[test]
+    fn a_too_large_frame_reaches_the_caller_on_arm64() {
+        let body = (0..600)
+            .map(|i| IIRInstr::new("const", Some(format!("v{i}")), vec![Operand::Int(0)], "i64"))
+            .collect();
+        let module = module_with_f(0, body);
+        assert!(compile_module_linux_x86_64_object(&module).is_ok());
+        let err = compile_module_macos_arm64_object(&module).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                AotError::BackendRefused {
+                    cause: BackendRefusal::Aarch64(aarch64_backend::BackendError::FrameTooLarge(_)),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_message_names_the_function_and_the_cause() {
+        let err = AotError::BackendRefused {
+            function: "f".into(),
+            cause: BackendRefusal::Aarch64(aarch64_backend::BackendError::TooManyParams(9)),
+        };
+        assert_eq!(err.to_string(), "backend refused function 'f': aarch64-backend: TooManyParams(9)");
+    }
+
+    /// The in-process ARM64 caller can only run on Apple Silicon; the check it
+    /// makes on its `(code, offsets)` pair is separate so that it is tested on
+    /// every host. Neither failure is a backend refusal.
+    #[test]
+    fn a_bad_function_offset_is_not_a_backend_refusal() {
+        let offsets = HashMap::from([("f".to_string(), 4), ("past".to_string(), 8)]);
+        assert_eq!(function_offset(&offsets, "f", 8).unwrap(), 4);
+
+        let missing = function_offset(&offsets, "g", 8).unwrap_err();
+        assert!(
+            matches!(&missing, AotError::MissingFunctionOffset { function } if function == "g"),
+            "{missing:?}"
+        );
+
+        let outside = function_offset(&offsets, "past", 8).unwrap_err();
+        assert!(
+            matches!(
+                &outside,
+                AotError::FunctionOffsetOutOfRange { function, offset: 8, code_len: 8 }
+                    if function == "past"
+            ),
+            "{outside:?}"
+        );
     }
 }
