@@ -70,7 +70,8 @@
 //!     panic!("there is one");
 //! };
 //! queue.ack(&c.token).unwrap();
-//! assert_eq!(queue.get(c.view.id).unwrap().state, MessageState::Acked);
+//! let after = queue.get(c.view.id).unwrap().unwrap();
+//! assert_eq!(after.state, MessageState::Acked);
 //! ```
 
 #![forbid(unsafe_code)]

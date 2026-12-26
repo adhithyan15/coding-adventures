@@ -74,6 +74,15 @@ impl NonceSource for Nonces {
     }
 }
 
+/// Message `number`, to be read through [`now`]: every queue's ids carry its
+/// incarnation.
+pub fn first(number: u64) -> MessageId {
+    MessageId {
+        number,
+        incarnation: 0,
+    }
+}
+
 /// The id the queue uses now for a message an earlier life was told about.
 pub fn now<S: record_log::RecordStore>(q: &Queue<S>, id: MessageId) -> MessageId {
     MessageId {

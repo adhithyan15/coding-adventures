@@ -43,6 +43,15 @@ pub(crate) struct Delivery {
 }
 
 impl Delivery {
+    /// Whether a newer message of the same compact key must wait: this one is
+    /// out, or is held because it may have been (and may still be worked on).
+    pub(crate) fn keeps_key_busy(&self) -> bool {
+        use DeliveryState::{Acked, Discarded, Leased, Owned, Superseded};
+        let ended = matches!(self.state, Acked | Superseded | Discarded);
+        let maybe = self.hold.is_some_and(HoldReason::maybe_delivered);
+        matches!(self.state, Leased | Owned) || (maybe && !ended)
+    }
+
     /// Whether this delivery may have been made already.
     pub(crate) fn maybe_delivered(&self) -> bool {
         self.hold.is_some_and(HoldReason::maybe_delivered)
@@ -89,6 +98,8 @@ pub(crate) enum Record {
     Open {
         epoch: u64,
         at: Option<u64>,
+        /// Never 0: chosen when the queue was made, or at its last loss.
+        incarnation: u64,
     },
     Publish {
         env: Envelope,
@@ -319,10 +330,15 @@ impl Record {
         let mut w = Writer(&mut out);
         w.u8(VERSION);
         match self {
-            Record::Open { epoch, at } => {
+            Record::Open {
+                epoch,
+                at,
+                incarnation,
+            } => {
                 w.u8(1);
                 w.u64(*epoch);
                 w.opt64(*at);
+                w.u64(*incarnation);
             }
             Record::Publish { env, at, payload } => {
                 w.u8(2);
@@ -717,6 +733,7 @@ impl<'a> Reader<'a> {
             1 => Record::Open {
                 epoch: self.u64()?,
                 at: self.opt64()?,
+                incarnation: self.u64()?,
             },
             2 => Record::Publish {
                 env: self.envelope()?,

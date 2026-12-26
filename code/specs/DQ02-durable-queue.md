@@ -81,7 +81,10 @@ queue never stops an effect. A retried publish key is answered `Duplicate`
 before the sequence is looked at.
 
 **One out per key (G14).** For one subscription, at most one message of a
-compact key is `Leased` or `Owned`. `claim_next` passes over the others and
+compact key is `Leased`, `Owned` or in doubt (held `Lapsed`, `Torn` or
+`Salvaged` and not yet ended, a dead letter included: its consumer may still
+be at work, so the key stays busy until `unhold` or `discard`). `claim_next`
+passes over the others and
 takes the next eligible message. A topic says when `ack` frees the key:
 
 ```rust
@@ -205,7 +208,10 @@ the log holds before writing anything: for every topic with a message,
 those messages; otherwise `BadConfig` and the medium is unchanged. A limit of 0
 never dead-letters anything; if settings turn unusable while running,
 `claim_next` of that topic answers `BadConfig`.
-The owner tag (`claim_owner`, write-once, DQ-Q13) is unchanged.
+The owner tag (`claim_owner`, write-once, DQ-Q13) is kept by every snapshot,
+with the losses. If a queue has no tag and a loss is unacknowledged, the tag
+may be what was lost: `claim_owner` answers `LossUnacknowledged` until
+`acknowledge_losses`.
 One writer per queue.
 
 ## Order parity (G5)
@@ -256,16 +262,17 @@ as a new message: the consumer's ledger takes its own salvage hold.
 one `LeaseExpired` record each before the `Open` record; an open interrupted
 between two is finished by the next one.
 
-## Incarnations: ids from before a loss
+## Incarnations: ids from another past
 
 A loss can roll the message counter and fences back, so an old
 `ClaimToken{id: 1, fence: 1}` could otherwise acknowledge a different message
 published later, and `cancel` or `complete` by id could hit it too. Every
 `MessageId` (and so every token) is therefore `number` plus `incarnation`.
-The incarnation is 0 until a first loss; every `open` that reports a loss draws
-a new one from the injected `NonceSource` and stores it with the loss. An id or
-token of another incarnation is refused (`StaleIncarnation`; `get` finds
-nothing). Callers list the messages again; a publisher's retry answers
+A new queue draws its incarnation from the injected `NonceSource` before its
+first write (so a replaced medium never honours the old one's tokens), and
+every `open` that reports a loss draws another and stores it with the loss. An
+id or token of another incarnation is refused (`StaleIncarnation`, also from
+`get`). Callers list the messages again; a publisher's retry answers
 `Duplicate` with the current id. Without a usable value (`NoNonce`: none, 0 or
 the current one) `open` writes nothing. Numbers therefore never go down within
 an incarnation. The source must be the operating system's random numbers; the

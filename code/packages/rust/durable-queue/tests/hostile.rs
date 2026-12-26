@@ -290,7 +290,10 @@ fn a_full_medium_can_still_finish_everything_it_accepted() {
         q.compact().unwrap();
     }
     for id in accepted {
-        assert!(q.get(id).is_none_or(|v| v.state == MessageState::Acked));
+        assert!(q
+            .get(id)
+            .unwrap()
+            .is_none_or(|v| v.state == MessageState::Acked));
     }
 }
 
@@ -325,7 +328,7 @@ fn extreme_times_and_no_clock() {
         Ok(vec![]),
         "a leased delivery does not expire"
     );
-    assert!(q.get(id).unwrap().expired);
+    assert!(q.get(id).unwrap().unwrap().expired);
 }
 
 #[test]

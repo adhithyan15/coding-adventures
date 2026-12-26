@@ -33,9 +33,9 @@ fn a_stale_token_cannot_ack_a_new_message() {
         q.complete(old.id, &reader()),
         Err(QueueError::StaleIncarnation)
     );
-    assert_eq!(q.get(old.id), None);
+    assert_eq!(q.get(old.id), Err(QueueError::StaleIncarnation));
     assert_ne!(id.incarnation, old.id.incarnation);
-    assert_eq!(q.get(id).unwrap().state, MessageState::Live);
+    assert_eq!(q.get(id).unwrap().unwrap().state, MessageState::Live);
 }
 
 /// The loss is reported even if `open` fails part way through.
@@ -176,6 +176,28 @@ fn no_fresh_incarnation_means_no_open_after_a_loss() {
     assert!(reopened.recovery.salvaged && q.incarnation() != 0);
 }
 
+/// Nor is a queue made without one.
+#[test]
+fn no_nonce_means_no_new_queue() {
+    struct Silent;
+    impl NonceSource for Silent {
+        fn nonce(&mut self) -> Option<u64> {
+            None
+        }
+    }
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let refused = Queue::open(
+        &mut medium,
+        LIMITS,
+        config(),
+        Box::new(Plain),
+        Box::new(Hand::default()),
+        &mut Silent,
+    );
+    assert_eq!(refused.map(|_| ()), Err(QueueError::NoNonce));
+    assert_eq!(open(&mut medium).messages(&topic()).count(), 0);
+}
+
 /// The default policy.
 struct Cautious;
 
@@ -228,7 +250,7 @@ fn an_in_doubt_delivery_is_not_redelivered_by_itself() {
     let held: Vec<_> = q.held().map(|h| h.2).collect();
     assert_eq!(held, [HoldReason::Lapsed; 2]);
     // Somebody decides; only then is it offered again.
-    q.unhold(MessageId::first(1), &reader()).unwrap();
+    q.unhold(now(&q, first(1)), &reader()).unwrap();
     assert!(matches!(claim(&mut q), Claim::Message(c) if c.view.id.number == 1));
 }
 
@@ -247,7 +269,7 @@ fn a_returned_message_keeps_its_attempts_and_is_not_reported_withdrawn() {
     assert_eq!(q.cancel(id), Err(QueueError::NotAllowed));
     let elsewhere = TopicId::new(b"u").unwrap();
     q.transfer(id, &elsewhere).unwrap();
-    let delivery = &q.get(id).unwrap().deliveries[0];
+    let delivery = &q.get(id).unwrap().unwrap().deliveries[0];
     assert_eq!(delivery.hold, Some(HoldReason::Backoff));
     assert_eq!(delivery.fence, 1);
     assert_eq!(q.cancel(id), Err(QueueError::NotAllowed));
@@ -264,8 +286,98 @@ fn a_transfer_does_not_reset_the_attempts() {
     claim(&mut q);
     drop(q);
     let mut q = open(&mut medium);
-    let id = now(&q, MessageId::first(1));
+    let id = now(&q, first(1));
     let elsewhere = TopicId::new(b"u").unwrap();
     q.transfer(id, &elsewhere).unwrap();
-    assert_eq!(q.get(id).unwrap().deliveries[0].failures, 1);
+    assert_eq!(q.get(id).unwrap().unwrap().deliveries[0].failures, 1);
+}
+
+/// Every queue has its own incarnation from the start: a token from one medium
+/// does not act on the medium that replaced it.
+#[test]
+fn a_token_does_not_cross_to_a_replacement_medium() {
+    let mut first = MemoryMedium::new(GEOMETRY);
+    let old = {
+        let mut q = open(&mut first);
+        q.subscribe(&topic(), &reader()).unwrap();
+        publish(&mut q, 1);
+        let Claim::Message(c) = claim(&mut q) else {
+            panic!()
+        };
+        c.token
+    };
+    let mut second = MemoryMedium::new(GEOMETRY);
+    let mut q = open(&mut second);
+    q.subscribe(&topic(), &reader()).unwrap();
+    publish(&mut q, 2);
+    assert!(matches!(claim(&mut q), Claim::Message(_)));
+    assert_eq!(q.ack(&old), Err(QueueError::StaleIncarnation));
+    assert_ne!(q.incarnation(), old.id.incarnation);
+}
+
+/// A salvage that kept nothing has forgotten who owned the queue. Until the
+/// caller has seen the loss, nobody can claim it.
+#[test]
+fn an_emptied_queue_is_not_claimed_before_the_loss_is_acknowledged() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    {
+        let mut q = open(&mut medium);
+        q.claim_owner(b"OWNERAAA").unwrap();
+        q.subscribe(&topic(), &reader()).unwrap();
+        publish(&mut q, 1);
+    }
+    flip_in(&mut medium, b"OWNERAAA");
+    let (mut q, _) = salvage(&mut medium).unwrap();
+    assert_eq!(q.owner(), None);
+    assert_eq!(q.claim_owner(b"other"), Err(QueueError::LossUnacknowledged));
+    drop(q);
+    let mut q = open(&mut medium);
+    assert!(q.claim_owner(b"other").is_err());
+    q.acknowledge_losses().unwrap();
+    q.claim_owner(b"other").unwrap();
+}
+
+/// Publishes message `n` of one compact key.
+fn keyed(q: &mut Q<&mut MemoryMedium>, n: u8) -> MessageId {
+    let published = q.publish(Publish {
+        key: Key::new(&[b'k', n]).unwrap(),
+        fingerprint: Fingerprint([n; 32]),
+        topic: topic(),
+        priority: Priority(0),
+        deadline: None,
+        cost: Cost(1),
+        expires: None,
+        latest: Some((CompactKey::new(b"c").unwrap(), u64::from(n))),
+        meta: b"",
+        payload: b"x",
+    });
+    match published.unwrap() {
+        Published::New(id) => id,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// While an older message of a key is in doubt, its consumer may still be at
+/// work: a newer one of the key waits.
+#[test]
+fn an_in_doubt_delivery_keeps_its_key_busy() {
+    let mut medium = MemoryMedium::new(GEOMETRY);
+    let old = {
+        let mut q = reopen(&mut medium, &Hand::default());
+        q.subscribe(&topic(), &reader()).unwrap();
+        let old = keyed(&mut q, 1);
+        claim(&mut q);
+        old
+    };
+    let mut q = reopen(&mut medium, &Hand::default());
+    keyed(&mut q, 2);
+    assert_eq!(
+        claim(&mut q),
+        Claim::NoneEligible {
+            scan_limited: false
+        }
+    );
+    let old = now(&q, old);
+    q.unhold(old, &reader()).unwrap();
+    assert!(matches!(claim(&mut q), Claim::Message(_)));
 }

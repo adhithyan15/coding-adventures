@@ -362,7 +362,13 @@ impl State {
         };
         let leased = |state| state == DeliveryState::Leased;
         match record {
-            Record::Open { epoch, .. } => need(*epoch > self.epoch),
+            Record::Open {
+                epoch, incarnation, ..
+            } => {
+                // Only a loss changes it, and that is written as a snapshot.
+                let same = self.incarnation == 0 || self.incarnation == *incarnation;
+                need(*epoch > self.epoch && *incarnation != 0 && same)
+            }
             Record::Publish { env, .. } => {
                 if let Some((old, subscription)) = &env.replay_of {
                     match self.delivery(*old, subscription)?.state {
@@ -486,8 +492,13 @@ impl State {
     pub(crate) fn apply(&mut self, record: Record, at: Position) -> Result<(), Illegal> {
         self.check(&record)?;
         match record {
-            Record::Open { epoch, at: when } => {
+            Record::Open {
+                epoch,
+                at: when,
+                incarnation,
+            } => {
                 self.epoch = epoch;
+                self.incarnation = incarnation;
                 let leased: Vec<(ItemId, Option<SubscriptionId>)> = self
                     .messages
                     .values()

@@ -198,8 +198,19 @@ where
     }
 }
 
-fn state_of<M: LogMedium>(q: &Opened<M>, id: MessageId) -> MessageState {
-    q.get(id).unwrap().state
+/// Message `number`, as this queue names it now.
+fn now<M: LogMedium>(q: &Opened<M>, number: u64) -> MessageId {
+    MessageId {
+        number,
+        incarnation: q.incarnation(),
+    }
+}
+
+fn state_of<M: LogMedium>(q: &Opened<M>, id: MessageId) -> MessageState
+where
+    M::Error: core::fmt::Debug,
+{
+    q.get(id).unwrap().unwrap().state
 }
 
 /// Runs `body` on a fresh queue with `t` subscribed by `r`.
@@ -361,7 +372,7 @@ mod Q {
             let Ok(Published::New(new)) = q.replay(old, Some(&sub("r")), again.clone()) else {
                 panic!("replayed");
             };
-            assert_eq!(q.get(new).unwrap().replay_of, Some(old));
+            assert_eq!(q.get(new).unwrap().unwrap().replay_of, Some(old));
             assert_eq!(state_of(q, old), MessageState::Discarded);
             assert_eq!(
                 q.replay(old, Some(&sub("r")), again),
@@ -451,7 +462,7 @@ mod Q {
                 Err(QueueError::NotAllowed)
             );
             q.transfer(a, &topic("done")).unwrap();
-            assert_eq!(q.get(a).unwrap().topic, topic("done"));
+            assert_eq!(q.get(a).unwrap().unwrap().topic, topic("done"));
             q.cancel(a).unwrap();
             assert_eq!(state_of(q, a), MessageState::Cancelled);
             assert_eq!(
@@ -594,8 +605,8 @@ where
         6 => grab(q, "t", tokens),
         7 => q.release(&tokens[0], Some(HoldReason::Backoff)),
         8 => q.compact(),
-        9 => q.reprioritize(MessageId::first(1), Priority(7), None),
-        10 => q.unhold(MessageId::first(2), &sub("r")),
+        9 => q.reprioritize(now(q, 1), Priority(7), None),
+        10 => q.unhold(now(q, 2), &sub("r")),
         11 => grab(q, "t", tokens),
         12 => {
             clocks.sleep(31);
@@ -605,7 +616,7 @@ where
         14 => q.ack(&tokens[2]),
         15 => q.publish(keyed("d", "t", "j", 1)).map(drop),
         16 => q.compact(),
-        17 => q.transfer(MessageId::first(2), &topic("done")),
+        17 => q.transfer(now(q, 2), &topic("done")),
         18 => grab(q, "t", tokens),
         19 => {
             // The last second the lease stands.
@@ -613,7 +624,7 @@ where
             q.ack(&tokens[3])
         }
         20 => q.publish(keyed("e", "t", "k", 2)).map(drop),
-        _ => q.cancel(MessageId::first(5)),
+        _ => q.cancel(now(q, 5)),
     }
 }
 

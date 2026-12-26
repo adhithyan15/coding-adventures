@@ -79,8 +79,11 @@ fn torn() -> (MemoryMedium, MessageId, MessageId) {
     (faulty.reboot(), one, two)
 }
 
-fn holds<S: record_log::RecordStore>(q: &Queue<S>, id: MessageId) -> Option<HoldReason> {
-    q.get(id).unwrap().deliveries[0].hold
+fn holds<S: record_log::RecordStore>(q: &Queue<S>, id: MessageId) -> Option<HoldReason>
+where
+    S::Error: std::fmt::Debug,
+{
+    q.get(id).unwrap().unwrap().deliveries[0].hold
 }
 
 #[test]
@@ -195,13 +198,13 @@ fn a_held_delivery_is_not_dropped_by_a_newer_sequence_of_its_key() {
     q.publish(keyed(2)).unwrap();
     let old = now(&q, old);
     assert_eq!(
-        q.get(old).unwrap().state,
+        q.get(old).unwrap().unwrap().state,
         MessageState::Live,
         "still in sight"
     );
     // Lifting it applies latest-wins at last.
     q.unhold(old, &reader()).unwrap();
-    assert_eq!(q.get(old).unwrap().state, MessageState::Superseded);
+    assert_eq!(q.get(old).unwrap().unwrap().state, MessageState::Superseded);
 }
 
 /// The compaction that records the loss fails: `open` fails, nothing has been

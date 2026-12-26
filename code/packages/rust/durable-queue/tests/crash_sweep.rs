@@ -70,8 +70,9 @@ fn live<M: LogMedium>(q: &mut Q<M>, told: &mut Told) -> Result<(), QueueError<M:
     told.acked.insert(third.id);
     q.unhold(second.id, &name)?;
     let _left_out = grab(q)?;
-    q.cancel(MessageId::first(4))?;
-    told.withdrawn.insert(MessageId::first(4));
+    let fourth = now(q, support::first(4));
+    q.cancel(fourth)?;
+    told.withdrawn.insert(fourth);
     Ok(())
 }
 
@@ -151,15 +152,23 @@ fn judge(medium: &mut MemoryMedium, told: &Told, what: &str, tally: &mut Tally) 
     // Nothing told is gone.
     for &id in &told.published {
         let id = now(&q, id);
-        assert!(q.get(id).is_some(), "{what}: {id:?} is lost");
+        assert!(q.get(id).unwrap().is_some(), "{what}: {id:?} is lost");
     }
     for &id in &told.acked {
         let id = now(&q, id);
-        assert_eq!(q.get(id).unwrap().state, MessageState::Acked, "{what}");
+        assert_eq!(
+            q.get(id).unwrap().unwrap().state,
+            MessageState::Acked,
+            "{what}"
+        );
     }
     for &id in &told.withdrawn {
         let id = now(&q, id);
-        assert_eq!(q.get(id).unwrap().state, MessageState::Cancelled, "{what}");
+        assert_eq!(
+            q.get(id).unwrap().unwrap().state,
+            MessageState::Cancelled,
+            "{what}"
+        );
     }
     if lost {
         // Everything in doubt is held, visibly, and nothing is offered.
@@ -336,7 +345,7 @@ fn rot(medium: &MemoryMedium, told: &Told, tally: &mut Tally) {
                         assert_eq!(now.len(), before.len(), "{what}");
                         for &id in &told.acked {
                             assert_eq!(
-                                q.get(support::now(&q, id)).unwrap().state,
+                                q.get(support::now(&q, id)).unwrap().unwrap().state,
                                 MessageState::Acked
                             );
                         }

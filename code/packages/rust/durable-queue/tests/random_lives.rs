@@ -174,7 +174,8 @@ fn life(seed: u64, rot: bool, t: &mut Tally, ops_done: &mut u64) {
                 }
                 // A loss recorded by an open that then failed is not in this
                 // report: the record of it, and the new incarnation, say so.
-                lost = reported || renewed;
+                // (The first incarnation is the queue being made, not a loss.)
+                lost = reported || (renewed && m.incarnation != 0);
                 if lost {
                     loss_ever = true;
                     if q.losses().next().is_none() {
@@ -254,7 +255,7 @@ fn life(seed: u64, rot: bool, t: &mut Tally, ops_done: &mut u64) {
                             .iter()
                             .nth(r.n(m.ids.len().max(1) as u64) as usize)
                             .copied()
-                            .unwrap_or(MessageId::first(1))
+                            .unwrap_or(first(1))
                     };
                     let code = r.n(14);
                     if dbg() {

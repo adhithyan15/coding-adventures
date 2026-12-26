@@ -29,6 +29,12 @@ where
 fn assert_recovers(medium: &mut MemoryMedium) {
     let mut q = open(&mut *medium);
     assert!(matches!(q.owner(), None | Some(TAG)), "{:?}", q.owner());
+    // A torn claim is a loss: the tag may have been in it, so the caller has
+    // to see the loss first.
+    if q.owner().is_none() && q.losses().next().is_some() {
+        assert_eq!(q.claim_owner(TAG), Err(QueueError::LossUnacknowledged));
+        q.acknowledge_losses().unwrap();
+    }
     q.claim_owner(TAG).expect("claims after recovery");
     drop(q);
     assert_eq!(open(medium).owner(), Some(TAG));

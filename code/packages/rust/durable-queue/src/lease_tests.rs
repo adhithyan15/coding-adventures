@@ -317,7 +317,10 @@ fn fault_one(op: MediumOp, effect: MediumEffect, skip: u32) -> bool {
         })
         .collect();
     for id in &ids {
-        assert!(q.get(*id).is_some(), "{op:?} {effect:?} {skip}: lost");
+        assert!(
+            q.get(*id).unwrap().is_some(),
+            "{op:?} {effect:?} {skip}: lost"
+        );
     }
     // Stale either way: the lease is over, or records were lost.
     assert!(matches!(
@@ -328,7 +331,7 @@ fn fault_one(op: MediumOp, effect: MediumEffect, skip: u32) -> bool {
     let held: Vec<MessageId> = ids
         .iter()
         .copied()
-        .filter(|&id| q.get(id).unwrap().deliveries[0].hold == Some(HoldReason::Torn))
+        .filter(|&id| q.get(id).unwrap().unwrap().deliveries[0].hold == Some(HoldReason::Torn))
         .collect();
     if !held.is_empty() {
         assert_eq!(held.len(), ids.len(), "{op:?} {effect:?} {skip}");
@@ -448,9 +451,11 @@ fn two_workers(script: &[Step], switches: Switches) -> bool {
         while let Claim::Message(c) = claim(&mut q).unwrap() {
             q.ack(&c.token).unwrap();
         }
-        return ids
-            .iter()
-            .all(|&id| q.get(id).is_some_and(|m| m.state == MessageState::Acked));
+        return ids.iter().all(|&id| {
+            q.get(id)
+                .unwrap()
+                .is_some_and(|m| m.state == MessageState::Acked)
+        });
     }
 }
 
@@ -523,7 +528,7 @@ fn a_bad_topic_setting_is_refused_on_open_and_writes_nothing() {
     }
     let q = open(&mut medium, &clocks, SOUND_POLICIES, Switches::SOUND).unwrap();
     assert_eq!(q.dead(&topic()).count(), 0);
-    assert!(ids.iter().all(|&id| q.get(id).is_some()));
+    assert!(ids.iter().all(|&id| q.get(id).unwrap().is_some()));
 }
 
 // ── Settings that go bad while running, and a log that fills ────────────────
@@ -581,5 +586,5 @@ fn a_filling_log_is_compacted_and_keeps_what_is_live() {
     }
     drop(q);
     let q = open(&mut medium, &clocks, SOUND_POLICIES, Switches::SOUND).unwrap();
-    assert!(ids.iter().all(|&id| q.get(id).is_some()));
+    assert!(ids.iter().all(|&id| q.get(id).unwrap().is_some()));
 }

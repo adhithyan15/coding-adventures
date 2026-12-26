@@ -246,6 +246,13 @@ impl<S: RecordStore> Queue<S> {
         // have accepted the messages it holds is refused, not "applied" by
         // dead-lettering them.
         queue.check_topics()?;
+        // Every queue gets its own incarnation when it is made, and a new one
+        // at every loss: an id or token never names a message of another
+        // medium, or of another past of this one. No nonce, no queue.
+        if lost || queue.state.incarnation == 0 {
+            queue.state.incarnation =
+                new_incarnation(nonces, queue.state.incarnation).ok_or(QueueError::NoNonce)?;
+        }
         // What looks unsettled may have been delivered or withdrawn, so it is
         // held, and the loss remembered.
         if lost {
@@ -253,8 +260,6 @@ impl<S: RecordStore> Queue<S> {
                 true => HoldReason::Salvaged,
                 false => HoldReason::Torn,
             };
-            queue.state.incarnation =
-                new_incarnation(nonces, queue.state.incarnation).ok_or(QueueError::NoNonce)?;
             queue.state.record_loss(Loss {
                 cause,
                 discarded_bytes: recovery.discarded_bytes,
@@ -293,7 +298,12 @@ impl<S: RecordStore> Queue<S> {
                 })?;
             }
         }
-        queue.commit(Record::Open { epoch, at })?;
+        let incarnation = queue.state.incarnation;
+        queue.commit(Record::Open {
+            epoch,
+            at,
+            incarnation,
+        })?;
         // Backoff is counted on a monotonic clock, so it starts again.
         let mono = queue.time.mono();
         let ids: Vec<ItemId> = queue.state.messages.keys().copied().collect();
@@ -600,6 +610,8 @@ impl<S: RecordStore> Queue<S> {
         match &self.state.owner {
             Some(had) if had == mark => return Ok(()),
             Some(_) => return Err(QueueError::OtherOwner),
+            // A loss may have taken the tag itself.
+            None if !self.state.losses.is_empty() => return Err(QueueError::LossUnacknowledged),
             None if self.state.next_id != 1 => return Err(QueueError::OtherOwner),
             None => {}
         }
@@ -821,7 +833,11 @@ impl<S: RecordStore> Queue<S> {
         {
             let state = m.deliveries.get(&slot).map(|d| d.state);
             in_flight += u32::from(state == Some(DeliveryState::Leased));
-            if matches!(state, Some(DeliveryState::Leased | DeliveryState::Owned)) {
+            // Out, or possibly out: its consumer may still be at work.
+            if m.deliveries
+                .get(&slot)
+                .is_some_and(Delivery::keeps_key_busy)
+            {
                 busy.extend(m.env.latest.as_ref().map(|l| l.0.clone()));
             }
         }
@@ -1359,16 +1375,15 @@ impl<S: RecordStore> Queue<S> {
         Ok(())
     }
 
-    /// The message, live or remembered.
-    pub fn get(&self, id: MessageId) -> Option<MessageView> {
-        let id = self.number(id).ok()?;
-        match self.state.messages.get(&id) {
-            Some(m) => Some(m.view(self.state.incarnation)),
-            None => self
-                .state
-                .summary(id)
-                .map(|s| s.view(self.state.incarnation)),
-        }
+    /// The message, live or remembered; `None` if neither. An id of another
+    /// incarnation is [`QueueError::StaleIncarnation`], not "no such message".
+    pub fn get(&self, id: MessageId) -> Result<Option<MessageView>, S> {
+        let id = self.number(id)?;
+        let incarnation = self.state.incarnation;
+        Ok(match self.state.messages.get(&id) {
+            Some(m) => Some(m.view(incarnation)),
+            None => self.state.summary(id).map(|s| s.view(incarnation)),
+        })
     }
 
     /// Topics with subscriptions, messages or history.

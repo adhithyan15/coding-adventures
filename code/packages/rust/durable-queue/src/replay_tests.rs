@@ -62,7 +62,14 @@ fn state() -> State {
         payload: Vec::new(),
     };
     state
-        .apply(Record::Open { epoch: 1, at: None }, AT)
+        .apply(
+            Record::Open {
+                epoch: 1,
+                at: None,
+                incarnation: 1,
+            },
+            AT,
+        )
         .unwrap();
     state.apply(publish(envelope(1, b"t", 1)), AT).unwrap();
     state.apply(publish(envelope(2, b"u", 9)), AT).unwrap();
@@ -104,7 +111,14 @@ fn records_that_cannot_follow_are_refused_and_change_nothing() {
         at: None,
     };
     let cases: Vec<(Record, Illegal)> = vec![
-        (Record::Open { epoch: 1, at: None }, Illegal::Bad),
+        (
+            Record::Open {
+                epoch: 1,
+                at: None,
+                incarnation: 1,
+            },
+            Illegal::Bad,
+        ),
         (transfer(b"t"), Illegal::Bad),
         // `u` has seen a newer one of its key.
         (transfer(b"u"), Illegal::State),
@@ -146,6 +160,15 @@ fn records_that_cannot_follow_are_refused_and_change_nothing() {
             Illegal::Bad,
         ),
         (Record::ExpireKey { key: key(b"x") }, Illegal::Bad),
+        // An incarnation is chosen at creation and changed only by a snapshot.
+        (
+            Record::Open {
+                epoch: 9,
+                at: None,
+                incarnation: 0,
+            },
+            Illegal::Bad,
+        ),
         (
             Record::Discard {
                 id: one,

@@ -338,6 +338,7 @@ pub enum Answer {
     Stale,
     Full,
     OtherOwner,
+    Unseen,
 }
 
 // ── The model ───────────────────────────────────────────────────────────────
@@ -419,6 +420,8 @@ pub struct Model {
     pub latest: BTreeMap<(u8, u8), u8>,
     pub keys: BTreeMap<u8, MKey>,
     pub owned: bool,
+    /// A loss has been recorded and nobody has acknowledged it.
+    pub unseen_loss: bool,
     pub next_id: u64,
     pub wall: u64,
     pub clock: bool,
@@ -437,6 +440,7 @@ impl Default for Model {
             latest: BTreeMap::new(),
             keys: BTreeMap::new(),
             owned: false,
+            unseen_loss: false,
             next_id: 1,
             wall: 1_000,
             clock: true,
@@ -494,7 +498,7 @@ impl Model {
             .iter()
             .filter(|(_, m)| m.topic == of)
             .map(|(&id, m)| MessageView {
-                id: MessageId::first(id),
+                id: first(id),
                 topic: topic(m.topic),
                 state: MessageState::Live,
                 priority: Priority(u16::from(m.pri)),
@@ -503,7 +507,7 @@ impl Model {
                 expires: m.expires.map(WallSecs),
                 expired: m.expired,
                 latest: m.latest.map(|(c, s)| (compact(c), u64::from(s))),
-                replay_of: m.replay_of.map(MessageId::first),
+                replay_of: m.replay_of.map(first),
                 meta: vec![m.body],
                 deliveries: m
                     .deliveries
@@ -523,7 +527,7 @@ impl Model {
                 .iter()
                 .filter(|p| p.topic == of)
                 .map(|p| MessageView {
-                    id: MessageId::first(p.id),
+                    id: first(p.id),
                     topic: topic(p.topic),
                     state: p.state,
                     priority: Priority::default(),
@@ -547,7 +551,7 @@ impl Model {
             for (&s, d) in &m.deliveries {
                 if let DeliveryState::Dead { reason, at } = d.state {
                     out.push(DeadLetter {
-                        id: MessageId::first(id),
+                        id: first(id),
                         subscription: s.map(sub),
                         reason,
                         failures: d.failures,
@@ -563,6 +567,7 @@ impl Model {
     /// What `open` does first when the log says records are gone.
     pub fn held_after_loss(&self) -> Model {
         let mut m = self.clone();
+        m.unseen_loss = true;
         for msg in m.messages.values_mut() {
             for d in msg.deliveries.values_mut() {
                 if !settled(d.state) {
@@ -758,8 +763,8 @@ impl Model {
         let had = self.keys.get(&k)?;
         Some(match (had.fp == fp, had.done) {
             (false, _) => Published::Conflict,
-            (true, None) => Published::Duplicate(MessageId::first(had.id), MessageState::Live),
-            (true, Some(done)) => Published::Duplicate(MessageId::first(had.id), done.0),
+            (true, None) => Published::Duplicate(first(had.id), MessageState::Live),
+            (true, Some(done)) => Published::Duplicate(first(had.id), done.0),
         })
     }
 
@@ -812,7 +817,7 @@ impl Model {
                 deliveries,
             },
         );
-        Ok(Published::New(MessageId::first(id)))
+        Ok(Published::New(first(id)))
     }
 
     /// Expires what is due, one record a message.
@@ -838,7 +843,7 @@ impl Model {
                     };
                     keep_hold(d);
                     notices.push(Notice::DeadLettered(
-                        MessageId::first(id),
+                        first(id),
                         s.map(sub),
                         DeadReason::Expired,
                     ));
@@ -862,11 +867,7 @@ impl Model {
         for (id, s) in due {
             let reason = DeadReason::TooManyAttempts;
             self.set(id, Some(s), DeliveryState::Dead { reason, at });
-            notices.push(Notice::DeadLettered(
-                MessageId::first(id),
-                Some(sub(s)),
-                reason,
-            ));
+            notices.push(Notice::DeadLettered(first(id), Some(sub(s)), reason));
             between.push(self.clone());
         }
     }
@@ -917,6 +918,9 @@ impl Model {
         Ok(match act {
             Act::Own => {
                 if !self.owned {
+                    if self.unseen_loss {
+                        return Err(Answer::Unseen);
+                    }
                     if self.next_id != 1 {
                         return Err(Answer::OtherOwner);
                     }
@@ -1169,7 +1173,13 @@ impl Model {
                 continue;
             };
             in_flight += usize::from(d.state == DeliveryState::Leased);
-            if matches!(d.state, DeliveryState::Leased | DeliveryState::Owned) {
+            let ended = matches!(
+                d.state,
+                DeliveryState::Acked | DeliveryState::Superseded | DeliveryState::Discarded
+            );
+            if matches!(d.state, DeliveryState::Leased | DeliveryState::Owned)
+                || (in_doubt(d.hold) && !ended)
+            {
                 busy.extend(m.latest.map(|l| l.0));
             }
             if d.state == DeliveryState::Waiting && d.hold.is_none() && d.failures < MAX_ATTEMPTS {
@@ -1226,7 +1236,7 @@ impl Model {
             .collect();
         for (id, s) in lapsed {
             self.give_back(id, s, true, false);
-            notices.push(Notice::LeaseReturned(MessageId::first(id), sub(s)));
+            notices.push(Notice::LeaseReturned(first(id), sub(s)));
             if let Some(d) = self
                 .messages
                 .get_mut(&id)
@@ -1234,11 +1244,9 @@ impl Model {
             {
                 match d.state {
                     DeliveryState::Waiting => d.not_before = mono + backoff(d.failures),
-                    DeliveryState::Dead { reason, .. } => notices.push(Notice::DeadLettered(
-                        MessageId::first(id),
-                        Some(sub(s)),
-                        reason,
-                    )),
+                    DeliveryState::Dead { reason, .. } => {
+                        notices.push(Notice::DeadLettered(first(id), Some(sub(s)), reason))
+                    }
                     _ => {}
                 }
             }
@@ -1269,8 +1277,16 @@ impl Model {
 // Ids carry an incarnation that changes at every loss; the model numbers
 // messages only, so what it is compared with is read through these.
 
+/// The model's id of message `number`: it keeps no incarnations.
+pub fn first(number: u64) -> MessageId {
+    MessageId {
+        number,
+        incarnation: 0,
+    }
+}
+
 fn plain_id(id: MessageId) -> MessageId {
-    MessageId::first(id.number)
+    first(id.number)
 }
 
 /// `messages(topic t)` with the incarnation left out.
@@ -1327,6 +1343,7 @@ fn answer<T, E>(
         Err(QueueError::StaleClaim) => Ok(Answer::Stale),
         Err(QueueError::Full) => Ok(Answer::Full),
         Err(QueueError::OtherOwner) => Ok(Answer::OtherOwner),
+        Err(QueueError::LossUnacknowledged) => Ok(Answer::Unseen),
         Err(e) => Err(e),
     }
 }

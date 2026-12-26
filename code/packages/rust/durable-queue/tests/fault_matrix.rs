@@ -271,7 +271,7 @@ fn payload_damage<M: LogMedium<Error = MediumError>>(
     q: &mut Queue<record_log::Log<M>>,
     model: &Model,
 ) -> bool {
-    let views = (0..TOPICS).all(|t| q.messages(&topic(t)).collect::<Vec<_>>() == model.views(t));
+    let views = (0..TOPICS).all(|t| plain_views(q, t) == model.views(t));
     let ids: Vec<_> = (0..TOPICS)
         .flat_map(|t| q.messages(&topic(t)).collect::<Vec<_>>())
         .filter(|v| !v.state.is_terminal())

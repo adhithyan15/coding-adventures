@@ -20,18 +20,8 @@ use schedule_policy::{Cost, IndexConfig, OrderingPolicy, Priority, WallSecs};
 pub struct MessageId {
     /// The publish order.
     pub number: u64,
-    /// 0 until the first loss.
+    /// The incarnation that gave it out. Never 0.
     pub incarnation: u64,
-}
-
-impl MessageId {
-    /// The id of message `number` in a queue that has never lost a record.
-    pub const fn first(number: u64) -> Self {
-        MessageId {
-            number,
-            incarnation: 0,
-        }
-    }
 }
 
 /// Where the queue gets a new incarnation: a random number. It must not
@@ -490,6 +480,9 @@ pub enum QueueError<E> {
     /// A loss needs a new incarnation and the [`NonceSource`] gave none.
     /// Nothing was written.
     NoNonce,
+    /// The queue has no owner tag and has losses nobody has acknowledged: the
+    /// tag may be among what was lost, so it is not given to a new claimant.
+    LossUnacknowledged,
     /// The queue belongs to someone else (or was used without an owner).
     OtherOwner,
     /// What the log already holds cannot be compacted within the space there

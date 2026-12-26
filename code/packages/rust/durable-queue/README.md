@@ -19,7 +19,8 @@ confirmation**, or says the outcome is **in doubt** and waits for a decision.
   `claim_next` answers `NoneEligible { scan_limited }` when the policy's
   scan bound was reached.
 - A fence on every lease that only rises; a late `ack` is `StaleClaim`.
-- Latest wins by compact key, and one message per key out at a time.
+- Latest wins by compact key, and one message per key out, or possibly out,
+  at a time: a delivery held in doubt keeps its key busy until released.
 - Expiry, maximum attempts with backoff, dead letters with `replay` and
   `discard`. Nothing is dropped silently.
 - `cancel`, `reprioritize`, `transfer` for undelivered messages.
@@ -39,7 +40,7 @@ The crate documentation in `src/lib.rs` has a runnable example.
   (`HoldReason::Torn` or `Salvaged`, listed by `held()`). A person, or your
   own record of what you did, decides each one with `unhold` (or `discard`).
 - Pass `open` a `NonceSource` backed by the operating system's random
-  numbers. After a loss every `MessageId` gets a new `incarnation`, and older
+  numbers. Every queue, and every loss, gets a new `incarnation`, and other
   ids and tokens answer `StaleIncarnation`: list the messages again.
 - `losses()` keeps each loss until you call `acknowledge_losses()`. Keys of
   ended messages may be gone after a salvage, so a publisher's retry can

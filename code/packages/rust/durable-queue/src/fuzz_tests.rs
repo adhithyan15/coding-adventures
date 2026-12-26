@@ -59,7 +59,11 @@ fn longest() -> Vec<Record> {
     };
     let subscription = name.clone();
     vec![
-        Record::Open { epoch: 3, at },
+        Record::Open {
+            epoch: 3,
+            at,
+            incarnation: 5,
+        },
         Record::Publish {
             env: env.clone(),
             at,
