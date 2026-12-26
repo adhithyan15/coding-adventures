@@ -25,7 +25,8 @@ import { Document } from "./document.js";
 import { EVENT_CLASSES } from "./events.js";
 import type { Event } from "./events.js";
 import { blur, focus, tabIndexOf } from "./focus.js";
-import { FormData } from "./formdata.js";
+import { FormData, formDataOver } from "./formdata.js";
+import type { FormDataHost } from "./formdata.js";
 import {
   attributeChanged,
   attributeChanging,
@@ -58,7 +59,7 @@ import { Comment, CONSTRUCT, Node, Text } from "./node.js";
 import { MutationObserver } from "./observers.js";
 import { Realm } from "./realm.js";
 import type { Behaviour } from "./realm.js";
-import { EventTarget, realmOf } from "./target.js";
+import { constructibleEventTarget, EventTarget, realmOf } from "./target.js";
 import { DomError } from "./errors.js";
 import type { EventListenerValue, ListenerOptions } from "./target.js";
 
@@ -71,6 +72,11 @@ export interface DomEnvironmentOptions {
   readonly meter?: DomEnvMeter;
   /** What runs observer callbacks and frames; without one they are refused. */
   readonly scheduler?: DomEnvScheduler;
+  /**
+   * The class `window.FormData` makes its objects with, so that the host's
+   * `fetch` recognises them. Without it they are dom-env's own.
+   */
+  readonly FormData?: FormDataHost;
   /** Told what a listener threw. By default it is rethrown asynchronously. */
   readonly reportError?: (error: unknown) => void;
 }
@@ -114,6 +120,8 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
   const meter = Object.hasOwn(options, "meter") ? options.meter : undefined;
   const report = (Object.hasOwn(options, "reportError") ? options.reportError : undefined) ?? rethrowLater;
   const scheduler = schedulerOf(Object.hasOwn(options, "scheduler") ? options.scheduler : undefined);
+  const host = Object.hasOwn(options, "FormData") ? options.FormData : undefined;
+  if (host !== undefined && typeof host !== "function") throw new TypeError("options.FormData must be a class");
   if (typeof window !== "object" || window === null) throw new TypeError("options.window must be an object");
   if (typeof report !== "function") throw new TypeError("options.reportError must be a function");
 
@@ -153,12 +161,12 @@ export function createDomEnvironment(options: DomEnvironmentOptions): DomEnviron
   windowTarget = new EventTarget(CONSTRUCT, realm, window);
   return Object.freeze({
     document: new Document(CONSTRUCT, realm),
-    EventTarget,
+    EventTarget: constructibleEventTarget(realm),
     Node,
     Text,
     Comment,
     CSSStyleDeclaration,
-    FormData,
+    FormData: host === undefined ? FormData : formDataOver(host),
     MutationObserver,
     navigator: NAVIGATOR,
     location: LOCATION,

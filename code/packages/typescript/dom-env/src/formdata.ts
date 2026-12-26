@@ -196,6 +196,30 @@ export class FormData {
   }
 }
 
-for (const helper of [submits, entriesOf, collect]) Object.freeze(helper);
+/** What a caller's own `FormData` class has to offer. */
+export type FormDataHost = new () => { append(name: string, value: string): void };
+
+/**
+ * `window.FormData` built on the caller's class, so that what it makes is what
+ * the caller's `fetch` and `Response` recognise (Node's own class cannot read a
+ * form). The result shares that class's prototype: with no form it makes an
+ * ordinary empty one, with a form it appends what the form would submit, read
+ * and bounded by {@link FormData}.
+ */
+export function formDataOver(host: FormDataHost): typeof FormData {
+  const own = function FormData_(form?: HTMLFormElement, submitter?: Element | null): object {
+    if (new.target === undefined) throw new TypeError("FormData: use new");
+    // Read the form first: a refused one makes nothing.
+    const entries = form === undefined ? [] : [...new FormData(form, submitter)];
+    const data = Reflect.construct(host, [], new.target) as InstanceType<FormDataHost>;
+    for (const [name, value] of entries) data.append(name, value);
+    return data;
+  };
+  own.prototype = host.prototype;
+  Object.freeze(own);
+  return own as unknown as typeof FormData;
+}
+
+for (const helper of [submits, entriesOf, collect, formDataOver]) Object.freeze(helper);
 Object.freeze(FormData.prototype);
 Object.freeze(FormData);

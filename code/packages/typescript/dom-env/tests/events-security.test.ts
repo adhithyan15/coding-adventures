@@ -859,7 +859,10 @@ describe("CWE-843: forged and foreign objects", () => {
     expect(() => forged.addEventListener("x", () => {})).toThrow(TypeError);
     expect(() => forged.dispatchEvent(new made.Event("x"))).toThrow(TypeError);
     expect(() => forged.focus()).toThrow(TypeError);
-    expect(() => Reflect.construct(made.EventTarget, [])).toThrow(TypeError);
+    // The class nodes are built on is still not constructible from outside.
+    let at = made.HTMLElement.prototype as object;
+    while (Object.getPrototypeOf(at) !== Object.prototype) at = Object.getPrototypeOf(at);
+    expect(() => Reflect.construct((at as { constructor: new () => object }).constructor, [])).toThrow("Illegal constructor");
   });
 
   it("refuses an event or a target that belongs to another environment", () => {

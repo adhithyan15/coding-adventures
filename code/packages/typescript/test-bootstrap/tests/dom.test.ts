@@ -96,6 +96,23 @@ test("the realm", async () => {
   cancelAnimationFrame(requestAnimationFrame(() => assert.fail("withdrawn")));
   await new Promise((done) => setTimeout(done, 40));
 
+  // A form is read into Node's own FormData, so Node can send it.
+  const form = document.body.appendChild(document.createElement("form"));
+  form.innerHTML = '<input name="user" value="ada"><button name="go" value="1">go</button>';
+  const data = new FormData(form, form.querySelector("button"));
+  const sent = new Response(data);
+  assert.match(sent.headers.get("content-type"), /^multipart\\/form-data; boundary=/);
+  const back = await sent.formData();
+  assert.deepStrictEqual([...back], [["user", "ada"], ["go", "1"]]);
+  assert.ok(back instanceof FormData && data instanceof FormData);
+  assert.strictEqual(new URLSearchParams(new FormData(form)).toString(), "user=ada");
+
+  const target = new EventTarget();
+  let heard = 0;
+  target.addEventListener("x", () => heard++);
+  target.dispatchEvent(new Event("x"));
+  assert.strictEqual(heard, 1);
+
   // Node's own parts still work beside the replaced names (BR05 §7.3).
   assert.strictEqual(await (await fetch("data:text/plain,hi")).text(), "hi");
   const abort = new AbortController();

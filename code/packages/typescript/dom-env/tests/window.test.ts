@@ -202,3 +202,77 @@ describe("what the pilot's libraries read", () => {
     expect([document.children.length, document.children[0] === document.documentElement]).toEqual([1, true]);
   });
 });
+
+describe("new EventTarget()", () => {
+  it("makes a target of its own that listens and dispatches", () => {
+    const window = env() as any;
+    const target = new window.EventTarget();
+    const seen: unknown[] = [];
+    target.addEventListener("x", function (this: unknown, event: any) {
+      seen.push(this === target, event.target === target, event.currentTarget === target);
+    });
+    expect(target.dispatchEvent(new window.Event("x", { bubbles: true }))).toBe(true);
+    expect(seen).toEqual([true, true, true]);
+    expect([target instanceof window.EventTarget, window.document.body instanceof window.EventTarget]).toEqual([true, true]);
+    expect(() => window.EventTarget()).toThrow("use new");
+  });
+
+  it("may be extended", () => {
+    const window = env() as any;
+    class Emitter extends window.EventTarget {
+      count = 0;
+    }
+    const emitter = new Emitter() as any;
+    emitter.addEventListener("x", () => emitter.count++);
+    emitter.dispatchEvent(new window.Event("x"));
+    expect([emitter.count, emitter instanceof Emitter, emitter instanceof window.EventTarget]).toEqual([1, true, true]);
+  });
+
+  it("has the budgets and the brand of its own environment", () => {
+    const window = env({ maxListenersPerTarget: 2 }) as any;
+    const target = new window.EventTarget();
+    target.addEventListener("x", () => {});
+    target.addEventListener("x", () => {});
+    expect(() => target.addEventListener("x", () => {})).toThrow("maxListenersPerTarget");
+    const other = env() as any;
+    const event = new window.Event("y");
+    new window.EventTarget().dispatchEvent(event);
+    expect(() => new other.EventTarget().dispatchEvent(event)).toThrow("WrongDocumentError");
+  });
+});
+
+describe("an injected FormData", () => {
+  class Host {
+    readonly list: [string, string][] = [];
+    append(name: string, value: string): void {
+      this.list.push([name, value]);
+    }
+  }
+
+  function form(): any {
+    const window = createDomEnvironment({ window: {}, FormData: Host }) as any;
+    const { document } = window;
+    const element = document.body.appendChild(document.createElement("form"));
+    element.innerHTML = '<input name="a" value="1"><button name="b" value="2">go</button>';
+    return { window, element };
+  }
+
+  it("is what a form is read into, with the submitter's entry", () => {
+    const { window, element } = form();
+    const data = new window.FormData(element, element.querySelector("button"));
+    expect([data instanceof Host, data instanceof window.FormData, data.list]).toEqual([true, true, [["a", "1"], ["b", "2"]]]);
+    const empty = new window.FormData();
+    expect([empty instanceof Host, empty.list]).toEqual([true, []]);
+  });
+
+  it("makes nothing from what is not a form, and needs new", () => {
+    const { window, element } = form();
+    expect(() => new window.FormData(window.document.body)).toThrow(TypeError);
+    expect(() => new window.FormData(element, element)).toThrow(TypeError);
+    expect(() => window.FormData()).toThrow("use new");
+  });
+
+  it("must be a class", () => {
+    expect(() => createDomEnvironment({ window: {}, FormData: 1 as never })).toThrow("must be a class");
+  });
+});

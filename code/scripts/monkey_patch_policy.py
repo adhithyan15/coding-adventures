@@ -117,7 +117,7 @@ CATEGORIES = ("tracked-follow-up", "negative-control", "pattern-data", "host-bou
 # The one exempted file (CI-S16, "The runner-realm exception").  Its bytes are
 # pinned, so editing it needs an edit here, in view of the same review.
 REALM_PRELOAD_PATH = "code/packages/typescript/test-bootstrap/src/dom-preload.host.ts"
-REALM_PRELOAD_SHA256 = "9e8c32398adc89f1b2bff6f2a16f53607ad33816db2bb71820d7d41d089b1706"
+REALM_PRELOAD_SHA256 = "e43df938336da8c80fa254a1041066d42846fb89aa281cc47030c2e6dc16b1fa"
 REALM_KEY = f"{REALM_PRELOAD_PATH}::JS2"
 REALM_STATEMENT = "Object.defineProperties(globalThis, realmDescriptors);"
 # The one string that may name the preload: the CLI building its URL.

@@ -299,6 +299,22 @@ export class EventTarget {
   }
 }
 
-for (const helper of [readOptions, abortedNow, isAborted]) Object.freeze(helper);
+/**
+ * `window.EventTarget` for one environment. A standalone target has the same
+ * brand as a node and is charged like a tree of one node. Its prototype is the
+ * shared one, so nodes are `instanceof` it, and a class may extend it.
+ */
+export function constructibleEventTarget(realm: Realm): typeof EventTarget {
+  const shared = EventTarget;
+  const own = function EventTarget(): object {
+    if (new.target === undefined) throw new TypeError("EventTarget: use new");
+    return Reflect.construct(shared, [CONSTRUCT, realm], new.target) as object;
+  };
+  own.prototype = shared.prototype;
+  Object.freeze(own);
+  return own as unknown as typeof EventTarget;
+}
+
+for (const helper of [readOptions, abortedNow, isAborted, constructibleEventTarget]) Object.freeze(helper);
 Object.freeze(EventTarget.prototype);
 Object.freeze(EventTarget);

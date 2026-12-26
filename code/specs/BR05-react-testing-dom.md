@@ -1103,6 +1103,8 @@ owner's gate (§9).
   them.
 - **§7.3.** `dom-env` also returns `CSSStyleDeclaration`; the preload names it
   as withheld and still refuses any other extra or missing name.
+- The preload's capabilities are declared in `test-bootstrap`'s
+  `required_capabilities.json` until it moves to the composition package.
 - `dom-env` gained `ELEMENT_NODE` and its sibling constants, and `children`.
   Without the constants `dom-accessibility-api` computes an empty accessible
   name for everything.
@@ -1126,13 +1128,23 @@ All six failures are tests redefining host objects (`devicePixelRatio`,
 replaces by injection. With its `beforeAll` patch removed, `code39-visualizer`
 passed 4 of 4; its canvas test only checks that the element is there.
 
+**Decisions after the pilot (D-BR05-s8).**
+
+- `new EventTarget()` works, with the same brand and budgets as a node;
+  `chai`, which Vitest uses, builds one at import. A Node `AbortSignal` is not
+  `instanceof` this `EventTarget`; listeners accept it. That is accepted.
+- **§7.3.** A DOM test process must not break Node's `fetch`. `FormData`'s
+  objects are Node's: `createDomEnvironment` takes the class, the preload
+  passes Node's, and `window.FormData` shares its prototype. The name itself
+  still holds `dom-env`'s constructor, because Node's refuses a form argument,
+  and `new FormData(form)` has to work.
+- The apps are migrated by injection (clipboard, canvas, pixel ratio) in
+  slices 9-10.
+- Style values are normalised to CSSOM specified-value serialisation in slice
+  9 (`rgb()`, `0px`, invalid values dropped, `cssText`). Until then they are
+  stored as written.
+
 Known gaps the pilot's tests did not need:
 
-- `new EventTarget()` is refused. React, React DOM and Testing Library do not
-  construct one; `chai`, which Vitest uses, does at import.
-- A Node `AbortSignal` is not `instanceof EventTarget`, and Node's `Response`
-  does not recognise the replaced `FormData`: it sends `[object Object]`.
-- Style values are stored as written. jsdom normalises colours to `rgb()`,
-  zero lengths to `0px`, and drops invalid values.
 - No selection (`selectionStart`, `setSelectionRange`), constraint validation,
   `cloneNode`, `append`, `dataset` or element-sibling accessors.

@@ -123,9 +123,9 @@ describe("CWE-1321 prototype pollution", () => {
 
   it("nodes cannot be forged or constructed by a caller (CWE-843)", () => {
     const made = env();
-    // `FormData` and `MutationObserver` are the classes a caller may construct.
+    // `FormData`, `MutationObserver` and `EventTarget` are the classes a caller may construct.
     const {
-      document, FormData: _data, MutationObserver: _observer, navigator, location, devicePixelRatio,
+      document, FormData: _data, MutationObserver: _observer, EventTarget: _target, navigator, location, devicePixelRatio,
       addEventListener, removeEventListener, dispatchEvent, getComputedStyle,
       matchMedia, requestAnimationFrame, cancelAnimationFrame,
       ...classes

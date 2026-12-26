@@ -12,7 +12,9 @@
  * there, in view of the same review.
  *
  * It is also the application boundary for `dom-env`: the scheduler below is
- * where the host's timer and microtask queue are handed to it.
+ * where the host's timer and microtask queue are handed to it, and so is
+ * Node's `FormData`, so that what a form is read into is something Node's
+ * `fetch` and `Response` can send.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -58,7 +60,10 @@ const NAMES = Object.freeze([
 /** What `dom-env` returns that no test or library looks for as a global. */
 const WITHHELD = Object.freeze(["CSSStyleDeclaration"]);
 
-const environment = createDomEnvironment({ window: globalThis, scheduler });
+// Read before the realm is furnished: afterwards the name is dom-env's
+// constructor, whose objects are still of this class.
+const { FormData } = globalThis;
+const environment = createDomEnvironment({ window: globalThis, scheduler, FormData });
 const installed: (readonly [string, unknown])[] = [
   ["window", globalThis],
   ["self", globalThis],
