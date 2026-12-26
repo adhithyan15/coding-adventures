@@ -118,7 +118,8 @@ container. The durable record is therefore the branches themselves.
   (`GET /repos/{o}/{r}/pulls?head=<owner>:<branch>&state=all`). There is
   no separate list to keep in sync. This also follows CLAUDE.md rule 9: a
   shared markdown table would conflict exactly like the old `lessons.md`.
-  `list --all` also shows the untitled branches with no PR, marked "not
+  `list --all` also shows the untitled branches, without asking GitHub
+  whether they have a PR, marked "not
   warehoused", so unfinished work stays discoverable.
 
   **Stacks.** A branch's base is decided in this order:
@@ -380,12 +381,11 @@ auto-merge endpoint takes no expected head.
   must be replayed (O4).
 - For a base, a shared commit or `Warehouse-After: <branch>`, a merged PR
   counts only if its head is the branch's tip or one of its own commits.
-  If the branch is no longer on `origin`, any PR of that name merged into
-  `main` counts. "On `origin`" means the clone's refs, which `release` fetches but
-  does not prune. So a stale ref of a deleted branch, older than its PR's
-  head, reads as unmerged: its commits still block, but with the
-  "shares N unmerged commits" reason, which `Warehouse-Base: none` clears.
-  Check the other branch's PR before adding it.
+  "Tip" here is the one the remote reports (`git ls-remote`, which costs no
+  API quota), because the clone's refs are not pruned and may be stale.
+- If the remote no longer has the branch, its name cannot have been reused
+  since: any PR of that name merged into `main` counts, both for the rules
+  above and as "already has a PR".
 
 **Limits**, so that one pushed branch cannot use up the shared API rate
 limit or crash the run:
@@ -393,8 +393,14 @@ limit or crash the run:
 | Limit | Beyond it |
 |---|---|
 | 20 distinct `Warehouse-After` entries per branch | blocked, and GitHub is not asked about that branch |
-| 300 branches under the prefix, in name order | not listed, and reported as "N more branches not examined"; commits shared with one block |
+| 500 GitHub calls per run | the branches not yet judged are blocked as "not examined (GitHub call budget spent)" |
 | 2000 own commits | blocked |
+| 60 seconds for one branch's `git log` | blocked as unreadable |
+
+Every branch under the prefix is read locally first. Only titled branches
+are asked about on GitHub, oldest first, so untitled or empty refs cost
+none of the budget. Cached answers cost nothing. Missing data never makes a
+branch releasable.
 
 A branch that git cannot read is listed as blocked ("unreadable"), and the
 others still list. An author date that is not a number sorts last.
