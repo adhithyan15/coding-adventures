@@ -11,6 +11,7 @@ members = [
     "fault-plan",
     "record-log",
     "idempotency-store",
+    "mono-clock",
     "ca-capability-analyzer",
     "ca-assurance-report",
     "avr-classic-simulator",
