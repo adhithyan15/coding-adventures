@@ -14,12 +14,13 @@ use super::rig::*;
 use crate::attempts::{open_attempts, AttemptsError};
 use crate::counter::{CounterConfig, CounterError, CounterRegion};
 use crate::fake::{Block, FakeFlash, Fault, View};
-use crate::flash::FlashError;
-use crate::layout::{crc32, FORMAT, MAGIC};
+use crate::flash::{FlashError, FlashGeometry, FlashRegion};
+use crate::layout::{crc32, CHUNK, FORMAT, MAGIC};
 use crate::mutant::Mutant;
 use crate::replay::{empty_record, KeyRef, ReplayError, ReplayStore};
-use crate::store::{FormatError, WriteError};
+use crate::store::{FormatError, RotatingStore, WriteError};
 use crate::wipe::{wipe, NotWiped};
+use mono_clock::Wait;
 
 type Check = Result<(), String>;
 
@@ -1016,6 +1017,85 @@ fn p42(m: &[Mutant]) -> Check {
     Ok(())
 }
 property!(rs_p42_only_a_sealed_answer_sets_a_floor, p42: UnsealedIsFloor);
+
+// ----- record bytes on the stack --------------------------------------------
+
+/// A driver that fills reads with a marker, and on one call fills half the
+/// buffer and then fails.
+struct HalfRead {
+    geometry: FlashGeometry,
+    reads: u32,
+    fail_on: u32,
+    error: FlashError,
+}
+
+impl FlashRegion for HalfRead {
+    fn geometry(&self) -> FlashGeometry {
+        self.geometry
+    }
+    fn read(&mut self, _: u32, buf: &mut [u8], _: Wait) -> Result<(), FlashError> {
+        self.reads += 1;
+        if self.reads == self.fail_on {
+            let half = buf.len() / 2;
+            buf[..half].fill(0x5A);
+            return Err(self.error);
+        }
+        buf.fill(0x5A);
+        Ok(())
+    }
+    fn blank_check(&mut self, _: u32, _: u32, _: Wait) -> Result<bool, FlashError> {
+        Ok(true)
+    }
+    fn program(&mut self, _: u32, _: &[u8], _: Wait) -> Result<(), FlashError> {
+        Ok(())
+    }
+    fn erase(&mut self, _: u16, _: Wait) -> Result<(), FlashError> {
+        Ok(())
+    }
+    fn sync(&mut self, _: Wait) -> Result<(), FlashError> {
+        Ok(())
+    }
+}
+
+fn wiped(m: &[Mutant]) -> Check {
+    let shape = shape(3, false, m);
+    let port = |fail_on, error| HalfRead {
+        geometry: shape.geometry(),
+        reads: 0,
+        fail_on,
+        error,
+    };
+    let clean = |buf: &[u8; CHUNK]| buf.iter().all(|&b| b == 0);
+    let mut work = [0; 256];
+    // The second read of a comparison fails part way, or the first one does.
+    for fail_on in [1, 2] {
+        let flash = port(fail_on, FlashError::Disconnected);
+        let mut store = RotatingStore::with_pairs(flash, shape.config(), &mut work, shape.pairs)
+            .map_err(text)?;
+        store.mutants = shape.mutants;
+        let mut again = [0x5A; CHUNK];
+        let got = store.read_twice(0, 0, 16, &mut again, W);
+        ensure!(got.is_err(), "the fault never fired");
+        ensure!(clean(&again), "read {fail_on}: bytes left after the error");
+    }
+    // A read-back fails part way, or reads something else.
+    for (fail_on, error) in [
+        (1, FlashError::Hardware),
+        (2, FlashError::Timeout),
+        (0, FlashError::Hardware),
+    ] {
+        let flash = port(fail_on, error);
+        let mut store = RotatingStore::with_pairs(flash, shape.config(), &mut work, shape.pairs)
+            .map_err(text)?;
+        store.mutants = shape.mutants;
+        let mut back = [0x5A; CHUNK];
+        let got = store.verify(0, 16, &mut back, W);
+        ensure!(got.is_err(), "the fault never fired");
+        ensure!(clean(&back), "read {fail_on}: bytes left after the error");
+    }
+    Ok(())
+}
+property!(record_bytes_are_wiped_on_error_paths, wiped: SkipWipeOnError);
 
 #[test]
 fn attempts_refusals() {

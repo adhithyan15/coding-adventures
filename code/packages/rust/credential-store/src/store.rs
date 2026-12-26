@@ -150,7 +150,23 @@ struct Plan {
 }
 
 /// The device went away: the caller gets `Unknown`.
-struct Gone;
+pub(crate) struct Gone;
+
+/// A stack buffer that holds record bytes, wiped when the guard goes, so that
+/// an early return wipes it like any other.
+struct Wiped<'a> {
+    buf: &'a mut [u8; CHUNK],
+    /// Only a test's defect sets this.
+    skip: bool,
+}
+
+impl Drop for Wiped<'_> {
+    fn drop(&mut self) {
+        if !self.skip {
+            zeroize_bytes(self.buf);
+        }
+    }
+}
 
 /// The rotating store over one flash region.
 pub struct RotatingStore<'a, F: FlashRegion> {
@@ -303,8 +319,8 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
 
     /// Reads `len` bytes at `done` into `scratch` and once more to compare.
     /// `Ok(None)` is unreadable, `Ok(Some(false))` two different answers.
-    /// `again` is left cleared.
-    fn read_twice(
+    /// `again` is left cleared, on every path.
+    pub(crate) fn read_twice(
         &mut self,
         base: u32,
         done: usize,
@@ -313,13 +329,16 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         wait: Wait,
     ) -> Result<Option<bool>, Gone> {
         let at = base + done as u32;
+        let again = Wiped {
+            buf: again,
+            skip: mutant!(self.mutants, SkipWipeOnError),
+        };
         // Taken out so that `self` can be borrowed for the read.
         let scratch = core::mem::take(&mut self.scratch);
         let first = self.read_at(at, &mut scratch[done..done + len], wait);
         self.scratch = scratch;
-        let both = first? && self.read_at(at, &mut again[..len], wait)?;
-        let same = self.scratch[done..done + len] == again[..len];
-        zeroize_bytes(again);
+        let both = first? && self.read_at(at, &mut again.buf[..len], wait)?;
+        let same = self.scratch[done..done + len] == again.buf[..len];
         Ok(both.then_some(same))
     }
 
@@ -723,24 +742,32 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         Err(cause)
     }
 
-    /// Whether the medium holds `data` at `offset`, read twice.
-    fn verify(&mut self, offset: u32, len: usize, wait: Wait) -> Result<(), FlashError> {
-        let mut back = [0u8; CHUNK];
+    /// Whether the medium holds `data` at `offset`, read twice. `back` is
+    /// left cleared, on every path.
+    pub(crate) fn verify(
+        &mut self,
+        offset: u32,
+        len: usize,
+        back: &mut [u8; CHUNK],
+        wait: Wait,
+    ) -> Result<(), FlashError> {
+        let back = Wiped {
+            buf: back,
+            skip: mutant!(self.mutants, SkipWipeOnError),
+        };
         let step = CHUNK / self.layout.unit as usize * self.layout.unit as usize;
         for _ in 0..2 {
             let mut done = 0;
             while done < len {
                 let n = (len - done).min(step);
                 self.flash
-                    .read(offset + done as u32, &mut back[..n], wait)?;
-                if back[..n] != self.scratch[done..done + n] {
-                    zeroize_bytes(&mut back);
+                    .read(offset + done as u32, &mut back.buf[..n], wait)?;
+                if back.buf[..n] != self.scratch[done..done + n] {
                     return Err(FlashError::VerifyFailed);
                 }
                 done += n;
             }
         }
-        zeroize_bytes(&mut back);
         Ok(())
     }
 
@@ -755,7 +782,7 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
         if mutant!(self.mutants, SkipVerify) {
             return Ok(());
         }
-        self.verify(offset, len, wait)
+        self.verify(offset, len, &mut [0; CHUNK], wait)
     }
 
     /// Programs one mark unit, syncs and reads it back.
