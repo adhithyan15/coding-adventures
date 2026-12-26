@@ -356,6 +356,9 @@ The device answers a handshake only while its **window** is open.
 There are two **attempt budgets**: one for serial, which needs physical access,
 and one shared by the radio transports (BLE and SoftAP). Each has its own stored
 `failed` count, delay, 10 minutes, 3 attempts and 30-minute limit (section 8.2).
+The serial budget applies only where the adapter's link is wired. A serial port
+reached through any radio bridge is tagged with a radio `TransportId` and uses
+the radio budget.
 
 A window lasts 10 minutes (after its delay, below) and allows each budget **3**
 handshakes that reach `ShareP` without a verified `ConfirmP`. A spent budget is
@@ -612,22 +615,31 @@ physical reset.
 
 **Open.** A configuration store that opens `Unformatted`, `Corrupt` or
 `Unknown` gives no credentials and is reported as `StorageCorrupt`; it is never
-read as empty.
+read as empty. A configuration open that returns `Unknown` is repeated, up to 3
+opens in all, before `StorageCorrupt` is reported.
 
-**Attempts.** A charge or a refund counts only once the store returns
-`Committed`; on any other outcome of a charge, no `ShareV` is sent. A store that
-does not open `Current` refuses handshakes. A `ReadFailed` slot is
-**unreadable** in RAD02's sense, and may be transient: unless the open is
-`Current` with `recovered: false` and `sealed: true`, the adapter opens again,
-up to 3 opens in all. If any of them reported `recovered` or `sealed: false` and
-the last is `Current`, each budget's count is that record's `failed` plus 1,
-committed before any `ShareV`. So a lost newest record never lowers a count.
+**Attempts.** The attempts store is not under the counter-region profile of
+RAD02 §6.4.11: it is reset and formatted by a physical reset as stated here. Of
+that profile only "a Recovered open counts as one more failure" applies. It
+follows the attempt-counts profile of the same section:
+
+- A charge counts only once the store returns `Committed { sealed: true }`; on
+  any other outcome no `ShareV` is sent.
+- An open that returns `Unknown` or `sealed: false` is repeated, up to 3 opens
+  in all. A store that then does not open `Current` with `sealed: true` is not
+  open, and handshakes are refused. A `ReadFailed` slot is **unreadable** in
+  RAD02's sense and may be transient.
+- If an open reports `recovered: true`, each budget's count is that record's
+  `failed` plus 1, and the +1 is committed before the adapter reports the store
+  open (`Committed { sealed: true }`, else the store is not open). The doubt
+  flag keeps this obligation across a power cut. So a lost newest record never
+  lowers a count.
 
 **Factory and physical reset** use RAD02 6.4.6. A physical reset always acts on
-both stores. Configuration: reset (an empty record) if it opens `Current`,
-otherwise format. Attempts: the same, so the counts are 0; a healthy store is
-never formatted. Formatting a store that stays `Unknown` is RAD02 6.4.16. A cut
-during any of these is handled by repeating the physical reset.
+both stores, and for each: reset (write the empty record) if it opens
+`Current`; format if no slot reads valid (`Unformatted` or `Corrupt`); forced
+reset if it stays `Unknown`. A store with a valid slot is never formatted. A
+cut during any of these is handled by repeating the physical reset.
 
 So a new device is made usable in one of two ways, both supported: a factory
 format step, or a physical reset at first use. Neither a blank store nor an
@@ -806,7 +818,7 @@ Each row is tested twice with fakes: **handling** while the fault is on, and
 | PF-S9 | a commit fails and the erase or the check of the old record fails too | phase `Unknown`, `StorageCorrupt`; installer `InDoubt` | a later open decides, or a physical reset |
 | PF-S10 | an older flash image of the store is restored | not detected by this brick; anti-rollback reported `not-live` | factory reset; a platform with a rollback counter may report it live |
 | PF-S11 | power cut between a configuration commit point and the erase of the older slots | the next open rewrites the current record, erases every other slot, then seals | only the new record remains at rest |
-| PF-S12 | an attempts slot fails to read at open, once or persistently | up to 3 opens; if the open was not clean, each count plus 1, never a lower count; `Unknown` refuses handshakes | a verified code clears the counts |
+| PF-S12 | an attempts slot fails to read at open, once or persistently; power cut between the scrub and the +1 | up to 3 opens while `Unknown` or unsealed; after `recovered: true` each count plus 1 is committed before the store is open, never a lower count; `Unknown` refuses handshakes | a verified code clears the counts |
 | PF-C1 | clock jumps forward at every wait | early expiry, rollback, window closed | new run works |
 | PF-C2 | clock stops, with and without datagram traffic | after 1,000 counted polls `ClockFault`: window closed, trial rolled back, handshakes refused; traffic neither counts nor resets; every retry loop also ends by count | clock resumes, arm again, works |
 | PF-C3 | entropy fails or repeats | no session id, share or code is produced; `EntropyFailed` | healthy source after reopen works |
@@ -850,7 +862,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P23 | every operation ends with exactly one outcome | outcome repeated on a late reply |
 | PRV-P24 | an unanswered `Commit` is `InDoubt` and nothing is retried across sessions | re-applies automatically |
 | PRV-P25 | after a power cut at any store step the configuration is old or new | overwrites the current slot |
-| PRV-P26 | neither a factory reset nor a commit lets older credentials return: once verified, every older configuration slot is erased | erases the newest slot first; keeps the superseded configuration |
+| PRV-P26 | neither a factory reset nor a commit lets older credentials return: every older configuration slot is erased once the commit is sealed; an unsealed commit is reported and sealed by a later open (PF-S8, PF-S11) | erases the newest slot first; keeps the superseded configuration |
 | PRV-P27 | blank or corrupt storage is never read as empty | bad checksum treated as blank; blank read as empty |
 | PRV-P28 | the join is never weaker than the requested security, and a failed security result never brings the link up | falls back to WPA2; `Unknown` accepted; WPA3 without protected management frames accepted |
 | PRV-P29 | every wait ends by its deadline and count | unbounded retry |
@@ -868,7 +880,7 @@ Each is a test with a `cfg(test)` mutant in the crate that must make it fail.
 | PRV-P41 | nothing is committed unless association and the required checks pass at the time of `Commit` | `Commit` writes without re-checking |
 | PRV-P42 | a clock that does not advance across 1,000 paced polls closes the window and rolls back a trial | the stall counter never fires or is reset by traffic; counts datagram-driven calls |
 | PRV-P43 | the third unrefunded charge of a budget closes the window to it, txn or not, and no window outlasts 30 minutes after its delay | a txn extension grants new attempts or never ends |
-| PRV-P44 | after an open that was not clean, no attempts count is used without the added 1, and `failed` never wraps | the recovered record used as is; 255 plus 1 becomes 0 |
+| PRV-P44 | after a `recovered: true` open, the +1 is committed before the adapter reports the store open, and `failed` never wraps | the +1 deferred to the next handshake; 255 plus 1 becomes 0 |
 | PRV-P45 | failures on the radio transports never delay or close the serial budget, nor the reverse; neither budget exceeds its limit | one shared counter |
 
 Exhaustive checks: the machine tables over all (state, event) pairs; the
@@ -959,3 +971,4 @@ decides otherwise.
 | 9 | superseded configuration records | erased once the new one verifies (`keep_fallback` false, RAD02 6.4.7); the attempts store keeps a fallback | with a configuration fallback a failed current slot would not need a reset, but an old passphrase would stay at rest and could return |
 | 10 | maximum window lifetime | 30 minutes after the delay | longer helps a slow trial; shorter limits how long txns can hold a window open |
 | 11 | serial attempt budget | separate from the radio transports, so the owner can get past a radio attacker | someone with physical access to serial gets 3 more guesses per window, on top of the radio's |
+| 12 | may a build ever expose serial over a radio bridge | no | yes would give set-up without a cable, but the bridged port must use the radio budget, and a wrong tag would hand a radio attacker the serial budget |
