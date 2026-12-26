@@ -210,6 +210,15 @@ describe("generateElectronWrapper", () => {
     const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "release-code39-desktop.yml"), "utf8");
 
     expect(packageJson).toContain(`"main": "dist-electron/main.js"`);
+    const manifest = JSON.parse(packageJson);
+    expect(manifest.devDependencies.electron).toBe("^43.10.1");
+    expect(manifest.devDependencies["electron-builder"]).toBe("^26.15.3");
+    expect(manifest.overrides).toEqual({
+      "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
+      "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+      "semver@>=7.0.0 <7.8.6": "^7.8.6",
+      tar: "^8.0.4",
+    });
     expect(electronMain).toContain(`window.loadFile(path.join(__dirname, "../renderer/index.html"));`);
     expect(workflow).toContain(`code/programs/typescript/code39-visualizer`);
     expect(workflow).toContain(`code/programs/typescript/code39-desktop/release/*.exe`);
