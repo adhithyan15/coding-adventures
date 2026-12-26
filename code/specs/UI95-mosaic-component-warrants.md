@@ -321,9 +321,16 @@ end. The zero-width joiner and the combining-mark stack of section 3.4 are
 **Stories** are checked from the JSON to the contract. A `story_*` model that
 the JSON does not hold is allowed until W3 generates the JSON (finding A-F4).
 
+**Known gap, truncation (W2 follow-up).** A contract cut off after its last
+required claim group, or one whose `claim render_x` says nothing, satisfies the
+checklist: the format has no end marker and claim bodies are not judged.
+Proposed for W2: a required trailer line stating the number of claims, checked
+against the parsed file. The format is unchanged until then.
+
 **References in layouts.** `moslayout-compiler` does not check names inside an
 expression (`( bodies[i] )`, `slot: lab.el`), so the gate checks them itself:
-each must be a slot, an event or a `For` binding. Property names are not a
+each must be a slot, an event or a `For` binding, and no expression may read a
+member (`bodies[i].length`), since no admitted slot shape has one. Property names are not a
 roster (section 4.2) and remain unchecked here.
 
 ## 5. How the file drives stories and tests on every backend
@@ -529,13 +536,16 @@ exports the package had at the merge base; a new package lists none; and
 **The tool** is `mosaic-warrant-gate`:
 
 ```text
-mosaic-warrant-gate --package . --base origin/main   # a package's own BUILD
+mosaic-warrant-gate --package . --base origin/main --require-base   # a package's own BUILD
 mosaic-warrant-gate --pilots <repo-root>             # the pilots, until C3/C5/C6
 mosaic-warrant-gate --reconcile <repo-root>          # the full build of main
 ```
 
 A package adopts it by adding `mosaic-warrant-gate` as a dev-dependency (so the
 build tool sees the edge) and the first line to its `BUILD`. No package has yet.
+A package `BUILD` that adopts `[contracts]` (brick W2) **must** pass
+`--require-base`: without it a missing merge base leaves the shrink-only check
+"not run" and the command still succeeds.
 The pilots are checked by the gate crate's own tests, and the build tool
 selects that crate when a pilot or a piloted component changes.
 
@@ -559,8 +569,8 @@ existing build job after "Full build on main merge", with no new job:
 
 ```yaml
 - name: Reconcile component contracts
-  if: needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0
-  timeout-minutes: 10
+  if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+  timeout-minutes: 20
   shell: bash
   run: |
     cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
@@ -571,8 +581,8 @@ The second line is the exhaustive typo walk (about 240,000 edits). The crate's
 own `BUILD` runs only a bounded slice, so that a PR build stays short (about
 one minute); the build tool gives a `BUILD` no signal that it is in a full
 build, so it cannot choose by itself. From an empty target the step takes about
-5 minutes on 4 cores. A failure fails the job. If an earlier step of the job
-fails, this one does not run, and that is not a pass. A build-tool test pins
+5 minutes on 4 cores. A failure fails the job. It runs even when an earlier
+step of the job failed, so an unrelated red package does not silently skip it. A build-tool test pins
 the step, its condition and both commands.
 
 ### 7.3 Versioning: when a contract change forces a major
