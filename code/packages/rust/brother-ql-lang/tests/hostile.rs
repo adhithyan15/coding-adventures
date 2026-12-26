@@ -340,3 +340,25 @@ fn an_open_page_or_command_is_not_idle() {
     d.push(b"\x1bi").unwrap();
     assert!(!d.is_idle(), "half a command");
 }
+
+/// `finish` ends the stream: the next one starts from nothing, so it must
+/// switch to raster mode again, and its offsets start at 0.
+#[test]
+fn finish_forgets_the_mode_and_the_offsets() {
+    let bytes = small_job();
+    let mut d = QlDecoder::new(SMALL);
+    d.push(&bytes[..AT_INFO]).unwrap();
+    d.finish().unwrap();
+    let error = d.push(&bytes[AT_INFO..AT_VARIOUS]).unwrap_err();
+    assert_eq!(error.kind, Kind::NotRasterMode);
+
+    let mut d = QlDecoder::new(SMALL);
+    d.push(&bytes).unwrap();
+    d.finish().unwrap();
+    d.push(&bytes[AT_SWITCH..AT_VARIOUS]).unwrap();
+    let error = d.finish().unwrap_err();
+    assert_eq!(
+        (error.kind, error.at),
+        (Kind::Truncated, (AT_VARIOUS - AT_SWITCH) as u64)
+    );
+}

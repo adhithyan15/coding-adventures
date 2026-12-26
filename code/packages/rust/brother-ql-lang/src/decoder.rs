@@ -58,7 +58,7 @@ pub enum DecodeErrorKind {
 /// A refusal: where, and why. It never holds input bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DecodeError {
-    /// Byte offset since the decoder was made or reset.
+    /// Byte offset since the decoder was made, reset or last finished.
     pub at: u64,
     pub kind: DecodeErrorKind,
 }
@@ -329,7 +329,7 @@ const STREAM_LIMITS: Limits = Limits {
 pub struct QlDecoder {
     parser: StreamParser,
     printer: Printer,
-    /// Bytes pushed so far, to say where a cut-off stream ended.
+    /// Bytes of this stream so far, to say where a cut-off one ended.
     seen: u64,
     failure: Option<DecodeError>,
 }
@@ -390,7 +390,8 @@ impl QlDecoder {
         }
     }
 
-    /// The link closed: a half command or a half page is an error.
+    /// The link closed: a half command or a half page is an error. Otherwise the
+    /// decoder is as new, ready for another stream.
     pub fn finish(&mut self) -> Result<(), DecodeError> {
         if let Some(e) = self.failure {
             return Err(e);
@@ -408,7 +409,11 @@ impl QlDecoder {
                 kind: DecodeErrorKind::Truncated,
             }));
         }
+        // The stream is over: no mode carries into the next one, and its
+        // offsets start again.
         self.parser.reset();
+        self.printer.clear();
+        self.seen = 0;
         Ok(())
     }
 
