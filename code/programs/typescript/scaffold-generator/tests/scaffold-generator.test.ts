@@ -988,6 +988,20 @@ describe("generateTypeScript", () => {
     expect(fs.existsSync(path.join(tmpDir, "vite.config.ts"))).toBe(true);
     expect(fs.existsSync(path.join(tmpDir, "src", "main.tsx"))).toBe(true);
   });
+
+  it("program asks for electron-builder 26 and overrides its vulnerable ranges", () => {
+    generateTypeScript(tmpDir, "my-app", "program", "A test app", "", [], []);
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, "package.json"), "utf-8"),
+    );
+    expect(pkg.devDependencies["electron-builder"]).toBe("^26.15.3");
+    expect(pkg.overrides).toEqual({
+      "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
+      "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+      "semver@~7.7.3": "^7.8.6",
+      tar: ">=8.0.0",
+    });
+  });
 });
 
 describe("generateRust", () => {

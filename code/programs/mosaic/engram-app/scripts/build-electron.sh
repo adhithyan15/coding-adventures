@@ -130,7 +130,7 @@ pkg["license"] = "MIT"
 # Keep each on one line of the form dev["name"] = "version": tests/npm_lockfiles.rs
 # reads them from this file to check the lock covers them.
 dev = pkg.setdefault("devDependencies", {})
-dev["electron-builder"] = "25.1.8"
+dev["electron-builder"] = "26.15.3"
 dev["@electron/asar"] = "4.3.2"
 pkg.setdefault("scripts", {})["package"] = "electron-builder --publish never"
 
@@ -140,6 +140,26 @@ pkg.setdefault("scripts", {})["package"] = "electron-builder --publish never"
 # Emitted here so both --update-lock and --build/--package write matching manifests
 # for `npm ci` (npm ci rejects a lockfile whose root overrides differ from package.json).
 pkg.setdefault("overrides", {})["glob@>=9.0.0 <=14.0.5"] = "^14.0.6"
+
+# The same two overrides journal-app and todo-app carry for the electron-builder
+# 26 tree:
+#   tar          app-builder-lib, @electron/rebuild and node-gyp ask for ^6 or
+#                ^7, which carry node-tar's extraction and denial-of-service
+#                advisories (GHSA-23hp-3jrh-7fpw, GHSA-34x7-hfp2-rc4v and the
+#                rest of that family). 8.x is the patched line.
+#   cross-spawn  keeps a future re-resolve off the releases below 7.1.2
+#                (GHSA-ghv9-86vm-4v8m), which builder-util's
+#                ^7.0.6 range would otherwise still allow.
+pkg.setdefault("overrides", {})["tar"] = ">=8.0.0"
+pkg.setdefault("overrides", {})["cross-spawn@>=7.0.0 <7.1.2"] = "^7.1.2"
+# The two moderate advisories left after that, both held back by a parent's range:
+#   minimatch    @electron/universal asks ^9 and app-builder-lib ^10
+#                (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). The same key
+#                journal-app and todo-app use.
+#   semver       app-builder-lib asks ~7.7.3 (GHSA-rfgr-cjwv-66j6, fixed in
+#                7.8.6). Scoped to that one range.
+pkg.setdefault("overrides", {})["minimatch@>=7.0.0 <11.0.1"] = "^11.0.9"
+pkg.setdefault("overrides", {})["semver@~7.7.3"] = "^7.8.6"
 
 pkg["build"] = {
     "appId": "dev.codingadventures.engram",
@@ -163,6 +183,12 @@ pkg["build"] = {
     # letting electron-builder download its own copy (see the --package step
     # below).
     "electronDist": "node_modules/electron/dist",
+    # No publish provider: the release workflow uploads the installer itself.
+    # Without this, electron-builder 26 guesses one from GH_TOKEN or
+    # GITHUB_TOKEN in the environment, cannot resolve an owner and repo from
+    # the emitted project, and crashes writing update metadata ("Cannot read
+    # properties of null (reading 'channel')") -- even with --publish never.
+    "publish": None,
 }
 
 with open(path, "w") as handle:
