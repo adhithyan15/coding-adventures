@@ -23,3 +23,6 @@ export function createMemorySnapshotIssuer(snapshotBytes: Uint8Array, resourceLa
     }));
 }
 Object.freeze(createMemorySnapshotIssuer);
+
+/** Trusted once-only pairing; creating a context alone grants no authority. */
+export { registerSnapshotContext } from "./internal.js";

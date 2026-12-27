@@ -10,10 +10,9 @@ Test strategy:
   - A 1000-key stress test verifies large-scale correctness.
 """
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from b_plus_tree import BPlusInternalNode, BPlusLeafNode, BPlusTree
-
 
 # ---------------------------------------------------------------------------
 # Helper: verify the leaf linked list manually
@@ -49,9 +48,9 @@ class TestConstruction:
         assert tree._t == 5
 
     def test_invalid_degree_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BPlusTree(t=1)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BPlusTree(t=0)
 
     def test_empty_len(self) -> None:
@@ -67,11 +66,11 @@ class TestConstruction:
         assert BPlusTree().search(1) is None
 
     def test_empty_min_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BPlusTree().min_key()
 
     def test_empty_max_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             BPlusTree().max_key()
 
     def test_root_starts_as_leaf(self) -> None:
@@ -122,7 +121,7 @@ class TestInsertSearch:
 
     def test_getitem_missing_raises(self) -> None:
         tree = BPlusTree(t=2)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             _ = tree[99]
 
     def test_setitem(self) -> None:
@@ -446,7 +445,7 @@ class TestDelete:
     def test_delete_missing_raises(self) -> None:
         tree = BPlusTree(t=2)
         tree.insert(5, "five")
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             tree.delete(99)
 
     def test_delitem(self) -> None:
@@ -458,7 +457,7 @@ class TestDelete:
 
     def test_delitem_missing_raises(self) -> None:
         tree = BPlusTree(t=2)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             del tree[99]
 
     def test_delete_all(self) -> None:
@@ -728,3 +727,14 @@ class TestEdgeCases:
             tree.insert(k, k)
         # With t=5, up to 9 keys fit in root leaf
         assert tree.height() == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all b_plus_tree tests into ``suite``."""
+    register_namespace(suite, "b_plus_tree", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

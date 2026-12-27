@@ -31,13 +31,13 @@ public sealed class HasherConformanceTests
 
         Assert.True(JsonElement.DeepEquals(checkedLanguage.RootElement, productionLanguage.RootElement));
         Assert.True(JsonElement.DeepEquals(checkedBoundary.RootElement, productionBoundary.RootElement));
-        Assert.Equal(23, checkedLanguage.RootElement.GetProperty("languages").GetArrayLength());
-        Assert.Equal(48, checkedBoundary.RootElement.GetProperty("boundaries").GetArrayLength());
+        Assert.Equal(24, checkedLanguage.RootElement.GetProperty("languages").GetArrayLength());
+        Assert.Equal(49, checkedBoundary.RootElement.GetProperty("boundaries").GetArrayLength());
         Assert.Equal(
-            "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
+            "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
             Hasher.LanguageSourceInputRegistryDigest);
         Assert.Equal(
-            "dcb3f872a0f81c423088f5e6b5e9693a9a52d6021e3471a6f3c4dd644f03754d",
+            "e36faf871b3cd4a93e46e1947827ee86ab5fbf16b73eb88118b3571daad10c11",
             Hasher.RepositorySourceInputBoundaryDigest);
         Assert.Equal(
             Hasher.LanguageSourceInputRegistryDigest,

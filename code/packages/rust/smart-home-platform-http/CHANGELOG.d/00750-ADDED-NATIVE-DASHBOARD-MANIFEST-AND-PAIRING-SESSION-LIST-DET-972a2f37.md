@@ -1,0 +1,1 @@
+- Added native dashboard-manifest and pairing-session list/detail routes.

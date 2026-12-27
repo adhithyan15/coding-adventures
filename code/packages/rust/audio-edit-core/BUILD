@@ -9,6 +9,9 @@ cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --c
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
 cargo test --locked -q -p audio-edit-core --test runtime_capability
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check audio-edit-core
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/audio-edit-core
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p audio-edit-core --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=drop-consumed WARRANT_EVIDENCE_FILTER=/exhaustive/validate_range_matches_model python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p audio-edit-core --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=off-by-one-consumed WARRANT_EVIDENCE_FILTER=/exhaustive/validate_range_matches_model python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p audio-edit-core --test warrant_evidence

@@ -34,11 +34,11 @@
 %       % cat ; fox ; rabbit
 %
 % Provenance: reproduces, byte-for-byte, the SAME two Australian Museum
-% spans already quoted inside `animal-classes.adj`'s own header — no new
-% WebFetch, only a different schema decoding the origin half of each
-% already-verified quote. `trust authoritative` — the same tier
-% `animal-classes.adj` already carries (Australian Museum, a natural-history
-% museum and primary reference).
+% spans already quoted inside `animal-classes.adj`'s own header — copied and
+% not re-checked against the page at authoring; only the schema differs,
+% decoding the origin half of each already-verified quote. `trust
+% authoritative` — the same tier `animal-classes.adj` already carries
+% (Australian Museum, a natural-history museum and primary reference).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

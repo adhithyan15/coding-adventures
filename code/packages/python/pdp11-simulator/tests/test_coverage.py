@@ -7,7 +7,7 @@ flag helpers, state properties, and the flags module doctests.
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from pdp11_simulator import PDP11Simulator, PDP11State
 from pdp11_simulator.flags import (
@@ -95,13 +95,13 @@ class TestMemoryErrors:
     def test_odd_word_read_raises(self):
         sim = PDP11Simulator()
         sim.reset()
-        with pytest.raises(ValueError, match="Odd address"):
+        with raises(ValueError, match="Odd address"):
             sim._read_word(0x1001)
 
     def test_odd_word_write_raises(self):
         sim = PDP11Simulator()
         sim.reset()
-        with pytest.raises(ValueError, match="Odd address"):
+        with raises(ValueError, match="Odd address"):
             sim._write_word(0x1003, 0x1234)
 
 

@@ -1,0 +1,13 @@
+-- expect: W0817
+-- row: VER04y 4.3 state or inputs type not FT: Nat
+-- phase: check
+-- message: the state type: `Nat` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
+warrant t v1 profile machine
+  record I(x: Bits<4>)
+  model n_init(s: Nat) -> Bool = true
+  model n_step(s: Nat, e: I) -> Nat = s
+  machine M:
+    state Nat
+    inputs I
+    init n_init
+    step n_step

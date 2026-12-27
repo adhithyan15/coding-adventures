@@ -1,0 +1,1 @@
+- Initial implementation of VLT01 (`code/specs/VLT01-vault-sealed-store.md`).

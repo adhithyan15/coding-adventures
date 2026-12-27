@@ -31,6 +31,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -931,5 +932,32 @@ func TestF12ConcurrentLexersShareOneCompiledGrammar(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Error(err)
+	}
+}
+
+// TestClaimSucceedsOnce: Claim reports true exactly once, even when many
+// goroutines race for it, and claiming changes nothing about lexing.
+func TestClaimSucceedsOnce(t *testing.T) {
+	l := compileSrc(t, "NAME = /[a-z]+/\n").NewLexer("a b")
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if l.Claim() {
+				wins.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if wins.Load() != 1 || l.Claim() {
+		t.Fatalf("claims won: %d", wins.Load())
+	}
+	if l.Offset() != 0 {
+		t.Fatalf("claiming moved the lexer to %d", l.Offset())
+	}
+	if _, err := l.NextTokenInMode(""); err != nil {
+		t.Fatalf("a claimed lexer still lexes: %v", err)
 	}
 }

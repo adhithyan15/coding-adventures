@@ -4,6 +4,9 @@
 # Python docstrings, etc.).
 * text=auto eol=lf
 
+# CI-S16 R7 pins this file's SHA-256, so its bytes must not vary by checkout.
+code/packages/typescript/test-bootstrap/src/dom-preload.host.ts text eol=lf
+
 # LANG84 4c: this Perl corpus case exists to prove that a CR before LF is
 # whitespace, so its CRLF line ends are the test. Without -text, `eol=lf`
 # above would normalize them to LF on commit and the case would test nothing.
@@ -16,6 +19,22 @@ code/packages/rust/html-parser/tests/fixtures/html5lib-tree-construction-smoke.d
 # ordered concatenation remains byte-identical to the authored monolith.
 code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/http1-client/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/native-event-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vm-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/jit-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-automation-runtime/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-platform-http/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/stream-reactor/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/transport-platform/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vault-leases/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/image-codec-gif/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/malayalam/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/japanese/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/bengali/CHANGELOG.d/*.md whitespace=-blank-at-eof
@@ -41,6 +60,7 @@ code/learning/human-languages/spanish/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/human-language-data/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/script-ductus/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/language-ladder/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md whitespace=-blank-at-eof
 
 # Content-addressed evidence must survive checkout without byte normalization.
 code/specs/data/adj-stdlib-provenance/cas/objects/** binary
@@ -86,6 +106,11 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 **/pubspec.lock linguist-generated=true
 **/mix.lock linguist-generated=true
 
+# ING05 K3: the generated brick indexes list one line per brick; two branches that each add a brick
+# add lines at the same place.  `union` keeps both sides' lines, so the merge needs no hand work
+# (`brick-proofs index` sorts the result again).
+code/programs/rust/brick-proofs/src/bricks/mod.rs merge=union
+code/packages/rust/brick-models/src/models/mod.rs merge=union
 # VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
 # invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
 code/specs/fixtures/warrant-layout-v1/inputs/** binary
@@ -94,3 +119,12 @@ code/specs/fixtures/warrant-layout-v1/inputs/** binary
 code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
 code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
 code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
+
+# D21l byte-preserving changelog shards and optional local views.
+code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/typescript/engram-electron/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof

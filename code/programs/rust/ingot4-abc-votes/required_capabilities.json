@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingot4-abc-votes",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "check reads the committed receipt (receipts/abc-votes.txt, or the --receipt file); record reads, from the --work directory written by gen and votes.sh, the AIGER files and the ABC logs. File names are a fixed grammar: the claim id with / as __ plus .aig or .control.aig, then .iprove.log or .dsat.log, plus abc-version.txt. No file name comes from file content."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the AIGER files and files.txt into the --out directory; record writes the receipt file (default receipts/abc-votes.txt) and only after every verdict agrees with the in-repository solver. Same fixed file-name grammar; nothing is written elsewhere and no written file is executed."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen creates the --out directory (create_dir_all) when it does not exist."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command line (std::env::args): the subcommand and the --out, --work and --receipt paths. No environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints one line per vote and any error."
+    }
+  ],
+  "justification": "A host gen/record/check program: writes the AIG of each Ingot-4 SAT obligation as binary AIGER and checks committed SHA-256 hashes and verdicts. No network, no subprocess (votes.sh, which runs yosys-abc, is a separate POSIX script, not part of this crate), no unsafe code."
+}

@@ -10,6 +10,8 @@ cargo test --locked -q -p coding_adventures_hash_functions --test hash_functions
 # randomness of the old analysis helpers lives in hash-analysis (WX-P1a2).
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check hash-functions
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/hash-functions
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p coding_adventures_hash_functions --test warrant_evidence
 # Negative controls (WD-HARN1c): each line plants a fault (WARRANT_EVIDENCE_FAULT), aims the
 # generated test target at one cheap claim (WARRANT_EVIDENCE_FILTER) and hands the run to the

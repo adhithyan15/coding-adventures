@@ -267,8 +267,7 @@ with an `ensures` block is monitored (`postcondition-violated: <op> row <i>`), a
 labels (`full`, `sample`, `set`, `edge`). Five faults (VER04k 4.8) make a broken
 mutation detectable; a fault that does not apply to the operation is W0701.
 
-Not emitted yet: WX-D1 forms (`take`, `replicate`, ...) in generated code (W0701), so a
-row states "all zero" with a hand-built model; the v1 corpus (the compiler is the v0
+Not emitted yet: `range` and `to_list` in generated code (W0701); the v1 corpus (the compiler is the v0
 `ct_compare` profile), for which `corpus::inout_descriptor` gives the `inout` and
 `post_slot` fields. The pilot is `code/specs/zeroize.warrant`; the compiled fixture is
 `tests/fixtures/wxg.warrant`.
@@ -388,8 +387,15 @@ including the type, constructor and error names a value stores) and a
 65,536-element cap per sequence. A form checks the cap on the exact count, then
 reserves its data, then charges its work, and only then allocates, so
 `replicate(0u8, 2^70)` fails with W0703 having allocated nothing
-(`tests/wxd_alloc_probe.rs`). `and`, `or` and `=>` short-circuit in v1. Generated
-evidence still refuses the forms (W0701) until slice S2a.
+(`tests/wxd_alloc_probe.rs`). `and`, `or` and `=>` short-circuit in v1.
+
+Generated evidence emits `take`, `drop`, `slice`, `replicate` and `to_bytes` (`range`
+and `to_list` are still W0701). A document whose harness calls `replicate` or
+`to_bytes` is **metered**: a `Meter` value is passed to every expression and model and
+charges what the ground evaluator charges, so the harness refuses (panic payload
+`ModelBudgetExhausted`) exactly the evaluations the evaluator refuses
+(`tests/wxd_build_evidence.rs`). Documents without those two forms are not metered yet
+(VER04k 4.13 item 9, issue #23588).
 
 The data counter bounds each value, not the memory of a whole evaluation: a read
 of a binder deep-copies its value and charges nothing, so many reads of one
@@ -549,6 +555,30 @@ operation-name/registration metadata and 4,194,304 deterministic work units.
 The work count is resource accounting only. The plan describes registrations,
 not test outcomes or proof strength.
 
+Internal negative-control detection is being upgraded under VER04h §6.1. The
+current D202b source slice carries typed origin from each actual evaluation
+through ordinary unmonitored exhaustive, property, and fuzz subject controls,
+plus ordinary examples in packages without monitors, postconditions, or WX-F
+driver bindings. For claims, a false predicate is creditable only when its
+selected faulted adapter returned during that same case evaluation; a
+short-circuited target cannot inherit a false result from another operand,
+case, or shrink/minimization probe. Scalar replacement remains a valid adapter
+completion even though it does not call the native export. Property shrinking
+and fuzz minimization keep the first original failure origin; later probes
+cannot donate detection. A zero-case or zero-admission member cannot claim
+detection, while a later member may own its own real witness. Ordinary example
+negatives classify the one evaluated value: `Some(false)` means detected,
+`Some(true)` means no detection, and `None` is inconclusive. Public example
+results still project through `truthy()` and preserve their existing panic
+behavior. Public verdicts, stats, and manifest fields stay unchanged.
+Monitored examples, monitor, postcondition, table, role-bearing, driver, and
+other suite profiles remain open. Focused
+D202a/D202b fixtures, D171 role/driver parity, and WXH parity were checked;
+other enabled grammar fixtures and external generated harnesses still need
+final regeneration and compatibility checks after the shared generator freeze.
+The previously counted 21 external fuzz-negctl harnesses are a known interim
+inventory, not the final affected-output inventory.
+
 ### By-value state-role observations (VER04m E8a, D005b2)
 
 `evidence.bindings` can opt an operation into a checked by-value state role:
@@ -702,3 +732,14 @@ The circuit builder is the separate crate `warrant-bitblast`. It owns `W0812` (a
 that cannot be bit-blasted: `*`, `to_nat`, `match`, tuples, lists, quantifiers, an
 unknown model) and `W0813` (a bit-blast budget: AND gates, input bits, lowering nodes,
 lowering depth), as `BlastCode`, because the diagnostic enums here are per phase.
+
+### `machine` and `refines` checking (VER04y slice 3)
+
+`profile machine` documents are checked: `check_hardware(&file)` validates flat-able state,
+input and output types (`W0817`), the rows of every `machine` (`W0815`) and `refines`
+(`W0816`), the wiring-only `abs` expression and its coverage, and types the `set(agg, key, v)`
+builtin. Nothing is evaluated. The results are in `CheckedWarrantModule::machines` and
+`refinements` (flat leaf layout, `abs_map`). Limits are `MachineLimits`; use
+`check_hardware_with_machine_limits(&file, CheckerLimits::default(), limits)` to change them
+(state bits 256 up to 1024, io bits 64 up to 128, steps 4 up to 8). The cases live in
+`code/specs/fixtures/warrant-profile-machine-check-v1/`.

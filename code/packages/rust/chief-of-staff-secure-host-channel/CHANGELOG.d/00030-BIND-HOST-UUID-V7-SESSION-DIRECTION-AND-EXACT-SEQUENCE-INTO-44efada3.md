@@ -1,0 +1,1 @@
+- Bind host, UUID-v7 session, direction, and exact sequence into frame AAD.

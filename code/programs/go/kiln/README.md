@@ -62,12 +62,29 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
 grammar lexer and parser, which Kiln uses instead of hand-written scanners,
-and the pure action-key protocol brick
-(KILN04 section 4.9). Those modules may themselves depend only on the standard
+the pure action-key protocol brick
+(KILN04 section 4.9), and [`diagnostics`](../../../packages/go/diagnostics/README.md),
+the shared problem, catalog and recorder shape that packages moving off `fmt`
+adopt (KILN20). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
 empty, every `require` names a repo module, and every `replace` target is a
 relative path inside the repo.
+
+Kiln's shipped code is moving off `fmt` (KILN18 §3.5.1, issue #21842): some
+hosts, such as WebAssembly, may not offer it. New code returns errors as
+values (a closed `Problem` enum and an `*Error` with an index), hands
+diagnostics to an injected `Recorder`, and keeps every sentence in the
+package's `messages.go` catalog, as `code/packages/go/source-control` does
+(KILN19 §5). `TestFmtRatchet` (`fmt_ratchet_test.go`) counts, per directory,
+the references to `fmt` (`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files,
+including Go programs under `testdata`; it refuses dot imports of `fmt`,
+any `//go:linkname` and any symlink in the tree. It fails if a count rises above `fmtBaseline`
+(`fmt_ratchet_baseline_test.go`), and also if one falls below it, so a change
+that removes uses lowers the baseline in the same commit. It sees direct uses
+only: a wrapper exported by a file that already uses `fmt` is not counted,
+a function value or type alias of an `fmt` name counts once, and `fmt` still reaches the binary through the standard library and in-repo
+dependencies.
 
 The trace parser reads a strace line with the grammar path
 (`code/grammars/strace`, through `strace-lexer` and `strace-parser`): it is the
@@ -215,6 +232,116 @@ while N1 planning remains available. This adds no Android or SDK support.
 k, err := key.Key(action)   // [32]byte
 fmt.Println(key.Hex(k))     // 64 lowercase hex characters
 ```
+
+## The leaf-package pilot (`kiln pilot`, KILN22)
+
+```text
+kiln pilot run typescript/lz77 --no-skip [--root DIR] [--report FILE]
+```
+
+Runs the actions the package's `CHANGELOG.d/` declares. Each action gets a fresh
+tree holding only its declared inputs and the outputs of the actions it uses;
+every file is hashed before and after, and the pack's `Judge` gives the verdict.
+Exit 0 means every action passed, 1 that something did not, 2 a usage error.
+There is no skipping: the flag is required.
+
+A test action is judged on Node's line, branch and function counts and, beside
+them, on the share of each source's code that ran, taken from V8's raw ranges
+through the compiler's maps (KILN22 section 4.5; the rules are in
+[the npm pack](../../../kiln/plugins/npm/README.md)). The report prints it as
+`range`. For that the core gives the last step of an action its extra
+environment, reads the files the pack names before that step runs, and reads
+the raw coverage directory afterwards (256 files and 64 MiB at most).
+
+### Kiln accounts for every file
+
+Kiln's inputs and outputs are listed by path (KILN22 sections 3.4 and 3.6).
+Each tracked file of the package has an `@file:<path>` record with a role
+(`source`, `test`, `config` or `doc`); only the log's own files are exempt. A
+`null` value is a tombstone: the same pull request deletes the file, and adding
+it back needs a change that names the tombstone. Action inputs and outputs are
+exact paths; the one pattern is the fetch's dependency directory.
+
+Before anything runs, the tracked files are compared with the records:
+`undeclared-file`, `declared-file-missing`, `tombstoned-file-present`. The pack
+holds each compiler configuration's `files` to the declared sources
+(`compile-list-mismatch`). A declared output that is not written, or a written
+file that is not listed, fails the action, and so does a file the judge read
+that differs from the bytes that were staged (`judged-bytes-differ`).
+
+### What the host does, and does not yet
+
+- A command gets nothing of the host's environment, except five variables on
+  Windows without which programs do not start, and the proxy for the fetch.
+- Each command runs in its own process group, which is killed when it ends.
+  Gaps: a process that starts its own session leaves the group, and Windows has
+  no Job Object yet.
+- Network isolation is **not** enforced in this slice; the report says so.
+- Reading back a tree is bounded (16 MiB a file read, 256 MiB a file hashed,
+  2 GiB and 200000 entries a tree).
+- The report is removed at the start and renamed into place at the end. It
+  records whether the files came from git or from a plain folder, which is used
+  only when there is no `.git` at all.
+
+### The pilot gate (`kiln pilot validate`, `kiln pilot gate`)
+
+```text
+kiln pilot gate --head DIR --base DIR --base-commit SHA \
+    [--bootstrap] [--summary FILE] [--report FILE]
+```
+
+This is the gate script of the `kiln-pilot` job (KILN22 section 9.1). The job
+checks out the commit under test in `head/` and its first parent in `base/`,
+**builds Kiln from `base/`**, and runs that program on both. A change to Kiln,
+to the plugin or to the test library therefore does not judge itself.
+
+1. The program checks the commit stamped into it: it must be `--base-commit`,
+   which must be the first parent of head's commit and the commit of `base/`.
+2. `validate` applies the marker rules of section 8.2: the union of both
+   trees' `code/kiln/owners/`, one state step per change, the job wired into
+   "CI gate" with no `if:`, no test file left unrun, no test name dropped
+   without `removed_tests`.
+3. Each marked package's actions run, with `test-bootstrap`, `pbt`, `fuzz` and
+   the base compiler settings served from `base/`. A change that spells one of
+   those paths differently, stages anything else from outside the package, or
+   takes a test tool from somewhere else is refused. Head's tests run here,
+   unsandboxed.
+4. Only then do the `BUILD` lines run, and their result is compared: overall,
+   test names, line and branch coverage, compiled files. A difference is a
+   finding, listed in the job summary, and blocks a move past `shadow`. The
+   summary file is replaced after those lines have run.
+
+`code/kiln/owners/<language>/<name>.json` marks a package:
+
+```json
+{"schema":"kiln-owner/1","package":"typescript/lz77","state":"shadow",
+ "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build","unit"],
+ "removed_actions":[]}
+```
+
+A marker may also list `retired_tests`: declared test names that need no block
+in the package's Warrant contract, for removing a block in two changes (KILN22
+section 5.1).
+
+| piece | job |
+|---|---|
+| `internal/pilotgate` | the gate's core: markers, validation (with the package's Warrant contract held to base and head), comparison, summary. No host access |
+| `pilotgatecmd.go` | its only wiring: both checkouts, git, temporary trees, processes |
+| `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |
+| `internal/pilothost` | temporary trees and processes (hand-written bridge; to be generated from Warrant capability contracts) |
+| `pilotcmd.go` | the only wiring |
+| `pilotpacks.go` | the only core file that imports a language pack |
+| `code/packages/go/kiln-plugin` | the pack interface |
+
+The tests need the pinned Node toolchain and reach the package registry. That
+is Node 22.23.5 with npm 11.13.0, not the npm that release bundles; with mise's
+Node, run `npm install --global npm@11.13.0` once. On Windows the copy beside
+`node.exe` is the one used, so add `--prefix` with Node's directory.
+
+Not done yet: tracing on Linux, records and skipping, the sabotage run, and the
+guard defined on the base branch (section 5.5), without which the workflow that
+calls the base-built judge is still read from the change. Code under test runs with this process's
+authority.
 
 ## Regenerating the vectors
 
@@ -438,7 +565,10 @@ tr, err := trace.Parse(file, "/work/repo", trace.Limits{})
   first successful exec of a non-Kiln path is the step. Root events and the
   init child's setup are discarded (failed execs of other paths are kept);
   `unshare`, `mount`, `pivot_root` and the like are tolerated there only. The
-  step's cwd must equal `cwd`. `Trace.StepExit` and `Trace.InitPid` give the
+  step's cwd must equal `cwd`. After the spawn the root may only wait, or
+  create a runtime thread (a successful `clone`, not `clone3`, with `CLONE_VM`,
+  `CLONE_SIGHAND`, `CLONE_THREAD` and nothing the Go runtime does not use,
+  D51). `Trace.StepExit` and `Trace.InitPid` give the
   init child's status and pid. Violations are `helper-spawn`,
   `helper-activity`, `helper-exe`, `helper-no-init`, `helper-no-exec`,
   `helper-cwd` and `helper-config` (KILN04 section 4.5).
@@ -703,6 +833,14 @@ if res.Emitted { /* res.Manifests and res.Passes go to the ledger */ }
 `FuzzMerge` (`go test -fuzz FuzzMerge ./internal/recmerge`) compares `Merge`
 with an independent brute-force oracle; its seed corpus runs in a normal
 `go test`.
+
+`internal/recmerge` does not use `fmt` (KILN18 §3.5.1). The words of every void
+cause are constants in its `messages.go`, and `causes.go` joins them with the
+values using `strconv`. The causes are part of the verdict (`Result.RunVoid` is
+sorted, capped and counted by their bytes), so they are exactly the bytes the
+old `fmt` format strings gave, and `TestCauseBytesMatchFmt` holds every builder
+to its old format string. The worded manifest reasons are tokens in
+`tokens.go`.
 
 ## The shard recorder, first part (`internal/record`, KILN04 stage 4a)
 
@@ -1126,3 +1264,10 @@ and compares them after successful cleanup before publication. Existing command
 and public wrappers continue to use legacy behavior. This is a consistency
 assertion only; it grants no execution proof, cache, host, SDK, site, or Warrant
 authority.
+
+The exec-head tests also cover abort before listener hand-over without namespaces:
+a pipe passed through the real hand-over must reach EOF before final cleanup.
+This complements the real-kernel sandbox tests; it does not replace them.
+
+The mid-step abort fixture uses a confirmed-record completion gate rather than
+a startup sleep: the next exec is released only after the listener is closed.

@@ -1,4 +1,5 @@
 """Run named opt-in directory-lease lifecycle mutations in source overlays."""
+
 import json
 import os
 import subprocess
@@ -8,7 +9,15 @@ from pathlib import Path
 package = Path(__file__).resolve().parents[1]
 go = os.environ.get("GO", "go")
 env = os.environ.copy()
-env.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=2 -mod=readonly", "GOMAXPROCS": "2"})
+env.update(
+    {
+        "GOWORK": "off",
+        "GOTOOLCHAIN": "local",
+        "GOPROXY": "off",
+        "GOFLAGS": "-p=2 -mod=readonly",
+        "GOMAXPROCS": "2",
+    }
+)
 
 mutations = [
     {
@@ -57,8 +66,30 @@ for mutation in mutations:
         mutant, overlay = Path(tmp) / "read_write.go", Path(tmp) / "overlay.json"
         mutant.write_text(original.replace(mutation["old"], mutation["new"], 1))
         overlay.write_text(json.dumps({"Replace": {str(source): str(mutant)}}))
-        command = [go, "test", f"-overlay={overlay}", "-count=1", "-run", mutation["test"], "."]
-        result = subprocess.run(command, cwd=package, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
-            raise SystemExit(f"{mutation['name']} survived its witness:\n{result.stdout}")
+        command = [
+            go,
+            "test",
+            f"-overlay={overlay}",
+            "-count=1",
+            "-run",
+            mutation["test"],
+            ".",
+        ]
+        result = subprocess.run(
+            command,
+            check=False,
+            cwd=package,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        if (
+            result.returncode == 0
+            or mutation["witness"] not in result.stdout
+            or "build failed" in result.stdout
+        ):
+            raise SystemExit(
+                f"{mutation['name']} survived its witness:\n{result.stdout}"
+            )
     print(f"PASS {mutation['name']}")

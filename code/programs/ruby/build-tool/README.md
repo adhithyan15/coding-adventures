@@ -248,6 +248,15 @@ or hostile values never enter diagnostics. Duplicate identities use pinned
 Unicode 17 NFC plus full case folding, and detail ordering uses Python-compatible
 ASCII JSON so Ruby produces the same result as every other engine.
 
+## Which git, and with what environment
+
+Every git command goes through `lib/build_tool/git_exec.rb`. It finds `git` in absolute `PATH`
+entries only, resolves it through symlinks, and refuses one the repository
+holds or chose (including part-way through a symlink chain). Git's environment
+is built from nothing, so a caller's `GIT_DIR`, `GIT_WORK_TREE` or
+`GIT_INDEX_FILE` cannot redirect a pass. With no trustworthy git, the run
+builds more. The module's comment lists every variable and why.
+
 ## Testing
 
 ```bash

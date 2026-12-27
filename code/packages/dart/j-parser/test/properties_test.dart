@@ -160,7 +160,7 @@ void main() {
       );
     });
 
-    test('paren boundary is exactly thirty-two levels', () {
+    test('paren boundary is exactly thirty-one levels', () {
       check(
         'depth-boundary-parens',
         checkProperty<int>(
@@ -169,13 +169,14 @@ void main() {
           (rng) => smallInt(0, 60).sample(rng),
           (depth) {
             final src = '${'(' * depth}5${')' * depth}\n';
-            return (tryParseJ(src) != null) == (depth <= 32);
+            // 31, one less than the reference (see `maxRuleDepth`).
+            return (tryParseJ(src) != null) == (depth <= 31);
           },
         ),
       );
     });
 
-    test('chain boundary is exactly sixty-three terms', () {
+    test('chain boundary is exactly sixty-two terms', () {
       check(
         'depth-boundary-chain',
         checkProperty<int>(
@@ -184,13 +185,14 @@ void main() {
           (rng) => smallInt(0, 100).sample(rng),
           (terms) {
             final src = '1${'+1' * terms}\n';
-            return (tryParseJ(src) != null) == (terms <= 63);
+            // 62, one less than the reference (see `maxRuleDepth`).
+            return (tryParseJ(src) != null) == (terms <= 62);
           },
         ),
       );
     });
 
-    test('train boundary is exactly sixty-one teeth', () {
+    test('train boundary is exactly sixty teeth', () {
       check(
         'depth-boundary-train',
         checkProperty<int>(
@@ -200,7 +202,8 @@ void main() {
           (rng) => smallInt(2, 100).sample(rng),
           (teeth) {
             final src = '(${List.filled(teeth, '+').join(' ')})5\n';
-            return (tryParseJ(src) != null) == (teeth <= 61);
+            // 60, one less than the reference (see `maxRuleDepth`).
+            return (tryParseJ(src) != null) == (teeth <= 60);
           },
         ),
       );

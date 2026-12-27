@@ -349,15 +349,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -366,14 +445,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -385,9 +478,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -396,6 +490,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -665,8 +786,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -677,6 +809,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -700,8 +833,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -723,7 +854,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         shrink_vals,
     );
     let stats = Stats {
@@ -732,7 +863,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -764,15 +918,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -787,6 +947,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -795,16 +956,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -816,12 +991,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -876,6 +1084,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -1159,178 +1373,1018 @@ fn model_ginv(b_a: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_add_known_vector(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_add_known_vector(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_add_known_vector("add", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_add(&[], &[V::Nat(83u64), V::Nat(202u64)], fault)) == V::Nat(153u64))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_add_known_vector(fault: Fault) -> bool {
-    V::Bool(op_add(&[], &[V::Nat(83u64), V::Nat(202u64)], fault) == V::Nat(153u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_add_known_vector(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_add_zero_left(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_add_zero_left(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_add_zero_left("add", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_add(&[], &[V::Nat(0u64), V::Nat(200u64)], fault)) == V::Nat(200u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_add_zero_left(fault: Fault) -> bool {
-    V::Bool(op_add(&[], &[V::Nat(0u64), V::Nat(200u64)], fault) == V::Nat(200u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_add_zero_left(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_add_cancels(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_add_cancels(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_add_cancels("add", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_add(&[], &[V::Nat(255u64), V::Nat(255u64)], fault)) == V::Nat(0u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_add_cancels(fault: Fault) -> bool {
-    V::Bool(op_add(&[], &[V::Nat(255u64), V::Nat(255u64)], fault) == V::Nat(0u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_add_cancels(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_subtract_known_vector(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_subtract_known_vector(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_subtract_known_vector("subtract", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_subtract(&[], &[V::Nat(83u64), V::Nat(202u64)], fault)) == V::Nat(153u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_subtract_known_vector(fault: Fault) -> bool {
-    V::Bool(op_subtract(&[], &[V::Nat(83u64), V::Nat(202u64)], fault) == V::Nat(153u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_subtract_known_vector(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_subtract_equals_add_at_top(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_subtract_equals_add_at_top(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_subtract_equals_add_at_top("subtract", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_subtract(&[], &[V::Nat(255u64), V::Nat(1u64)], fault)) == V::Nat(254u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_subtract_equals_add_at_top(fault: Fault) -> bool {
-    V::Bool(op_subtract(&[], &[V::Nat(255u64), V::Nat(1u64)], fault) == V::Nat(254u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_subtract_equals_add_at_top(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_zero("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(0u64), V::Nat(7u64)], fault)) == V::Nat(0u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_zero(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(0u64), V::Nat(7u64)], fault) == V::Nat(0u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_zero_right(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_zero_right(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_zero_right("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(7u64), V::Nat(0u64)], fault)) == V::Nat(0u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_zero_right(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(7u64), V::Nat(0u64)], fault) == V::Nat(0u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_zero_right(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_one(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_one("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(200u64), V::Nat(1u64)], fault)) == V::Nat(200u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_one(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(200u64), V::Nat(1u64)], fault) == V::Nat(200u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_one(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_small(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_small(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_small("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(3u64), V::Nat(7u64)], fault)) == V::Nat(9u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_small(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(3u64), V::Nat(7u64)], fault) == V::Nat(9u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_small(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_first_reduction(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_first_reduction(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_first_reduction("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(128u64), V::Nat(2u64)], fault)) == V::Nat(29u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_first_reduction(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(128u64), V::Nat(2u64)], fault) == V::Nat(29u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_first_reduction(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_inverse_pair(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_inverse_pair(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_inverse_pair("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(83u64), V::Nat(140u64)], fault)) == V::Nat(1u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_inverse_pair(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(83u64), V::Nat(140u64)], fault) == V::Nat(1u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_inverse_pair(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_not_the_aes_pair(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_not_the_aes_pair(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_not_the_aes_pair("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(83u64), V::Nat(202u64)], fault)) == V::Nat(143u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_not_the_aes_pair(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(83u64), V::Nat(202u64)], fault) == V::Nat(143u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_not_the_aes_pair(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_not_the_aes_vector(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_not_the_aes_vector(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_not_the_aes_vector("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(87u64), V::Nat(131u64)], fault)) == V::Nat(49u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_not_the_aes_vector(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(87u64), V::Nat(131u64)], fault) == V::Nat(49u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_not_the_aes_vector(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_top(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_top(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_top("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(255u64), V::Nat(255u64)], fault)) == V::Nat(226u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_top(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(255u64), V::Nat(255u64)], fault) == V::Nat(226u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_top(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_multiply_squares(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_multiply_squares(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_multiply_squares("multiply", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_multiply(&[], &[V::Nat(128u64), V::Nat(128u64)], fault)) == V::Nat(19u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_multiply_squares(fault: Fault) -> bool {
-    V::Bool(op_multiply(&[], &[V::Nat(128u64), V::Nat(128u64)], fault) == V::Nat(19u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_multiply_squares(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_divide_one_by_pair(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_divide_one_by_pair(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_divide_one_by_pair("divide", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_divide(&[], &[V::Nat(1u64), V::Nat(83u64)], fault)) == V::Ok(Box::new(V::Nat(140u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_divide_one_by_pair(fault: Fault) -> bool {
-    V::Bool(op_divide(&[], &[V::Nat(1u64), V::Nat(83u64)], fault) == V::Ok(Box::new(V::Nat(140u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_divide_one_by_pair(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_divide_zero_over_five(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_divide_zero_over_five(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_divide_zero_over_five("divide", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_divide(&[], &[V::Nat(0u64), V::Nat(5u64)], fault)) == V::Ok(Box::new(V::Nat(0u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_divide_zero_over_five(fault: Fault) -> bool {
-    V::Bool(op_divide(&[], &[V::Nat(0u64), V::Nat(5u64)], fault) == V::Ok(Box::new(V::Nat(0u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_divide_zero_over_five(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_divide_known(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_divide_known(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_divide_known("divide", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_divide(&[], &[V::Nat(79u64), V::Nat(100u64)], fault)) == V::Ok(Box::new(V::Nat(200u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_divide_known(fault: Fault) -> bool {
-    V::Bool(op_divide(&[], &[V::Nat(79u64), V::Nat(100u64)], fault) == V::Ok(Box::new(V::Nat(200u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_divide_known(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_divide_by_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_divide_by_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_divide_by_zero("divide", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_divide(&[], &[V::Nat(5u64), V::Nat(0u64)], fault)) == V::err_of(V::Name("DIVIDE_BY_ZERO".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_divide_by_zero(fault: Fault) -> bool {
-    V::Bool(op_divide(&[], &[V::Nat(5u64), V::Nat(0u64)], fault) == V::err_of(V::Name("DIVIDE_BY_ZERO".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_divide_by_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_divide_zero_by_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_divide_zero_by_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_divide_zero_by_zero("divide", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_divide(&[], &[V::Nat(0u64), V::Nat(0u64)], fault)) == V::err_of(V::Name("DIVIDE_BY_ZERO".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_divide_zero_by_zero(fault: Fault) -> bool {
-    V::Bool(op_divide(&[], &[V::Nat(0u64), V::Nat(0u64)], fault) == V::err_of(V::Name("DIVIDE_BY_ZERO".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_divide_zero_by_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_inverse_pair(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_inverse_pair(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_inverse_pair("inverse", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_inverse(&[], &[V::Nat(83u64)], fault)) == V::Ok(Box::new(V::Nat(140u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_inverse_pair(fault: Fault) -> bool {
-    V::Bool(op_inverse(&[], &[V::Nat(83u64)], fault) == V::Ok(Box::new(V::Nat(140u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_inverse_pair(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_inverse_of_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_inverse_of_one(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_inverse_of_one("inverse", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_inverse(&[], &[V::Nat(1u64)], fault)) == V::Ok(Box::new(V::Nat(1u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_inverse_of_one(fault: Fault) -> bool {
-    V::Bool(op_inverse(&[], &[V::Nat(1u64)], fault) == V::Ok(Box::new(V::Nat(1u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_inverse_of_one(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_inverse_of_generator(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_inverse_of_generator(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_inverse_of_generator("inverse", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_inverse(&[], &[V::Nat(2u64)], fault)) == V::Ok(Box::new(V::Nat(142u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_inverse_of_generator(fault: Fault) -> bool {
-    V::Bool(op_inverse(&[], &[V::Nat(2u64)], fault) == V::Ok(Box::new(V::Nat(142u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_inverse_of_generator(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_inverse_of_top(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_inverse_of_top(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_inverse_of_top("inverse", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_inverse(&[], &[V::Nat(255u64)], fault)) == V::Ok(Box::new(V::Nat(253u64))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_inverse_of_top(fault: Fault) -> bool {
-    V::Bool(op_inverse(&[], &[V::Nat(255u64)], fault) == V::Ok(Box::new(V::Nat(253u64)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_inverse_of_top(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_inverse_of_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_inverse_of_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_inverse_of_zero("inverse", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_inverse(&[], &[V::Nat(0u64)], fault)) == V::err_of(V::Name("ZERO_HAS_NO_INVERSE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_inverse_of_zero(fault: Fault) -> bool {
-    V::Bool(op_inverse(&[], &[V::Nat(0u64)], fault) == V::err_of(V::Name("ZERO_HAS_NO_INVERSE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_inverse_of_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_first_reduction(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_first_reduction(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_first_reduction("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(2u64), V::U64(8u64)], fault)) == V::Nat(29u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_first_reduction(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(2u64), V::U64(8u64)], fault) == V::Nat(29u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_first_reduction(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_after_reduction(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_after_reduction(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_after_reduction("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(2u64), V::U64(9u64)], fault)) == V::Nat(58u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_after_reduction(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(2u64), V::U64(9u64)], fault) == V::Nat(58u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_after_reduction(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_generator_order(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_generator_order(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_generator_order("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(2u64), V::U64(255u64)], fault)) == V::Nat(1u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_generator_order(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(2u64), V::U64(255u64)], fault) == V::Nat(1u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_generator_order(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_generator_inverse(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_generator_inverse(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_generator_inverse("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(2u64), V::U64(254u64)], fault)) == V::Nat(142u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_generator_inverse(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(2u64), V::U64(254u64)], fault) == V::Nat(142u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_generator_inverse(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_zero_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_zero_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_zero_zero("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(0u64), V::U64(0u64)], fault)) == V::Nat(1u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_zero_zero(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(0u64), V::U64(0u64)], fault) == V::Nat(1u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_zero_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_zero_positive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_zero_positive(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_zero_positive("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(0u64), V::U64(5u64)], fault)) == V::Nat(0u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_zero_positive(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(0u64), V::U64(5u64)], fault) == V::Nat(0u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_zero_positive(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_exponent_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_exponent_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_exponent_zero("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(77u64), V::U64(0u64)], fault)) == V::Nat(1u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_exponent_zero(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(77u64), V::U64(0u64)], fault) == V::Nat(1u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_exponent_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_u32_max_exponent(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_u32_max_exponent(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_u32_max_exponent("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(2u64), V::U64(4294967295u64)], fault)) == V::Nat(1u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_u32_max_exponent(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(2u64), V::U64(4294967295u64)], fault) == V::Nat(1u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_u32_max_exponent(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_u32_max_minus_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_u32_max_minus_one(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_u32_max_minus_one("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(2u64), V::U64(4294967294u64)], fault)) == V::Nat(142u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_u32_max_minus_one(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(2u64), V::U64(4294967294u64)], fault) == V::Nat(142u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_u32_max_minus_one(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_power_cube_of_three(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_power_cube_of_three(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_power_cube_of_three("power", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_power(&[], &[V::Nat(3u64), V::U64(1000u64)], fault)) == V::Nat(116u64))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_power_cube_of_three(fault: Fault) -> bool {
-    V::Bool(op_power(&[], &[V::Nat(3u64), V::U64(1000u64)], fault) == V::Nat(116u64)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_power_cube_of_three(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_ADD_MATCHES_XOR_MODEL_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1343,22 +2397,74 @@ fn claim_add_matches_xor_model_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add_matches_xor_model_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add_matches_xor_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add_matches_xor_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_add(&[], &[b_a.clone(), b_b.clone()], fault) == model_xor8(b_a.clone(), b_b.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add_matches_xor_model("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_b.clone()], fault)) == model_xor8(b_a.clone(), b_b.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add_matches_xor_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add_matches_xor_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add_matches_xor_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_add_matches_xor_model_exh_case(env, fault).positive()
+}
+
+fn exh_add_matches_xor_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD_MATCHES_XOR_MODEL_TYS, claim_add_matches_xor_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_matches_xor_model(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add_matches_xor_model(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD_MATCHES_XOR_MODEL_TYS, claim_add_matches_xor_model_admit, claim_add_matches_xor_model_holds, fault)
+    let (v, s, _) = exh_add_matches_xor_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add_matches_xor_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/add_matches_xor_model", CLAIM_ADD_MATCHES_XOR_MODEL_TYS, claim_add_matches_xor_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_matches_xor_model(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add_matches_xor_model(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/add_matches_xor_model", CLAIM_ADD_MATCHES_XOR_MODEL_TYS, claim_add_matches_xor_model_admit, claim_add_matches_xor_model_holds, fault)
+    let (v, s, _) = prop_add_matches_xor_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add_matches_xor_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/add_matches_xor_model", CLAIM_ADD_MATCHES_XOR_MODEL_TYS, claim_add_matches_xor_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_matches_xor_model(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add_matches_xor_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/add_matches_xor_model", CLAIM_ADD_MATCHES_XOR_MODEL_TYS, claim_add_matches_xor_model_admit, claim_add_matches_xor_model_holds, fault, iterations)
+    let (v, s, _) = fuz_add_matches_xor_model_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD_SELF_INVERSE_TYS: &[Ty] = &[Ty::U8];
@@ -1370,21 +2476,73 @@ fn claim_add_self_inverse_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add_self_inverse_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add_self_inverse(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add_self_inverse(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_add(&[], &[b_a.clone(), b_a.clone()], fault) == V::Nat(0u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add_self_inverse("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_a.clone()], fault)) == V::Nat(0u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add_self_inverse_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add_self_inverse(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add_self_inverse_holds(env: &[V], fault: Fault) -> bool {
+    claim_add_self_inverse_exh_case(env, fault).positive()
+}
+
+fn exh_add_self_inverse_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD_SELF_INVERSE_TYS, claim_add_self_inverse_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_self_inverse(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add_self_inverse(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD_SELF_INVERSE_TYS, claim_add_self_inverse_admit, claim_add_self_inverse_holds, fault)
+    let (v, s, _) = exh_add_self_inverse_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add_self_inverse_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/add_self_inverse", CLAIM_ADD_SELF_INVERSE_TYS, claim_add_self_inverse_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_self_inverse(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add_self_inverse(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/add_self_inverse", CLAIM_ADD_SELF_INVERSE_TYS, claim_add_self_inverse_admit, claim_add_self_inverse_holds, fault)
+    let (v, s, _) = prop_add_self_inverse_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add_self_inverse_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/add_self_inverse", CLAIM_ADD_SELF_INVERSE_TYS, claim_add_self_inverse_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_self_inverse(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add_self_inverse(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/add_self_inverse", CLAIM_ADD_SELF_INVERSE_TYS, claim_add_self_inverse_admit, claim_add_self_inverse_holds, fault, iterations)
+    let (v, s, _) = fuz_add_self_inverse_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD_ZERO_IDENTITY_TYS: &[Ty] = &[Ty::U8];
@@ -1396,21 +2554,73 @@ fn claim_add_zero_identity_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add_zero_identity_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add_zero_identity(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add_zero_identity(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_add(&[], &[b_a.clone(), V::Nat(0u64)], fault) == b_a.clone()).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add_zero_identity("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), V::Nat(0u64)], fault)) == b_a.clone()) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add_zero_identity_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add_zero_identity(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add_zero_identity_holds(env: &[V], fault: Fault) -> bool {
+    claim_add_zero_identity_exh_case(env, fault).positive()
+}
+
+fn exh_add_zero_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD_ZERO_IDENTITY_TYS, claim_add_zero_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_zero_identity(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add_zero_identity(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD_ZERO_IDENTITY_TYS, claim_add_zero_identity_admit, claim_add_zero_identity_holds, fault)
+    let (v, s, _) = exh_add_zero_identity_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add_zero_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/add_zero_identity", CLAIM_ADD_ZERO_IDENTITY_TYS, claim_add_zero_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_zero_identity(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add_zero_identity(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/add_zero_identity", CLAIM_ADD_ZERO_IDENTITY_TYS, claim_add_zero_identity_admit, claim_add_zero_identity_holds, fault)
+    let (v, s, _) = prop_add_zero_identity_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add_zero_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/add_zero_identity", CLAIM_ADD_ZERO_IDENTITY_TYS, claim_add_zero_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_zero_identity(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add_zero_identity(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/add_zero_identity", CLAIM_ADD_ZERO_IDENTITY_TYS, claim_add_zero_identity_admit, claim_add_zero_identity_holds, fault, iterations)
+    let (v, s, _) = fuz_add_zero_identity_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD_COMMUTATIVE_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1423,22 +2633,74 @@ fn claim_add_commutative_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add_commutative_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add_commutative(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add_commutative(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_add(&[], &[b_a.clone(), b_b.clone()], fault) == op_add(&[], &[b_b.clone(), b_a.clone()], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add_commutative("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_b.clone()], fault)) == V::__warrant_d202_claim_after_adapter_add_commutative("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_b.clone(), b_a.clone()], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add_commutative_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add_commutative(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add_commutative_holds(env: &[V], fault: Fault) -> bool {
+    claim_add_commutative_exh_case(env, fault).positive()
+}
+
+fn exh_add_commutative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD_COMMUTATIVE_TYS, claim_add_commutative_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_commutative(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add_commutative(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD_COMMUTATIVE_TYS, claim_add_commutative_admit, claim_add_commutative_holds, fault)
+    let (v, s, _) = exh_add_commutative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add_commutative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/add_commutative", CLAIM_ADD_COMMUTATIVE_TYS, claim_add_commutative_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_commutative(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add_commutative(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/add_commutative", CLAIM_ADD_COMMUTATIVE_TYS, claim_add_commutative_admit, claim_add_commutative_holds, fault)
+    let (v, s, _) = prop_add_commutative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add_commutative_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/add_commutative", CLAIM_ADD_COMMUTATIVE_TYS, claim_add_commutative_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_commutative(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add_commutative(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/add_commutative", CLAIM_ADD_COMMUTATIVE_TYS, claim_add_commutative_admit, claim_add_commutative_holds, fault, iterations)
+    let (v, s, _) = fuz_add_commutative_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD_ASSOCIATIVE_TYS: &[Ty] = &[Ty::U8, Ty::U8, Ty::U8];
@@ -1452,23 +2714,75 @@ fn claim_add_associative_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add_associative_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add_associative(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add_associative(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
     let b_c = env[2].clone();
-    V::Bool(op_add(&[], &[op_add(&[], &[b_a.clone(), b_b.clone()], fault), b_c.clone()], fault) == op_add(&[], &[b_a.clone(), op_add(&[], &[b_b.clone(), b_c.clone()], fault)], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add_associative("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[V::__warrant_d202_claim_after_adapter_add_associative("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_b.clone()], fault)), b_c.clone()], fault)) == V::__warrant_d202_claim_after_adapter_add_associative("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), V::__warrant_d202_claim_after_adapter_add_associative("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_b.clone(), b_c.clone()], fault))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add_associative_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add_associative(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add_associative_holds(env: &[V], fault: Fault) -> bool {
+    claim_add_associative_exh_case(env, fault).positive()
+}
+
+fn exh_add_associative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD_ASSOCIATIVE_TYS, claim_add_associative_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_associative(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add_associative(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD_ASSOCIATIVE_TYS, claim_add_associative_admit, claim_add_associative_holds, fault)
+    let (v, s, _) = exh_add_associative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add_associative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/add_associative", CLAIM_ADD_ASSOCIATIVE_TYS, claim_add_associative_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_associative(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add_associative(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/add_associative", CLAIM_ADD_ASSOCIATIVE_TYS, claim_add_associative_admit, claim_add_associative_holds, fault)
+    let (v, s, _) = prop_add_associative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add_associative_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/add_associative", CLAIM_ADD_ASSOCIATIVE_TYS, claim_add_associative_admit, |env, case_fault| V::__warrant_d202_claim_eval_add_associative(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add_associative(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/add_associative", CLAIM_ADD_ASSOCIATIVE_TYS, claim_add_associative_admit, claim_add_associative_holds, fault, iterations)
+    let (v, s, _) = fuz_add_associative_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1481,22 +2795,74 @@ fn claim_subtract_matches_xor_model_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_subtract_matches_xor_model_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_subtract_matches_xor_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_subtract_matches_xor_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_subtract(&[], &[b_a.clone(), b_b.clone()], fault) == model_xor8(b_a.clone(), b_b.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_subtract_matches_xor_model("subtract", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_subtract(&[], &[b_a.clone(), b_b.clone()], fault)) == model_xor8(b_a.clone(), b_b.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_subtract_matches_xor_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_subtract_matches_xor_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_subtract_matches_xor_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_subtract_matches_xor_model_exh_case(env, fault).positive()
+}
+
+fn exh_subtract_matches_xor_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS, claim_subtract_matches_xor_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_matches_xor_model(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_subtract_matches_xor_model(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS, claim_subtract_matches_xor_model_admit, claim_subtract_matches_xor_model_holds, fault)
+    let (v, s, _) = exh_subtract_matches_xor_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_subtract_matches_xor_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/subtract_matches_xor_model", CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS, claim_subtract_matches_xor_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_matches_xor_model(env, case_fault, target_op), fault)
 }
 
 pub fn prop_subtract_matches_xor_model(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/subtract_matches_xor_model", CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS, claim_subtract_matches_xor_model_admit, claim_subtract_matches_xor_model_holds, fault)
+    let (v, s, _) = prop_subtract_matches_xor_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_subtract_matches_xor_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/subtract_matches_xor_model", CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS, claim_subtract_matches_xor_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_matches_xor_model(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_subtract_matches_xor_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/subtract_matches_xor_model", CLAIM_SUBTRACT_MATCHES_XOR_MODEL_TYS, claim_subtract_matches_xor_model_admit, claim_subtract_matches_xor_model_holds, fault, iterations)
+    let (v, s, _) = fuz_subtract_matches_xor_model_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SUBTRACT_EQUALS_ADD_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1509,22 +2875,74 @@ fn claim_subtract_equals_add_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_subtract_equals_add_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_subtract_equals_add(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_subtract_equals_add(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_subtract(&[], &[b_a.clone(), b_b.clone()], fault) == op_add(&[], &[b_a.clone(), b_b.clone()], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_subtract_equals_add("subtract", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_subtract(&[], &[b_a.clone(), b_b.clone()], fault)) == V::__warrant_d202_claim_after_adapter_subtract_equals_add("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_b.clone()], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_subtract_equals_add_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_subtract_equals_add(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_subtract_equals_add_holds(env: &[V], fault: Fault) -> bool {
+    claim_subtract_equals_add_exh_case(env, fault).positive()
+}
+
+fn exh_subtract_equals_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SUBTRACT_EQUALS_ADD_TYS, claim_subtract_equals_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_equals_add(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_subtract_equals_add(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SUBTRACT_EQUALS_ADD_TYS, claim_subtract_equals_add_admit, claim_subtract_equals_add_holds, fault)
+    let (v, s, _) = exh_subtract_equals_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_subtract_equals_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/subtract_equals_add", CLAIM_SUBTRACT_EQUALS_ADD_TYS, claim_subtract_equals_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_equals_add(env, case_fault, target_op), fault)
 }
 
 pub fn prop_subtract_equals_add(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/subtract_equals_add", CLAIM_SUBTRACT_EQUALS_ADD_TYS, claim_subtract_equals_add_admit, claim_subtract_equals_add_holds, fault)
+    let (v, s, _) = prop_subtract_equals_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_subtract_equals_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/subtract_equals_add", CLAIM_SUBTRACT_EQUALS_ADD_TYS, claim_subtract_equals_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_equals_add(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_subtract_equals_add(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/subtract_equals_add", CLAIM_SUBTRACT_EQUALS_ADD_TYS, claim_subtract_equals_add_admit, claim_subtract_equals_add_holds, fault, iterations)
+    let (v, s, _) = fuz_subtract_equals_add_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SUBTRACT_UNDOES_ADD_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1537,22 +2955,74 @@ fn claim_subtract_undoes_add_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_subtract_undoes_add_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_subtract_undoes_add(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_subtract_undoes_add(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_subtract(&[], &[op_add(&[], &[b_a.clone(), b_b.clone()], fault), b_b.clone()], fault) == b_a.clone()).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_subtract_undoes_add("subtract", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_subtract(&[], &[V::__warrant_d202_claim_after_adapter_subtract_undoes_add("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_b.clone()], fault)), b_b.clone()], fault)) == b_a.clone()) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_subtract_undoes_add_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_subtract_undoes_add(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_subtract_undoes_add_holds(env: &[V], fault: Fault) -> bool {
+    claim_subtract_undoes_add_exh_case(env, fault).positive()
+}
+
+fn exh_subtract_undoes_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SUBTRACT_UNDOES_ADD_TYS, claim_subtract_undoes_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_undoes_add(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_subtract_undoes_add(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SUBTRACT_UNDOES_ADD_TYS, claim_subtract_undoes_add_admit, claim_subtract_undoes_add_holds, fault)
+    let (v, s, _) = exh_subtract_undoes_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_subtract_undoes_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/subtract_undoes_add", CLAIM_SUBTRACT_UNDOES_ADD_TYS, claim_subtract_undoes_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_undoes_add(env, case_fault, target_op), fault)
 }
 
 pub fn prop_subtract_undoes_add(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/subtract_undoes_add", CLAIM_SUBTRACT_UNDOES_ADD_TYS, claim_subtract_undoes_add_admit, claim_subtract_undoes_add_holds, fault)
+    let (v, s, _) = prop_subtract_undoes_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_subtract_undoes_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/subtract_undoes_add", CLAIM_SUBTRACT_UNDOES_ADD_TYS, claim_subtract_undoes_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_subtract_undoes_add(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_subtract_undoes_add(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/subtract_undoes_add", CLAIM_SUBTRACT_UNDOES_ADD_TYS, claim_subtract_undoes_add_admit, claim_subtract_undoes_add_holds, fault, iterations)
+    let (v, s, _) = fuz_subtract_undoes_add_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1565,22 +3035,74 @@ fn claim_multiply_matches_peasant_model_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_matches_peasant_model_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_matches_peasant_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_matches_peasant_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), b_b.clone()], fault) == model_gmul(b_a.clone(), b_b.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_matches_peasant_model("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)) == model_gmul(b_a.clone(), b_b.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_matches_peasant_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_matches_peasant_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_matches_peasant_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_matches_peasant_model_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_matches_peasant_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS, claim_multiply_matches_peasant_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_matches_peasant_model(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_matches_peasant_model(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS, claim_multiply_matches_peasant_model_admit, claim_multiply_matches_peasant_model_holds, fault)
+    let (v, s, _) = exh_multiply_matches_peasant_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_matches_peasant_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_matches_peasant_model", CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS, claim_multiply_matches_peasant_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_matches_peasant_model(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_matches_peasant_model(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_matches_peasant_model", CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS, claim_multiply_matches_peasant_model_admit, claim_multiply_matches_peasant_model_holds, fault)
+    let (v, s, _) = prop_multiply_matches_peasant_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_matches_peasant_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_matches_peasant_model", CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS, claim_multiply_matches_peasant_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_matches_peasant_model(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_matches_peasant_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_matches_peasant_model", CLAIM_MULTIPLY_MATCHES_PEASANT_MODEL_TYS, claim_multiply_matches_peasant_model_admit, claim_multiply_matches_peasant_model_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_matches_peasant_model_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS: &[Ty] = &[Ty::U8];
@@ -1592,21 +3114,73 @@ fn claim_multiply_by_generator_is_xtime_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_by_generator_is_xtime_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_by_generator_is_xtime(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_by_generator_is_xtime(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), V::Nat(2u64)], fault) == model_xtime(b_a.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_by_generator_is_xtime("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), V::Nat(2u64)], fault)) == model_xtime(b_a.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_by_generator_is_xtime_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_by_generator_is_xtime(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_by_generator_is_xtime_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_by_generator_is_xtime_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_by_generator_is_xtime_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS, claim_multiply_by_generator_is_xtime_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_by_generator_is_xtime(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_by_generator_is_xtime(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS, claim_multiply_by_generator_is_xtime_admit, claim_multiply_by_generator_is_xtime_holds, fault)
+    let (v, s, _) = exh_multiply_by_generator_is_xtime_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_by_generator_is_xtime_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_by_generator_is_xtime", CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS, claim_multiply_by_generator_is_xtime_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_by_generator_is_xtime(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_by_generator_is_xtime(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_by_generator_is_xtime", CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS, claim_multiply_by_generator_is_xtime_admit, claim_multiply_by_generator_is_xtime_holds, fault)
+    let (v, s, _) = prop_multiply_by_generator_is_xtime_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_by_generator_is_xtime_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_by_generator_is_xtime", CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS, claim_multiply_by_generator_is_xtime_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_by_generator_is_xtime(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_by_generator_is_xtime(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_by_generator_is_xtime", CLAIM_MULTIPLY_BY_GENERATOR_IS_XTIME_TYS, claim_multiply_by_generator_is_xtime_admit, claim_multiply_by_generator_is_xtime_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_by_generator_is_xtime_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_ONE_IDENTITY_TYS: &[Ty] = &[Ty::U8];
@@ -1618,21 +3192,73 @@ fn claim_multiply_one_identity_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_one_identity_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_one_identity(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_one_identity(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), V::Nat(1u64)], fault) == b_a.clone()).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_one_identity("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), V::Nat(1u64)], fault)) == b_a.clone()) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_one_identity_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_one_identity(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_one_identity_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_one_identity_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_one_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_ONE_IDENTITY_TYS, claim_multiply_one_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_one_identity(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_one_identity(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_ONE_IDENTITY_TYS, claim_multiply_one_identity_admit, claim_multiply_one_identity_holds, fault)
+    let (v, s, _) = exh_multiply_one_identity_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_one_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_one_identity", CLAIM_MULTIPLY_ONE_IDENTITY_TYS, claim_multiply_one_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_one_identity(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_one_identity(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_one_identity", CLAIM_MULTIPLY_ONE_IDENTITY_TYS, claim_multiply_one_identity_admit, claim_multiply_one_identity_holds, fault)
+    let (v, s, _) = prop_multiply_one_identity_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_one_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_one_identity", CLAIM_MULTIPLY_ONE_IDENTITY_TYS, claim_multiply_one_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_one_identity(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_one_identity(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_one_identity", CLAIM_MULTIPLY_ONE_IDENTITY_TYS, claim_multiply_one_identity_admit, claim_multiply_one_identity_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_one_identity_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_ZERO_ABSORBS_TYS: &[Ty] = &[Ty::U8];
@@ -1644,21 +3270,73 @@ fn claim_multiply_zero_absorbs_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_zero_absorbs_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_zero_absorbs(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_zero_absorbs(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), V::Nat(0u64)], fault) == V::Nat(0u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_zero_absorbs("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), V::Nat(0u64)], fault)) == V::Nat(0u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_zero_absorbs_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_zero_absorbs(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_zero_absorbs_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_zero_absorbs_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_zero_absorbs_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_ZERO_ABSORBS_TYS, claim_multiply_zero_absorbs_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_zero_absorbs(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_zero_absorbs(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_ZERO_ABSORBS_TYS, claim_multiply_zero_absorbs_admit, claim_multiply_zero_absorbs_holds, fault)
+    let (v, s, _) = exh_multiply_zero_absorbs_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_zero_absorbs_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_zero_absorbs", CLAIM_MULTIPLY_ZERO_ABSORBS_TYS, claim_multiply_zero_absorbs_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_zero_absorbs(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_zero_absorbs(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_zero_absorbs", CLAIM_MULTIPLY_ZERO_ABSORBS_TYS, claim_multiply_zero_absorbs_admit, claim_multiply_zero_absorbs_holds, fault)
+    let (v, s, _) = prop_multiply_zero_absorbs_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_zero_absorbs_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_zero_absorbs", CLAIM_MULTIPLY_ZERO_ABSORBS_TYS, claim_multiply_zero_absorbs_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_zero_absorbs(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_zero_absorbs(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_zero_absorbs", CLAIM_MULTIPLY_ZERO_ABSORBS_TYS, claim_multiply_zero_absorbs_admit, claim_multiply_zero_absorbs_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_zero_absorbs_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS: &[Ty] = &[Ty::U8];
@@ -1670,21 +3348,73 @@ fn claim_multiply_by_model_inverse_is_one_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_by_model_inverse_is_one_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_by_model_inverse_is_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_by_model_inverse_is_one(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), model_ginv(b_a.clone())], fault) == V::Nat(1u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_by_model_inverse_is_one("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), model_ginv(b_a.clone())], fault)) == V::Nat(1u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_by_model_inverse_is_one_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_by_model_inverse_is_one(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_by_model_inverse_is_one_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_by_model_inverse_is_one_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_by_model_inverse_is_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS, claim_multiply_by_model_inverse_is_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_by_model_inverse_is_one(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_by_model_inverse_is_one(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS, claim_multiply_by_model_inverse_is_one_admit, claim_multiply_by_model_inverse_is_one_holds, fault)
+    let (v, s, _) = exh_multiply_by_model_inverse_is_one_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_by_model_inverse_is_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_by_model_inverse_is_one", CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS, claim_multiply_by_model_inverse_is_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_by_model_inverse_is_one(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_by_model_inverse_is_one(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_by_model_inverse_is_one", CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS, claim_multiply_by_model_inverse_is_one_admit, claim_multiply_by_model_inverse_is_one_holds, fault)
+    let (v, s, _) = prop_multiply_by_model_inverse_is_one_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_by_model_inverse_is_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_by_model_inverse_is_one", CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS, claim_multiply_by_model_inverse_is_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_by_model_inverse_is_one(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_by_model_inverse_is_one(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_by_model_inverse_is_one", CLAIM_MULTIPLY_BY_MODEL_INVERSE_IS_ONE_TYS, claim_multiply_by_model_inverse_is_one_admit, claim_multiply_by_model_inverse_is_one_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_by_model_inverse_is_one_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1697,22 +3427,74 @@ fn claim_multiply_has_no_zero_divisors_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_has_no_zero_divisors_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_has_no_zero_divisors(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_has_no_zero_divisors(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), b_b.clone()], fault) != V::Nat(0u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_has_no_zero_divisors("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)) != V::Nat(0u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_has_no_zero_divisors_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_has_no_zero_divisors(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_has_no_zero_divisors_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_has_no_zero_divisors_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_has_no_zero_divisors_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS, claim_multiply_has_no_zero_divisors_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_has_no_zero_divisors(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_has_no_zero_divisors(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS, claim_multiply_has_no_zero_divisors_admit, claim_multiply_has_no_zero_divisors_holds, fault)
+    let (v, s, _) = exh_multiply_has_no_zero_divisors_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_has_no_zero_divisors_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_has_no_zero_divisors", CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS, claim_multiply_has_no_zero_divisors_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_has_no_zero_divisors(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_has_no_zero_divisors(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_has_no_zero_divisors", CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS, claim_multiply_has_no_zero_divisors_admit, claim_multiply_has_no_zero_divisors_holds, fault)
+    let (v, s, _) = prop_multiply_has_no_zero_divisors_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_has_no_zero_divisors_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_has_no_zero_divisors", CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS, claim_multiply_has_no_zero_divisors_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_has_no_zero_divisors(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_has_no_zero_divisors(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_has_no_zero_divisors", CLAIM_MULTIPLY_HAS_NO_ZERO_DIVISORS_TYS, claim_multiply_has_no_zero_divisors_admit, claim_multiply_has_no_zero_divisors_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_has_no_zero_divisors_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_COMMUTATIVE_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1725,22 +3507,74 @@ fn claim_multiply_commutative_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_commutative_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_commutative(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_commutative(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), b_b.clone()], fault) == op_multiply(&[], &[b_b.clone(), b_a.clone()], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_commutative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)) == V::__warrant_d202_claim_after_adapter_multiply_commutative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_b.clone(), b_a.clone()], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_commutative_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_commutative(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_commutative_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_commutative_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_commutative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_COMMUTATIVE_TYS, claim_multiply_commutative_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_commutative(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_commutative(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_COMMUTATIVE_TYS, claim_multiply_commutative_admit, claim_multiply_commutative_holds, fault)
+    let (v, s, _) = exh_multiply_commutative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_commutative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_commutative", CLAIM_MULTIPLY_COMMUTATIVE_TYS, claim_multiply_commutative_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_commutative(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_commutative(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_commutative", CLAIM_MULTIPLY_COMMUTATIVE_TYS, claim_multiply_commutative_admit, claim_multiply_commutative_holds, fault)
+    let (v, s, _) = prop_multiply_commutative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_commutative_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_commutative", CLAIM_MULTIPLY_COMMUTATIVE_TYS, claim_multiply_commutative_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_commutative(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_commutative(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_commutative", CLAIM_MULTIPLY_COMMUTATIVE_TYS, claim_multiply_commutative_admit, claim_multiply_commutative_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_commutative_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_ASSOCIATIVE_TYS: &[Ty] = &[Ty::U8, Ty::U8, Ty::U8];
@@ -1754,23 +3588,75 @@ fn claim_multiply_associative_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_associative_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_associative(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_associative(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
     let b_c = env[2].clone();
-    V::Bool(op_multiply(&[], &[op_multiply(&[], &[b_a.clone(), b_b.clone()], fault), b_c.clone()], fault) == op_multiply(&[], &[b_a.clone(), op_multiply(&[], &[b_b.clone(), b_c.clone()], fault)], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_associative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[V::__warrant_d202_claim_after_adapter_multiply_associative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)), b_c.clone()], fault)) == V::__warrant_d202_claim_after_adapter_multiply_associative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), V::__warrant_d202_claim_after_adapter_multiply_associative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_b.clone(), b_c.clone()], fault))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_associative_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_associative(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_associative_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_associative_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_associative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_ASSOCIATIVE_TYS, claim_multiply_associative_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_associative(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_associative(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_ASSOCIATIVE_TYS, claim_multiply_associative_admit, claim_multiply_associative_holds, fault)
+    let (v, s, _) = exh_multiply_associative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_associative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_associative", CLAIM_MULTIPLY_ASSOCIATIVE_TYS, claim_multiply_associative_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_associative(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_associative(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_associative", CLAIM_MULTIPLY_ASSOCIATIVE_TYS, claim_multiply_associative_admit, claim_multiply_associative_holds, fault)
+    let (v, s, _) = prop_multiply_associative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_associative_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_associative", CLAIM_MULTIPLY_ASSOCIATIVE_TYS, claim_multiply_associative_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_associative(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_associative(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_associative", CLAIM_MULTIPLY_ASSOCIATIVE_TYS, claim_multiply_associative_admit, claim_multiply_associative_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_associative_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS: &[Ty] = &[Ty::U8, Ty::U8, Ty::U8];
@@ -1784,23 +3670,75 @@ fn claim_multiply_distributes_over_add_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_multiply_distributes_over_add_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_multiply_distributes_over_add(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_multiply_distributes_over_add(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
     let b_c = env[2].clone();
-    V::Bool(op_multiply(&[], &[b_a.clone(), op_add(&[], &[b_b.clone(), b_c.clone()], fault)], fault) == op_add(&[], &[op_multiply(&[], &[b_a.clone(), b_b.clone()], fault), op_multiply(&[], &[b_a.clone(), b_c.clone()], fault)], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_multiply_distributes_over_add("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), V::__warrant_d202_claim_after_adapter_multiply_distributes_over_add("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_b.clone(), b_c.clone()], fault))], fault)) == V::__warrant_d202_claim_after_adapter_multiply_distributes_over_add("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[V::__warrant_d202_claim_after_adapter_multiply_distributes_over_add("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)), V::__warrant_d202_claim_after_adapter_multiply_distributes_over_add("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_c.clone()], fault))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_multiply_distributes_over_add_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_multiply_distributes_over_add(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_multiply_distributes_over_add_holds(env: &[V], fault: Fault) -> bool {
+    claim_multiply_distributes_over_add_exh_case(env, fault).positive()
+}
+
+fn exh_multiply_distributes_over_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS, claim_multiply_distributes_over_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_distributes_over_add(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_multiply_distributes_over_add(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS, claim_multiply_distributes_over_add_admit, claim_multiply_distributes_over_add_holds, fault)
+    let (v, s, _) = exh_multiply_distributes_over_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_multiply_distributes_over_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/multiply_distributes_over_add", CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS, claim_multiply_distributes_over_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_distributes_over_add(env, case_fault, target_op), fault)
 }
 
 pub fn prop_multiply_distributes_over_add(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/multiply_distributes_over_add", CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS, claim_multiply_distributes_over_add_admit, claim_multiply_distributes_over_add_holds, fault)
+    let (v, s, _) = prop_multiply_distributes_over_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_multiply_distributes_over_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/multiply_distributes_over_add", CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS, claim_multiply_distributes_over_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_multiply_distributes_over_add(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_multiply_distributes_over_add(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/multiply_distributes_over_add", CLAIM_MULTIPLY_DISTRIBUTES_OVER_ADD_TYS, claim_multiply_distributes_over_add_admit, claim_multiply_distributes_over_add_holds, fault, iterations)
+    let (v, s, _) = fuz_multiply_distributes_over_add_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS: &[Ty] = &[Ty::U8];
@@ -1812,21 +3750,73 @@ fn claim_divide_by_zero_rejected_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_divide_by_zero_rejected_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_divide_by_zero_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_divide_by_zero_rejected(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_divide(&[], &[b_a.clone(), V::Nat(0u64)], fault) == V::err_of(V::Name("DIVIDE_BY_ZERO".into()))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_divide_by_zero_rejected("divide", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_divide(&[], &[b_a.clone(), V::Nat(0u64)], fault)) == V::err_of(V::Name("DIVIDE_BY_ZERO".into()))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_divide_by_zero_rejected_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_divide_by_zero_rejected(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_divide_by_zero_rejected_holds(env: &[V], fault: Fault) -> bool {
+    claim_divide_by_zero_rejected_exh_case(env, fault).positive()
+}
+
+fn exh_divide_by_zero_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS, claim_divide_by_zero_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_by_zero_rejected(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_divide_by_zero_rejected(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS, claim_divide_by_zero_rejected_admit, claim_divide_by_zero_rejected_holds, fault)
+    let (v, s, _) = exh_divide_by_zero_rejected_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_divide_by_zero_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/divide_by_zero_rejected", CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS, claim_divide_by_zero_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_by_zero_rejected(env, case_fault, target_op), fault)
 }
 
 pub fn prop_divide_by_zero_rejected(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/divide_by_zero_rejected", CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS, claim_divide_by_zero_rejected_admit, claim_divide_by_zero_rejected_holds, fault)
+    let (v, s, _) = prop_divide_by_zero_rejected_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_divide_by_zero_rejected_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/divide_by_zero_rejected", CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS, claim_divide_by_zero_rejected_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_by_zero_rejected(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_divide_by_zero_rejected(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/divide_by_zero_rejected", CLAIM_DIVIDE_BY_ZERO_REJECTED_TYS, claim_divide_by_zero_rejected_admit, claim_divide_by_zero_rejected_holds, fault, iterations)
+    let (v, s, _) = fuz_divide_by_zero_rejected_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1839,22 +3829,74 @@ fn claim_divide_undoes_multiply_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_divide_undoes_multiply_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_divide_undoes_multiply(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_divide_undoes_multiply(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_divide(&[], &[op_multiply(&[], &[b_a.clone(), b_b.clone()], fault), b_b.clone()], fault) == V::Ok(Box::new(b_a.clone()))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_divide_undoes_multiply("divide", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_divide(&[], &[V::__warrant_d202_claim_after_adapter_divide_undoes_multiply("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)), b_b.clone()], fault)) == V::Ok(Box::new(b_a.clone()))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_divide_undoes_multiply_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_divide_undoes_multiply(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_divide_undoes_multiply_holds(env: &[V], fault: Fault) -> bool {
+    claim_divide_undoes_multiply_exh_case(env, fault).positive()
+}
+
+fn exh_divide_undoes_multiply_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS, claim_divide_undoes_multiply_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_undoes_multiply(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_divide_undoes_multiply(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS, claim_divide_undoes_multiply_admit, claim_divide_undoes_multiply_holds, fault)
+    let (v, s, _) = exh_divide_undoes_multiply_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_divide_undoes_multiply_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/divide_undoes_multiply", CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS, claim_divide_undoes_multiply_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_undoes_multiply(env, case_fault, target_op), fault)
 }
 
 pub fn prop_divide_undoes_multiply(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/divide_undoes_multiply", CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS, claim_divide_undoes_multiply_admit, claim_divide_undoes_multiply_holds, fault)
+    let (v, s, _) = prop_divide_undoes_multiply_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_divide_undoes_multiply_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/divide_undoes_multiply", CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS, claim_divide_undoes_multiply_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_undoes_multiply(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_divide_undoes_multiply(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/divide_undoes_multiply", CLAIM_DIVIDE_UNDOES_MULTIPLY_TYS, claim_divide_undoes_multiply_admit, claim_divide_undoes_multiply_holds, fault, iterations)
+    let (v, s, _) = fuz_divide_undoes_multiply_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_DIVIDE_ZERO_NUMERATOR_TYS: &[Ty] = &[Ty::U8];
@@ -1866,21 +3908,73 @@ fn claim_divide_zero_numerator_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_divide_zero_numerator_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_divide_zero_numerator(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_divide_zero_numerator(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b = env[0].clone();
-    V::Bool(op_divide(&[], &[V::Nat(0u64), b_b.clone()], fault) == V::Ok(Box::new(V::Nat(0u64)))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_divide_zero_numerator("divide", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_divide(&[], &[V::Nat(0u64), b_b.clone()], fault)) == V::Ok(Box::new(V::Nat(0u64)))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_divide_zero_numerator_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_divide_zero_numerator(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_divide_zero_numerator_holds(env: &[V], fault: Fault) -> bool {
+    claim_divide_zero_numerator_exh_case(env, fault).positive()
+}
+
+fn exh_divide_zero_numerator_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_DIVIDE_ZERO_NUMERATOR_TYS, claim_divide_zero_numerator_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_zero_numerator(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_divide_zero_numerator(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_DIVIDE_ZERO_NUMERATOR_TYS, claim_divide_zero_numerator_admit, claim_divide_zero_numerator_holds, fault)
+    let (v, s, _) = exh_divide_zero_numerator_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_divide_zero_numerator_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/divide_zero_numerator", CLAIM_DIVIDE_ZERO_NUMERATOR_TYS, claim_divide_zero_numerator_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_zero_numerator(env, case_fault, target_op), fault)
 }
 
 pub fn prop_divide_zero_numerator(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/divide_zero_numerator", CLAIM_DIVIDE_ZERO_NUMERATOR_TYS, claim_divide_zero_numerator_admit, claim_divide_zero_numerator_holds, fault)
+    let (v, s, _) = prop_divide_zero_numerator_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_divide_zero_numerator_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/divide_zero_numerator", CLAIM_DIVIDE_ZERO_NUMERATOR_TYS, claim_divide_zero_numerator_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_zero_numerator(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_divide_zero_numerator(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/divide_zero_numerator", CLAIM_DIVIDE_ZERO_NUMERATOR_TYS, claim_divide_zero_numerator_admit, claim_divide_zero_numerator_holds, fault, iterations)
+    let (v, s, _) = fuz_divide_zero_numerator_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_DIVIDE_SELF_IS_ONE_TYS: &[Ty] = &[Ty::U8];
@@ -1892,21 +3986,73 @@ fn claim_divide_self_is_one_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_divide_self_is_one_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_divide_self_is_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_divide_self_is_one(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_divide(&[], &[b_a.clone(), b_a.clone()], fault) == V::Ok(Box::new(V::Nat(1u64)))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_divide_self_is_one("divide", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_divide(&[], &[b_a.clone(), b_a.clone()], fault)) == V::Ok(Box::new(V::Nat(1u64)))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_divide_self_is_one_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_divide_self_is_one(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_divide_self_is_one_holds(env: &[V], fault: Fault) -> bool {
+    claim_divide_self_is_one_exh_case(env, fault).positive()
+}
+
+fn exh_divide_self_is_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_DIVIDE_SELF_IS_ONE_TYS, claim_divide_self_is_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_self_is_one(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_divide_self_is_one(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_DIVIDE_SELF_IS_ONE_TYS, claim_divide_self_is_one_admit, claim_divide_self_is_one_holds, fault)
+    let (v, s, _) = exh_divide_self_is_one_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_divide_self_is_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/divide_self_is_one", CLAIM_DIVIDE_SELF_IS_ONE_TYS, claim_divide_self_is_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_self_is_one(env, case_fault, target_op), fault)
 }
 
 pub fn prop_divide_self_is_one(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/divide_self_is_one", CLAIM_DIVIDE_SELF_IS_ONE_TYS, claim_divide_self_is_one_admit, claim_divide_self_is_one_holds, fault)
+    let (v, s, _) = prop_divide_self_is_one_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_divide_self_is_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/divide_self_is_one", CLAIM_DIVIDE_SELF_IS_ONE_TYS, claim_divide_self_is_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_self_is_one(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_divide_self_is_one(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/divide_self_is_one", CLAIM_DIVIDE_SELF_IS_ONE_TYS, claim_divide_self_is_one_admit, claim_divide_self_is_one_holds, fault, iterations)
+    let (v, s, _) = fuz_divide_self_is_one_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -1919,22 +4065,74 @@ fn claim_divide_is_multiply_by_fermat_inverse_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_divide_is_multiply_by_fermat_inverse_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_divide_is_multiply_by_fermat_inverse(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_divide_is_multiply_by_fermat_inverse(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_divide(&[], &[b_a.clone(), b_b.clone()], fault) == V::Ok(Box::new(op_multiply(&[], &[b_a.clone(), op_power(&[], &[b_b.clone(), V::U64(254u64)], fault)], fault)))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_divide_is_multiply_by_fermat_inverse("divide", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_divide(&[], &[b_a.clone(), b_b.clone()], fault)) == V::Ok(Box::new(V::__warrant_d202_claim_after_adapter_divide_is_multiply_by_fermat_inverse("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), V::__warrant_d202_claim_after_adapter_divide_is_multiply_by_fermat_inverse("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_b.clone(), V::U64(254u64)], fault))], fault))))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_divide_is_multiply_by_fermat_inverse_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_divide_is_multiply_by_fermat_inverse(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_divide_is_multiply_by_fermat_inverse_holds(env: &[V], fault: Fault) -> bool {
+    claim_divide_is_multiply_by_fermat_inverse_exh_case(env, fault).positive()
+}
+
+fn exh_divide_is_multiply_by_fermat_inverse_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS, claim_divide_is_multiply_by_fermat_inverse_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_is_multiply_by_fermat_inverse(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_divide_is_multiply_by_fermat_inverse(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS, claim_divide_is_multiply_by_fermat_inverse_admit, claim_divide_is_multiply_by_fermat_inverse_holds, fault)
+    let (v, s, _) = exh_divide_is_multiply_by_fermat_inverse_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_divide_is_multiply_by_fermat_inverse_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/divide_is_multiply_by_fermat_inverse", CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS, claim_divide_is_multiply_by_fermat_inverse_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_is_multiply_by_fermat_inverse(env, case_fault, target_op), fault)
 }
 
 pub fn prop_divide_is_multiply_by_fermat_inverse(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/divide_is_multiply_by_fermat_inverse", CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS, claim_divide_is_multiply_by_fermat_inverse_admit, claim_divide_is_multiply_by_fermat_inverse_holds, fault)
+    let (v, s, _) = prop_divide_is_multiply_by_fermat_inverse_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_divide_is_multiply_by_fermat_inverse_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/divide_is_multiply_by_fermat_inverse", CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS, claim_divide_is_multiply_by_fermat_inverse_admit, |env, case_fault| V::__warrant_d202_claim_eval_divide_is_multiply_by_fermat_inverse(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_divide_is_multiply_by_fermat_inverse(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/divide_is_multiply_by_fermat_inverse", CLAIM_DIVIDE_IS_MULTIPLY_BY_FERMAT_INVERSE_TYS, claim_divide_is_multiply_by_fermat_inverse_admit, claim_divide_is_multiply_by_fermat_inverse_holds, fault, iterations)
+    let (v, s, _) = fuz_divide_is_multiply_by_fermat_inverse_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS: &[Ty] = &[Ty::U8];
@@ -1946,21 +4144,73 @@ fn claim_inverse_total_and_rejects_zero_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_inverse_total_and_rejects_zero_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_inverse_total_and_rejects_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_inverse_total_and_rejects_zero(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_inverse(&[], &[b_a.clone()], fault) == (if V::Bool(b_a.clone() == V::Nat(0u64)).truthy() { V::err_of(V::Name("ZERO_HAS_NO_INVERSE".into())) } else { op_divide(&[], &[V::Nat(1u64), b_a.clone()], fault) })).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_inverse_total_and_rejects_zero("inverse", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_inverse(&[], &[b_a.clone()], fault)) == (if V::Bool(b_a.clone() == V::Nat(0u64)).truthy() { V::err_of(V::Name("ZERO_HAS_NO_INVERSE".into())) } else { V::__warrant_d202_claim_after_adapter_inverse_total_and_rejects_zero("divide", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_divide(&[], &[V::Nat(1u64), b_a.clone()], fault)) })) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_inverse_total_and_rejects_zero_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_inverse_total_and_rejects_zero(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_inverse_total_and_rejects_zero_holds(env: &[V], fault: Fault) -> bool {
+    claim_inverse_total_and_rejects_zero_exh_case(env, fault).positive()
+}
+
+fn exh_inverse_total_and_rejects_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS, claim_inverse_total_and_rejects_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_total_and_rejects_zero(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_inverse_total_and_rejects_zero(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS, claim_inverse_total_and_rejects_zero_admit, claim_inverse_total_and_rejects_zero_holds, fault)
+    let (v, s, _) = exh_inverse_total_and_rejects_zero_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_inverse_total_and_rejects_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/inverse_total_and_rejects_zero", CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS, claim_inverse_total_and_rejects_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_total_and_rejects_zero(env, case_fault, target_op), fault)
 }
 
 pub fn prop_inverse_total_and_rejects_zero(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/inverse_total_and_rejects_zero", CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS, claim_inverse_total_and_rejects_zero_admit, claim_inverse_total_and_rejects_zero_holds, fault)
+    let (v, s, _) = prop_inverse_total_and_rejects_zero_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_inverse_total_and_rejects_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/inverse_total_and_rejects_zero", CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS, claim_inverse_total_and_rejects_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_total_and_rejects_zero(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_inverse_total_and_rejects_zero(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/inverse_total_and_rejects_zero", CLAIM_INVERSE_TOTAL_AND_REJECTS_ZERO_TYS, claim_inverse_total_and_rejects_zero_admit, claim_inverse_total_and_rejects_zero_holds, fault, iterations)
+    let (v, s, _) = fuz_inverse_total_and_rejects_zero_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS: &[Ty] = &[Ty::U8];
@@ -1972,21 +4222,73 @@ fn claim_inverse_matches_peasant_model_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_inverse_matches_peasant_model_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_inverse_matches_peasant_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_inverse_matches_peasant_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_inverse(&[], &[b_a.clone()], fault) == V::Ok(Box::new(model_ginv(b_a.clone())))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_inverse_matches_peasant_model("inverse", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_inverse(&[], &[b_a.clone()], fault)) == V::Ok(Box::new(model_ginv(b_a.clone())))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_inverse_matches_peasant_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_inverse_matches_peasant_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_inverse_matches_peasant_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_inverse_matches_peasant_model_exh_case(env, fault).positive()
+}
+
+fn exh_inverse_matches_peasant_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS, claim_inverse_matches_peasant_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_matches_peasant_model(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_inverse_matches_peasant_model(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS, claim_inverse_matches_peasant_model_admit, claim_inverse_matches_peasant_model_holds, fault)
+    let (v, s, _) = exh_inverse_matches_peasant_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_inverse_matches_peasant_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/inverse_matches_peasant_model", CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS, claim_inverse_matches_peasant_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_matches_peasant_model(env, case_fault, target_op), fault)
 }
 
 pub fn prop_inverse_matches_peasant_model(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/inverse_matches_peasant_model", CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS, claim_inverse_matches_peasant_model_admit, claim_inverse_matches_peasant_model_holds, fault)
+    let (v, s, _) = prop_inverse_matches_peasant_model_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_inverse_matches_peasant_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/inverse_matches_peasant_model", CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS, claim_inverse_matches_peasant_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_matches_peasant_model(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_inverse_matches_peasant_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/inverse_matches_peasant_model", CLAIM_INVERSE_MATCHES_PEASANT_MODEL_TYS, claim_inverse_matches_peasant_model_admit, claim_inverse_matches_peasant_model_holds, fault, iterations)
+    let (v, s, _) = fuz_inverse_matches_peasant_model_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_INVERSE_IS_AN_INVOLUTION_TYS: &[Ty] = &[Ty::U8];
@@ -1998,21 +4300,73 @@ fn claim_inverse_is_an_involution_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_inverse_is_an_involution_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_inverse_is_an_involution(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_inverse_is_an_involution(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_inverse(&[], &[model_ginv(b_a.clone())], fault) == V::Ok(Box::new(b_a.clone()))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_inverse_is_an_involution("inverse", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_inverse(&[], &[model_ginv(b_a.clone())], fault)) == V::Ok(Box::new(b_a.clone()))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_inverse_is_an_involution_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_inverse_is_an_involution(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_inverse_is_an_involution_holds(env: &[V], fault: Fault) -> bool {
+    claim_inverse_is_an_involution_exh_case(env, fault).positive()
+}
+
+fn exh_inverse_is_an_involution_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_INVERSE_IS_AN_INVOLUTION_TYS, claim_inverse_is_an_involution_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_is_an_involution(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_inverse_is_an_involution(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_INVERSE_IS_AN_INVOLUTION_TYS, claim_inverse_is_an_involution_admit, claim_inverse_is_an_involution_holds, fault)
+    let (v, s, _) = exh_inverse_is_an_involution_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_inverse_is_an_involution_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/inverse_is_an_involution", CLAIM_INVERSE_IS_AN_INVOLUTION_TYS, claim_inverse_is_an_involution_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_is_an_involution(env, case_fault, target_op), fault)
 }
 
 pub fn prop_inverse_is_an_involution(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/inverse_is_an_involution", CLAIM_INVERSE_IS_AN_INVOLUTION_TYS, claim_inverse_is_an_involution_admit, claim_inverse_is_an_involution_holds, fault)
+    let (v, s, _) = prop_inverse_is_an_involution_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_inverse_is_an_involution_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/inverse_is_an_involution", CLAIM_INVERSE_IS_AN_INVOLUTION_TYS, claim_inverse_is_an_involution_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_is_an_involution(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_inverse_is_an_involution(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/inverse_is_an_involution", CLAIM_INVERSE_IS_AN_INVOLUTION_TYS, claim_inverse_is_an_involution_admit, claim_inverse_is_an_involution_holds, fault, iterations)
+    let (v, s, _) = fuz_inverse_is_an_involution_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_INVERSE_MATCHES_FERMAT_TYS: &[Ty] = &[Ty::U8];
@@ -2024,21 +4378,73 @@ fn claim_inverse_matches_fermat_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_inverse_matches_fermat_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_inverse_matches_fermat(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_inverse_matches_fermat(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_inverse(&[], &[b_a.clone()], fault) == V::Ok(Box::new(op_power(&[], &[b_a.clone(), V::U64(254u64)], fault)))).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_inverse_matches_fermat("inverse", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_inverse(&[], &[b_a.clone()], fault)) == V::Ok(Box::new(V::__warrant_d202_claim_after_adapter_inverse_matches_fermat("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::U64(254u64)], fault))))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_inverse_matches_fermat_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_inverse_matches_fermat(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_inverse_matches_fermat_holds(env: &[V], fault: Fault) -> bool {
+    claim_inverse_matches_fermat_exh_case(env, fault).positive()
+}
+
+fn exh_inverse_matches_fermat_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_INVERSE_MATCHES_FERMAT_TYS, claim_inverse_matches_fermat_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_matches_fermat(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_inverse_matches_fermat(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_INVERSE_MATCHES_FERMAT_TYS, claim_inverse_matches_fermat_admit, claim_inverse_matches_fermat_holds, fault)
+    let (v, s, _) = exh_inverse_matches_fermat_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_inverse_matches_fermat_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/inverse_matches_fermat", CLAIM_INVERSE_MATCHES_FERMAT_TYS, claim_inverse_matches_fermat_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_matches_fermat(env, case_fault, target_op), fault)
 }
 
 pub fn prop_inverse_matches_fermat(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/inverse_matches_fermat", CLAIM_INVERSE_MATCHES_FERMAT_TYS, claim_inverse_matches_fermat_admit, claim_inverse_matches_fermat_holds, fault)
+    let (v, s, _) = prop_inverse_matches_fermat_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_inverse_matches_fermat_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/inverse_matches_fermat", CLAIM_INVERSE_MATCHES_FERMAT_TYS, claim_inverse_matches_fermat_admit, |env, case_fault| V::__warrant_d202_claim_eval_inverse_matches_fermat(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_inverse_matches_fermat(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/inverse_matches_fermat", CLAIM_INVERSE_MATCHES_FERMAT_TYS, claim_inverse_matches_fermat_admit, claim_inverse_matches_fermat_holds, fault, iterations)
+    let (v, s, _) = fuz_inverse_matches_fermat_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_ZERO_EXPONENT_TYS: &[Ty] = &[Ty::U8];
@@ -2050,21 +4456,73 @@ fn claim_power_zero_exponent_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_zero_exponent_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_zero_exponent(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_zero_exponent(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), V::U64(0u64)], fault) == V::Nat(1u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_zero_exponent("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::U64(0u64)], fault)) == V::Nat(1u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_zero_exponent_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_zero_exponent(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_zero_exponent_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_zero_exponent_exh_case(env, fault).positive()
+}
+
+fn exh_power_zero_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_ZERO_EXPONENT_TYS, claim_power_zero_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_zero_exponent(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_zero_exponent(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_ZERO_EXPONENT_TYS, claim_power_zero_exponent_admit, claim_power_zero_exponent_holds, fault)
+    let (v, s, _) = exh_power_zero_exponent_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_zero_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_zero_exponent", CLAIM_POWER_ZERO_EXPONENT_TYS, claim_power_zero_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_zero_exponent(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_zero_exponent(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_zero_exponent", CLAIM_POWER_ZERO_EXPONENT_TYS, claim_power_zero_exponent_admit, claim_power_zero_exponent_holds, fault)
+    let (v, s, _) = prop_power_zero_exponent_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_zero_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_zero_exponent", CLAIM_POWER_ZERO_EXPONENT_TYS, claim_power_zero_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_zero_exponent(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_zero_exponent(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_zero_exponent", CLAIM_POWER_ZERO_EXPONENT_TYS, claim_power_zero_exponent_admit, claim_power_zero_exponent_holds, fault, iterations)
+    let (v, s, _) = fuz_power_zero_exponent_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_FIRST_EXPONENT_TYS: &[Ty] = &[Ty::U8];
@@ -2076,21 +4534,73 @@ fn claim_power_first_exponent_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_first_exponent_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_first_exponent(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_first_exponent(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), V::U64(1u64)], fault) == b_a.clone()).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_first_exponent("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::U64(1u64)], fault)) == b_a.clone()) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_first_exponent_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_first_exponent(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_first_exponent_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_first_exponent_exh_case(env, fault).positive()
+}
+
+fn exh_power_first_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_FIRST_EXPONENT_TYS, claim_power_first_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_first_exponent(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_first_exponent(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_FIRST_EXPONENT_TYS, claim_power_first_exponent_admit, claim_power_first_exponent_holds, fault)
+    let (v, s, _) = exh_power_first_exponent_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_first_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_first_exponent", CLAIM_POWER_FIRST_EXPONENT_TYS, claim_power_first_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_first_exponent(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_first_exponent(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_first_exponent", CLAIM_POWER_FIRST_EXPONENT_TYS, claim_power_first_exponent_admit, claim_power_first_exponent_holds, fault)
+    let (v, s, _) = prop_power_first_exponent_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_first_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_first_exponent", CLAIM_POWER_FIRST_EXPONENT_TYS, claim_power_first_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_first_exponent(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_first_exponent(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_first_exponent", CLAIM_POWER_FIRST_EXPONENT_TYS, claim_power_first_exponent_admit, claim_power_first_exponent_holds, fault, iterations)
+    let (v, s, _) = fuz_power_first_exponent_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_OF_ZERO_TYS: &[Ty] = &[Ty::U64];
@@ -2102,21 +4612,73 @@ fn claim_power_of_zero_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_of_zero_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_of_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_of_zero(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_e = env[0].clone();
-    V::Bool(op_power(&[], &[V::Nat(0u64), b_e.clone()], fault) == (if V::Bool(b_e.clone() == V::U64(0u64)).truthy() { V::Nat(1u64) } else { V::Nat(0u64) })).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_of_zero("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[V::Nat(0u64), b_e.clone()], fault)) == (if V::Bool(b_e.clone() == V::U64(0u64)).truthy() { V::Nat(1u64) } else { V::Nat(0u64) })) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_of_zero_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_of_zero(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_of_zero_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_of_zero_exh_case(env, fault).positive()
+}
+
+fn exh_power_of_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_OF_ZERO_TYS, claim_power_of_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_of_zero(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_of_zero(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_OF_ZERO_TYS, claim_power_of_zero_admit, claim_power_of_zero_holds, fault)
+    let (v, s, _) = exh_power_of_zero_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_of_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_of_zero", CLAIM_POWER_OF_ZERO_TYS, claim_power_of_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_of_zero(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_of_zero(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_of_zero", CLAIM_POWER_OF_ZERO_TYS, claim_power_of_zero_admit, claim_power_of_zero_holds, fault)
+    let (v, s, _) = prop_power_of_zero_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_of_zero_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_of_zero", CLAIM_POWER_OF_ZERO_TYS, claim_power_of_zero_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_of_zero(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_of_zero(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_of_zero", CLAIM_POWER_OF_ZERO_TYS, claim_power_of_zero_admit, claim_power_of_zero_holds, fault, iterations)
+    let (v, s, _) = fuz_power_of_zero_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_SUCCESSOR_TYS: &[Ty] = &[Ty::U8, Ty::U64];
@@ -2129,22 +4691,74 @@ fn claim_power_successor_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_successor_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_successor(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_successor(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_e = env[1].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), V::arith(&b_e.clone(), &V::U64(1u64), '+')], fault) == op_multiply(&[], &[op_power(&[], &[b_a.clone(), b_e.clone()], fault), b_a.clone()], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_successor("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::arith(&b_e.clone(), &V::U64(1u64), '+')], fault)) == V::__warrant_d202_claim_after_adapter_power_successor("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[V::__warrant_d202_claim_after_adapter_power_successor("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), b_e.clone()], fault)), b_a.clone()], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_successor_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_successor(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_successor_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_successor_exh_case(env, fault).positive()
+}
+
+fn exh_power_successor_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_SUCCESSOR_TYS, claim_power_successor_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_successor(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_successor(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_SUCCESSOR_TYS, claim_power_successor_admit, claim_power_successor_holds, fault)
+    let (v, s, _) = exh_power_successor_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_successor_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_successor", CLAIM_POWER_SUCCESSOR_TYS, claim_power_successor_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_successor(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_successor(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_successor", CLAIM_POWER_SUCCESSOR_TYS, claim_power_successor_admit, claim_power_successor_holds, fault)
+    let (v, s, _) = prop_power_successor_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_successor_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_successor", CLAIM_POWER_SUCCESSOR_TYS, claim_power_successor_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_successor(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_successor(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_successor", CLAIM_POWER_SUCCESSOR_TYS, claim_power_successor_admit, claim_power_successor_holds, fault, iterations)
+    let (v, s, _) = fuz_power_successor_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_GROUP_ORDER_TYS: &[Ty] = &[Ty::U8];
@@ -2156,21 +4770,73 @@ fn claim_power_group_order_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_group_order_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_group_order(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_group_order(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), V::U64(255u64)], fault) == V::Nat(1u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_group_order("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::U64(255u64)], fault)) == V::Nat(1u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_group_order_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_group_order(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_group_order_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_group_order_exh_case(env, fault).positive()
+}
+
+fn exh_power_group_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_GROUP_ORDER_TYS, claim_power_group_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_group_order(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_group_order(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_GROUP_ORDER_TYS, claim_power_group_order_admit, claim_power_group_order_holds, fault)
+    let (v, s, _) = exh_power_group_order_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_group_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_group_order", CLAIM_POWER_GROUP_ORDER_TYS, claim_power_group_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_group_order(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_group_order(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_group_order", CLAIM_POWER_GROUP_ORDER_TYS, claim_power_group_order_admit, claim_power_group_order_holds, fault)
+    let (v, s, _) = prop_power_group_order_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_group_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_group_order", CLAIM_POWER_GROUP_ORDER_TYS, claim_power_group_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_group_order(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_group_order(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_group_order", CLAIM_POWER_GROUP_ORDER_TYS, claim_power_group_order_admit, claim_power_group_order_holds, fault, iterations)
+    let (v, s, _) = fuz_power_group_order_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS: &[Ty] = &[Ty::U8, Ty::U64];
@@ -2183,22 +4849,74 @@ fn claim_power_reduces_mod_group_order_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_reduces_mod_group_order_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_reduces_mod_group_order(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_reduces_mod_group_order(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_e = env[1].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), V::arith(&b_e.clone(), &V::U64(255u64), '+')], fault) == op_power(&[], &[b_a.clone(), b_e.clone()], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_reduces_mod_group_order("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::arith(&b_e.clone(), &V::U64(255u64), '+')], fault)) == V::__warrant_d202_claim_after_adapter_power_reduces_mod_group_order("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), b_e.clone()], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_reduces_mod_group_order_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_reduces_mod_group_order(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_reduces_mod_group_order_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_reduces_mod_group_order_exh_case(env, fault).positive()
+}
+
+fn exh_power_reduces_mod_group_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS, claim_power_reduces_mod_group_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_reduces_mod_group_order(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_reduces_mod_group_order(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS, claim_power_reduces_mod_group_order_admit, claim_power_reduces_mod_group_order_holds, fault)
+    let (v, s, _) = exh_power_reduces_mod_group_order_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_reduces_mod_group_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_reduces_mod_group_order", CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS, claim_power_reduces_mod_group_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_reduces_mod_group_order(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_reduces_mod_group_order(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_reduces_mod_group_order", CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS, claim_power_reduces_mod_group_order_admit, claim_power_reduces_mod_group_order_holds, fault)
+    let (v, s, _) = prop_power_reduces_mod_group_order_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_reduces_mod_group_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_reduces_mod_group_order", CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS, claim_power_reduces_mod_group_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_reduces_mod_group_order(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_reduces_mod_group_order(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_reduces_mod_group_order", CLAIM_POWER_REDUCES_MOD_GROUP_ORDER_TYS, claim_power_reduces_mod_group_order_admit, claim_power_reduces_mod_group_order_holds, fault, iterations)
+    let (v, s, _) = fuz_power_reduces_mod_group_order_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_DOUBLES_EXPONENT_TYS: &[Ty] = &[Ty::U8, Ty::U64];
@@ -2211,22 +4929,74 @@ fn claim_power_doubles_exponent_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_doubles_exponent_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_doubles_exponent(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_doubles_exponent(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_e = env[1].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), V::arith(&b_e.clone(), &b_e.clone(), '+')], fault) == op_multiply(&[], &[op_power(&[], &[b_a.clone(), b_e.clone()], fault), op_power(&[], &[b_a.clone(), b_e.clone()], fault)], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_doubles_exponent("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::arith(&b_e.clone(), &b_e.clone(), '+')], fault)) == V::__warrant_d202_claim_after_adapter_power_doubles_exponent("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[V::__warrant_d202_claim_after_adapter_power_doubles_exponent("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), b_e.clone()], fault)), V::__warrant_d202_claim_after_adapter_power_doubles_exponent("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), b_e.clone()], fault))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_doubles_exponent_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_doubles_exponent(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_doubles_exponent_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_doubles_exponent_exh_case(env, fault).positive()
+}
+
+fn exh_power_doubles_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_DOUBLES_EXPONENT_TYS, claim_power_doubles_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_doubles_exponent(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_doubles_exponent(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_DOUBLES_EXPONENT_TYS, claim_power_doubles_exponent_admit, claim_power_doubles_exponent_holds, fault)
+    let (v, s, _) = exh_power_doubles_exponent_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_doubles_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_doubles_exponent", CLAIM_POWER_DOUBLES_EXPONENT_TYS, claim_power_doubles_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_doubles_exponent(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_doubles_exponent(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_doubles_exponent", CLAIM_POWER_DOUBLES_EXPONENT_TYS, claim_power_doubles_exponent_admit, claim_power_doubles_exponent_holds, fault)
+    let (v, s, _) = prop_power_doubles_exponent_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_doubles_exponent_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_doubles_exponent", CLAIM_POWER_DOUBLES_EXPONENT_TYS, claim_power_doubles_exponent_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_doubles_exponent(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_doubles_exponent(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_doubles_exponent", CLAIM_POWER_DOUBLES_EXPONENT_TYS, claim_power_doubles_exponent_admit, claim_power_doubles_exponent_holds, fault, iterations)
+    let (v, s, _) = fuz_power_doubles_exponent_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS: &[Ty] = &[Ty::U8, Ty::U64];
@@ -2239,22 +5009,74 @@ fn claim_power_nonzero_for_nonzero_base_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_nonzero_for_nonzero_base_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_nonzero_for_nonzero_base(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_nonzero_for_nonzero_base(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_e = env[1].clone();
-    V::Bool(op_power(&[], &[b_a.clone(), b_e.clone()], fault) != V::Nat(0u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_nonzero_for_nonzero_base("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), b_e.clone()], fault)) != V::Nat(0u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_nonzero_for_nonzero_base_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_nonzero_for_nonzero_base(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_nonzero_for_nonzero_base_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_nonzero_for_nonzero_base_exh_case(env, fault).positive()
+}
+
+fn exh_power_nonzero_for_nonzero_base_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS, claim_power_nonzero_for_nonzero_base_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_nonzero_for_nonzero_base(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_nonzero_for_nonzero_base(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS, claim_power_nonzero_for_nonzero_base_admit, claim_power_nonzero_for_nonzero_base_holds, fault)
+    let (v, s, _) = exh_power_nonzero_for_nonzero_base_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_nonzero_for_nonzero_base_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_nonzero_for_nonzero_base", CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS, claim_power_nonzero_for_nonzero_base_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_nonzero_for_nonzero_base(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_nonzero_for_nonzero_base(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_nonzero_for_nonzero_base", CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS, claim_power_nonzero_for_nonzero_base_admit, claim_power_nonzero_for_nonzero_base_holds, fault)
+    let (v, s, _) = prop_power_nonzero_for_nonzero_base_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_nonzero_for_nonzero_base_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_nonzero_for_nonzero_base", CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS, claim_power_nonzero_for_nonzero_base_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_nonzero_for_nonzero_base(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_nonzero_for_nonzero_base(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_nonzero_for_nonzero_base", CLAIM_POWER_NONZERO_FOR_NONZERO_BASE_TYS, claim_power_nonzero_for_nonzero_base_admit, claim_power_nonzero_for_nonzero_base_holds, fault, iterations)
+    let (v, s, _) = fuz_power_nonzero_for_nonzero_base_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -2267,22 +5089,74 @@ fn claim_power_frobenius_is_additive_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_frobenius_is_additive_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_frobenius_is_additive(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_frobenius_is_additive(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_power(&[], &[op_add(&[], &[b_a.clone(), b_b.clone()], fault), V::U64(2u64)], fault) == op_add(&[], &[op_power(&[], &[b_a.clone(), V::U64(2u64)], fault), op_power(&[], &[b_b.clone(), V::U64(2u64)], fault)], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_frobenius_is_additive("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[V::__warrant_d202_claim_after_adapter_power_frobenius_is_additive("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[b_a.clone(), b_b.clone()], fault)), V::U64(2u64)], fault)) == V::__warrant_d202_claim_after_adapter_power_frobenius_is_additive("add", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add(&[], &[V::__warrant_d202_claim_after_adapter_power_frobenius_is_additive("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::U64(2u64)], fault)), V::__warrant_d202_claim_after_adapter_power_frobenius_is_additive("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_b.clone(), V::U64(2u64)], fault))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_frobenius_is_additive_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_frobenius_is_additive(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_frobenius_is_additive_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_frobenius_is_additive_exh_case(env, fault).positive()
+}
+
+fn exh_power_frobenius_is_additive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS, claim_power_frobenius_is_additive_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_frobenius_is_additive(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_frobenius_is_additive(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS, claim_power_frobenius_is_additive_admit, claim_power_frobenius_is_additive_holds, fault)
+    let (v, s, _) = exh_power_frobenius_is_additive_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_frobenius_is_additive_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_frobenius_is_additive", CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS, claim_power_frobenius_is_additive_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_frobenius_is_additive(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_frobenius_is_additive(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_frobenius_is_additive", CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS, claim_power_frobenius_is_additive_admit, claim_power_frobenius_is_additive_holds, fault)
+    let (v, s, _) = prop_power_frobenius_is_additive_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_frobenius_is_additive_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_frobenius_is_additive", CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS, claim_power_frobenius_is_additive_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_frobenius_is_additive(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_frobenius_is_additive(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_frobenius_is_additive", CLAIM_POWER_FROBENIUS_IS_ADDITIVE_TYS, claim_power_frobenius_is_additive_admit, claim_power_frobenius_is_additive_holds, fault, iterations)
+    let (v, s, _) = fuz_power_frobenius_is_additive_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS: &[Ty] = &[Ty::U8, Ty::U8];
@@ -2295,22 +5169,74 @@ fn claim_power_cube_is_multiplicative_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_power_cube_is_multiplicative_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_power_cube_is_multiplicative(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_power_cube_is_multiplicative(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_power(&[], &[op_multiply(&[], &[b_a.clone(), b_b.clone()], fault), V::U64(3u64)], fault) == op_multiply(&[], &[op_power(&[], &[b_a.clone(), V::U64(3u64)], fault), op_power(&[], &[b_b.clone(), V::U64(3u64)], fault)], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_power_cube_is_multiplicative("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[V::__warrant_d202_claim_after_adapter_power_cube_is_multiplicative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[b_a.clone(), b_b.clone()], fault)), V::U64(3u64)], fault)) == V::__warrant_d202_claim_after_adapter_power_cube_is_multiplicative("multiply", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_multiply(&[], &[V::__warrant_d202_claim_after_adapter_power_cube_is_multiplicative("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_a.clone(), V::U64(3u64)], fault)), V::__warrant_d202_claim_after_adapter_power_cube_is_multiplicative("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[b_b.clone(), V::U64(3u64)], fault))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_power_cube_is_multiplicative_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_power_cube_is_multiplicative(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_power_cube_is_multiplicative_holds(env: &[V], fault: Fault) -> bool {
+    claim_power_cube_is_multiplicative_exh_case(env, fault).positive()
+}
+
+fn exh_power_cube_is_multiplicative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS, claim_power_cube_is_multiplicative_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_cube_is_multiplicative(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_power_cube_is_multiplicative(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS, claim_power_cube_is_multiplicative_admit, claim_power_cube_is_multiplicative_holds, fault)
+    let (v, s, _) = exh_power_cube_is_multiplicative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_power_cube_is_multiplicative_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/power_cube_is_multiplicative", CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS, claim_power_cube_is_multiplicative_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_cube_is_multiplicative(env, case_fault, target_op), fault)
 }
 
 pub fn prop_power_cube_is_multiplicative(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/power_cube_is_multiplicative", CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS, claim_power_cube_is_multiplicative_admit, claim_power_cube_is_multiplicative_holds, fault)
+    let (v, s, _) = prop_power_cube_is_multiplicative_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_power_cube_is_multiplicative_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/power_cube_is_multiplicative", CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS, claim_power_cube_is_multiplicative_admit, |env, case_fault| V::__warrant_d202_claim_eval_power_cube_is_multiplicative(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_power_cube_is_multiplicative(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/power_cube_is_multiplicative", CLAIM_POWER_CUBE_IS_MULTIPLICATIVE_TYS, claim_power_cube_is_multiplicative_admit, claim_power_cube_is_multiplicative_holds, fault, iterations)
+    let (v, s, _) = fuz_power_cube_is_multiplicative_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_GENERATOR_HAS_ORDER_255_TYS: &[Ty] = &[Ty::U64];
@@ -2322,21 +5248,73 @@ fn claim_generator_has_order_255_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_generator_has_order_255_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_generator_has_order_255(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_generator_has_order_255(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_e = env[0].clone();
-    V::Bool(op_power(&[], &[V::Nat(2u64), b_e.clone()], fault) != V::Nat(1u64)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_generator_has_order_255("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[V::Nat(2u64), b_e.clone()], fault)) != V::Nat(1u64)) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_generator_has_order_255_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_generator_has_order_255(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_generator_has_order_255_holds(env: &[V], fault: Fault) -> bool {
+    claim_generator_has_order_255_exh_case(env, fault).positive()
+}
+
+fn exh_generator_has_order_255_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_GENERATOR_HAS_ORDER_255_TYS, claim_generator_has_order_255_admit, |env, case_fault| V::__warrant_d202_claim_eval_generator_has_order_255(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_generator_has_order_255(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_GENERATOR_HAS_ORDER_255_TYS, claim_generator_has_order_255_admit, claim_generator_has_order_255_holds, fault)
+    let (v, s, _) = exh_generator_has_order_255_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_generator_has_order_255_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/generator_has_order_255", CLAIM_GENERATOR_HAS_ORDER_255_TYS, claim_generator_has_order_255_admit, |env, case_fault| V::__warrant_d202_claim_eval_generator_has_order_255(env, case_fault, target_op), fault)
 }
 
 pub fn prop_generator_has_order_255(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/generator_has_order_255", CLAIM_GENERATOR_HAS_ORDER_255_TYS, claim_generator_has_order_255_admit, claim_generator_has_order_255_holds, fault)
+    let (v, s, _) = prop_generator_has_order_255_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_generator_has_order_255_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/generator_has_order_255", CLAIM_GENERATOR_HAS_ORDER_255_TYS, claim_generator_has_order_255_admit, |env, case_fault| V::__warrant_d202_claim_eval_generator_has_order_255(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_generator_has_order_255(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/generator_has_order_255", CLAIM_GENERATOR_HAS_ORDER_255_TYS, claim_generator_has_order_255_admit, claim_generator_has_order_255_holds, fault, iterations)
+    let (v, s, _) = fuz_generator_has_order_255_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS: &[Ty] = &[Ty::U64, Ty::U64];
@@ -2349,22 +5327,74 @@ fn claim_generator_powers_are_distinct_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_generator_powers_are_distinct_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_generator_powers_are_distinct(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_generator_powers_are_distinct(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_e = env[0].clone();
     let b_f = env[1].clone();
-    V::Bool(op_power(&[], &[V::Nat(2u64), b_e.clone()], fault) != op_power(&[], &[V::Nat(2u64), b_f.clone()], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_generator_powers_are_distinct("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[V::Nat(2u64), b_e.clone()], fault)) != V::__warrant_d202_claim_after_adapter_generator_powers_are_distinct("power", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_power(&[], &[V::Nat(2u64), b_f.clone()], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_generator_powers_are_distinct_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_generator_powers_are_distinct(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_generator_powers_are_distinct_holds(env: &[V], fault: Fault) -> bool {
+    claim_generator_powers_are_distinct_exh_case(env, fault).positive()
+}
+
+fn exh_generator_powers_are_distinct_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS, claim_generator_powers_are_distinct_admit, |env, case_fault| V::__warrant_d202_claim_eval_generator_powers_are_distinct(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_generator_powers_are_distinct(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS, claim_generator_powers_are_distinct_admit, claim_generator_powers_are_distinct_holds, fault)
+    let (v, s, _) = exh_generator_powers_are_distinct_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_generator_powers_are_distinct_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/gf256/generator_powers_are_distinct", CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS, claim_generator_powers_are_distinct_admit, |env, case_fault| V::__warrant_d202_claim_eval_generator_powers_are_distinct(env, case_fault, target_op), fault)
 }
 
 pub fn prop_generator_powers_are_distinct(fault: Fault) -> (Verdict, Stats) {
-    property("claim/gf256/generator_powers_are_distinct", CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS, claim_generator_powers_are_distinct_admit, claim_generator_powers_are_distinct_holds, fault)
+    let (v, s, _) = prop_generator_powers_are_distinct_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_generator_powers_are_distinct_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/gf256/generator_powers_are_distinct", CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS, claim_generator_powers_are_distinct_admit, |env, case_fault| V::__warrant_d202_claim_eval_generator_powers_are_distinct(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_generator_powers_are_distinct(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/gf256/generator_powers_are_distinct", CLAIM_GENERATOR_POWERS_ARE_DISTINCT_TYS, claim_generator_powers_are_distinct_admit, claim_generator_powers_are_distinct_holds, fault, iterations)
+    let (v, s, _) = fuz_generator_powers_are_distinct_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 fn op_add(_w: &[u64], args: &[V], fault: Fault) -> V {
@@ -2464,600 +5494,880 @@ fn op_power(_w: &[u64], args: &[V], fault: Fault) -> V {
     V::Nat(u64::from(r))
 }
 
-fn neg_ex_add_known_vector(fault: Fault) -> Verdict {
-    example_verdict(example_add_known_vector(fault))
-}
-
-fn neg_ex_add_zero_left(fault: Fault) -> Verdict {
-    example_verdict(example_add_zero_left(fault))
-}
-
-fn neg_ex_add_cancels(fault: Fault) -> Verdict {
-    example_verdict(example_add_cancels(fault))
-}
-
-fn neg_ex_subtract_known_vector(fault: Fault) -> Verdict {
-    example_verdict(example_subtract_known_vector(fault))
-}
-
-fn neg_ex_subtract_equals_add_at_top(fault: Fault) -> Verdict {
-    example_verdict(example_subtract_equals_add_at_top(fault))
-}
-
-fn neg_ex_multiply_zero(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_zero(fault))
-}
-
-fn neg_ex_multiply_zero_right(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_zero_right(fault))
-}
-
-fn neg_ex_multiply_one(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_one(fault))
-}
-
-fn neg_ex_multiply_small(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_small(fault))
-}
-
-fn neg_ex_multiply_first_reduction(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_first_reduction(fault))
-}
-
-fn neg_ex_multiply_inverse_pair(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_inverse_pair(fault))
-}
-
-fn neg_ex_multiply_not_the_aes_pair(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_not_the_aes_pair(fault))
-}
-
-fn neg_ex_multiply_not_the_aes_vector(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_not_the_aes_vector(fault))
-}
-
-fn neg_ex_multiply_top(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_top(fault))
-}
-
-fn neg_ex_multiply_squares(fault: Fault) -> Verdict {
-    example_verdict(example_multiply_squares(fault))
-}
-
-fn neg_ex_divide_one_by_pair(fault: Fault) -> Verdict {
-    example_verdict(example_divide_one_by_pair(fault))
-}
-
-fn neg_ex_divide_zero_over_five(fault: Fault) -> Verdict {
-    example_verdict(example_divide_zero_over_five(fault))
-}
-
-fn neg_ex_divide_known(fault: Fault) -> Verdict {
-    example_verdict(example_divide_known(fault))
-}
-
-fn neg_ex_divide_by_zero(fault: Fault) -> Verdict {
-    example_verdict(example_divide_by_zero(fault))
-}
-
-fn neg_ex_divide_zero_by_zero(fault: Fault) -> Verdict {
-    example_verdict(example_divide_zero_by_zero(fault))
-}
-
-fn neg_ex_inverse_pair(fault: Fault) -> Verdict {
-    example_verdict(example_inverse_pair(fault))
-}
-
-fn neg_ex_inverse_of_one(fault: Fault) -> Verdict {
-    example_verdict(example_inverse_of_one(fault))
-}
-
-fn neg_ex_inverse_of_generator(fault: Fault) -> Verdict {
-    example_verdict(example_inverse_of_generator(fault))
-}
-
-fn neg_ex_inverse_of_top(fault: Fault) -> Verdict {
-    example_verdict(example_inverse_of_top(fault))
-}
-
-fn neg_ex_inverse_of_zero(fault: Fault) -> Verdict {
-    example_verdict(example_inverse_of_zero(fault))
-}
-
-fn neg_ex_power_first_reduction(fault: Fault) -> Verdict {
-    example_verdict(example_power_first_reduction(fault))
-}
-
-fn neg_ex_power_after_reduction(fault: Fault) -> Verdict {
-    example_verdict(example_power_after_reduction(fault))
-}
-
-fn neg_ex_power_generator_order(fault: Fault) -> Verdict {
-    example_verdict(example_power_generator_order(fault))
-}
-
-fn neg_ex_power_generator_inverse(fault: Fault) -> Verdict {
-    example_verdict(example_power_generator_inverse(fault))
-}
-
-fn neg_ex_power_zero_zero(fault: Fault) -> Verdict {
-    example_verdict(example_power_zero_zero(fault))
-}
-
-fn neg_ex_power_zero_positive(fault: Fault) -> Verdict {
-    example_verdict(example_power_zero_positive(fault))
-}
-
-fn neg_ex_power_exponent_zero(fault: Fault) -> Verdict {
-    example_verdict(example_power_exponent_zero(fault))
-}
-
-fn neg_ex_power_u32_max_exponent(fault: Fault) -> Verdict {
-    example_verdict(example_power_u32_max_exponent(fault))
-}
-
-fn neg_ex_power_u32_max_minus_one(fault: Fault) -> Verdict {
-    example_verdict(example_power_u32_max_minus_one(fault))
-}
-
-fn neg_ex_power_cube_of_three(fault: Fault) -> Verdict {
-    example_verdict(example_power_cube_of_three(fault))
-}
-
-fn neg_exh_add_matches_xor_model(fault: Fault) -> Verdict {
-    exh_add_matches_xor_model(fault).0
-}
-
-fn neg_prop_add_matches_xor_model(fault: Fault) -> Verdict {
-    prop_add_matches_xor_model(fault).0
-}
+fn neg_ex_add_known_vector(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_add_known_vector(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_add_zero_left(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_add_zero_left(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_add_cancels(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_add_cancels(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_subtract_known_vector(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_subtract_known_vector(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_subtract_equals_add_at_top(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_subtract_equals_add_at_top(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_zero_right(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_zero_right(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_one(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_one(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_small(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_small(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_first_reduction(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_first_reduction(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_inverse_pair(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_inverse_pair(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_not_the_aes_pair(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_not_the_aes_pair(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_not_the_aes_vector(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_not_the_aes_vector(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_top(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_top(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_multiply_squares(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_multiply_squares(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_divide_one_by_pair(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_divide_one_by_pair(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_divide_zero_over_five(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_divide_zero_over_five(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_divide_known(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_divide_known(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_divide_by_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_divide_by_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_divide_zero_by_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_divide_zero_by_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_inverse_pair(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_inverse_pair(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_inverse_of_one(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_inverse_of_one(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_inverse_of_generator(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_inverse_of_generator(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_inverse_of_top(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_inverse_of_top(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_inverse_of_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_inverse_of_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_first_reduction(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_first_reduction(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_after_reduction(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_after_reduction(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_generator_order(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_generator_order(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_generator_inverse(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_generator_inverse(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_zero_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_zero_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_zero_positive(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_zero_positive(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_exponent_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_exponent_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_u32_max_exponent(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_u32_max_exponent(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_u32_max_minus_one(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_u32_max_minus_one(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_power_cube_of_three(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_power_cube_of_three(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_exh_add_matches_xor_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add_matches_xor_model_member(::std::option::Option::Some(target_op), fault).2
+}
+
+fn neg_prop_add_matches_xor_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add_matches_xor_model_member(::std::option::Option::Some(target_op), fault).2
+}
 
-fn neg_fuz_add_matches_xor_model(fault: Fault) -> Verdict {
-    fuz_add_matches_xor_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add_matches_xor_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add_matches_xor_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add_self_inverse(fault: Fault) -> Verdict {
-    exh_add_self_inverse(fault).0
+fn neg_exh_add_self_inverse(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add_self_inverse_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add_self_inverse(fault: Fault) -> Verdict {
-    prop_add_self_inverse(fault).0
+fn neg_prop_add_self_inverse(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add_self_inverse_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add_self_inverse(fault: Fault) -> Verdict {
-    fuz_add_self_inverse(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add_self_inverse(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add_self_inverse_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add_zero_identity(fault: Fault) -> Verdict {
-    exh_add_zero_identity(fault).0
+fn neg_exh_add_zero_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add_zero_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add_zero_identity(fault: Fault) -> Verdict {
-    prop_add_zero_identity(fault).0
+fn neg_prop_add_zero_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add_zero_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add_zero_identity(fault: Fault) -> Verdict {
-    fuz_add_zero_identity(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add_zero_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add_zero_identity_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add_commutative(fault: Fault) -> Verdict {
-    exh_add_commutative(fault).0
+fn neg_exh_add_commutative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add_commutative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add_commutative(fault: Fault) -> Verdict {
-    prop_add_commutative(fault).0
+fn neg_prop_add_commutative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add_commutative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add_commutative(fault: Fault) -> Verdict {
-    fuz_add_commutative(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add_commutative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add_commutative_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add_associative(fault: Fault) -> Verdict {
-    exh_add_associative(fault).0
+fn neg_exh_add_associative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add_associative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add_associative(fault: Fault) -> Verdict {
-    prop_add_associative(fault).0
+fn neg_prop_add_associative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add_associative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add_associative(fault: Fault) -> Verdict {
-    fuz_add_associative(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add_associative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add_associative_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_subtract_matches_xor_model(fault: Fault) -> Verdict {
-    exh_subtract_matches_xor_model(fault).0
+fn neg_exh_subtract_matches_xor_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_subtract_matches_xor_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_subtract_matches_xor_model(fault: Fault) -> Verdict {
-    prop_subtract_matches_xor_model(fault).0
+fn neg_prop_subtract_matches_xor_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_subtract_matches_xor_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_subtract_matches_xor_model(fault: Fault) -> Verdict {
-    fuz_subtract_matches_xor_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_subtract_matches_xor_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_subtract_matches_xor_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_subtract_equals_add(fault: Fault) -> Verdict {
-    exh_subtract_equals_add(fault).0
+fn neg_exh_subtract_equals_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_subtract_equals_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_subtract_equals_add(fault: Fault) -> Verdict {
-    prop_subtract_equals_add(fault).0
+fn neg_prop_subtract_equals_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_subtract_equals_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_subtract_equals_add(fault: Fault) -> Verdict {
-    fuz_subtract_equals_add(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_subtract_equals_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_subtract_equals_add_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_subtract_undoes_add(fault: Fault) -> Verdict {
-    exh_subtract_undoes_add(fault).0
+fn neg_exh_subtract_undoes_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_subtract_undoes_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_subtract_undoes_add(fault: Fault) -> Verdict {
-    prop_subtract_undoes_add(fault).0
+fn neg_prop_subtract_undoes_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_subtract_undoes_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_subtract_undoes_add(fault: Fault) -> Verdict {
-    fuz_subtract_undoes_add(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_subtract_undoes_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_subtract_undoes_add_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_matches_peasant_model(fault: Fault) -> Verdict {
-    exh_multiply_matches_peasant_model(fault).0
+fn neg_exh_multiply_matches_peasant_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_matches_peasant_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_matches_peasant_model(fault: Fault) -> Verdict {
-    prop_multiply_matches_peasant_model(fault).0
+fn neg_prop_multiply_matches_peasant_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_matches_peasant_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_matches_peasant_model(fault: Fault) -> Verdict {
-    fuz_multiply_matches_peasant_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_matches_peasant_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_matches_peasant_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_by_generator_is_xtime(fault: Fault) -> Verdict {
-    exh_multiply_by_generator_is_xtime(fault).0
+fn neg_exh_multiply_by_generator_is_xtime(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_by_generator_is_xtime_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_by_generator_is_xtime(fault: Fault) -> Verdict {
-    prop_multiply_by_generator_is_xtime(fault).0
+fn neg_prop_multiply_by_generator_is_xtime(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_by_generator_is_xtime_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_by_generator_is_xtime(fault: Fault) -> Verdict {
-    fuz_multiply_by_generator_is_xtime(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_by_generator_is_xtime(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_by_generator_is_xtime_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_one_identity(fault: Fault) -> Verdict {
-    exh_multiply_one_identity(fault).0
+fn neg_exh_multiply_one_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_one_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_one_identity(fault: Fault) -> Verdict {
-    prop_multiply_one_identity(fault).0
+fn neg_prop_multiply_one_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_one_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_one_identity(fault: Fault) -> Verdict {
-    fuz_multiply_one_identity(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_one_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_one_identity_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_zero_absorbs(fault: Fault) -> Verdict {
-    exh_multiply_zero_absorbs(fault).0
+fn neg_exh_multiply_zero_absorbs(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_zero_absorbs_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_zero_absorbs(fault: Fault) -> Verdict {
-    prop_multiply_zero_absorbs(fault).0
+fn neg_prop_multiply_zero_absorbs(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_zero_absorbs_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_zero_absorbs(fault: Fault) -> Verdict {
-    fuz_multiply_zero_absorbs(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_zero_absorbs(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_zero_absorbs_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_by_model_inverse_is_one(fault: Fault) -> Verdict {
-    exh_multiply_by_model_inverse_is_one(fault).0
+fn neg_exh_multiply_by_model_inverse_is_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_by_model_inverse_is_one_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_by_model_inverse_is_one(fault: Fault) -> Verdict {
-    prop_multiply_by_model_inverse_is_one(fault).0
+fn neg_prop_multiply_by_model_inverse_is_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_by_model_inverse_is_one_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_by_model_inverse_is_one(fault: Fault) -> Verdict {
-    fuz_multiply_by_model_inverse_is_one(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_by_model_inverse_is_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_by_model_inverse_is_one_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_has_no_zero_divisors(fault: Fault) -> Verdict {
-    exh_multiply_has_no_zero_divisors(fault).0
+fn neg_exh_multiply_has_no_zero_divisors(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_has_no_zero_divisors_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_has_no_zero_divisors(fault: Fault) -> Verdict {
-    prop_multiply_has_no_zero_divisors(fault).0
+fn neg_prop_multiply_has_no_zero_divisors(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_has_no_zero_divisors_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_has_no_zero_divisors(fault: Fault) -> Verdict {
-    fuz_multiply_has_no_zero_divisors(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_has_no_zero_divisors(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_has_no_zero_divisors_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_commutative(fault: Fault) -> Verdict {
-    exh_multiply_commutative(fault).0
+fn neg_exh_multiply_commutative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_commutative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_commutative(fault: Fault) -> Verdict {
-    prop_multiply_commutative(fault).0
+fn neg_prop_multiply_commutative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_commutative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_commutative(fault: Fault) -> Verdict {
-    fuz_multiply_commutative(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_commutative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_commutative_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_associative(fault: Fault) -> Verdict {
-    exh_multiply_associative(fault).0
+fn neg_exh_multiply_associative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_associative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_associative(fault: Fault) -> Verdict {
-    prop_multiply_associative(fault).0
+fn neg_prop_multiply_associative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_associative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_associative(fault: Fault) -> Verdict {
-    fuz_multiply_associative(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_associative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_associative_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_multiply_distributes_over_add(fault: Fault) -> Verdict {
-    exh_multiply_distributes_over_add(fault).0
+fn neg_exh_multiply_distributes_over_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_multiply_distributes_over_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_multiply_distributes_over_add(fault: Fault) -> Verdict {
-    prop_multiply_distributes_over_add(fault).0
+fn neg_prop_multiply_distributes_over_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_multiply_distributes_over_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_multiply_distributes_over_add(fault: Fault) -> Verdict {
-    fuz_multiply_distributes_over_add(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_multiply_distributes_over_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_multiply_distributes_over_add_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_divide_by_zero_rejected(fault: Fault) -> Verdict {
-    exh_divide_by_zero_rejected(fault).0
+fn neg_exh_divide_by_zero_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_divide_by_zero_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_divide_by_zero_rejected(fault: Fault) -> Verdict {
-    prop_divide_by_zero_rejected(fault).0
+fn neg_prop_divide_by_zero_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_divide_by_zero_rejected_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_divide_by_zero_rejected(fault: Fault) -> Verdict {
-    fuz_divide_by_zero_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_divide_by_zero_rejected(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_divide_by_zero_rejected_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_divide_undoes_multiply(fault: Fault) -> Verdict {
-    exh_divide_undoes_multiply(fault).0
+fn neg_exh_divide_undoes_multiply(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_divide_undoes_multiply_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_divide_undoes_multiply(fault: Fault) -> Verdict {
-    prop_divide_undoes_multiply(fault).0
+fn neg_prop_divide_undoes_multiply(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_divide_undoes_multiply_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_divide_undoes_multiply(fault: Fault) -> Verdict {
-    fuz_divide_undoes_multiply(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_divide_undoes_multiply(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_divide_undoes_multiply_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_divide_zero_numerator(fault: Fault) -> Verdict {
-    exh_divide_zero_numerator(fault).0
+fn neg_exh_divide_zero_numerator(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_divide_zero_numerator_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_divide_zero_numerator(fault: Fault) -> Verdict {
-    prop_divide_zero_numerator(fault).0
+fn neg_prop_divide_zero_numerator(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_divide_zero_numerator_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_divide_zero_numerator(fault: Fault) -> Verdict {
-    fuz_divide_zero_numerator(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_divide_zero_numerator(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_divide_zero_numerator_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_divide_self_is_one(fault: Fault) -> Verdict {
-    exh_divide_self_is_one(fault).0
+fn neg_exh_divide_self_is_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_divide_self_is_one_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_divide_self_is_one(fault: Fault) -> Verdict {
-    prop_divide_self_is_one(fault).0
+fn neg_prop_divide_self_is_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_divide_self_is_one_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_divide_self_is_one(fault: Fault) -> Verdict {
-    fuz_divide_self_is_one(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_divide_self_is_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_divide_self_is_one_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_divide_is_multiply_by_fermat_inverse(fault: Fault) -> Verdict {
-    exh_divide_is_multiply_by_fermat_inverse(fault).0
+fn neg_exh_divide_is_multiply_by_fermat_inverse(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_divide_is_multiply_by_fermat_inverse_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_divide_is_multiply_by_fermat_inverse(fault: Fault) -> Verdict {
-    prop_divide_is_multiply_by_fermat_inverse(fault).0
+fn neg_prop_divide_is_multiply_by_fermat_inverse(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_divide_is_multiply_by_fermat_inverse_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_divide_is_multiply_by_fermat_inverse(fault: Fault) -> Verdict {
-    fuz_divide_is_multiply_by_fermat_inverse(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_divide_is_multiply_by_fermat_inverse(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_divide_is_multiply_by_fermat_inverse_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_inverse_total_and_rejects_zero(fault: Fault) -> Verdict {
-    exh_inverse_total_and_rejects_zero(fault).0
+fn neg_exh_inverse_total_and_rejects_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_inverse_total_and_rejects_zero_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_inverse_total_and_rejects_zero(fault: Fault) -> Verdict {
-    prop_inverse_total_and_rejects_zero(fault).0
+fn neg_prop_inverse_total_and_rejects_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_inverse_total_and_rejects_zero_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_inverse_total_and_rejects_zero(fault: Fault) -> Verdict {
-    fuz_inverse_total_and_rejects_zero(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_inverse_total_and_rejects_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_inverse_total_and_rejects_zero_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_inverse_matches_peasant_model(fault: Fault) -> Verdict {
-    exh_inverse_matches_peasant_model(fault).0
+fn neg_exh_inverse_matches_peasant_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_inverse_matches_peasant_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_inverse_matches_peasant_model(fault: Fault) -> Verdict {
-    prop_inverse_matches_peasant_model(fault).0
+fn neg_prop_inverse_matches_peasant_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_inverse_matches_peasant_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_inverse_matches_peasant_model(fault: Fault) -> Verdict {
-    fuz_inverse_matches_peasant_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_inverse_matches_peasant_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_inverse_matches_peasant_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_inverse_is_an_involution(fault: Fault) -> Verdict {
-    exh_inverse_is_an_involution(fault).0
+fn neg_exh_inverse_is_an_involution(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_inverse_is_an_involution_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_inverse_is_an_involution(fault: Fault) -> Verdict {
-    prop_inverse_is_an_involution(fault).0
+fn neg_prop_inverse_is_an_involution(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_inverse_is_an_involution_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_inverse_is_an_involution(fault: Fault) -> Verdict {
-    fuz_inverse_is_an_involution(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_inverse_is_an_involution(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_inverse_is_an_involution_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_inverse_matches_fermat(fault: Fault) -> Verdict {
-    exh_inverse_matches_fermat(fault).0
+fn neg_exh_inverse_matches_fermat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_inverse_matches_fermat_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_inverse_matches_fermat(fault: Fault) -> Verdict {
-    prop_inverse_matches_fermat(fault).0
+fn neg_prop_inverse_matches_fermat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_inverse_matches_fermat_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_inverse_matches_fermat(fault: Fault) -> Verdict {
-    fuz_inverse_matches_fermat(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_inverse_matches_fermat(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_inverse_matches_fermat_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_zero_exponent(fault: Fault) -> Verdict {
-    exh_power_zero_exponent(fault).0
+fn neg_exh_power_zero_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_zero_exponent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_zero_exponent(fault: Fault) -> Verdict {
-    prop_power_zero_exponent(fault).0
+fn neg_prop_power_zero_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_zero_exponent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_zero_exponent(fault: Fault) -> Verdict {
-    fuz_power_zero_exponent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_zero_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_zero_exponent_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_first_exponent(fault: Fault) -> Verdict {
-    exh_power_first_exponent(fault).0
+fn neg_exh_power_first_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_first_exponent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_first_exponent(fault: Fault) -> Verdict {
-    prop_power_first_exponent(fault).0
+fn neg_prop_power_first_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_first_exponent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_first_exponent(fault: Fault) -> Verdict {
-    fuz_power_first_exponent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_first_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_first_exponent_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_of_zero(fault: Fault) -> Verdict {
-    exh_power_of_zero(fault).0
+fn neg_exh_power_of_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_of_zero_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_of_zero(fault: Fault) -> Verdict {
-    prop_power_of_zero(fault).0
+fn neg_prop_power_of_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_of_zero_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_of_zero(fault: Fault) -> Verdict {
-    fuz_power_of_zero(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_of_zero(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_of_zero_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_successor(fault: Fault) -> Verdict {
-    exh_power_successor(fault).0
+fn neg_exh_power_successor(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_successor_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_successor(fault: Fault) -> Verdict {
-    prop_power_successor(fault).0
+fn neg_prop_power_successor(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_successor_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_successor(fault: Fault) -> Verdict {
-    fuz_power_successor(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_successor(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_successor_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_group_order(fault: Fault) -> Verdict {
-    exh_power_group_order(fault).0
+fn neg_exh_power_group_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_group_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_group_order(fault: Fault) -> Verdict {
-    prop_power_group_order(fault).0
+fn neg_prop_power_group_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_group_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_group_order(fault: Fault) -> Verdict {
-    fuz_power_group_order(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_group_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_group_order_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_reduces_mod_group_order(fault: Fault) -> Verdict {
-    exh_power_reduces_mod_group_order(fault).0
+fn neg_exh_power_reduces_mod_group_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_reduces_mod_group_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_reduces_mod_group_order(fault: Fault) -> Verdict {
-    prop_power_reduces_mod_group_order(fault).0
+fn neg_prop_power_reduces_mod_group_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_reduces_mod_group_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_reduces_mod_group_order(fault: Fault) -> Verdict {
-    fuz_power_reduces_mod_group_order(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_reduces_mod_group_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_reduces_mod_group_order_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_doubles_exponent(fault: Fault) -> Verdict {
-    exh_power_doubles_exponent(fault).0
+fn neg_exh_power_doubles_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_doubles_exponent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_doubles_exponent(fault: Fault) -> Verdict {
-    prop_power_doubles_exponent(fault).0
+fn neg_prop_power_doubles_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_doubles_exponent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_doubles_exponent(fault: Fault) -> Verdict {
-    fuz_power_doubles_exponent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_doubles_exponent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_doubles_exponent_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_nonzero_for_nonzero_base(fault: Fault) -> Verdict {
-    exh_power_nonzero_for_nonzero_base(fault).0
+fn neg_exh_power_nonzero_for_nonzero_base(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_nonzero_for_nonzero_base_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_nonzero_for_nonzero_base(fault: Fault) -> Verdict {
-    prop_power_nonzero_for_nonzero_base(fault).0
+fn neg_prop_power_nonzero_for_nonzero_base(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_nonzero_for_nonzero_base_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_nonzero_for_nonzero_base(fault: Fault) -> Verdict {
-    fuz_power_nonzero_for_nonzero_base(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_nonzero_for_nonzero_base(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_nonzero_for_nonzero_base_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_frobenius_is_additive(fault: Fault) -> Verdict {
-    exh_power_frobenius_is_additive(fault).0
+fn neg_exh_power_frobenius_is_additive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_frobenius_is_additive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_frobenius_is_additive(fault: Fault) -> Verdict {
-    prop_power_frobenius_is_additive(fault).0
+fn neg_prop_power_frobenius_is_additive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_frobenius_is_additive_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_frobenius_is_additive(fault: Fault) -> Verdict {
-    fuz_power_frobenius_is_additive(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_frobenius_is_additive(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_frobenius_is_additive_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_power_cube_is_multiplicative(fault: Fault) -> Verdict {
-    exh_power_cube_is_multiplicative(fault).0
+fn neg_exh_power_cube_is_multiplicative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_power_cube_is_multiplicative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_power_cube_is_multiplicative(fault: Fault) -> Verdict {
-    prop_power_cube_is_multiplicative(fault).0
+fn neg_prop_power_cube_is_multiplicative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_power_cube_is_multiplicative_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_power_cube_is_multiplicative(fault: Fault) -> Verdict {
-    fuz_power_cube_is_multiplicative(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_power_cube_is_multiplicative(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_power_cube_is_multiplicative_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_generator_has_order_255(fault: Fault) -> Verdict {
-    exh_generator_has_order_255(fault).0
+fn neg_exh_generator_has_order_255(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_generator_has_order_255_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_generator_has_order_255(fault: Fault) -> Verdict {
-    prop_generator_has_order_255(fault).0
+fn neg_prop_generator_has_order_255(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_generator_has_order_255_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_generator_has_order_255(fault: Fault) -> Verdict {
-    fuz_generator_has_order_255(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_generator_has_order_255(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_generator_has_order_255_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_generator_powers_are_distinct(fault: Fault) -> Verdict {
-    exh_generator_powers_are_distinct(fault).0
+fn neg_exh_generator_powers_are_distinct(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_generator_powers_are_distinct_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_generator_powers_are_distinct(fault: Fault) -> Verdict {
-    prop_generator_powers_are_distinct(fault).0
+fn neg_prop_generator_powers_are_distinct(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_generator_powers_are_distinct_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_generator_powers_are_distinct(fault: Fault) -> Verdict {
-    fuz_generator_powers_are_distinct(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_generator_powers_are_distinct(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_generator_powers_are_distinct_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3624,323 +6934,323 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/add/or-for-xor", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("add_known_vector", neg_ex_add_known_vector), ("add_zero_left", neg_ex_add_zero_left), ("add_cancels", neg_ex_add_cancels)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 3] = [("add_known_vector", neg_ex_add_known_vector), ("add_zero_left", neg_ex_add_zero_left), ("add_cancels", neg_ex_add_cancels)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("add", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/add/wrapping-sub", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("add_known_vector", neg_ex_add_known_vector), ("add_zero_left", neg_ex_add_zero_left), ("add_cancels", neg_ex_add_cancels)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 3] = [("add_known_vector", neg_ex_add_known_vector), ("add_zero_left", neg_ex_add_zero_left), ("add_cancels", neg_ex_add_cancels)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("add", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/add/or-for-xor", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("add_matches_xor_model", neg_exh_add_matches_xor_model), ("add_self_inverse", neg_exh_add_self_inverse), ("add_zero_identity", neg_exh_add_zero_identity), ("add_commutative", neg_exh_add_commutative), ("add_associative", neg_exh_add_associative), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 9] = [("add_matches_xor_model", neg_exh_add_matches_xor_model), ("add_self_inverse", neg_exh_add_self_inverse), ("add_zero_identity", neg_exh_add_zero_identity), ("add_commutative", neg_exh_add_commutative), ("add_associative", neg_exh_add_associative), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/add/wrapping-sub", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("add_matches_xor_model", neg_exh_add_matches_xor_model), ("add_self_inverse", neg_exh_add_self_inverse), ("add_zero_identity", neg_exh_add_zero_identity), ("add_commutative", neg_exh_add_commutative), ("add_associative", neg_exh_add_associative), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 9] = [("add_matches_xor_model", neg_exh_add_matches_xor_model), ("add_self_inverse", neg_exh_add_self_inverse), ("add_zero_identity", neg_exh_add_zero_identity), ("add_commutative", neg_exh_add_commutative), ("add_associative", neg_exh_add_associative), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/add/or-for-xor", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("add_matches_xor_model", neg_prop_add_matches_xor_model), ("add_self_inverse", neg_prop_add_self_inverse), ("add_zero_identity", neg_prop_add_zero_identity), ("add_commutative", neg_prop_add_commutative), ("add_associative", neg_prop_add_associative), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 9] = [("add_matches_xor_model", neg_prop_add_matches_xor_model), ("add_self_inverse", neg_prop_add_self_inverse), ("add_zero_identity", neg_prop_add_zero_identity), ("add_commutative", neg_prop_add_commutative), ("add_associative", neg_prop_add_associative), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/add/wrapping-sub", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("add_matches_xor_model", neg_prop_add_matches_xor_model), ("add_self_inverse", neg_prop_add_self_inverse), ("add_zero_identity", neg_prop_add_zero_identity), ("add_commutative", neg_prop_add_commutative), ("add_associative", neg_prop_add_associative), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 9] = [("add_matches_xor_model", neg_prop_add_matches_xor_model), ("add_self_inverse", neg_prop_add_self_inverse), ("add_zero_identity", neg_prop_add_zero_identity), ("add_commutative", neg_prop_add_commutative), ("add_associative", neg_prop_add_associative), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/add/or-for-xor", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("add_matches_xor_model", neg_fuz_add_matches_xor_model), ("add_self_inverse", neg_fuz_add_self_inverse), ("add_zero_identity", neg_fuz_add_zero_identity), ("add_commutative", neg_fuz_add_commutative), ("add_associative", neg_fuz_add_associative), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 9] = [("add_matches_xor_model", neg_fuz_add_matches_xor_model), ("add_self_inverse", neg_fuz_add_self_inverse), ("add_zero_identity", neg_fuz_add_zero_identity), ("add_commutative", neg_fuz_add_commutative), ("add_associative", neg_fuz_add_associative), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/add/wrapping-sub", "negctl", "add", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 9] = [("add_matches_xor_model", neg_fuz_add_matches_xor_model), ("add_self_inverse", neg_fuz_add_self_inverse), ("add_zero_identity", neg_fuz_add_zero_identity), ("add_commutative", neg_fuz_add_commutative), ("add_associative", neg_fuz_add_associative), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive)];
-        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 9] = [("add_matches_xor_model", neg_fuz_add_matches_xor_model), ("add_self_inverse", neg_fuz_add_self_inverse), ("add_zero_identity", neg_fuz_add_zero_identity), ("add_commutative", neg_fuz_add_commutative), ("add_associative", neg_fuz_add_associative), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive)];
+        let caught: Vec<&str> = attacking("add", || runs.iter().find(|(_, f)| is_detected_member(&f("add", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/divide/missing-error", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("divide_one_by_pair", neg_ex_divide_one_by_pair), ("divide_zero_over_five", neg_ex_divide_zero_over_five), ("divide_known", neg_ex_divide_known), ("divide_by_zero", neg_ex_divide_by_zero), ("divide_zero_by_zero", neg_ex_divide_zero_by_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("divide_one_by_pair", neg_ex_divide_one_by_pair), ("divide_zero_over_five", neg_ex_divide_zero_over_five), ("divide_known", neg_ex_divide_known), ("divide_by_zero", neg_ex_divide_by_zero), ("divide_zero_by_zero", neg_ex_divide_zero_by_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("divide", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/divide/alt-poly", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("divide_one_by_pair", neg_ex_divide_one_by_pair), ("divide_zero_over_five", neg_ex_divide_zero_over_five), ("divide_known", neg_ex_divide_known), ("divide_by_zero", neg_ex_divide_by_zero), ("divide_zero_by_zero", neg_ex_divide_zero_by_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("divide_one_by_pair", neg_ex_divide_one_by_pair), ("divide_zero_over_five", neg_ex_divide_zero_over_five), ("divide_known", neg_ex_divide_known), ("divide_by_zero", neg_ex_divide_by_zero), ("divide_zero_by_zero", neg_ex_divide_zero_by_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("divide", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/divide/generator-shift", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("divide_one_by_pair", neg_ex_divide_one_by_pair), ("divide_zero_over_five", neg_ex_divide_zero_over_five), ("divide_known", neg_ex_divide_known), ("divide_by_zero", neg_ex_divide_by_zero), ("divide_zero_by_zero", neg_ex_divide_zero_by_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("divide_one_by_pair", neg_ex_divide_one_by_pair), ("divide_zero_over_five", neg_ex_divide_zero_over_five), ("divide_known", neg_ex_divide_known), ("divide_by_zero", neg_ex_divide_by_zero), ("divide_zero_by_zero", neg_ex_divide_zero_by_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("divide", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/divide/missing-error", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_exh_divide_by_zero_rejected), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_zero_numerator", neg_exh_divide_zero_numerator), ("divide_self_is_one", neg_exh_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_exh_divide_by_zero_rejected), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_zero_numerator", neg_exh_divide_zero_numerator), ("divide_self_is_one", neg_exh_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/divide/alt-poly", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_exh_divide_by_zero_rejected), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_zero_numerator", neg_exh_divide_zero_numerator), ("divide_self_is_one", neg_exh_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_exh_divide_by_zero_rejected), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_zero_numerator", neg_exh_divide_zero_numerator), ("divide_self_is_one", neg_exh_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/divide/generator-shift", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_exh_divide_by_zero_rejected), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_zero_numerator", neg_exh_divide_zero_numerator), ("divide_self_is_one", neg_exh_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_exh_divide_by_zero_rejected), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_zero_numerator", neg_exh_divide_zero_numerator), ("divide_self_is_one", neg_exh_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/divide/missing-error", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_prop_divide_by_zero_rejected), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_zero_numerator", neg_prop_divide_zero_numerator), ("divide_self_is_one", neg_prop_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_prop_divide_by_zero_rejected), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_zero_numerator", neg_prop_divide_zero_numerator), ("divide_self_is_one", neg_prop_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/divide/alt-poly", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_prop_divide_by_zero_rejected), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_zero_numerator", neg_prop_divide_zero_numerator), ("divide_self_is_one", neg_prop_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_prop_divide_by_zero_rejected), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_zero_numerator", neg_prop_divide_zero_numerator), ("divide_self_is_one", neg_prop_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/divide/generator-shift", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_prop_divide_by_zero_rejected), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_zero_numerator", neg_prop_divide_zero_numerator), ("divide_self_is_one", neg_prop_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_prop_divide_by_zero_rejected), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_zero_numerator", neg_prop_divide_zero_numerator), ("divide_self_is_one", neg_prop_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/divide/missing-error", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_fuz_divide_by_zero_rejected), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_zero_numerator", neg_fuz_divide_zero_numerator), ("divide_self_is_one", neg_fuz_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_fuz_divide_by_zero_rejected), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_zero_numerator", neg_fuz_divide_zero_numerator), ("divide_self_is_one", neg_fuz_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/divide/alt-poly", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_fuz_divide_by_zero_rejected), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_zero_numerator", neg_fuz_divide_zero_numerator), ("divide_self_is_one", neg_fuz_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_fuz_divide_by_zero_rejected), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_zero_numerator", neg_fuz_divide_zero_numerator), ("divide_self_is_one", neg_fuz_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/divide/generator-shift", "negctl", "divide", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("divide_by_zero_rejected", neg_fuz_divide_by_zero_rejected), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_zero_numerator", neg_fuz_divide_zero_numerator), ("divide_self_is_one", neg_fuz_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero)];
-        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 6] = [("divide_by_zero_rejected", neg_fuz_divide_by_zero_rejected), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_zero_numerator", neg_fuz_divide_zero_numerator), ("divide_self_is_one", neg_fuz_divide_self_is_one), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero)];
+        let caught: Vec<&str> = attacking("divide", || runs.iter().find(|(_, f)| is_detected_member(&f("divide", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/inverse/missing-error", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("inverse_pair", neg_ex_inverse_pair), ("inverse_of_one", neg_ex_inverse_of_one), ("inverse_of_generator", neg_ex_inverse_of_generator), ("inverse_of_top", neg_ex_inverse_of_top), ("inverse_of_zero", neg_ex_inverse_of_zero)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("inverse_pair", neg_ex_inverse_pair), ("inverse_of_one", neg_ex_inverse_of_one), ("inverse_of_generator", neg_ex_inverse_of_generator), ("inverse_of_top", neg_ex_inverse_of_top), ("inverse_of_zero", neg_ex_inverse_of_zero)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("inverse", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/inverse/alt-poly", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("inverse_pair", neg_ex_inverse_pair), ("inverse_of_one", neg_ex_inverse_of_one), ("inverse_of_generator", neg_ex_inverse_of_generator), ("inverse_of_top", neg_ex_inverse_of_top), ("inverse_of_zero", neg_ex_inverse_of_zero)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("inverse_pair", neg_ex_inverse_pair), ("inverse_of_one", neg_ex_inverse_of_one), ("inverse_of_generator", neg_ex_inverse_of_generator), ("inverse_of_top", neg_ex_inverse_of_top), ("inverse_of_zero", neg_ex_inverse_of_zero)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("inverse", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/inverse/generator-shift", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("inverse_pair", neg_ex_inverse_pair), ("inverse_of_one", neg_ex_inverse_of_one), ("inverse_of_generator", neg_ex_inverse_of_generator), ("inverse_of_top", neg_ex_inverse_of_top), ("inverse_of_zero", neg_ex_inverse_of_zero)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("inverse_pair", neg_ex_inverse_pair), ("inverse_of_one", neg_ex_inverse_of_one), ("inverse_of_generator", neg_ex_inverse_of_generator), ("inverse_of_top", neg_ex_inverse_of_top), ("inverse_of_zero", neg_ex_inverse_of_zero)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("inverse", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/inverse/missing-error", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_exh_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_exh_inverse_is_an_involution), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_exh_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_exh_inverse_is_an_involution), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/inverse/alt-poly", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_exh_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_exh_inverse_is_an_involution), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_exh_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_exh_inverse_is_an_involution), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/inverse/generator-shift", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_exh_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_exh_inverse_is_an_involution), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_exh_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_exh_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_exh_inverse_is_an_involution), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/inverse/missing-error", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_prop_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_prop_inverse_is_an_involution), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_prop_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_prop_inverse_is_an_involution), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/inverse/alt-poly", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_prop_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_prop_inverse_is_an_involution), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_prop_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_prop_inverse_is_an_involution), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/inverse/generator-shift", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_prop_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_prop_inverse_is_an_involution), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_prop_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_prop_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_prop_inverse_is_an_involution), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/inverse/missing-error", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_fuz_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_fuz_inverse_is_an_involution), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_fuz_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_fuz_inverse_is_an_involution), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/inverse/alt-poly", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_fuz_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_fuz_inverse_is_an_involution), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_fuz_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_fuz_inverse_is_an_involution), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/inverse/generator-shift", "negctl", "inverse", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_fuz_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_fuz_inverse_is_an_involution), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat)];
-        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("inverse_total_and_rejects_zero", neg_fuz_inverse_total_and_rejects_zero), ("inverse_matches_peasant_model", neg_fuz_inverse_matches_peasant_model), ("inverse_is_an_involution", neg_fuz_inverse_is_an_involution), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat)];
+        let caught: Vec<&str> = attacking("inverse", || runs.iter().find(|(_, f)| is_detected_member(&f("inverse", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "mul-as-add".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/multiply/mul-as-add", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("multiply_zero", neg_ex_multiply_zero), ("multiply_zero_right", neg_ex_multiply_zero_right), ("multiply_one", neg_ex_multiply_one), ("multiply_small", neg_ex_multiply_small), ("multiply_first_reduction", neg_ex_multiply_first_reduction), ("multiply_inverse_pair", neg_ex_multiply_inverse_pair), ("multiply_not_the_aes_pair", neg_ex_multiply_not_the_aes_pair), ("multiply_not_the_aes_vector", neg_ex_multiply_not_the_aes_vector), ("multiply_top", neg_ex_multiply_top), ("multiply_squares", neg_ex_multiply_squares)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("multiply_zero", neg_ex_multiply_zero), ("multiply_zero_right", neg_ex_multiply_zero_right), ("multiply_one", neg_ex_multiply_one), ("multiply_small", neg_ex_multiply_small), ("multiply_first_reduction", neg_ex_multiply_first_reduction), ("multiply_inverse_pair", neg_ex_multiply_inverse_pair), ("multiply_not_the_aes_pair", neg_ex_multiply_not_the_aes_pair), ("multiply_not_the_aes_vector", neg_ex_multiply_not_the_aes_vector), ("multiply_top", neg_ex_multiply_top), ("multiply_squares", neg_ex_multiply_squares)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("multiply", Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "mul-as-add")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/multiply/alt-poly", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("multiply_zero", neg_ex_multiply_zero), ("multiply_zero_right", neg_ex_multiply_zero_right), ("multiply_one", neg_ex_multiply_one), ("multiply_small", neg_ex_multiply_small), ("multiply_first_reduction", neg_ex_multiply_first_reduction), ("multiply_inverse_pair", neg_ex_multiply_inverse_pair), ("multiply_not_the_aes_pair", neg_ex_multiply_not_the_aes_pair), ("multiply_not_the_aes_vector", neg_ex_multiply_not_the_aes_vector), ("multiply_top", neg_ex_multiply_top), ("multiply_squares", neg_ex_multiply_squares)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("multiply_zero", neg_ex_multiply_zero), ("multiply_zero_right", neg_ex_multiply_zero_right), ("multiply_one", neg_ex_multiply_one), ("multiply_small", neg_ex_multiply_small), ("multiply_first_reduction", neg_ex_multiply_first_reduction), ("multiply_inverse_pair", neg_ex_multiply_inverse_pair), ("multiply_not_the_aes_pair", neg_ex_multiply_not_the_aes_pair), ("multiply_not_the_aes_vector", neg_ex_multiply_not_the_aes_vector), ("multiply_top", neg_ex_multiply_top), ("multiply_squares", neg_ex_multiply_squares)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("multiply", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/multiply/generator-shift", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("multiply_zero", neg_ex_multiply_zero), ("multiply_zero_right", neg_ex_multiply_zero_right), ("multiply_one", neg_ex_multiply_one), ("multiply_small", neg_ex_multiply_small), ("multiply_first_reduction", neg_ex_multiply_first_reduction), ("multiply_inverse_pair", neg_ex_multiply_inverse_pair), ("multiply_not_the_aes_pair", neg_ex_multiply_not_the_aes_pair), ("multiply_not_the_aes_vector", neg_ex_multiply_not_the_aes_vector), ("multiply_top", neg_ex_multiply_top), ("multiply_squares", neg_ex_multiply_squares)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("multiply_zero", neg_ex_multiply_zero), ("multiply_zero_right", neg_ex_multiply_zero_right), ("multiply_one", neg_ex_multiply_one), ("multiply_small", neg_ex_multiply_small), ("multiply_first_reduction", neg_ex_multiply_first_reduction), ("multiply_inverse_pair", neg_ex_multiply_inverse_pair), ("multiply_not_the_aes_pair", neg_ex_multiply_not_the_aes_pair), ("multiply_not_the_aes_vector", neg_ex_multiply_not_the_aes_vector), ("multiply_top", neg_ex_multiply_top), ("multiply_squares", neg_ex_multiply_squares)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("multiply", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "mul-as-add".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/multiply/mul-as-add", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_exh_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_exh_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_exh_multiply_one_identity), ("multiply_zero_absorbs", neg_exh_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_exh_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_exh_multiply_has_no_zero_divisors), ("multiply_commutative", neg_exh_multiply_commutative), ("multiply_associative", neg_exh_multiply_associative), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_exh_power_successor), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_exh_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_exh_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_exh_multiply_one_identity), ("multiply_zero_absorbs", neg_exh_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_exh_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_exh_multiply_has_no_zero_divisors), ("multiply_commutative", neg_exh_multiply_commutative), ("multiply_associative", neg_exh_multiply_associative), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_exh_power_successor), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "mul-as-add")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/multiply/alt-poly", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_exh_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_exh_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_exh_multiply_one_identity), ("multiply_zero_absorbs", neg_exh_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_exh_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_exh_multiply_has_no_zero_divisors), ("multiply_commutative", neg_exh_multiply_commutative), ("multiply_associative", neg_exh_multiply_associative), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_exh_power_successor), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_exh_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_exh_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_exh_multiply_one_identity), ("multiply_zero_absorbs", neg_exh_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_exh_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_exh_multiply_has_no_zero_divisors), ("multiply_commutative", neg_exh_multiply_commutative), ("multiply_associative", neg_exh_multiply_associative), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_exh_power_successor), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/multiply/generator-shift", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_exh_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_exh_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_exh_multiply_one_identity), ("multiply_zero_absorbs", neg_exh_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_exh_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_exh_multiply_has_no_zero_divisors), ("multiply_commutative", neg_exh_multiply_commutative), ("multiply_associative", neg_exh_multiply_associative), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_exh_power_successor), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_exh_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_exh_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_exh_multiply_one_identity), ("multiply_zero_absorbs", neg_exh_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_exh_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_exh_multiply_has_no_zero_divisors), ("multiply_commutative", neg_exh_multiply_commutative), ("multiply_associative", neg_exh_multiply_associative), ("multiply_distributes_over_add", neg_exh_multiply_distributes_over_add), ("divide_undoes_multiply", neg_exh_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_exh_power_successor), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "mul-as-add".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/multiply/mul-as-add", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_prop_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_prop_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_prop_multiply_one_identity), ("multiply_zero_absorbs", neg_prop_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_prop_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_prop_multiply_has_no_zero_divisors), ("multiply_commutative", neg_prop_multiply_commutative), ("multiply_associative", neg_prop_multiply_associative), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_prop_power_successor), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_prop_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_prop_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_prop_multiply_one_identity), ("multiply_zero_absorbs", neg_prop_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_prop_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_prop_multiply_has_no_zero_divisors), ("multiply_commutative", neg_prop_multiply_commutative), ("multiply_associative", neg_prop_multiply_associative), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_prop_power_successor), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "mul-as-add")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/multiply/alt-poly", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_prop_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_prop_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_prop_multiply_one_identity), ("multiply_zero_absorbs", neg_prop_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_prop_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_prop_multiply_has_no_zero_divisors), ("multiply_commutative", neg_prop_multiply_commutative), ("multiply_associative", neg_prop_multiply_associative), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_prop_power_successor), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_prop_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_prop_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_prop_multiply_one_identity), ("multiply_zero_absorbs", neg_prop_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_prop_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_prop_multiply_has_no_zero_divisors), ("multiply_commutative", neg_prop_multiply_commutative), ("multiply_associative", neg_prop_multiply_associative), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_prop_power_successor), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/multiply/generator-shift", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_prop_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_prop_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_prop_multiply_one_identity), ("multiply_zero_absorbs", neg_prop_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_prop_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_prop_multiply_has_no_zero_divisors), ("multiply_commutative", neg_prop_multiply_commutative), ("multiply_associative", neg_prop_multiply_associative), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_prop_power_successor), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_prop_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_prop_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_prop_multiply_one_identity), ("multiply_zero_absorbs", neg_prop_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_prop_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_prop_multiply_has_no_zero_divisors), ("multiply_commutative", neg_prop_multiply_commutative), ("multiply_associative", neg_prop_multiply_associative), ("multiply_distributes_over_add", neg_prop_multiply_distributes_over_add), ("divide_undoes_multiply", neg_prop_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_prop_power_successor), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "mul-as-add".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/multiply/mul-as-add", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_fuz_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_fuz_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_fuz_multiply_one_identity), ("multiply_zero_absorbs", neg_fuz_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_fuz_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_fuz_multiply_has_no_zero_divisors), ("multiply_commutative", neg_fuz_multiply_commutative), ("multiply_associative", neg_fuz_multiply_associative), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_fuz_power_successor), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_fuz_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_fuz_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_fuz_multiply_one_identity), ("multiply_zero_absorbs", neg_fuz_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_fuz_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_fuz_multiply_has_no_zero_divisors), ("multiply_commutative", neg_fuz_multiply_commutative), ("multiply_associative", neg_fuz_multiply_associative), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_fuz_power_successor), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::MulAsAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "mul-as-add")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/multiply/alt-poly", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_fuz_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_fuz_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_fuz_multiply_one_identity), ("multiply_zero_absorbs", neg_fuz_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_fuz_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_fuz_multiply_has_no_zero_divisors), ("multiply_commutative", neg_fuz_multiply_commutative), ("multiply_associative", neg_fuz_multiply_associative), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_fuz_power_successor), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_fuz_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_fuz_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_fuz_multiply_one_identity), ("multiply_zero_absorbs", neg_fuz_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_fuz_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_fuz_multiply_has_no_zero_divisors), ("multiply_commutative", neg_fuz_multiply_commutative), ("multiply_associative", neg_fuz_multiply_associative), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_fuz_power_successor), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/multiply/generator-shift", "negctl", "multiply", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("multiply_matches_peasant_model", neg_fuz_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_fuz_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_fuz_multiply_one_identity), ("multiply_zero_absorbs", neg_fuz_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_fuz_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_fuz_multiply_has_no_zero_divisors), ("multiply_commutative", neg_fuz_multiply_commutative), ("multiply_associative", neg_fuz_multiply_associative), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_fuz_power_successor), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative)];
-        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("multiply_matches_peasant_model", neg_fuz_multiply_matches_peasant_model), ("multiply_by_generator_is_xtime", neg_fuz_multiply_by_generator_is_xtime), ("multiply_one_identity", neg_fuz_multiply_one_identity), ("multiply_zero_absorbs", neg_fuz_multiply_zero_absorbs), ("multiply_by_model_inverse_is_one", neg_fuz_multiply_by_model_inverse_is_one), ("multiply_has_no_zero_divisors", neg_fuz_multiply_has_no_zero_divisors), ("multiply_commutative", neg_fuz_multiply_commutative), ("multiply_associative", neg_fuz_multiply_associative), ("multiply_distributes_over_add", neg_fuz_multiply_distributes_over_add), ("divide_undoes_multiply", neg_fuz_divide_undoes_multiply), ("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("power_successor", neg_fuz_power_successor), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative)];
+        let caught: Vec<&str> = attacking("multiply", || runs.iter().find(|(_, f)| is_detected_member(&f("multiply", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/power/alt-poly", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("power_first_reduction", neg_ex_power_first_reduction), ("power_after_reduction", neg_ex_power_after_reduction), ("power_generator_order", neg_ex_power_generator_order), ("power_generator_inverse", neg_ex_power_generator_inverse), ("power_zero_zero", neg_ex_power_zero_zero), ("power_zero_positive", neg_ex_power_zero_positive), ("power_exponent_zero", neg_ex_power_exponent_zero), ("power_u32_max_exponent", neg_ex_power_u32_max_exponent), ("power_u32_max_minus_one", neg_ex_power_u32_max_minus_one), ("power_cube_of_three", neg_ex_power_cube_of_three)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("power_first_reduction", neg_ex_power_first_reduction), ("power_after_reduction", neg_ex_power_after_reduction), ("power_generator_order", neg_ex_power_generator_order), ("power_generator_inverse", neg_ex_power_generator_inverse), ("power_zero_zero", neg_ex_power_zero_zero), ("power_zero_positive", neg_ex_power_zero_positive), ("power_exponent_zero", neg_ex_power_exponent_zero), ("power_u32_max_exponent", neg_ex_power_u32_max_exponent), ("power_u32_max_minus_one", neg_ex_power_u32_max_minus_one), ("power_cube_of_three", neg_ex_power_cube_of_three)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("power", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/power/generator-shift", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("power_first_reduction", neg_ex_power_first_reduction), ("power_after_reduction", neg_ex_power_after_reduction), ("power_generator_order", neg_ex_power_generator_order), ("power_generator_inverse", neg_ex_power_generator_inverse), ("power_zero_zero", neg_ex_power_zero_zero), ("power_zero_positive", neg_ex_power_zero_positive), ("power_exponent_zero", neg_ex_power_exponent_zero), ("power_u32_max_exponent", neg_ex_power_u32_max_exponent), ("power_u32_max_minus_one", neg_ex_power_u32_max_minus_one), ("power_cube_of_three", neg_ex_power_cube_of_three)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("power_first_reduction", neg_ex_power_first_reduction), ("power_after_reduction", neg_ex_power_after_reduction), ("power_generator_order", neg_ex_power_generator_order), ("power_generator_inverse", neg_ex_power_generator_inverse), ("power_zero_zero", neg_ex_power_zero_zero), ("power_zero_positive", neg_ex_power_zero_positive), ("power_exponent_zero", neg_ex_power_exponent_zero), ("power_u32_max_exponent", neg_ex_power_u32_max_exponent), ("power_u32_max_minus_one", neg_ex_power_u32_max_minus_one), ("power_cube_of_three", neg_ex_power_cube_of_three)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("power", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "exp-mod-256".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/power/exp-mod-256", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 10] = [("power_first_reduction", neg_ex_power_first_reduction), ("power_after_reduction", neg_ex_power_after_reduction), ("power_generator_order", neg_ex_power_generator_order), ("power_generator_inverse", neg_ex_power_generator_inverse), ("power_zero_zero", neg_ex_power_zero_zero), ("power_zero_positive", neg_ex_power_zero_positive), ("power_exponent_zero", neg_ex_power_exponent_zero), ("power_u32_max_exponent", neg_ex_power_u32_max_exponent), ("power_u32_max_minus_one", neg_ex_power_u32_max_minus_one), ("power_cube_of_three", neg_ex_power_cube_of_three)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 10] = [("power_first_reduction", neg_ex_power_first_reduction), ("power_after_reduction", neg_ex_power_after_reduction), ("power_generator_order", neg_ex_power_generator_order), ("power_generator_inverse", neg_ex_power_generator_inverse), ("power_zero_zero", neg_ex_power_zero_zero), ("power_zero_positive", neg_ex_power_zero_positive), ("power_exponent_zero", neg_ex_power_exponent_zero), ("power_u32_max_exponent", neg_ex_power_u32_max_exponent), ("power_u32_max_minus_one", neg_ex_power_u32_max_minus_one), ("power_cube_of_three", neg_ex_power_cube_of_three)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("power", Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "exp-mod-256")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/power/alt-poly", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat), ("power_zero_exponent", neg_exh_power_zero_exponent), ("power_first_exponent", neg_exh_power_first_exponent), ("power_of_zero", neg_exh_power_of_zero), ("power_successor", neg_exh_power_successor), ("power_group_order", neg_exh_power_group_order), ("power_reduces_mod_group_order", neg_exh_power_reduces_mod_group_order), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_exh_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative), ("generator_has_order_255", neg_exh_generator_has_order_255), ("generator_powers_are_distinct", neg_exh_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat), ("power_zero_exponent", neg_exh_power_zero_exponent), ("power_first_exponent", neg_exh_power_first_exponent), ("power_of_zero", neg_exh_power_of_zero), ("power_successor", neg_exh_power_successor), ("power_group_order", neg_exh_power_group_order), ("power_reduces_mod_group_order", neg_exh_power_reduces_mod_group_order), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_exh_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative), ("generator_has_order_255", neg_exh_generator_has_order_255), ("generator_powers_are_distinct", neg_exh_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/power/generator-shift", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat), ("power_zero_exponent", neg_exh_power_zero_exponent), ("power_first_exponent", neg_exh_power_first_exponent), ("power_of_zero", neg_exh_power_of_zero), ("power_successor", neg_exh_power_successor), ("power_group_order", neg_exh_power_group_order), ("power_reduces_mod_group_order", neg_exh_power_reduces_mod_group_order), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_exh_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative), ("generator_has_order_255", neg_exh_generator_has_order_255), ("generator_powers_are_distinct", neg_exh_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat), ("power_zero_exponent", neg_exh_power_zero_exponent), ("power_first_exponent", neg_exh_power_first_exponent), ("power_of_zero", neg_exh_power_of_zero), ("power_successor", neg_exh_power_successor), ("power_group_order", neg_exh_power_group_order), ("power_reduces_mod_group_order", neg_exh_power_reduces_mod_group_order), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_exh_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative), ("generator_has_order_255", neg_exh_generator_has_order_255), ("generator_powers_are_distinct", neg_exh_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "exp-mod-256".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/power/exp-mod-256", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat), ("power_zero_exponent", neg_exh_power_zero_exponent), ("power_first_exponent", neg_exh_power_first_exponent), ("power_of_zero", neg_exh_power_of_zero), ("power_successor", neg_exh_power_successor), ("power_group_order", neg_exh_power_group_order), ("power_reduces_mod_group_order", neg_exh_power_reduces_mod_group_order), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_exh_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative), ("generator_has_order_255", neg_exh_generator_has_order_255), ("generator_powers_are_distinct", neg_exh_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_exh_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_exh_inverse_matches_fermat), ("power_zero_exponent", neg_exh_power_zero_exponent), ("power_first_exponent", neg_exh_power_first_exponent), ("power_of_zero", neg_exh_power_of_zero), ("power_successor", neg_exh_power_successor), ("power_group_order", neg_exh_power_group_order), ("power_reduces_mod_group_order", neg_exh_power_reduces_mod_group_order), ("power_doubles_exponent", neg_exh_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_exh_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_exh_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_exh_power_cube_is_multiplicative), ("generator_has_order_255", neg_exh_generator_has_order_255), ("generator_powers_are_distinct", neg_exh_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "exp-mod-256")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/power/alt-poly", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat), ("power_zero_exponent", neg_prop_power_zero_exponent), ("power_first_exponent", neg_prop_power_first_exponent), ("power_of_zero", neg_prop_power_of_zero), ("power_successor", neg_prop_power_successor), ("power_group_order", neg_prop_power_group_order), ("power_reduces_mod_group_order", neg_prop_power_reduces_mod_group_order), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_prop_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative), ("generator_has_order_255", neg_prop_generator_has_order_255), ("generator_powers_are_distinct", neg_prop_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat), ("power_zero_exponent", neg_prop_power_zero_exponent), ("power_first_exponent", neg_prop_power_first_exponent), ("power_of_zero", neg_prop_power_of_zero), ("power_successor", neg_prop_power_successor), ("power_group_order", neg_prop_power_group_order), ("power_reduces_mod_group_order", neg_prop_power_reduces_mod_group_order), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_prop_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative), ("generator_has_order_255", neg_prop_generator_has_order_255), ("generator_powers_are_distinct", neg_prop_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/power/generator-shift", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat), ("power_zero_exponent", neg_prop_power_zero_exponent), ("power_first_exponent", neg_prop_power_first_exponent), ("power_of_zero", neg_prop_power_of_zero), ("power_successor", neg_prop_power_successor), ("power_group_order", neg_prop_power_group_order), ("power_reduces_mod_group_order", neg_prop_power_reduces_mod_group_order), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_prop_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative), ("generator_has_order_255", neg_prop_generator_has_order_255), ("generator_powers_are_distinct", neg_prop_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat), ("power_zero_exponent", neg_prop_power_zero_exponent), ("power_first_exponent", neg_prop_power_first_exponent), ("power_of_zero", neg_prop_power_of_zero), ("power_successor", neg_prop_power_successor), ("power_group_order", neg_prop_power_group_order), ("power_reduces_mod_group_order", neg_prop_power_reduces_mod_group_order), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_prop_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative), ("generator_has_order_255", neg_prop_generator_has_order_255), ("generator_powers_are_distinct", neg_prop_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "exp-mod-256".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/power/exp-mod-256", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat), ("power_zero_exponent", neg_prop_power_zero_exponent), ("power_first_exponent", neg_prop_power_first_exponent), ("power_of_zero", neg_prop_power_of_zero), ("power_successor", neg_prop_power_successor), ("power_group_order", neg_prop_power_group_order), ("power_reduces_mod_group_order", neg_prop_power_reduces_mod_group_order), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_prop_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative), ("generator_has_order_255", neg_prop_generator_has_order_255), ("generator_powers_are_distinct", neg_prop_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_prop_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_prop_inverse_matches_fermat), ("power_zero_exponent", neg_prop_power_zero_exponent), ("power_first_exponent", neg_prop_power_first_exponent), ("power_of_zero", neg_prop_power_of_zero), ("power_successor", neg_prop_power_successor), ("power_group_order", neg_prop_power_group_order), ("power_reduces_mod_group_order", neg_prop_power_reduces_mod_group_order), ("power_doubles_exponent", neg_prop_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_prop_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_prop_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_prop_power_cube_is_multiplicative), ("generator_has_order_255", neg_prop_generator_has_order_255), ("generator_powers_are_distinct", neg_prop_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "exp-mod-256")
     });
     reg(&mut suite, Meta { fault: "alt-poly".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/power/alt-poly", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat), ("power_zero_exponent", neg_fuz_power_zero_exponent), ("power_first_exponent", neg_fuz_power_first_exponent), ("power_of_zero", neg_fuz_power_of_zero), ("power_successor", neg_fuz_power_successor), ("power_group_order", neg_fuz_power_group_order), ("power_reduces_mod_group_order", neg_fuz_power_reduces_mod_group_order), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_fuz_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative), ("generator_has_order_255", neg_fuz_generator_has_order_255), ("generator_powers_are_distinct", neg_fuz_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat), ("power_zero_exponent", neg_fuz_power_zero_exponent), ("power_first_exponent", neg_fuz_power_first_exponent), ("power_of_zero", neg_fuz_power_of_zero), ("power_successor", neg_fuz_power_successor), ("power_group_order", neg_fuz_power_group_order), ("power_reduces_mod_group_order", neg_fuz_power_reduces_mod_group_order), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_fuz_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative), ("generator_has_order_255", neg_fuz_generator_has_order_255), ("generator_powers_are_distinct", neg_fuz_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::AltPoly))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "alt-poly")
     });
     reg(&mut suite, Meta { fault: "generator-shift".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/power/generator-shift", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat), ("power_zero_exponent", neg_fuz_power_zero_exponent), ("power_first_exponent", neg_fuz_power_first_exponent), ("power_of_zero", neg_fuz_power_of_zero), ("power_successor", neg_fuz_power_successor), ("power_group_order", neg_fuz_power_group_order), ("power_reduces_mod_group_order", neg_fuz_power_reduces_mod_group_order), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_fuz_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative), ("generator_has_order_255", neg_fuz_generator_has_order_255), ("generator_powers_are_distinct", neg_fuz_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat), ("power_zero_exponent", neg_fuz_power_zero_exponent), ("power_first_exponent", neg_fuz_power_first_exponent), ("power_of_zero", neg_fuz_power_of_zero), ("power_successor", neg_fuz_power_successor), ("power_group_order", neg_fuz_power_group_order), ("power_reduces_mod_group_order", neg_fuz_power_reduces_mod_group_order), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_fuz_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative), ("generator_has_order_255", neg_fuz_generator_has_order_255), ("generator_powers_are_distinct", neg_fuz_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::GeneratorShift))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "generator-shift")
     });
     reg(&mut suite, Meta { fault: "exp-mod-256".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/power/exp-mod-256", "negctl", "power", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 14] = [("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat), ("power_zero_exponent", neg_fuz_power_zero_exponent), ("power_first_exponent", neg_fuz_power_first_exponent), ("power_of_zero", neg_fuz_power_of_zero), ("power_successor", neg_fuz_power_successor), ("power_group_order", neg_fuz_power_group_order), ("power_reduces_mod_group_order", neg_fuz_power_reduces_mod_group_order), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_fuz_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative), ("generator_has_order_255", neg_fuz_generator_has_order_255), ("generator_powers_are_distinct", neg_fuz_generator_powers_are_distinct)];
-        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 14] = [("divide_is_multiply_by_fermat_inverse", neg_fuz_divide_is_multiply_by_fermat_inverse), ("inverse_matches_fermat", neg_fuz_inverse_matches_fermat), ("power_zero_exponent", neg_fuz_power_zero_exponent), ("power_first_exponent", neg_fuz_power_first_exponent), ("power_of_zero", neg_fuz_power_of_zero), ("power_successor", neg_fuz_power_successor), ("power_group_order", neg_fuz_power_group_order), ("power_reduces_mod_group_order", neg_fuz_power_reduces_mod_group_order), ("power_doubles_exponent", neg_fuz_power_doubles_exponent), ("power_nonzero_for_nonzero_base", neg_fuz_power_nonzero_for_nonzero_base), ("power_frobenius_is_additive", neg_fuz_power_frobenius_is_additive), ("power_cube_is_multiplicative", neg_fuz_power_cube_is_multiplicative), ("generator_has_order_255", neg_fuz_generator_has_order_255), ("generator_powers_are_distinct", neg_fuz_generator_powers_are_distinct)];
+        let caught: Vec<&str> = attacking("power", || runs.iter().find(|(_, f)| is_detected_member(&f("power", Fault::ExpMod256))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "exp-mod-256")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/subtract/or-for-xor", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("subtract_known_vector", neg_ex_subtract_known_vector), ("subtract_equals_add_at_top", neg_ex_subtract_equals_add_at_top)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 2] = [("subtract_known_vector", neg_ex_subtract_known_vector), ("subtract_equals_add_at_top", neg_ex_subtract_equals_add_at_top)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("subtract", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "example".into(), ..Meta::new("warrant/gf256/negctl/example/subtract/wrapping-sub", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("subtract_known_vector", neg_ex_subtract_known_vector), ("subtract_equals_add_at_top", neg_ex_subtract_equals_add_at_top)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 2] = [("subtract_known_vector", neg_ex_subtract_known_vector), ("subtract_equals_add_at_top", neg_ex_subtract_equals_add_at_top)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("subtract", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/subtract/or-for-xor", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("subtract_matches_xor_model", neg_exh_subtract_matches_xor_model), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("subtract_matches_xor_model", neg_exh_subtract_matches_xor_model), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected_member(&f("subtract", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "exhaustive".into(), ..Meta::new("warrant/gf256/negctl/exhaustive/subtract/wrapping-sub", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("subtract_matches_xor_model", neg_exh_subtract_matches_xor_model), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("subtract_matches_xor_model", neg_exh_subtract_matches_xor_model), ("subtract_equals_add", neg_exh_subtract_equals_add), ("subtract_undoes_add", neg_exh_subtract_undoes_add)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected_member(&f("subtract", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/subtract/or-for-xor", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("subtract_matches_xor_model", neg_prop_subtract_matches_xor_model), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("subtract_matches_xor_model", neg_prop_subtract_matches_xor_model), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected_member(&f("subtract", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "property".into(), ..Meta::new("warrant/gf256/negctl/property/subtract/wrapping-sub", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("subtract_matches_xor_model", neg_prop_subtract_matches_xor_model), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("subtract_matches_xor_model", neg_prop_subtract_matches_xor_model), ("subtract_equals_add", neg_prop_subtract_equals_add), ("subtract_undoes_add", neg_prop_subtract_undoes_add)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected_member(&f("subtract", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     reg(&mut suite, Meta { fault: "or-for-xor".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/subtract/or-for-xor", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("subtract_matches_xor_model", neg_fuz_subtract_matches_xor_model), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("subtract_matches_xor_model", neg_fuz_subtract_matches_xor_model), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected_member(&f("subtract", Fault::OrForXor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "or-for-xor")
     });
     reg(&mut suite, Meta { fault: "wrapping-sub".into(), target: "fuzz".into(), ..Meta::new("warrant/gf256/negctl/fuzz/subtract/wrapping-sub", "negctl", "subtract", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("subtract_matches_xor_model", neg_fuz_subtract_matches_xor_model), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add)];
-        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("subtract_matches_xor_model", neg_fuz_subtract_matches_xor_model), ("subtract_equals_add", neg_fuz_subtract_equals_add), ("subtract_undoes_add", neg_fuz_subtract_undoes_add)];
+        let caught: Vec<&str> = attacking("subtract", || runs.iter().find(|(_, f)| is_detected_member(&f("subtract", Fault::WrappingSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrapping-sub")
     });
     suite

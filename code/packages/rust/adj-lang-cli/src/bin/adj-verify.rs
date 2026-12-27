@@ -38,8 +38,18 @@
 //!   "queries": [ {"query":"...", "proofs":[ {"steps":[ ... ]} ]} ] }
 //! ```
 //!
-//! Exit status is **1 when anything failed**, so this composes into CI as a gate
-//! rather than as something a human has to read.
+//! Exit status is **1 unless everything the program asks for was re-checked and
+//! held**, so this composes into CI as a gate rather than as something a human
+//! has to read. It fails closed (§E.5.1): a run that checked nothing, or a
+//! program using a construct this tool does not re-check (listed in
+//! `unchecked`), is not `verified`.
+//!
+//! # It is not independent of the engine
+//!
+//! The program is parsed, lowered, searched and computed by the same crates the
+//! CLI used. A bug in lowering, resolution or `compute` is reproduced here, not
+//! caught. What this tool does catch is a step that does not follow from the
+//! clause it names, and a quote that is not in its pinned source.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -47,16 +57,20 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, decide, ImportLimits};
 use adj_lang_cli::{contains_var, esc, payload, query_echo, FsProvider};
 use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
+use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
-    enumerate_all, recheck_narrowings, verify_derived, verify_proof, ComputationFailure,
-    ComputationStatus, ContentHash, DerivedVerification, LogicFailure, LogicStatus, NarrowingCheck,
-    Proof, QuoteMiss, QuoteStatus, SnapshotStore, StepVerification, TraceVerification,
-    UnverifiedReason,
+    enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
+    verify_quote, ComputationFailure, ComputationStatus, ContentHash, ContextOrder,
+    DerivedVerification, EvidenceGroup, GovernStatus, KnowledgeBase, LogicFailure, LogicStatus,
+    LrAggregateWarning, NarrowingCheck, Proof, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore,
+    StepVerification, TraceVerification, UnverifiedReason,
 };
 
 const SPEC: &str = r#"{
@@ -100,6 +114,9 @@ struct DirSnapshots {
     /// a cheap offline check. The step count comes from the `.adj` program, so
     /// that multiplier is chosen by whoever wrote the input.
     cache: RefCell<HashMap<String, Option<Vec<u8>>>>,
+    /// The same documents as validated text, shared rather than copied: every
+    /// audited fact reads one.
+    texts: RefCell<HashMap<String, Option<Arc<str>>>>,
 }
 
 /// Largest snapshot this tool will read into memory.
@@ -143,6 +160,20 @@ impl DirSnapshots {
 }
 
 impl SnapshotStore for DirSnapshots {
+    fn get_text(&self, hash: &ContentHash) -> Option<Arc<str>> {
+        if let Some(hit) = self.texts.borrow().get(hash.as_hex()) {
+            return hit.clone();
+        }
+        let result: Option<Arc<str>> = self
+            .read_verified(hash)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .map(Arc::from);
+        self.texts
+            .borrow_mut()
+            .insert(hash.as_hex().to_string(), result.clone());
+        result
+    }
+
     fn get(&self, hash: &ContentHash) -> Option<Vec<u8>> {
         if let Some(hit) = self.cache.borrow().get(hash.as_hex()) {
             return hit.clone();
@@ -189,6 +220,8 @@ fn logic_json(status: &LogicStatus) -> String {
             LogicFailure::UnknownJointContribution(_) => "unknown_joint_contribution",
             LogicFailure::UnknownPredicateContribution(_) => "unknown_predicate_contribution",
             LogicFailure::EvidenceNotObservable => "evidence_not_observable",
+            LogicFailure::EvidenceDiffers => "evidence_differs",
+            LogicFailure::EvidenceProofFailed => "evidence_proof_failed",
             LogicFailure::LogitDiffers { .. } => "logit_differs",
             LogicFailure::SlotNotObserved(_) => "slot_not_observed",
             LogicFailure::ThresholdNotEvaluable => "threshold_not_evaluable",
@@ -347,11 +380,209 @@ fn derived_json(report: &DerivedVerification) -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// What this tool does not check
+// ---------------------------------------------------------------------------
+
+/// Name every construct in the program whose result the CLI would report but
+/// this tool never re-runs. Any entry makes the run unverified (§E.5.1).
+///
+/// ```text
+///   constraints            symbol / constrain / solve / check / optimize
+///   formula_abstention:<name>  a formula was withheld; its `requires` guard
+///                          is not re-evaluated
+///   state_machine:<name>   the CLI runs the machine; nothing here replays it
+///   lookup:<mode>:<table>  range / interpolated / nearest rows are selected
+///                          and blended in the CLI, not in the engine
+/// ```
+fn unchecked_constructs(lowered: &LoweredProgram) -> Vec<String> {
+    let mut unchecked = Vec::new();
+    if !lowered.constraints.is_empty() {
+        unchecked.push("constraints".to_string());
+    }
+    for machine in &lowered.state_machines {
+        unchecked.push(format!("state_machine:{}", machine.name));
+    }
+    for abstention in &lowered.formula_abstentions {
+        unchecked.push(format!("formula_abstention:{}", abstention.name));
+    }
+    for lookup in &lowered.range_lookups {
+        unchecked.push(format!("lookup:{}:{}", lookup.mode, lookup.table));
+    }
+    unchecked
+}
+
+// ---------------------------------------------------------------------------
+// Defeasible precedence
+// ---------------------------------------------------------------------------
+
+/// `query` with its last argument replaced by the variable `rival`.
+///
+/// A `functional` predicate conflicts on its last argument, so asking only for
+/// `dose(high)` never meets the rival `dose(low)` that may defeat it. Widening
+/// that one position brings the rivals into view. The caller passes the same
+/// `rival` for every query, so equal widenings compare equal.
+fn widen_last_argument(query: &Term, rival: &LogicVar) -> Term {
+    match query {
+        Term::Compound { functor, args } if !args.is_empty() => {
+            let mut args = args.clone();
+            if let Some(last) = args.last_mut() {
+                *last = Term::Var(rival.clone());
+            }
+            Term::Compound {
+                functor: functor.clone(),
+                args,
+            }
+        }
+        _ => query.clone(),
+    }
+}
+
+/// An answer to a query that does not simply govern.
+#[derive(Clone)]
+struct Overruled {
+    answer: Term,
+    status: &'static str,
+    defeated_by: Option<Term>,
+}
+
+/// Most answers a widened search may return before precedence is left
+/// undecided. Resolving a conflict group costs on the order of the square of
+/// its size, and the program chooses the size.
+const MAX_PRECEDENCE_PROOFS: usize = 256;
+
+/// Clause attempts and term nodes all of one run's precedence searches may
+/// examine together. These searches are the verifier's own, wider than what the
+/// program asked, so without a cap a cheap program can be made to search for
+/// hours.
+const PRECEDENCE_WORK: u64 = 5_000_000;
+/// Proof steps and bound term nodes one search may hold in memory.
+const PRECEDENCE_KEPT: u64 = 2_000_000;
+/// Largest goal or answer, in term nodes, a precedence search will build.
+const PRECEDENCE_TERM_NODES: usize = 10_000;
+
+/// One resolution per widened query, so many queries over one conflict group
+/// resolve it once.
+///
+/// Entries are matched with `Term` equality, the same notion the engine uses to
+/// form conflict groups. A printed form would not do: `1` and `1.0` look alike
+/// and are different groups.
+struct PrecedenceCache {
+    /// What is left of [`PRECEDENCE_WORK`].
+    work: u64,
+    /// The context order, derived once for the whole run.
+    order: ContextOrder,
+    rival: LogicVar,
+    groups: Vec<(Term, Option<Vec<Overruled>>)>,
+}
+
+impl PrecedenceCache {
+    fn new() -> Self {
+        Self {
+            work: PRECEDENCE_WORK,
+            order: ContextOrder::default(),
+            rival: LogicVar::fresh(Some("Rival")),
+            groups: Vec::new(),
+        }
+    }
+}
+
+/// Which answers to `query` are defeated or in unresolved conflict (ADJ73).
+///
+/// Their derivations are still sound steps, so they are labelled rather than
+/// failed. Only a `functional` predicate can have rivals, so every other query
+/// is answered with an empty list without searching. `None` means the status is
+/// unknown: the widened search stopped early or returned more than
+/// [`MAX_PRECEDENCE_PROOFS`]. Only the query's own answers are examined; a
+/// defeated conclusion used as a premise deeper inside a proof is not detected.
+fn overruled_answers(
+    query: &Term,
+    kb: &KnowledgeBase,
+    cache: &mut PrecedenceCache,
+) -> Option<Vec<Overruled>> {
+    if !kb.is_functional(query) {
+        return Some(Vec::new());
+    }
+    let widened = widen_last_argument(query, &cache.rival);
+    let index = match cache.groups.iter().position(|(key, _)| *key == widened) {
+        Some(index) => index,
+        None => {
+            let resolved = resolve_group(&widened, kb, &mut cache.work, &mut cache.order);
+            cache.groups.push((widened, resolved));
+            cache.groups.len() - 1
+        }
+    };
+    let asked = |answer: &Term| unify(query, answer, &Substitution::empty()).is_some();
+    cache.groups[index]
+        .1
+        .as_ref()
+        .map(|all| all.iter().filter(|o| asked(&o.answer)).cloned().collect())
+}
+
+/// Every answer to `widened` that does not simply govern, or `None` when a
+/// search stopped early (its own or the context order's) or the group is too
+/// large to resolve. `work` is the run's remaining search allowance.
+fn resolve_group(
+    widened: &Term,
+    kb: &KnowledgeBase,
+    work: &mut u64,
+    order: &mut ContextOrder,
+) -> Option<Vec<Overruled>> {
+    let mut budget = SearchBudget {
+        work: *work,
+        kept: PRECEDENCE_KEPT,
+        max_term_nodes: PRECEDENCE_TERM_NODES,
+    };
+    let resolved =
+        enumerate_governing_within(widened, kb, &mut budget, order, MAX_PRECEDENCE_PROOFS);
+    *work = budget.work;
+    let answers = resolved?.answers;
+    Some(
+        answers
+            .into_iter()
+            .filter_map(|a| {
+                let (status, defeated_by) = match a.status {
+                    GovernStatus::Governing => return None,
+                    GovernStatus::Defeated { by } => ("defeated", Some(by)),
+                    GovernStatus::ConflictPeer => ("conflict", None),
+                };
+                Some(Overruled {
+                    answer: a.term,
+                    status,
+                    defeated_by,
+                })
+            })
+            .collect(),
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EvidenceOutcome {
+    Observed,
+    NotObserved,
+    GaveUp,
+}
+
+/// What searching for one evidence term comes to, within `budget`.
+fn evidence_outcome(term: &Term, kb: &KnowledgeBase, budget: &mut SearchBudget) -> EvidenceOutcome {
+    if kb.evidence_search_truncated(term, budget) {
+        EvidenceOutcome::GaveUp
+    } else if kb.observed_evidence(term).is_some() {
+        // The unbounded call is safe here: the bounded one just finished.
+        EvidenceOutcome::Observed
+    } else {
+        EvidenceOutcome::NotObserved
+    }
+}
+
 #[derive(Default)]
 struct Totals {
     steps: usize,
     rechecked: usize,
     quotes_verified: usize,
+    /// Quotes that could not be checked (no pin, no snapshot, no offset).
+    /// They do not fail the run, so they are counted where a reader sees them.
+    quotes_unverified: usize,
     proofs: usize,
     proofs_fully_verified: usize,
     computations: usize,
@@ -374,6 +605,9 @@ impl Totals {
             }
             if matches!(s.quote, QuoteStatus::Verified { .. }) {
                 self.quotes_verified += 1;
+            }
+            if matches!(s.quote, QuoteStatus::Unverified(_)) {
+                self.quotes_unverified += 1;
             }
         }
     }
@@ -401,6 +635,12 @@ impl Totals {
             .input_quotes
             .iter()
             .filter(|input| matches!(input.quote, QuoteStatus::Verified { .. }))
+            .count();
+        self.quotes_unverified += report
+            .formula_quotes
+            .iter()
+            .chain(report.input_quotes.iter().map(|input| &input.quote))
+            .filter(|quote| matches!(quote, QuoteStatus::Unverified(_)))
             .count();
     }
 }
@@ -436,6 +676,7 @@ fn main() -> ExitCode {
         Some(dir) => Box::new(DirSnapshots {
             root: PathBuf::from(dir),
             cache: RefCell::new(HashMap::new()),
+            texts: RefCell::new(HashMap::new()),
         }),
         None => Box::new(EmptyStore),
     };
@@ -517,11 +758,17 @@ fn main() -> ExitCode {
     // make the search bail — the same "I stopped looking" / "there is none"
     // conflation the negation re-check treats as a hard failure.
     let mut truncated_queries: Vec<String> = Vec::new();
+    // Queries for which at least one proof step was found to re-check, in
+    // either pass. A query outside this list had nothing verified about it.
+    let mut covered: Vec<Term> = Vec::new();
     for q in &lowered.queries {
         let text = format!("{}", q);
         let dag = enumerate_all(q, &lowered.kb);
         if dag.truncated {
             truncated_queries.push(format!("\"{}\"", query_echo(&text)));
+        }
+        if dag.proofs.iter().any(|proof| !proof.steps.is_empty()) {
+            covered.push(q.clone());
         }
         record("sld", &text, &dag.proofs, &mut totals);
     }
@@ -542,7 +789,59 @@ fn main() -> ExitCode {
     lowered.queries = all_queries;
     for r in &diff.ranked {
         let text = format!("{}", r.hypothesis);
+        if r.result
+            .dag
+            .proofs
+            .iter()
+            .any(|proof| !proof.steps.is_empty())
+        {
+            covered.push(r.hypothesis.clone());
+        }
         record("lr", &text, &r.result.dag.proofs, &mut totals);
+    }
+
+    // LR aggregation carries on past a gate it could not evaluate and treats
+    // evidence whose search gave up as not observed. Either way the posterior
+    // was computed without something the program says bears on it.
+    let mut skipped: Vec<String> = Vec::new();
+    let mut searched: HashMap<String, EvidenceOutcome> = HashMap::new();
+    let mut evidence_work = PRECEDENCE_WORK;
+    for r in &diff.ranked {
+        for warning in &r.result.warnings {
+            if let LrAggregateWarning::PredicatePrecisionLoss { slot, .. }
+            | LrAggregateWarning::PredicateEvaluationError { slot, .. } = warning
+            {
+                skipped.push(format!("evaluation:{slot}"));
+            }
+        }
+        for (group, terms) in lowered.kb.lr_evidence_groups(&r.hypothesis) {
+            for term in terms {
+                let observed = *searched.entry(format!("{term:?}")).or_insert_with(|| {
+                    let mut budget = SearchBudget {
+                        work: evidence_work,
+                        kept: PRECEDENCE_KEPT,
+                        max_term_nodes: PRECEDENCE_TERM_NODES,
+                    };
+                    let outcome = evidence_outcome(&term, &lowered.kb, &mut budget);
+                    evidence_work = budget.work;
+                    outcome
+                });
+                if observed == EvidenceOutcome::GaveUp {
+                    let entry = format!("evidence:{term}");
+                    if !skipped.contains(&entry) {
+                        skipped.push(entry);
+                    }
+                }
+                let stop = match group {
+                    EvidenceGroup::All => false,
+                    EvidenceGroup::UntilUnobserved => observed != EvidenceOutcome::Observed,
+                    EvidenceGroup::UntilObserved => observed == EvidenceOutcome::Observed,
+                };
+                if stop {
+                    break;
+                }
+            }
+        }
     }
 
     // Formula queries do not produce SLD proofs: their evidence is a CPU
@@ -663,8 +962,133 @@ fn main() -> ExitCode {
         ));
     }
 
-    let verified =
-        first_failure.is_none() && truncated_queries.is_empty() && narrowings_mismatched == 0;
+    // Audit every observed fact's quote. Proof steps and computations check the
+    // facts they name, but some readers leave no name behind: a symbolic solve
+    // folds its inputs into literals, and a gate's threshold or a formula's
+    // `requires` guard reads values no step records. A fabricated span anywhere
+    // fails the run; an unconfirmed one withholds `fully_verified`.
+    let mut unconfirmed_facts = 0usize;
+    for fact in lowered.kb.all_facts() {
+        match verify_quote(&fact.provenance, store.as_ref()) {
+            QuoteStatus::Verified { .. } => {}
+            QuoteStatus::QuoteMissing(miss) => {
+                if first_failure.is_none() {
+                    first_failure = Some(format!(
+                        "{{\"pass\":\"fact_quote\",\"fact_id\":{},\"quote\":{}}}",
+                        fact.id.0,
+                        quote_json(&QuoteStatus::QuoteMissing(miss))
+                    ));
+                }
+            }
+            _ => unconfirmed_facts += 1,
+        }
+    }
+
+    // Formulas on a gate's right-hand side set the threshold, and only their
+    // citations reach the proof. Their own quotes are audited here.
+    let mut unconfirmed_formulas = 0usize;
+    for source in &lowered.gate_formula_sources {
+        match verify_quote(source, store.as_ref()) {
+            QuoteStatus::Verified { .. } => {}
+            missing @ QuoteStatus::QuoteMissing(_) => {
+                if first_failure.is_none() {
+                    first_failure = Some(format!(
+                        "{{\"pass\":\"formula_quote\",\"quote\":{}}}",
+                        quote_json(&missing)
+                    ));
+                }
+            }
+            _ => unconfirmed_formulas += 1,
+        }
+    }
+
+    // Label defeated and conflicting answers, and collect what was not checked.
+    let mut unchecked = unchecked_constructs(&lowered);
+    unchecked.append(&mut skipped);
+    let mut precedence: Vec<String> = Vec::new();
+    let mut defeated_answers = 0usize;
+    let mut conflicting_answers = 0usize;
+    let mut groups = PrecedenceCache::new();
+    for query in &lowered.queries {
+        let text = format!("{query}");
+        let Some(overruled) = overruled_answers(query, &lowered.kb, &mut groups) else {
+            unchecked.push(format!("precedence:{text}"));
+            continue;
+        };
+        for o in overruled {
+            if o.defeated_by.is_some() {
+                defeated_answers += 1;
+            } else {
+                conflicting_answers += 1;
+            }
+            let by = o
+                .defeated_by
+                .map(|by| format!(",\"defeated_by\":\"{}\"", payload(&format!("{by}"))))
+                .unwrap_or_default();
+            precedence.push(format!(
+                "{{\"query\":\"{}\",\"answer\":\"{}\",\"status\":\"{}\"{}}}",
+                query_echo(&text),
+                payload(&format!("{}", o.answer)),
+                o.status,
+                by
+            ));
+        }
+    }
+
+    // Queries about which nothing was verified. All are listed; only a GROUND
+    // one fails the run. An empty answer to a binding query is the result of a
+    // completed search (an honest abstention), while a ground hypothesis
+    // nothing can prove is what a misspelled query looks like.
+    let unproven: Vec<&Term> = lowered
+        .queries
+        .iter()
+        .filter(|query| !covered.contains(query))
+        // `let q = …` followed by `? q` asks for a computation, which was
+        // replayed above; it has no proof step of its own. A name that also has
+        // likelihood clauses is a hypothesis, and gets no such exemption.
+        .filter(|query| {
+            let asked = format!("{query}");
+            let hypothesis = lowered.kb.prior_for(query).is_some()
+                || lowered.kb.participates_in_lr_aggregation(query)
+                || !lowered.kb.predicate_contributions_for(query).is_empty();
+            hypothesis
+                || !lowered
+                    .kb
+                    .derived_bindings()
+                    .iter()
+                    .any(|d| d.name == asked)
+        })
+        .collect();
+    let unproven_ground = unproven.iter().any(|query| !contains_var(query));
+    let unproven: Vec<String> = unproven
+        .iter()
+        .map(|query| format!("\"{}\"", query_echo(&format!("{query}"))))
+        .collect();
+
+    // §E.5.1: the first reason that applies. A run is `verified` only when none
+    // does. A found failure outranks an incomplete check.
+    let reason = if narrowings_mismatched > 0 {
+        Some("narrowing_mismatch")
+    } else if first_failure.is_some() {
+        Some("step_failed")
+    } else if !truncated_queries.is_empty() {
+        Some("truncated_search")
+    } else if !unchecked.is_empty() {
+        Some("unchecked_constructs")
+    } else if totals.steps == 0 && totals.computations == 0 {
+        Some("nothing_checked")
+    } else if unproven_ground {
+        Some("unproven_query")
+    } else {
+        None
+    };
+    let verified = reason.is_none();
+    let reason_json = reason.map_or_else(|| "null".to_string(), |r| format!("\"{r}\""));
+    let unchecked_json = unchecked
+        .iter()
+        .map(|u| format!("\"{}\"", payload(u)))
+        .collect::<Vec<_>>()
+        .join(",");
     // `fully_verified` is NOT `verified` with extra steps counted. It requires
     // that every proof had its quotes affirmatively confirmed against a pinned
     // snapshot — and that there was something to check at all. An earlier draft
@@ -678,16 +1102,26 @@ fn main() -> ExitCode {
         && (totals.computations == 0 || totals.computations_fully_verified == totals.computations)
         && (totals.query_computations == 0
             || totals.query_computations_fully_verified == totals.query_computations)
-        && totals.quotes_verified > 0;
+        && totals.quotes_verified > 0
+        && unconfirmed_facts == 0
+        && unconfirmed_formulas == 0;
     println!(
-        "{{\"verified\":{},\"fully_verified\":{},\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
+        "{{\"verified\":{},\"fully_verified\":{},\"reason\":{},\"unchecked\":[{}],\"unproven_queries\":[{}],\"precedence\":[{}],\"totals\":{{\"proofs\":{},\"proofs_fully_verified\":{},\"steps\":{},\"rechecked\":{},\"quotes_verified\":{},\"quotes_unverified\":{},\"facts_unconfirmed\":{},\"defeated_answers\":{},\"conflicting_answers\":{},\"computations\":{},\"computations_rechecked\":{},\"computations_fully_verified\":{},\"query_computations\":{},\"query_computations_fully_verified\":{},\"narrowings_rechecked\":{},\"narrowings_unverifiable\":{},\"narrowings_mismatched\":{}}},\"truncated_queries\":[{}],\"computations\":[{}],\"narrowings\":[{}],\"first_failure\":{},\"queries\":[{}]}}",
         verified,
         fully,
+        reason_json,
+        unchecked_json,
+        unproven.join(","),
+        precedence.join(","),
         totals.proofs,
         totals.proofs_fully_verified,
         totals.steps,
         totals.rechecked,
         totals.quotes_verified,
+        totals.quotes_unverified,
+        unconfirmed_facts,
+        defeated_answers,
+        conflicting_answers,
         totals.computations,
         totals.computations_rechecked,
         totals.computations_fully_verified,

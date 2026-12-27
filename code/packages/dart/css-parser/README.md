@@ -37,8 +37,14 @@ print(ast.ruleName);
 ## Validation
 
 - **Unit** (`test/css_parser_test.dart`): all 13 reference tests,
-  plus the five measured depth boundaries pinned exactly (33/34,
-  39/40, 55/56, 79/80, 81/82 — all verified identical in Dart).
+  plus the five measured depth boundaries pinned exactly (32/33,
+  39/40, 54/55, 79/80, 81/82). Three match the reference. Qualified
+  rules and `@supports` parens trip one level earlier than the
+  reference's 33/34 and 55/56: the Dart engine's depth refusal is
+  fatal (#22210), and it refuses a probe at the cap that the Rust
+  engine proves would fail and answers exactly. See `maxRuleDepth`. The follow-up #22370
+  that ports Rust's `provable_answer_at_cap` to the Dart engine is
+  expected to restore the reference's numbers.
 - **Property** (`test/properties_test.dart`): 9 seeded properties over
   the in-lane `pbt` package — closed vocabulary, root shape,
   determinism, positions, three depth boundaries across wide
