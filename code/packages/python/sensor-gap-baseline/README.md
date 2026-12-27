@@ -72,3 +72,13 @@ report = compare_baselines(
 
 The comparison performs no training, data loading, or external I/O. Its full
 contract is in [`NN-sensor-gap-baseline.md`](../../../specs/NN-sensor-gap-baseline.md).
+
+## Build platforms
+
+The Linux `BUILD` and Windows `BUILD_windows` create their own Python 3.12
+virtual environments, install pytest, coverage and Ruff, and run the same
+pytest suite with a 95% branch coverage threshold plus Ruff checks. The Windows
+recipe uses `cmd.exe`, semicolon-separated relative source paths for all five
+first-party dependencies, and `.venv\Scripts\python.exe`. Windows execution
+is only confirmed by the hosted Windows build; a local metadata audit does not
+claim platform execution.
