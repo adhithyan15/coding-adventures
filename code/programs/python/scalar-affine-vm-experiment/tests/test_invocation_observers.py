@@ -29,7 +29,7 @@ from scalar_affine_vm_experiment.lifecycle import (
 )
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = APP_ROOT.parents[6]
+REPO_ROOT = APP_ROOT.parents[3]
 SOURCE_PATHS = tuple(
     sorted(
         (
@@ -381,11 +381,51 @@ class InvocationObserverTests(unittest.TestCase):
                 "forwards": {"model_id", "training_version", "inputs", "outputs", "edges", "opcodes"},
                 "origins": {"module", "file", "sha256"},
             }
+            expected_origin_bindings = (
+                (
+                    "multi_directed_graph",
+                    "code/packages/python/multi-directed-graph/src/multi_directed_graph/__init__.py",
+                    "2831aae360fa231bbdf42516c641d76abf2ecc9afb82fb76a7972d6c3934ab7b",
+                ),
+                (
+                    "multi_directed_graph.multi_directed_graph",
+                    "code/packages/python/multi-directed-graph/src/multi_directed_graph/multi_directed_graph.py",
+                    "f7897fcadd4383a794ee94cb5009b103761cd15407b1616336d90680724c75ff",
+                ),
+                (
+                    "neural_graph_vm",
+                    "code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py",
+                    "c2e1873c68aa352c430ea844e8155d411a7b60e71acc5ec13193c22cca7e7be6",
+                ),
+                (
+                    "neural_network",
+                    "code/packages/python/neural-network/src/neural_network/__init__.py",
+                    "ea3f7c277d04d38b70fdd015b2a432342b82831ae2e0fc90cd56a5bf4d0df4e3",
+                ),
+                (
+                    "scalar_affine_vm_experiment",
+                    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__init__.py",
+                    "205ee9cc5ec300ba7c6127d08a2a75af6196a1f44cea32765193df8f49c52ea1",
+                ),
+                (
+                    "scalar_affine_vm_experiment.cli",
+                    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/cli.py",
+                    "ece60365bb081c49099bc13bcf49c56bae70be26a2c1bb5ea6e3edae533de00a",
+                ),
+                (
+                    "scalar_affine_vm_experiment.lifecycle",
+                    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/lifecycle.py",
+                    "b1dedd15ccc189933ac67a1df7d8e93ccfcb5573db7dc57f25342107195dad4d",
+                ),
+            )
+            expected_origins = [
+                {"module": module, "file": str(REPO_ROOT / path), "sha256": digest}
+                for module, path, digest in expected_origin_bindings
+            ]
             for label, records in (("train", train_logs), ("resume", resume_logs), ("infer", infer_logs)):
                 for log_name, rows in records.items():
                     if log_name == "origins":
-                        self.assertTrue(rows, f"{label} origin log must contain module rows")
-                        self.assertTrue(all(set(row) == expected_keys["origins"] for row in rows))
+                        self.assertEqual(rows, expected_origins, f"{label} origin bindings differ")
                     else:
                         self.assertTrue(all(set(row) == expected_keys[log_name] for row in rows))
 
