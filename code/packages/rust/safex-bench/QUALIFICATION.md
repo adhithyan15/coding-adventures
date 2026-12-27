@@ -34,6 +34,9 @@ The default BUILD is repeated after the one-case profiler boundary addition.
 The same 41 tests pass, and all-target Clippy and formatting pass. Manual
 8 KiB cases 5580, 21464 and 50273 agree on complete captures; a byte count over
 1 MiB exits with usage status 2 before attempting to read a nonexistent file.
-A separate generic-x86-64 release build with debug information and frame
-pointers provides a named profiler boundary. Neither PCRE2 nor RE2 is linked
+A separate generic-x86-64 release build with frame pointers provides a named
+profiler boundary. The first artifact retained function symbols but stripped
+DWARF; its function-level profiles remain valid. A corrected artifact with
+explicit Cargo release debug/strip settings contains both .debug_info and
+.debug_line, as verified from the emitted binary. Neither PCRE2 nor RE2 is linked
 in that binary. These checks do not resolve the manifest/policy blockers above.

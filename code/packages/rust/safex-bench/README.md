@@ -258,3 +258,7 @@ preparation and output checks stay outside it. Returned-result destruction
 is also outside the boundary. This mode prints counts and indices, never
 raw corpus patterns. Use a separate profiler build with recorded CPU, debug
 and frame-pointer settings; its instruction counts are not native timings.
+
+For source-level external profiling, configure Cargo's release debug/strip
+profile explicitly and verify the emitted `.debug_info`/`.debug_line` sections.
+A debuginfo request in RUSTFLAGS can still be stripped by the release profile.
