@@ -59,13 +59,16 @@ are needed for this experiment.
 
 ## Hybrid artifact publication
 
-This is the code-only split of PR #22124. Full corpora, numeric checkpoints,
+This is the code-only split of PR #22124. Historical corpus manifests and samples, selected numeric checkpoints,
 predictions and captured case epochs are published in the Hugging Face dataset
 `adhithyan15/medical-byte-reader-evidence` at immutable revision
 `7acc4845ec37b6572f63a08d46add9c660e16250`, archive SHA256
 `a83c14386aeba9fd744b654afe3eca1e3a9c07d1c5e2586882f1cce55a3855c7`.
 Historical measurements and exact payloads also remain on the original PR branch.
 The separate artifact-reference PR records the complete publication receipt.
+Complete corpora and optimizer training kits remain separately preserved in
+the original external standalone ZIPs; this archive is the historical Git
+payload set and does not claim to include those complete kits.
 Standard CI does not download research data or install numerical dependencies.
 Use the explicit local qualification commands above in an already provisioned
 research environment. Code tests generate bounded temporary fixtures instead
