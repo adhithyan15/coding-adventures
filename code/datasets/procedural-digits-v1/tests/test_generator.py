@@ -82,3 +82,14 @@ def test_single_record_regeneration_rejects_noncanonical_ids() -> None:
             pass
         else:
             raise AssertionError(f"accepted noncanonical item ID: {item_id!r}")
+
+
+def test_single_record_regeneration_rejects_wrong_id_length_first() -> None:
+    valid_id = "procedural-digits-v1/digit-0/variant-0"
+    assert len(valid_id) == 38
+    try:
+        regenerate_record(valid_id + " ")
+    except ValueError as error:
+        assert str(error) == "invalid-item-id-length"
+    else:
+        raise AssertionError("accepted an ID with one extra character")
