@@ -64,3 +64,22 @@ a ratio pass/fail verdict. Row classification remains a diagnostic grouping;
 scan and idle cases remain visible. Existing schema 1/2 data and its renderer
 remain compatible and retain their historical verdicts. Historical results are
 not rewritten. Tests check unchanged medians and both report forms.
+
+## Comparable capture output and cache lifetime
+
+Add a separate `capture-profile FILE` diagnostic with the same 49 judged
+indices, text and short sampling as `profile`. It requests every numbered
+group from both engines and checks complete match/group equality before
+timing. Keep the existing span-only H1 baseline unchanged. For PikeVM, use its
+documented `Searcher` with a single scratch Captures value per call; collect
+the same owned per-match group vectors as the SafeX regex API. Do not add an
+extra per-match clone of PikeVM's internal capture object.
+
+Report SafeX's current fresh per-call workspace beside PikeVM with its existing
+reused cache and with a newly allocated cache per call. Include allocation and
+destruction of the fresh cache in that measurement; compilation stays outside
+both. These are cache-lifetime diagnostics, not proof that a SafeX cache API
+would recover the measured difference. Cache construction, initialization and
+capture storage remain engine-specific. Preserve every row and mismatch;
+never silently select only agreeing capture cases. Small ordinary tests cover
+optional groups, repeated groups, empty matches and UTF-8 byte offsets.
