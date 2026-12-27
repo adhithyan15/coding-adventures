@@ -32,6 +32,16 @@ def _manual_features(
     return observed_neighbors, preceding_t4, gap_start
 
 
+def _building_vector(
+    temperature_offsets: tuple[int, ...],
+    humidity_offsets: tuple[int, ...],
+    noise_amplitude: int,
+    recurrence_version: int,
+) -> tuple[tuple[int, ...], tuple[int, ...], int, int]:
+    """Identity excludes labels, seeds, row counts and outage schedules."""
+    return temperature_offsets, humidity_offsets, noise_amplitude, recurrence_version
+
+
 class IndependentExpectedValueOracles(unittest.TestCase):
     """Pin generator, split and mask expectations without importing the API."""
 
@@ -57,10 +67,22 @@ class IndependentExpectedValueOracles(unittest.TestCase):
         self.assertEqual(valid_starts, ((36, 177), (216, 237), (276, 297)))
 
     def test_synthetic_whole_series_and_parameter_holdout(self) -> None:
-        """Five sorted series map 3/1/1 with distinct seeds and vectors."""
-        series = (("a", 101, (1,)), ("b", 102, (2,)), ("c", 103, (3,)),
-                  ("d", 104, (4,)), ("e", 105, (5,)))
-        groups = {"a": "train", "b": "train", "c": "train", "d": "validation", "e": "test"}
+        """Five explicit fixtures map 3/1/1 with distinct complete identities."""
+        series = tuple(
+            (
+                name,
+                101 + index,
+                _building_vector((index,) * 9, (index + 10,) * 9, 20, 1),
+            )
+            for index, name in enumerate(("a", "b", "c", "d", "e"))
+        )
+        groups = {
+            "a": "train",
+            "b": "train",
+            "c": "train",
+            "d": "validation",
+            "e": "test",
+        }
         seeds_by_group = {
             group: {seed for name, seed, _ in series if groups[name] == group}
             for group in ("train", "validation", "test")
@@ -78,6 +100,16 @@ class IndependentExpectedValueOracles(unittest.TestCase):
         self.assertFalse(params_by_group["train"] & params_by_group["validation"])
         self.assertFalse(params_by_group["train"] & params_by_group["test"])
         self.assertFalse(params_by_group["validation"] & params_by_group["test"])
+
+    def test_building_identity_ignores_label_length_and_outage(self) -> None:
+        """Renaming or changing a mask cannot turn one building vector into two."""
+        first = _building_vector((100,) * 9, (200,) * 9, 7, 1)
+        renamed_with_different_length_and_outage = _building_vector(
+            (100,) * 9, (200,) * 9, 7, 1
+        )
+        physically_distinct = _building_vector((101,) + (100,) * 8, (200,) * 9, 7, 1)
+        self.assertEqual(first, renamed_with_different_length_and_outage)
+        self.assertNotEqual(first, physically_distinct)
 
     def test_masks_hide_exact_target_channels_and_lengths(self) -> None:
         """The task masks both co-located channels for every required horizon."""

@@ -35,10 +35,22 @@ class PublicApiRegression(unittest.TestCase):
             "generate_fixture must publish deterministic synthetic rows",
         )
 
+    def test_explicit_generator_config_is_public(self) -> None:
+        self.assertTrue(
+            isinstance(getattr(sensor_gap_task, "GeneratorConfig", None), type),
+            "GeneratorConfig must require caller-supplied series identity and parameters",
+        )
+
     def test_splitter_is_public(self) -> None:
         self.assertTrue(
             callable(getattr(sensor_gap_task, "split_chronologically", None)),
             "split_chronologically must publish purged chronological groups",
+        )
+
+    def test_synthetic_splitter_is_public(self) -> None:
+        self.assertTrue(
+            callable(getattr(sensor_gap_task, "split_synthetic_fixtures", None)),
+            "split_synthetic_fixtures must validate explicit seed and building holdouts",
         )
 
     def test_masker_is_public(self) -> None:
