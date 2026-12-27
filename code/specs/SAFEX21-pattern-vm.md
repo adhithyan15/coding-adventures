@@ -1412,3 +1412,20 @@ charges are unchanged. The reported memo peak includes the retained buffer;
 under tight memory a different subset of optional marks may fit, and any extra
 execution remains metered. No raw corpus pattern belongs in benchmark reports
 committed to the repository.
+
+### Regex adapter result allocation
+
+Regex group numbering is preserved even when captures are discarded. Each
+reported group therefore occupies an optional range slot, including `None`
+placeholders. Before converting any match, the adapter checks the result-byte
+limit with checked arithmetic for the simultaneous retained core results and
+converted match headers and group slots. Conversion reserves output and group
+vectors fallibly and exactly; overflow or insufficient room is a typed
+`ResultBytes` error. This conservative peak check can refuse a conversion whose
+final result alone would fit. A failed conversion never becomes a non-match.
+
+The regex front end's `max_class_items` counts written literals, ranges and
+shorthands once each, including Rust's initial literal `-` and `]` forms.
+Class negation and the closing bracket are not items. Admit each item against
+that limit before appending its range or expanding its shorthand. Refusal is a
+typed front-end parse-limit diagnostic, independently of pattern-byte limits.
