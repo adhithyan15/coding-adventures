@@ -1310,6 +1310,18 @@ impl<'p> Parser<'p> {
         Some((set, negated))
     }
 
+    /// Admit one written literal, range or shorthand before materializing it.
+    /// Leading Rust literals use this same counter; the closing delimiter is
+    /// syntax, not an item. Checking before addition also prevents overflow.
+    fn admit_class_item(&mut self, items: &mut usize, start: usize) -> bool {
+        if *items >= self.options.front.max_class_items {
+            self.stop(Code::ParseLimit, start..self.at);
+            return false;
+        }
+        *items += 1;
+        true
+    }
+
     fn bracket(&mut self, start: usize) {
         let es = self.es();
         let negated = self.eat('^');
@@ -1325,20 +1337,25 @@ impl<'p> Parser<'p> {
         let mut problems = Vec::new();
         if !es {
             while self.eat('-') {
+                if !self.admit_class_item(&mut items, start) {
+                    return;
+                }
                 written.push((0x2D, 0x2D));
             }
             if written.is_empty() && self.eat(']') {
+                if !self.admit_class_item(&mut items, start) {
+                    return;
+                }
                 written.push((0x5D, 0x5D));
             }
         }
         loop {
-            let at = self.at;
-            items += 1;
-            if items > self.options.front.max_class_items {
-                return self.stop(Code::ParseLimit, start..self.at);
-            }
             if self.eat(']') {
                 break;
+            }
+            let at = self.at;
+            if !self.admit_class_item(&mut items, start) {
+                return;
             }
             if self.peek().is_none() {
                 return self.refuse(Code::Syntax, start..self.at);

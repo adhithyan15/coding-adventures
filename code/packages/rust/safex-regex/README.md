@@ -235,3 +235,8 @@ The result-byte budget also covers dialect group-number placeholders, including
 peak of core and dialect results coexisting before reserving output. It can
 therefore refuse a result whose final representation alone would fit, with a
 typed `ResultBytes` error. Output reservations are fallible.
+
+Class-item admission counts each written literal, range or shorthand once,
+including Rust's initial literal hyphens and closing-bracket literal. Class
+negation and the final closing delimiter consume no item allowance. Every
+written item is admitted before its range is appended or shorthand expanded.

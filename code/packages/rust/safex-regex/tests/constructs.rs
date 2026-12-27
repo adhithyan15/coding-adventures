@@ -602,7 +602,8 @@ fn budgets() {
     let mut o = rust();
     o.front.max_class_items = 3;
     assert!(compile("[ab]", &o).is_ok());
-    assert_eq!(one("[abc]", &o).0, Code::ParseLimit);
+    assert!(compile("[abc]", &o).is_ok());
+    assert_eq!(one("[abcd]", &o).0, Code::ParseLimit);
     let mut o = rust();
     o.front.max_total_ranges = 1;
     for pattern in ["[a][b]", r"\w", r"\b", r"[\w]", r"a[\d]", "(?m)^"] {
