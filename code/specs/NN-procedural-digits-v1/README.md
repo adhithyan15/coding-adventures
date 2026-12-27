@@ -68,3 +68,15 @@ inherits its geometry family's split. The registry is allocation metadata; it
 does not by itself qualify template geometry, generated outputs, duplicate
 rates, or a published corpus. Existing 100-record smoke API and bytes remain
 unchanged and remain TRAIN/smoke only.
+
+## Authored geometry checkpoint
+
+The first three TRAIN family IDs (`geometry-family-00` through
+`geometry-family-02`) bind to complete, newly authored integer centerline tables
+for labels 0–9. The geometry API returns immutable nested tuples and can return
+a canonical family fingerprint. It emits source geometry only; it does not
+expand styles or add records to the 100-row smoke API. No additional family is
+called authored until its full ten-label table and independent geometry
+uniqueness checks are present. Distinct family topology is required; simple
+translation, reflection, scaling, or other affine copies do not create a new
+family.
