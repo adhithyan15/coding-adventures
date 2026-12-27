@@ -40,8 +40,10 @@ fn all_entry_points_reject(parameters: &Parameters, options: &Options, code: Cod
 
 #[test]
 fn count_and_key_bytes_are_admitted_before_other_work() {
-    let mut options = Options::default();
-    options.max_parameters = 0;
+    let mut options = Options {
+        max_parameters: 0,
+        ..Options::default()
+    };
     assert!(compile(PLAIN, None, &Parameters::new(), &options).is_ok());
     all_entry_points_reject(&values("sep", ","), &options, Code::ParameterCount);
     assert_eq!(
@@ -61,8 +63,10 @@ fn count_and_key_bytes_are_admitted_before_other_work() {
 
 #[test]
 fn value_bytes_are_checked_on_every_adapter_and_keep_the_declared_span() {
-    let mut options = Options::default();
-    options.max_parameter_bytes = 2;
+    let options = Options {
+        max_parameter_bytes: 2,
+        ..Options::default()
+    };
     let accepted = compile(SOURCE, None, &values("sep", "é"), &options).unwrap();
     assert!(accepted.is_match("é").unwrap());
     all_entry_points_reject(&values("sep", "éx"), &options, Code::ParameterTooLong);
@@ -73,8 +77,10 @@ fn value_bytes_are_checked_on_every_adapter_and_keep_the_declared_span() {
 
 #[test]
 fn diagnostic_names_are_quoted_and_count_is_bounded_by_admitted_entries() {
-    let mut options = Options::default();
-    options.max_parameter_bytes = 3;
+    let mut options = Options {
+        max_parameter_bytes: 3,
+        ..Options::default()
+    };
     let name = "a".repeat(41);
     let error = compile(PLAIN, None, &values(&name, "four"), &options).unwrap_err();
     assert_eq!(error.codes(), [Code::ParameterTooLong]);
