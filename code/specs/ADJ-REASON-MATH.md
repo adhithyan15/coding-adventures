@@ -75,7 +75,7 @@ execution and verification. If a rulebook uses a different dictionary, its
 own query declarations take their types from that scope.
 
 When a `use` scope selects a dictionary with relation declarations, each
-`relate` fact in the scope must name a predicate declared in that dictionary.
+`relate` fact in the scope must name a relation declared in that dictionary.
 The compiler reports an undefined term for a misspelling before the program
 can run a query. The check uses the fact's outer predicate. Rule heads and
 premises resolve through the program's predicate namespace. Whole-program

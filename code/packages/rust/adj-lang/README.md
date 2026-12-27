@@ -222,6 +222,9 @@ observe csf_glucose(low)
   exactly as if written at top level. The name is for reuse / addressing.
 - `use <dictionary>` (inside a rulebook or at top level) binds a declared
   dictionary as the vocabulary that scope's clauses are checked against.
+- A named scope with relation declarations checks `relate` facts against those
+  declarations. A misspelled predicate raises `LowerError::UndefinedTerm` with
+  `expected: "relation"`.
 - **Enforcement is scoped by `use`.** When any `use` appears, a top-level
   `use D` checks the top-level clauses against `D`, and each rulebook is checked
   against its own `use` (falling back to a top-level one). A scope with no `use`
