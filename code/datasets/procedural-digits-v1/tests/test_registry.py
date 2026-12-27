@@ -35,3 +35,14 @@ def test_registry_rejects_unknown_family_ids() -> None:
         assert str(error) == "unknown-family-id"
     else:
         raise AssertionError("accepted an unregistered family")
+
+
+def test_family_split_rejects_wrong_length_before_registry_scan() -> None:
+    valid_id = "geometry-family-00"
+    assert len(valid_id) == 18
+    try:
+        family_split(valid_id + "x")
+    except ValueError as error:
+        assert str(error) == "invalid-family-id-length"
+    else:
+        raise AssertionError("accepted an overlength family ID")

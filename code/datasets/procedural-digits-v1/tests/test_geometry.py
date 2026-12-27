@@ -50,3 +50,13 @@ def test_geometry_lookup_rejects_unknown_family_and_label() -> None:
             assert str(error) == "unknown-geometry-coordinate"
         else:
             raise AssertionError("accepted an unregistered geometry coordinate")
+
+
+def test_geometry_apis_reject_wrong_length_before_lookup() -> None:
+    for lookup in (family_centerlines, geometry_fingerprint):
+        try:
+            lookup("geometry-family-00x", 0) if lookup is family_centerlines else lookup("geometry-family-00x")
+        except ValueError as error:
+            assert str(error) == "invalid-family-id-length"
+        else:
+            raise AssertionError("accepted an overlength family ID")
