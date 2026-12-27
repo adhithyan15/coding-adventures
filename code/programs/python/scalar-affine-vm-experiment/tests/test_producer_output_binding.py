@@ -23,7 +23,7 @@ import tempfile
 import time
 import tracemalloc
 import unittest
-from dataclasses import dataclass
+from dataclasses import FrozenInstanceError, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
@@ -516,7 +516,11 @@ class _OwnedCaptureEvidence:
         items.append(EvidenceItemV1(name, role, raw, len(raw), digest))
 
     def _read_regular(self, directory_fd, name, relative_name, expected):
-        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory_fd)
+        descriptor = os.open(
+            name,
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+            dir_fd=directory_fd,
+        )
         try:
             before = os.fstat(descriptor)
             if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or self._identity(before) != self._identity(expected):
@@ -634,7 +638,11 @@ class _OwnedCaptureEvidence:
                     os.close(child)
                 os.rmdir(name, dir_fd=directory_fd)
             elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
-                descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                descriptor = os.open(
+                    name,
+                    os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+                    dir_fd=directory_fd,
+                )
                 try:
                     if self._identity(os.fstat(descriptor)) != self._identity(info):
                         raise CaptureRetentionError("owned file changed during cleanup")
@@ -683,6 +691,28 @@ class _OwnedCaptureEvidence:
             self._reserve_item(name, "returned_record", raw, items)
         self._verify_root()
         self._scan_directory(self._root_fd, "", items)
+        physical = {
+            item.relative_name: item.raw_bytes
+            for item in items
+            if item.role == "physical_file"
+        }
+        required_physical = {}
+        for name, raw in self._returned_items:
+            if name == "returned/observation.json":
+                continue
+            if name.startswith("returned/full-run/"):
+                target = "physical/runs/full-run/" + name.removeprefix("returned/full-run/")
+            elif name == "returned/checkpoint-137/resume-checkpoint.json":
+                target = "physical/runs/checkpoint-137/resume-checkpoint.json"
+            elif name.startswith("returned/resumed-run/"):
+                target = "physical/runs/resumed-run/" + name.removeprefix("returned/resumed-run/")
+            elif name == "returned/exact-asset-infer/inference-output.json":
+                target = "physical/exact-asset-infer/inference-output.json"
+            else:
+                raise CaptureRetentionError("returned evidence name has no physical binding")
+            required_physical[target] = raw
+        if any(physical.get(name) != raw for name, raw in required_physical.items()):
+            raise CaptureRetentionError("returned evidence differs from its physical file")
         return CaptureEvidenceV1(self.FORMAT, tuple(sorted(items, key=lambda item: item.relative_name)))
 
     def finish(self):
@@ -2088,9 +2118,21 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         (owner.root / "runs" / "full-run").mkdir(parents=True)
         asset = owner.root / "runs" / "full-run" / "vm-state.json"
         asset.write_bytes(b"exact physical asset")
+        (owner.root / "runs" / "checkpoint-137").mkdir(parents=True)
+        (owner.root / "runs" / "checkpoint-137" / "resume-checkpoint.json").write_bytes(b"checkpoint")
+        (owner.root / "runs" / "resumed-run").mkdir(parents=True)
+        (owner.root / "runs" / "resumed-run" / "report.json").write_bytes(b"resumed")
+        (owner.root / "exact-asset-infer").mkdir()
+        (owner.root / "exact-asset-infer" / "inference-output.json").write_bytes(b"inference")
         (owner.root / "instrument-sidecar.json").write_bytes(b"sidecar")
         owner.set_returned(
-            (b"observation", {"vm-state.json": b"exact physical asset"}, b"checkpoint", {}, b"inference")
+            (
+                b"observation",
+                {"vm-state.json": b"exact physical asset"},
+                b"checkpoint",
+                {"report.json": b"resumed"},
+                b"inference",
+            )
         )
         snapshot = owner.finish()
         expected = {
@@ -2099,8 +2141,12 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             "returned/observation.json",
             "returned/full-run/vm-state.json",
             "returned/checkpoint-137/resume-checkpoint.json",
+            "returned/resumed-run/report.json",
             "returned/exact-asset-infer/inference-output.json",
             "physical/runs/full-run/vm-state.json",
+            "physical/runs/checkpoint-137/resume-checkpoint.json",
+            "physical/runs/resumed-run/report.json",
+            "physical/exact-asset-infer/inference-output.json",
             "physical/instrument-sidecar.json",
         }
         names = tuple(item.relative_name for item in snapshot.items)
@@ -2111,6 +2157,13 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(physical.raw_bytes, b"exact physical asset")
         self.assertEqual(physical.byte_length, len(physical.raw_bytes))
         self.assertEqual(physical.sha256, sha(physical.raw_bytes))
+        with self.assertRaises(FrozenInstanceError):
+            snapshot.format = "mutable"
+        with self.assertRaises(FrozenInstanceError):
+            physical.raw_bytes = b"mutable"
+        self.assertFalse(hasattr(snapshot, "root"))
+        self.assertFalse(hasattr(snapshot, "path"))
+        self.assertFalse(hasattr(snapshot, "fd"))
         self.assertIs(calls[0], snapshot)
         self.assertIs(owner.finish(), snapshot)
         owner.close()
@@ -2151,7 +2204,15 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
 
     def test_changed_root_links_nonregular_and_malformed_name_hold_without_ack(self):
-        for mode in ("replacement", "symlink", "hardlink", "fifo", "malformed"):
+        for mode in (
+            "replacement",
+            "symlink",
+            "hardlink",
+            "fifo",
+            "malformed",
+            "missing-returned",
+            "mismatched-returned",
+        ):
             with self.subTest(mode=mode):
                 calls = []
                 owner = self._owner(lambda snapshot: calls.append(snapshot) or True)
@@ -2170,14 +2231,41 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     os.link(held_path / "payload.bin", held_path / "alias.bin")
                 elif mode == "fifo":
                     os.mkfifo(held_path / "pipe")
-                else:
+                elif mode == "malformed":
                     owner.set_returned((b"obs", {"../escape": b"bad"}, b"checkpoint", {}, b"infer"))
+                else:
+                    full_run = held_path / "runs" / "full-run"
+                    full_run.mkdir(parents=True)
+                    if mode == "mismatched-returned":
+                        (full_run / "vm-state.json").write_bytes(b"different")
+                    owner.set_returned((b"obs", {"vm-state.json": b"expected"}, b"checkpoint", {}, b"infer"))
                 with self.assertRaises(CaptureRetentionError):
                     owner.finish()
                 self.assertEqual(calls, [])
                 self.assertTrue(held_path.exists())
                 if replacement_marker is not None:
                     self.assertEqual(replacement_marker.read_bytes(), b"foreign")
+
+        invalid_names = (
+            "",
+            "../escape",
+            "nested//empty",
+            "nested/./dot",
+            "nested\\windows",
+            "bad\x00name",
+            "é" * 513,
+            "/absolute",
+            "/".join(["part"] * 17),
+        )
+        for invalid_name in invalid_names:
+            with self.subTest(invalid_relative_name=invalid_name[:24]):
+                calls = []
+                owner = self._owner(lambda snapshot: calls.append(snapshot) or True)
+                owner.set_returned((b"obs", {invalid_name: b"bad"}, b"checkpoint", {}, b"infer"))
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(calls, [])
+                self.assertTrue(owner.root.is_dir())
 
     def test_narrow_byte_entry_and_elapsed_boundaries_are_exact(self):
         plan = b"plan"
