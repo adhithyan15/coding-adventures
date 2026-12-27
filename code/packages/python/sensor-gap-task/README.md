@@ -147,3 +147,12 @@ The source directly depends on the repository `csv-parser` and
 `test-bootstrap` packages using local first-party uv sources. Run the package
 tests and lint through the repository build plan or with those package source
 directories on `PYTHONPATH`.
+
+## Build platforms
+
+The Linux `BUILD` and Windows `BUILD_windows` create their own Python 3.12
+virtual environments, install pytest, coverage and Ruff, and run the same
+pytest suite with a 95% branch coverage threshold plus Ruff checks. The Windows
+recipe uses `cmd.exe`, semicolon-separated relative source paths, and
+`.venv\Scripts\python.exe`. Windows execution is only confirmed by the hosted
+Windows build; a local metadata audit does not claim platform execution.
