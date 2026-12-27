@@ -35,7 +35,7 @@ fn untyped_twig_runtime_calls_are_refused_before_bytes_escape() {
 fn external_io_is_refused_by_both_byte_apis() {
     let mut instructions = return_value(42);
     instructions.insert(1, IIRInstr::new("io_out", None,
-        vec![Operand::Var("value".into())], "i64"));
+        vec![Operand::Var("value".into())], "void"));
     let module = module(instructions);
     assert!(compile_module_to_arm64_bytes(&module).is_err());
     assert!(compile_typed_module_to_arm64_bytes(&module).is_err());
