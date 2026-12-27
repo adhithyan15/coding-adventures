@@ -17318,7 +17318,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-execution"
-version = "0.9.102"
+version = "0.9.103"
 dependencies = [
  "gc-core",
  "virtual-machine",
@@ -17340,7 +17340,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-module-encoder"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
@@ -17390,7 +17390,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-validator"
-version = "0.2.95"
+version = "0.2.96"
 dependencies = [
  "virtual-machine",
  "wasm-execution",
@@ -17403,7 +17403,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-wast-parser"
-version = "0.1.109"
+version = "0.1.110"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
