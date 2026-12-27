@@ -14,7 +14,7 @@ from hashlib import sha256
 from itertools import product
 from pathlib import Path
 
-from instrumented_cli import make_recording_vm_operations
+from instrumented_cli import make_recording_vm_operations, run_instrumented_cli
 
 from scalar_affine_vm_experiment.lifecycle import (
     DEFAULT_VM_OPERATIONS,
@@ -242,6 +242,24 @@ class InvocationObserverTests(unittest.TestCase):
         self.assertIsNot(calls_a, calls_b)
         self.assertEqual(forwards_a[1]["edges"][0]["weight"], run_a.state.parameters["weight"])
         self.assertEqual(forwards_b[1]["edges"][0]["weight"], run_b.state.parameters["weight"] + 0.5)
+
+    def test_instrumenter_wrapper_and_explicit_log_sinks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nn59-wrapper-logs-") as directory:
+            root = Path(directory)
+            paths = {
+                "NN59_TEST_ORIGIN_LOG": str(root / "origins.json"),
+                "NN59_TEST_STEP_LOG": str(root / "steps.json"),
+                "NN59_TEST_COMPILE_LOG": str(root / "compiles.json"),
+                "NN59_TEST_FORWARD_LOG": str(root / "forwards.json"),
+            }
+            self.assertEqual(run_instrumented_cli(["--help"], log_paths=paths), 0)
+            for name in ("steps", "compiles", "forwards"):
+                self.assertEqual(json.loads((root / f"{name}.json").read_text(encoding="utf-8")), [])
+            origin_rows = json.loads((root / "origins.json").read_text(encoding="utf-8"))
+            self.assertTrue(origin_rows)
+            self.assertTrue(all(set(row) == {"module", "file", "sha256"} for row in origin_rows))
+            self.assertEqual(run_instrumented_cli(["--help"], log_paths={}), 0)
+            self.assertEqual(run_instrumented_cli(log_paths={}), 2)
 
     def test_recorders_are_frozen_and_isolate_all_option_combinations(self) -> None:
         observations: dict[
