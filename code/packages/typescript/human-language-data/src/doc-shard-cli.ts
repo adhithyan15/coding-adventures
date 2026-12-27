@@ -140,6 +140,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // The durable intent journal has one compact Unreleased bullet. Keep the
+    // per-owner floor explicit rather than lowering the usual document floor.
+    path: "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 107 `##` sections, newest at the top. One of them is not an `HL-` entry
     // (`## Three rules this work keeps re-deriving`), which is why the shard
     // name is derived from the heading text rather than from an id pattern —
