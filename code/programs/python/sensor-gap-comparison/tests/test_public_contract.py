@@ -432,7 +432,12 @@ def test_public_train_candidate_rejects_bad_factory_trace_and_checkpoint():
             return [[0.0] for _ in inputs]
 
         def to_checkpoint(self):
-            return {"oversized": "x" * 1_000_001}
+            return {
+                "format": "coding-adventures-dense",
+                "version": 1,
+                "step": 0,
+                "layers": [],
+            }
 
     class BadCheckpointFactory:
         def create(self, plan, seed):
