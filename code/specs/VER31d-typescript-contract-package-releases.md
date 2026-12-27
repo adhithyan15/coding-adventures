@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | r3, 2026-12-26: approved by the owner as drafted (r2), with Q1–Q4 answered yes (§8); r3 adds the owner's contracts-only rule for dependents (§3.1). Specification only: no code, gate change or workflow lands with it. |
+| **Status** | The owner approved r2 and answered Q1–Q4 in §8. This revision records the contracts-only rule and clarifies how the TypeScript lane supplies evidence to the existing qualification boundary. The gate and workflow changes are implementation work in §6. |
 | **Amends** | [VER31](VER31-tiered-release-standard.md) §5 (F2, F5, F8, F13) and §6.2 (lane packages); proposes how REPO01 step 1d is met. |
 | **Adopts** | [VER37](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md) (contract packages, test kits, composers) as the shape of every published TypeScript package. |
 | **Extends** | [VER08b](VER08b-runtime-capability-conformance.md) §12 with a live TypeScript/Node lane. |
 | **First packages** | `typescript/directed-graph`, `typescript/state-machine`, `typescript/cli-builder`, `typescript/test-bootstrap`. |
-| **Leaves for later** | Per-package release repositories in a GitHub organization (§9, open question Q4). |
+| **Leaves for later** | The per-package publisher and release repository design in [VER31e](https://github.com/adhithyan15/coding-adventures/blob/90ab854aad1aceb5d50e53f10d3086fc1eaab09a/code/specs/VER31e-per-package-release-repositories.md), requested in Q4. |
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -83,9 +83,10 @@ Applied to the first packages:
 A library with no command-line use, such as `directed-graph`, gets no CLI. Its runtime evidence
 comes from its test program (§5).
 
-**Pilot change.** VER37 D13 chose an in-memory file system as its acceptance pilot. This spec
-proposes `directed-graph` as the first pilot instead (Q1): it has a contract with no open defects,
-no host access, no dependencies, and two packages that are waiting on it.
+**Pilot change.** The TypeScript release pilot is `directed-graph` (Q1).
+It has no runtime dependencies or declared host capabilities, and both
+`state-machine` and `cli-builder` depend on it. Reconcile the open S1–S15
+implementation differences in §2 before accepting its conformance evidence.
 
 ### 3.1 Dependents see only contracts: a fix does not fan out
 
@@ -94,7 +95,7 @@ change. Instead, I would love for each of the things that depend on the directed
 depend on the contracts package. If we fix a bug in the implementation, no need to change all these
 packages."
 
-**Today.** 95 packages list `@coding-adventures/directed-graph` in `package.json`, so a one-line fix
+**At the §2 baseline.** 95 packages list `@coding-adventures/directed-graph` in `package.json`, so a one-line fix
 in it rebuilds, re-tests and (once published) would re-release all of them. Only **7** import it in
 their sources: `state-machine`, `cli-builder`, `tree`, `diagram-layout-graph`, `markov-chain`,
 `spreadsheet-engine` and `todo-app`. The rest list it because BUILD files chain-install transitive
@@ -126,8 +127,10 @@ implementation in `package.json`, outside compositions, is ratcheted down and ma
 **Migration, in small pull requests** (after §6 step 4 exists). Each batch keeps the old API
 working for its own dependents, so no batch forces a change on the 54 packages above it:
 
-1. `directed-graph` itself becomes a thin package re-exporting the implementation through the
-   contracts' types, so the 95 manifests keep working while the batches below land.
+1. Keep the existing `directed-graph` API available while batches migrate.
+   Put newly wired implementations in a `*-composition` package under VER37
+   R6, and keep the existing implementation-edge count at or below its
+   measured baseline until the migration removes the legacy package edges.
 2. `state-machine`, `tree`, `cli-builder`: each takes a graph factory parameter, and gains a
    `*-composition` package that wires the adjacency implementation in and offers today's API, so
    their dependents switch by changing one import.
@@ -175,8 +178,14 @@ interface (Q3). This is how REPO01 step 1d is met.
 
 ### 4.4 F13: capability qualification stays a hard floor
 
-F13 stays required with no exception. The first qualifier built for it is the TypeScript runtime
-lane in §5, together with the static analyzer's evidence, for these four packages.
+F13 stays required. The TypeScript runtime lane in §5 supplies one part of the
+evidence. A trusted verifier must independently bind the source and exports,
+declarations, shipped closure, generated interfaces, static and runtime
+evidence, Warrant evidence, policy and checker identities, and exact artifact
+under [VER35d §3](VER35d-required-capability-floor.md#3-qualified-follow-up)
+and [#21161](https://github.com/adhithyan15/coding-adventures/issues/21161).
+Until that handoff is implemented and passes on the actual candidate, the
+release gate reports F13 `not-run` or refuses the candidate as applicable.
 
 ## 5. The runtime capability checker for TypeScript (VER08b, Node lane)
 
@@ -209,17 +218,20 @@ a written justification, as VER08b requires, and the baseline is never shared wi
 
 ### 5.3 What counts as unexpected
 
-After the marker: any file open outside the granted set, any socket, any child process, any read of
-the environment beyond what the harness passed, any signal or `ptrace` use, and any system call not
-in the baseline. Each is a failure with a code, recorded in the evidence JSON with the call and its
-arguments, file contents never included.
+After the marker, the observer reports attempts outside the declared capability
+set or justified Node baseline. Record the violation code and the minimum
+operation details needed to check it. Environment reads from `process.env`
+do not require a system call. Start Node with an explicitly scoped environment
+and require separate, independently checked evidence for the environment
+access rule. A syscall trace alone leaves that check unrun.
 
 ### 5.4 Negative controls
 
-The gate is not evidence until it has been seen to fail. For each package the same run is repeated
-with one planted violation per category (an undeclared file read, a network connect, a child
-process, an environment read, a write) and each MUST be caught by ring 1 **and** reported by the
-observer. A run whose observer produced no trace is a failure, never a pass.
+Run a deliberate violation for each category covered by the policy. A file,
+network, process or write violation must be refused by ring 1 and reported
+by the observer. An environment access control must fail under the independent
+check specified for that surface. Missing observations leave the corresponding
+check unrun and block qualification.
 
 ### 5.5 Platforms
 
@@ -231,15 +243,17 @@ Linux run.
 Each step is its own pull request, with tests and at least one negative control.
 
 1. **This spec**, owner review.
-2. **VER37 front slices on the pilot:** W1–W3 (Warrant grammar for ports and factories), G0, T1–T2
-   (the `-contracts` emitter with a drift check), generating `directed-graph-contracts`.
+2. **VER37 front slices on the pilot.** Use [VER04za](VER04za-warrant-generated-parsers.md)
+   for the grammar-generated TypeScript front end and VER37 W1–W3, G0 and T1–T2
+   for the contract syntax, emitter and drift check. Generate `directed-graph-contracts`.
 3. **Test kit:** T3–T6 for `directed-graph`.
 4. **`directed-graph-adjacency-implementation`:** the current code behind the factory; property,
    fuzz, injected-fault (none) and solver-backed tests (F5a–F5e); npm packaging (`dist/`, `files`,
    inlined contracts).
 5. **Node runtime lane** (§5) with its negative controls, first on `directed-graph`.
-6. **Gate changes:** §4.1–§4.4 in `release_gate.py`, with a dry run that passes for
-   `directed-graph` and refuses each planted gap.
+6. **Gate changes.** Implement §4.1–§4.4 in `release_gate.py`, including the
+   independent VER35d handoff. A dry run must demonstrate the complete floor
+   on the actual `directed-graph` candidate and refuse each planted gap.
 7. **Owner step:** first publication by hand (VER31 §9.3), after the `@coding-adventures` npm
    organization exists. **Nothing is published without the owner.**
 8. **Dependents move to contracts** (§3.1), batch by batch, with the fan-out acceptance check in
