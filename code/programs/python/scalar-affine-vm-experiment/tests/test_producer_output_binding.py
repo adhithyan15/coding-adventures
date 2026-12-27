@@ -1454,7 +1454,6 @@ class CapturedProducerOutputTests(unittest.TestCase):
         if not self.live_capture:
             self.skipTest("compiler projection mutants require fresh public CLI output")
 
-        observation = json.loads(self.actual[0])
         positions = [*((0, index) for index in range(4)), *((3, index) for index in range(4)), (4, 0)]
 
         for position_index, (command_index, compilation_index) in enumerate(positions):
@@ -1467,12 +1466,12 @@ class CapturedProducerOutputTests(unittest.TestCase):
                 ("version string", lambda row: row.__setitem__("version", "0")),
                 ("model id", lambda row: row.__setitem__("model_id", "foreign-model")),
                 ("training id", lambda row: row.__setitem__("training_version", 0)),
-                ("opcode", lambda row: row["opcodes"].__setitem__(opcode_index, "NOOP")),
+                ("opcode", lambda row, opcode_index=opcode_index: row["opcodes"].__setitem__(opcode_index, "NOOP")),
                 ("edge order", lambda row: row["edges"].reverse()),
-                ("edge id", lambda row: row["edges"][edge_index].__setitem__("id", "foreign-edge")),
-                ("edge source", lambda row: row["edges"][edge_index].__setitem__("from_node", "foreign-node")),
-                ("edge destination", lambda row: row["edges"][edge_index].__setitem__("to_node", "foreign-node")),
-                ("edge weight", lambda row: row["edges"][edge_index].__setitem__("weight", row["edges"][edge_index]["weight"] + 0.125)),
+                ("edge id", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("id", "foreign-edge")),
+                ("edge source", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("from_node", "foreign-node")),
+                ("edge destination", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("to_node", "foreign-node")),
+                ("edge weight", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("weight", row["edges"][edge_index]["weight"] + 0.125)),
             ]
             for label, change in cases:
                 def edit(obs, change=change, command_index=command_index, compilation_index=compilation_index):
