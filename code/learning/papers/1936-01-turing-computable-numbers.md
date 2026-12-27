@@ -1,8 +1,8 @@
 # Turing (1936): On Computable Numbers
 
-Paper: A. M. Turing, "On Computable Numbers, with an application to the
-Entscheidungsproblem". Received 28 May 1936, read 12 November 1936.
-(Year for the wayback card: 1936.)
+A. M. Turing's paper was received on 28 May 1936 and read on 12 November
+1936, the year shown on the Wayback card. The journal volume appeared in
+1937. [Paper and publication record](https://doi.org/10.1112/plms/s2-42.1.230)
 
 The [Adj corpus and provenance ledger](../../specs/data/papers/PROVENANCE-LEDGER.md)
 make the paper's 26 extracted claims queryable with their source spans.
@@ -11,18 +11,19 @@ make the paper's 26 extracted claims queryable with their source spans.
 
 Turing asks what it means for a number to be calculable "by finite
 means", and answers with a machine: finitely many m-configurations
-(states), a tape of squares, one scanned square. Each step is fixed by
-the pair of current state and scanned symbol, and does at most one
-small thing: print, erase, move one square left or right, change state
-(Sections 1-2). A number is computable when a circle-free machine (one
-that keeps printing digits forever) writes its decimal.
+(states), a tape of squares, one scanned square. In an automatic machine,
+the current state and scanned symbol determine the action. The machine
+can print or erase on the scanned square, move at most one square in
+either direction, and change state (Sections 1-2). A number is computable
+when a circle-free machine, one that keeps printing digits forever,
+writes its decimal.
 
 Three results carry the paper. First, machines can be written down as
-data: every machine table becomes a standard description and then a
-description number, so programs are just integers (Section 5). Second,
-one universal machine can read any description number and do what that
-machine does (Sections 6-7). Third, no machine can decide in general
-whether a machine is circle-free, so the Entscheidungsproblem has no
+data. Turing defines a standard description for a machine table and then
+encodes that description as a number (Section 5). Second, the universal
+machine can follow another machine when supplied with that machine's
+standard description on tape (Sections 6-7). Third, no machine can decide
+in general whether a machine is circle-free, so the Entscheidungsproblem has no
 solution: definable does not mean computable (Sections 8, 11).
 
 ## Intuitions to carry forward
@@ -30,9 +31,12 @@ solution: definable does not mean computable (Sections 8, 11).
 1. Start from the human computer. Section 9 justifies the machine by
    watching a person calculate: bounded attention, finite symbols,
    finite states of mind. The machine falls out of that analysis.
-2. Programs are data before computers exist. The description number is
-   the first serialization of a program, and the universal machine is
-   the stored program, thirteen years before EDSAC ran one in 1949.
+2. A machine description can be input to another machine. Turing's
+   result was a mathematical construction. The Manchester Baby ran a
+   stored program on 21 June 1948 while testing CRT memory. Cambridge
+   logs the first EDSAC program on 6 May 1949 and describes its later
+   use for routine user calculations. [Manchester Baby](https://www.computerhistory.org/timeline/1948/) ·
+   [Cambridge Computer Laboratory chronology](https://www.cl.cam.ac.uk/events/EDSAC99/history.html)
 3. Limits come free with the model. Once machines are enumerable, the
    diagonal argument turns from a paradox about reals into a proof
    about what no machine can decide.
@@ -59,10 +63,25 @@ solution: definable does not mean computable (Sections 8, 11).
    the story to quantum computation; hypercomputation proposals remain
    contested and unphysical. No publishable gap claimed here yet.
 
-## The lost future
+## Tape constraint showcase
 
-The universal machine sat as mathematics for over a decade. Its
-reusable seeds for us: the Section 2 machine table plus stepper (piece
-2), standard descriptions as a first bytecode (piece 3), and the
-Section 4 skeleton tables, which are macros and subroutines before
-assemblers existed.
+Run `python3 code/learning/papers/turing_tape_showcase.py` to supply machine
+descriptions as JSON and follow a bounded tape execution. On an input of
+128 ones, both host dispatchers move the head 129 times and leave 129 ones
+on the tape. The indexed dispatcher does 130 lookups, including the final
+miss. The model retains the one-square movement constraint throughout.
+[Showcase specification](../../specs/PAPERS00-turing-tape-showcase.md)
+
+| Rows in the description | Comparisons, active rows first | Comparisons, active rows last | Rows visited to build the index |
+| ---: | ---: | ---: | ---: |
+| 4 | 134 | 392 | 4 |
+| 32 | 162 | 4,032 | 32 |
+| 128 | 258 | 16,512 | 128 |
+
+These are operation counts for one input. The linear search benefits from
+reachable rows appearing first, and the map costs memory and a pass over
+the description before the first step. The Python output reports that
+additional storage. The erase-and-revisit example shows a write to a new
+cell, then a reread of the erased cell. A shorter budget stops on the same
+trace prefix. The host interpreter illustrates constraints of the model in
+a way that can be replayed and measured.

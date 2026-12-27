@@ -79,7 +79,7 @@ several spans, the rule carries the first pin and requires a separate
 pinned fact for each remaining span. The pins use exact UTF-8 byte offsets
 in the existing snapshot. Quote text must identify a unique span in that
 snapshot. `adj-verify` must replay a query over the whole first corpus and
-confirm 26 answers and all 38 pins. Verification covers the exact text
+confirm 26 answers and all 39 pins. Verification covers the exact text
 and proof steps. The editorial review establishes what those excerpts
 support and which conclusions are historical interpretation.
 
