@@ -2319,3 +2319,112 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
 
             with self.assertRaisesRegex(SourceBindingError, "selected file read failed"):
                 _read_bound_file(root, "selected.py", 64, read_at=fail_read)
+
+    def test_root_and_factory_validation_refuse_invalid_bindings(self):
+        with self.assertRaisesRegex(SourceBindingError, "root must be absolute"):
+            _root_identity(Path("relative-root"))
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-root-errors-") as temporary:
+            root = Path(temporary)
+            non_directory = root / "file"
+            non_directory.write_bytes(b"file")
+            with self.assertRaisesRegex(SourceBindingError, "not a pinned directory"):
+                _root_identity(non_directory)
+            with self.assertRaisesRegex(TypeError, "selector factory"):
+                _GitSourceObserver(root, time.monotonic() + 1, selector_factory=7)
+            with self.assertRaisesRegex(TypeError, "process factory"):
+                _GitSourceObserver(root, time.monotonic() + 1, process_factory=7)
+
+    def test_git_missing_from_child_path_is_an_unsupported_control(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-no-git-") as temporary:
+            empty_path = Path(temporary) / "empty-bin"
+            empty_path.mkdir()
+            dependencies = (
+                ROOT / "code/packages/python/multi-directed-graph/src",
+                ROOT / "code/packages/python/neural-network/src",
+                ROOT / "code/packages/python/neural-graph-vm/src",
+            )
+            child_path = os.pathsep.join((str(APP / "src"), str(APP / "tests"), *(str(path) for path in dependencies)))
+            child_code = """import time
+from pathlib import Path
+from test_producer_output_binding import _GitSourceObserver, UnsupportedControllerBinding
+try:
+    _GitSourceObserver(Path('.').resolve(), time.monotonic() + 1)
+except UnsupportedControllerBinding:
+    raise SystemExit(0)
+raise SystemExit(9)
+"""
+            result = subprocess.run(
+                [sys.executable, "-c", child_code],
+                cwd=APP,
+                check=False,
+                env={"PATH": str(empty_path), "HOME": temporary, "PYTHONPATH": child_path, "PYTHONNOUSERSITE": "1"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_git_spawn_and_nonzero_controls_refuse_without_fallback(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-git-errors-") as temporary:
+            root = Path(temporary)
+
+            def fail_spawn(*_arguments, **_keywords):
+                raise OSError("owned Git spawn failure")
+
+            observer = _GitSourceObserver(root, time.monotonic() + 5, process_factory=fail_spawn)
+            with self.assertRaisesRegex(UnsupportedControllerBinding, "Git operation"):
+                observer._run(["version"])
+
+            real = _GitSourceObserver(root, time.monotonic() + 5)
+            with self.assertRaisesRegex(SourceBindingError, "Git observation failed"):
+                real._run(["nn59-command-that-does-not-exist"])
+
+    def test_actual_controller_cleans_setup_and_late_tree_drift(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-controller-refusals-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+
+            class SetupFailCase(self._OwnedCase):
+                def setUp(self):
+                    self.root.mkdir()
+                    raise RuntimeError("setup control")
+
+            failed_setup = SetupFailCase(Path(temporary) / "setup-failure")
+            with self.assertRaisesRegex(RuntimeError, "setup control"):
+                actual_controller(
+                    source_revision=revision,
+                    source_root=root,
+                    case_factory=lambda: failed_setup,
+                )
+            self.assertFalse(failed_setup.root.exists())
+
+            real = _GitSourceObserver(root, time.monotonic() + 8)
+
+            class LateDriftObserver:
+                def __init__(self):
+                    self.observations = 0
+
+                def current_commit_tree(self):
+                    self.observations += 1
+                    current = real.current_commit_tree()
+                    return current if self.observations < 3 else (current[0], "0" * len(current[1]))
+
+                def selected_tree_entries(self, tree, paths):
+                    return real.selected_tree_entries(tree, paths)
+
+            cases = []
+
+            def make_late_drift_case():
+                case = self._OwnedCase(Path(temporary) / "late-drift")
+                cases.append(case)
+                return case
+
+            with self.assertRaisesRegex(SourceBindingError, "before plan exposure"):
+                actual_controller(
+                    source_revision=revision,
+                    source_root=root,
+                    case_factory=make_late_drift_case,
+                    git_observer=LateDriftObserver(),
+                )
+            self.assertEqual(cases[0].cleanup_count, 1)
+            self.assertFalse(cases[0].root.exists())
