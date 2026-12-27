@@ -479,13 +479,13 @@ class _OwnedCaptureEvidence:
         callback_result = None
         try:
             callback_result = self._checkpoint_callback(phase)
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 - preserve callback cancellation and its precedence
             callback_error = error
             callback_traceback = error.__traceback__
         budget_error = None
         try:
             self._check_budget("after checkpoint " + phase)
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 - preserve clock cancellation while checking the callback outcome
             budget_error = error
         if callback_error is not None:
             self._checkpoint_failed = True
@@ -506,14 +506,14 @@ class _OwnedCaptureEvidence:
         checkpoint_traceback = None
         try:
             self._checkpoint("before-descriptor-close")
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 - always attempt the real descriptor close after callback cancellation
             checkpoint_error = error
             checkpoint_traceback = error.__traceback__
         close_error = None
         close_traceback = None
         try:
             os.close(descriptor)
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 - preserve callback failure and continue owned-descriptor cleanup
             close_error = error
             close_traceback = error.__traceback__
         if checkpoint_error is not None:
@@ -740,7 +740,7 @@ class _OwnedCaptureEvidence:
             if descriptor >= 0:
                 try:
                     self._close_one(descriptor)
-                except BaseException as error:
+                except BaseException as error:  # noqa: BLE001 - close the other owned descriptor and retain the first failure
                     if first_error is None:
                         first_error = error
                         first_traceback = error.__traceback__
@@ -757,7 +757,7 @@ class _OwnedCaptureEvidence:
         self.note_secondary(error)
         try:
             self._close_descriptors()
-        except BaseException as close_error:
+        except BaseException as close_error:  # noqa: BLE001 - preserve the original lifecycle error over close cancellation
             self.note_secondary(close_error)
 
     def note_secondary(self, error):
@@ -2651,7 +2651,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             self.assertEqual(len(arguments), 1)
             self.assertIs(type(arguments[0]), str)
             calls.append(arguments[0])
-            return None
 
         owner = self._owner(
             lambda snapshot: retained.append(snapshot) or True,
@@ -2711,7 +2710,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     if actual_phase == phase and not state["fired"]:
                         state["fired"] = True
                         mutate(owner_box["owner"].root, mode)
-                    return None
 
                 owner = self._owner(
                     lambda snapshot, retained=retained: retained.append(snapshot) or True,
@@ -2775,7 +2773,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         def standalone_checkpoint(phase):
             if phase == "file-opened":
                 raise standalone_error
-            return None
 
         standalone = self._owner(lambda _snapshot: True, checkpoint=standalone_checkpoint)
         (standalone.root / "payload.bin").write_bytes(b"callback exception")
@@ -2789,7 +2786,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         def close_boundary_checkpoint(phase):
             if phase == "before-descriptor-close":
                 raise close_boundary_error
-            return None
 
         close_boundary_retained = []
         close_boundary = self._owner(
@@ -2815,7 +2811,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             if phase == "file-opened":
                 clock_state["value"] = 10.1
                 raise callback_error
-            return None
 
         raising = self._owner(lambda _snapshot: True, clock=clock, checkpoint=raising_checkpoint)
         (raising.root / "payload.bin").write_bytes(b"callback and overrun")
@@ -2834,7 +2829,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             if phase == "file-opened":
                 late_state["value"] = 10.1
                 return False
-            return None
 
         late = self._owner(lambda _snapshot: True, clock=late_clock, checkpoint=late_invalid)
         (late.root / "payload.bin").write_bytes(b"overrun and bad return")
@@ -2852,7 +2846,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         def late_none(phase):
             if phase == "file-opened":
                 none_state["value"] = 10.1
-            return None
 
         none_late = self._owner(
             lambda snapshot: none_retained.append(snapshot) or True,
@@ -2875,7 +2868,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         def exact_checkpoint(phase):
             if phase == "file-opened":
                 exact_state["value"] = 10.0
-            return None
 
         exact = self._owner(
             lambda snapshot: exact_retained.append(snapshot) or True,
@@ -2901,7 +2893,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     close_calls.append(phase)
                     os.close(closing_holder["root_fd"])
                     raise close_error
-            return None
 
         closing = self._owner(
             lambda snapshot: acknowledged.append(snapshot) or True,
@@ -2932,7 +2923,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 close_state["fired"] = True
                 os.close(holder["parent_fd"])
                 raise close_secondary_error
-            return None
 
         def refuse(snapshot):
             close_state["retainer_refused"] = True
@@ -2955,7 +2945,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         def secondary_checkpoint(phase):
             if phase == "file-opened":
                 raise secondary_error
-            return None
 
         primary_owner = self._owner(lambda _snapshot: True, checkpoint=secondary_checkpoint)
         (primary_owner.root / "payload.bin").write_bytes(b"primary precedence")
