@@ -274,9 +274,11 @@ Windows supply independent stack-bounds crates. The C ABI links only the
 selected ABI crate and OS crate. The providers share portable contracts.
 
 The stack walker receives the decoder as an argument and checks that each
-returned frame advances within the stopped thread's readable stack. A failed
-decode conservatively covers the unclassified remainder of that stack, and
-reports the reason to its caller. The collector consumes precise slots and
+returned frame advances on a word boundary within the stopped thread's readable
+stack. It validates every precise slot's word extent before publishing the
+frame's slots. A failed decode or invalid slot conservatively covers the
+unclassified remainder of the stack and reports the reason to its caller. The
+collector consumes precise slots and
 conservative regions without choosing an ABI. A new target supplies an ABI
 adapter and stack maps compatible with it. Collection algorithms require no
 target changes.
