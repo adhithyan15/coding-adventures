@@ -115,6 +115,12 @@ hard real-time or operating-system confinement guarantees. This is test-only
 diagnostic retention; it adds no producer qualification, publication or
 source-attestation status.
 
+Its private deterministic checkpoint hook is absent by default and, when
+supplied by these tests, receives only fixed phase names during `finish()`.
+Tests use those checkpoints to exercise selected interleavings and error
+precedence inside the owned fixture. They do not establish an operating-system
+race proof or native preemption guarantee.
+
 Context identities are supplied labels and digests, not independent source
 attestation. The complete run creates ten bounded files in a new directory
 and publishes `run_receipt.json` last. Existing IDs are refused before VM
