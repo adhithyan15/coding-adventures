@@ -1355,3 +1355,15 @@ A `search` still admits `find_all`, `split`, and `replace`; its results and
 capture semantics are preserved. A short anchored miss need not decode the rest
 of the input. Charged steps describe the work actually performed, and remain
 within the existing upper bound.
+
+### Ambiguity-check container and comparison accounting
+
+The derivation check includes a vector's minimum initial allocation in its
+memory charges, in addition to growth headroom. Paying twice for one logical
+element alone does not cover a fresh small vector's capacity.
+
+At a closure merge, comparisons of saved capture slots and text-up-to
+obligations are charged before comparing their elements. Count only as many
+same-obligation arrivals as the two-arrival rule needs, and stop immediately
+on a duplicate. Exhaustion remains `not analysed`; no comparison performed
+before its charge may be used to decide a result.
