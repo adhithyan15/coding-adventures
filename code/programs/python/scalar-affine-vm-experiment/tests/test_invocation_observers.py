@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -259,7 +260,9 @@ class InvocationObserverTests(unittest.TestCase):
             self.assertTrue(origin_rows)
             self.assertTrue(all(set(row) == {"module", "file", "sha256"} for row in origin_rows))
             self.assertEqual(run_instrumented_cli(["--help"], log_paths={}), 0)
-            self.assertEqual(run_instrumented_cli(log_paths={}), 2)
+            with self.assertRaises(SystemExit) as entrypoint_exit:
+                runpy.run_path(str(APP_ROOT / "tests" / "instrumented_cli.py"), run_name="__main__")
+            self.assertEqual(entrypoint_exit.exception.code, 2)
 
     def test_recorders_are_frozen_and_isolate_all_option_combinations(self) -> None:
         observations: dict[
