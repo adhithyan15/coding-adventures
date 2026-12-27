@@ -343,6 +343,13 @@ forward counts: full `(400, 4, 10)`, checkpoint `(0, 0, 0)`, prefix `(137, 0,
 observations use the same completeness rule. Missing or extra trace rows are
 refused before they can be mistaken for a complete run.
 
+Every compiler record from the full and resumed commands is also checked
+against the same fixed final affine graph used by inference: CANN version 0,
+the ordered eight-op program and three ordered edges, with final weight and
+bias bound to the captured VM state and the independent Fraction recurrence.
+This is a local output-consistency check; it does not change compiler or VM
+semantics, score forwards, or qualify a producer.
+
 The new plan inventory permits17 selected sources:14 existing context sources
 and the public test, instrumenter and newly executing test controller. The
 context retains its16-record/4096-byte cap; the first command-only unit still
