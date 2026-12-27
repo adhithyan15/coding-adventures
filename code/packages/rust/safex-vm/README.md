@@ -404,3 +404,8 @@ candidate extends promptly, that prefix is discarded without constructing hash
 tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
+
+A bounded context whose entire code is one literal character or character class
+followed by `Match` can test the adjacent scalar directly. Direction, negation,
+line boundaries and charge order agree with the general window interpreter;
+complex windows continue to use that interpreter.
