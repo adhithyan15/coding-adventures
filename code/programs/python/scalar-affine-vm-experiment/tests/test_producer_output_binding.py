@@ -2541,6 +2541,12 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             uninitialized.set_ledger(({"command_id": "full"},))
         uninitialized._hold(CaptureRetentionError("unit control complete"))
 
+        missing_capture_records = _OwnedCaptureEvidence(lambda _snapshot: True)
+        with self.assertRaisesRegex(CaptureRetentionError, "plan or invocation ledger is missing"):
+            missing_capture_records.finish()
+        self.assertEqual(missing_capture_records._state, "HELD")
+        self.assertTrue(missing_capture_records.root.is_dir())
+
         malformed_returned = (
             "not a tuple",
             (b"one field",),
@@ -2604,6 +2610,15 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             already_closed_fd._close_descriptors()
         self.assertEqual(already_closed_fd._root_fd, -1)
         self.assertEqual(already_closed_fd._parent_fd, -1)
+
+        two_closed_fds = self._owner(lambda _snapshot: True)
+        os.close(two_closed_fds._root_fd)
+        os.close(two_closed_fds._parent_fd)
+        with self.assertRaises(OSError):
+            two_closed_fds._close_descriptors()
+        self.assertEqual(two_closed_fds._root_fd, -1)
+        self.assertEqual(two_closed_fds._parent_fd, -1)
+        self.assertTrue(any(item.startswith("OSError:") for item in two_closed_fds._secondary))
 
         not_ready = self._owner(lambda _snapshot: True)
         with self.assertRaisesRegex(CaptureRetentionError, "cannot close before acknowledgment"):
@@ -2888,21 +2903,18 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         acknowledged = []
         close_error = RuntimeError("synthetic close-boundary failure")
         after_ack_closes = {"count": 0}
-        closing_holder = {}
 
         def close_checkpoint(phase):
             if phase == "before-descriptor-close" and acknowledged:
                 after_ack_closes["count"] += 1
                 if after_ack_closes["count"] == 2:
                     close_calls.append(phase)
-                    os.close(closing_holder["root_fd"])
                     raise close_error
 
         closing = self._owner(
             lambda snapshot: acknowledged.append(snapshot) or True,
             checkpoint=close_checkpoint,
         )
-        closing_holder["root_fd"] = closing._root_fd
         (closing.root / "payload.bin").write_bytes(b"acknowledged before close")
         closed_root = closing.root
         with self.assertRaises(RuntimeError) as raised_close:
@@ -2913,19 +2925,16 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(closing._root_fd, -1)
         self.assertEqual(closing._parent_fd, -1)
         self.assertTrue(closed_root.is_dir())
-        self.assertFalse((closed_root / "payload.bin").exists())
+        self.assertEqual(tuple(closed_root.iterdir()), ())
         physical = next(item for item in acknowledged[0].items if item.role == "physical_file")
         self.assertEqual(physical.raw_bytes, b"acknowledged before close")
-        self.assertTrue(any(item.startswith("OSError:") for item in closing._secondary))
 
         close_state = {"retainer_refused": False, "fired": False}
         close_secondary_error = RuntimeError("synthetic close during hold")
-        holder = {}
 
         def close_multiple_descriptors(phase):
             if phase == "before-descriptor-close" and close_state["retainer_refused"] and not close_state["fired"]:
                 close_state["fired"] = True
-                os.close(holder["parent_fd"])
                 raise close_secondary_error
 
         def refuse(snapshot):
@@ -2933,7 +2942,6 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             return False
 
         held_close = self._owner(refuse, checkpoint=close_multiple_descriptors)
-        holder["parent_fd"] = held_close._parent_fd
         (held_close.root / "payload.bin").write_bytes(b"close aggregation")
         with self.assertRaisesRegex(CaptureRetentionError, "exact True"):
             held_close.finish()
@@ -2941,7 +2949,7 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(held_close._root_fd, -1)
         self.assertEqual(held_close._parent_fd, -1)
         self.assertTrue(held_close.root.is_dir())
-        self.assertTrue(any(item.startswith("OSError:") for item in held_close._secondary))
+        self.assertFalse(any(item.startswith("OSError:") for item in held_close._secondary))
 
         oracle_error = AssertionError("original oracle failure")
         secondary_error = RuntimeError("checkpoint after oracle failure")
