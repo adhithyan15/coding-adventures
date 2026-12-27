@@ -243,3 +243,7 @@ the front end did with an input; that is the engine's coverage signal.
 
 The generated tables in `src/_tokens.rs` and `src/_grammar.rs` follow the
 grammar files: `SAFEX_REGENERATE=1 cargo test -p safex-lang --test grammar`.
+
+Replacement-template source is subject to the compiled `max_input_bytes` limit
+before it is parsed, including on a call that would find no matches. The root
+source also counts toward `max_total_source_bytes` and is admitted before parsing.

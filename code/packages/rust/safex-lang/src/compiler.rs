@@ -21,7 +21,8 @@ use crate::loader::{ModuleLimits, Modules};
 use crate::lower::{Budget, Lowered, Lowerer};
 use crate::{shape, split};
 use safex_vm::{
-    CheckedPattern, CompileError, DiagnosticId, Limits, Match, MatchError, TemplatePart,
+    CheckedPattern, CompileError, DiagnosticId, Limits, Match, MatchError, MatchResource,
+    TemplatePart,
 };
 use std::collections::BTreeMap;
 
@@ -184,6 +185,15 @@ impl CompiledPattern {
     ///
     /// A bad template, `SFX-OP-001`, or a runtime budget.
     pub fn replace(&self, text: &str, template: &str) -> Result<String, OperationError> {
+        // Template source is input too. Admit it before scanning escaped
+        // braces or copying literals, even if no match would use those parts.
+        let limit = self.checked.limits().max_input_bytes;
+        if template.len() > limit {
+            return Err(OperationError::Match(MatchError::LimitExceeded {
+                resource: MatchResource::InputBytes,
+                limit: limit as u64,
+            }));
+        }
         let parts = self.template(template).map_err(OperationError::Refused)?;
         self.checked
             .replace(text, &parts)

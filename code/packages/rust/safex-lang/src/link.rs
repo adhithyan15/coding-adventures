@@ -248,6 +248,19 @@ impl Library {
         options: &Options,
     ) -> Result<Library, Diagnostics> {
         let limits = options.modules;
+        // The total includes the root. Check before parsing, line indexing or
+        // copying it; saturating subtraction later cannot admit this source.
+        if source.len() > limits.max_total_source_bytes {
+            return Err(Diagnostic::new(
+                Code::ModuleLimit,
+                Span::default(),
+                format!(
+                    "the root source exceeds {} total source bytes",
+                    limits.max_total_source_bytes
+                ),
+            )
+            .into());
+        }
         let mut tokens_left = options.source.max_tokens;
         let file = parse_within(source, options, &mut tokens_left)?;
         let mut library = Library {
