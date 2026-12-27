@@ -13,6 +13,12 @@ row abstains because pre-gap T4 context is absent) or an immutable eight-float
 tuple in the order below. Public records reject mutable collections, booleans,
 non-finite values, and values outside the field bounds in this specification.
 
+`ScaledGap(split, rows)` is a separate immutable record with the same split,
+alignment and row-count rules as `ProjectedGap`. Its rows have eight finite
+normalized values or `None`. Normalized values may be negative or outside the
+raw sensor-derived ranges; `ScaledGap` is never accepted where a raw
+`ProjectedGap` is required.
+
 `project_gap(example, *, series_id, gap_start_step, assignment, anchor=None)`
 uses the existing baseline `_validate_call` boundary. It validates the full
 parent record, explicit split assignment, purge, full gap interval, and optional
@@ -28,12 +34,16 @@ record not marked `train`, and refuses more than 10,000 projected row slots in
 total before flattening or collecting values. `None` slots count toward this
 bound. It fits each column independently from its non-`None` values using the
 population mean and population standard deviation. A constant column uses
-scale `1.0`; a column with no observed values uses mean `0.0` and scale `1.0`.
-At least one non-`None` row is required across the collection.
+scale `1.0`. Every usable raw row has eight finite values; partial-column rows
+are malformed. At least one non-`None` row is required across the collection,
+so an all-abstention training collection is rejected and no column receives an
+imaginary default.
 
 `transform(projected_gap, scaler)` applies that fixed scaler to one validated
-projected gap. It preserves the split, row order, and `None` entries; it never
-refits or mutates the scaler. The split marker is a caller-provided contract
+raw projected gap and returns `ScaledGap`. It preserves the split, row order,
+and `None` entries; it never refits or mutates the scaler. Each value is
+`(raw - mean) / scale`. Any non-finite intermediate or output is rejected.
+The split marker is a caller-provided contract
 field: these records cannot prove dataset provenance or detect a dishonest
 caller who relabels held-out material as training data.
 
@@ -70,7 +80,8 @@ not enter a feature.
 
 ## Bounds and errors
 
-`ProjectedGap` has at most 36 rows. Projection inherits the baseline bounds:
+`ProjectedGap` has exactly 3, 12, or 36 rows. Projection inherits the baseline
+bounds:
 gap length is 3/12/36, the assignment purge is 36 steps, IDs are bounded ASCII,
 sensor values are finite and in their declared units, and the optional anchor
 must match the series, derived anchor index and preceding T4. The projected
@@ -78,9 +89,12 @@ field bounds are T4 `[-50, 60]`, elapsed `[1, 71]`, median/delta temperature
 `[-110, 110]`, median/delta humidity `[-100, 100]`, and temperature MAD
 `[0, 220]`.
 
-Scaler fitting and transform reject malformed or forged public records,
-non-finite/boolean inputs, nonpositive scales, out-of-range values, and any
-mean/variance arithmetic that becomes non-finite. Oversized tuples are
+`ScaledGap` rejects malformed rows and non-finite normalized values, but does
+not apply the raw physical ranges to normalized fields. Scaler fitting and
+transform reject malformed or forged public records, non-finite/boolean
+inputs, nonpositive or unrepresentable scales, raw out-of-range values, and
+any mean/variance or normalization arithmetic that becomes non-finite.
+Oversized tuples are
 rejected before flattening or deriving intermediate collections. No arbitrary
 iterables, I/O, network, clock, or global mutable state are accepted or used.
 
