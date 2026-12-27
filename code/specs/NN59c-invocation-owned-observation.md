@@ -129,3 +129,13 @@ capture behavior remain unchanged.
 The regression is about per-case selection and namespace interference
 (CWE-362, CWE-668). It does not authenticate injected providers, qualify
 installed environments, or change producer, promotion, or release status.
+
+## Current-commit source binding (issue 23762)
+
+Tests that exercise `actual_controller` bind their supplied source revision to
+the current Git commit and the controller's fixed source-role/path inventory.
+Their positive revision must therefore come from the owned fixture's actual
+current commit; a synthetic revision remains appropriate only for provider
+tests that do not invoke the source-bound controller. A wrong current revision
+must refuse before planning or capture, with no subprocess started. This is a
+local consistency check, not source provenance or producer qualification.
