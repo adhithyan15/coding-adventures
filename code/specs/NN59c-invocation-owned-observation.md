@@ -233,8 +233,12 @@ descriptor-relative and may remove only the verified owned tree. The owner
 never deletes a replacement root, a foreign file, or any held root.
 
 The limits apply cumulatively to one capture and all its evidence items:
-64 MiB total exact payload bytes, 1024 evidence items, and 10 seconds total
-for child reap, collection, copy, acknowledgment, and explicit cleanup.
+64 MiB total exact payload bytes, 1024 counted entries, and 10 seconds total
+for child reap, collection, copy, acknowledgment, and explicit cleanup. Each
+visited physical entry, including a directory, consumes one entry slot; each
+plan, ledger, or returned-record item consumes one additional slot. Emitting a
+physical-file item reuses that file entry slot. Empty directory trees cannot
+bypass the entry bound.
 Limits are checked before accepting each item and after every blocking stage;
 overflow is a failure and is never truncated into an apparent pass. The clock
 is an explicit narrow dependency. Boundary tests use explicitly lower
@@ -258,9 +262,9 @@ retention failure and also leaves the root held. The retainer is never called
 with partial data. A failed collection or copy has no snapshot to
 acknowledge. No failure path reports a successful retained-evidence status.
 
-Because `unittest.TestResult` normally stores a failure as `exc_info`, the
-owned case uses a narrow result subclass that records the first failure/error
-tuple without replacing it. When the one case run reports a failure, the
+`unittest` passes `exc_info` to result hooks but normally stores formatted
+failure text. The owned case uses a narrow result subclass that records the
+first incoming failure/error tuple before the base hook formats it. When the one case run reports a failure, the
 controller re-raises the original exception object with its captured
 traceback; it does not raise a tuple-shaped `AssertionError` instead. The
 outer wrapper captures that original exception information before calling
@@ -283,9 +287,11 @@ RED. Before the old cleanup runs, a separate test-only diagnostic observer
 receives one immutable witness containing the selected invocation ledger row
 and the asset's relative name, byte length, and SHA-256. It receives no root,
 path, handle, or bytes, does not retain product evidence, and does not affect
-the existing cleanup. The baseline asserts this witness was recorded and
-then proves the asset bytes are gone after the old cleanup, which is the
-evidence-loss RED. For the repair, that witness remains diagnostic only; the
+the existing cleanup. The witness, completed CLI, and genuine Fraction-mismatch assertions are
+preconditions, not the RED assertion. The failing postcondition requires one
+acknowledged retained snapshot containing the exact vm-state bytes and its
+invocation ledger after the original failure is raised. This fails on the
+baseline: old cleanup erased the root and no retainer snapshot was delivered. For the repair, that witness remains diagnostic only; the
 separate data-only retainer receives the exact frozen bytes while the owner
 still has the root. A separate passing capture proves successful retention
 too.
@@ -298,11 +304,20 @@ successful close, and preservation of the original oracle exception when
 retention fails. They assert no retry and no root deletion in every held case.
 Filesystem controls cover replacement of the root between phases, symlink,
 hardlink, nonregular file, missing/extra entry, and malformed or seeded
-malicious relative names. Budget controls cover exactly 64 MiB/1024 entries/
-10 seconds and one unit over each limit. A finalizer/garbage-collection
+malicious relative names. Budget controls use explicitly lower injected byte and entry limits at exact
+and one-over values, leaving production caps unchanged; time uses exactly
+10 seconds and one clock tick over, without sleeping. No repeated full-size
+64 MiB/1024-entry allocation is required. A finalizer/garbage-collection
 control verifies that a held root is not later removed automatically. Tests
 also verify that the callback can inspect and retain the immutable bytes but
 cannot obtain a live filesystem capability from its argument.
+
+Validation requires at least 95% coverage of both new/changed executable
+implementation lines and branch arcs across the retention and controller
+consumers, with zero exclusions. Report whole-module and test-file coverage
+separately, retain the genuine failing control, and run the package BUILD,
+focused/property/fuzz controls, Ruff, scoped policy, and registered changelog
+check. Applicable model checks and all unexecuted gates remain explicit.
 
 This bounded test-owned protocol addresses path traversal (CWE-22), link
 following and replacement races (CWE-59 and CWE-367), resource exhaustion
