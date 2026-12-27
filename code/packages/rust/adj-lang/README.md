@@ -175,6 +175,9 @@ dictionary meningitis_vocab {
 - `define <name> : finding values [v…]` registers a finding functor whose value
   argument is drawn from a **closed** domain (so "observed normal" is
   distinguishable from "not yet observed").
+- `define <name> : relation from <entity> to <entity>` declares a relation.
+  Queries in that dictionary's scope use relational recall even with every
+  argument fixed.
 - `surface "…", "…"` lists the prose forms a decomposer may map onto the term —
   documentation for the warm pipeline, *not* engine-semantic.
 - A `define` is legal bare or inside a `dictionary { … }` block.

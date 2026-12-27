@@ -7,7 +7,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
     },
@@ -17,7 +17,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
     },
@@ -27,7 +27,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":""}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
     },
@@ -37,7 +37,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":"01"}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":"01"}}
     },
@@ -47,7 +47,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
       "jvm": {"class":"known-divergence","issues":["#23326"],"observed":{"ending":"compile-error jvm-emit: ClassFileLimit","exit":null,"stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}}
     },
@@ -57,7 +57,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":"01"}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0100"}}
     },
@@ -67,7 +67,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"00"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
     },
@@ -77,7 +77,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "jvm": {"class":"known-divergence","issues":["#23326"],"observed":{"ending":"compile-error jvm-emit: ClassFileLimit","exit":null,"stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}}
     },
@@ -87,7 +87,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}}
     },
@@ -97,7 +97,7 @@
       "jit": {"class":"interpreted-fallback","issues":["#22950","#22978","#23055"],"matches":false,"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "jvm": {"class":"known-divergence","issues":["#22995"],"observed":{"ending":"crash jvm-run: java.lang.ArrayIndexOutOfBoundsException","exit":"nonzero","stdout_hex":""}},
       "llvm": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
-      "native": {"class":"known-divergence","issues":["#22958"],"observed":{"ending":"no trap: unchecked access, result undefined"}},
+      "native": {"class":"pass"},
       "vm": {"class":"known-divergence","issues":["#22978","#23055"],"observed":{"ending":"returned","exit":0,"stdout_hex":"01"}},
       "wasm": {"class":"known-divergence","issues":["#22995","#23055"],"observed":{"ending":"crash wasm-run: TrapError: Error: out of bounds memory access","exit":null,"stdout_hex":""}}
     },

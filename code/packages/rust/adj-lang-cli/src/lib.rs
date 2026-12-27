@@ -20,20 +20,24 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use adj_lang::ImportProvider;
+use adj_lang::{ImportProvider, LoweredProgram};
 use logic_core::Term;
 
 pub mod formula_audit;
 
-/// A variable-bearing goal is relational recall, not a ground hypothesis for
-/// likelihood-ratio aggregation. Both execution and verification must route
-/// it identically, including a variable nested inside a compound argument.
+/// Test whether a variable occurs anywhere in a goal.
 pub fn contains_var(term: &Term) -> bool {
     match term {
         Term::Var(_) => true,
         Term::Compound { args, .. } => args.iter().any(contains_var),
         _ => false,
     }
+}
+
+/// Both binaries route declared relations and variable-bearing goals through
+/// recall. `index` refers to the original order of the lowered queries.
+pub fn query_uses_recall(program: &LoweredProgram, index: usize) -> bool {
+    program.query_declares_relation(index) || program.queries.get(index).is_some_and(contains_var)
 }
 
 /// JSON-escape a string body.
