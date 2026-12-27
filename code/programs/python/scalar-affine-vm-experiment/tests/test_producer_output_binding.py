@@ -2620,6 +2620,23 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(two_closed_fds._parent_fd, -1)
         self.assertTrue(any(item.startswith("OSError:") for item in two_closed_fds._secondary))
 
+        callback_and_os_close_error = RuntimeError("checkpoint failure beside a closed test FD")
+
+        def fail_close_boundary(_phase):
+            raise callback_and_os_close_error
+
+        close_with_secondary = _OwnedCaptureEvidence(lambda _snapshot: True, checkpoint=fail_close_boundary)
+        descriptor = close_with_secondary._root_fd
+        os.close(descriptor)
+        close_with_secondary._root_fd = -1
+        close_with_secondary._finish_active = True
+        with self.assertRaises(RuntimeError) as raised_close_with_secondary:
+            close_with_secondary._close_one(descriptor)
+        close_with_secondary._finish_active = False
+        self.assertIs(raised_close_with_secondary.exception, callback_and_os_close_error)
+        self.assertTrue(any(item.startswith("OSError:") for item in close_with_secondary._secondary))
+        close_with_secondary._hold(CaptureRetentionError("close boundary control complete"))
+
         not_ready = self._owner(lambda _snapshot: True)
         with self.assertRaisesRegex(CaptureRetentionError, "cannot close before acknowledgment"):
             not_ready.close()
