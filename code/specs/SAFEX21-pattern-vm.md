@@ -1340,3 +1340,15 @@ size that one explicitly.
 No README, product page or paper may describe a `not-live` or modelled claim
 as safe or verified, and `tested`, `fuzzed`, `cross-checked` and
 `bounded-proof` are not to be read as "proved".
+
+### Ambiguity-check container and comparison accounting
+
+The derivation check includes a vector's minimum initial allocation in its
+memory charges, in addition to growth headroom. Paying twice for one logical
+element alone does not cover a fresh small vector's capacity.
+
+At a closure merge, comparisons of saved capture slots and text-up-to
+obligations are charged before comparing their elements. Count only as many
+same-obligation arrivals as the two-arrival rule needs, and stop immediately
+on a duplicate. Exhaustion remains `not analysed`; no comparison performed
+before its charge may be used to decide a result.
