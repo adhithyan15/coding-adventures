@@ -93,6 +93,13 @@ native public `create_native_candidate(candidate_plan, seed)` factory supports
 only the three listed plans and uses `DenseNetwork.seeded`. The public
 `score_errors(score_input)` provides the fixed MAE/nearest-rank rule and can
 be injected as the scorer; `run_panel` still requires a scorer argument.
+The narrow public `train_candidate(candidate_plan, seed, scaled_rows,
+residual_targets, *, candidate_factory)` runs one fixed native seed schedule
+and returns its `CandidateAttempt`; `run_panel` uses this same operation.
+`scaled_rows` and `residual_targets` are immutable aligned tuples of 153 rows
+and finite scalars. This operation makes the training schedule and
+label-to-feature association directly testable without introducing another
+general trainer or retaining history.
 
 The task splitter may inspect every fixture, including held-out labels, to
 validate canonical generator consistency and whole-series identity. After
