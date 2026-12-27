@@ -77,6 +77,13 @@ def _validate_assignment(assignment: SplitAssignment) -> None:
         raise ValueError("assignment minimum must equal first_step plus purge_steps")
     if assignment.valid_gap_start_max != expected_max:
         raise ValueError("assignment maximum must equal stop_step minus shortest gap")
+    if not (
+        0
+        <= assignment.valid_gap_start_min
+        <= assignment.valid_gap_start_max
+        <= MAX_ROWS
+    ):
+        raise ValueError("assignment must have a nonempty bounded eligible start range")
 
 
 def _validate_example(example: MaskedExample) -> tuple[float | None, ...]:

@@ -76,6 +76,12 @@ class PublicValidationNegativeControls(unittest.TestCase):
         with self.assertRaises(ValueError):
             _call(assignment=too_large)
 
+        no_eligible_starts = SplitAssignment(
+            "office-a", "train", 9_970, 10_000, 10_006, 9_997
+        )
+        with self.assertRaises(ValueError):
+            _call(assignment=no_eligible_starts)
+
     def test_assignment_forgery_checks_minimum_and_maximum(self) -> None:
         bad_minimum = _assignment()
         object.__setattr__(bad_minimum, "valid_gap_start_min", 35)
