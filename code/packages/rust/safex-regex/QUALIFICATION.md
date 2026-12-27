@@ -1,8 +1,9 @@
 # Standalone regex front-end qualification
 
-Qualified on Linux x86_64 with Rust 1.100.0, on the main-based extraction whose
-implementation tip is `1eec604f32154c581517825c1d5647e899d2150a`. Its base is
-`3b8666acfa2d6bf62bcc0055bae22893a45022e0`.
+Qualified on Linux x86_64 with Rust 1.100.0. The front-end implementation
+changes are recorded in `1eec604f32154c581517825c1d5647e899d2150a`; the complete
+BUILD, formatting and Clippy were repeated after merging the landed memo
+change on main at `5c0c2c7d08b59cd2e1c2b8aa72159dbb84f814c1`.
 
 ## Completed
 
