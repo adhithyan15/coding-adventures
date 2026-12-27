@@ -18,14 +18,14 @@ records byte for byte, including errors, captures and every Usage field.
 Two focused ABBA experiments use six disclosed slow indices, seventeen samples
 and a 20 ms floor. The first retains the earlier held outlined-look prototype;
 the second uses the production look interpreter. With production look, the
-one-group index21464 averages 126.0 ms before and 101.9 ms after (about19% less).
+one-group index 21464 averages 126.0 ms before and 101.9 ms after (about 19% less).
 These selected cases do not establish an overall gain.
 
 The broader experiment covers the 49 VM-classified find_all rows in the
-unchanged selection of200 accepted patterns from the verified63,343-candidate
+unchanged selection of 200 accepted patterns from the verified 63,343-candidate
 PyPI file. Five samples, 2 ms floor, 1 MiB text, one pinned CPU; run order is
 before/inline/inline/before. No builds overlap timing. The table averages each
-version's two per-run medians; it is not a confidence interval. All49 cases
+version's two per-run medians; it is not a confidence interval. All 49 cases
 preserve match counts and every Usage field across all four runs. H1 does not
 execute PCRE2. The native integration base and other front ends are fixed
 between versions; this is a VM comparison, not qualification of those older
@@ -33,11 +33,11 @@ front ends against current main.
 
 The median per-case after/before core ratio is 1.0168: 21 cases faster and 28 slower. One-group cases have a median ratio of 0.9195; zero-group cases 1.0645. The first broader pair alone looked better; the reverse pair materially changes that conclusion.
 
-Several regressions cost tens of milliseconds, including two-group11898
-and zero-group11755/4132. They are retained here. A zero-group path does not
+Several regressions cost tens of milliseconds, including two-group 11898
+and zero-group 11755/4132. They are retained here. A zero-group path does not
 execute the new storage operations, so allocation savings alone cannot explain
 these timing differences. Compiler layout and run variation need further
-isolation. The VM search symbol is18915 bytes before and18445 after: it shrank,
+isolation. The VM search symbol is 18915 bytes before and 18445 after: it shrank,
 so these results do not prove code-size growth caused the regressions. Capture
 allocation/copy code still sits inside that large hot method. A separate
 outlining experiment will test that placement.
@@ -100,7 +100,7 @@ tradeoff is unconvincing, despite a concrete one-group allocation saving.
 Raw timings, binary hashes, source blobs, corpus hashes, and sampling/run order
 are in `capture-storage-20261227.json`. The driver snapshot and broader scan /
 capture-contract context are preserved on the profiling warehouse at
-[commit0597583b00](https://github.com/adhithyan15/coding-adventures/tree/0597583b008df0ffa829cf3b3058c1531d21a207/code/packages/rust/safex-bench/results/profiling-20261227).
+[commit 0597583b00](https://github.com/adhithyan15/coding-adventures/tree/0597583b008df0ffa829cf3b3058c1531d21a207/code/packages/rust/safex-bench/results/profiling-20261227).
 The Pike timings in the raw diagnostic collect spans; the SafeX keep mode also
 retains groups. These are different output contracts and no full-capture parity
 claim is made. The optimization comparison itself keeps SafeX output unchanged.

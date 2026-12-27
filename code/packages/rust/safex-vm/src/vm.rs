@@ -143,6 +143,16 @@ impl std::ops::DerefMut for SlotValues {
     }
 }
 
+/// Keep allocation and copy-on-write machinery out of the hot dispatcher.
+/// Every caller has already charged the Save instruction and its slot count.
+/// The helper changes placement only: lazy creation and write order are the
+/// same as the inlined storage experiment.
+#[inline(never)]
+fn save_capture(slots: &mut Slots, count: usize, slot: usize, at: usize) {
+    let shared = slots.get_or_insert_with(|| Rc::new(SlotValues::unset(count)));
+    Rc::make_mut(shared)[slot] = at;
+}
+
 struct Thread {
     pc: usize,
     start: usize,
@@ -1026,9 +1036,7 @@ impl<'a> Vm<'a> {
                     // nothing allocates nothing, and neither does a search
                     // that keeps no captures: a yes/no answer reads none.
                     if self.keep_captures {
-                        let count = self.program.slot_count;
-                        let shared = slots.get_or_insert_with(|| Rc::new(SlotValues::unset(count)));
-                        Rc::make_mut(shared)[slot] = at;
+                        save_capture(&mut slots, self.program.slot_count, slot, at);
                     }
                     immediate = Some((pc + 1, slots));
                 }
