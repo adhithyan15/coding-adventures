@@ -409,3 +409,7 @@ A bounded context whose entire code is one literal character or character class
 followed by `Match` can test the adjacent scalar directly. Direction, negation,
 line boundaries and charge order agree with the general window interpreter;
 complex windows continue to use that interpreter.
+
+The [look-window experiment](performance/look-windows-20261227.md) records
+mixed timing results and qualification limits; it does not establish a net
+production speedup.

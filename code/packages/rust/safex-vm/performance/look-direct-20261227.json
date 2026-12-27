@@ -1,0 +1,357 @@
+{
+  "kind": "focused single-atom look diagnostic; no stopping threshold",
+  "cpu": 0,
+  "samples": 17,
+  "min_sample_ns": 20000000,
+  "haystack_bytes": 1048576,
+  "indices": [
+    11108,
+    42753,
+    11898,
+    5580,
+    50273,
+    21464
+  ],
+  "runs": [
+    {
+      "label": "before-1",
+      "binary_sha256": "9c4d6d701194d2ba0389164e31554f1885186b8564f19f6b766bfdb02cdc2351",
+      "elapsed_seconds": 38.332633279998845,
+      "rows": [
+        {
+          "core_ns": 207810468.0,
+          "core_over_pike": 3.50311146769049,
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "pike_ns": 59321683.0,
+          "usage": "Usage { steps: 2526607999, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 8576, memo_bytes: 0 }",
+          "weighted_size": 9614,
+          "wrapper_ns": 206602571.0,
+          "wrapper_over_core": 0.9941875064734468,
+          "wrapper_over_pike": 3.482749654961745
+        },
+        {
+          "core_ns": 52516763.0,
+          "core_over_pike": 1.1152831733469457,
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "pike_ns": 47088277.0,
+          "usage": "Usage { steps: 86770526, decode_steps: 1123494, peak_threads: 1, workspace_bytes: 328, memo_bytes: 256 }",
+          "weighted_size": 78,
+          "wrapper_ns": 48755178.0,
+          "wrapper_over_core": 0.9283736318630301,
+          "wrapper_over_pike": 1.0353994901958294
+        },
+        {
+          "core_ns": 85981963.0,
+          "core_over_pike": 1.4081059326105188,
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "pike_ns": 61062141.0,
+          "usage": "Usage { steps: 7891506, decode_steps: 1158870, peak_threads: 1, workspace_bytes: 432, memo_bytes: 256 }",
+          "weighted_size": 7,
+          "wrapper_ns": 81079528.0,
+          "wrapper_over_core": 0.9429829835357446,
+          "wrapper_over_pike": 1.3278199334674492
+        },
+        {
+          "core_ns": 117830830.0,
+          "core_over_pike": 2.319011874485247,
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "pike_ns": 50810792.0,
+          "usage": "Usage { steps: 842902019, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 2416, memo_bytes: 0 }",
+          "weighted_size": 808,
+          "wrapper_ns": 110560791.0,
+          "wrapper_over_core": 0.9383010456601214,
+          "wrapper_over_pike": 2.1759312667277455
+        },
+        {
+          "core_ns": 148773320.0,
+          "core_over_pike": 3.110646381949663,
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "pike_ns": 47827140.0,
+          "usage": "Usage { steps: 2678337124, decode_steps: 1070496, peak_threads: 4, workspace_bytes: 5240, memo_bytes: 0 }",
+          "weighted_size": 19750,
+          "wrapper_ns": 154167610.0,
+          "wrapper_over_core": 1.0362584501038223,
+          "wrapper_over_pike": 3.2234335985802205
+        },
+        {
+          "core_ns": 113589447.0,
+          "core_over_pike": 1.4921207522626645,
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "pike_ns": 76126176.0,
+          "usage": "Usage { steps: 16620167, decode_steps: 1210870, peak_threads: 2, workspace_bytes: 5104, memo_bytes: 256 }",
+          "weighted_size": 34,
+          "wrapper_ns": 123716533.0,
+          "wrapper_over_core": 1.0891551659724164,
+          "wrapper_over_pike": 1.6251510255815294
+        }
+      ]
+    },
+    {
+      "label": "direct-1",
+      "binary_sha256": "2f55c80054ca41f37dc796a666bfe35b3806395ab31f028f7cc0013c31d25974",
+      "elapsed_seconds": 37.821483518000605,
+      "rows": [
+        {
+          "core_ns": 170869308.0,
+          "core_over_pike": 3.1526039364885468,
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "pike_ns": 54199421.0,
+          "usage": "Usage { steps: 2526607999, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 8576, memo_bytes: 0 }",
+          "weighted_size": 9614,
+          "wrapper_ns": 168453995.0,
+          "wrapper_over_core": 0.9858645591284305,
+          "wrapper_over_pike": 3.1080404899528356
+        },
+        {
+          "core_ns": 50705020.0,
+          "core_over_pike": 1.0683363989304968,
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "pike_ns": 47461661.0,
+          "usage": "Usage { steps: 86770526, decode_steps: 1123494, peak_threads: 1, workspace_bytes: 328, memo_bytes: 256 }",
+          "weighted_size": 78,
+          "wrapper_ns": 52025840.0,
+          "wrapper_over_core": 1.0260490973083138,
+          "wrapper_over_pike": 1.0961655977442508
+        },
+        {
+          "core_ns": 99146768.0,
+          "core_over_pike": 1.2217656105207122,
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "pike_ns": 81150400.0,
+          "usage": "Usage { steps: 7891506, decode_steps: 1158870, peak_threads: 1, workspace_bytes: 432, memo_bytes: 256 }",
+          "weighted_size": 7,
+          "wrapper_ns": 105223398.0,
+          "wrapper_over_core": 1.0612892394031443,
+          "wrapper_over_pike": 1.2966466955184448
+        },
+        {
+          "core_ns": 145719663.0,
+          "core_over_pike": 2.709774653227725,
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "pike_ns": 53775565.0,
+          "usage": "Usage { steps: 842902019, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 2416, memo_bytes: 0 }",
+          "weighted_size": 808,
+          "wrapper_ns": 134821699.0,
+          "wrapper_over_core": 0.9252128108476342,
+          "wrapper_over_pike": 2.507118223676497
+        },
+        {
+          "core_ns": 139875634.0,
+          "core_over_pike": 2.540058912756204,
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "pike_ns": 55067870.0,
+          "usage": "Usage { steps: 2678337124, decode_steps: 1070496, peak_threads: 4, workspace_bytes: 5240, memo_bytes: 0 }",
+          "weighted_size": 19750,
+          "wrapper_ns": 138943620.0,
+          "wrapper_over_core": 0.9933368380657349,
+          "wrapper_over_pike": 2.5231340888979363
+        },
+        {
+          "core_ns": 130056768.0,
+          "core_over_pike": 1.7354202892486172,
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "pike_ns": 74942519.0,
+          "usage": "Usage { steps: 16620167, decode_steps: 1210870, peak_threads: 2, workspace_bytes: 5104, memo_bytes: 256 }",
+          "weighted_size": 34,
+          "wrapper_ns": 141875809.0,
+          "wrapper_over_core": 1.0908760165407154,
+          "wrapper_over_pike": 1.893128372159468
+        }
+      ]
+    },
+    {
+      "label": "direct-2",
+      "binary_sha256": "2f55c80054ca41f37dc796a666bfe35b3806395ab31f028f7cc0013c31d25974",
+      "elapsed_seconds": 35.475839351000104,
+      "rows": [
+        {
+          "core_ns": 167661821.0,
+          "core_over_pike": 2.8301950851898714,
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "pike_ns": 59240376.0,
+          "usage": "Usage { steps: 2526607999, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 8576, memo_bytes: 0 }",
+          "weighted_size": 9614,
+          "wrapper_ns": 170317343.0,
+          "wrapper_over_core": 1.0158385611235845,
+          "wrapper_over_pike": 2.8750213030383196
+        },
+        {
+          "core_ns": 46363005.0,
+          "core_over_pike": 0.9019637860110166,
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "pike_ns": 51402291.0,
+          "usage": "Usage { steps: 86770526, decode_steps: 1123494, peak_threads: 1, workspace_bytes: 328, memo_bytes: 256 }",
+          "weighted_size": 78,
+          "wrapper_ns": 50085998.0,
+          "wrapper_over_core": 1.0803009425295016,
+          "wrapper_over_pike": 0.974392328155179
+        },
+        {
+          "core_ns": 93431811.0,
+          "core_over_pike": 1.3797488660598016,
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "pike_ns": 67716534.0,
+          "usage": "Usage { steps: 7891506, decode_steps: 1158870, peak_threads: 1, workspace_bytes: 432, memo_bytes: 256 }",
+          "weighted_size": 7,
+          "wrapper_ns": 90235344.0,
+          "wrapper_over_core": 0.9657882367280668,
+          "wrapper_over_pike": 1.3325452244794453
+        },
+        {
+          "core_ns": 120919000.0,
+          "core_over_pike": 2.5299933908292966,
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "pike_ns": 47794196.0,
+          "usage": "Usage { steps: 842902019, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 2416, memo_bytes: 0 }",
+          "weighted_size": 808,
+          "wrapper_ns": 121115099.0,
+          "wrapper_over_core": 1.001621738519174,
+          "wrapper_over_pike": 2.53409637856446
+        },
+        {
+          "core_ns": 109104716.0,
+          "core_over_pike": 2.243178539116536,
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "pike_ns": 48638445.0,
+          "usage": "Usage { steps: 2678337124, decode_steps: 1070496, peak_threads: 4, workspace_bytes: 5240, memo_bytes: 0 }",
+          "weighted_size": 19750,
+          "wrapper_ns": 120538125.0,
+          "wrapper_over_core": 1.1047929862170212,
+          "wrapper_over_pike": 2.478247916848493
+        },
+        {
+          "core_ns": 120366211.0,
+          "core_over_pike": 1.549647268734418,
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "pike_ns": 77673296.0,
+          "usage": "Usage { steps: 16620167, decode_steps: 1210870, peak_threads: 2, workspace_bytes: 5104, memo_bytes: 256 }",
+          "weighted_size": 34,
+          "wrapper_ns": 140186970.0,
+          "wrapper_over_core": 1.1646704572265716,
+          "wrapper_over_pike": 1.8048283930168227
+        }
+      ]
+    },
+    {
+      "label": "before-2",
+      "binary_sha256": "9c4d6d701194d2ba0389164e31554f1885186b8564f19f6b766bfdb02cdc2351",
+      "elapsed_seconds": 41.13421050499892,
+      "rows": [
+        {
+          "core_ns": 217704194.0,
+          "core_over_pike": 3.6283342949817285,
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "pike_ns": 60001140.0,
+          "usage": "Usage { steps: 2526607999, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 8576, memo_bytes: 0 }",
+          "weighted_size": 9614,
+          "wrapper_ns": 206921628.0,
+          "wrapper_over_core": 0.9504714824189376,
+          "wrapper_over_pike": 3.4486282760627547
+        },
+        {
+          "core_ns": 52322869.0,
+          "core_over_pike": 0.9111481606578185,
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "pike_ns": 57425204.0,
+          "usage": "Usage { steps: 86770526, decode_steps: 1123494, peak_threads: 1, workspace_bytes: 328, memo_bytes: 256 }",
+          "weighted_size": 78,
+          "wrapper_ns": 71410794.0,
+          "wrapper_over_core": 1.3648103661899733,
+          "wrapper_over_pike": 1.2435444548007177
+        },
+        {
+          "core_ns": 92908282.0,
+          "core_over_pike": 1.35650907679915,
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "pike_ns": 68490719.0,
+          "usage": "Usage { steps: 7891506, decode_steps: 1158870, peak_threads: 1, workspace_bytes: 432, memo_bytes: 256 }",
+          "weighted_size": 7,
+          "wrapper_ns": 93290015.0,
+          "wrapper_over_core": 1.0041087079836435,
+          "wrapper_over_pike": 1.3620825764728794
+        },
+        {
+          "core_ns": 131334166.0,
+          "core_over_pike": 2.213214112177091,
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "pike_ns": 59340922.0,
+          "usage": "Usage { steps: 842902019, decode_steps: 1048576, peak_threads: 2, workspace_bytes: 2416, memo_bytes: 0 }",
+          "weighted_size": 808,
+          "wrapper_ns": 127826698.0,
+          "wrapper_over_core": 0.9732935601844839,
+          "wrapper_over_pike": 2.1541070426913826
+        },
+        {
+          "core_ns": 162177439.0,
+          "core_over_pike": 3.1928123104250057,
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "pike_ns": 50794542.0,
+          "usage": "Usage { steps: 2678337124, decode_steps: 1070496, peak_threads: 4, workspace_bytes: 5240, memo_bytes: 0 }",
+          "weighted_size": 19750,
+          "wrapper_ns": 152818593.0,
+          "wrapper_over_core": 0.9422925527884307,
+          "wrapper_over_pike": 3.008563262564706
+        },
+        {
+          "core_ns": 116825180.0,
+          "core_over_pike": 1.3911583056166879,
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "pike_ns": 83976913.0,
+          "usage": "Usage { steps: 16620167, decode_steps: 1210870, peak_threads: 2, workspace_bytes: 5104, memo_bytes: 256 }",
+          "weighted_size": 34,
+          "wrapper_ns": 132426748.0,
+          "wrapper_over_core": 1.133546278293772,
+          "wrapper_over_pike": 1.5769423198492662
+        }
+      ]
+    }
+  ]
+}
