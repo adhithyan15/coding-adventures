@@ -1367,3 +1367,28 @@ obligations are charged before comparing their elements. Count only as many
 same-obligation arrivals as the two-arrival rule needs, and stop immediately
 on a duplicate. Exhaustion remains `not analysed`; no comparison performed
 before its charge may be used to decide a result.
+
+### H1 interpreter throughput without accounting changes
+
+The interpreter may separate uncommon state handling from its common path and
+inline small budget and state helpers. Such a change must preserve the order
+and amount of each charge, typed exhaustion errors, workspace reservations,
+thread priority, captures and match results. No unsafe indexing or unmetered
+execution path is introduced.
+
+Performance evidence must identify the compared revisions, build profile,
+haystacks and sampling plan. Keep the historical H1 baseline, corpus selection
+and per-row VM classification reproducible. Continued profiling has no fixed
+ratio stopping target; investigate slow patterns individually. Short diagnostics
+are distinct from publication-length measurements and cannot establish that
+every workload improved.
+
+Closure dispatch can also be inlined to avoid passing a thread's captures and
+search position across a call boundary for every consumed scalar. The same
+instruction sequence and per-instruction checks must still execute.
+
+A closure's single immediate successor may stay in a local variable instead
+of being pushed onto and immediately popped from its pending-branch stack.
+Pending alternatives retain their priority order. Every visited instruction
+still runs the same deduplication, memo, budget and trace checks; branch
+reservation and workspace admission remain conservative.
