@@ -9,6 +9,7 @@ from pathlib import Path
 
 import test_producer_output_binding as producer
 import test_public_cli as cli_tests
+
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 
 
