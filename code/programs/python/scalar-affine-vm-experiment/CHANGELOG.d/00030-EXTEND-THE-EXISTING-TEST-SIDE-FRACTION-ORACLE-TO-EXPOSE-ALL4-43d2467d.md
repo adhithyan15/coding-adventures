@@ -1,0 +1,1 @@
+- Extend the existing test-side Fraction oracle to expose all400 numeric transitions, retaining single-field controls and actual existing public-CLI capture evidence. No new trainer, application capability or producer/public/export success state is added.
