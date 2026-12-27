@@ -2775,7 +2775,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 raise standalone_error
 
         standalone = self._owner(lambda _snapshot: True, checkpoint=standalone_checkpoint)
-        (standalone.root / "payload.bin").write_bytes(b"callback exception")
+        (standalone.root / "nested").mkdir()
+        (standalone.root / "nested" / "payload.bin").write_bytes(b"callback exception")
         with self.assertRaises(RuntimeError) as raised_standalone:
             standalone.finish()
         self.assertIs(raised_standalone.exception, standalone_error)
@@ -2813,7 +2814,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 raise callback_error
 
         raising = self._owner(lambda _snapshot: True, clock=clock, checkpoint=raising_checkpoint)
-        (raising.root / "payload.bin").write_bytes(b"callback and overrun")
+        (raising.root / "nested").mkdir()
+        (raising.root / "nested" / "payload.bin").write_bytes(b"callback and overrun")
         with self.assertRaises(RuntimeError) as raised:
             raising.finish()
         self.assertIs(raised.exception, callback_error)
@@ -2831,7 +2833,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 return False
 
         late = self._owner(lambda _snapshot: True, clock=late_clock, checkpoint=late_invalid)
-        (late.root / "payload.bin").write_bytes(b"overrun and bad return")
+        (late.root / "nested").mkdir()
+        (late.root / "nested" / "payload.bin").write_bytes(b"overrun and bad return")
         with self.assertRaisesRegex(CaptureRetentionError, "10 second budget"):
             late.finish()
         self.assertEqual(late._state, "HELD")
@@ -2852,7 +2855,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             clock=none_clock,
             checkpoint=late_none,
         )
-        (none_late.root / "payload.bin").write_bytes(b"overrun with exact none")
+        (none_late.root / "nested").mkdir()
+        (none_late.root / "nested" / "payload.bin").write_bytes(b"overrun with exact none")
         with self.assertRaisesRegex(CaptureRetentionError, "10 second budget"):
             none_late.finish()
         self.assertEqual(none_retained, [])
@@ -2947,7 +2951,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 raise secondary_error
 
         primary_owner = self._owner(lambda _snapshot: True, checkpoint=secondary_checkpoint)
-        (primary_owner.root / "payload.bin").write_bytes(b"primary precedence")
+        (primary_owner.root / "nested").mkdir()
+        (primary_owner.root / "nested" / "payload.bin").write_bytes(b"primary precedence")
 
         class Capture:
             pass
