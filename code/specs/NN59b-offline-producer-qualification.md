@@ -568,3 +568,48 @@ This validates frozen local output observations only. It does not change the
 VM, trainer, capture machinery, source admission, Warrant or release
 qualification. Applicable CWE-20, CWE-400 and CWE-703 checks and gaps remain
 recorded; local promotion flags stay false and admitted `E` stays null.
+
+### Deterministic owned-capture fault controls (LOCAL #23761 amendment)
+
+For deterministic identity interleavings, the test-owned capture owner may
+accept one optional private checkpoint callback. It is absent by default and
+must not change ordinary capture bytes, public APIs, budgets, or lifecycle
+behavior. The callback receives exactly one fixed phase identifier string and
+no path, descriptor, byte buffer, mutable owner, or filesystem service. Allowed
+identifiers are `root-opened`, `file-opened`, `file-read`,
+`before-descriptor-close`, and `before-cleanup-entry`; identifiers may recur
+once per corresponding operation. It must return exact `None`; any other return
+is a lifecycle failure. The test closure may coordinate changes only inside
+its own fixture root. It is trusted, synchronous, and unsandboxed; it cannot
+add authority to the immutable data-only retainer.
+
+Invoke each checkpoint at its named boundary: after opening the root and before
+its identity check; after opening a selected file and before its descriptor
+identity check; after a bounded file read and before the post-read identity
+check; immediately before one owned descriptor close; and immediately before
+each owned cleanup entry operation. Callback time counts toward the existing
+cumulative 10-second lifecycle budget. Check the monotonic budget before and
+after callback return, including when the callback raises. Never retry a
+callback or operation. If it raises, that exception is primary among callback
+failures; a simultaneous measured overrun is recorded as secondary. If it
+returns after the deadline or returns a non-`None` value, the lifecycle failure
+is the primary error unless an original producer/oracle error already exists.
+Before exact retainer
+acknowledgment, such a failure gives no snapshot to the retainer and preserves
+the root. After acknowledgment, the immutable acknowledged copy remains; a
+cleanup checkpoint failure reports the actual failure, makes no second cleanup
+attempt, and does not claim the physical root is intact, complete, or removed.
+The first original producer/oracle exception remains primary; otherwise the
+first lifecycle failure is primary.
+
+Use this seam only for deterministic tests that interleave test-owned root or
+entry changes at the named boundaries, including replacement before file-open
+validation and replacement after read before revalidation. At
+`before-descriptor-close`, a test may raise a named synthetic close-boundary
+error; the owner must still make one best-effort real close attempt for that
+descriptor and preserve the error without retry. This exercises error
+precedence and descriptor-lifetime handling, not an operating-system close
+failure. Keep actual race, power-failure, preemption, and hostile-process claims
+out of scope. Independent tests must compare the exact returned snapshot bytes
+and ledger with test-owned expected data, retain the existing exact/one-over
+budget controls, and show that callback-free behavior is unchanged.
