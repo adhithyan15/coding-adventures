@@ -326,10 +326,10 @@ def _assert_selected_executable_identity(runtime):
         raise ValueError("selected executable identity changed during installed capture")
 
 
-def actual_controller(profile=None, artifact_reference=None):
+def actual_controller(profile=None, artifact_reference=None, *, source_revision=None, context_provider_factory=None, context_identity_observer=None):
     if profile is not None:
         return installed_controller(profile, artifact_reference)
-    revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
+    revision = source_revision if source_revision is not None else os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if revision is None:
         raise AssertionError("controller must supply exact local source revision")
     original_context = cli_tests._context
@@ -347,6 +347,11 @@ def actual_controller(profile=None, artifact_reference=None):
         raw = compact_bytes(doc).decode()
         contexts[run_id] = raw
         return raw
+
+    if context_identity_observer is not None:
+        case.context_identity_observer = context_identity_observer
+    if context_provider_factory is not None:
+        case.context_provider = context_provider_factory(real_context)
 
     full_context = json.loads(real_context("full-run"))
     sources = list(full_context["source_files"])

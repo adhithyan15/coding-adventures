@@ -207,6 +207,15 @@ class PublicLifecycleCliTests(unittest.TestCase):
     execution_profile: InstalledCliProfile | None = None
 
     def _context(self, run_id: str) -> str:
+        # Optional case-local hooks let the producer controller observe and
+        # supply context at the owned request boundary. With neither hook set,
+        # the public ordinary/installed behavior below is unchanged.
+        observer = getattr(self, "context_identity_observer", None)
+        if observer is not None:
+            observer(run_id, _context)
+        provider = getattr(self, "context_provider", None)
+        if provider is not None:
+            return provider(run_id)
         return _context(run_id) if self.execution_profile is None else _context(run_id, self.execution_profile)
 
     def setUp(self) -> None:
