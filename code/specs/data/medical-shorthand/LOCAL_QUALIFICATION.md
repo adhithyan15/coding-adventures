@@ -39,8 +39,12 @@ Standard CI instead runs the following without Python site packages, using its
 own fresh native binary epoch:
 
 ```sh
-python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine source_curriculum.test_data layout_repair.test_data -v
+python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine -v
 ```
+
+The portfolio helper additionally selects `layout_repair.test_data`, which runs
+without site packages. `source_curriculum.test_data` imports NumPy and therefore
+stays in the explicit local numerical suite above.
 
 This verifies byte/data/domain/engine contracts and real native fixture replay.
 It does not run neural inference, gradient training, optimizer resume or the
