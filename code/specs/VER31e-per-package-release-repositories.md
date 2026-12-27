@@ -60,27 +60,39 @@ A release repository holds:
      dependencies **from the same commit**, and writes `release.json`;
    - uploads the export and its manifest as workflow artifacts from a job with read-only
      repository permissions.
-3. The owner opens a signed import pull request in the release repository using the exported
-   files. The pull request's checks, run inside the release repository:
+3. The owner opens a pull request in the release repository with a signed import commit.
+   A required check uses the reviewed workflow, judge, policy and signer roots pinned
+   from the protected base. The pull request supplies the candidate export and has no
+   authority over that required check. Its checks run inside the release repository:
    - rebuild from the copied sources and run the copied tests and test program; the per-file
      95/95 coverage guard, property, fuzz, fault and solver tests (VER31d F2, F5) must pass;
    - the runtime capability checker (VER31d §5) on the copied test program, and the
      independent VER35d handoff for the exact candidate and shipped closure;
    - the release gate (VER31, as amended by VER31d) on the copied package using a trusted
      judge outside the candidate build job;
-   - the artifact built here must equal, byte for byte, the artifact the monorepo's gate built
-     for the same tag (reproducibility; a difference is a refusal, never a warning);
+   - independently retrieve the reference verdict and artifact digest from the trusted
+     monorepo judge for the pinned signed tag object and source commit. Authenticate its
+     provenance. The artifact built here must match those judged bytes. A candidate-supplied
+     digest or an artifact identified only by a tag name cannot serve as the reference;
    - the import diff contains no change outside the export (no workflow, signer or settings file).
 4. The owner reviews and merges the pull request. Merging requires the owner's approval and a
    signed commit.
-5. The release workflow binds the merged import to the signed source tag and exact artifact
-   digest. Build, judge, attest and publish are separate jobs under
+5. After the import merges, the owner signs the protected publication tag in the release
+   repository for the approved import commit. Only that repository's protected publication
+   tags can deploy to its `release` environment. The owner is the required reviewer, with
+   administrator bypass disabled. The release workflow and its attestation bind the exact
+   import commit, upstream signed tag object and source commit, package name and version,
+   trusted judge result, and tarball SHA-256 and length. Build, judge, attest and publish
+   are separate jobs under
    [VER31 §7](VER31-tiered-release-standard.md#7-the-gate). The build runs without publishing
    credentials. The judge checks the exact export, evidence, artifact and independent
    qualification in a fresh job. The attestation job binds the judged bytes to their provenance.
    After approval in the `release` environment, the publisher verifies that digest and uploads
-   the attested tarball with npm trusted publishing. It executes only the reviewed publication
-   tooling. The owner verifies and publishes the first version by hand under
+   the attested tarball with npm trusted publishing. The publisher registration pins the
+   release repository, reviewed publish workflow and `release` environment. Attestation
+   verification also checks the protected publication ref and approved import commit.
+   The publisher executes only the reviewed publication tooling. The owner verifies and
+   publishes the first version by hand under
    [VER31 §9.3](VER31-tiered-release-standard.md#93-trusted-publishing-and-the-first-version).
 
 ## 4. Isolation: what each compromise can and cannot reach
@@ -92,10 +104,10 @@ Every row is a requirement. A row that cannot be met blocks the first release.
 | I1 | Each npm package names **exactly one** trusted publisher: its own release repository, workflow `publish.yml` and environment `release`. No npm token exists for any package. | Publishing authority lives in one place per package. |
 | I2 | No credential is shared between release repositories. A release repository holds no token, deploy key or secret that works on another repository or package. The monorepo is public, so importing needs no credential at all. | A compromised repository has nothing to use elsewhere. |
 | I3 | **The monorepo pushes nothing.** No token, GitHub App or workflow in the monorepo can write to any release repository. Release repositories pull. | Otherwise the monorepo's credential is the master key this spec removes. |
-| I4 | No GitHub App or person other than the owner has write access to more than one release repository. The Claude GitHub App is not installed on release repositories. | One installation must not span packages. |
+| I4 | No GitHub App or person other than the owner has write access to more than one release repository. The owner's credentials stay outside agent hosts and workflows. The owner performs dispatch and approval using their own account. The Claude GitHub App is not installed on release repositories. | One installation must stay scoped to its package. |
 | I5 | A package's inlined dependencies are copied **from the monorepo at the signed tag**, never from another release repository. | Compromising `directed-graph`'s release repository cannot change what `cli-builder` ships. |
 | I6 | Each release repository verifies the tag against **its own** pinned signers. | A compromised monorepo cannot add a signing key and tag a release. |
-| I7 | Branch protection on `main` in every release repository: owner approval, signed commits, no force-push, no deletion, no bypass; Actions cannot approve pull requests. | A stolen workflow token cannot merge. |
+| I7 | Protect `main` and publication tags, require owner approval and signed commits, disable force-push, deletion and bypass, and keep the required import check on the protected base. Actions cannot approve pull requests. | A candidate or workflow token cannot approve an import or choose a publication ref. |
 | I8 | Workflows pin actions by commit SHA, default to `permissions: {}`, keep `contents: write` out of every job, and restrict `id-token: write` to the attestation and guarded publish jobs. The import and candidate jobs use read-only repository access. Workflows use no `pull_request_target` trigger. | Narrows what a malicious pull request can reach. |
 | I9 | The release repository rebuilds and re-tests; it never publishes an artifact built elsewhere, and its artifact must equal the monorepo gate's (§3 step 3). | A compromised monorepo build cannot slip bytes through. |
 | I10 | Organization settings: two-factor authentication required for every member; base permission "no permission"; members cannot create repositories; the domain verified (done). | Organization defaults cannot widen access. |
@@ -142,4 +154,4 @@ What remains, stated plainly:
 ## 7. Change record
 
 - r1, 2026-12-26: first draft.
-- r2: keep import read-only and carry VER31's release-job separation into per-package repositories.
+- r2: keep import read-only, preserve job separation, and bind each protected publication ref to the approved import and authenticated artifact evidence.
