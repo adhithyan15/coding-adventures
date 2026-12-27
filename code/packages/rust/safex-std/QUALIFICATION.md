@@ -12,7 +12,7 @@ path-package lock entry; no registry versions or dependency grants change.
 - All ten embedded modules: subtree `4c241a0fc7022c48fc197694dbc3cf53350124e6`.
 - Capability manifest: `af5d5b08d86a0a9c3fb130e91d39b739aa68bb2c`.
 - Corrected language parent: `cfe832957298f4670884d6ae7f78f71b3e804b6b`,
-  released through PR #23792.
+  merged through PR #23792 as `7c230703e473262e703811c156d20961c24d576f`.
 
 All 114 original package blobs except the two BUILD files matched their source
 before qualification prose was added. Both BUILD files now run package
@@ -44,6 +44,19 @@ at tree `b31e002c5d415d4e56af10bd0bc7f3817c1625f3`; runtime, modules and all own
 implementation/test inputs are unchanged by parent propagation. Final review
 binds the finishing tree after the language parent's squash is incorporated.
 
+## Verified parent incorporation
+
+PR #23792 merged at its exact reviewed head. The child first contains that
+final head, then incorporates the squash through CI-S19's verified merge-tree
+procedure. Its own patch before and after the squash is byte-identical.
+No Rust or grammar input differs from the fully qualified corrected-parent
+source at `2248d8c459a10526ea8a69430810b7e64007d085`; the only additional
+upstream content is unrelated REPO01 specification prose. Complete BUILD and
+all-target Clippy evidence therefore applies to the same owned source.
+Formatting and the 71-name/1,888-manifest Cargo policy pass again against the
+merged main branch after incorporation. The finishing README retains all four
+previously tested code blocks unchanged.
+
 ## Scope and limitations
 
 Modules are embedded data served through the injected ModuleLoader interface.
@@ -59,6 +72,7 @@ directory, and Rust formatting is checked separately. The secret scan's only
 hits are the reserved invalid-userinfo example URL in tests/url.rs; there are
 no real credentials in that fixture.
 
-Linux checks above do not claim Windows execution. The parent must merge and
-its squash must be incorporated before this child's PR is released. Until then
-this qualified extraction remains a warehouse with no PR or Ready record.
+Linux checks above do not claim Windows execution of this child. The language
+parent's Windows CI passed independently. The parent merge and squash
+incorporation preconditions are satisfied; the finishing tree still requires
+its exact security-review binding and CI-S19 queue gate before release.
