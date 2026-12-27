@@ -169,8 +169,8 @@ cargo test  -p gc-core-capi     # host tests exercising the exported ABI
 
 ## Byte-buffer validation
 
-The native runtime supplies dedicated pointer-free kinds to the checked
-byte access ABI. The collector checks the exact base, kind, and index and
+The collector owns dedicated pointer-free kinds for the native byte access
+ABI. It checks the exact base, kind, and index and
 performs the access while holding the heap lock.
 
 `cargo test -p gc-core-capi` runs the ABI unit cases, exhaustive small-buffer

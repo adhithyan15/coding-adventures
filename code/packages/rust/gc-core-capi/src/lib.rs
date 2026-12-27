@@ -22,7 +22,7 @@
 //! |---|---|
 //! | `__gc_alloc(n)` | allocate `n` zeroed bytes; returns a real pointer (as `int64`), or `0` on failure/`n<=0` |
 //! | `__gc_alloc_kind(n, kind)` | as above, tagging the object with a `HeapKind` id (for later precise tracing) |
-//! | `__gc_load_byte`, `__gc_store_byte` | checked access to a registered byte-buffer kind, under the heap lock |
+//! | `__gc_alloc_byte_buffer`, `__gc_load_byte`, `__gc_store_byte` | allocate and access byte buffers with live bounds and kind checks |
 //! | `__gc_collect_roots(roots, count)` | mark from `count` root words at `roots`, sweep; returns objects freed |
 //! | `__gc_collect_region(base, len)` | mark from every candidate pointer in a raw region, sweep; returns objects freed |
 //! | `__gc_collect()` | conservative collect rooted at this thread's live stack + callee-saved registers; returns objects freed |
@@ -78,7 +78,15 @@ mod global_roots;
 /// The one process-wide heap.  `None` until the first allocation (lazy init);
 /// `__gc_reset` puts it back to `None`, running `FlatHeap`'s `Drop` to free
 /// every outstanding block.
-static HEAP: Mutex<Option<FlatHeap>> = Mutex::new(None);
+static HEAP: Mutex<Option<NativeHeap>> = Mutex::new(None);
+
+/// Keep the kind IDs with the heap that assigned them. Resetting the heap
+/// drops its IDs so a later allocation cannot inherit an old byte-buffer kind.
+struct NativeHeap {
+    heap: FlatHeap,
+    byte_buffer_kind: u16,
+    empty_byte_buffer_kind: u16,
+}
 
 /// Serialises tests that touch the single process-wide `HEAP`.
 ///
@@ -97,9 +105,16 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 /// some unrelated code panicked; the heap's own invariants are upheld by its
 /// methods, not by panic-freedom of callers.
 fn with_heap<R>(f: impl FnOnce(&mut FlatHeap) -> R) -> R {
+    with_native_heap(|native| f(&mut native.heap))
+}
+
+fn with_native_heap<R>(f: impl FnOnce(&mut NativeHeap) -> R) -> R {
     let mut guard = HEAP.lock().unwrap_or_else(|e| e.into_inner());
-    let heap = guard.get_or_insert_with(FlatHeap::new);
-    f(heap)
+    f(guard.get_or_insert_with(|| NativeHeap {
+        heap: FlatHeap::new(),
+        byte_buffer_kind: 0,
+        empty_byte_buffer_kind: 0,
+    }))
 }
 
 /// Allocate `n` zeroed bytes on the GC heap; returns the payload pointer as an
@@ -116,6 +131,11 @@ pub extern "C" fn __gc_alloc_kind(n: i64, kind: u16) -> i64 {
     if n <= 0 {
         return 0;
     }
+    collect_before_allocation();
+    with_heap(|h| h.alloc(n as usize, kind) as i64)
+}
+
+fn collect_before_allocation() {
     // Paced collection: if the live set has reached the adaptive threshold, run a
     // conservative stack-scan collect BEFORE allocating — exactly where
     // `twig_gc.c`'s `__twig_gc_alloc` collects. Doing it *before* the allocation
@@ -128,7 +148,25 @@ pub extern "C" fn __gc_alloc_kind(n: i64, kind: u16) -> i64 {
         // runtime on a thread that owns its stack — `__gc_collect`'s contract.
         unsafe { stack_scan::__gc_collect() };
     }
-    with_heap(|h| h.alloc(n as usize, kind) as i64)
+}
+
+/// Allocate a zero-initialized byte buffer. A distinct kind represents empty
+/// buffers, which need a physical allocation for identity but expose no bytes.
+#[no_mangle]
+pub extern "C" fn __gc_alloc_byte_buffer(len: i64) -> i64 {
+    let Ok(len) = usize::try_from(len) else { return 0 };
+    collect_before_allocation();
+    with_native_heap(|native| {
+        let kind = if len == 0 {
+            &mut native.empty_byte_buffer_kind
+        } else {
+            &mut native.byte_buffer_kind
+        };
+        if *kind == 0 {
+            *kind = native.heap.register_kind(&[]);
+        }
+        native.heap.alloc(len.max(1), *kind) as i64
+    })
 }
 
 // Negative results encode the stable LANG83 trap IDs. Successful byte loads
@@ -165,40 +203,36 @@ fn checked_byte(
     Ok((addr as *mut u8).wrapping_add(index))
 }
 
+impl NativeHeap {
+    fn checked_byte(&self, base: i64, index: i64) -> Result<*mut u8, i64> {
+        checked_byte(
+            &self.heap,
+            base,
+            index,
+            self.byte_buffer_kind,
+            self.empty_byte_buffer_kind,
+        )
+    }
+}
+
 /// Read one byte, or return the negative LANG83 trap ID.
-///
-/// # Safety
-///
-/// Nonzero kind IDs must be the runtime's dedicated pointer-free byte-buffer
-/// kinds. `empty_kind` designates a zero-length buffer with one backing byte.
 #[no_mangle]
-pub unsafe extern "C" fn __gc_load_byte(base: i64, index: i64, kind: u16, empty_kind: u16) -> i64 {
-    with_heap(|heap| match checked_byte(heap, base, index, kind, empty_kind) {
-        // SAFETY: checked_byte validated the live allocation and the heap
-        // remains locked, so collection cannot move or free it.
+pub extern "C" fn __gc_load_byte(base: i64, index: i64) -> i64 {
+    with_native_heap(|native| match native.checked_byte(base, index) {
+        // SAFETY: checked_byte validated the allocation and the heap is
+        // still locked, so collection cannot move or free it.
         Ok(byte) => i64::from(unsafe { byte.read() }),
         Err(trap) => trap,
     })
 }
 
 /// Write the low byte of `value`, or return the negative LANG83 trap ID.
-///
-/// # Safety
-///
-/// Nonzero kind IDs must be the runtime's dedicated pointer-free byte-buffer
-/// kinds. `empty_kind` designates a zero-length buffer with one backing byte.
 #[no_mangle]
-pub unsafe extern "C" fn __gc_store_byte(
-    base: i64,
-    index: i64,
-    value: i64,
-    kind: u16,
-    empty_kind: u16,
-) -> i64 {
-    with_heap(|heap| match checked_byte(heap, base, index, kind, empty_kind) {
+pub extern "C" fn __gc_store_byte(base: i64, index: i64, value: i64) -> i64 {
+    with_native_heap(|native| match native.checked_byte(base, index) {
         Ok(byte) => {
-            // SAFETY: checked_byte validated the live allocation and the heap
-            // remains locked. Byte-buffer kinds hold no GC reference fields.
+            // SAFETY: checked_byte validated a live pointer-free buffer.
+            // The heap lock prevents collection until the write completes.
             unsafe { byte.write(value as u8) };
             0
         }

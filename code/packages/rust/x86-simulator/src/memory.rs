@@ -180,6 +180,20 @@ mod tests {
     }
 
     #[test]
+    fn byte_buffers_enforce_allocation_bounds_and_kind() {
+        let mut mem = Memory::new(128, 32, 96);
+        let raw = mem.alloc(3).unwrap();
+        let empty = mem.alloc_byte_buffer(0).unwrap();
+        let bytes = mem.alloc_byte_buffer(3).unwrap();
+        assert_eq!(mem.byte_buffer_address(bytes, 2), Ok(bytes + 2));
+        assert_eq!(mem.byte_buffer_address(bytes, 3), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert_eq!(mem.byte_buffer_address(bytes, u64::MAX), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert_eq!(mem.byte_buffer_address(empty, 0), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert_eq!(mem.byte_buffer_address(raw, 0), Err(Trap::LanguageTrap("Trap.Type")));
+        assert_eq!(mem.byte_buffer_address(0, 0), Err(Trap::LanguageTrap("Trap.Null")));
+    }
+
+    #[test]
     fn bump_alloc_is_aligned_and_bounded() {
         let mut m = Memory::new(128, 32, 64);
         let a = m.alloc(3).unwrap();

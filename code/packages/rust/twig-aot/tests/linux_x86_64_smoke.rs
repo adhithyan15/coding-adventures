@@ -193,59 +193,8 @@ fn end_to_end_lang76_heap_byte_io_writes_hi() {
     );
 }
 
-/// Both native byte operations use the real runtime's allocation bounds.
-#[test]
-fn native_byte_buffer_boundaries() {
-    use interpreter_ir::function::IIRFunction;
-    use interpreter_ir::instr::{IIRInstr, Operand};
-    use interpreter_ir::module::IIRModule;
-
-    let dir = tempfile::tempdir().expect("tempdir");
-    for (len, index, trap) in [
-        (2, 1, None),
-        (0, 0, Some("Trap.Bounds")),
-        (2, 2, Some("Trap.Bounds")),
-        (2, -1, Some("Trap.Bounds")),
-    ] {
-        for write in [false, true] {
-            let constant = |name: &str, value| {
-                IIRInstr::new("const", Some(name.into()), vec![Operand::Int(value)], "i64")
-            };
-            let var = |name: &str| Operand::Var(name.into());
-            let mut instructions = vec![
-                constant("len", len),
-                constant("index", index),
-                if write {
-                    IIRInstr::new("call_builtin", Some("buf".into()), vec![var("alloc_bytes"), var("len")], "i64")
-                } else {
-                    IIRInstr::new("alloc_bytes", Some("buf".into()), vec![var("len")], "i64")
-                },
-            ];
-            if write {
-                instructions.extend([
-                    constant("value", 511),
-                    IIRInstr::new("store_byte", None, vec![var("buf"), var("index"), var("value")], "void"),
-                ]);
-            }
-            instructions.extend([
-                IIRInstr::new("load_byte", Some("byte".into()), vec![var("buf"), var("index")], "i64"),
-                IIRInstr::new("ret", None, vec![var("byte")], "i64"),
-            ]);
-            let mut module = IIRModule::new("byte_bounds", "lang");
-            module.functions.push(IIRFunction::new("main", vec![], "i64", instructions));
-            module.entry_point = Some("main".into());
-            let exe = dir.path().join("byte_bounds");
-            twig_aot::compile_module_to_linux_executable(&module, &exe).expect("link native byte buffer module");
-            let output = Command::new(&exe).output().expect("run native byte buffer module");
-            if let Some(kind) = trap {
-                assert!(!output.status.success(), "{len}, {index}, {write}");
-                assert!(String::from_utf8_lossy(&output.stderr).contains(kind), "{output:?}");
-            } else {
-                assert_eq!(output.status.code(), Some(if write { 255 } else { 0 }), "{output:?}");
-            }
-        }
-    }
-}
+#[path = "common/byte_buffers.rs"]
+mod byte_buffers;
 
 fn build_heap_byte_io_module() -> interpreter_ir::module::IIRModule {
     use interpreter_ir::function::IIRFunction;

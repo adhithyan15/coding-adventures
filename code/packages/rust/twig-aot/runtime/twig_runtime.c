@@ -420,6 +420,7 @@ static const char *const TWIG_TRAP_KINDS[] = {
     "Trap.Overflow",  /* 5 */
     "Trap.User",      /* 6 */
     "Trap.Unbound",   /* 7 (LANG84 6e; `Trap.ReferenceError` before LANG83 PR7d) */
+    "Trap.Type",      /* 8 (LANG83 A2) */
 };
 
 /* __twig_trap — LANG83 `trap kind` (and the defined traps of `i64_div_floor`
@@ -620,34 +621,24 @@ int64_t __twig_alloc_bytes(int64_t n) {
     return __gc_alloc_kind(n, (uint16_t)blob_kind);
 }
 
-/* LANG83 byte buffers use dedicated heap kinds. A zero-length buffer still
- * has a unique live handle: gc-core allocates one physical byte for its
- * empty kind, but the checked operations never expose that byte. Other
- * opaque allocations, including native array headers, have different kinds.
- * The native runtime registers these kinds on its single mutator thread. */
-static uint16_t byte_buffer_kind;
-static uint16_t empty_byte_buffer_kind;
-
-extern int64_t __gc_load_byte(int64_t base, int64_t index, uint16_t kind,
-                             uint16_t empty_kind);
-extern int64_t __gc_store_byte(int64_t base, int64_t index, int64_t value,
-                              uint16_t kind, uint16_t empty_kind);
+/* LANG83 byte-buffer kinds and lengths belong to the collector. */
+extern int64_t __gc_alloc_byte_buffer(int64_t len);
+extern int64_t __gc_load_byte(int64_t base, int64_t index);
+extern int64_t __gc_store_byte(int64_t base, int64_t index, int64_t value);
 
 int64_t __twig_alloc_byte_buffer(int64_t n) {
     if (n < 0) __twig_trap(1); /* Trap.Bounds */
-    uint16_t *kind = n == 0 ? &empty_byte_buffer_kind : &byte_buffer_kind;
-    if (*kind == 0) *kind = (uint16_t)__gc_register_kind(NULL, 0);
-    return __gc_alloc_kind(n == 0 ? 1 : n, *kind);
+    return __gc_alloc_byte_buffer(n);
 }
 
 int64_t __twig_load_byte(int64_t base, int64_t index) {
-    int64_t result = __gc_load_byte(base, index, byte_buffer_kind, empty_byte_buffer_kind);
+    int64_t result = __gc_load_byte(base, index);
     if (result < 0) __twig_trap((int32_t)-result);
     return result;
 }
 
 void __twig_store_byte(int64_t base, int64_t index, int64_t value) {
-    int64_t result = __gc_store_byte(base, index, value, byte_buffer_kind, empty_byte_buffer_kind);
+    int64_t result = __gc_store_byte(base, index, value);
     if (result < 0) __twig_trap((int32_t)-result);
 }
 

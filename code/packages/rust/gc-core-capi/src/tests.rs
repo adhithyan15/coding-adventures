@@ -363,24 +363,27 @@ fn c_abi_generational_barrier_and_minor() {
 fn checked_byte_abi_distinguishes_buffer_failures() {
     let _serial = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     __gc_reset();
-    // SAFETY: the null/zero registration creates distinct pointer-free kinds.
-    let kind = unsafe { __gc_register_kind(std::ptr::null(), 0) } as u16;
-    let empty_kind = unsafe { __gc_register_kind(std::ptr::null(), 0) } as u16;
-    let buffer = __gc_alloc_kind(3, kind);
-    let empty = __gc_alloc_kind(1, empty_kind);
+    let buffer = __gc_alloc_byte_buffer(3);
+    let empty = __gc_alloc_byte_buffer(0);
     let unrelated = __gc_alloc(3);
-    // SAFETY: kind and empty_kind are the dedicated byte-buffer kinds above.
-    unsafe {
-        assert_eq!(__gc_load_byte(buffer, 2, kind, empty_kind), 0);
-        assert_eq!(__gc_store_byte(buffer, 2, 511, kind, empty_kind), 0);
-        assert_eq!(__gc_load_byte(buffer, 2, kind, empty_kind), 255);
-        assert_eq!(__gc_load_byte(buffer, 1, kind, empty_kind), 0);
-        assert_eq!(__gc_load_byte(0, 0, kind, empty_kind), BYTE_NULL);
-        assert_eq!(__gc_store_byte(unrelated, 0, 42, kind, empty_kind), BYTE_TYPE);
-        assert_eq!(__gc_load_byte(empty, 0, kind, empty_kind), BYTE_BOUNDS);
-        assert_eq!(__gc_store_byte(buffer, 3, 42, kind, empty_kind), BYTE_BOUNDS);
-        assert_eq!(__gc_load_byte(buffer, -1, kind, empty_kind), BYTE_BOUNDS);
-    }
+    assert_eq!(__gc_load_byte(buffer, 2), 0);
+    assert_eq!(__gc_store_byte(buffer, 2, 511), 0);
+    assert_eq!(__gc_load_byte(buffer, 2), 255);
+    assert_eq!(__gc_load_byte(buffer, 1), 0);
+    assert_eq!(__gc_load_byte(0, 0), BYTE_NULL);
+    assert_eq!(__gc_store_byte(unrelated, 0, 42), BYTE_TYPE);
+    assert_eq!(__gc_load_byte(empty, 0), BYTE_BOUNDS);
+    assert_eq!(__gc_store_byte(buffer, 3, 42), BYTE_BOUNDS);
+    assert_eq!(__gc_load_byte(buffer, -1), BYTE_BOUNDS);
+    __gc_reset();
+    // An unrelated kind can now reuse a former numeric ID. The new heap
+    // accepts only buffers allocated from its own dedicated kinds.
+    let unrelated_kind = with_heap(|heap| heap.register_kind(&[]));
+    let unrelated = __gc_alloc_kind(3, unrelated_kind);
+    let buffer = __gc_alloc_byte_buffer(3);
+    assert_eq!(__gc_load_byte(unrelated, 0), BYTE_TYPE);
+    assert_eq!(__gc_store_byte(buffer, 0, 1), 0);
+    assert_eq!(__gc_load_byte(buffer, 0), 1);
     __gc_reset();
 }
 
