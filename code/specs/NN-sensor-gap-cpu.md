@@ -79,8 +79,9 @@ candidates, learning_rate, updates, batch_size, max_matrix_macs)`. A series
 plan wraps the exact one-series `sensor_gap_task.GeneratorConfig`; role
 assignment is produced by the task's whole-series splitter, not supplied by a
 caller label. `CandidateAttempt` records candidate name, seed, status,
-completed and attempted updates, matrix-MAC lower/upper bounds, and the three
-checkpoint slots when available. Each immutable `CheckpointSlot(step,
+completed and attempted updates, matrix-MAC lower/upper bounds, numeric
+parameter payload bytes, and the three checkpoint slots when available. Each
+immutable `CheckpointSlot(step,
 document, canonical_json_bytes)` contains a data-only checkpoint dictionary
 and a byte count from UTF-8 encoding
 `json.dumps(document, sort_keys=True, separators=(",",":"), allow_nan=False)`.
@@ -92,7 +93,8 @@ IDs. The simple pool is carry-forward, neighbor-change, and the 9-parameter
 linear family. Linear is eligible only if all three seeds succeed on identical
 paired keys. The stronger pool is the 41- and 81-parameter families, with the
 same all-three-seeds eligibility rule. These records are immutable tuples and
-finite numeric data; they contain no training trace. The
+finite numeric data; they contain no training trace. `PanelReport` records
+the scaler's 128-byte numeric payload separately. The
 native public `create_native_candidate(candidate_plan, seed)` factory supports
 only the three listed plans and uses `DenseNetwork.seeded`. The public
 `score_errors(score_input)` provides the fixed MAE/nearest-rank rule and can
