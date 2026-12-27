@@ -31,6 +31,9 @@ and paired count and finite MAE difference or `None`. Counts are nonnegative
 integers; paired count is bounded by gap length. The report contains no raw
 sensor rows or hidden targets.
 
+`series_id` must be a bounded ASCII identifier of 1–64 letters, digits,
+periods, underscores, or hyphens. `assignment.series_id` must equal that
+external `series_id`; if supplied, `anchor.series_id` must equal both.
 `example.split` must equal `assignment.group`. The supplied assignment must
 have canonical `valid_gap_start_min = first_step + 36` and
 `valid_gap_start_max = stop_step - 3`; forged bounds are rejected. The full
