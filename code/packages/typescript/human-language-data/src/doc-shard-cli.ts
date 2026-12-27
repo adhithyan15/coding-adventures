@@ -123,6 +123,26 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/gc-core-capi/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/x86-simulator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/x86_64-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // This Go package changelog is a compact Unreleased bullet list. Register
     // it for package format policy, not as a contention-ranking claim.
     path: "code/packages/go/storage-leveldb-read-write/CHANGELOG.md",
