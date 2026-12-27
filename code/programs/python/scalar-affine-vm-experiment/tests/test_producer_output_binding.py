@@ -2158,9 +2158,10 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
                     return entries
 
             for mutation in ("missing", "extra", "duplicate", "substitution"):
-                with self.subTest(mutation=mutation):
-                    with self.assertRaisesRegex(SourceBindingError, "selected tree rows"):
-                        _bind_current_sources(root, revision, MutatingObserver(mutation))
+                with self.subTest(mutation=mutation), self.assertRaisesRegex(
+                    SourceBindingError, "selected tree rows"
+                ):
+                    _bind_current_sources(root, revision, MutatingObserver(mutation))
 
             class DuplicateRowObserver(_GitSourceObserver):
                 def _run(self, args, output_limit=65536):
