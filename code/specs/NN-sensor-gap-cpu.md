@@ -80,7 +80,11 @@ plan wraps the exact one-series `sensor_gap_task.GeneratorConfig`; role
 assignment is produced by the task's whole-series splitter, not supplied by a
 caller label. `CandidateAttempt` records candidate name, seed, status,
 completed and attempted updates, matrix-MAC lower/upper bounds, and the three
-checkpoint slots when available. `PanelReport` contains all attempt rows,
+checkpoint slots when available. Each immutable `CheckpointSlot(step,
+document, canonical_json_bytes)` contains a data-only checkpoint dictionary
+and a byte count from UTF-8 encoding
+`json.dumps(document, sort_keys=True, separators=(",",":"), allow_nan=False)`.
+`PanelReport` contains all attempt rows,
 simple-rule and linear-candidate validation scores, eligible pooled stronger
 network validation scores, locked family names, test scores only for locked
 families, checkpoint parity, and the train-fitted scaler with ordered source
