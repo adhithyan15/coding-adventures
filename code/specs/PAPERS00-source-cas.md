@@ -10,7 +10,9 @@ its evidence.
 Store acquired bytes under `cas/objects/sha256/<full SHA-256>`. Treat these
 paths as binary in Git so checkout preserves the exact bytes. Register the
 text used by the [papers verifier](data/papers/verify_claims.py), including its
-byte length and full digest. Record the source URL, edition, contributor roles,
+byte length and full digest. Require registry paths to be relative to the
+papers directory and check that their resolved targets stay within it before
+reading source bytes. Record the source URL, edition, contributor roles,
 acquisition date, and observable OCR defects in the source record. When a
 paper is a byte slice of a larger OCR file, record the parent digest and the
 half-open byte interval that reproduces the slice. Record the scan digest and
