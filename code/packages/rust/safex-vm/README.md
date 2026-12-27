@@ -391,3 +391,10 @@ Run `cargo run --release -p safex-vm --example anchored_search` for a small,
 repeatable work-count demonstration. It compares 1 byte, 1 KiB and 1 MiB misses
 and prints the charged steps and decoded characters, while retaining the Search
 operation permissions. It measures this optimization, not the H1 corpus target.
+
+The interpreter keeps straight closure continuations locally and uses its
+pending-branch stack for alternatives. Closure dispatch and ordinary state
+checks can be inlined, while equality's progress-map accounting stays separate.
+These execution changes preserve the order and amount of charges, thread
+priority and typed budget errors. H1 throughput evidence is measured separately
+in the benchmark harness; the functional tests contain no timing gate.
