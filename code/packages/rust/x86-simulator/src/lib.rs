@@ -159,6 +159,16 @@ impl Simulator {
                 let ptr = self.mem.alloc(n)?;
                 self.state.set(Reg::Rax, ptr);
             }
+            "__twig_alloc_array" | "__twig_alloc_ref_array" => {
+                let count = self.state.get(Reg::Rdi) as i64;
+                let width = if sym == "__twig_alloc_array" {
+                    self.state.get(Reg::Rsi) as i64
+                } else {
+                    8
+                };
+                let ptr = self.mem.alloc_array(count, width)?;
+                self.state.set(Reg::Rax, ptr);
+            }
             "__twig_alloc_byte_buffer" => {
                 let len = self.state.get(Reg::Rdi) as i64;
                 let ptr = self.mem.alloc_byte_buffer(len)?;
