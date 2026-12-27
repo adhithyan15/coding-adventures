@@ -1,0 +1,36 @@
+{
+  "purpose": "Source provenance for short diagnostics; no raw corpus patterns",
+  "lab_base": "76775988b95b8cd11471e44350bf84e7673538c7",
+  "build": "Rust 1.100.0, release defaults, no RUSTFLAGS or LTO override",
+  "platform": "Linux x86_64",
+  "re2": "Ubuntu 20230301-3build1",
+  "pypi_member_sha256": "8be8f414313a270d1444f563e47055aa7dcda57d3c9f15ff6fcb0087f503bd4a",
+  "candidate_sha256": "bb4116440d07c34c7e21d75b30f1df8e72dcb050ee7dccd41d0c449dfe8c6eaf",
+  "candidate_filter": "trusted tools/extract.py lines(); PyPI-only; Random(20261223).shuffle",
+  "candidates": 63343,
+  "source_blobs": {
+    "dispatch_baseline_vm": "03c3ab1615066a7ad5c536f7b072001494709194",
+    "dispatch_candidate_vm": "f75e148d13d3960269ac2e91a7ef20cfd431e525",
+    "memo_baseline": "6fdfad4c095f749f6f06f5925daf8d8179bcbe8f",
+    "memo_candidate": "6d04b2bd7fe04cda0a9b61b2eb2f320cefaf06d0",
+    "look_baseline": "d0b7b90a798121cd25808941386cdb92b0e64357",
+    "look_candidate": "19774f12ef37d7edf07cf5d1e9fa2f147b232ed1",
+    "regex_conversion_overlay": "c2d2dfedfafba3591b3dec94721a5694cb6e13ee"
+  },
+  "driver_snapshots": {
+    "driver-look.rs.txt": "b1d734c91241f8c9c2612c71c1c866cc836fd7345e1d43126411c8688c543ae1",
+    "driver-original.rs.txt": "2ac0a445224ab0dc918a91f701cc0f10ebf765892850f1b1da5439918bb8bdc0"
+  },
+  "measurement_metadata": [
+    "safex-vm/performance/closure-dispatch-20261227.json",
+    "safex-vm/performance/memo-focused-20261227.json",
+    "safex-vm/performance/memo-corpus-20261227.json"
+  ],
+  "notes": [
+    "The driver is an application boundary, not reusable library host access.",
+    "Original snapshot was compiled as a standalone safex-h1-diagnostic Cargo package pointing to lab crates; registry versions matched the repository lockfile.",
+    "Driver-look expands only accounting patterns/limits; timing selection is unchanged.",
+    "Use the package example for repeat investigations; immutable binary hashes in each result identify the exact original builds.",
+    "Each timing pair compares one production overlay. Do not concatenate unrelated pairs into an end-to-end performance claim."
+  ]
+}

@@ -221,3 +221,9 @@ need an explanation even when timing improves. Auxiliary memo telemetry is
 expected to change when the memo representation changes.
 
 See [SAFEX24](../../../specs/SAFEX24-h1-profiling.md) for modes and limits.
+
+`focused-discard FILE` isolates the cost of retaining capture groups using the
+existing explicit `CaptureMode::Discard` option. It checks span agreement before
+timing and reports the capture mode. This requests less output; it is a cost
+diagnostic and is not an optimization result for the capture-preserving API.
+Historical H1 configuration remains unchanged. Zero-group cases are controls.

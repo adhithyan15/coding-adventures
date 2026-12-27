@@ -25,13 +25,17 @@ fn main() {
     let mode = args.get(1).map(String::as_str).unwrap_or("workloads");
     if !matches!(
         mode,
-        "profile" | "focused" | "workloads" | "corpus" | "full-corpus"
+        "profile" | "focused" | "focused-discard" | "workloads" | "corpus" | "full-corpus"
     ) {
-        eprintln!("usage: h1_diagnostic [accounting | workloads | corpus FILE | full-corpus FILE | profile FILE | focused FILE]");
+        eprintln!("usage: h1_diagnostic [accounting | workloads | corpus FILE | full-corpus FILE | profile FILE | focused FILE | focused-discard FILE]");
         std::process::exit(2);
     }
-    if mode == "profile" || mode == "focused" {
-        profile(args.get(2).expect("candidate path"), mode == "focused");
+    if mode == "profile" || mode.starts_with("focused") {
+        profile(
+            args.get(2).expect("candidate path"),
+            mode.starts_with("focused"),
+            mode == "focused-discard",
+        );
         return;
     }
     let corpus_mode = mode == "corpus" || mode == "full-corpus";
@@ -152,7 +156,7 @@ fn accounting() {
 
 // Keep the existing deterministic H1 order and VM-work classifier. The six
 // focused indices are disclosed slow cases, not a representative sample.
-fn profile(path: &str, focused: bool) {
+fn profile(path: &str, focused: bool, discard_captures: bool) {
     use safex_bench::{
         clock::measure,
         engines::{agree, bench_options, engines, Pike},
@@ -214,7 +218,28 @@ fn profile(path: &str, focused: bool) {
         }
         judged += 1;
         let matches = agree(&mut all, &hit).unwrap();
-        let re = safex_regex::compile(pattern, &bench_options()).unwrap();
+        let mut options = bench_options();
+        if discard_captures {
+            options.captures = safex_regex::CaptureMode::Discard;
+        }
+        let re = safex_regex::compile(pattern, &options).unwrap();
+        let spans: Vec<_> = re
+            .find_all(&hit)
+            .unwrap()
+            .iter()
+            .map(|found| (found.span.start, found.span.end))
+            .collect();
+        let expected_spans = all
+            .iter_mut()
+            .find(|engine| engine.name() == "regex-pikevm")
+            .unwrap()
+            .find_all(&hit)
+            .unwrap();
+        assert_eq!(
+            spans, expected_spans,
+            "capture-mode span agreement before timing"
+        );
+        assert_eq!(spans.len(), matches);
         let core = measure(&mut clock, sampling, &mut || {
             black_box(
                 re.checked()
@@ -238,7 +263,7 @@ fn profile(path: &str, focused: bool) {
         let (_, usage) = re.checked().find_all_with_usage(&hit).unwrap();
         println!(
             "{}",
-            serde_json::json!({"index":index,"matches":matches,"groups":re.translation().slots.len(),"weighted_size":re.checked().weighted_size(),"core_ns":core.median,"wrapper_ns":wrapper.median,"pike_ns":baseline.median,"wrapper_over_core":wrapper.median/core.median,"core_over_pike":core.median/baseline.median,"wrapper_over_pike":wrapper.median/baseline.median,"usage":format!("{usage:?}")})
+            serde_json::json!({"index":index,"capture_mode":if discard_captures { "discard" } else { "keep" },"matches":matches,"groups":re.translation().slots.len(),"weighted_size":re.checked().weighted_size(),"core_ns":core.median,"wrapper_ns":wrapper.median,"pike_ns":baseline.median,"wrapper_over_core":wrapper.median/core.median,"core_over_pike":core.median/baseline.median,"wrapper_over_pike":wrapper.median/baseline.median,"usage":format!("{usage:?}")})
         );
         std::io::stdout().flush().unwrap();
     }
