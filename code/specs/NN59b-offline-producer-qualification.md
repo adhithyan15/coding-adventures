@@ -318,6 +318,31 @@ integer1 compatibility positives before repair. Existing scalar step/input,
 version/cursor and old JSON profiles remain unchanged.
 
 
+### Full and resumed compiler projection
+
+Every compilation record in the four `full` and four `resume` positions must
+match the admitted final affine graph using the same frozen-graph comparison
+as inference. The expected final weight and bias come from the validated
+captured `vm-state.json` and remain cross-checked against the existing
+independent Fraction recurrence. The literal projection is magic `CANN`, exact
+integer version `0` (a boolean is invalid), null `model_id` and
+`training_version`, and the ordered opcodes `LOAD_CONST`, `LOAD_INPUT`,
+`LOAD_EDGE_WEIGHT`, `MUL`, `LOAD_EDGE_WEIGHT`, `MUL`, `ADD`, `STORE_OUTPUT`.
+Its ordered edges are `00-weight` from `x` to `affine` with final weight,
+`01-bias` from `one` to `affine` with final bias, and `02-output` from
+`affine` to `y` with unit weight. Preserve the established finite JSON integer
+or float equivalence for edge weights; reject boolean weights before equality.
+
+The regression changes one full-run compilation `from_node` while every trace
+array length remains unchanged. Through `run_local_producer_output_check`,
+retain the genuine pre-fix false admission and then require a
+projection-specific refusal. Build expected opcodes and graph literals in the
+test oracle, not from compiler helpers. Mutate every full and resumed
+compilation position, edge order, opcode, and version, while valid source and
+installed examples and existing inference controls remain green. This change
+validates compiler projection only; it changes no compilation or VM semantics
+and adds no forward-scoring requirement.
+
 ## Installed CLI three-input bindings (LOCAL #21367)
 
 Train and resume additionally accept exactly `--dataset-file`, `--config-file`,
