@@ -1367,3 +1367,16 @@ obligations are charged before comparing their elements. Count only as many
 same-obligation arrivals as the two-arrival rule needs, and stop immediately
 on a duplicate. Exhaustion remains `not analysed`; no comparison performed
 before its charge may be used to decide a result.
+
+### H1 interpreter throughput without accounting changes
+
+The interpreter may separate uncommon state handling from its common path and
+inline small budget and state helpers. Such a change must preserve the order
+and amount of each charge, typed exhaustion errors, workspace reservations,
+thread priority, captures and match results. No unsafe indexing or unmetered
+execution path is introduced.
+
+Performance evidence must identify the compared revisions, build profile,
+haystacks and sampling plan. The H1 baseline, corpus selection, per-row VM
+classification and 1.5 ratio bar remain unchanged. Fixed-workload diagnostics
+are useful for selecting changes but cannot establish the pooled corpus verdict.
