@@ -2440,6 +2440,11 @@ raise SystemExit(9)
     def test_git_locator_is_narrow_and_revalidates_each_result(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-git-locator-") as temporary:
             root = Path(temporary)
+            for keyword in ("git_locator", "process_cleanup", "monotonic"):
+                with self.subTest(noncallable=keyword), self.assertRaisesRegex(
+                    TypeError, "must be callable"
+                ):
+                    _GitSourceObserver(root, time.monotonic() + 5, **{keyword: 7})
             selected_git = shutil.which("git")
             self.assertIsNotNone(selected_git)
             calls = []
