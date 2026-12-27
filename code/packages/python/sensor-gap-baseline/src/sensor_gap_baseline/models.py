@@ -17,6 +17,14 @@ class ProjectedGap:
 
 
 @dataclass(frozen=True, slots=True)
+class ScaledGap:
+    """One split-tagged gap in the normalized numeric domain."""
+
+    split: str
+    rows: tuple[ProjectedRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class FeatureScaler:
     """Fixed per-column training means and positive scales."""
 
