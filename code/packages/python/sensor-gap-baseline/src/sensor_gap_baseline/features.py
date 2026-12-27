@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sensor_gap_task import MaskedExample, SensorRow, SplitAssignment
 
-from sensor_gap_baseline.models import FeatureScaler, ProjectedGap
+from sensor_gap_baseline.models import FeatureScaler, ProjectedGap, ScaledGap
 
 
 def project_gap(
@@ -24,6 +24,6 @@ def fit_scaler(projected_gaps: tuple[ProjectedGap, ...]) -> FeatureScaler:
     raise NotImplementedError("training-only scaler implementation is pending")
 
 
-def transform(projected_gap: ProjectedGap, scaler: FeatureScaler) -> ProjectedGap:
+def transform(projected_gap: ProjectedGap, scaler: FeatureScaler) -> ScaledGap:
     """Apply a fitted scaler while preserving row order and abstentions."""
     raise NotImplementedError("fixed scaler transform implementation is pending")

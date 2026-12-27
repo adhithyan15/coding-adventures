@@ -3,24 +3,29 @@
 from __future__ import annotations
 
 import math
+import sys
 import unittest
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 
 from sensor_gap_task import MaskedExample, ModelFeatures, SensorRow, SplitAssignment
 
 import sensor_gap_baseline as baseline
 
 
-def _assignment(series_id: str = "office-a", group: str = "train") -> SplitAssignment:
-    return SplitAssignment(series_id, group, 0, 200, 36, 197)
+def _assignment(
+    series_id: str = "office-a", group: str = "train", stop_step: int = 200
+) -> SplitAssignment:
+    return SplitAssignment(series_id, group, 0, stop_step, 36, stop_step - 3)
 
 
-def _anchor(*, step: int = 97, series_id: str = "office-a", outdoor: float = 25.0) -> SensorRow:
+def _anchor(
+    *, step: int = 97, series_id: str = "office-a", outdoor: float = 25.0, rh4: float = 50.0
+) -> SensorRow:
     return SensorRow(
         series_id,
         step,
         (10.0, 20.0, 30.0, 20.0, 40.0, outdoor, 30.0, 35.0, 40.0),
-        (40.0, 40.0, 40.0, 50.0, 50.0, outdoor, 50.0, 50.0, 50.0),
+        (40.0, 40.0, 40.0, rh4, 50.0, outdoor, 50.0, 50.0, 50.0),
     )
 
 
@@ -57,7 +62,14 @@ class FeatureProjectionContract(unittest.TestCase):
     """Call public operations and compare them to literal expected values."""
 
     def test_public_exports_and_hand_calculated_projection_vector(self) -> None:
-        for name in ("ProjectedGap", "FeatureScaler", "project_gap", "fit_scaler", "transform"):
+        for name in (
+            "ProjectedGap",
+            "ScaledGap",
+            "FeatureScaler",
+            "project_gap",
+            "fit_scaler",
+            "transform",
+        ):
             self.assertTrue(hasattr(baseline, name), f"missing public export: {name}")
         projected = baseline.project_gap(
             _example(),
@@ -101,7 +113,7 @@ class FeatureProjectionContract(unittest.TestCase):
             series_id="office-a",
             gap_start_step=100,
             assignment=_assignment(),
-            anchor=_anchor(outdoor=-40.0),
+            anchor=_anchor(outdoor=40.0, rh4=90.0),
         )
         self.assertEqual(projections[0].rows, projections[1].rows[:3])
         self.assertEqual(projections[1].rows, projections[2].rows[:12])
@@ -123,6 +135,40 @@ class FeatureProjectionContract(unittest.TestCase):
             invoke(
                 _example(split="validation"), series_id="office-a",
                 gap_start_step=100, assignment=_assignment(), anchor=_anchor()
+            )
+
+    def test_purge_and_full_gap_boundaries_reach_the_existing_validator(self) -> None:
+        earliest_context = _example()
+        earliest_context = replace(
+            earliest_context,
+            features=tuple(
+                ModelFeatures(feature.neighbors, 20.0, 36 + offset)
+                for offset, feature in enumerate(earliest_context.features)
+            ),
+        )
+        valid = baseline.project_gap(
+            earliest_context,
+            series_id="office-a",
+            gap_start_step=100,
+            assignment=_assignment(),
+            anchor=_anchor(step=64),
+        )
+        self.assertEqual(valid.rows[0][1], 36.0)
+        with self.assertRaises(ValueError):
+            baseline.project_gap(
+                _example(),
+                series_id="office-a",
+                gap_start_step=35,
+                assignment=_assignment(),
+                anchor=_anchor(step=32),
+            )
+        with self.assertRaises(ValueError):
+            baseline.project_gap(
+                _example(),
+                series_id="office-a",
+                gap_start_step=100,
+                assignment=_assignment(stop_step=102),
+                anchor=_anchor(),
             )
 
     def test_population_scaler_uses_training_rows_and_unit_scale_for_constants(self) -> None:
@@ -157,13 +203,100 @@ class FeatureProjectionContract(unittest.TestCase):
     def test_transform_keeps_abstentions_order_and_fitted_state(self) -> None:
         scaler = baseline.FeatureScaler((0.0,) * 8, (1.0,) * 8)
         projected = baseline.ProjectedGap(
-            "test", (None, (20.0, 71.0, 110.0, 100.0, 110.0, -110.0, 100.0, 220.0))
+            "test",
+            (
+                None,
+                (20.0, 71.0, 110.0, 100.0, 110.0, -110.0, 100.0, 220.0),
+                (20.0, 70.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            ),
         )
         transformed = baseline.transform(projected, scaler)
         self.assertEqual(transformed.split, "test")
         self.assertEqual(transformed.rows, projected.rows)
+        self.assertIsInstance(transformed, baseline.ScaledGap)
         with self.assertRaises(FrozenInstanceError):
             scaler.means = (1.0,) * 8
+
+    def test_nonidentity_transform_allows_negative_normalized_values(self) -> None:
+        training = baseline.ProjectedGap(
+            "train",
+            (
+                (20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),
+                (20.0, 4.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),
+                (20.0, 5.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),
+            ),
+        )
+        scaler = baseline.fit_scaler((training,))
+        transformed = baseline.transform(training, scaler)
+        self.assertEqual(
+            tuple(row[1] for row in transformed.rows if row is not None),
+            (-math.sqrt(1.5), 0.0, math.sqrt(1.5)),
+        )
+        self.assertLess(transformed.rows[0][6], 0.0)
+
+    def test_public_records_reject_mutability_shape_types_and_raw_units(self) -> None:
+        valid_row = (20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0)
+        for bad in (
+            ("train", [valid_row] * 3),
+            ("train", (valid_row, valid_row)),
+            ("train", ((20.0,) * 7,) * 3),
+            ("train", ((20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, True),) * 3),
+            ("train", ((20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, math.nan),) * 3),
+            ("train", ((20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, math.inf),) * 3),
+            ("train", ((61.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),) * 3),
+            ("validation", (valid_row,) * 3),
+        ):
+            with self.subTest(bad=bad), self.assertRaises((TypeError, ValueError)):
+                baseline.ProjectedGap(*bad)
+        with self.assertRaises((TypeError, ValueError)):
+            baseline.ScaledGap("train", (valid_row, valid_row))
+        normalized = baseline.ScaledGap(
+            "test", ((-2.0, -math.sqrt(1.5), 0.0, 0.0, 0.0, 0.0, 0.0, -1.5),) * 3
+        )
+        self.assertLess(normalized.rows[0][0], -1.0)
+
+    def test_scaler_record_rejects_bad_width_mutability_finiteness_and_scale(self) -> None:
+        for means, scales in (
+            ((0.0,) * 7, (1.0,) * 8),
+            ([0.0] * 8, (1.0,) * 8),
+            ((0.0,) * 7 + (math.nan,), (1.0,) * 8),
+            ((0.0,) * 7 + (221.0,), (1.0,) * 8),
+            ((0.0,) * 8, (1.0,) * 7 + (math.inf,)),
+            ((0.0,) * 8, (1.0,) * 7 + (0.0,)),
+            ((0.0,) * 8, (1.0,) * 7 + (-1.0,)),
+            ((0.0,) * 8, (1.0,) * 7 + (math.nextafter(0.0, 1.0),)),
+        ):
+            with self.subTest(means=means, scales=scales), self.assertRaises(
+                (TypeError, ValueError)
+            ):
+                baseline.FeatureScaler(means, scales)
+
+    def test_fit_revalidates_forged_records_and_rejects_all_abstentions(self) -> None:
+        valid_row = (20.0, 4.0, 1.0, 0.0, 0.0, 2.0, -1.0, 2.0)
+        all_none = baseline.ProjectedGap("train", (None, None, None))
+        with self.assertRaises(ValueError):
+            baseline.fit_scaler((all_none,))
+        forged = baseline.ProjectedGap("train", (valid_row,) * 3)
+        object.__setattr__(forged, "rows", ((True,) + valid_row[1:],) * 3)
+        with self.assertRaises((TypeError, ValueError)):
+            baseline.fit_scaler((forged,))
+        scaled = baseline.ScaledGap("train", (valid_row,) * 3)
+        with self.assertRaises((TypeError, ValueError)):
+            baseline.fit_scaler((scaled,))
+
+    def test_transform_rejects_forged_scaler_and_overflow(self) -> None:
+        raw = baseline.ProjectedGap(
+            "test", ((20.0, 4.0, 1.0, 0.0, 0.0, 2.0, -1.0, 220.0),) * 3
+        )
+        bad_scaler = baseline.FeatureScaler((0.0,) * 8, (1.0,) * 8)
+        object.__setattr__(bad_scaler, "scales", (1.0,) * 7 + (0.0,))
+        with self.assertRaises((TypeError, ValueError)):
+            baseline.transform(raw, bad_scaler)
+        overflow_scaler = baseline.FeatureScaler(
+            (0.0,) * 8, (1.0,) * 7 + (sys.float_info.min,)
+        )
+        with self.assertRaises(ValueError):
+            baseline.transform(raw, overflow_scaler)
 
     def test_mixed_split_fit_rejected_and_heldout_transform_does_not_refit(self) -> None:
         training = baseline.ProjectedGap(

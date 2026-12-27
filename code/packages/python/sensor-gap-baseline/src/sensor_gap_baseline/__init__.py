@@ -7,6 +7,7 @@ from sensor_gap_baseline.models import (
     FeatureScaler,
     MethodSummary,
     ProjectedGap,
+    ScaledGap,
     StepEstimate,
 )
 
@@ -15,6 +16,7 @@ __all__ = [
     "FeatureScaler",
     "MethodSummary",
     "ProjectedGap",
+    "ScaledGap",
     "StepEstimate",
     "compare_baselines",
     "fit_scaler",
