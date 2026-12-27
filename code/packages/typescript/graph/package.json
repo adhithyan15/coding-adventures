@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
     "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js",
-    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node scripts/check-coverage-scope.mjs"
   },
   "license": "MIT",
   "author": "Adhithya Rajasekaran",

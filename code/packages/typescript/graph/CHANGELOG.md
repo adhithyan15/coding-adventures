@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Scope built-in coverage to all emitted graph sources, verify their source maps and report inventory, and enforce 95% line and branch coverage without counting linked dependencies.
+
 - Reject negative and non-finite edge weights atomically on insertion and canonical weight updates.
 
 - Use the public disjoint-set package for Kruskal cycle checks.
