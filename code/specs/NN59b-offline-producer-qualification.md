@@ -542,15 +542,15 @@ type before reading its length, then compare length with this literal table:
 | resume | 263 | 4 | 10 |
 | infer | 0 | 1 | 2 |
 
-These counts come from four scoring passes, each with four compile and two
-forward observations, plus inference's one compile and two forwards. The
-checkpoint command is a plain checkpoint read and has no VM trace. The full and
-resumed traces cover the uninterrupted 400-step schedule; prefix and resume
-split it into 137 and 263 steps. Reject missing or extra rows with the existing
-command-specific contract diagnostic. Keep the existing step, checkpoint,
-inference, file and diagnostic checks. Apply exact cardinalities to source and
-installed observations without changing their wire keys, caps or successful
-bytes.
+These counts come from four scoring passes with one compilation each (four in
+total), and forward groups of 4, 2, 2 and 2 (ten in total). Inference adds one
+compilation and two forwards. The checkpoint command is a plain checkpoint read
+and has no VM trace. The full and resumed traces cover the uninterrupted
+400-step schedule; prefix and resume split it into 137 and 263 steps. Reject
+missing or extra rows while preserving the existing earlier command-specific
+step, checkpoint, inference, file and malformed-container diagnostics. Apply
+exact cardinalities to source and installed observations without changing their
+wire keys, caps or successful bytes.
 
 Regression coverage calls `run_local_producer_output_check` once for each copy
 of the frozen a70 fixture with an independently counting capture callback. The

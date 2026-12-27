@@ -679,6 +679,8 @@ describe("NN59b scalar-affine program changelog ownership", () => {
     expect(plan).toBeDefined();
     const shards = readDocShards(safeDocumentPath(defaultRepoRoot(), SCALAR_AFFINE_CHANGELOG), plan!);
     expect(shards).not.toBeNull();
+    const feature = [...shards!].find(([name]) => Number(name.slice(0, 5)) === 350);
+    expect(feature?.[1]).toContain("Require exact (steps, compilations, forwards) counts");
     const historical = new Map(
       [...shards!].filter(([name]) => name === DOC_META_SHARD || Number(name.slice(0, 5)) <= 340),
     );

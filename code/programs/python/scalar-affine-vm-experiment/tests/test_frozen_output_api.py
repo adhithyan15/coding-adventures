@@ -5,6 +5,7 @@ capture callback below counts calls and returns only those pinned bytes.
 """
 
 import base64
+import copy
 import hashlib
 import json
 import unittest
@@ -92,12 +93,25 @@ class FrozenOutputTraceCountTests(unittest.TestCase):
                 if mutation == "one_missing":
                     row[field].pop()
                 elif mutation == "one_extra":
-                    row[field].append({})
+                    template = row[field][-1] if row[field] else None
+                    if template is None and field != "steps":
+                        template = next(command[field][0] for command in observation["commands"] if command[field])
+                    row[field].append(copy.deepcopy(template))
                 else:
                     current = row[field]
                     row[field] = {"unexpected": current[-1] if current else None}
                 changed = (compact_bytes(observation), *self.actual[1:])
-                with self.assertRaisesRegex(ContractError, command_id + " " + field + " trace"):
+                if field == "steps" and command_id in ("full", "prefix", "resume"):
+                    expected_error = command_id + " call count"
+                elif field in ("compilations", "forwards") and mutation == "wrong_container":
+                    expected_error = "frozen diagnostic cardinality"
+                elif command_id == "infer" and field in ("compilations", "forwards"):
+                    expected_error = "frozen VM observations"
+                elif field == "steps" and mutation == "wrong_container":
+                    expected_error = command_id + " steps trace type"
+                else:
+                    expected_error = command_id + " " + field + " trace cardinality"
+                with self.assertRaisesRegex(ContractError, expected_error):
                     self.invoke_once(changed)
 
 

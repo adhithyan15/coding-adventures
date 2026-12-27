@@ -550,7 +550,6 @@ def _installed_observation(observation, plan):
         for key in INSTALLED_ID_KEYS:
             if key != "argv":
                 _need(row[key] == expected[key], "installed observed " + key)
-        _check_trace_cardinalities(row["command_id"], row)
         origins = row["module_origins"]
         _need(type(origins) is list and len(origins) == (0 if index == 1 else 7), "installed origin count")
         if index == 1:
@@ -698,12 +697,12 @@ def run_local_producer_output_check(plan_raw, *, capture):
         argv = [(_digest(files["inventory.json"]) if token == "<inventory-sha256>" else token) for token in expected["argv"]]
         _need(row["command_id"] == expected["command_id"] and row["argv"] == argv
               and (installed or row["cwd_id"] == expected["cwd_id"]), "captured command/argv/cwd")
-        if not installed:
-            _check_trace_cardinalities(row["command_id"], row)
         _need(type(row["returncode"]) is int and row["returncode"] == 0, "captured command failed")
         for key in ("stdout", "stderr"):
             _need(type(row[key]) is str and len(row[key].encode()) <= 4096, "captured status cap")
     inventory = _check_output_semantics(files, prefix_raw, resumed, fresh_inference, context, plan["inputs"], commands)
+    for row in commands:
+        _check_trace_cardinalities(row["command_id"], row)
     return compact_bytes(
         {
             "format": "NN59-local-installed-output-admission-v1" if installed else "NN59-local-output-admission-v1",
