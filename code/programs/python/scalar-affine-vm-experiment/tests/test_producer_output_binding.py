@@ -1886,7 +1886,7 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             env=environment,
         ).stdout.strip()
 
-    def _owned_repo(self, temporary):
+    def _owned_repo(self, temporary, payloads=None):
         root = Path(temporary) / "repository"
         root.mkdir()
         environment = self._git_environment(temporary)
@@ -1904,7 +1904,7 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
         for path in (*self.context_paths, *self.test_paths, *self.input_paths.values()):
             selected = root / path
             selected.parent.mkdir(parents=True, exist_ok=True)
-            selected.write_bytes(b"owned-source-control:" + path.encode("utf-8"))
+            selected.write_bytes((payloads or {}).get(path, b"owned-source-control:" + path.encode("utf-8")))
         self._run_git(root, environment, "add", "--", *self.context_paths, *self.test_paths, *self.input_paths.values())
         subprocess.run(
             [*self._git_prefix(root), "-c", "user.name=NN59 test fixture", "-c", "user.email=nn59-fixture@example.invalid", "commit", "--no-verify", "--no-gpg-sign", "--quiet", "-m", "owned source-binding fixture"],
@@ -2115,3 +2115,155 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             with self.assertRaisesRegex(SourceBindingError, "revision"):
                 self._controller(root, wrong_revision, Path(temporary), made_cases)
             self.assertEqual(made_cases, [])
+
+    def test_fixed_seed_mutation_of_every_selected_path_refuses_before_setup(self):
+        paths = (*self.context_paths, *self.test_paths, *self.input_paths.values())
+        ordered = list(paths)
+        random.Random(23762).shuffle(ordered)
+        for index, dirty_path in enumerate(ordered):
+            with self.subTest(path=dirty_path), tempfile.TemporaryDirectory(
+                prefix=f"nn59-source-binding-path-{index:02d}-"
+            ) as temporary:
+                root, _environment, revision = self._owned_repo(temporary)
+                selected = root / dirty_path
+                selected.write_bytes(selected.read_bytes() + b"\nselected path drift\n")
+                made_cases = []
+                with self.assertRaisesRegex(SourceBindingError, "source binding"):
+                    self._controller(root, revision, Path(temporary), made_cases)
+                self.assertEqual(made_cases, [])
+
+    def test_tree_selection_rejects_missing_extra_duplicate_and_substitution(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-map-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+            real = _GitSourceObserver(root, time.monotonic() + 8)
+
+            class MutatingObserver:
+                def __init__(self, mutation):
+                    self.mutation = mutation
+
+                def current_commit_tree(self):
+                    return real.current_commit_tree()
+
+                def selected_tree_entries(self, tree, paths):
+                    entries = real.selected_tree_entries(tree, paths)
+                    if self.mutation == "missing":
+                        entries.pop(paths[0])
+                    elif self.mutation == "extra":
+                        entries["unselected.py"] = next(iter(entries.values()))
+                    elif self.mutation == "duplicate":
+                        entries[paths[0] + " "] = entries[paths[0]]
+                    elif self.mutation == "substitution":
+                        entries.pop(paths[0])
+                        entries["unselected.py"] = next(iter(entries.values()))
+                    return entries
+
+            for mutation in ("missing", "extra", "duplicate", "substitution"):
+                with self.subTest(mutation=mutation):
+                    with self.assertRaisesRegex(SourceBindingError, "selected tree rows"):
+                        _bind_current_sources(root, revision, MutatingObserver(mutation))
+
+            class DuplicateRowObserver(_GitSourceObserver):
+                def _run(self, args, output_limit=65536):
+                    output = super()._run(args, output_limit)
+                    if args and args[0] == "ls-tree":
+                        first = output.split(b"\0", 1)[0]
+                        return output + first + b"\0"
+                    return output
+
+            duplicate_rows = DuplicateRowObserver(root, time.monotonic() + 8)
+            _head, tree = duplicate_rows.current_commit_tree()
+            with self.assertRaisesRegex(SourceBindingError, "duplicate or unsupported"):
+                duplicate_rows.selected_tree_entries(tree, tuple(self.context_paths))
+
+    def test_source_and_input_caps_accept_exact_limit_and_refuse_one_over(self):
+        source_path = self.context_paths[0]
+        input_path = self.input_paths["dataset.jsonl"]
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-caps-exact-") as temporary:
+            payloads = {source_path: b"s" * 262144, input_path: b"i" * 4096}
+            root, _environment, revision = self._owned_repo(temporary, payloads)
+            _head, _tree, bound, _observer, _root_id = _bind_current_sources(root, revision)
+            by_path = {record.path: record for record in bound}
+            self.assertEqual(len(by_path[source_path].raw), 262144)
+            self.assertEqual(len(by_path[input_path].raw), 4096)
+
+        for selected_path, size in ((source_path, 262145), (input_path, 4097)):
+            with self.subTest(path=selected_path), tempfile.TemporaryDirectory(
+                prefix="nn59-source-binding-caps-over-"
+            ) as temporary:
+                root, _environment, revision = self._owned_repo(
+                    temporary, {selected_path: b"x" * size}
+                )
+                with self.assertRaisesRegex(SourceBindingError, "size|aggregate"):
+                    _bind_current_sources(root, revision)
+
+    def test_aggregate_cap_accepts_exact_limit_and_refuses_one_over(self):
+        source_paths = self.context_paths[:5]
+        all_paths = (*self.context_paths, *self.test_paths, *self.input_paths.values())
+        exact = {path: b"" for path in all_paths}
+        exact.update({path: b"a" * 262144 for path in source_paths[:4]})
+        over = {**exact, source_paths[4]: b"b"}
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-aggregate-exact-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary, exact)
+            _bind_current_sources(root, revision)
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-aggregate-over-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary, over)
+            with self.assertRaisesRegex(SourceBindingError, "aggregate cap"):
+                _bind_current_sources(root, revision)
+
+    def test_symlink_and_mode_drift_refuse_selected_file(self):
+        selected_path = self.context_paths[0]
+        for drift in ("symlink", "mode"):
+            with self.subTest(drift=drift), tempfile.TemporaryDirectory(
+                prefix="nn59-source-binding-file-drift-"
+            ) as temporary:
+                root, _environment, revision = self._owned_repo(temporary)
+                selected = root / selected_path
+                if drift == "symlink":
+                    target = selected.with_name("target.py")
+                    target.write_bytes(selected.read_bytes())
+                    selected.unlink()
+                    selected.symlink_to(target.name)
+                else:
+                    selected.chmod(0o755)
+                with self.assertRaisesRegex(SourceBindingError, "source binding"):
+                    _bind_current_sources(root, revision)
+
+    def test_inode_replacement_during_bounded_read_refuses(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-inode-") as temporary:
+            root = Path(temporary)
+            selected = root / "selected.py"
+            selected.write_bytes(b"before")
+
+            def replace_during_read(directory_fd, name, limit):
+                original = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=directory_fd)
+                try:
+                    raw = os.read(original, limit + 1)
+                finally:
+                    os.close(original)
+                replacement = root / "replacement.py"
+                replacement.write_bytes(raw)
+                os.replace(replacement, root / name)
+                return raw
+
+            with self.assertRaisesRegex(SourceBindingError, "identity changed"):
+                _read_bound_file(root, "selected.py", 64, read_at=replace_during_read)
+
+    def test_tree_drift_after_selected_reads_refuses(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-tree-drift-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+            real = _GitSourceObserver(root, time.monotonic() + 8)
+
+            class DriftingObserver:
+                def __init__(self):
+                    self.observations = 0
+
+                def current_commit_tree(self):
+                    self.observations += 1
+                    current = real.current_commit_tree()
+                    return current if self.observations == 1 else (current[0], "0" * len(current[1]))
+
+                def selected_tree_entries(self, tree, paths):
+                    return real.selected_tree_entries(tree, paths)
+
+            with self.assertRaisesRegex(SourceBindingError, "changed during reads"):
+                _bind_current_sources(root, revision, DriftingObserver())
