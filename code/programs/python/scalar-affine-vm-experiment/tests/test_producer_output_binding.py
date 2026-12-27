@@ -763,11 +763,11 @@ def _run_local_check_and_retain(plan_raw, capture):
     owner = capture.evidence_owner
     try:
         admitted = run_local_producer_output_check(plan_raw, capture=capture)
-    except BaseException:
+    except Exception:
         primary = sys.exc_info()
         try:
             owner.finish()
-        except BaseException as retention_error:
+        except Exception as retention_error:
             owner.note_secondary(retention_error)
         raise primary[1].with_traceback(primary[2])
     owner.finish()
@@ -1667,7 +1667,7 @@ class CapturedProducerOutputTests(unittest.TestCase):
                 witnesses = []
                 retained = []
 
-                def retain(snapshot):
+                def retain(snapshot, retained=retained):
                     retained.append(snapshot)
                     return True
 
@@ -2176,7 +2176,7 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 calls = []
 
-                def retain(snapshot):
+                def retain(snapshot, calls=calls, mode=mode):
                     calls.append(snapshot)
                     if mode == "false":
                         return False
@@ -2194,9 +2194,9 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     owner.finish()
                 self.assertTrue(held_path.is_dir())
                 self.assertEqual(len(calls), 1)
-                with self.assertRaises(Exception):
+                with self.assertRaises(error_type):
                     owner.finish()
-                with self.assertRaises(Exception):
+                with self.assertRaises(error_type):
                     owner.close()
                 del owner
                 gc.collect()
@@ -2215,7 +2215,7 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode):
                 calls = []
-                owner = self._owner(lambda snapshot: calls.append(snapshot) or True)
+                owner = self._owner(lambda snapshot, calls=calls: calls.append(snapshot) or True)
                 (owner.root / "payload.bin").write_bytes(b"owned")
                 held_path = owner.root
                 replacement_marker = None
@@ -2260,7 +2260,7 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         for invalid_name in invalid_names:
             with self.subTest(invalid_relative_name=invalid_name[:24]):
                 calls = []
-                owner = self._owner(lambda snapshot: calls.append(snapshot) or True)
+                owner = self._owner(lambda snapshot, calls=calls: calls.append(snapshot) or True)
                 owner.set_returned((b"obs", {invalid_name: b"bad"}, b"checkpoint", {}, b"infer"))
                 with self.assertRaises(CaptureRetentionError):
                     owner.finish()
