@@ -1392,3 +1392,23 @@ of being pushed onto and immediately popped from its pending-branch stack.
 Pending alternatives retain their priority order. Every visited instruction
 still runs the same deduplication, memo, budget and trace checks; branch
 reservation and workspace admission remain conservative.
+
+### Defer provisional memo marks
+
+Iteration may defer a bounded prefix of provisional `(instruction, offset)`
+marks until the candidate match either extends or the prefix fills. Extending
+the match discards these provisional marks without building hash tables. A
+full buffer is flushed in visit order and the rest of that candidate's marks
+use the existing direct path. Search completion flushes every retained mark
+before making it available to the next search.
+
+Reserve the one fixed-capacity buffer fallibly, only when it is first needed,
+and charge its full capacity against the same memo workspace budget before use.
+If room or allocation is unavailable, use direct recording. Retained capacity
+remains charged even when its length is zero. The buffer never grows.
+
+Only proven dead states may prune future searches. Per-instruction and decode
+charges are unchanged. The reported memo peak includes the retained buffer;
+under tight memory a different subset of optional marks may fit, and any extra
+execution remains metered. No raw corpus pattern belongs in benchmark reports
+committed to the repository.
