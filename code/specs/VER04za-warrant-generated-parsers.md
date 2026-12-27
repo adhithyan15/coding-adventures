@@ -199,8 +199,10 @@ but the Rust parser refuses must be refused by the validation pass.
 
 Exercise the built consumer in a clean directory with its packaged files and
 fixtures. Warrant lexing and parsing must work there with only the compiled
-front end and its declared runtime dependencies. Retain the current front
-ends as the differential references during this validation.
+front end and its declared runtime dependencies. Verify that the consumer's
+entry point reaches the generated scanner and parser. A scratch bundle with
+a generated module missing must fail the integration check. Retain the
+current front ends as the differential references during this validation.
 
 ## 6. Acceptance
 
