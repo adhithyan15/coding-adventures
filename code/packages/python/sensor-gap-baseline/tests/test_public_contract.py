@@ -42,7 +42,7 @@ def _example(
     for offset in range(length):
         neighbors: list[float | None] = [None] * 14
         for room_index, feature_index, delta in zip(
-            neighbor_room_indexes, neighbor_feature_indexes, deltas
+            neighbor_room_indexes, neighbor_feature_indexes, deltas, strict=False
         ):
             anchor_value = anchor_values[room_index]
             assert anchor_value is not None
@@ -78,7 +78,10 @@ class PublicDependencyPositiveControls(unittest.TestCase):
         example = _example()
         assignment = _assignment()
         self.assertEqual(example.gap_steps, 3)
-        self.assertEqual((assignment.valid_gap_start_min, assignment.valid_gap_start_max), (36, 197))
+        self.assertEqual(
+            (assignment.valid_gap_start_min, assignment.valid_gap_start_max),
+            (36, 197),
+        )
 
 
 class BaselinePublicBehavior(unittest.TestCase):
@@ -141,7 +144,7 @@ class BaselinePublicBehavior(unittest.TestCase):
             (24.0,) * 3,
         )
 
-    def test_independent_partial_common_vector_ignores_current_only_neighbor(self) -> None:
+    def test_independent_partial_common_vector_ignores_current_only(self) -> None:
         """A present current T7 without anchor T7 supplies no change observation."""
         anchor = SensorRow(
             "office-a",
@@ -235,8 +238,12 @@ class BaselinePublicBehavior(unittest.TestCase):
             assignment=_assignment(),
             anchor=None,
         )
-        self.assertTrue(all(item.carry_forward_prediction == 20.0 for item in report.estimates))
-        self.assertTrue(all(item.neighbor_change_prediction == 20.0 for item in report.estimates))
+        self.assertTrue(
+            all(item.carry_forward_prediction == 20.0 for item in report.estimates)
+        )
+        self.assertTrue(
+            all(item.neighbor_change_prediction == 20.0 for item in report.estimates)
+        )
         self.assertTrue(all(item.neighbor_fallback for item in report.estimates))
         self.assertEqual(report.carry_forward.fallback_count, 0)
 
