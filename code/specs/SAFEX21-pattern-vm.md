@@ -1384,3 +1384,9 @@ are useful for selecting changes but cannot establish the pooled corpus verdict.
 Closure dispatch can also be inlined to avoid passing a thread's captures and
 search position across a call boundary for every consumed scalar. The same
 instruction sequence and per-instruction checks must still execute.
+
+A closure's single immediate successor may stay in a local variable instead
+of being pushed onto and immediately popped from its pending-branch stack.
+Pending alternatives retain their priority order. Every visited instruction
+still runs the same deduplication, memo, budget and trace checks; branch
+reservation and workspace admission remain conservative.
