@@ -15,6 +15,11 @@ code/grammars/perl/corpus/pl-int-print/crlf_layout.pl -text
 # WPT tree-construction data includes inputs whose trailing spaces are semantic.
 code/packages/rust/html-parser/tests/fixtures/html5lib-tree-construction-smoke.dat whitespace=-trailing-space
 
+# Preserve the exact final blank lines of these migrated historical changelog slices.
+code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/00070-ACCEPT-AN-EXPLICIT-AUDITED-DATASET-ADAPTER-FOR-LAYOUT-REPAIR-baeb49e5.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/layout_repair/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
+
 # Markdown document shards retain the inter-section separator at EOF so their
 # ordered concatenation remains byte-identical to the authored monolith.
 code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
@@ -128,8 +133,3 @@ code/programs/typescript/engram-electron/CHANGELOG.d/*.md whitespace=-blank-at-e
 code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
-
-# Preserve the exact final blank lines of these migrated historical changelog slices.
-code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
-code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/00070-ACCEPT-AN-EXPLICIT-AUDITED-DATASET-ADAPTER-FOR-LAYOUT-REPAIR-baeb49e5.md whitespace=-blank-at-eof
-code/specs/data/medical-shorthand/layout_repair/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
