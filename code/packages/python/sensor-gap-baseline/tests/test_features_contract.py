@@ -244,7 +244,7 @@ class FeatureProjectionContract(unittest.TestCase):
             ("train", ((20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, math.nan),) * 3),
             ("train", ((20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, math.inf),) * 3),
             ("train", ((61.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),) * 3),
-            ("validation", (valid_row,) * 3),
+            ("unknown", (valid_row,) * 3),
         ):
             with self.subTest(bad=bad), self.assertRaises((TypeError, ValueError)):
                 baseline.ProjectedGap(*bad)
@@ -254,6 +254,18 @@ class FeatureProjectionContract(unittest.TestCase):
             "test", ((-2.0, -math.sqrt(1.5), 0.0, 0.0, 0.0, 0.0, 0.0, -1.5),) * 3
         )
         self.assertLess(normalized.rows[0][0], -1.0)
+
+    def test_validation_and_test_raw_records_are_accepted_and_transform_keeps_split(
+        self,
+    ) -> None:
+        rows = ((20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),) * 3
+        validation = baseline.ProjectedGap("validation", rows)
+        test = baseline.ProjectedGap("test", rows)
+        self.assertEqual(validation.split, "validation")
+        self.assertEqual(test.split, "test")
+        scaler = baseline.FeatureScaler((0.0,) * 8, (1.0,) * 8)
+        self.assertEqual(baseline.transform(validation, scaler).split, "validation")
+        self.assertEqual(baseline.transform(test, scaler).split, "test")
 
     def test_scaler_record_rejects_bad_width_mutability_finiteness_and_scale(self) -> None:
         for means, scales in (
