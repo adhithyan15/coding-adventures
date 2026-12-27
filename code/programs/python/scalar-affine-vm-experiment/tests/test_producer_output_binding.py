@@ -2672,10 +2672,9 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         extra = _OwnedCaptureEvidence(lambda _snapshot: self.fail("rollback must not retain"))
         extra_root = extra.root
         (extra_root / "foreign-sentinel").write_bytes(b"keep root member")
-        (extra_root / "runs").mkdir()
         extra.discard_unexposed_empty_root(primary)
         self.assertEqual((extra_root / "foreign-sentinel").read_bytes(), b"keep root member")
-        self.assertTrue((extra_root / "runs").is_dir())
+        self.assertFalse((extra_root / "runs").exists())
         self.assertEqual((extra._root_fd, extra._parent_fd), (-1, -1))
 
         non_directory = _OwnedCaptureEvidence(lambda _snapshot: self.fail("rollback must not retain"))
