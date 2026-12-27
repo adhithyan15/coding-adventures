@@ -11,7 +11,6 @@ from pathlib import Path
 
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-INSTRUMENTER = APP_ROOT / "tests" / "instrumented_cli.py"
 
 
 class InvocationObserverTests(unittest.TestCase):
@@ -50,9 +49,8 @@ names = (
     "run_neural_bytecode_forward",
 )
 before = {name: getattr(neural_graph_vm, name) for name in names}
-sys.argv = [sys.argv[1], "--help"]
 try:
-    runpy.run_path(sys.argv[0], run_name="__main__")
+    runpy.run_path("tests/instrumented_cli.py", run_name="__main__")
 except SystemExit as error:
     help_exit = error.code if type(error.code) is int else 0
 else:
@@ -63,7 +61,7 @@ print("NN59_VM_IDENTITY=" + json.dumps({"help_exit": help_exit, "changed": chang
 raise SystemExit(0)
 '''
         result = subprocess.run(
-            [sys.executable, "-B", "-c", child, str(INSTRUMENTER)],
+            [sys.executable, "-B", "-c", child, "--help"],
             cwd=APP_ROOT,
             env={
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
