@@ -525,3 +525,46 @@ setup, never silently falls back. Actual installed qualification supplies the
 profile and requires every installed test and all three existing oracle bodies
 to execute/pass; skipped required oracles, expected failures and unexpected
 successes are not pass outcomes.
+
+## NN59b: exact command trace cardinalities
+
+The local captured-output observer and installed-output observer must require
+the complete `(steps, compilations, forwards)` tuple for every command. Arrays
+are evidence of expected work; an upper bound can accept a trace with a missing
+operation even when output files remain unchanged. Check each exact container
+type before reading its length, then compare length with this literal table:
+
+| Command | Steps | Compilations | Forwards |
+| --- | ---: | ---: | ---: |
+| full | 400 | 4 | 10 |
+| checkpoint | 0 | 0 | 0 |
+| prefix | 137 | 0 | 0 |
+| resume | 263 | 4 | 10 |
+| infer | 0 | 1 | 2 |
+
+These counts come from four scoring passes with one compilation each (four in
+total), and forward groups of 4, 2, 2 and 2 (ten in total). Inference adds one
+compilation and two forwards. The checkpoint command is a plain checkpoint read
+and has no VM trace. The full and resumed traces cover the uninterrupted
+400-step schedule; prefix and resume split it into 137 and 263 steps. Reject
+missing or extra rows while preserving the existing earlier command-specific
+step, checkpoint, inference, file and malformed-container diagnostics. Apply
+exact cardinalities to source and installed observations without changing their
+wire keys, caps or successful bytes.
+
+Regression coverage calls `run_local_producer_output_check` once for each copy
+of the frozen a70 fixture with an independently counting capture callback. The
+untouched fixture is the positive control. A second copy removes its last
+`full` forward row and must be accepted by the pre-fix implementation; after
+repair the same input must raise the named `ContractError`. Expected counts are
+literal test data justified by the scoring-pass schedule and checkpoint split,
+not imported from implementation constants. Exercise plus/minus-one lengths
+and wrong-container values independently for each trace field, including a
+nonempty infer step list. Preserve fixture bytes and capture evidence. Installed
+parity is checked by shared-guard review and the existing installed lane when
+available; do not claim an unavailable installed run or coverage result.
+
+This validates frozen local output observations only. It does not change the
+VM, trainer, capture machinery, source admission, Warrant or release
+qualification. Applicable CWE-20, CWE-400 and CWE-703 checks and gaps remain
+recorded; local promotion flags stay false and admitted `E` stays null.

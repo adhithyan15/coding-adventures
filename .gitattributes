@@ -60,6 +60,7 @@ code/learning/human-languages/spanish/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/human-language-data/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/script-ductus/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/language-ladder/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md whitespace=-blank-at-eof
 
 # Content-addressed evidence must survive checkout without byte normalization.
 code/specs/data/adj-stdlib-provenance/cas/objects/** binary

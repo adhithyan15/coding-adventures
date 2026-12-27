@@ -337,6 +337,12 @@ existing descriptor crosslinks, checkpoint restoration and frozen inference are
 reused; observed400-step arithmetic, online/frozen metrics and137/263 continuity
 are checked. This is a fixed NN59 observer, not a trainer or an export command.
 
+Each captured command must now carry its exact expected step, compilation and
+forward counts: full `(400, 4, 10)`, checkpoint `(0, 0, 0)`, prefix `(137, 0,
+0)`, resume `(263, 4, 10)`, and infer `(0, 1, 2)`. Source and installed output
+observations use the same completeness rule. Missing or extra trace rows are
+refused before they can be mistaken for a complete run.
+
 The new plan inventory permits17 selected sources:14 existing context sources
 and the public test, instrumenter and newly executing test controller. The
 context retains its16-record/4096-byte cap; the first command-only unit still

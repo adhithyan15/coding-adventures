@@ -59,6 +59,7 @@ const BACKLOG_HEADING_PLAN = DOC_SHARD_PLANS.find(
   (plan) => plan.path === BACKLOG_PATH,
 );
 const DUCTUS_CHANGELOG = "code/packages/typescript/script-ductus/CHANGELOG.md";
+const SCALAR_AFFINE_CHANGELOG = "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md";
 const HINDI_CHANGELOG = "code/learning/human-languages/hindi/CHANGELOG.md";
 const JAPANESE_CHANGELOG = "code/learning/human-languages/japanese/CHANGELOG.md";
 const MALAYALAM_CHANGELOG = "code/learning/human-languages/malayalam/CHANGELOG.md";
@@ -651,6 +652,55 @@ describe("HL26 Script Ductus changelog ownership", () => {
     expect(splitDocument(rendered, 3).sections).toHaveLength(163);
     expect(createHash("sha256").update(rendered).digest("hex")).toBe(
       "4e45c41b345252c2870c9704b194e66ed628ec1071d9c6d6228843b944ef2604",
+    );
+  });
+});
+
+describe("NN59b scalar-affine program changelog ownership", () => {
+  it("registers the append-only newest-first bullet plan and removes its projection", () => {
+    const plan = DOC_SHARD_PLANS.find((candidate) => candidate.path === SCALAR_AFFINE_CHANGELOG);
+    expect(plan).toEqual({
+      path: SCALAR_AFFINE_CHANGELOG,
+      headingLevel: 2,
+      newestFirst: true,
+      appendOnly: true,
+      entryShape: "bullet",
+    });
+
+    let cause: unknown;
+    try {
+      lstatSync(safeDocumentPath(defaultRepoRoot(), SCALAR_AFFINE_CHANGELOG));
+    } catch (error) {
+      cause = error;
+    }
+    expect(isAbsentErrno((cause as NodeJS.ErrnoException | undefined)?.code)).toBe(true);
+  });
+
+  it("preserves the old monolith byte-for-byte beneath the new feature entry", () => {
+    const plan = DOC_SHARD_PLANS.find((candidate) => candidate.path === SCALAR_AFFINE_CHANGELOG);
+    expect(plan).toBeDefined();
+    const shards = readDocShards(safeDocumentPath(defaultRepoRoot(), SCALAR_AFFINE_CHANGELOG), plan!);
+    expect(shards).not.toBeNull();
+    const feature = [...shards!].find(([name]) => Number(name.slice(0, 5)) === 350);
+    expect(feature?.[1]).toContain("Require exact (steps, compilations, forwards) counts");
+    const historical = new Map(
+      [...shards!].filter(([name]) => name === DOC_META_SHARD || Number(name.slice(0, 5)) <= 340),
+    );
+    const rendered = joinDocShards(historical, plan!);
+    expect(Buffer.byteLength(rendered)).toBe(8892);
+    expect(splitDocument(rendered, "bullet").sections).toHaveLength(34);
+    expect(createHash("sha256").update(rendered).digest("hex")).toBe(
+      "e2f6f44d633b0ac752b9d266fcf4d2658134aef61263bbf5ed0b79dbd26d4262",
+    );
+  });
+
+  it("pins the ignored projection and shard whitespace policy", () => {
+    const root = defaultRepoRoot();
+    const ignore = readFileSync(join(root, ".gitignore"), "utf8");
+    const attributes = readFileSync(join(root, ".gitattributes"), "utf8");
+    expect(ignore.split("\n")).toContain(`/${SCALAR_AFFINE_CHANGELOG}`);
+    expect(attributes.split("\n")).toContain(
+      "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md whitespace=-blank-at-eof",
     );
   });
 });

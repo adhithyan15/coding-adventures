@@ -145,6 +145,7 @@ jobs:
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
+              'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/vm-core/CHANGELOG.d/*.md'
@@ -497,6 +498,7 @@ jobs:
             code/packages/typescript/capability-ts-generator/CHANGELOG.md \
             code/programs/dotnet/build-tool-csharp/CHANGELOG.md \
             code/programs/swift/build-tool/CHANGELOG.md \
+            code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md \
             code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then

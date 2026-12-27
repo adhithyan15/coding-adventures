@@ -175,6 +175,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // The scalar-affine VM experiment owns one compact program changelog. Its
+    // Unreleased entries are independently authored bullets and stay newest-first.
+    path: "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    appendOnly: true,
+    entryShape: "bullet",
+  },
+  {
     // Language Ladder's consumer-side glyph log is also newest-first. It uses
     // level-2 entry/version headings; historical level-3 subsections remain
     // attached to their owning version shard.
