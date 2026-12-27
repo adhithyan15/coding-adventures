@@ -1,0 +1,45 @@
+# SafeX H1 profiling diagnostics
+
+## Purpose
+
+Keep focused performance investigations reproducible without introducing a
+fixed ratio stopping target. A diagnostic is separate from publication-length
+H1 results. Identify concrete slow paths and preserve resource accounting.
+
+## Driver
+
+An application example in `safex-bench` reads an explicitly named candidate
+file and supplies a monotonic clock to the existing library interfaces. It
+writes JSON or accounting records to standard output; no downloads, corpus
+execution or automatic repository mutations are performed. Existing declared
+candidate-read and clock capabilities cover this application boundary. The
+reusable benchmark and VM libraries gain no host authority.
+
+Modes:
+
+- `workloads`: existing H1 workloads with eleven samples / 30 ms floor.
+- `corpus FILE`: unchanged H1 selection/judging, 200 measured patterns,
+  1 MiB texts, five samples / 2 ms floor.
+- `full-corpus FILE`: the same selection with thirty samples / 100 ms floor.
+- `profile FILE`: isolate core VM, regex adapter and prefiltered PikeVM
+  `find_all` for the 49 judged rows of the fixed historical PyPI corpus.
+- `focused FILE`: seventeen samples / 20 ms floor for six explicitly recorded
+  corpus indices selected from slow cases. This set is not representative.
+- `accounting`: deterministic ordinary small patterns/texts under varied
+  step/decode limits, both capture modes, boundaries and equality states.
+
+Corpus modes require the historical PyPI candidate count of 63,343. Count
+checks detect incomplete inputs; verify artifact/member hashes separately to
+establish corpus identity. Focused selection and expected row counts are
+explicit diagnostics, never production matching behavior. Raw patterns remain
+outside git. Record exact artifact/member hashes, source blobs, build settings,
+immutable binary hashes, sampling and run order alongside timing evidence.
+
+## Measurement discipline
+
+Compare matching results and resource use independently from time. Pin paired
+runs to one CPU, keep builds/checkouts out of the measurement interval, repeat
+in both orders for focused experiments, and retain unchanged/slower cases.
+Do not mistake synthetic accounting cases for corpus timing or a short timing
+sample for a publication-length measurement. This driver invokes only H1;
+PCRE2 is not an H1 search engine.
