@@ -54,6 +54,13 @@ so the audit trail is reconstructable without re-running the model. The `decisio
 ranking — `reason` + `runner_up` given), or `empty` (no queries). Non-finite numbers
 (e.g. a single-hypothesis infinite margin) serialize as JSON `null`.
 
+A query whose dictionary declares a relation produces a `recall` result.
+For a fully specified tuple, a proved answer has empty `bindings` and
+includes its proof steps. An absent tuple reports `no_grounded_support`
+when the search completes.
+With `ADJ_SENSITIVE_INPUT=1`, recall and its explanation redact the terms
+and inline source text while reporting the outcome and proof structure.
+
 ## `adj-verify` — the second binary
 
 `adj-lang-cli` answers a question and prints a trail. That trail is **testimony**:
