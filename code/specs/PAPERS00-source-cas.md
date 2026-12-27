@@ -1,0 +1,51 @@
+# Historical papers source archive
+
+The source archive supports review of historical claims against exact edition
+bytes. A paper can have more than one scan or transcription. Each file has
+its own content identity, and each claim points to the specific text used for
+its evidence.
+
+## Intake and citation
+
+Store acquired bytes under `cas/objects/sha256/<full SHA-256>`. Treat these
+paths as binary in Git so checkout preserves the exact bytes. Register the
+text used by the [papers verifier](data/papers/verify_claims.py), including its
+byte length and full digest. Record the source URL, edition, contributor roles,
+acquisition date, and observable OCR defects in the source record. When a
+paper is a byte slice of a larger OCR file, record the parent digest and the
+half-open byte interval that reproduces the slice. Record the scan digest and
+printed page references so a reviewer can inspect the original image.
+
+An anchor carries the claim ID, blob digest, zero-based half-open start and
+end byte offsets, and the full SHA-256 of the slice. Verify that the recorded
+interval is within the identified blob and that the extracted bytes match the
+claim's quoted text. Inspect short or repeated text in context on the source
+page. OCR search can suggest a passage in another transcription, after which
+a reviewer can record a new anchor for that transcription.
+
+## Redistribution
+
+Store the basis for distribution with each edition or artifact. Check whether
+the original publication, the specific scan or transcription, and any
+included third-party additions can be redistributed on the intended host.
+Keep an unresolved source out of a public export pending rights confirmation.
+Record existing references to such sources so their review history remains
+available.
+
+A public release includes an inventory with paths, lengths, and digests, a
+dataset card describing the sources and rights, and the claims and anchors
+that refer to included objects. Pin the hosted revision and verify the
+download in a clean directory, including every inventory digest and anchor.
+The repository's [Hugging Face release record for historical evidence](data/medical-shorthand/EVIDENCE_RELEASE.md)
+shows how to record the host revision and readback receipt.
+
+## Public-domain pilot
+
+Use the 1843 London printing of Menabrea and Lovelace's Analytical Engine paper
+to test the archive layout. Keep the paper queue's historical showcases in
+their current order. The pilot supplies an exact article slice, three claims
+checked against page images, and explicit byte anchors for review. The papers
+verifier continues to check the existing Turing claims alongside the pilot.
+
+Run `python3 code/specs/data/papers/verify_claims.py` and
+`python3 code/specs/data/papers/render_adj.py --check` after importing the pilot.
