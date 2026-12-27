@@ -183,7 +183,7 @@ impl RegAlloc {
 // | `input_i64`   | `int64_t __twig_input_i64(void)`              | yes     |
 // | `input_str`   | `int64_t __twig_input_str(void)` (E4-dyn str handle) | yes |
 // | `exit`        | `void __twig_exit(int32_t)` (noreturn)        | no      |
-// | `alloc_bytes` | `int64_t __twig_alloc_bytes(int64_t n)`       | yes     |
+// | `alloc_bytes` | `int64_t __twig_alloc_byte_buffer(int64_t n)`       | yes     |
 // | `dyn_pair_new`   | `uint64_t __dyn_pair_new(uint64_t, uint64_t)` | yes |
 // | `dyn_pair_first` | `uint64_t __dyn_pair_first(uint64_t)`         | yes |
 // | `dyn_pair_rest`  | `uint64_t __dyn_pair_rest(uint64_t)`          | yes |
@@ -1496,10 +1496,10 @@ fn emit_instr(
         //     `dyn_` namespace (`dyn_pair_new` → `__dyn_pair_new`, `dyn_tag` →
         //     `__dyn_tag`). So a `dyn_*` builtin is just `__` + name;
         //     everything else is `__twig_` + name.
-        let symbol = if name.starts_with("dyn_") {
-            format!("__{name}")
-        } else {
-            format!("__twig_{name}")
+        let symbol = match name {
+            "alloc_bytes" => "__twig_alloc_byte_buffer".into(),
+            _ if name.starts_with("dyn_") => format!("__{name}"),
+            _ => format!("__twig_{name}"),
         };
         asm.bl_external(&symbol);
         if sig.returns {
@@ -1511,76 +1511,28 @@ fn emit_instr(
         return Ok(());
     }
 
-    // ── LANG76 — byte memory ops + heap allocation ─────────────────────────────
-
-    // `alloc_bytes <n> -> <dest>` — sugar for `call_builtin "alloc_bytes", n`.
-    if op == "alloc_bytes" {
-        let dest = require_dest(instr)?;
-        let n_src = instr.srcs.first().ok_or_else(|| {
-            BackendError::MalformedInstr("alloc_bytes: needs srcs[0]=byte_count".into())
-        })?;
-        load_operand(asm, alloc, Reg::X0, n_src)?;
-        asm.bl_external("__twig_alloc_bytes");
-        let slot = alloc.slot_of(dest);
-        asm.str_(Reg::X0, Reg::Sp, slot)?;
-        return Ok(());
-    }
-
-    // `load_byte <ptr>, <offset> -> <dest>` — read one byte from
-    // `[ptr + offset]`, zero-extend, store into `dest`.
-    //
-    // ARM64 sequence (X0/X1 are the standard scratch pair):
-    //   ldr  x0, [sp, ptr_slot]
-    //   ldr  x1, [sp, offset_slot]
-    //   add  x0, x0, x1                  ; x0 = ptr + offset
-    //   ldrb w0, [x0]                    ; load byte, zero-extend to w0
-    //   str  x0, [sp, dest_slot]         ; LDRB zeros upper 32 bits of x0
-    if op == "load_byte" {
-        let dest = require_dest(instr)?;
-        let ptr_src = instr.srcs.first().ok_or_else(|| {
-            BackendError::MalformedInstr("load_byte: needs srcs[0]=ptr".into())
-        })?;
-        let off_src = instr.srcs.get(1).ok_or_else(|| {
-            BackendError::MalformedInstr("load_byte: needs srcs[1]=offset".into())
-        })?;
-        load_operand(asm, alloc, Reg::X0, ptr_src)?;
-        load_operand(asm, alloc, Reg::X1, off_src)?;
-        asm.add(Reg::X0, Reg::X0, Reg::X1);
-        asm.ldrb(Reg::X0, Reg::X0, 0)?;
-        let slot = alloc.slot_of(dest);
-        asm.str_(Reg::X0, Reg::Sp, slot)?;
-        return Ok(());
-    }
-
-    // `store_byte <ptr>, <offset>, <value>` — write the low 8 bits of
-    // `value` to `[ptr + offset]`.  No dest.
-    //
-    // Sequence:
-    //   ldr  x0, [sp, ptr_slot]
-    //   ldr  x1, [sp, offset_slot]
-    //   add  x0, x0, x1
-    //   ldr  x2, [sp, value_slot]
-    //   strb w2, [x0]                    ; strb writes only the low byte
-    if op == "store_byte" {
-        if instr.dest.is_some() {
-            return Err(BackendError::MalformedInstr(
-                "store_byte: must not have a dest".into(),
-            ));
+    // LANG76 byte buffers use the same checked runtime on both native ISAs.
+    // Their handles and indices are plain machine words. Only the runtime can
+    // validate the live allocation and its size before touching a byte.
+    let (name, arity, returns) = match op {
+        "alloc_bytes" => ("__twig_alloc_byte_buffer", 1, true),
+        "load_byte" => ("__twig_load_byte", 2, true),
+        "store_byte" => ("__twig_store_byte", 3, false),
+        _ => ("", 0, false),
+    };
+    if arity != 0 {
+        if instr.srcs.len() != arity || instr.dest.is_some() != returns {
+            return Err(BackendError::MalformedInstr(format!(
+                "{op}: expected {arity} operands and destination required = {returns}"
+            )));
         }
-        let ptr_src = instr.srcs.first().ok_or_else(|| {
-            BackendError::MalformedInstr("store_byte: needs srcs[0]=ptr".into())
-        })?;
-        let off_src = instr.srcs.get(1).ok_or_else(|| {
-            BackendError::MalformedInstr("store_byte: needs srcs[1]=offset".into())
-        })?;
-        let val_src = instr.srcs.get(2).ok_or_else(|| {
-            BackendError::MalformedInstr("store_byte: needs srcs[2]=value".into())
-        })?;
-        load_operand(asm, alloc, Reg::X0, ptr_src)?;
-        load_operand(asm, alloc, Reg::X1, off_src)?;
-        asm.add(Reg::X0, Reg::X0, Reg::X1);
-        load_operand(asm, alloc, Reg::X2, val_src)?;
-        asm.strb(Reg::X2, Reg::X0, 0)?;
+        for (reg, src) in [Reg::X0, Reg::X1, Reg::X2].into_iter().zip(&instr.srcs) {
+            load_operand(asm, alloc, reg, src)?;
+        }
+        asm.bl_external(name);
+        if let Some(dest) = &instr.dest {
+            asm.str_(Reg::X0, Reg::Sp, alloc.slot_of(dest))?;
+        }
         return Ok(());
     }
 
@@ -4121,7 +4073,7 @@ mod tests {
         let (_bytes, ext_relocs, _) = compile_with_globals(
             &ctx("a", &[], "i64"), &cir, &HashMap::new()
         ).expect("alloc_bytes should compile");
-        assert_eq!(ext_relocs.iter().filter(|r| r.symbol == "__twig_alloc_bytes").count(), 1);
+        assert_eq!(ext_relocs.iter().filter(|r| r.symbol == "__twig_alloc_byte_buffer").count(), 1);
     }
 
     #[test]
@@ -4138,13 +4090,11 @@ mod tests {
                        srcs: vec![CIROperand::Var("v".into())],
                        ty: "i64".into(), deopt_to: None },
         ];
-        let bytes = compile(&ctx("lb", &params, "i64"), &cir).expect("compile ok");
-        // LDRB W0, [X0]: 0x39400000 (Rt=0, Rn=0, imm12=0).
-        let words: Vec<u32> = bytes.chunks(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect();
-        assert!(words.contains(&0x39400000),
-                "expected LDRB W0, [X0] (0x39400000) in {words:08X?}");
+        let (_, relocs, _) = compile_with_globals(
+            &ctx("lb", &params, "i64"), &cir, &HashMap::new(),
+        ).expect("compile ok");
+        assert_eq!(relocs.len(), 1);
+        assert_eq!(relocs[0].symbol, "__twig_load_byte");
     }
 
     #[test]
@@ -4162,13 +4112,11 @@ mod tests {
             CIRInstr { op: "ret_void".into(), dest: None,
                        srcs: vec![], ty: "void".into(), deopt_to: None },
         ];
-        let bytes = compile(&ctx("sb", &params, "void"), &cir).expect("compile ok");
-        // STRB W2, [X0]: 0x39000002 (Rt=2, Rn=0, imm12=0).
-        let words: Vec<u32> = bytes.chunks(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-            .collect();
-        assert!(words.contains(&0x39000002),
-                "expected STRB W2, [X0] (0x39000002) in {words:08X?}");
+        let (_, relocs, _) = compile_with_globals(
+            &ctx("sb", &params, "void"), &cir, &HashMap::new(),
+        ).expect("compile ok");
+        assert_eq!(relocs.len(), 1);
+        assert_eq!(relocs[0].symbol, "__twig_store_byte");
     }
 
     #[test]

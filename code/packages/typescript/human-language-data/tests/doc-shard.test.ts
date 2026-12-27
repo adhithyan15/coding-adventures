@@ -163,6 +163,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
   "code/packages/go/storage-lsm-run-intent-journal/CHANGELOG.md": 0,
+  // The gate-level package has three preserved historical sections.
+  "code/packages/rust/x86-64-gatelevel/CHANGELOG.md": 2,
   // Chief of Staff / Vault package changelogs below the usual floor: each must
   // keep clearing its current entry count minus one, so shrinking still fails.
   "code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
