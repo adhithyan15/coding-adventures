@@ -446,6 +446,35 @@ def _projection_weight(value, label):
     _need(type(value) in (int, float) and math.isfinite(value), label + " numeric weight")
 
 
+def _frozen_affine_projection(final):
+    """Describe the one admitted final affine graph with literal records."""
+    opcodes = ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]
+    edges = [("00-weight", final["weight"]), ("01-bias", final["bias"]), ("02-output", 1.0)]
+    compiled_edges = [
+        ("00-weight", "x", "affine", final["weight"]),
+        ("01-bias", "one", "affine", final["bias"]),
+        ("02-output", "affine", "y", 1.0),
+    ]
+    return opcodes, edges, compiled_edges
+
+
+def _check_frozen_compilation(compiled, opcodes, compiled_edges, label):
+    """Apply the shared final-graph predicate to one compilation row."""
+    _need(
+        compiled["magic"] == "CANN"
+        and type(compiled["version"]) is int
+        and compiled["version"] == 0
+        and compiled["model_id"] is None
+        and compiled["training_version"] is None
+        and compiled["opcodes"] == opcodes
+        and [
+            (edge["id"], edge["from_node"], edge["to_node"], edge["weight"])
+            for edge in compiled["edges"]
+        ] == compiled_edges,
+        label,
+    )
+
+
 INSTALLED_KEYS = ("format", "executable", "cwd", "site_root", "instrumenter", "log_root", "input_files", "artifact_manifest_sha256", "qualification_sha256")
 INSTALLED_ID_KEYS = ("command_id", "test_id", "purpose", "argv", "cwd", "env")
 INSTALLED_OBS_KEYS = (*INSTALLED_ID_KEYS, "returncode", "stdout", "stderr", "steps", "compilations", "forwards", "module_origins")
@@ -588,6 +617,7 @@ def _check_output_semantics(files, prefix_raw, resumed, fresh_inference, context
     bundle = {n: files[n] for n in ("graph.json", "vm-state.json", "inventory.json")}
     expected_inference = infer(bundle, files["inference-input.json"], _digest(files["inventory.json"]))
     _need(fresh_inference == expected_inference == files["inference-output.json"], "fresh frozen inference")
+    expected_ops, expected_edges, expected_compiled_edges = _frozen_affine_projection(final)
     for command in commands:
         for key in ("compilations", "forwards"):
             _need(type(command[key]) is list and len(command[key]) <= 16, "frozen diagnostic cardinality")
@@ -605,22 +635,13 @@ def _check_output_semantics(files, prefix_raw, resumed, fresh_inference, context
             for edge in forward["edges"]:
                 _record(edge, ("id", "weight"))
                 _projection_weight(edge["weight"], "frozen forward observation")
+    for command_index, label in ((0, "full compiled projection"), (3, "resume compiled projection")):
+        for compiled in commands[command_index]["compilations"]:
+            _check_frozen_compilation(compiled, expected_ops, expected_compiled_edges, label)
     # Container kinds are established above, before any len/index operation.
     _need(len(commands[4]["compilations"]) == 1 and len(commands[4]["forwards"]) == 2, "frozen VM observations")
     projected = commands[4]["compilations"][0]
-    expected_ops = ["LOAD_CONST", "LOAD_INPUT", "LOAD_EDGE_WEIGHT", "MUL", "LOAD_EDGE_WEIGHT", "MUL", "ADD", "STORE_OUTPUT"]
-    expected_edges = [("00-weight", final["weight"]), ("01-bias", final["bias"]), ("02-output", 1.0)]
-    projected_edges = [("00-weight", "x", "affine", final["weight"]), ("01-bias", "one", "affine", final["bias"]), ("02-output", "affine", "y", 1.0)]
-    _need(
-        projected["magic"] == "CANN"
-        and type(projected["version"]) is int
-        and projected["version"] == 0
-        and projected["model_id"] is None
-        and projected["training_version"] is None
-        and projected["opcodes"] == expected_ops
-        and [(e["id"], e["from_node"], e["to_node"], e["weight"]) for e in projected["edges"]] == projected_edges,
-        "frozen compiled projection",
-    )
+    _check_frozen_compilation(projected, expected_ops, expected_compiled_edges, "frozen compiled projection")
     expected_rows = parse_json_bytes(fresh_inference)["results"]
     input_rows = parse_json_bytes(files["inference-input.json"])["rows"]
     for observed, actual, request in zip(commands[4]["forwards"], expected_rows, input_rows, strict=True):
