@@ -674,6 +674,13 @@ def parse_fixture_csv(text: str, manifest: TaskManifest) -> tuple[SensorRow, ...
     return frozen
 
 
+def _parse_uci374_indoor_rows(
+    csv_text: str, *, row_limit: int
+) -> tuple[SensorRow, ...]:
+    """Parse a bounded source-text prefix for owned parser contract checks."""
+    raise NotImplementedError("UCI indoor source parser is not implemented")
+
+
 def load_uci374_indoor_v1(csv_bytes: bytes) -> IndoorProfile:
     """Load the pinned first 8,640 UCI 374 indoor rows from caller bytes."""
     raise NotImplementedError("UCI indoor profile v1 is not implemented")
