@@ -18,6 +18,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from fixture_path_support import trusted_temporary_root
+
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 
 APP_ROOT = Path(__file__).resolve().parents[1]

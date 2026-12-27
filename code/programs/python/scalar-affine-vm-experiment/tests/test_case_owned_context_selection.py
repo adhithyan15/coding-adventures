@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import itertools
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 import test_producer_output_binding as producer
 import test_public_cli as cli_tests
@@ -159,9 +159,11 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
         )
         for provider, error_type, message in cases:
             case = case_with_provider(provider, REVISION)
-            with self.subTest(error=error_type.__name__, message=message):
-                with self.assertRaisesRegex(error_type, message):
-                    case._context("full-run")
+            with (
+                self.subTest(error=error_type.__name__, message=message),
+                self.assertRaisesRegex(error_type, message),
+            ):
+                case._context("full-run")
 
         unbound = cli_tests.PublicLifecycleCliTests(
             "test_train_resume_and_offline_inference_match_independent_oracles"
