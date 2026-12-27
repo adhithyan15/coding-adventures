@@ -19,12 +19,17 @@ def _assignment(
 
 
 def _anchor(
-    *, step: int = 97, series_id: str = "office-a", outdoor: float = 25.0, rh4: float = 50.0
+    *,
+    step: int = 97,
+    series_id: str = "office-a",
+    outdoor: float = 25.0,
+    rh4: float = 50.0,
+    t4: float = 20.0,
 ) -> SensorRow:
     return SensorRow(
         series_id,
         step,
-        (10.0, 20.0, 30.0, 20.0, 40.0, outdoor, 30.0, 35.0, 40.0),
+        (10.0, 20.0, 30.0, t4, 40.0, outdoor, 30.0, 35.0, 40.0),
         (40.0, 40.0, 40.0, rh4, 50.0, outdoor, 50.0, 50.0, 50.0),
     )
 
@@ -35,6 +40,7 @@ def _example(
     targets: tuple[float | None, ...] | None = None,
     context: bool = True,
     split: str = "train",
+    preceding_t4: float = 20.0,
 ) -> MaskedExample:
     """Build an independent observed-channel vector at one fixed anchor."""
     current = (8.0, 20.0, 32.0, 46.0, None, None, None)
@@ -42,7 +48,7 @@ def _example(
     features = tuple(
         ModelFeatures(
             current + humidity,
-            20.0 if context else None,
+            preceding_t4 if context else None,
             3 + offset if context else None,
         )
         for offset in range(length)
@@ -80,6 +86,23 @@ class FeatureProjectionContract(unittest.TestCase):
         )
         self.assertEqual(projected.split, "train")
         self.assertEqual(projected.rows[0], (20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0))
+
+    def test_context_corpus_is_preserved_with_and_without_anchor(self) -> None:
+        for context in (-10.0, 0.0, 20.0, 21.0, 50.0):
+            for anchor in (None, _anchor(t4=context)):
+                projected = baseline.project_gap(
+                    _example(preceding_t4=context),
+                    series_id="office-a",
+                    gap_start_step=100,
+                    assignment=_assignment(),
+                    anchor=anchor,
+                )
+                for offset, row in enumerate(projected.rows):
+                    self.assertIsNotNone(row)
+                    self.assertEqual(row[0], context)
+                    self.assertEqual(row[1], 3.0 + offset)
+                    if anchor is None:
+                        self.assertEqual(row[2:], (0.0,) * 6)
 
     def test_no_context_abstains_and_context_without_anchor_uses_zero_summaries(self) -> None:
         no_context = baseline.project_gap(
