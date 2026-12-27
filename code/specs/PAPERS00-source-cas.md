@@ -61,6 +61,11 @@ bibliographic leads. Check the collected 1889 edition and the institutional
 records before freezing the inventory. [Historical documents index](https://www.fourmilab.ch/babbage/contents.html)
 · [1889 edition catalog record](https://openlibrary.org/books/OL52456478M)
 
+The [working Analytical Engine catalog](data/papers/catalogs/analytical-engine-through-1910.json)
+records the candidate editions, acquired object identities, claim anchors and
+source gaps. Its object paths are relative to the field CAS root. The verified
+full-volume scans and OCR files are staged for the eventual corpus deposit.
+
 ## Public-domain pilot
 
 Use the 1843 London printing of Menabrea and Lovelace's Analytical Engine paper

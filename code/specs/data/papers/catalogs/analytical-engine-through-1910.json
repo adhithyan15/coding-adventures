@@ -1,0 +1,492 @@
+{
+  "bibliography_cross_checks": [
+    {
+      "observation": "The scholarly reprint's contents identify the 1843 Scientific Memoirs paper and an excerpt of the 1864 book, both represented by their original editions here. The collected volume also contains catalogs of Analytical Engine notations and drawings.",
+      "source": "https://doi.org/10.1017/CBO9780511694721"
+    },
+    {
+      "observation": "Catalog record for the 1889 printing confirms the historical edition. A later reprint contains diagrams described as absent from that original printing.",
+      "source": "https://openlibrary.org/books/OL52456478M"
+    }
+  ],
+  "claims": [
+    {
+      "blob_sha256": "b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+      "end_byte": 28666,
+      "id": "ae1843-mill-and-variables",
+      "printed_page": 677,
+      "quote": "Thus the mill is that portion of the machine \nwhich works, and the columns of Variables constitute that where \nthe results are represented and arranged.",
+      "scan_pdf_page": 704,
+      "source": "menabrea-lovelace-1843-en",
+      "span_sha256": "5e2597624bfc5a2e43d69376937a37e9884e1d6b391b57e00cfa77012a78cf10",
+      "start_byte": 28514,
+      "statement": "Menabrea describes the mill as the working part of the engine and the columns of variables as the places where results are represented."
+    },
+    {
+      "blob_sha256": "b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+      "end_byte": 82940,
+      "id": "ae1843-jacquard-analogy",
+      "printed_page": 696,
+      "quote": "Engine weaves algebraical patierns just as the Jacquard-loom weaves \nflowers and leaves.",
+      "scan_pdf_page": 723,
+      "source": "menabrea-lovelace-1843-en",
+      "span_sha256": "b3f20ffa184f3cfcfda59e534bb25c259d667df036edba2f6f5fd39e8f74c21b",
+      "start_byte": 82852,
+      "statement": "Lovelace compares the Analytical Engine’s symbolic operations with the patterns produced by a Jacquard loom."
+    },
+    {
+      "blob_sha256": "b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+      "end_byte": 164934,
+      "id": "ae1843-lovelace-origination",
+      "printed_page": 722,
+      "quote": "It can do whatever we know how to order it to perform.",
+      "scan_pdf_page": 749,
+      "source": "menabrea-lovelace-1843-en",
+      "span_sha256": "88c4a4d714758dab57c94f93bb36808e5136b2a71c9119512af557854f64c122",
+      "start_byte": 164880,
+      "statement": "In Note G, Lovelace says that the engine can carry out operations we know how to order it to perform."
+    },
+    {
+      "blob_sha256": "ad058d32d6bafdb8de2141aa5dce837017e0550836edaa7385d24f3473e1b804",
+      "end_byte": 19378,
+      "id": "menabrea-1842-jacquard-sequencing",
+      "printed_page": "360",
+      "quote": "dispositions successives convenables pour opérer. La solu-\ntion de ce problème a été empruntée à l’appareil de Jacquard,",
+      "scan_pdf_page": 9,
+      "source": "menabrea-1842-fr",
+      "span_sha256": "ee24d49bb41cc54f9aed59f0aa02ac59b00f7538244aeb9485a4c3d15b56447f",
+      "start_byte": 19250,
+      "statement": "Menabrea described the Jacquard apparatus as the source of the solution for arranging successive operations automatically."
+    },
+    {
+      "blob_sha256": "ea4acd9396b494c86d58fa5688d3bf24faf563516f231a58fe9de1353bca7f60",
+      "end_byte": 799633,
+      "id": "philm-1843-addition-designs",
+      "printed_page": "236",
+      "quote": "it  was  not  until  upwards \nof  twenty  different  modes  for  performing  the  operation  of  addition \nhad  been  designed  and  drawn,  that  the  necessary  degree  of  simpli- \ncity required  for  the  Analytical  Engine  was  ultimately  attained.",
+      "scan_pdf_page": 252,
+      "source": "philm-1843-statement",
+      "span_sha256": "72a8c4278ec6a748ebdd47e5c1303d3e6e8e85e5e325d62c0c40eab5df16c07a",
+      "start_byte": 799378,
+      "statement": "The 1843 account says that more than twenty designs for addition were drawn before the designers reached the necessary simplicity for the Analytical Engine."
+    },
+    {
+      "blob_sha256": "604f5e2effd5d1cd2feffb8ce40f856ff38b2618199b02365394812ec4335e54",
+      "end_byte": 233563,
+      "id": "babbage-1864-carry-cost",
+      "printed_page": "116",
+      "quote": "addition  of  any  number  of  digits,  however  large,  to  nine  units \nof  time  for  the  addition,  and  one  unit  for  the  carriage.",
+      "scan_pdf_page": 134,
+      "source": "babbage-1864-account",
+      "span_sha256": "fed50c08ae686f2b0e17cf6ce8d1dfa68d7a59cc63321db85084d3b9a4f5f80f",
+      "start_byte": 233423,
+      "statement": "Babbage put the addition and carry at ten units of time in his design and separately allowed more units for setup."
+    },
+    {
+      "blob_sha256": "f12e21e91e6294eac00db5dbf5d1dd72a243da37a5e28bb3aec0a6c079b55341",
+      "end_byte": 165230,
+      "id": "baas-1877-cost-assessment",
+      "printed_page": "liv",
+      "quote": "and to estimate the expense of constructing Mr. Babbage’s Analytical Machine, \nand of printing tables by its means;",
+      "scan_pdf_page": 58,
+      "source": "baas-1877-appointment",
+      "span_sha256": "112006f317be76aa299d2595ef98a8f51b2752f53182a99a6177429b80fc59ce",
+      "start_byte": 165113,
+      "statement": "The British Association appointed a committee to evaluate construction and estimate the expense of the Analytical Machine."
+    },
+    {
+      "blob_sha256": "75fee3c0a0e4fc0c32c39c2062861667853be21fecbb1be5f1574d63685ac070",
+      "end_byte": 456669,
+      "id": "baas-1878-working-drawings",
+      "printed_page": "98",
+      "quote": "deal to be done in the way of calculating quantities and proportions, and \nin the preparation of working drawings, before any work could actually \nbe set in hand, even if the design be really complete.",
+      "scan_pdf_page": 180,
+      "source": "baas-1878-report",
+      "span_sha256": "20597cce24de34fa6df21a3999b96a42f6f707a0cdeb07a4b95330e863c9fdff",
+      "start_byte": 456468,
+      "statement": "The committee reported that quantities and proportions still needed calculation and that working drawings were needed before construction could begin."
+    },
+    {
+      "blob_sha256": "82f262dc1824969211ad4aff54ca4f810767cefadf5af6f38e17bcf2e7d86474",
+      "end_byte": 2322584,
+      "id": "hpb-1888-anticipating-carry-display",
+      "printed_page": "617",
+      "quote": "a piece of machinery working to 29 places of figures, \nand embodying the anticipating carriage, was shown during the meeting to several \nwho desired to see it.",
+      "scan_pdf_page": 729,
+      "source": "hpb-1888-bath-abstract",
+      "span_sha256": "df4374430d603fb411c91a5108abc16a427b890c83575f10c4919f786d93340b",
+      "start_byte": 2322425,
+      "statement": "The meeting account reports a demonstration of a 29-place mechanism that used anticipating carriage."
+    },
+    {
+      "blob_sha256": "f39f8ffb880b2e78b58a823451a88f25d3c8224e828618d7a18c5761d4c20662",
+      "end_byte": 180817,
+      "id": "mnras-1910-printer-failure",
+      "printed_page": "645",
+      "quote": "The failure in printing was due to weakness in certain springs, \nwhich had been strengthened before the machine was exhibited ; \nthus the printed figures did not agree with the calculated.",
+      "scan_pdf_page": 87,
+      "source": "mnras-1910-errata",
+      "span_sha256": "c968e9636cc01901d90b87b4eae577fa405198e65cb8e0a096a2de5dfa9f20f1",
+      "start_byte": 180629,
+      "statement": "The errata attribute some wrong printed values to weak springs in the printing mechanism, which were strengthened before exhibition."
+    },
+    {
+      "blob_sha256": "75fee3c0a0e4fc0c32c39c2062861667853be21fecbb1be5f1574d63685ac070",
+      "end_byte": 470818,
+      "id": "baas-1878-recommendation",
+      "printed_page": "102",
+      "quote": "without reluctance, to the conclusion, that we cannot advise the British \nAssociation to take any steps, either hy way of recommendation or other- \nwise, to procure the construction of Mr, Babbage’s Analytical Hngine",
+      "scan_pdf_page": 184,
+      "source": "baas-1878-report",
+      "span_sha256": "9634f6b8caf2288dbc2a8e30b7e7440cb023eb499265d42a1f3952cfb3f76ecc",
+      "start_byte": 470600,
+      "statement": "The 1878 committee did not advise the British Association to take steps to procure construction of the general engine."
+    },
+    {
+      "blob_sha256": "75fee3c0a0e4fc0c32c39c2062861667853be21fecbb1be5f1574d63685ac070",
+      "end_byte": 471189,
+      "id": "baas-1878-specialized-alternatives",
+      "printed_page": "102",
+      "quote": "construction, to serve as a simple multiplying machine, and another \nmodification of it arranged for the calculation of determinants, so as to \nserve for the solution of simultaneous equations.",
+      "scan_pdf_page": 184,
+      "source": "baas-1878-report",
+      "span_sha256": "9bfddc745e9b00b5605c176bfcc50bd3f7dac0a1dfe4f8eb637cb356c787e2c9",
+      "start_byte": 470996,
+      "statement": "The committee mentioned a specialized multiplying machine and a determinant calculator as alternatives worth further consideration."
+    }
+  ],
+  "criteria": {
+    "catalog_separately": [
+      "Modern commentary and editions with new contributions",
+      "Unpublished manuscripts",
+      "Difference-engine-only publications"
+    ],
+    "end_year": 1910,
+    "include": [
+      "Contemporary published descriptions of design, programming, funding, and construction",
+      "Substantive translations, essays, and separately published corrections"
+    ],
+    "release_condition": "Freeze the bibliography after cross-checking catalogs and acquire all required redistributable files before describing the public corpus as complete.",
+    "start_year": 1834
+  },
+  "field": "Published primary literature of Babbage’s Analytical Engine through 1910",
+  "reviewed_utc": "2026-12-27",
+  "screening_leads": [
+    {
+      "bibliographic_reference": "https://www.cambridge.org/core/books/babbages-calculating-engines/letter-of-general-menabrea-to-the-editor-of-cosmos/C45796790180A5D37BAFB0A962E5B909",
+      "review": "Locate the original issue and check whether the letter covers the Analytical Engine directly.",
+      "title": "Letter of General Menabrea, to the Editor of Cosmos"
+    }
+  ],
+  "sources": [
+    {
+      "assets": [
+        {
+          "bytes": 5222686,
+          "path": "cas/objects/sha256/a9871c75cfb00c23b4f6b754cda7236f420c9a434682ddfa0efd28354afb3586",
+          "role": "edition-scan",
+          "sha256": "a9871c75cfb00c23b4f6b754cda7236f420c9a434682ddfa0efd28354afb3586",
+          "source_url": "https://hist-math.fr/textes/Menabrea1842_MachineBabbage.pdf"
+        },
+        {
+          "bytes": 52370,
+          "path": "cas/objects/sha256/ad058d32d6bafdb8de2141aa5dce837017e0550836edaa7385d24f3473e1b804",
+          "produced_from": {
+            "color": "grayscale",
+            "language": "fra",
+            "layout_mode": 3,
+            "model_sha256": "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca",
+            "model_url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/fra.traineddata",
+            "page_separator": "form feed",
+            "poppler_version": "26.05.0",
+            "raster_dpi": 240,
+            "source_sha256": "a9871c75cfb00c23b4f6b754cda7236f420c9a434682ddfa0efd28354afb3586",
+            "tesseract_version": "5.5.0"
+          },
+          "role": "local-ocr",
+          "sha256": "ad058d32d6bafdb8de2141aa5dce837017e0550836edaa7385d24f3473e1b804",
+          "source_url": "https://hist-math.fr/textes/Menabrea1842_MachineBabbage.pdf"
+        }
+      ],
+      "catalog_url": "https://hist-math.fr/recits/lovelace.html#Menabrea1842_MachineBabbage",
+      "contributor": "Google Books scan via Histoires de mathématiques",
+      "id": "menabrea-1842-fr",
+      "meeting_year": null,
+      "printed_location": "Bibliothèque universelle de Genève, nouvelle série 41, pp. 352–376",
+      "publication_year": 1842,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Notions sur la machine analytique de M. Charles Babbage"
+    },
+    {
+      "article_parent_range": {
+        "bytes": 1781274,
+        "end_byte": 1771265,
+        "sha256": "d633c2462f1a7fc282035b2b338b112a2307abc6acf22aaaca574f851d1a441a",
+        "start_byte": 1580745
+      },
+      "assets": [
+        {
+          "bytes": 43458638,
+          "path": "cas/objects/sha256/def6779b49223fad0e0b8a1cbac2a128287897662f893ea83695d6285d637c0f",
+          "role": "edition-scan",
+          "sha256": "def6779b49223fad0e0b8a1cbac2a128287897662f893ea83695d6285d637c0f",
+          "source_url": "https://archive.org/download/india.history.resource.53369/53369.pdf"
+        },
+        {
+          "bytes": 1781274,
+          "path": "cas/objects/sha256/d633c2462f1a7fc282035b2b338b112a2307abc6acf22aaaca574f851d1a441a",
+          "role": "archive-ocr",
+          "sha256": "d633c2462f1a7fc282035b2b338b112a2307abc6acf22aaaca574f851d1a441a",
+          "source_url": "https://archive.org/download/india.history.resource.53369/53369_djvu.txt"
+        },
+        {
+          "bytes": 190520,
+          "path": "cas/objects/sha256/b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+          "role": "exact-article-ocr-slice",
+          "sha256": "b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+          "source_url": "https://archive.org/download/india.history.resource.53369/53369_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/india.history.resource.53369",
+      "id": "menabrea-lovelace-1843-en",
+      "meeting_year": null,
+      "printed_location": "Scientific Memoirs III, article XXIX, pp. 666–731",
+      "publication_year": 1843,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Sketch of the Analytical Engine Invented by Charles Babbage, Esq., with the translator's notes"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 33099915,
+          "path": "cas/objects/sha256/8888cfc4b42821799b88818ee687e5f94cf63ab43be351db214c5d070f8709f6",
+          "role": "edition-scan",
+          "sha256": "8888cfc4b42821799b88818ee687e5f94cf63ab43be351db214c5d070f8709f6",
+          "source_url": "https://archive.org/download/londonedinburghp23lond/londonedinburghp23lond.pdf"
+        },
+        {
+          "bytes": 1822303,
+          "path": "cas/objects/sha256/ea4acd9396b494c86d58fa5688d3bf24faf563516f231a58fe9de1353bca7f60",
+          "role": "archive-ocr",
+          "sha256": "ea4acd9396b494c86d58fa5688d3bf24faf563516f231a58fe9de1353bca7f60",
+          "source_url": "https://archive.org/download/londonedinburghp23lond/londonedinburghp23lond_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/londonedinburghp23lond",
+      "contributor": "Natural History Museum Library, London",
+      "id": "philm-1843-statement",
+      "meeting_year": null,
+      "printed_location": "Philosophical Magazine, third series 23, p. 235 ff.",
+      "publication_year": 1843,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Statement of the circumstances attending the invention and construction of Mr. Babbage's Calculating Engines"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 36962223,
+          "path": "cas/objects/sha256/ef9b261f097c7df3e722eb4dd9627d06ccee6241e997f303eceecc062457a760",
+          "role": "edition-scan",
+          "sha256": "ef9b261f097c7df3e722eb4dd9627d06ccee6241e997f303eceecc062457a760",
+          "source_url": "https://archive.org/download/passagesfromlife00babb/passagesfromlife00babb.pdf"
+        },
+        {
+          "bytes": 1088902,
+          "path": "cas/objects/sha256/604f5e2effd5d1cd2feffb8ce40f856ff38b2618199b02365394812ec4335e54",
+          "role": "archive-ocr",
+          "sha256": "604f5e2effd5d1cd2feffb8ce40f856ff38b2618199b02365394812ec4335e54",
+          "source_url": "https://archive.org/download/passagesfromlife00babb/passagesfromlife00babb_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/passagesfromlife00babb",
+      "contributor": "Getty Research Institute",
+      "id": "babbage-1864-account",
+      "meeting_year": null,
+      "printed_location": "Passages from the Life of a Philosopher, chapter VIII",
+      "publication_year": 1864,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Of the Analytical Engine"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 47862742,
+          "path": "cas/objects/sha256/e6de29f556f7f58057e3001129ebd3b0924e0f1ef6506a5aa436b1633cdab62e",
+          "role": "edition-scan",
+          "sha256": "e6de29f556f7f58057e3001129ebd3b0924e0f1ef6506a5aa436b1633cdab62e",
+          "source_url": "https://archive.org/download/reportofbritisha78brit/reportofbritisha78brit.pdf"
+        },
+        {
+          "bytes": 2349641,
+          "path": "cas/objects/sha256/f12e21e91e6294eac00db5dbf5d1dd72a243da37a5e28bb3aec0a6c079b55341",
+          "role": "archive-ocr",
+          "sha256": "f12e21e91e6294eac00db5dbf5d1dd72a243da37a5e28bb3aec0a6c079b55341",
+          "source_url": "https://archive.org/download/reportofbritisha78brit/reportofbritisha78brit_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/reportofbritisha78brit",
+      "contributor": "Natural History Museum Library, London",
+      "id": "baas-1877-appointment",
+      "meeting_year": 1877,
+      "printed_location": "Report of the forty-seventh meeting, Plymouth, p. liv",
+      "publication_year": 1878,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Committee appointment on Babbage’s Analytical Machine"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 61906393,
+          "path": "cas/objects/sha256/b944d4ab512267fca58484fce14055de6561aaf1cbab656fd3bd1c584e5b3ec9",
+          "role": "edition-scan",
+          "sha256": "b944d4ab512267fca58484fce14055de6561aaf1cbab656fd3bd1c584e5b3ec9",
+          "source_url": "https://archive.org/download/reportofbritisha79brit/reportofbritisha79brit.pdf"
+        },
+        {
+          "bytes": 3002218,
+          "path": "cas/objects/sha256/75fee3c0a0e4fc0c32c39c2062861667853be21fecbb1be5f1574d63685ac070",
+          "role": "archive-ocr",
+          "sha256": "75fee3c0a0e4fc0c32c39c2062861667853be21fecbb1be5f1574d63685ac070",
+          "source_url": "https://archive.org/download/reportofbritisha79brit/reportofbritisha79brit_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/reportofbritisha79brit",
+      "contributor": "Natural History Museum Library, London",
+      "id": "baas-1878-report",
+      "meeting_year": 1878,
+      "printed_location": "Report of the forty-eighth meeting, Dublin, pp. 92–102",
+      "publication_year": 1879,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Report of the Committee on Babbage’s Analytical Engine"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 85261310,
+          "path": "cas/objects/sha256/1b42d6e3366e618584de44eeaf5329bccb4cccb2f4429acb6d7a380e4fd14c65",
+          "role": "edition-scan",
+          "sha256": "1b42d6e3366e618584de44eeaf5329bccb4cccb2f4429acb6d7a380e4fd14c65",
+          "source_url": "https://archive.org/download/reportofbritisha89brit/reportofbritisha89brit.pdf"
+        },
+        {
+          "bytes": 4249488,
+          "path": "cas/objects/sha256/82f262dc1824969211ad4aff54ca4f810767cefadf5af6f38e17bcf2e7d86474",
+          "role": "archive-ocr",
+          "sha256": "82f262dc1824969211ad4aff54ca4f810767cefadf5af6f38e17bcf2e7d86474",
+          "source_url": "https://archive.org/download/reportofbritisha89brit/reportofbritisha89brit_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/reportofbritisha89brit",
+      "contributor": "Natural History Museum Library, London",
+      "id": "hpb-1888-bath-abstract",
+      "meeting_year": 1888,
+      "printed_location": "Report of the fifty-eighth meeting, Bath, pp. 616–617",
+      "publication_year": 1889,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "On the Mechanical Arrangements of the Analytical Engine of the late Charles Babbage, F.R.S."
+    },
+    {
+      "catalog_url": "https://openlibrary.org/books/OL52456478M",
+      "id": "hpb-1889-collected-edition",
+      "meeting_year": null,
+      "printed_location": "Original collected edition; distinguish new published material and reprints",
+      "publication_year": 1889,
+      "source_lead": "Original scan needed. The publisher's reprint contents confirm a section of Analytical Engine notations and drawing catalogs. The Bath abstract is a separate printed record.",
+      "status": "source-gap",
+      "title": "Babbage’s Calculating Engines"
+    },
+    {
+      "catalog_url": "https://ui.adsabs.harvard.edu/abs/1910MNRAS..70..517B/abstract",
+      "id": "hpb-1910-mnras-article",
+      "meeting_year": null,
+      "printed_location": "Monthly Notices of the Royal Astronomical Society 70(7), pp. 517–526, including figures",
+      "publication_year": 1910,
+      "source_lead": "Complete original scan needed. The issue scan consulted skips to printed p. 527. HathiTrust lists full volume scans under ISSN 0035-8711, including mdp.39015019246431, but its reader returned HTTP 403. A later Fourmilab transcription is a finding aid.",
+      "status": "source-gap",
+      "title": "Babbage’s Analytical Engine"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 5023236,
+          "path": "cas/objects/sha256/701ea50e5c6b7c012f86d8fe34ec41ca3e96eecc6a221ccdccaf9dd5c1a81902",
+          "role": "edition-scan",
+          "sha256": "701ea50e5c6b7c012f86d8fe34ec41ca3e96eecc6a221ccdccaf9dd5c1a81902",
+          "source_url": "https://archive.org/download/monthly-notices-of-the-royal-astronomical-society_1910-06-10_70_8/monthly-notices-of-the-royal-astronomical-society_1910-06-10_70_8.pdf"
+        },
+        {
+          "bytes": 181044,
+          "path": "cas/objects/sha256/f39f8ffb880b2e78b58a823451a88f25d3c8224e828618d7a18c5761d4c20662",
+          "role": "archive-ocr",
+          "sha256": "f39f8ffb880b2e78b58a823451a88f25d3c8224e828618d7a18c5761d4c20662",
+          "source_url": "https://archive.org/download/monthly-notices-of-the-royal-astronomical-society_1910-06-10_70_8/monthly-notices-of-the-royal-astronomical-society_1910-06-10_70_8_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/monthly-notices-of-the-royal-astronomical-society_1910-06-10_70_8",
+      "contributor": "Internet Archive",
+      "id": "mnras-1910-errata",
+      "meeting_year": null,
+      "printed_location": "Monthly Notices of the Royal Astronomical Society 70(8), p. 645",
+      "publication_year": 1910,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Errata to General Babbage’s calculating machine"
+    }
+  ],
+  "status": "bibliography-discovery-and-intake"
+}
