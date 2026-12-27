@@ -3,8 +3,8 @@
 ## Scope
 
 This specification covers `Graph.addEdge(left, right, weight, properties)` in
-`code/packages/typescript/graph`. It closes the `DS-GRAPH-TS-INVALID-WEIGHT-
-ATOMIC-INSERTION` queue item only. It does not define the queued
+`code/packages/typescript/graph`. It closes the
+`DS-GRAPH-TS-INVALID-WEIGHT-ATOMIC-INSERTION` queue item only. It does not define the queued
 `DS-GRAPH-TS-WEIGHT-DOMAIN-CONFORMANCE` behavior, alter weight acceptance for
 negative or infinite numbers, or change graph semantics in other languages.
 
@@ -35,5 +35,4 @@ endpoint, two existing endpoints, and a duplicate edge. Property bags are
 included in the snapshot. A test-only faulty implementation matching the
 pre-fix mutation order must fail the missing-endpoint atomicity oracle, showing
 that the oracle detects the previous leak. These bounded tests do not establish
-atomicity for arbitrary user-defined getters/proxies on property objects or
-concurrent mutation.
+atomicity under concurrent mutation.

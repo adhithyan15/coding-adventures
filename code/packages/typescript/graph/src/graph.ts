@@ -163,9 +163,11 @@ export class Graph<T> {
     weight = 1.0,
     properties: GraphPropertyBag = {}
   ): void {
+    // Validate before creating endpoints: a rejected edge insertion must not
+    // leave nodes behind in either representation.
+    this.validateWeight(weight);
     this.addNode(left);
     this.addNode(right);
-    this.validateWeight(weight);
 
     if (this._repr === GraphRepr.ADJACENCY_LIST) {
       this._adj.get(left)!.set(right, weight);

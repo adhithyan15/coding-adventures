@@ -170,6 +170,77 @@ describe("edge operations", () => {
   }
 });
 
+describe("invalid edge-weight insertion atomicity", () => {
+  for (const repr of representations) {
+    const startingStates = [
+      { name: "two missing endpoints", setup: (_graph: Graph<string>) => {} },
+      {
+        name: "one missing endpoint",
+        setup: (graph: Graph<string>) => graph.addNode("left", { kind: "existing" }),
+      },
+      {
+        name: "both existing endpoints",
+        setup: (graph: Graph<string>) => {
+          graph.addNode("left", { kind: "left" });
+          graph.addNode("right", { kind: "right" });
+        },
+      },
+      {
+        name: "duplicate edge",
+        setup: (graph: Graph<string>) => {
+          graph.addEdge("left", "right", 3, { role: "existing" });
+        },
+      },
+    ] as const;
+
+    for (const { name, setup } of startingStates) {
+      for (const invalidWeight of [Number.NaN, "not a number"] as const) {
+        it(`preserves complete state for ${name}, ${String(invalidWeight)}, ${repr}`, () => {
+          const graph = new Graph<string>(repr);
+          graph.setGraphProperty("label", "before");
+          setup(graph);
+
+          const snapshot = () => ({
+            size: graph.size,
+            nodes: [...graph.nodes()],
+            edges: graph.edges(),
+            graphProperties: graph.graphProperties(),
+            nodeProperties: [...graph.nodes()].map((node) => [node, graph.nodeProperties(node)]),
+            edgeProperties: graph.edges().map(([left, right]) => [left, right, graph.edgeProperties(left, right)]),
+          });
+          const before = snapshot();
+
+          assert.throws(
+            () => graph.addEdge("left", "right", invalidWeight as number, { role: "incoming" }),
+            { message: "Edge weight must be a number" }
+          );
+          assert.deepEqual(snapshot(), before);
+        });
+      }
+    }
+  }
+
+  for (const repr of representations) {
+    it(`validates weight before reading edge properties for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      let propertiesRead = false;
+      const properties = new Proxy({}, {
+        ownKeys() {
+          propertiesRead = true;
+          throw new Error("edge properties were read");
+        },
+      });
+
+      assert.throws(
+        () => graph.addEdge("left", "right", Number.NaN, properties),
+        { message: "Edge weight must be a number" }
+      );
+      assert.equal(propertiesRead, false);
+      assert.deepEqual(graph.nodes(), new Set());
+    });
+  }
+});
+
 describe("property bags", () => {
   for (const repr of representations) {
     it(`stores graph properties for ${repr}`, () => {
