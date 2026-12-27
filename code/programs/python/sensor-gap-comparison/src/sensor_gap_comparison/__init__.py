@@ -76,6 +76,112 @@ class ScoreSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class UciArmReport:
+    """One arm's ordered sources and train-fitted scaler provenance."""
+
+    name: str
+    source_ids: tuple[str, ...]
+    scaler: object
+    training_rows: int
+    scaler_numeric_payload_bytes: int
+    training_records_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class UciScoreRecord:
+    """One seed's score and descriptive horizon/block tails."""
+
+    split: Literal["validation", "test"]
+    family: str
+    arm: str
+    seed: int
+    summary: ScoreSummary
+    horizon_p95: tuple[tuple[int, float], ...]
+    block_mae: tuple[tuple[int, float], ...]
+    block_mae_range: tuple[float, float]
+
+
+@dataclass(frozen=True, slots=True)
+class UciPairedContrast:
+    """Candidate-minus-simple absolute-error differences on common keys."""
+
+    split: Literal["validation", "test"]
+    family: str
+    arm: str
+    seed: int
+    mean_difference: float
+    horizon_differences: tuple[tuple[int, float], ...]
+    block_differences: tuple[tuple[int, float], ...]
+    block_difference_range: tuple[float, float]
+
+
+@dataclass(frozen=True, slots=True)
+class UciExampleTrace:
+    """One fixed test-step reconstruction beside its locked simple rule."""
+
+    key: tuple[str, int, int]
+    anchor_step: int
+    anchor_t4_c: float
+    observed_features: tuple[float, float, float, float, float, float, float, float]
+    family: str
+    arm: str
+    seed: int
+    predicted_correction_c: float
+    reconstructed_t4_c: float
+    measured_t4_c: float
+    absolute_error_c: float
+    simple_family: str
+    simple_prediction_c: float
+    simple_absolute_error_c: float
+    paired_absolute_error_difference_c: float
+
+
+@dataclass(frozen=True, slots=True)
+class UciCandidateAttempt:
+    """One native seed attempt with its comparison arm identity."""
+
+    arm: str
+    attempt: CandidateAttempt
+
+
+@dataclass(frozen=True, slots=True)
+class UciComparisonReport:
+    """Immutable real/synthetic/mixed UCI comparison with frozen locks."""
+
+    source_identity: str
+    preprocessing_identity: str
+    schedule: tuple[tuple[str, int, int, int, int, int, int], ...]
+    dataset_id: int
+    member_name: str
+    member_bytes: int
+    member_sha256: str
+    citation: str
+    article_doi: str
+    license_uri: str
+    timezone: str
+    transformation_notes: tuple[str, ...]
+    arms: tuple[UciArmReport, ...]
+    attempts: tuple[UciCandidateAttempt, ...]
+    validation_scores: tuple[UciScoreRecord, ...]
+    pooled_validation_mae: tuple[tuple[str, str, float], ...]
+    locked_simple_family: str
+    locked_simple_arm: str | None
+    locked_tanh4_arm: str | None
+    test_roster: tuple[tuple[str, str | None], ...]
+    test_scores: tuple[UciScoreRecord, ...]
+    paired_contrasts: tuple[UciPairedContrast, ...]
+    example: UciExampleTrace | None
+    training_rows_per_arm: int
+    validation_rows_per_arm: int
+    test_rows: int
+    coverage: tuple[tuple[str, int], ...]
+    fallback_counts: tuple[tuple[str, int], ...]
+    total_training_macs: int
+    checkpoint_encoded_bytes: int
+    not_measured: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CheckpointSlot:
     """One data-only checkpoint and its canonical encoded size."""
 
@@ -188,10 +294,15 @@ __all__ = [
     "ScoreInput",
     "ScoreSummary",
     "SeriesPlan",
+    "UciArmReport",
+    "UciCandidateAttempt",
+    "UciComparisonReport",
+    "UciExampleTrace",
+    "UciPairedContrast",
+    "UciScoreRecord",
     "create_native_candidate",
     "run_panel",
     "run_uci374_comparison_v1",
     "score_errors",
     "train_candidate",
 ]
-

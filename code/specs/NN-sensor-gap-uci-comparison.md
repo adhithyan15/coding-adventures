@@ -97,11 +97,20 @@ prespecified eligible tanh4 arms and the one common simple lock before
 constructing any test gaps. Score every locked contrast once on the same real
 test keys. Test results cannot change locks or roster.
 
-Retain all candidate failures and partial cost bounds, per-role coverage,
-fallback counts, validation locks, test metrics, paired differences by
-horizon, and descriptive results for each of the three time blocks with range.
-Keep negative results. Blocks are descriptive; rows and seeds are not
-independent houses. Reuse of these test periods is exploratory.
+Retain each attempt with its arm, failure and partial cost bounds; each arm's
+ordered source IDs, fitted scaler, and train-record digest; per-role coverage
+and fallback counts; the validation lock and frozen test roster; and every
+per-seed score. Keep per-seed p95 and horizon p95 values separate. Record
+paired differences by horizon and per-block means with their range. Keep
+negative results. Blocks are descriptive; rows and seeds are not independent
+houses. Reuse of these test periods is exploratory.
+
+Return one immutable fixed-step trace for the first real test key when a tanh4
+arm survives. The trace contains its observed eight-feature vector, preceding
+T4 anchor and anchor step, selected arm/seed, predicted residual correction,
+reconstructed estimate, measured value and error, plus the common simple
+lock's prediction and paired error difference. This is an explanation of one
+scored point; it does not change the roster or summarize field performance.
 
 ## Verification and limits
 
