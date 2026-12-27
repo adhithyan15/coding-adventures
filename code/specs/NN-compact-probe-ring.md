@@ -2,9 +2,13 @@
 
 ## Purpose
 
-Provide a small, host-independent Python library for tracking binary probe
-outcomes over a fixed-size training window. Storage must remain bounded by a
-caller-selected total byte budget regardless of model size or number of steps.
+Provide a small, host-independent Python reference codec for tracking binary
+probe outcomes over a fixed-size training window. Its wire storage and one
+operation reservation remain bounded by a caller-selected logical byte budget
+regardless of model size or number of steps. This is the first partial block of
+#23772: Python object/interpreter overhead is measured separately, so the hard
+total incremental-memory acceptance requirement remains open. Fixed payload
+growth evidence does not establish a total Python memory cap.
 The ring records whether each probe succeeded and the step and identity of the
 run/probe set; it never stores model weights, gradients, per-weight outcomes,
 or a growing event history.

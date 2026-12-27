@@ -19,7 +19,9 @@ restored = decode(wire)
 
 The budget covers the retained canonical wire image and one equally sized
 export/decode reservation. Python object overhead depends on the runtime and
-is measured separately. `iter_entries` yields one result at a time; callers
+is measured separately. This reference codec is a partial implementation of
+#23772; its hard total incremental-memory requirement remains open. A logical
+payload budget is not a total Python memory cap. `iter_entries` yields one result at a time; callers
 that retain yielded objects own those additional allocations. Run and probe set
 identities are opaque 16-byte labels, not authentication credentials.
 
