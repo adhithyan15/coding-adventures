@@ -36,13 +36,16 @@ _PROFILES = (
     ("tanh4", (8, 4, 1), ("tanh", "linear"), 41),
     ("tanh8", (8, 8, 1), ("tanh", "linear"), 81),
 )
-_MAX_CHECKPOINT_BYTES = 1_000_000
+_MAX_CHECKPOINT_BYTES = 8_192
 
 
 def _finite(value: object, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (float, int)):
         raise TypeError(f"{field} must be a finite number")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{field} must be finite") from error
     if not math.isfinite(result):
         raise ValueError(f"{field} must be finite")
     return result
@@ -153,6 +156,23 @@ def score_errors(score_input: ScoreInput) -> ScoreSummary:
     )
 
 
+def _score_with(scorer: object, request: ScoreInput) -> ScoreSummary:
+    """Validate an injected score summary before it can affect a family lock."""
+    result = scorer.score(request)
+    if not isinstance(result, ScoreSummary):
+        raise TypeError("scorer must return a ScoreSummary")
+    if type(result.count) is not int or result.count != len(request.absolute_errors):
+        raise ValueError("scorer count must match the request exactly")
+    try:
+        mae = _finite(result.mae, "scorer MAE")
+        p95 = _finite(result.p95, "scorer p95")
+    except (TypeError, ValueError) as error:
+        raise ValueError("scorer metrics must be finite nonnegative numbers") from error
+    if mae < 0 or p95 < 0:
+        raise ValueError("scorer metrics must be finite nonnegative numbers")
+    return ScoreSummary(result.count, mae, p95)
+
+
 def create_native_candidate(candidate_plan: CandidatePlan, seed: int) -> DenseNetwork:
     if (
         not isinstance(candidate_plan, CandidatePlan)
@@ -179,24 +199,36 @@ def _checkpoint(
     step: int,
     probes: tuple[tuple[float, ...], ...],
 ) -> CheckpointSlot:
-    document = model.to_checkpoint()
     widths, activations = plan.widths, plan.activations
+    encoded_upper_bound = 512 + plan.parameter_count * 32
+    if encoded_upper_bound > _MAX_CHECKPOINT_BYTES:
+        raise ValueError("checkpoint profile exceeds byte cap")
+    document = model.to_checkpoint()
     if (
         type(document) is not dict
+        or len(document) != 4
+        or any(type(key) is not str or len(key) > 16 for key in document)
         or set(document) != {"format", "version", "step", "layers"}
+        or type(document.get("format")) is not str
+        or len(document["format"]) > 32
         or document["format"] != "coding-adventures-dense"
         or type(document["version"]) is not int
         or document["version"] != 1
         or type(document["step"]) is not int
         or document["step"] != step
         or type(document["layers"]) is not list
+        or len(document["layers"]) > 2
         or len(document["layers"]) != len(widths) - 1
     ):
         raise ValueError("checkpoint header or topology is invalid")
     for index, layer in enumerate(document["layers"]):
         if (
             type(layer) is not dict
+            or len(layer) != 3
+            or any(type(key) is not str or len(key) > 12 for key in layer)
             or set(layer) != {"activation", "weights", "biases"}
+            or type(layer["activation"]) is not str
+            or len(layer["activation"]) > 8
             or layer["activation"] != activations[index]
             or type(layer["weights"]) is not list
             or len(layer["weights"]) != widths[index]
@@ -214,7 +246,7 @@ def _checkpoint(
     encoded = json.dumps(
         document, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
-    if len(encoded) > _MAX_CHECKPOINT_BYTES:
+    if len(encoded) > encoded_upper_bound:
         raise ValueError("checkpoint exceeds byte cap")
     decoded = json.loads(
         encoded, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value))
@@ -273,6 +305,8 @@ def _train(
         or len(residual_targets) != 153
     ):
         raise ValueError("training requires exactly 153 aligned rows")
+    if any(type(row) is not tuple or len(row) != 8 for row in scaled_rows):
+        raise ValueError("each scaled row must be an immutable eight-value tuple")
     checked_rows = tuple(
         tuple(_finite(x, "feature") for x in row) for row in scaled_rows
     )
@@ -520,8 +554,8 @@ def run_panel(
             abs(p - y)
             for p, y in zip(baseline_predictions[group][name], gold, strict=True)
         )
-        score_results[(group, name)] = scorer.score(
-            ScoreInput(group, name, _SEEDS, gkeys * 3, errors * 3)
+        score_results[(group, name)] = _score_with(
+            scorer, ScoreInput(group, name, _SEEDS, gkeys * 3, errors * 3)
         )
     for candidate in manifest.candidates:
         if not all(
@@ -551,14 +585,15 @@ def run_panel(
                     for pred, y in zip(predictions, ys, strict=True)
                     if y is not None
                 )
-        score_results[(group, candidate.name)] = scorer.score(
+        score_results[(group, candidate.name)] = _score_with(
+            scorer,
             ScoreInput(
                 group,
                 candidate.name,
                 candidate.seeds,
                 gkeys * len(candidate.seeds),
                 tuple(family_errors),
-            )
+            ),
         )
     simple_scores = tuple(
         (name, score_results[("validation", name)]) for name in simple_names
@@ -601,8 +636,9 @@ def run_panel(
                     baseline_predictions["test"][name], gold_test, strict=True
                 )
             )
-            score_results[("test", name)] = scorer.score(
-                ScoreInput("test", name, _SEEDS, test_keys * 3, errors * 3)
+            score_results[("test", name)] = _score_with(
+                scorer,
+                ScoreInput("test", name, _SEEDS, test_keys * 3, errors * 3),
             )
         else:
             model_errors = []
@@ -631,14 +667,15 @@ def run_panel(
                         for pred, y in zip(predictions, ys, strict=True)
                         if y is not None
                     )
-            score_results[("test", name)] = scorer.score(
+            score_results[("test", name)] = _score_with(
+                scorer,
                 ScoreInput(
                     "test",
                     name,
                     candidate.seeds,
                     test_keys * len(candidate.seeds),
                     tuple(model_errors),
-                )
+                ),
             )
     tests = tuple(
         (name, score_results[("test", name)])
@@ -658,7 +695,7 @@ def run_panel(
         locked_network,
         tests,
         scaler,
-        tuple(f.source_id for f in fixtures[:3]),
+        tuple(f.source_id for f in fixtures),
         128,
         ("object_size", "runtime", "clock", "rss"),
     )
