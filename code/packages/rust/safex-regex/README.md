@@ -229,3 +229,9 @@ cargo test --release -p safex-regex --test redos_pcre2 -- --ignored --nocapture
 # Ten-minute fuzz campaigns (the bounded ones run with `cargo test`):
 cargo test --release -p safex-regex --test fuzz_targets -- --ignored --nocapture
 ```
+
+The result-byte budget also covers dialect group-number placeholders, including
+`None` entries under `CaptureMode::Discard`. Conversion checks the conservative
+peak of core and dialect results coexisting before reserving output. It can
+therefore refuse a result whose final representation alone would fit, with a
+typed `ResultBytes` error. Output reservations are fallible.
