@@ -1352,3 +1352,14 @@ obligations are charged before comparing their elements. Count only as many
 same-obligation arrivals as the two-arrival rule needs, and stop immediately
 on a duplicate. Exhaustion remains `not analysed`; no comparison performed
 before its charge may be used to decide a result.
+
+### Regex adapter result allocation
+
+Regex group numbering is preserved even when captures are discarded. Each
+reported group therefore occupies an optional range slot, including `None`
+placeholders. Before converting any match, the adapter checks the result-byte
+limit with checked arithmetic for the simultaneous retained core results and
+converted match headers and group slots. Conversion reserves output and group
+vectors fallibly and exactly; overflow or insufficient room is a typed
+`ResultBytes` error. This conservative peak check can refuse a conversion whose
+final result alone would fit. A failed conversion never becomes a non-match.

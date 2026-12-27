@@ -66,7 +66,7 @@ pub use lower::Translation;
 pub const UNICODE_VERSION: (u8, u8, u8) = (16, 0, 0);
 pub use options::{ApiMode, CaptureMode, Dialect, FrontLimits, Options, Probe};
 
-use safex_vm::{CheckedPattern, MatchError, StartScan};
+use safex_vm::{CheckedPattern, MatchError, MatchResource, StartScan};
 use std::fmt;
 use std::ops::Range;
 
@@ -225,16 +225,47 @@ impl RegexPattern {
         &self.translation
     }
 
-    fn convert(&self, found: safex_vm::Match) -> RegexMatch {
-        RegexMatch {
-            span: found.span,
-            groups: self
-                .translation
+    /// Both representations coexist during conversion. Include retained core
+    /// capacities, and all destination headers and numbered group slots,
+    /// before reserving any destination memory. Discarded groups still have
+    /// `None` slots, so they cost as much output space as participating ones.
+    fn admit_conversion(&self, core_bytes: Option<usize>, count: usize) -> Result<(), RegexError> {
+        let peak = self
+            .translation
+            .slots
+            .len()
+            .checked_mul(std::mem::size_of::<Option<Range<usize>>>())
+            .and_then(|groups| groups.checked_add(std::mem::size_of::<RegexMatch>()))
+            .and_then(|each| each.checked_mul(count))
+            .zip(core_bytes)
+            .and_then(|(converted, core)| converted.checked_add(core));
+        let limit = self.checked.limits().max_result_bytes;
+        if peak.is_none_or(|bytes| bytes > limit) {
+            return Err(MatchError::LimitExceeded {
+                resource: MatchResource::ResultBytes,
+                limit: limit as u64,
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    /// The caller admitted the whole conversion before any output allocation.
+    fn convert(&self, found: safex_vm::Match) -> Result<RegexMatch, RegexError> {
+        let mut groups = Vec::new();
+        groups
+            .try_reserve_exact(self.translation.slots.len())
+            .map_err(|_| MatchError::AllocationFailed)?;
+        groups.extend(
+            self.translation
                 .slots
                 .iter()
-                .map(|slot| slot.and_then(|i| found.captures.get(i).cloned().flatten()))
-                .collect(),
-        }
+                .map(|slot| slot.and_then(|i| found.captures.get(i).cloned().flatten())),
+        );
+        Ok(RegexMatch {
+            span: found.span,
+            groups,
+        })
     }
 
     /// Does the regex match, under the API mode it was compiled for?
@@ -252,7 +283,16 @@ impl RegexPattern {
     ///
     /// A budget of the engine ran out.
     pub fn find(&self, text: &str) -> Result<Option<RegexMatch>, RegexError> {
-        Ok(self.checked.find(text)?.map(|m| self.convert(m)))
+        let Some(found) = self.checked.find(text)? else {
+            return Ok(None);
+        };
+        let core = found
+            .captures
+            .capacity()
+            .checked_mul(std::mem::size_of::<Option<Range<usize>>>())
+            .and_then(|slots| slots.checked_add(std::mem::size_of::<safex_vm::Match>()));
+        self.admit_conversion(core, 1)?;
+        Ok(Some(self.convert(found)?))
     }
 
     /// Every non-overlapping match, search mode only.
@@ -266,6 +306,44 @@ impl RegexPattern {
             return Err(RegexError::IterationDiffers);
         }
         let all = self.checked.find_all(text)?;
-        Ok(all.into_iter().map(|m| self.convert(m)).collect())
+        let mut core = all
+            .capacity()
+            .checked_mul(std::mem::size_of::<safex_vm::Match>());
+        for found in &all {
+            core = found
+                .captures
+                .capacity()
+                .checked_mul(std::mem::size_of::<Option<Range<usize>>>())
+                .zip(core)
+                .and_then(|(slots, bytes)| bytes.checked_add(slots));
+        }
+        self.admit_conversion(core, all.len())?;
+        let mut converted = Vec::new();
+        converted
+            .try_reserve_exact(all.len())
+            .map_err(|_| MatchError::AllocationFailed)?;
+        for found in all {
+            converted.push(self.convert(found)?);
+        }
+        Ok(converted)
+    }
+}
+
+#[cfg(test)]
+mod result_budget_tests {
+    use super::*;
+
+    #[test]
+    fn conversion_arithmetic_overflow_is_a_typed_result_limit() {
+        let re = compile("a", &Options::rust()).unwrap();
+        for (core, count) in [(None, 1), (Some(usize::MAX), 1), (Some(0), usize::MAX)] {
+            assert!(matches!(
+                re.admit_conversion(core, count),
+                Err(RegexError::Match(MatchError::LimitExceeded {
+                    resource: MatchResource::ResultBytes,
+                    ..
+                }))
+            ));
+        }
     }
 }
