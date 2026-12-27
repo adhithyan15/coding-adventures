@@ -89,3 +89,23 @@ Also time the existing reused-cache span-only PikeVM baseline in this same
 diagnostic, so the extra cost of returning owned capture groups is visible.
 An optional `reverse` argument reverses the four timed variants' order for
 paired runs; record the order in every row.
+
+## Single-case profiler boundary
+
+`one-case FILE INDEX BYTES` selects a corpus index on a generated hit text of
+at most 1 MiB. It checks complete output against PikeVM, then invokes exactly
+one non-inlined `profiled_search` function containing only the SafeX regex
+find_all call. Check the returned output again outside that function. Print
+indices, byte count, group count and match count, never raw patterns.
+
+This gives external instruction/allocation profilers a stable collection
+boundary: corpus parsing, compilation and correctness checks stay outside it.
+No native profiler client request, unsafe allocator override, preload injection,
+new matcher API or clock is added. The application uses the existing explicit
+candidate-read/output boundary; its package metadata remains unqualified.
+
+Keep profiler binaries separate from timing binaries. Record generic CPU,
+debug/frame-pointer settings and tool/package identity; instruction counts
+from such a build are not native wall-clock measurements. Begin with bounded
+short texts to identify allocation and dispatch costs, retaining the zero-group
+case as a control. H1-only investigation never invokes PCRE2.
