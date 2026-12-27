@@ -37,5 +37,8 @@ the distinction between audit reproducibility and medical correctness.
 
 This specification describes the historical showcase captured in the immutable
 Hugging Face evidence release, not a new deployed web consumer. Its original
-HTML, runtime and standalone downloads remain inside the archive. Current
+HTML, frozen Python runtime, reader weights and standalone-download receipts
+remain inside the archive. Compiled ADJ executables and standalone download
+ZIPs are preserved separately in the original research workspace, not packaged
+in this archive; verify their recorded identities before historical replay. Current
 publication metadata is in `data/medical-shorthand/EVIDENCE_RELEASE.md`.

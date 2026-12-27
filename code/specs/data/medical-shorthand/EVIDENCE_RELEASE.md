@@ -32,8 +32,12 @@ These counts intentionally describe different storage views.
 | showcase-v2 | 714 | 799 | 89 |
 
 Inside the archive, `manifests/<epoch>.json` binds files under
-`evidence/<epoch>/`. Original inventories, metadata, weights, pinned ADJ binaries,
-recorded predictions, standalone downloads and license notices remain byte-exact.
+`evidence/<epoch>/`. Original inventories, metadata, weights, recorded predictions, binary identity
+receipts, standalone-download receipts and license notices remain byte-exact.
+The compiled ADJ executables and original standalone download ZIPs themselves
+were not Git payloads and are not inside this archive. They remain preserved in
+the original research workspace; obtain them separately and verify the recorded
+hashes before runtime replay. Frozen Python runtime sources are included.
 No in-progress BERT or Pool of Experts experiment is included. This publication
 does not replace the separately published tiny v2 model.
 
@@ -57,7 +61,8 @@ limitations, boundary errors, privacy/cost limits and clinician review remain
 part of the record. Replay proves recorded computation, not medical truth.
 Historical showcase HTML is available within the captured epoch; it is not a
 new active product route or a claim of newly qualified browser deployment.
-Captured binaries and source are evidence, not instructions to execute them.
+Captured runtime sources and binary identities are evidence, not instructions
+to execute untrusted software.
 Licenses vary by payload; retained notices are authoritative and this migration
 does not relicense third-party material.
 

@@ -3,7 +3,10 @@
 Keep current implementation code, small fixtures and the original technical
 report in Git. Publish only the four historical bulk evidence epochs as the
 byte-preserving Hugging Face dataset archive. Do not remove the original branch
-or alter inventories, weights, captured runtimes or standalone download ZIPs.
+or alter inventories, weights, captured runtimes or original standalone download
+ZIPs. Preserve compiled executables and original standalone ZIPs in the original
+research workspace; their identity receipts, rather than those executable/ZIP
+bytes, are present in this historical Git payload archive.
 
 A small checked-in registry must bind the public dataset identity, immutable
 40-hex commit, archive path/length/SHA256 and each epoch manifest's path, length,
