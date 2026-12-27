@@ -39,19 +39,21 @@ Standard CI instead runs the following without Python site packages, using its
 own fresh native binary epoch:
 
 ```sh
-python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine layout_repair.test_data test_evidence_storage -v
+python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine source_curriculum.test_data layout_repair.test_data -v
 ```
 
 This verifies byte/data/domain/engine contracts and real native fixture replay.
 It does not run neural inference, gradient training, optimizer resume or the
 full native-reader consultation test. Those remain explicit local qualification.
-The [completed v2 experiment](evidence/layout-repair-v2/README.md) retains actual
+The archived layout-repair-v2 experiment on Hugging Face retains actual
 local training/resume and offline reader/replay evidence. Its admission-failure
 record is historical: this later boundary change removes the proposed standard-CI
 acquisition rather than approving numerical dependencies. Any future standard-CI
 installation requires a separate dependency review.
 
-Historical runtime trees are stored as verified archives; see [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) for exact materialization before historical continuation.
+Historical runtime trees are stored as verified archives. The storage-tooling
+PR #23798 separately provides EVIDENCE_STORAGE.md and exact logical verification
+before historical continuation.
 
 ## Hybrid split availability
 
