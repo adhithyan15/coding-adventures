@@ -9,7 +9,24 @@ from dataclasses import replace
 
 import pytest
 from neural_framework import DenseNetwork
-from sensor_gap_baseline import compare_baselines, fit_scaler, project_gap
+from sensor_gap_baseline import (
+    FeatureScaler,
+    ProjectedGap,
+    ScaledGap,
+    compare_baselines,
+    fit_scaler,
+    project_gap,
+)
+from sensor_gap_task import (
+    DropoutEvent,
+    GeneratorConfig,
+    generate_fixture,
+    mask_gap,
+    split_synthetic_fixtures,
+    task_manifest,
+)
+from test_bootstrap import shuffled
+
 from sensor_gap_comparison import (
     CandidatePlan,
     GapPlan,
@@ -22,15 +39,6 @@ from sensor_gap_comparison import (
     score_errors,
     train_candidate,
 )
-from sensor_gap_task import (
-    DropoutEvent,
-    GeneratorConfig,
-    generate_fixture,
-    mask_gap,
-    split_synthetic_fixtures,
-    task_manifest,
-)
-from test_bootstrap import shuffled
 
 
 def _config(index: int) -> GeneratorConfig:
@@ -47,7 +55,9 @@ def _config(index: int) -> GeneratorConfig:
     )
 
 
-def _candidate(name: str, widths: tuple[int, ...], activations: tuple[str, ...], count: int) -> CandidatePlan:
+def _candidate(
+    name: str, widths: tuple[int, ...], activations: tuple[str, ...], count: int
+) -> CandidatePlan:
     return CandidatePlan("native", name, widths, activations, count, (7, 17, 27))
 
 
@@ -115,7 +125,9 @@ def test_fixed_panel_uses_literal_configs_and_whole_series_roles():
     assert tuple(fixture.seed for fixture in fixtures) == (101, 102, 103, 104, 105)
     assert tuple(len(fixture.rows) for fixture in fixtures) == (192,) * 5
     assignments = _assignments(fixtures)
-    assert tuple(assignments[key].group for key in ("p00", "p01", "p02", "p03", "p04")) == (
+    assert tuple(
+        assignments[key].group for key in ("p00", "p01", "p02", "p03", "p04")
+    ) == (
         "train",
         "train",
         "train",
@@ -127,7 +139,9 @@ def test_fixed_panel_uses_literal_configs_and_whole_series_roles():
         fixture.source_id == generate_fixture(_config(index)).source_id
         for index, fixture in enumerate(fixtures)
     )
-    assert tuple((gap.start_step, gap.gap_steps, gap.anchor_step) for gap in panel.gaps) == (
+    assert tuple(
+        (gap.start_step, gap.gap_steps, gap.anchor_step) for gap in panel.gaps
+    ) == (
         (36, 3, 35),
         (84, 12, 81),
         (144, 36, 143),
@@ -195,7 +209,9 @@ def test_existing_scaler_matches_independent_train_elapsed_moments():
     scaler = fit_scaler(tuple(train_gaps))
     expected_mean = 774 / 51
     expected_variance = 17230 / 51 - expected_mean**2
-    assert len([row for gap in train_gaps for row in gap.rows if row is not None]) == 153
+    assert (
+        len([row for gap in train_gaps for row in gap.rows if row is not None]) == 153
+    )
     assert scaler.means[1] == pytest.approx(expected_mean, abs=1e-12, rel=0)
     assert scaler.scales[1] ** 2 == pytest.approx(expected_variance, abs=1e-12, rel=0)
 
@@ -240,7 +256,9 @@ def test_label_scrubbed_projection_and_future_row_mutation_are_independent_contr
     assert changed_labels.targets != original.targets
 
     future_row = fixture.rows[39]
-    changed_row = replace(future_row, temperatures_c=(30.0,) + future_row.temperatures_c[1:])
+    changed_row = replace(
+        future_row, temperatures_c=(30.0,) + future_row.temperatures_c[1:]
+    )
     future_rows = fixture.rows[:39] + (changed_row,) + fixture.rows[40:]
     without_fixture_labels = mask_gap(future_rows, 36, 3, task_manifest(), assignment)
     assert without_fixture_labels.features == original.features
@@ -318,6 +336,30 @@ def test_public_score_uses_nearest_rank_not_interpolation():
     assert result.p95 == 0.0
 
 
+def test_public_score_rejects_malformed_and_nonfinite_inputs():
+    with pytest.raises(TypeError):
+        score_errors(object())
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("validation", "x", (7,), (), ()))
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("validation", "x", (7,), (("p03", 36, 0),), (-1.0,)))
+    with pytest.raises(TypeError):
+        score_errors(ScoreInput("validation", "x", (7,), (("p03", 36, 0),), (True,)))
+    with pytest.raises(ValueError):
+        score_errors(
+            ScoreInput("validation", "x", (7,), (("p03", 36, 0),), (math.inf,))
+        )
+    too_many = tuple(("p03", 36, index) for index in range(154))
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("validation", "x", (7,), too_many, (0.0,) * 154))
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("unknown", "x", (7,), (("p03", 36, 0),), (0.0,)))
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("validation", "x", [7], (("p03", 36, 0),), (0.0,)))
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("validation", "x", (7,), (("p03", 36, 0),), (0.0, 1.0)))
+
+
 def test_public_native_factory_wires_existing_dense_network():
     plan = _manifest().candidates[0]
     model = create_native_candidate(plan, 7)
@@ -326,6 +368,102 @@ def test_public_native_factory_wires_existing_dense_network():
     assert trace.loss == pytest.approx(0.25, abs=1e-12, rel=0)
     assert trace.bias_gradients[0][0] == pytest.approx(-1.0, abs=1e-12, rel=0)
     assert model.predict(inputs) == [[0.01]] * 32
+
+
+def test_public_native_factory_rejects_unknown_plan_and_boolean_seed():
+    plan = _manifest().candidates[0]
+    with pytest.raises(ValueError):
+        create_native_candidate(object(), 7)
+    with pytest.raises(ValueError):
+        create_native_candidate(plan, True)
+    with pytest.raises(ValueError):
+        create_native_candidate(replace(plan, name="foreign"), 7)
+    with pytest.raises(ValueError):
+        create_native_candidate(plan, 99)
+
+
+def test_public_train_candidate_rejects_bad_rows_and_records_creation_failure():
+    plan = _manifest().candidates[0]
+    with pytest.raises(ValueError):
+        train_candidate(plan, 7, (), (), candidate_factory=_Factory())
+    with pytest.raises(ValueError):
+        train_candidate(
+            plan, 7, ((0.0,) * 7,) * 153, (0.0,) * 153, candidate_factory=_Factory()
+        )
+    with pytest.raises(TypeError):
+        train_candidate(
+            plan, 7, ((0.0,) * 8,) * 153, (True,) * 153, candidate_factory=_Factory()
+        )
+
+    class CreationFailure:
+        def create(self, plan, seed):
+            raise RuntimeError("bounded factory failure")
+
+    attempt = train_candidate(
+        plan, 7, ((0.0,) * 8,) * 153, (0.0,) * 153, candidate_factory=CreationFailure()
+    )
+    assert attempt.status == "failed"
+    assert (attempt.completed_updates, attempt.attempted_updates) == (0, 0)
+    assert attempt.unreached_checkpoint_steps == (0, 128, 256)
+
+
+def test_public_train_candidate_rejects_bad_factory_trace_and_checkpoint():
+    plan = _manifest().candidates[0]
+    rows = ((0.0,) * 8,) * 153
+    targets = (0.0,) * 153
+    with pytest.raises(TypeError):
+        train_candidate(plan, 7, rows, targets, candidate_factory=object())
+    missing_create = type("MissingCreate", (), {"create": None})()
+    with pytest.raises(TypeError):
+        train_candidate(plan, 7, rows, targets, candidate_factory=missing_create)
+
+    class WrongModelFactory:
+        def create(self, plan, seed):
+            return object()
+
+    with pytest.raises(TypeError):
+        train_candidate(plan, 7, rows, targets, candidate_factory=WrongModelFactory())
+
+    class BadCheckpointModel:
+        def train_step(self, inputs, targets, learning_rate):
+            return type("Trace", (), {"loss": math.inf})()
+
+        def predict(self, inputs):
+            return [[0.0] for _ in inputs]
+
+        def to_checkpoint(self):
+            return {"oversized": "x" * 1_000_001}
+
+    class BadCheckpointFactory:
+        def create(self, plan, seed):
+            return BadCheckpointModel()
+
+    oversized = train_candidate(
+        plan, 7, rows, targets, candidate_factory=BadCheckpointFactory()
+    )
+    assert oversized.status == "failed"
+    assert oversized.unreached_checkpoint_steps == (0, 128, 256)
+
+    class InfiniteTraceModel:
+        def train_step(self, inputs, targets, learning_rate):
+            return type("Trace", (), {"loss": math.inf})()
+
+        def predict(self, inputs):
+            return [[0.0] for _ in inputs]
+
+        def to_checkpoint(self):
+            return DenseNetwork.seeded([8, 1], ["linear"], 7).to_checkpoint()
+
+    class InfiniteTraceFactory:
+        def create(self, plan, seed):
+            return InfiniteTraceModel()
+
+    failed = train_candidate(
+        plan, 7, rows, targets, candidate_factory=InfiniteTraceFactory()
+    )
+    assert failed.status == "failed"
+    assert failed.attempted_updates == 1
+    assert failed.completed_updates == 0
 
 
 def test_public_train_candidate_has_exact_updates_cost_and_only_checkpoint_slots():
@@ -400,14 +538,18 @@ def test_public_train_candidate_uses_fixed_cyclic_minibatch_row_order():
     assert factory.model.batch_ids[255] == tuple(range(51, 83))
 
 
-def test_shuffling_train_residual_associations_preserves_multiset_and_changes_native_checkpoint():
+def test_shuffling_train_residuals_preserves_multiset_and_changes_checkpoint():
     row_ids = tuple(f"train-{index:03d}" for index in range(153))
-    targets_by_id = {row_id: (index - 76) / 100.0 for index, row_id in enumerate(row_ids)}
+    targets_by_id = {
+        row_id: (index - 76) / 100.0 for index, row_id in enumerate(row_ids)
+    }
     permuted_ids = tuple(shuffled(731, row_ids))
     shuffled_targets = tuple(targets_by_id[row_id] for row_id in permuted_ids)
     residuals = tuple(targets_by_id[row_id] for row_id in row_ids)
     assert sorted(shuffled_targets) == sorted(residuals)
-    assert any(left != right for left, right in zip(residuals, shuffled_targets, strict=True))
+    assert any(
+        left != right for left, right in zip(residuals, shuffled_targets, strict=True)
+    )
     rows = tuple((index / 200.0,) + (0.0,) * 7 for index in range(153))
     first = train_candidate(
         _manifest().candidates[0], 7, rows, residuals, candidate_factory=_Factory()
@@ -492,7 +634,11 @@ def test_public_train_candidate_reports_failure_cost_bounds_and_unreached_slots(
 
 
 def test_public_score_accepts_exact_seed_major_key_expansion():
-    base_keys = tuple(("p03", start, offset) for start, steps in ((36, 3), (84, 12), (144, 36)) for offset in range(steps))
+    base_keys = tuple(
+        ("p03", start, offset)
+        for start, steps in ((36, 3), (84, 12), (144, 36))
+        for offset in range(steps)
+    )
     keys = base_keys * 3
     errors = (0.25,) * len(keys)
     request = ScoreInput("validation", "linear", (7, 17, 27), keys, errors)
@@ -519,12 +665,20 @@ def test_run_panel_reports_manifest_identity_and_exact_seed_major_score_blocks()
         manifest.generator_version,
         manifest.preprocessing_identity,
     )
-    network_score = next(call for call in scorer.calls if call.family == "tanh4" and call.split == "validation")
+    network_score = next(
+        call
+        for call in scorer.calls
+        if call.family == "tanh4" and call.split == "validation"
+    )
     assert network_score.seeds == (7, 17, 27)
     assert len(network_score.paired_keys) == 153
     assert network_score.paired_keys[:51] == network_score.paired_keys[51:102]
     assert network_score.paired_keys[51:102] == network_score.paired_keys[102:]
-    simple_score = next(call for call in scorer.calls if call.family == "carry-forward" and call.split == "validation")
+    simple_score = next(
+        call
+        for call in scorer.calls
+        if call.family == "carry-forward" and call.split == "validation"
+    )
     assert simple_score.absolute_errors[:51] == simple_score.absolute_errors[51:102]
     assert simple_score.absolute_errors[51:102] == simple_score.absolute_errors[102:]
 
@@ -535,6 +689,45 @@ def test_run_panel_rejects_malformed_manifest_and_wrong_fixture_order_before_fac
     with pytest.raises(ValueError):
         _run(replace(manifest, preprocessing_identity="unknown/v999"), factory=factory)
     assert factory.calls == []
+    with pytest.raises(ValueError):
+        _run(replace(manifest, gaps=manifest.gaps[:-1]), factory=factory)
+    with pytest.raises(ValueError):
+        _run(replace(manifest, series=manifest.series[:-1]), factory=factory)
+    with pytest.raises(ValueError):
+        _run(
+            replace(
+                manifest,
+                candidates=(replace(manifest.candidates[0], parameter_count=10),)
+                + manifest.candidates[1:],
+            ),
+            factory=factory,
+        )
+    malformed_config = replace(manifest.series[0].config, seed=999)
+    with pytest.raises(ValueError):
+        _run(
+            replace(
+                manifest,
+                series=(SeriesPlan(malformed_config),) + manifest.series[1:],
+            ),
+            factory=factory,
+        )
+    with pytest.raises(ValueError):
+        _run(
+            replace(manifest, series=(SeriesPlan(None),) + manifest.series[1:]),
+            factory=factory,
+        )
+    bad_dropout = replace(
+        manifest.series[0].config,
+        dropout_events=(DropoutEvent("T4", 82, 2),),
+    )
+    with pytest.raises(ValueError):
+        _run(
+            replace(
+                manifest,
+                series=(SeriesPlan(bad_dropout),) + manifest.series[1:],
+            ),
+            factory=factory,
+        )
 
     def wrong_order(_manifest):
         return tuple(reversed(_fixtures()))
@@ -542,6 +735,100 @@ def test_run_panel_rejects_malformed_manifest_and_wrong_fixture_order_before_fac
     with pytest.raises(ValueError):
         _run(factory=factory, loader=wrong_order)
     assert factory.calls == []
+
+
+def test_run_panel_rejects_bad_collaborator_and_fixture_records_before_training():
+    factory = _Factory()
+    with pytest.raises(TypeError):
+        run_panel(
+            _manifest(),
+            task_loader=object(),
+            projector=_Projector(),
+            candidate_factory=factory,
+            scorer=_Scorer(),
+        )
+    with pytest.raises(ValueError):
+        _run(factory=factory, loader=lambda _manifest: ())
+    fixtures = list(_fixtures())
+    fixtures[0] = replace(fixtures[0], rows=fixtures[0].rows[:-1])
+    with pytest.raises(ValueError):
+        _run(factory=factory, loader=lambda _manifest: tuple(fixtures))
+    altered = list(_fixtures())
+    altered[0] = replace(altered[0], source_id="caller-claimed-other-content")
+    with pytest.raises(ValueError):
+        _run(factory=factory, loader=lambda _manifest: tuple(altered))
+    assert factory.calls == []
+
+
+def test_run_panel_rejects_malformed_projector_output_and_scaler():
+    class BadProjection(_Projector):
+        def project_gap(self, example, **kwargs):
+            return object()
+
+    with pytest.raises(ValueError):
+        _run(projector=BadProjection())
+
+    class BadScaler(_Projector):
+        def fit_scaler(self, gaps):
+            return object()
+
+    with pytest.raises(TypeError):
+        _run(projector=BadScaler())
+
+    class BadTransform(_Projector):
+        def transform(self, gap, scaler):
+            return object()
+
+    with pytest.raises(ValueError):
+        _run(projector=BadTransform())
+
+
+def test_run_panel_marks_all_failed_candidates_ineligible_without_test_scoring():
+    class AllFailFactory:
+        def create(self, plan, seed):
+            raise RuntimeError("candidate unavailable")
+
+    scorer = _Scorer()
+    report = _run(factory=AllFailFactory(), scorer=scorer)
+    assert len(report.attempts) == 9
+    assert all(attempt.status == "failed" for attempt in report.attempts)
+    assert report.locked_network_family is None
+    assert tuple(call.split for call in scorer.calls).count("test") == 1
+    assert (
+        max(i for i, call in enumerate(scorer.calls) if call.split == "validation")
+        < len(scorer.calls) - 1
+    )
+
+
+def test_run_panel_rejects_projected_abstention_in_fixed_validation_panel():
+    class AbstainingProjector(_Projector):
+        def project_gap(
+            self, example, *, series_id, gap_start_step, assignment, anchor
+        ):
+            if assignment.group != "train":
+                return ProjectedGap(assignment.group, (None,) * example.gap_steps)
+            return super().project_gap(
+                example,
+                series_id=series_id,
+                gap_start_step=gap_start_step,
+                assignment=assignment,
+                anchor=anchor,
+            )
+
+    with pytest.raises(ValueError):
+        _run(projector=AbstainingProjector())
+
+
+def test_run_panel_refuses_when_fixed_training_labels_are_unusable():
+    class NoUsableTrainingRows(_Projector):
+        def fit_scaler(self, gaps):
+            return FeatureScaler((0.0,) * 8, (1.0,) * 8)
+
+        def transform(self, gap, scaler):
+            return ScaledGap(gap.split, (None,) * len(gap.rows))
+
+    with pytest.raises(ValueError):
+        _run(projector=NoUsableTrainingRows())
 
 
 def test_run_panel_uses_exact_validation_tie_break_before_test_scoring():
@@ -557,9 +844,9 @@ def test_run_panel_uses_exact_validation_tie_break_before_test_scoring():
     report = _run(scorer=scorer)
     assert report.locked_simple_family == "carry-forward"
     assert report.locked_network_family == "tanh4"
-    assert max(i for i, call in enumerate(scorer.calls) if call.split == "validation") < min(
-        i for i, call in enumerate(scorer.calls) if call.split == "test"
-    )
+    assert max(
+        i for i, call in enumerate(scorer.calls) if call.split == "validation"
+    ) < min(i for i, call in enumerate(scorer.calls) if call.split == "test")
 
 
 def test_run_panel_projects_label_scrubbed_inputs_and_fits_only_training_rows():
@@ -567,8 +854,13 @@ def test_run_panel_projects_label_scrubbed_inputs_and_fits_only_training_rows():
     report = _run(projector=projector)
     assert report.scaler is not None
     assert len(projector.examples) == 15
-    assert all(example.targets == (None,) * example.gap_steps for example in projector.examples)
-    assert all(example.label_available == (False,) * example.gap_steps for example in projector.examples)
+    assert all(
+        example.targets == (None,) * example.gap_steps for example in projector.examples
+    )
+    assert all(
+        example.label_available == (False,) * example.gap_steps
+        for example in projector.examples
+    )
     assert projector.fit_groups == [("train",) * 9]
 
 
@@ -582,13 +874,17 @@ def test_run_panel_records_full_cost_matrix_and_validation_lock_before_test_scor
         assert attempt.status == "success"
         assert attempt.matrix_macs_lower == expected[attempt.candidate_name]
         assert attempt.matrix_macs_upper == expected[attempt.candidate_name]
-        assert attempt.parameter_payload_bytes == expected_payload[attempt.candidate_name]
+        assert (
+            attempt.parameter_payload_bytes == expected_payload[attempt.candidate_name]
+        )
     assert report.scaler_numeric_payload_bytes == 128
     assert report.locked_simple_family in {"carry-forward", "neighbor-change", "linear"}
     assert report.locked_network_family in {"tanh4", "tanh8"}
     splits = tuple(call.split for call in scorer.calls)
     assert "validation" in splits and "test" in splits
-    last_validation = max(index for index, split in enumerate(splits) if split == "validation")
+    last_validation = max(
+        index for index, split in enumerate(splits) if split == "validation"
+    )
     first_test = min(index for index, split in enumerate(splits) if split == "test")
     assert last_validation < first_test
 
@@ -626,9 +922,15 @@ def test_run_panel_retains_failed_seed_and_marks_family_ineligible():
             return DenseNetwork.seeded(list(plan.widths), list(plan.activations), seed)
 
     report = _run(factory=OneSeedFailure())
-    tanh4 = tuple(attempt for attempt in report.attempts if attempt.candidate_name == "tanh4")
+    tanh4 = tuple(
+        attempt for attempt in report.attempts if attempt.candidate_name == "tanh4"
+    )
     assert tuple(attempt.seed for attempt in tanh4) == (7, 17, 27)
-    assert tuple(attempt.status for attempt in tanh4) == ("success", "failed", "success")
+    assert tuple(attempt.status for attempt in tanh4) == (
+        "success",
+        "failed",
+        "success",
+    )
     assert "tanh4" not in dict(report.network_validation_scores)
     assert report.locked_simple_family is not None
 
@@ -638,4 +940,3 @@ def test_run_panel_repeats_deterministically_and_declares_unmeasured_host_metric
     second = _run()
     assert first == second
     assert set(first.not_measured) == {"object_size", "runtime", "clock", "rss"}
-
