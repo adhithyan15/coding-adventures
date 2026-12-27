@@ -12,7 +12,11 @@ later work; real-machine experiments can teach locality and allocation now.
 2. Implement one bounded item, with the specification committed first. Keep
    newly discovered work in this backlog rather than silently adding it.
 3. Run relevant tests, property/fuzz checks, packaging and independent security
-   review. Open a **ready PR**, never a draft PR.
+   review. Before pushing a new or changed package root, run
+   `python3 -B code/scripts/build_tool_conformance.py sync-boundary --check`;
+   if it reports drift, run `python3 -B code/scripts/build_tool_conformance.py
+   sync-boundary`, review the generated diff, and include it in the same PR.
+   Open a **ready PR**, never a draft PR.
 4. Watch that PR's current head. Fix CI failures and merge conflicts; missing
    checks are pending. Enable auto-merge when required checks are healthy.
 5. Verify the merge, record evidence, clean up only that item's worktree, then

@@ -41,6 +41,22 @@ runtime consumer passed. Realpath checks confirmed graph, disjoint-set,
 TypeScript, and Node type dependencies resolved from the consumer's installed
 `node_modules`. The scoped coverage check passed.
 
+## Boundary-sync lesson
+
+Adding `code/packages/typescript/disjoint-set` also adds a TypeScript workspace
+root because its `tsconfig.json` extends the shared base config. The
+repository-source-input boundary tracks those roots for the Go planner and
+shared conformance fixtures, regardless of which language build-tool adapters
+are required to build the repository. The first hosted CI run caught the
+missing generated registration. Before pushing any data-structure package-root
+addition or removal, run
+`python3 -B code/scripts/build_tool_conformance.py sync-boundary --check`.
+If it reports drift, run
+`python3 -B code/scripts/build_tool_conformance.py sync-boundary`, inspect all
+generated changes, and include them in the same PR. The unconditional
+`Repo-wide metadata contracts` job repeats the check. This is a procedural
+pre-push gate in the data-structures delivery loop, not an installed Git hook.
+
 ## Limits
 
 This is bounded local replay, object-integrity, build, coverage, and installed
