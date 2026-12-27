@@ -114,8 +114,19 @@ def _write_invocation_logs(
     calls: list[dict[str, Any]],
     forwards: list[dict[str, Any]],
     compilations: list[dict[str, Any]],
+    *,
+    log_paths: dict[str, str] | None = None,
 ) -> None:
-    origin_log = os.environ.get("NN59_TEST_ORIGIN_LOG")
+    selected_paths = log_paths if log_paths is not None else {
+        name: os.environ.get(name, "")
+        for name in (
+            "NN59_TEST_ORIGIN_LOG",
+            "NN59_TEST_STEP_LOG",
+            "NN59_TEST_COMPILE_LOG",
+            "NN59_TEST_FORWARD_LOG",
+        )
+    }
+    origin_log = selected_paths.get("NN59_TEST_ORIGIN_LOG")
     if origin_log:
         names = ("scalar_affine_vm_experiment", "neural_graph_vm", "neural_network", "multi_directed_graph")
         origins = []
@@ -130,12 +141,12 @@ def _write_invocation_logs(
         ("NN59_TEST_COMPILE_LOG", compilations),
         ("NN59_TEST_FORWARD_LOG", forwards),
     ):
-        output_path = os.environ.get(variable)
+        output_path = selected_paths.get(variable)
         if output_path:
             Path(output_path).write_text(json.dumps(records, separators=(",", ":"), allow_nan=False), encoding="utf-8")
 
 
-def run_instrumented_cli(argv: list[str] | None = None) -> int:
+def run_instrumented_cli(argv: list[str] | None = None, *, log_paths: dict[str, str] | None = None) -> int:
     """Run one CLI invocation with recorder state owned by this call."""
     vm_operations, calls, forwards, compilations = make_recording_vm_operations(
         mutate_first_target=os.environ.get("NN59_TEST_MUTATE_FIRST_TARGET") == "1",
@@ -147,7 +158,7 @@ def run_instrumented_cli(argv: list[str] | None = None) -> int:
     except SystemExit as error:
         return error.code if type(error.code) is int else 0
     finally:
-        _write_invocation_logs(calls, forwards, compilations)
+        _write_invocation_logs(calls, forwards, compilations, log_paths=log_paths)
 
 
 if __name__ == "__main__":
