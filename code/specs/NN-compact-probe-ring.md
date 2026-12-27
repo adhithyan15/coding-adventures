@@ -29,11 +29,14 @@ export/serialization operation. Construction rejects budgets with no positive
 capacity, and validates the calculation before allocating. The ring owns one
 fixed `bytearray` of exactly `W` bytes; its live retained byte payload is `W`,
 and its one-operation export reservation is `W`, so their sum is at most `B`.
-`encode_into(buffer)` requires a writable contiguous caller buffer of at least
-`W` bytes and writes exactly `W`; the buffer is caller-owned but its required
-`W` bytes are already reserved in the logical byte budget. The library does
-not retain it. `iter_entries()` yields entries oldest-to-newest without
-building a history list; at most one entry projection is live at a time.
+`encode_into(buffer)` requires a writable contiguous caller buffer of exactly
+`W` bytes and writes directly from the retained buffer without making another
+full-wire temporary. The buffer is caller-owned but its required `W` bytes are
+already reserved in the logical byte budget. The library does not retain it.
+`iter_entries()` yields entries oldest-to-newest without building a history
+list; at most one entry projection is live at a time. If a caller retains
+yielded entries, those caller-retained objects are outside the ring budget and
+must be reported separately; the ring makes no bound claim for them.
 There is no snapshot method that allocates an uncharged full-history copy.
 Python object/interpreter overhead is outside the byte payload budget and must
 be reported separately as measured peak `C(K,B)` overhead; it must never be
@@ -45,11 +48,11 @@ separately, not used to claim compliance.
 exactly `Q` bytes (or an integer in `0..2^K-1`) for the full probe set; bools
 are not accepted as integers. IDs strictly increase within a run and cannot
 wrap. Appending overwrites the oldest slot at capacity; head always identifies
-the next slot to write, and head is zero in an empty ring. `reset(run_id,
-probe_set_id)` requires exactly 16-byte IDs, validates both before mutation,
-keeps the same `K`, `B`, and capacity, clears every slot and the step cursor by
-reusing the existing buffer, and returns `None`. Identities are opaque labels;
-the ring does not authenticate them or prove their meaning.
+the next slot to write, and head is zero in an empty ring. `reset(run_id, probe_set_id)` requires objects of exact type `bytes`, each
+exactly 16 bytes; it validates both before mutation, keeps the same `K`, `B`,
+and capacity, clears every slot and the last-step monotonic cursor by reusing
+the existing buffer, and returns `None`. Identities are opaque labels; the
+ring does not authenticate them or prove their meaning.
 Decode checks the exact wire length, budget/capacity formula, version, reserved
 fields, identities, head/count bounds, chronological step order, occupied and
 unoccupied slots, and canonical bitmap padding before accepting data.
@@ -64,8 +67,11 @@ run_id, probe_set_id)` creates the bounded ring. `append(step_id,
 success_bitmap)` records one full probe-set result. `iter_entries()` yields
 `(step_id, success_bitmap_bytes)` pairs oldest-to-newest. `encode_into(buffer)`
 writes the canonical representation and returns the number of bytes written.
-`decode(data)` returns a validated ring. Public types document byte ownership,
-identity constraints, capacity, and memory accounting.
+`decode(data)` returns a validated ring. It checks input length and fixed
+header fields before allocating the owned ring buffer, then validates the
+canonical image. The input wire image (`W`) plus new owned ring buffer (`W`)
+fits the reserved `2W`; it does not make a third full-wire copy. Public types
+document byte ownership, identity constraints, capacity, and memory accounting.
 
 ## Boundaries and verification
 

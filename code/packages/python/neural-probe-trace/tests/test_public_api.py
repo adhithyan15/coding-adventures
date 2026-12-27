@@ -35,17 +35,23 @@ def reference_encode(
 ) -> bytes:
     """Encode the v1 wire image directly as the test's independent oracle."""
     capacity = reference_capacity(budget, probes)
+    total_appends = len(entries)
+    entries = entries[-capacity:]
     count = len(entries)
-    head = count % capacity
+    head = total_appends % capacity
     header = struct.pack(
         "<4sBBHIHHHH16s16s",
         b"NPRG", 1, 0, 0, budget, probes, capacity, head, count,
         run_id, probe_set_id,
     )
     slots = bytearray()
-    for index in range(capacity):
-        if index < count:
-            step, bits = entries[index]
+    physical: list[tuple[int, int] | None] = [None] * capacity
+    oldest = (head - count) % capacity
+    for offset, entry in enumerate(entries):
+        physical[(oldest + offset) % capacity] = entry
+    for entry in physical:
+        if entry is not None:
+            step, bits = entry
             slots.extend(struct.pack("<Q", step))
             slots.extend(bits.to_bytes((probes + 7) // 8, "little"))
         else:
@@ -54,27 +60,37 @@ def reference_encode(
 
 
 def reference_decode(wire: bytes) -> tuple[int, int, bytes, bytes, list[tuple[int, int]]]:
-    """Decode only the reference encoder's canonical nonwrapped test fixture."""
+    """Decode the oracle fixture using the wire's physical head mapping."""
     header_size = struct.calcsize("<4sBBHIHHHH16s16s")
     magic, version, flags, reserved, budget, probes, capacity, head, count, run_id, probe_id = (
         struct.unpack("<4sBBHIHHHH16s16s", wire[:header_size])
     )
     if magic != b"NPRG" or version != 1 or flags or reserved:
         raise ValueError("invalid reference header")
-    if capacity != reference_capacity(budget, probes) or head != count % capacity:
+    if capacity != reference_capacity(budget, probes) or (
+        count < capacity and head != count
+    ):
         raise ValueError("invalid reference capacity or head")
     slot_width = 8 + (probes + 7) // 8
     if len(wire) != header_size + capacity * slot_width:
         raise ValueError("invalid reference wire length")
-    entries = []
+    physical: list[tuple[int, int] | None] = []
     for index in range(capacity):
         offset = header_size + index * slot_width
         step = struct.unpack("<Q", wire[offset : offset + 8])[0]
         bits = int.from_bytes(wire[offset + 8 : offset + slot_width], "little")
-        if index < count:
-            entries.append((step, bits))
-        elif step or bits:
-            raise ValueError("nonzero unused reference slot")
+        if index < capacity:
+            physical.append((step, bits) if step or bits else None)
+    oldest = (head - count) % capacity
+    entries = []
+    for offset in range(count):
+        entry = physical[(oldest + offset) % capacity]
+        if entry is None:
+            raise ValueError("zero occupied reference slot")
+        entries.append(entry)
+    occupied = {(oldest + offset) % capacity for offset in range(count)}
+    if any(entry is not None for index, entry in enumerate(physical) if index not in occupied):
+        raise ValueError("nonzero unused reference slot")
     return budget, probes, run_id, probe_id, entries
 
 
@@ -87,13 +103,29 @@ class ReferenceOracleTests(unittest.TestCase):
 
     def test_reference_wire_round_trip_and_budget_formula(self) -> None:
         run_id, probe_id = b"r" * 16, b"p" * 16
-        budget, probes = 256, 3
-        entries = [(1, 0b101), (4, 0b011)]
+        budget, probes = 140, 3
+        entries = [(1, 0b001), (2, 0b010), (3, 0b101)]
         wire = reference_encode(budget, probes, run_id, probe_id, entries)
         self.assertEqual(len(wire), 52 + reference_capacity(budget, probes) * 9)
         self.assertEqual(
-            reference_decode(wire), (budget, probes, run_id, probe_id, entries)
+            wire.hex(),
+            "4e505247010000008c0000000300020001000200"
+            "72727272727272727272727272727272"
+            "70707070707070707070707070707070"
+            "030000000000000005020000000000000002",
         )
+        self.assertEqual(
+            reference_decode(wire), (budget, probes, run_id, probe_id, entries[-2:])
+        )
+
+    def test_reference_oracle_rejects_bad_header_and_wire_length(self) -> None:
+        wire = reference_encode(140, 3, b"r" * 16, b"p" * 16, [(1, 1)])
+        bad_flags = bytearray(wire)
+        bad_flags[5] = 1
+        with self.assertRaises(ValueError):
+            reference_decode(bytes(bad_flags))
+        with self.assertRaises(ValueError):
+            reference_decode(wire[:-1])
 
 
 class PublicApiTests(unittest.TestCase):
@@ -110,9 +142,10 @@ class PublicApiTests(unittest.TestCase):
     def test_ring_appends_and_overwrites_oldest_entry(self) -> None:
         ring_type = getattr(neural_probe_trace, "ProbeRing", None)
         self.assertIsNotNone(ring_type, "the public ProbeRing API must be exported")
-        ring = ring_type(256, 3, b"r" * 16, b"p" * 16)
-        outcomes = [(1, b"\x05"), (2, b"\x02"), (3, b"\x07"), (4, b"\x01")]
-        expected = reference_window(8, [(step, int.from_bytes(bits, "little")) for step, bits in outcomes])
+        ring = ring_type(140, 3, b"r" * 16, b"p" * 16)
+        outcomes = [(1, b"\x01"), (2, b"\x02"), (3, b"\x05"), (4, b"\x07"), (5, b"\x04")]
+        capacity = reference_capacity(140, 3)
+        expected = reference_window(capacity, [(step, int.from_bytes(bits, "little")) for step, bits in outcomes])
         for step, bits in outcomes:
             ring.append(step, bits)
         self.assertEqual(list(ring.iter_entries()), [(step, bits.to_bytes(1, "little")) for step, bits in expected])
