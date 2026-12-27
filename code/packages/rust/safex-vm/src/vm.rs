@@ -212,6 +212,7 @@ impl Meters {
         }
     }
 
+    #[inline]
     pub(crate) fn charge(&mut self, steps: u64) -> Result<(), MatchError> {
         // Past `u64::MAX` is past every limit, `u64::MAX` included.
         self.usage.steps = self
@@ -252,6 +253,7 @@ impl Meters {
     }
 
     /// Charge for reading one scalar.
+    #[inline]
     pub(crate) fn decode(&mut self) -> Result<(), MatchError> {
         self.usage.decode_steps = self
             .usage
@@ -781,6 +783,7 @@ impl<'a> Vm<'a> {
     /// check, only the answers do. `EqualText` states are not known at
     /// admission, so each is charged to the workspace budget before it is
     /// kept.
+    #[inline]
     fn first(
         &mut self,
         meters: &mut Meters,
@@ -794,6 +797,19 @@ impl<'a> Vm<'a> {
             self.seen[pc] = self.generation;
             return Ok(true);
         }
+        self.first_equal_text(meters, pc, progress)
+    }
+
+    /// Equality tracks progress in a map. Keep this accounting and allocation
+    /// path out of the ordinary instruction's small generation-mark check.
+    #[cold]
+    #[inline(never)]
+    fn first_equal_text(
+        &mut self,
+        meters: &mut Meters,
+        pc: usize,
+        progress: usize,
+    ) -> Result<bool, MatchError> {
         let state = (pc, progress);
         let known = self.states.get(&state).copied();
         if known == Some(self.generation) {
@@ -869,6 +885,7 @@ impl<'a> Vm<'a> {
     /// Follow every non-consuming instruction from `pc` at offset `at`, adding
     /// the threads that now wait for a character to `self.next`. An explicit
     /// stack, popped in priority order.
+    #[inline(always)]
     fn add(
         &mut self,
         meters: &mut Meters,
@@ -877,8 +894,11 @@ impl<'a> Vm<'a> {
         slots: Slots,
         at: usize,
     ) -> Result<(), MatchError> {
-        self.stack.push((pc, slots));
-        while let Some((pc, mut slots)) = self.stack.pop() {
+        // A straight continuation has priority over every pending branch.
+        // Keep it here: storing and loading it through the vector adds no
+        // information. Only alternatives need the pending-branch stack.
+        let mut immediate = Some((pc, slots));
+        while let Some((pc, mut slots)) = immediate.take().or_else(|| self.stack.pop()) {
             if !self.first(meters, pc, 0)? {
                 continue;
             }
@@ -921,10 +941,10 @@ impl<'a> Vm<'a> {
                 // never recorded (die).
                 Inst::EqualText(slot, bound) => {
                     if self.recorded(&slots, slot, bound)?.is_some() {
-                        self.stack.push((pc + 1, slots));
+                        immediate = Some((pc + 1, slots));
                     }
                 }
-                Inst::Scan(_) => self.stack.push((pc + 1, slots)),
+                Inst::Scan(_) => immediate = Some((pc + 1, slots)),
                 Inst::Look(window) => {
                     let passes = self.looks.test(
                         self.program,
@@ -937,25 +957,26 @@ impl<'a> Vm<'a> {
                     )?;
                     meters.note(pc, if passes { did::PASSED } else { did::FAILED });
                     if passes {
-                        self.stack.push((self.program.looks[window].exit, slots));
+                        immediate = Some((self.program.looks[window].exit, slots));
                     }
                 }
                 // The VM's program has none; a thread that met one would die.
                 Inst::Oblige(..) => {}
-                Inst::Jmp(target) => self.stack.push((target, slots)),
+                Inst::Jmp(target) => immediate = Some((target, slots)),
                 Inst::Split(first, second) => {
-                    // At most two entries for each instruction run.
+                    // Keep the conservative two-successor reservation;
+                    // the first successor itself stays local.
                     self.stack
                         .try_reserve(2)
                         .map_err(|_| MatchError::AllocationFailed)?;
                     self.stack.push((second, slots.clone()));
-                    self.stack.push((first, slots));
+                    immediate = Some((first, slots));
                 }
                 Inst::Assert(assertion) => {
                     let passes = holds(assertion, self.text, at);
                     meters.note(pc, if passes { did::PASSED } else { did::FAILED });
                     if passes {
-                        self.stack.push((pc + 1, slots));
+                        immediate = Some((pc + 1, slots));
                     }
                 }
                 Inst::Save(slot) => {
@@ -968,7 +989,7 @@ impl<'a> Vm<'a> {
                         let shared = slots.get_or_insert_with(|| Rc::new(vec![UNSET; count]));
                         Rc::make_mut(shared)[slot] = at;
                     }
-                    self.stack.push((pc + 1, slots));
+                    immediate = Some((pc + 1, slots));
                 }
                 Inst::Match => {
                     // Under leftmost-first the threads still running are all
@@ -1004,7 +1025,7 @@ impl<'a> Vm<'a> {
                         here.is_some_and(|(i, c)| i > slots[0] && Some(c) == first)
                     });
                     if recalled {
-                        self.stack.push((pc + 1, slots));
+                        immediate = Some((pc + 1, slots));
                     }
                 }
                 Inst::Char(_) | Inst::Class(_) | Inst::Switch(_) => {}
