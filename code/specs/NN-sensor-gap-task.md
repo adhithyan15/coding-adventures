@@ -113,8 +113,10 @@ real-only, synthetic-only, and mixed training.
 All public operations are pure in-memory transformations: no filesystem,
 network, clock, global RNG, or implicit host service. Version 1 pins limits:
 at most 10,000 parsed rows, 2,097,152 UTF-8 CSV bytes, 5 synthetic series,
-2,000 rows per series, 100,000 pulse/dropout event records, and 200,000
-generated channel cells. Seed is an unsigned 64-bit integer. Each temperature
+2,000 rows per series, 100,000 pulse/dropout event records and 100,000 expanded
+event-step applications. Across five series, channel cells are implicitly
+bounded by the per-series row cap. Seed is an
+unsigned 64-bit integer. Each temperature
 offset is in [-5,000, 5,000] milli-degrees; each humidity offset is in
 [-10,000, 10,000] milli-percent; noise amplitude is in [0, 1,000]
 milli-degrees; pulse magnitude is in [-10,000, 10,000] milli-degrees; pulse

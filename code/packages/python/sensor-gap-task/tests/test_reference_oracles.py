@@ -118,7 +118,9 @@ class IndependentExpectedValueOracles(unittest.TestCase):
             mask = tuple((40 + index, target_channels) for index in range(steps))
             self.assertEqual(len(mask), steps)
             self.assertTrue(all(channels == target_channels for _, channels in mask))
-            self.assertEqual(tuple(step for step, _ in mask), tuple(range(40, 40 + steps)))
+            self.assertEqual(
+                tuple(step for step, _ in mask), tuple(range(40, 40 + steps))
+            )
 
     def test_masked_target_and_future_do_not_enter_features(self) -> None:
         """Feature oracle accepts observations only, while labels stay separate."""
@@ -132,17 +134,21 @@ class IndependentExpectedValueOracles(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertNotEqual(target_a, target_b)
         self.assertNotEqual(future_a, future_b)
-        self.assertNotEqual(
-            before, _manual_features((21_001, 22_000), 19_500, 40)
-        )
+        self.assertNotEqual(before, _manual_features((21_001, 22_000), 19_500, 40))
         self.assertNotEqual(before, _manual_features(neighbors, 19_501, 40))
 
     def test_three_twelve_thirty_six_prefix_is_identical(self) -> None:
         """The duration metadata cannot alter common per-step inputs."""
         values = (20_100, 20_200, 20_300)
-        short = tuple(_manual_features((value,), 19_700, i + 1) for i, value in enumerate(values))
-        medium = tuple(_manual_features((value,), 19_700, i + 1) for i, value in enumerate(values))
-        long = tuple(_manual_features((value,), 19_700, i + 1) for i, value in enumerate(values))
+        short = tuple(
+            _manual_features((value,), 19_700, i + 1) for i, value in enumerate(values)
+        )
+        medium = tuple(
+            _manual_features((value,), 19_700, i + 1) for i, value in enumerate(values)
+        )
+        long = tuple(
+            _manual_features((value,), 19_700, i + 1) for i, value in enumerate(values)
+        )
         self.assertEqual(short, medium)
         self.assertEqual(medium, long)
 

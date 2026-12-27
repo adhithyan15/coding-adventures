@@ -3,14 +3,27 @@
 from __future__ import annotations
 
 import unittest
+from collections.abc import Callable
 
-import sensor_gap_task
 from test_reference_oracles import _next_temperatures
 
+import sensor_gap_task
 
 FEATURE_NAMES = (
-    "T1", "T2", "T3", "T5", "T7", "T8", "T9",
-    "RH_1", "RH_2", "RH_3", "RH_5", "RH_7", "RH_8", "RH_9",
+    "T1",
+    "T2",
+    "T3",
+    "T5",
+    "T7",
+    "T8",
+    "T9",
+    "RH_1",
+    "RH_2",
+    "RH_3",
+    "RH_5",
+    "RH_7",
+    "RH_8",
+    "RH_9",
 )
 CSV_HEADER = (
     "series_id,step,T1,T2,T3,T4,T5,T6,T7,T8,T9,"
@@ -39,17 +52,17 @@ def _room_row(
 class BehavioralContractRegression(unittest.TestCase):
     """Check actual public operations against manual values and mutations."""
 
-    def _callable(self, name: str):
+    def _callable(self, name: str) -> Callable[..., object]:
         value = getattr(sensor_gap_task, name, None)
         self.assertTrue(callable(value), f"missing public API: {name}")
         return value
 
-    def _record_type(self, name: str):
+    def _record_type(self, name: str) -> type[object]:
         value = getattr(sensor_gap_task, name, None)
         self.assertTrue(isinstance(value, type), f"missing public record: {name}")
         return value
 
-    def _split_for(self, rows: tuple[object, ...], manifest: object):
+    def _split_for(self, rows: tuple[object, ...], manifest: object) -> object:
         return self._callable("split_chronologically")(rows, manifest)[0]
 
     def _mask(
@@ -61,7 +74,7 @@ class BehavioralContractRegression(unittest.TestCase):
         *,
         split: object | None = None,
         truth_rows: tuple[object, ...] | None = None,
-    ):
+    ) -> object:
         assignment = split if split is not None else self._split_for(rows, manifest)
         return self._callable("mask_gap")(
             rows, start, steps, manifest, assignment, truth_rows=truth_rows
@@ -76,7 +89,7 @@ class BehavioralContractRegression(unittest.TestCase):
         offsets: tuple[int, ...] = (0,) * 9,
         pulses: tuple[object, ...] = (),
         outage: int | None = None,
-    ):
+    ) -> object:
         config_type = self._record_type("GeneratorConfig")
         return config_type(
             series_id=series_id,
@@ -129,8 +142,13 @@ class BehavioralContractRegression(unittest.TestCase):
         assignments = self._callable("split_chronologically")(rows, manifest)
         self.assertEqual(
             tuple(
-                (part.group, part.first_step, part.stop_step,
-                 part.valid_gap_start_min, part.valid_gap_start_max)
+                (
+                    part.group,
+                    part.first_step,
+                    part.stop_step,
+                    part.valid_gap_start_min,
+                    part.valid_gap_start_max,
+                )
                 for part in assignments
             ),
             (
@@ -157,8 +175,13 @@ class BehavioralContractRegression(unittest.TestCase):
         assignments = self._callable("split_synthetic_fixtures")(fixtures, manifest)
         self.assertEqual(
             tuple((item.series_id, item.group) for item in assignments),
-            (("a", "train"), ("b", "train"), ("c", "train"),
-             ("d", "validation"), ("e", "test")),
+            (
+                ("a", "train"),
+                ("b", "train"),
+                ("c", "train"),
+                ("d", "validation"),
+                ("e", "test"),
+            ),
         )
 
     def test_public_synthetic_split_rejects_relabelled_duplicate_building(self) -> None:
@@ -207,7 +230,8 @@ class BehavioralContractRegression(unittest.TestCase):
         self.assertEqual(baseline.masked_channels, ("T4", "RH_4"))
         future_changed = tuple(
             _room_row(
-                "mask-fixture", step,
+                "mask-fixture",
+                step,
                 t4=45.0 if step >= 103 else 20.0,
                 rh4=92.0 if step >= 103 else 50.0,
             )
@@ -218,9 +242,7 @@ class BehavioralContractRegression(unittest.TestCase):
             masker(future_changed, 100, 3, manifest, split).features,
         )
         neighbor_changed = list(rows)
-        neighbor_changed[100] = _room_row(
-            "mask-fixture", 100, neighbor_delta=1.0
-        )
+        neighbor_changed[100] = _room_row("mask-fixture", 100, neighbor_delta=1.0)
         self.assertNotEqual(
             baseline.features,
             masker(tuple(neighbor_changed), 100, 3, manifest, split).features,
@@ -275,7 +297,9 @@ class BehavioralContractRegression(unittest.TestCase):
         )
         manifest = self._callable("task_manifest")()
         assignment = self._callable("split_synthetic_fixtures")(fixtures, manifest)[0]
-        fixture = next(item for item in fixtures if item.series_id == assignment.series_id)
+        fixture = next(
+            item for item in fixtures if item.series_id == assignment.series_id
+        )
         for step in range(100, 103):
             self.assertIsNone(fixture.rows[step].temperatures_c[3])
             self.assertIsNone(fixture.rows[step].humidities_percent[3])
@@ -319,15 +343,15 @@ class BehavioralContractRegression(unittest.TestCase):
 
     def test_public_csv_boundary_validates_task_schema(self) -> None:
         manifest = self._callable("task_manifest")()
-        text = CSV_HEADER + "\n" + "fixture-csv,0," + ",".join(
-            ["20"] * 9 + ["50"] * 9
-        )
+        text = CSV_HEADER + "\n" + "fixture-csv,0," + ",".join(["20"] * 9 + ["50"] * 9)
         parsed = self._callable("parse_fixture_csv")(text, manifest)
         self.assertEqual(len(parsed), 1)
         self.assertEqual(parsed[0].series_id, "fixture-csv")
         self.assertEqual(parsed[0].step, 0)
         self.assertEqual(parsed[0].temperatures_c[3], 20.0)
-        short_row_text = CSV_HEADER + "\nfixture-short,0,20,20,20,20,20,20,20,20,20,50,50"
+        short_row_text = (
+            CSV_HEADER + "\nfixture-short,0,20,20,20,20,20,20,20,20,20,50,50"
+        )
         short_row = self._callable("parse_fixture_csv")(short_row_text, manifest)[0]
         self.assertIsNone(short_row.humidities_percent[8])
         with self.assertRaises(ValueError):

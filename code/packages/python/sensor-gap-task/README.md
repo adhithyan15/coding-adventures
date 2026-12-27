@@ -1,0 +1,139 @@
+# coding-adventures-sensor-gap-task
+
+A small, CPU-only task definition for reconstructing a missing office
+temperature channel for dashboard estimates. Results are estimates, never
+measurements, and the task has no heating or safety-control role.
+
+## Scope
+
+Version 1 freezes a ten-minute task around T4 in Celsius. The only observed
+neighbor inputs are the ordered indoor channels T1, T2, T3, T5, T7, T8, T9,
+RH_1, RH_2, RH_3, RH_5, RH_7, RH_8 and RH_9. T4 and RH_4 are hidden during a
+gap. T6 and RH_6 are excluded because UCI identifies those as outdoor
+north-side channels. Each sample uses observed neighbors at that same step,
+the last observed T4 before the gap and elapsed steps since that reading.
+Future endpoints, timestamps, weather, appliance power and simulator-only
+fields are not model inputs. Gap duration is evaluation metadata.
+
+The task supports 3, 12 and 36 step gaps (30 minutes, 2 hours and 6 hours).
+Groups are fixed before masking: a single chronological series uses 60/20/20
+row groups with a 36-step context purge; synthetic data uses five explicitly
+supplied whole series, with three train, one validation and one test. Synthetic
+series must have distinct seeds and distinct complete building parameter
+vectors. No hidden series, seed or building configuration is chosen for the
+caller.
+
+The first fixture is newly owned synthetic data only. `REAL_NOT_INGESTED` is
+the status for UCI Appliances Energy Prediction data in this package. Its
+primary UCI page states CC BY 4.0, but original archive/CSV bytes and included
+notices are not pinned or audited here. This task does not ingest UCI data,
+train a model, establish real-building quality, or publish weights.
+
+## Quick start
+
+```python
+from sensor_gap_task import (
+    GeneratorConfig,
+    HeatPulse,
+    generate_fixture,
+    split_synthetic_fixtures,
+    task_manifest,
+)
+
+manifest = task_manifest()
+config = GeneratorConfig(
+    series_id="building-a",
+    seed=17,
+    rows_per_series=120,
+    temperature_offsets_millicelsius=(0,) * 9,
+    humidity_offsets_millipercent=(0,) * 9,
+    pulses=(HeatPulse(room=3, start_step=44, duration_steps=3,
+                      magnitude_millicelsius=2_000),),
+    noise_millicelsius=80,
+    dropout_events=(),
+    t4_outage_threshold_millicelsius=None,
+)
+fixture = generate_fixture(config)
+print(fixture.source_id)       # deterministic source identity
+print(fixture.rows[44])        # observed view; missing cells are None
+print(fixture.truth_rows[44])  # synthetic truth, kept separate from features
+
+other_fixtures = tuple(
+    generate_fixture(GeneratorConfig(
+        series_id=f"building-{index}",
+        seed=17 + index,
+        rows_per_series=120,
+        temperature_offsets_millicelsius=(index * 100,) * 9,
+        humidity_offsets_millipercent=(0,) * 9,
+        pulses=(),
+        noise_millicelsius=80,
+        dropout_events=(),
+        t4_outage_threshold_millicelsius=None,
+    ))
+    for index in range(1, 5)
+)
+fixtures = (fixture, *other_fixtures)
+synthetic_assignments = split_synthetic_fixtures(fixtures, manifest)
+```
+
+`split_synthetic_fixtures` accepts exactly five caller-supplied `Fixture`
+objects. It sorts their series ids, validates unique seeds and full building
+vectors, and returns explicit immutable split assignments. For a caller-owned
+CSV series, use `parse_fixture_csv(text, manifest)` and
+`split_chronologically(rows, manifest)`.
+
+To make a gap example, pass the explicit assignment returned by one of those
+split functions:
+
+```python
+from sensor_gap_task import mask_gap
+
+example = mask_gap(
+    fixture.rows,
+    start=60,
+    steps=12,
+    manifest=manifest,
+    split=next(
+        assignment for assignment in synthetic_assignments
+        if assignment.series_id == fixture.series_id
+    ),
+    truth_rows=fixture.truth_rows,
+)
+print(example.features)        # observed inputs only
+print(example.targets)         # separate T4 labels
+print(example.label_available) # False for missing real labels without truth
+```
+
+`mask_gap` uses `truth_rows` only when the caller explicitly supplies newly
+generated synthetic truth. Without it, a missing target stays `None` and is
+marked unscorable. RH_4 is masked from input but is not a prediction label.
+The immutable manifest rejects altered feature lists, horizons or limits.
+
+## Bounds and CSV behavior
+
+The package caps CSV text at 2 MiB and 10,000 rows. A generated series is at
+most 2,000 rows; event records and generated channel cells have explicit
+limits. Numeric inputs and simulator parameters have finite bounds. No
+filesystem, network, clock, global RNG or process service is used.
+
+CSV text is caller supplied and parsed by the repository `csv-parser`. The
+task validates exact ordered headers, identifiers, steps and numeric ranges.
+The shared parser fills short rows with empty strings and discards extra row
+fields. Since empty sensor cells mean unavailable, the task cannot distinguish
+those row-width cases after parsing and does not claim an exact row-width
+check. The parser's permissive behavior is documented rather than reimplemented.
+
+## Simulator assumptions
+
+The deterministic integer recurrence models coupled-room lag, a 144-step
+triangular outdoor cycle, independent room heat pulses, offsets, bounded
+SplitMix64 noise and missingness. Temperature-dependent outage selection is
+frozen before hidden-value perturbation. It is a fixture for testing task and
+leakage mechanics, not a model of real-building truth or actual sensor failure.
+
+## Development
+
+The source directly depends on the repository `csv-parser` and
+`test-bootstrap` packages using local first-party uv sources. Run the package
+tests and lint through the repository build plan or with those package source
+directories on `PYTHONPATH`.

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import unittest
 
-import sensor_gap_task
 from coding_adventures_test_bootstrap.prng import SplitMix64
 from csv_parser import parse_csv
+
+import sensor_gap_task
 
 
 class PublicApiRegression(unittest.TestCase):
@@ -38,7 +39,7 @@ class PublicApiRegression(unittest.TestCase):
     def test_explicit_generator_config_is_public(self) -> None:
         self.assertTrue(
             isinstance(getattr(sensor_gap_task, "GeneratorConfig", None), type),
-            "GeneratorConfig must require caller-supplied series identity and parameters",
+            "GeneratorConfig requires explicit identity and parameters",
         )
 
     def test_splitter_is_public(self) -> None:
@@ -50,7 +51,7 @@ class PublicApiRegression(unittest.TestCase):
     def test_synthetic_splitter_is_public(self) -> None:
         self.assertTrue(
             callable(getattr(sensor_gap_task, "split_synthetic_fixtures", None)),
-            "split_synthetic_fixtures must validate explicit seed and building holdouts",
+            "split_synthetic_fixtures validates seed and building holdouts",
         )
 
     def test_masker_is_public(self) -> None:
