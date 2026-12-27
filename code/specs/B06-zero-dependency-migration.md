@@ -670,6 +670,12 @@ exception says our code does not reach for them directly outside its tests;
 it says nothing about the transitive graph, which the ordinary allowlist and
 lockfile review cover.
 
+**Approved.** For SafeX v1 (PR #22667) the owner approved two names:
+`regex-automata` (the benchmark baseline, a normal dependency of
+`safex-bench`) and `regex-syntax` (a dev-dependency of `safex-lang` as a test
+oracle; `safex-bench` may also take it as a normal dependency, for
+literal-prefix extraction).
+
 ## Decisions required
 
 These cannot be resolved from inside this spec.
