@@ -1,4 +1,4 @@
-# build-tool: deps=python/test-bootstrap
+# build-tool: deps=python/csv-parser,python/rank-statistics,python/test-bootstrap
 # needs-toolchain: python
 uv venv --quiet --clear
 uv pip install pytest pytest-cov ruff --quiet
