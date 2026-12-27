@@ -43,6 +43,7 @@ from sensor_gap_comparison.uci import (
     _make_gap,
     _nearest_rank,
     _pooled,
+    _paired_record,
     _prediction_map,
     _profile_assignments,
     _real_work,
@@ -176,6 +177,36 @@ class _ReversingTestScorer:
                 1_000_000 + result.p95,
             )
         return result
+
+
+def test_paired_record_uses_absolute_errors_for_every_aggregate() -> None:
+    # Target 10, candidate 9, and simple 11 have equal absolute errors.
+    # Subtracting predictions instead would incorrectly report -2.
+    gaps = tuple(
+        SimpleNamespace(
+            series_id=f"owned-{block}-{length}",
+            start=100 * block + length,
+            length=length,
+            block=block,
+            labels=(10.0,) * length,
+        )
+        for block in range(3)
+        for length in (3, 12, 36)
+    )
+    keys = tuple(
+        (gap.series_id, gap.start, offset)
+        for gap in gaps
+        for offset in range(gap.length)
+    )
+    candidate = {key: 9.0 for key in keys}
+    simple = {key: 11.0 for key in keys}
+
+    record = _paired_record("test", "tanh4", "owned", 7, candidate, simple, gaps)
+
+    assert record.mean_difference == pytest.approx(0.0)
+    assert record.horizon_differences == ((3, 0.0), (12, 0.0), (36, 0.0))
+    assert record.block_differences == ((0, 0.0), (1, 0.0), (2, 0.0))
+    assert record.block_difference_range == (0.0, 0.0)
 
 
 def test_fixed_role_schedule_has_disjoint_gaps_and_expected_horizon_shape() -> None:
