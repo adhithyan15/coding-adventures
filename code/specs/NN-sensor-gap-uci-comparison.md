@@ -71,9 +71,14 @@ For each arm and seed call the existing public `train_candidate` with 256
 cyclic updates, batch size 32, and learning rate 0.01. Do not add a trainer,
 fit on validation or test, retry, select a best seed, or drop a failed seed.
 Restore successful step-256 data-only JSON checkpoints with
-`DenseNetwork.from_checkpoint`. Keep the fixed checkpoint slots 0, 128, 256,
-parity, per-seed costs, and failures. A candidate family is eligible only when
-all three seeds succeed with identical ordered paired keys.
+`DenseNetwork.from_checkpoint`. The 18-fit schedule has a fixed successful
+training MAC total of 13,565,952 (3 arms × 3 seeds × (262,144 linear +
+1,245,184 tanh4)). Capture slots 0, 128, and 256 for every attempt: 54 slots
+maximum and 70,848 encoded bytes maximum. Track numeric parameter payload
+bytes separately from checkpoint JSON and runtime memory. Retain no step
+histories. A proposed local watchdog is 900 seconds and 1 GiB RSS; these are
+unmeasured stopping caps, not measured resource claims. A candidate family is
+eligible only when all three seeds succeed with identical ordered paired keys.
 
 Score with injected `scorer` using one 153-error request per seed. Validation
 keys are real `(series_id,start,offset)` keys and agree across arms. Compute
