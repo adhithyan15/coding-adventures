@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import struct
 import tracemalloc
 import unittest
@@ -55,12 +56,49 @@ class RingBehaviorTests(unittest.TestCase):
     def test_budget_formula_and_one_over_capacity(self) -> None:
         ring = make_ring(4, 9)
         self.assertEqual(ring.capacity, 4)
-        self.assertLessEqual(ring.retained_bytes + ring.export_reservation_bytes, ring.budget_bytes)
+        self.assertLessEqual(
+            ring.retained_bytes + ring.export_reservation_bytes, ring.budget_bytes
+        )
         too_small = 2 * (52 + 4 * (8 + 2)) - 1
         self.assertEqual(ProbeRing(too_small, 9, b"r" * 16, b"p" * 16).capacity, 3)
 
 
 class RejectInvalidTests(unittest.TestCase):
+    def test_seeded_property_stream_matches_independent_list_model(self) -> None:
+        rng = random.Random(84721)
+        ring = make_ring(7, 13)
+        model: list[tuple[int, bytes]] = []
+        for step in range(500):
+            bits = rng.randrange(1 << 13)
+            packed = bits.to_bytes(2, "little")
+            ring.append(step, packed)
+            model.append((step, packed))
+            model = model[-ring.capacity :]
+            self.assertEqual(list(ring.iter_entries()), model)
+            wire = bytearray(ring.retained_bytes)
+            ring.encode_into(wire)
+            self.assertEqual(list(decode(wire).iter_entries()), model)
+
+    def test_decode_type_header_boundaries_and_head_count_controls(self) -> None:
+        with self.assertRaises(ValueError):
+            decode(object())  # type: ignore[arg-type]
+        ring = make_ring()
+        wire = bytearray(ring.retained_bytes)
+        ring.encode_into(wire)
+        for offset, value in [(12, 0), (14, 0), (16, 0xFFFF), (18, 1)]:
+            malformed = bytearray(wire)
+            struct.pack_into("<H", malformed, offset, value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                decode(malformed)
+        with self.assertRaises(ValueError):
+            ProbeRing(100, 3, b"r" * 16, b"p" * 16)
+
+    def test_decode_rejects_noncontiguous_view(self) -> None:
+        ring = make_ring()
+        wire = bytearray(ring.retained_bytes * 2)
+        with self.assertRaises(ValueError):
+            decode(memoryview(wire)[::2])
+
     def test_strict_constructor_values(self) -> None:
         for args in [
             (True, 2, b"r" * 16, b"p" * 16),
@@ -77,14 +115,26 @@ class RejectInvalidTests(unittest.TestCase):
         ring = make_ring()
         ring.append(4, 3)
         prior = bytes(ring._buffer)
-        for step, bitmap in [(True, 1), (4, 2), (-1, 2), (1 << 64, 2), (5, 8), (5, b""), (5, b"\x88")]:
+        for step, bitmap in [
+            (True, 1),
+            (4, 2),
+            (-1, 2),
+            (1 << 64, 2),
+            (5, 8),
+            (5, b""),
+            (5, b"\x88"),
+        ]:
             with self.subTest(step=step, bitmap=bitmap), self.assertRaises(ValueError):
                 ring.append(step, bitmap)
             self.assertEqual(bytes(ring._buffer), prior)
 
     def test_encode_into_requires_exact_writable_contiguous_buffer(self) -> None:
         ring = make_ring()
-        for buffer in [bytearray(ring.retained_bytes - 1), bytearray(ring.retained_bytes + 1), bytes(ring.retained_bytes)]:
+        for buffer in [
+            bytearray(ring.retained_bytes - 1),
+            bytearray(ring.retained_bytes + 1),
+            bytes(ring.retained_bytes),
+        ]:
             with self.subTest(size=len(buffer)), self.assertRaises(ValueError):
                 ring.encode_into(buffer)
 
@@ -108,7 +158,7 @@ class RejectInvalidTests(unittest.TestCase):
                 decode(malformed)
 
     def test_decode_checks_step_order_and_zero_unused_slots(self) -> None:
-        ring = make_ring()
+        ring = make_ring(3)
         ring.append(2, 1)
         ring.append(4, 2)
         wire = bytearray(ring.retained_bytes)
@@ -133,7 +183,9 @@ class BoundedLongStreamTests(unittest.TestCase):
                 ring.append(step, step & 0xFFFF)
             self.assertEqual(id(ring._buffer), owned_id)
             self.assertEqual(len(ring._buffer), size)
-            self.assertLessEqual(ring.retained_bytes + ring.export_reservation_bytes, ring.budget_bytes)
+            self.assertLessEqual(
+                ring.retained_bytes + ring.export_reservation_bytes, ring.budget_bytes
+            )
             self.assertEqual(ring._count, ring.capacity)
 
     def test_peak_python_overhead_measured_separately_from_wire_payload(self) -> None:

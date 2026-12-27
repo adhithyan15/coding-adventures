@@ -39,14 +39,18 @@ def _capacity(budget: int, probes: int) -> int:
 class ProbeRing:
     """Ring of fixed-width step IDs and one packed full-probe bitmap per step."""
 
-    def __init__(self, budget_bytes: int, probe_count: int, run_id: bytes, probe_set_id: bytes) -> None:
+    def __init__(
+        self, budget_bytes: int, probe_count: int, run_id: bytes, probe_set_id: bytes
+    ) -> None:
         budget = _strict_int(budget_bytes, "budget_bytes", 0, _MAX_U32)
         probes = _strict_int(probe_count, "probe_count", 1, _MAX_PROBES)
         run = _identity(run_id, "run_id")
         probe_set = _identity(probe_set_id, "probe_set_id")
         capacity = _capacity(budget, probes)
         if capacity < 1:
-            raise ValueError("budget_bytes cannot hold one entry and export reservation")
+            raise ValueError(
+                "budget_bytes cannot hold one entry and export reservation"
+            )
         self._budget = budget
         self._probes = probes
         self._capacity = capacity
@@ -79,9 +83,19 @@ class ProbeRing:
 
     def _write_header(self) -> None:
         _HEADER.pack_into(
-            self._buffer, 0, _MAGIC, _VERSION, 0, 0, self._budget,
-            self._probes, self._capacity, self._head, self._count,
-            self._run_id, self._probe_set_id,
+            self._buffer,
+            0,
+            _MAGIC,
+            _VERSION,
+            0,
+            0,
+            self._budget,
+            self._probes,
+            self._capacity,
+            self._head,
+            self._count,
+            self._run_id,
+            self._probe_set_id,
         )
 
     def _slot_offset(self, index: int) -> int:
@@ -95,12 +109,16 @@ class ProbeRing:
             if not 0 <= success_bitmap < (1 << self._probes):
                 raise ValueError("success bitmap has bits outside probe_count")
             bitmap = success_bitmap.to_bytes(self._bitmap_width, "little")
-        elif type(success_bitmap) is bytes and len(success_bitmap) == self._bitmap_width:
+        elif (
+            type(success_bitmap) is bytes and len(success_bitmap) == self._bitmap_width
+        ):
             bitmap = success_bitmap
             if self._probes % 8 and bitmap[-1] >> (self._probes % 8):
                 raise ValueError("success bitmap has nonzero unused bits")
         else:
-            raise ValueError("success_bitmap must be an in-range integer or exact-width bytes")
+            raise ValueError(
+                "success_bitmap must be an in-range integer or exact-width bytes"
+            )
         offset = self._slot_offset(self._head)
         struct.pack_into("<Q", self._buffer, offset, step)
         self._buffer[offset + 8 : offset + self._slot_width] = bitmap
@@ -132,7 +150,10 @@ class ProbeRing:
     def encode_into(self, buffer: object) -> int:
         view = memoryview(buffer)
         if view.readonly or not view.c_contiguous or view.nbytes != self._wire_size:
-            raise ValueError(f"buffer must be writable, contiguous, and exactly {self._wire_size} bytes")
+            raise ValueError(
+                f"buffer must be writable, contiguous, and exactly "
+                f"{self._wire_size} bytes"
+            )
         target = view.cast("B")
         target[:] = self._buffer
         return self._wire_size
@@ -148,7 +169,19 @@ def decode(data: bytes | bytearray | memoryview) -> ProbeRing:
         raise ValueError("wire image is truncated or noncontiguous")
     raw = view.cast("B")
     fields = _HEADER.unpack_from(raw)
-    magic, version, flags, reserved, budget, probes, capacity, head, count, run, probe_set = fields
+    (
+        magic,
+        version,
+        flags,
+        reserved,
+        budget,
+        probes,
+        capacity,
+        head,
+        count,
+        run,
+        probe_set,
+    ) = fields
     if magic != _MAGIC or version != _VERSION or flags != 0 or reserved != 0:
         raise ValueError("invalid magic, version, or reserved header field")
     if not 1 <= probes <= _MAX_PROBES or not 1 <= capacity <= _MAX_CAPACITY:

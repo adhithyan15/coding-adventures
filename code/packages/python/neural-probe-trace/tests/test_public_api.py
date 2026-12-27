@@ -16,7 +16,9 @@ def reference_capacity(budget: int, probes: int) -> int:
     )
 
 
-def reference_window(capacity: int, outcomes: list[tuple[int, int]]) -> list[tuple[int, int]]:
+def reference_window(
+    capacity: int, outcomes: list[tuple[int, int]]
+) -> list[tuple[int, int]]:
     """A deliberately simple list model, independent of the packed ring."""
     window: list[tuple[int, bool]] = []
     for step, success in outcomes:
@@ -41,8 +43,17 @@ def reference_encode(
     head = total_appends % capacity
     header = struct.pack(
         "<4sBBHIHHHH16s16s",
-        b"NPRG", 1, 0, 0, budget, probes, capacity, head, count,
-        run_id, probe_set_id,
+        b"NPRG",
+        1,
+        0,
+        0,
+        budget,
+        probes,
+        capacity,
+        head,
+        count,
+        run_id,
+        probe_set_id,
     )
     slots = bytearray()
     physical: list[tuple[int, int] | None] = [None] * capacity
@@ -59,12 +70,24 @@ def reference_encode(
     return header + slots
 
 
-def reference_decode(wire: bytes) -> tuple[int, int, bytes, bytes, list[tuple[int, int]]]:
+def reference_decode(
+    wire: bytes,
+) -> tuple[int, int, bytes, bytes, list[tuple[int, int]]]:
     """Decode the oracle fixture using the wire's physical head mapping."""
     header_size = struct.calcsize("<4sBBHIHHHH16s16s")
-    magic, version, flags, reserved, budget, probes, capacity, head, count, run_id, probe_id = (
-        struct.unpack("<4sBBHIHHHH16s16s", wire[:header_size])
-    )
+    (
+        magic,
+        version,
+        flags,
+        reserved,
+        budget,
+        probes,
+        capacity,
+        head,
+        count,
+        run_id,
+        probe_id,
+    ) = struct.unpack("<4sBBHIHHHH16s16s", wire[:header_size])
     if magic != b"NPRG" or version != 1 or flags or reserved:
         raise ValueError("invalid reference header")
     if capacity != reference_capacity(budget, probes) or (
@@ -89,7 +112,11 @@ def reference_decode(wire: bytes) -> tuple[int, int, bytes, bytes, list[tuple[in
             raise ValueError("zero occupied reference slot")
         entries.append(entry)
     occupied = {(oldest + offset) % capacity for offset in range(count)}
-    if any(entry is not None for index, entry in enumerate(physical) if index not in occupied):
+    if any(
+        entry is not None
+        for index, entry in enumerate(physical)
+        if index not in occupied
+    ):
         raise ValueError("nonzero unused reference slot")
     return budget, probes, run_id, probe_id, entries
 
@@ -143,12 +170,24 @@ class PublicApiTests(unittest.TestCase):
         ring_type = getattr(neural_probe_trace, "ProbeRing", None)
         self.assertIsNotNone(ring_type, "the public ProbeRing API must be exported")
         ring = ring_type(140, 3, b"r" * 16, b"p" * 16)
-        outcomes = [(1, b"\x01"), (2, b"\x02"), (3, b"\x05"), (4, b"\x07"), (5, b"\x04")]
+        outcomes = [
+            (1, b"\x01"),
+            (2, b"\x02"),
+            (3, b"\x05"),
+            (4, b"\x07"),
+            (5, b"\x04"),
+        ]
         capacity = reference_capacity(140, 3)
-        expected = reference_window(capacity, [(step, int.from_bytes(bits, "little")) for step, bits in outcomes])
+        expected = reference_window(
+            capacity,
+            [(step, int.from_bytes(bits, "little")) for step, bits in outcomes],
+        )
         for step, bits in outcomes:
             ring.append(step, bits)
-        self.assertEqual(list(ring.iter_entries()), [(step, bits.to_bytes(1, "little")) for step, bits in expected])
+        self.assertEqual(
+            list(ring.iter_entries()),
+            [(step, bits.to_bytes(1, "little")) for step, bits in expected],
+        )
 
 
 if __name__ == "__main__":
