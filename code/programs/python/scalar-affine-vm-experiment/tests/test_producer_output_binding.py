@@ -1611,6 +1611,13 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
 
             plan, capture, captured = result
             row = next(item for item in plan["source_files"] if item["path"] == dirty_path)
+            self.assertEqual(plan["source_revision"], revision)
+            self.assertEqual(row["sha256"], sha(selected.read_bytes()))
+            self.assertNotEqual(row["sha256"], sha(committed_bytes))
+            self.assertEqual(len(made_cases), 1)
+            self.assertEqual(made_cases[0].setup_count, 1)
+            self.assertEqual(len(captured), 0)
+            self.assertEqual(made_cases[0].invoke_count, 0)
             witness = {
                 "false_admission": "dirty selected bytes reached source planning",
                 "revision": revision,
@@ -1624,6 +1631,8 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
                 "invoke_count": made_cases[0].invoke_count if made_cases else None,
             }
             capture.close()
+            self.assertEqual(made_cases[0].cleanup_count, 1)
+            self.assertFalse(made_cases[0].root.exists())
             witness["cleanup_count"] = made_cases[0].cleanup_count if made_cases else None
             witness["owned_root_after_cleanup"] = made_cases[0].root.exists() if made_cases else None
             self.fail("source-binding denial missing: " + json.dumps(witness, sort_keys=True))
