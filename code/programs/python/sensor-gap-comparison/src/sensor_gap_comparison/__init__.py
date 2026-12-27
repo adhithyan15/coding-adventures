@@ -7,6 +7,8 @@ from typing import Literal
 
 from neural_framework import DenseNetwork
 
+from sensor_gap_comparison.uci import run_uci374_comparison_v1
+
 
 @dataclass(frozen=True, slots=True)
 class SeriesPlan:
@@ -193,4 +195,3 @@ __all__ = [
     "train_candidate",
 ]
 
-from sensor_gap_comparison.uci import run_uci374_comparison_v1
