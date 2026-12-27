@@ -2419,6 +2419,229 @@ raise SystemExit(9)
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_git_locator_is_narrow_and_revalidates_each_result(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-git-locator-") as temporary:
+            root = Path(temporary)
+            selected_git = shutil.which("git")
+            self.assertIsNotNone(selected_git)
+            calls = []
+
+            def locate_git(name):
+                calls.append(name)
+                return selected_git
+
+            observer = _GitSourceObserver(
+                root,
+                time.monotonic() + 5,
+                git_locator=locate_git,
+            )
+            self.assertEqual(calls, ["git"])
+            self.assertTrue(Path(observer.git).is_file())
+            self.assertTrue(Path(observer.git).stat().st_mode & 0o111)
+            self.assertTrue(observer._run(["version"]).startswith(b"git version "))
+
+            for locator, message in (
+                (lambda _name: None, "Git is unavailable"),
+                (lambda _name: str(root / "missing-git"), "Git executable is unavailable"),
+                (lambda _name: str(root), "not regular and executable"),
+            ):
+                with self.subTest(message=message), self.assertRaisesRegex(
+                    UnsupportedControllerBinding, message
+                ):
+                    _GitSourceObserver(root, time.monotonic() + 5, git_locator=locator)
+
+    def test_process_cleanup_is_owned_bounded_and_error_ordered(self):
+        query_error = RuntimeError("query primary control")
+        cleanup_error = RuntimeError("cleanup secondary control")
+        children = []
+        cleaned = []
+
+        def spawn_real_git(*arguments, **keywords):
+            child = subprocess.Popen(*arguments, **keywords)
+            children.append(child)
+            return child
+
+        def cleanup_then_fail(child):
+            cleaned.append(child)
+            _clean_probe_process_group(child)
+            raise cleanup_error
+
+        class QueryFailingSelector:
+            def __init__(self):
+                self.streams = []
+
+            def register(self, stream, _events):
+                self.streams.append(stream)
+
+            def get_map(self):
+                return {index: stream for index, stream in enumerate(self.streams)}
+
+            def select(self, _timeout=None):
+                raise query_error
+
+            def close(self):
+                pass
+
+        class EmptySelector:
+            def register(self, _stream, _events):
+                pass
+
+            def get_map(self):
+                return {}
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-process-cleanup-") as temporary:
+            root = Path(temporary)
+            positive = _GitSourceObserver(
+                root,
+                time.monotonic() + 5,
+                process_factory=spawn_real_git,
+                process_cleanup=lambda child: (cleaned.append(child), _clean_probe_process_group(child)),
+            )
+            self.assertTrue(positive._run(["version"]).startswith(b"git version "))
+            self.assertIs(cleaned[-1], children[-1])
+            self.assertEqual(children[-1].returncode, 0)
+            self.assertTrue(children[-1].stdout.closed and children[-1].stderr.closed)
+
+            primary = _GitSourceObserver(
+                root,
+                time.monotonic() + 5,
+                selector_factory=QueryFailingSelector,
+                process_factory=spawn_real_git,
+                process_cleanup=cleanup_then_fail,
+            )
+            with self.assertRaisesRegex(RuntimeError, "query primary control") as observed:
+                primary._run(["version"])
+            failed_child = children[-1]
+            self.assertIsNot(observed.exception, cleanup_error)
+            self.assertIs(cleaned[-1], failed_child)
+            self.assertEqual(failed_child.returncode, 0)
+            self.assertTrue(failed_child.stdout.closed and failed_child.stderr.closed)
+
+            first_cleanup = _GitSourceObserver(
+                root,
+                time.monotonic() + 5,
+                selector_factory=EmptySelector,
+                process_factory=spawn_real_git,
+                process_cleanup=cleanup_then_fail,
+            )
+            with self.assertRaisesRegex(RuntimeError, "cleanup secondary control"):
+                first_cleanup._run(["version"])
+            cleanup_child = children[-1]
+            self.assertIs(cleaned[-1], cleanup_child)
+            self.assertEqual(cleanup_child.returncode, 0)
+            self.assertTrue(cleanup_child.stdout.closed and cleanup_child.stderr.closed)
+
+    def test_owned_pipe_close_errors_attempt_both_streams_and_keep_first(self):
+        close_errors = (RuntimeError("stdout close control"), RuntimeError("stderr close control"))
+        children = []
+
+        class CloseFailingPipe:
+            def __init__(self, stream, error):
+                self.stream = stream
+                self.error = error
+                self.close_calls = 0
+
+            @property
+            def closed(self):
+                return self.stream.closed
+
+            def fileno(self):
+                return self.stream.fileno()
+
+            def close(self):
+                self.close_calls += 1
+                self.stream.close()
+                raise self.error
+
+        class EmptySelector:
+            def register(self, _stream, _events):
+                pass
+
+            def get_map(self):
+                return {}
+
+            def close(self):
+                pass
+
+        def spawn_wrapped_child(*arguments, **keywords):
+            child = subprocess.Popen(*arguments, **keywords)
+            child.stdout = CloseFailingPipe(child.stdout, close_errors[0])
+            child.stderr = CloseFailingPipe(child.stderr, close_errors[1])
+            children.append(child)
+            return child
+
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-pipe-errors-") as temporary:
+            observer = _GitSourceObserver(
+                Path(temporary),
+                time.monotonic() + 5,
+                selector_factory=EmptySelector,
+                process_factory=spawn_wrapped_child,
+                process_cleanup=_clean_probe_process_group,
+            )
+            with self.assertRaisesRegex(RuntimeError, "stdout close control") as observed:
+                observer._run(["version"])
+            self.assertIs(observed.exception, close_errors[0])
+            self.assertEqual(children[0].returncode, 0)
+            self.assertEqual(children[0].stdout.close_calls, 1)
+            self.assertEqual(children[0].stderr.close_calls, 1)
+            self.assertTrue(children[0].stdout.closed and children[0].stderr.closed)
+
+    def test_injected_monotonic_clock_bounds_selector_and_post_cleanup_paths(self):
+        class Clock:
+            def __init__(self):
+                self.expired = False
+                self.calls = 0
+
+            def __call__(self):
+                self.calls += 1
+                return 2.0 if self.expired or self.calls > 1 else 0.0
+
+        class ExpireOnCloseSelector:
+            def __init__(self, clock):
+                self.inner = selectors.DefaultSelector()
+                self.clock = clock
+
+            def register(self, *arguments, **keywords):
+                return self.inner.register(*arguments, **keywords)
+
+            def unregister(self, *arguments, **keywords):
+                return self.inner.unregister(*arguments, **keywords)
+
+            def get_map(self):
+                return self.inner.get_map()
+
+            def select(self, timeout=None):
+                return self.inner.select(timeout)
+
+            def close(self):
+                self.inner.close()
+                self.clock.expired = True
+
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-clock-") as temporary:
+            root = Path(temporary)
+            early_expiry = Clock()
+            with self.assertRaisesRegex(SourceBindingError, "command deadline exceeded"):
+                _GitSourceObserver(
+                    root,
+                    100.0,
+                    monotonic=early_expiry,
+                )._run(["version"])
+            self.assertGreaterEqual(early_expiry.calls, 2)
+
+            after_cleanup = Clock()
+            observer = _GitSourceObserver(
+                root,
+                100.0,
+                selector_factory=lambda: ExpireOnCloseSelector(after_cleanup),
+                monotonic=after_cleanup,
+            )
+            with self.assertRaisesRegex(SourceBindingError, "command deadline exceeded"):
+                observer._run(["version"])
+            self.assertTrue(after_cleanup.expired)
+
     def test_git_spawn_and_nonzero_controls_refuse_without_fallback(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-git-errors-") as temporary:
             root = Path(temporary)
