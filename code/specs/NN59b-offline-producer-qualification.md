@@ -343,6 +343,11 @@ installed examples and existing inference controls remain green. This change
 validates compiler projection only; it changes no compilation or VM semantics
 and adds no forward-scoring requirement.
 
+Require at least 95% changed-implementation line and branch coverage with zero
+exclusions, appropriate mutation/property controls, package BUILD, Ruff and
+policy checks. Existing lifecycle/descriptor models do not prove this
+projection; record applicability and all model/runtime/proof gaps separately.
+
 ## Installed CLI three-input bindings (LOCAL #21367)
 
 Train and resume additionally accept exactly `--dataset-file`, `--config-file`,
