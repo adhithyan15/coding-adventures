@@ -1,0 +1,50 @@
+{
+  "acquired_utc": "2026-12-27",
+  "authors": [
+    "Luigi Federico Menabrea"
+  ],
+  "bytes": 190520,
+  "edition": "Scientific Memoirs, volume III, article XXIX",
+  "kind": "paper-source",
+  "local_path": "cas/objects/sha256/b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+  "name": "menabrea-lovelace-1843-analytical-engine",
+  "parent_ocr": {
+    "bytes": 1781274,
+    "end_byte": 1771265,
+    "sha256": "d633c2462f1a7fc282035b2b338b112a2307abc6acf22aaaca574f851d1a441a",
+    "start_byte": 1580745
+  },
+  "printed_pages": [
+    666,
+    731
+  ],
+  "publisher": "Richard and John E. Taylor (London)",
+  "rights": {
+    "basis": "London 1843 printing. The original work and historic typesetting are past their applicable U.S. and UK terms. The object is a literal slice of the automated OCR of that printing.",
+    "guidance": [
+      "https://guides.library.cornell.edu/copyright/publicdomain",
+      "https://www.gov.uk/copyright/how-long-copyright-lasts"
+    ],
+    "status": "public-domain-original-edition",
+    "territories_reviewed": [
+      "US",
+      "UK"
+    ]
+  },
+  "scan_pdf": {
+    "bytes": 43458638,
+    "sha256": "def6779b49223fad0e0b8a1cbac2a128287897662f893ea83695d6285d637c0f",
+    "url": "https://archive.org/download/india.history.resource.53369/53369.pdf"
+  },
+  "scan_pdf_pages": [
+    693,
+    760
+  ],
+  "sha256": "b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+  "short": "b6bc1c60bee0d452",
+  "source_url": "https://archive.org/download/india.history.resource.53369/53369_djvu.txt",
+  "title": "Sketch of the Analytical Engine Invented by Charles Babbage, Esq.",
+  "transformation": "Exact contiguous byte slice. No OCR corrections or line-ending normalization.",
+  "translator_and_notes": "Ada Lovelace",
+  "year": 1843
+}

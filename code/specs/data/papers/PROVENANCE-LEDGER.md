@@ -80,3 +80,7 @@ span required by a multi-span claim. To update the dictionary or rulebook,
 edit the claim records under `claims/` and rerun `render_adj.py` without
 `--check`. Extend an excerpt with relevant context if its text occurs
 more than once in the snapshot.
+
+## Public-domain source pilot
+
+The 1843 Analytical Engine article has its own [source record](cas/sources/b6bc1c60bee0d452.json) and [three page-checked claims](claims/1843-analytical-engine.json). The verifier checks the pilot's explicit span digests and offsets. The totals above describe Turing's paper.

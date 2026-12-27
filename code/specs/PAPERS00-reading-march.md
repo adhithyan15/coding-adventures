@@ -83,6 +83,9 @@ confirm 26 answers and all 38 pins. Verification covers the exact text
 and proof steps. The editorial review establishes what those excerpts
 support and which conclusions are historical interpretation.
 
+The [source archive and publication spec](PAPERS00-source-cas.md) covers
+acquisition, byte anchors and rights-reviewed export.
+
 ## Execution order
 
 1. This spec PR (spec plus learning-track scaffolding).

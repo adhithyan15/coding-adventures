@@ -1,0 +1,56 @@
+{
+  "claims": [
+    {
+      "id": "ae1843-mill-and-variables",
+      "quotes": [
+        "Thus the mill is that portion of the machine \nwhich works, and the columns of Variables constitute that where \nthe results are represented and arranged."
+      ],
+      "section": 1,
+      "statement": "Menabrea describes the mill as the working part of the engine and the columns of variables as the places where results are represented.",
+      "printed_page": 677,
+      "scan_pdf_page": 704,
+      "anchors": [
+        {
+          "start_byte": 28514,
+          "end_byte": 28666,
+          "span_sha256": "5e2597624bfc5a2e43d69376937a37e9884e1d6b391b57e00cfa77012a78cf10"
+        }
+      ]
+    },
+    {
+      "id": "ae1843-jacquard-analogy",
+      "quotes": [
+        "Engine weaves algebraical patierns just as the Jacquard-loom weaves \nflowers and leaves."
+      ],
+      "section": 2,
+      "statement": "Lovelace compares the Analytical Engine’s symbolic operations with the patterns produced by a Jacquard loom.",
+      "printed_page": 696,
+      "scan_pdf_page": 723,
+      "anchors": [
+        {
+          "start_byte": 82852,
+          "end_byte": 82940,
+          "span_sha256": "b3f20ffa184f3cfcfda59e534bb25c259d667df036edba2f6f5fd39e8f74c21b"
+        }
+      ]
+    },
+    {
+      "id": "ae1843-lovelace-origination",
+      "quotes": [
+        "It can do whatever we know how to order it to perform."
+      ],
+      "section": 2,
+      "statement": "In Note G, Lovelace says that the engine can carry out operations we know how to order it to perform.",
+      "printed_page": 722,
+      "scan_pdf_page": 749,
+      "anchors": [
+        {
+          "start_byte": 164880,
+          "end_byte": 164934,
+          "span_sha256": "88c4a4d714758dab57c94f93bb36808e5136b2a71c9119512af557854f64c122"
+        }
+      ]
+    }
+  ],
+  "source": "b6bc1c60bee0d452"
+}

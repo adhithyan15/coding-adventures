@@ -1,1 +1,17 @@
-{"_doc": "Papers CAS registry. Sources are paper blobs addressed by sha256[:16]; claims resolve verbatim quotes to byte spans in the blob (see verify_claims.py). Full hashes in each paper's .provenance.json.", "sources": {"b1ecc7cc245d35ba": {"bytes": 73522, "local_path": "1936-01-turing-computable-numbers.txt", "name": "turing-1936-computable-numbers", "sha256": "b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad"}}}
+{
+  "_doc": "Papers CAS registry. Sources are paper blobs addressed by sha256[:16]; claims resolve verbatim quotes to byte spans in the blob (see verify_claims.py). Full hashes in each paper's .provenance.json.",
+  "sources": {
+    "b1ecc7cc245d35ba": {
+      "bytes": 73522,
+      "local_path": "1936-01-turing-computable-numbers.txt",
+      "name": "turing-1936-computable-numbers",
+      "sha256": "b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad"
+    },
+    "b6bc1c60bee0d452": {
+      "bytes": 190520,
+      "local_path": "cas/objects/sha256/b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27",
+      "name": "menabrea-lovelace-1843-analytical-engine",
+      "sha256": "b6bc1c60bee0d45225f46afb3cfe33953ad1af3ca23b95458ea50186742ecb27"
+    }
+  }
+}

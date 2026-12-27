@@ -2,7 +2,8 @@
 
 Usage: python3 code/specs/data/papers/verify_claims.py
 Checks: source blob sha256 matches the registry; every quote resolves
-verbatim at a unique byte offset. Prints ledger rows with span hashes.
+verbatim at a unique byte offset; recorded anchors match the resolved spans.
+Prints ledger rows with span hashes.
 Exit nonzero on any failure. Stdlib only.
 """
 
@@ -53,8 +54,15 @@ def main() -> int:
             return 1
         print(f"blob {claims['source']}: sha256 OK ({len(blob)} bytes)")
         for claim in claims["claims"]:
+            anchors = claim.get("anchors")
+            if "anchors" in claim and (
+                not isinstance(anchors, list) or len(anchors) != len(claim["quotes"])
+            ):
+                print(f"  FAIL {claim['id']}: expected one anchor per quote")
+                failures += 1
+                continue
             ok = 0
-            for quote in claim["quotes"]:
+            for index, quote in enumerate(claim["quotes"]):
                 try:
                     start = unique_quote_offset(blob, quote)
                 except ValueError as error:
@@ -63,6 +71,14 @@ def main() -> int:
                     continue
                 end = start + len(quote.encode("utf-8"))
                 span_hash = sha256_hex(blob[start:end])
+                if anchors is not None and anchors[index] != {
+                    "start_byte": start,
+                    "end_byte": end,
+                    "span_sha256": span_hash,
+                }:
+                    print(f"  FAIL {claim['id']}: anchor {index + 1} does not match")
+                    failures += 1
+                    continue
                 total_spans += 1
                 ok += 1
                 print(f"  ok {claim['id']} [{start}:{end}] sha256:{span_hash[:16]}")
