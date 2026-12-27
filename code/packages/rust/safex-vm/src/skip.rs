@@ -250,6 +250,45 @@ impl StartSkip {
     }
 }
 
+/// Every route to a consuming instruction or Match must first pass a
+/// start-of-text assertion. Other zero-width tests may refuse more routes;
+/// ignoring their conditions only makes this analysis more conservative.
+/// Each instruction is inspected once; the walk is bounded by program size.
+pub(crate) fn requires_text_start(program: &Program) -> bool {
+    use crate::program::Assertion;
+    let mut seen = vec![false; program.insts.len()];
+    let mut open = vec![0_usize];
+    let mut found_start = false;
+    while let Some(pc) = open.pop() {
+        let Some(visited) = seen.get_mut(pc) else {
+            return false;
+        };
+        if std::mem::replace(visited, true) {
+            continue;
+        }
+        match program.insts[pc] {
+            Inst::Assert(Assertion::StartOfText) => found_start = true,
+            Inst::Jmp(target) => open.push(target),
+            Inst::Split(a, b) => {
+                open.push(a);
+                open.push(b);
+            }
+            Inst::Save(_) | Inst::Assert(_) => open.push(pc + 1),
+            Inst::Look(index) => open.push(program.looks[index].exit),
+            Inst::Char(_)
+            | Inst::Class(_)
+            | Inst::Switch(_)
+            | Inst::Scan(_)
+            | Inst::EqualText(..)
+            | Inst::Oblige(..)
+            | Inst::Match => return false,
+            #[cfg(test)]
+            Inst::RecallStart => return false,
+        }
+    }
+    found_start
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
