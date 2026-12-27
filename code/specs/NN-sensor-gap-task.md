@@ -132,9 +132,16 @@ offset is in [-5,000, 5,000] milli-degrees; each humidity offset is in
 milli-degrees; pulse magnitude is in [-10,000, 10,000] milli-degrees; pulse
 duration is in [1, 36] steps; and optional outage threshold is in
 [-50,000, 60,000] milli-degrees. Reject violations before materializing rows
-or event expansions. Parameter vectors must have exactly nine values for
-each offset kind and event lists must fit the event cap. CSV text is supplied by
-the caller and parsed with the repository `csv-parser`; this task validates its
+or event expansions. Event `start_step` is in [0, 1999]; a duration may extend
+beyond the configured series and is clipped at its row boundary. This finite
+index domain also bounds canonical source-identity serialization. Parameter
+vectors must have exactly nine values for each offset kind and event lists must
+fit the event cap. A generated series has at most 36,000 missingness entries
+(2,000 rows × 18 channels); validate that tuple bound before sorting or
+serializing it. CSV text is supplied by the caller and parsed with the
+repository `csv-parser`; reject a character count over 2,097,152 before UTF-8
+encoding, then validate the encoded-byte bound and exact header. This task
+validates its
 own exact header, finite numeric values, units, required identity cells, and
 row/byte bounds. The shared parser fills short rows with empty strings and
 discards extra fields. Because empty channel cells are valid unavailable
