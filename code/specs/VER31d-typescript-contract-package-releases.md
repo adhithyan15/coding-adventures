@@ -201,7 +201,7 @@ that set — and an independent observer agrees.*
 | 0, container | network none, read-only root, every Linux capability dropped, a generated seccomp profile | outer wall |
 | 1, enforcement | a launcher built on `capability-os-sandbox` applies Landlock and a seccomp filter, then `exec`s `node`; the filter's allowlist is a versioned **Node baseline** (`rcg-baseline-node-1`) plus the declared capabilities | the kernel kills any other system call |
 | 2, Node permissions | `node --permission`, with `--allow-fs-read` granting exactly the package's built files and its test fixtures | a second, independent refusal inside Node; never trusted alone |
-| Observer | the parent runs the child under `strace -f` and classifies every system call after the arming marker | must agree with the enforcement rings |
+| Observer | a trusted parent runs the child under `strace -f` and classifies attempted operations and their resources, starting before candidate or dependency initialization | must agree with the enforcement rings |
 
 Feasibility observed on 2026-12-26 (Node v22.24.0, Linux): `node --permission` refuses an
 undeclared file read with `ERR_ACCESS_DENIED` and allows it with `--allow-fs-read=<file>`, and
@@ -209,17 +209,21 @@ undeclared file read with `ERR_ACCESS_DENIED` and allows it with `--allow-fs-rea
 
 ### 5.2 Arming
 
-Ring 1 cannot be armed halfway through a Node process without native code, so the filter covers
-the whole run and the Node baseline must justify every system call Node makes at start-up (loader,
-V8 threads, JIT memory). To keep the baseline small, the run uses `--jitless` and loads every
-module before the first library call; the harness then writes the VER08b marker, and the observer
-holds every system call after it to the declared set alone. Each entry of the Node baseline carries
-a written justification, as VER08b requires, and the baseline is never shared with another lane.
+Ring 1 covers the whole process and the run uses `--jitless` to keep the Node
+baseline small. Only trusted runtime and harness setup may run before the
+observer's trusted arming boundary. Arm before any candidate package or
+shipped dependency is loaded or initialized, so a module's top-level code
+is covered. The verifier checks that boundary and the continuous observation
+of candidate execution. An unknown boundary or unobserved initialization
+leaves qualification incomplete. Every Node baseline grant has a written
+justification and a scope for the operations and resources it permits.
 
 ### 5.3 What counts as unexpected
 
-After the marker, the observer reports attempts outside the declared capability
-set or justified Node baseline. Record the violation code and the minimum
+The observer checks attempted operations and resource identities against the
+declared capabilities and scoped Node baseline, starting at the trusted
+boundary. Unresolved observations leave qualification incomplete. Record the
+violation code and the minimum
 operation details needed to check it. Environment reads from `process.env`
 do not require a system call. Start Node with an explicitly scoped environment
 and require separate, independently checked evidence for the environment
@@ -230,8 +234,9 @@ access rule. A syscall trace alone leaves that check unrun.
 Run a deliberate violation for each category covered by the policy. A file,
 network, process or write violation must be refused by ring 1 and reported
 by the observer. An environment access control must fail under the independent
-check specified for that surface. Missing observations leave the corresponding
-check unrun and block qualification.
+check specified for that surface. Include a control at module initialization
+and require the same recorded refusal. Missing observations leave the
+corresponding check unrun and block qualification.
 
 ### 5.5 Platforms
 
@@ -254,8 +259,10 @@ Each step is its own pull request, with tests and at least one negative control.
 6. **Gate changes.** Implement §4.1–§4.4 in `release_gate.py`, including the
    independent VER35d handoff. A dry run must demonstrate the complete floor
    on the actual `directed-graph` candidate and refuse each planted gap.
-7. **Owner step:** first publication by hand (VER31 §9.3), after the `@coding-adventures` npm
-   organization exists. **Nothing is published without the owner.**
+7. **Owner step.** After the publishing route in Q4 is adopted, the owner
+   verifies the signed tag, publishable gate result and exact attested tarball
+   before first publication under [VER31 §9.3](VER31-tiered-release-standard.md#93-trusted-publishing-and-the-first-version).
+   The owner publishes the first version and sets up trusted publishing for later releases.
 8. **Dependents move to contracts** (§3.1), batch by batch, with the fan-out acceptance check in
    place before the first batch.
 9. Repeat 2–6 for `state-machine`, closing its open contract rows first; then `cli-builder`
