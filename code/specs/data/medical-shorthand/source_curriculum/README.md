@@ -60,10 +60,12 @@ are needed for this experiment.
 ## Hybrid artifact publication
 
 This is the code-only split of PR #22124. Full corpora, numeric checkpoints,
-predictions and captured case epochs are prepared for separate Hugging Face
-dataset publication. No remote revision is claimed available by this code PR.
-Historical measurements and exact payloads remain preserved on the original
-PR branch; immutable revision/checksum manifests arrive in a separate change.
+predictions and captured case epochs are published in the Hugging Face dataset
+`adhithyan15/medical-byte-reader-evidence` at immutable revision
+`7acc4845ec37b6572f63a08d46add9c660e16250`, archive SHA256
+`a83c14386aeba9fd744b654afe3eca1e3a9c07d1c5e2586882f1cce55a3855c7`.
+Historical measurements and exact payloads also remain on the original PR branch.
+The separate artifact-reference PR records the complete publication receipt.
 Standard CI does not download research data or install numerical dependencies.
 Use the explicit local qualification commands above in an already provisioned
 research environment. Code tests generate bounded temporary fixtures instead
