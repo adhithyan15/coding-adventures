@@ -9,11 +9,10 @@ package release authorization. Type checking and bindings follow in VER-P007.
 
 ## Parser architecture and consumption contract
 
-> **Amended by [VER04za](VER04za-warrant-generated-parsers.md) (draft):** the lexer and parser
-> are to be generated from `warrant.tokens`/`warrant.grammar` in every language; the
-> hand-written parsers this section describes become differential oracles until VER04za §6
-> passes, then are removed. The budgets, ceilings and closed error model below stay normative
-> for the generated parser.
+> The [VER04za draft](VER04za-warrant-generated-parsers.md) specifies the
+> migration to a generated lexer and parser. Its comparison gate uses this
+> parser as the reference, including the budgets, ceilings and closed error
+> model below.
 
 The parser operates directly on the `&[LayoutToken]` sequence emitted by
 `layout::capture_layout`, which in turn operates on an admitted `SourceDocument`.

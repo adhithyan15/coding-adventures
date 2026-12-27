@@ -3,9 +3,11 @@
 Parent: [VER04 §5, §11](VER04-warrant-language.md), [VER04c](VER04c-guarded-warrant-parser.md),
 [VER04g](VER04g-typescript-warrant-compiler.md), [VER04j §10](VER04j-warrant-v1-extensions.md).
 
-Status: draft. Owner direction (2026-12-26): "its TypeScript parser must parse all .warrant
-files; the lexer and parser are generated from the tokens and grammar files, compiled ahead of
-time into Rust and TypeScript, and bundled."
+Status: draft for the grammar-generated Warrant front end. The owner's
+direction is to generate and bundle the lexer and parser ahead of time in
+Rust and TypeScript from the same tokens and grammar. The TypeScript front
+end covers every Warrant document admitted by its lane, including the
+contract surface in [VER37 §3](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#3-the-warrant-surface-for-defining-interfaces).
 
 ## 1. The problem
 
@@ -24,12 +26,12 @@ Measured on 2026-12-26 at `2698f60083`. VER04 contradicts itself here:
   parser. VER04c and VER04g then specify hand-written recursive-descent parsers, because the
   shared generic parser could not meet the guard requirements.
 
-What actually happened is that the grammar was frozen at P006a. VER04j, k, w and y extended
-`parser.rs` instead of the grammar (VER04w: "a grammar change is a four-lane change"). The grammar
-therefore does not describe:
+The grammar gained v1 header and literal tokens and the profile header after
+P006a. Later bodies and admission rules primarily landed in `parser.rs`.
+The remaining grammar work includes these surfaces:
 
 - `record`, `variant`, tuples, projection and patterns;
-- `vectors`, `Text`, `ensures`, `inout`;
+- `vectors`, `Text`, operation-level `ensures`, `inout`;
 - `Bits<N>`, `machine`, `refines`;
 - the algorithm-profile refusals.
 
@@ -40,8 +42,10 @@ text. And grammar-tools emits grammar *data*, never parser code.
 
 ## 2. Decision
 
-1. `warrant.tokens` and `warrant.grammar` describe the whole language VER04 to VER04z define.
-   They are the single source of syntax.
+1. `warrant.tokens` and `warrant.grammar` are the single source of syntax for
+   the supported document versions and profiles. Add later syntax in its own
+   language slices, including [VER04aa external names](VER04aa-warrant-external-names.md)
+   with version admission and roster conformance under that spec.
 2. The lexer and parser in every language are **generated code**, emitted ahead of time by
    grammar-tools from those two files. The output is committed and bundled, and is not
    interpreted at run time. CI regenerates the output and fails on any byte difference.
@@ -133,13 +137,12 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
   feature. Grammars that do not opt in are unaffected. For a grammar that opts into a typed AST,
   the parser backend refuses an unknown or missing annotation rather than dropping it.
   Annotations are identifiers from a closed set, and they are never spliced into the generated
-  code as code. The
-  emitted parser builds the same typed `WarrantFile`/`Expression` structures the hand-written
-  parser does today, so its roughly 120 dependent test files keep working.
+  code as code. The emitted parser builds the same typed `WarrantFile` and
+  `Expression` structures the hand-written parser produces for existing callers.
 
 ## 4. Grammar completeness
 
-A `warrant-syntax-v2` corpus (required by VER04j §10.1, never created) holds:
+A `warrant-syntax-v2` corpus, called for by [VER04j §10.1](VER04j-warrant-v1-extensions.md#101-syntax-corpus), holds:
 
 - one accepted case per construct;
 - one refused case per refusal kind;
@@ -150,19 +153,24 @@ but the Rust parser refuses must be refused by the validation pass.
 
 ## 5. Delivery
 
-1. This spec, plus amendments to VER04 §11, VER04c and VER04g. Each amendment names this spec.
-2. Grammar and tokens extended to all of v1, construct by construct, with the v2 corpus. The
-   generic parser's verdicts are measured after each step, but no consumer depends on it.
-3. The grammar-tools Rust backend: per-rule code generation, the LL(k) check, budget counters,
-   annotations and closed errors. This is the riskiest step.
-4. The TypeScript backend, generated from the same grammar, emitted and tested next to the
-   hand-written parsers. **No consumer is switched yet.**
-5. The shared validation pass. Every check runs in linear or O(n log n) time: duplicate names
+1. Land the design and links from VER04 §11, VER04c and VER04g.
+2. Extend the grammar and tokens construct by construct with the v2 syntax
+   corpus. Use the directed-graph contract as the first TypeScript pilot under
+   [VER37 W1–W3](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#11-small-slices-in-order).
+   Refresh the corpus baselines at the start of this work and retain the
+   existing syntax and layout compatibility fixtures.
+3. Implement per-rule code generation, the LL(k) check, budget counters,
+   annotations and closed errors. Emit the TypeScript pilot from the shared
+   grammar beside the current front ends. The Rust emitter can proceed on
+   the shared generator and acceptance cases.
+4. Implement the validation pass for each lane against its typed AST. Each
+   check runs in linear or O(n log n) time. Duplicate names
    are found by sorting or hashing, never pairwise. Digit-length limits are applied before any
    numeric conversion, and any recursion is bounded by `max_depth`.
-6. The differential gate (§6).
-7. Only after §6 passes: callers switch over, including the bundles in `warrant-compiler` and
-   `test-bootstrap`. Then the hand-written parsers are removed and the lessons are recorded.
+5. Run the differential gate (§6) for each consumer's supported entry points.
+6. Once the relevant §6 checks pass, switch callers over, including the
+   bundles in `warrant-compiler` and `test-bootstrap`. Remove the hand-written
+   parsers after their callers have migrated and record the lessons.
 
 ## 6. Acceptance
 
