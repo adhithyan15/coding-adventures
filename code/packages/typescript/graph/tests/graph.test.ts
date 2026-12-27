@@ -586,6 +586,64 @@ describe("minimum spanning tree", () => {
   }
 });
 
+describe("finite nonnegative weight domain", () => {
+  // Independent contract model: a portable weight is a finite number >= 0.
+  const modelAccepts = (value: unknown): boolean =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+  for (const repr of representations) {
+    for (const invalid of [-1, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NaN, "bad"] as const) {
+      it(`rejects ${String(invalid)} atomically at insertion for ${repr}`, () => {
+        const graph = new Graph<string>(repr);
+        graph.addNode("kept", { role: "existing" });
+        const before = {
+          nodes: [...graph.nodes()], edges: graph.edges(),
+          nodeProperties: graph.nodeProperties("kept"), graphProperties: graph.graphProperties(),
+        };
+        assert.equal(modelAccepts(invalid), false);
+        assert.throws(() => graph.addEdge("new-left", "new-right", invalid as number));
+        assert.deepEqual({
+          nodes: [...graph.nodes()], edges: graph.edges(),
+          nodeProperties: graph.nodeProperties("kept"), graphProperties: graph.graphProperties(),
+        }, before);
+      });
+
+      it(`rejects ${String(invalid)} atomically at property update for ${repr}`, () => {
+        const graph = new Graph<string>(repr);
+        graph.addEdge("A", "B", 2, { color: "blue" });
+        const snapshot = () => ({
+          size: graph.size,
+          nodes: [...graph.nodes()],
+          edges: graph.edges(),
+          graphProperties: graph.graphProperties(),
+          nodeProperties: [...graph.nodes()].map((node) => [node, graph.nodeProperties(node)]),
+          edgeProperties: graph.edges().map(([left, right]) => [left, right, graph.edgeProperties(left, right)]),
+        });
+        const before = snapshot();
+        assert.equal(modelAccepts(invalid), false);
+        assert.throws(() => graph.setEdgeProperty("A", "B", "weight", invalid as number));
+        assert.deepEqual(snapshot(), before);
+      });
+    }
+
+    it(`accepts zero and largest finite weight for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      assert.equal(modelAccepts(0), true);
+      assert.equal(modelAccepts(Number.MAX_VALUE), true);
+      graph.addEdge("A", "B", 0);
+      assert.equal(graph.edgeWeight("A", "B"), 0);
+      graph.setEdgeProperty("A", "B", "weight", Number.MAX_VALUE);
+      assert.equal(graph.edgeWeight("A", "B"), Number.MAX_VALUE);
+      assert.equal(graph.edgeProperties("B", "A").weight, Number.MAX_VALUE);
+    });
+
+    it(`checks missing edge before invalid weight type for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      assert.throws(() => graph.setEdgeProperty("A", "B", "weight", "bad"), /Edge not found/);
+    });
+  }
+});
+
 describe("edge cases", () => {
   for (const repr of representations) {
     it(`reports missing edge and node queries for ${repr}`, () => {

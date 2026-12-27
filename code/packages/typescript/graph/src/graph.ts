@@ -443,6 +443,9 @@ export class Graph<T> {
     if (typeof weight !== "number" || Number.isNaN(weight)) {
       throw new Error("Edge weight must be a number");
     }
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new Error("Edge weight must be finite and nonnegative");
+    }
   }
 
   private setEdgeWeight(left: T, right: T, weight: number): void {

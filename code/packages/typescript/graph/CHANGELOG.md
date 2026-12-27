@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject negative and non-finite edge weights atomically on insertion and canonical weight updates.
+
 - Use the public disjoint-set package for Kruskal cycle checks.
 
 - Added graph, node, and edge property bags with canonical `weight` edge metadata.
