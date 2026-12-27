@@ -825,13 +825,13 @@ def _parse_uci374_indoor_rows(
         raise ValueError("UCI CSV header does not match the exact 29-column source")
     if row_limit == _UCI_PROFILE_ROWS and len(parsed) != _UCI_SOURCE_DATA_ROWS:
         raise ValueError("UCI CSV must contain exactly 19,735 source data rows")
-    if row_limit < _UCI_PROFILE_ROWS and len(parsed) != row_limit:
-        raise ValueError("owned UCI parser fixture must match its requested row limit")
+    if len(parsed) < row_limit:
+        raise ValueError("UCI CSV has fewer rows than the requested profile prefix")
 
     expected_first = datetime.strptime(_UCI_FIRST_TIMESTAMP, "%Y-%m-%d %H:%M:%S")
     rows: list[SensorRow] = []
     numeric_columns = _UCI_HEADER[1:]
-    for step, item in enumerate(parsed[:row_limit]):
+    for step, item in enumerate(parsed):
         timestamp = item["date"]
         if _UCI_DATE_PATTERN.fullmatch(timestamp) is None:
             raise ValueError("UCI timestamps must use YYYY-MM-DD HH:MM:SS")
@@ -851,6 +851,12 @@ def _parse_uci374_indoor_rows(
             number = float(cell)
             if not math.isfinite(number):
                 raise ValueError(f"{column} must contain a finite decimal value")
+            if column in TEMPERATURE_CHANNELS and not -50.0 <= number <= 60.0:
+                raise ValueError(f"{column} must be in degrees Celsius [-50, 60]")
+            if column in HUMIDITY_CHANNELS and not 0.0 <= number <= 100.0:
+                raise ValueError(
+                    f"{column} must be in percent relative humidity [0, 100]"
+                )
             values[column] = number
         temperatures = tuple(
             None if room == 6 else values[f"T{room}"] for room in range(1, 10)
@@ -858,7 +864,8 @@ def _parse_uci374_indoor_rows(
         humidities = tuple(
             None if room == 6 else values[f"RH_{room}"] for room in range(1, 10)
         )
-        rows.append(SensorRow("uci374-indoor-v1", step, temperatures, humidities))
+        if step < row_limit:
+            rows.append(SensorRow("uci374-indoor-v1", step, temperatures, humidities))
     return tuple(rows)
 
 
