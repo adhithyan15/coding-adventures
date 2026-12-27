@@ -398,3 +398,9 @@ checks can be inlined, while equality's progress-map accounting stays separate.
 These execution changes preserve the order and amount of charges, thread
 priority and typed budget errors. H1 throughput evidence is measured separately
 in the benchmark harness; the functional tests contain no timing gate.
+
+Iteration defers a small prefix of provisional dead-state marks. When a greedy
+candidate extends promptly, that prefix is discarded without constructing hash
+tables. One buffer is reserved lazily and charged by its full retained capacity;
+tight budgets use direct recording. Overflow and search completion flush marks
+in visit order. Only committed dead states can prune subsequent searches.

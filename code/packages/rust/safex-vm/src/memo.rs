@@ -53,6 +53,12 @@
 //!
 //! ## Memory
 //!
+//! A lazily allocated buffer holds up to sixteen provisional state/offset
+//! pairs. Most are invalidated by a longer candidate before any table is
+//! needed. Its full retained capacity shares the memo's budget. Overflow
+//! flushes in visit order and uses direct recording until the next extension;
+//! commit flushes any remaining prefix before making marks permanent.
+//!
 //! A mark is one bit, in a word that covers one instruction at 64 consecutive
 //! offsets; words are kept in a table per block of 64 offsets, so that marks
 //! behind the next search can be dropped a block at a time. Each table entry
@@ -85,6 +91,13 @@ const TABLE_BYTES: u64 = 128;
 /// capacity, not its length: a queue keeps its buffer when entries leave), with
 /// the same headroom.
 const SLOT_BYTES: u64 = 3 * size_of::<Words>() as u64;
+
+/// A small prefix is enough to avoid building tables for the provisional
+/// states that a nearby, longer match will immediately invalidate. This one
+/// buffer is reserved once and never grows; a long tail uses direct marks.
+const STAGED: usize = 16;
+const STAGED_BYTES: u64 = (STAGED * size_of::<(u32, usize)>()) as u64;
+const MIN_MARK_BYTES: u64 = SLOT_BYTES + TABLE_BYTES + WORD_BYTES;
 
 /// How the memo behaves. Iteration uses [`Rule::Sound`]; the other values
 /// exist so that tests can compare against none, and against broken ones.
@@ -209,17 +222,35 @@ pub(crate) struct Memo {
     rule: Rule,
     dead: Marks,
     pending: Marks,
+    /// Owned scratch, allocated lazily on the first provisional visit.
+    staged: Vec<(u32, usize)>,
+    staged_bytes: u64,
+    try_staging: bool,
+    /// Buffer until it fills, then record directly until the match extends.
+    buffering: bool,
+    /// Room for mark tables, after the scratch buffer's reservation.
     limit: u64,
+    /// Includes the scratch buffer, even when its length is zero.
     peak: u64,
 }
 
 impl Memo {
     /// A memo that may hold `limit` bytes.
     pub(crate) fn new(rule: Rule, limit: u64) -> Self {
+        Self::with_staging(rule, limit, true)
+    }
+
+    /// Tests can select the original direct recorder as an independent
+    /// control. Both implementations use the same mark table and budget.
+    fn with_staging(rule: Rule, limit: u64, staging: bool) -> Self {
         Self {
             rule,
             dead: Marks::default(),
             pending: Marks::default(),
+            staged: Vec::new(),
+            staged_bytes: 0,
+            try_staging: staging,
+            buffering: false,
             limit,
             peak: 0,
         }
@@ -239,7 +270,15 @@ impl Memo {
         }
     }
 
+    #[inline]
     pub(crate) fn is_dead(&self, pc: u32, at: usize) -> bool {
+        // Most searches have no committed dead states. Keep that check small
+        // instead of calling the hash lookup for every ordinary instruction.
+        !self.dead.tables.is_empty() && self.is_recorded(pc, at)
+    }
+
+    #[inline(never)]
+    fn is_recorded(&self, pc: u32, at: usize) -> bool {
         self.dead.contains(pc, self.file(at))
     }
 
@@ -256,6 +295,7 @@ impl Memo {
     }
 
     /// The search visited `(pc, at)` while its best match ends at `end`.
+    #[inline]
     pub(crate) fn visited(&mut self, pc: u32, at: usize, end: usize) {
         let past = at > end;
         #[cfg(test)]
@@ -270,33 +310,95 @@ impl Memo {
         } else {
             at
         };
+        if self.try_staging {
+            self.prepare_staging();
+        }
+        if self.buffering {
+            if self.staged.len() < STAGED {
+                // Capacity for all STAGED entries was admitted before the
+                // allocation. This push cannot grow the buffer.
+                self.staged.push((pc, at));
+                return;
+            }
+            self.flush_staged();
+            self.buffering = false;
+        }
+        self.record_pending(pc, at);
+    }
+
+    /// Try once, before using the buffer. Leave room for a minimum mark table
+    /// too; tight budgets and allocation failure keep the original recorder.
+    #[cold]
+    #[inline(never)]
+    fn prepare_staging(&mut self) {
+        self.try_staging = false;
+        let room = self
+            .limit
+            .saturating_sub(self.dead.bytes + self.pending.bytes);
+        if room < STAGED_BYTES + MIN_MARK_BYTES || self.staged.try_reserve_exact(STAGED).is_err() {
+            return;
+        }
+        let Some(bytes) = (self.staged.capacity() as u64)
+            .checked_mul(size_of::<(u32, usize)>() as u64)
+            .filter(|&bytes| bytes <= room - MIN_MARK_BYTES)
+        else {
+            self.staged = Vec::new();
+            return;
+        };
+        self.staged_bytes = bytes;
+        self.limit -= bytes;
+        self.buffering = true;
+        self.peak = self.peak.max(self.dead.bytes + self.pending.bytes + bytes);
+    }
+
+    #[inline(never)]
+    fn record_pending(&mut self, pc: u32, at: usize) {
         let room = self
             .limit
             .saturating_sub(self.dead.bytes + self.pending.bytes);
         self.pending.insert(pc, at, room);
-        self.peak = self.peak.max(self.dead.bytes + self.pending.bytes);
+        self.peak = self
+            .peak
+            .max(self.dead.bytes + self.pending.bytes + self.staged_bytes);
+    }
+
+    /// Preserve visit order when the prefix is still needed. The buffer keeps
+    /// its admitted capacity for the rest of this iteration call.
+    #[inline(never)]
+    fn flush_staged(&mut self) {
+        for i in 0..self.staged.len() {
+            let (pc, at) = self.staged[i];
+            self.record_pending(pc, at);
+        }
+        self.staged.clear();
     }
 
     /// The match got longer: what was pending lay within it.
     pub(crate) fn extended(&mut self) {
+        // Most short prefixes die here without ever allocating mark tables.
+        self.staged.clear();
+        self.buffering = self.staged_bytes != 0;
         // Dropping costs what was inserted, and frees the memory.
         self.pending = Marks::default();
     }
 
     /// A search begins at `from`; no search will look before it again.
     pub(crate) fn begin(&mut self, from: usize) {
+        self.staged.clear();
+        self.buffering = self.staged_bytes != 0;
         self.pending = Marks::default();
         self.dead.forget_before(self.file(from));
     }
 
     /// The search ended: what is pending is dead.
     pub(crate) fn commit(&mut self) {
+        self.flush_staged();
         let pending = std::mem::take(&mut self.pending);
         // With nothing dead yet, `pending` becomes `dead` as it is: no
         // allocation, and no second buffer to charge.
         if self.dead.tables.is_empty() {
             self.dead = pending;
-            self.peak = self.peak.max(self.dead.bytes);
+            self.peak = self.peak.max(self.dead.bytes + self.staged_bytes);
             return;
         }
         // What `pending` still holds: its queue's buffer until the end, and
@@ -337,7 +439,7 @@ impl Memo {
             }
             held -= cost;
         }
-        self.peak = self.peak.max(self.dead.bytes);
+        self.peak = self.peak.max(self.dead.bytes + self.staged_bytes);
     }
 }
 
@@ -427,5 +529,134 @@ mod tests {
         memo.visited(7, 11, 5);
         memo.commit();
         assert!(memo.is_dead(7, 9) && memo.is_dead(8, 10) && memo.is_dead(7, 11));
+    }
+
+    #[test]
+    fn short_provisional_runs_reuse_one_buffer_without_mark_tables() {
+        let mut memo = Memo::new(Rule::Sound, 100_000);
+        assert_eq!(memo.staged.capacity(), 0, "allocation is lazy");
+        memo.visited(1, 1, 1);
+        assert_eq!(memo.staged.capacity(), 0, "no pending state");
+        for at in 1..1_000 {
+            memo.visited(1, at, at - 1);
+            memo.visited(2, at, at - 1);
+            assert!(memo.pending.tables.is_empty());
+            assert_eq!(memo.pending.bytes, 0);
+            memo.extended();
+            assert!(memo.staged.is_empty());
+        }
+        assert!(memo.staged.capacity() >= STAGED);
+        assert_eq!(
+            memo.staged_bytes,
+            memo.staged.capacity() as u64 * size_of::<(u32, usize)>() as u64
+        );
+        assert_eq!(memo.peak(), memo.staged_bytes);
+    }
+
+    #[test]
+    fn a_full_prefix_flushes_in_order_then_records_directly() {
+        let mut memo = Memo::new(Rule::Sound, 100_000);
+        for pc in 0..STAGED as u32 {
+            memo.visited(pc, 1, 0);
+        }
+        assert_eq!(memo.staged.len(), STAGED);
+        assert!(memo.pending.tables.is_empty());
+        memo.visited(STAGED as u32, 1, 0);
+        assert!(memo.staged.is_empty());
+        assert!(!memo.buffering);
+        memo.commit();
+        for pc in 0..=STAGED as u32 {
+            assert!(memo.is_dead(pc, 1));
+        }
+        memo.begin(0);
+        assert!(memo.buffering);
+    }
+
+    #[test]
+    fn deferred_and_direct_recorders_commit_the_same_states() {
+        for rule in [
+            Rule::Sound,
+            Rule::IgnorePosition,
+            Rule::OneEarly,
+            Rule::AtTheEnd,
+        ] {
+            let mut buffered = Memo::with_staging(rule, 1_000_000, true);
+            let mut direct = Memo::with_staging(rule, 1_000_000, false);
+            let mut from = 0;
+            for round in 0..100 {
+                buffered.begin(from);
+                direct.begin(from);
+                for step in 0..40 {
+                    if step == 8 || step == 24 {
+                        buffered.extended();
+                        direct.extended();
+                    }
+                    let at = from + 1 + step / 4;
+                    let end = from
+                        + if step < 8 {
+                            0
+                        } else if step < 24 {
+                            2
+                        } else {
+                            5
+                        };
+                    let pc = ((step * 7 + round) % 23) as u32;
+                    buffered.visited(pc, at, end);
+                    direct.visited(pc, at, end);
+                }
+                buffered.commit();
+                direct.commit();
+                for at in from..from + 12 {
+                    assert_eq!(buffered.may_prune_from(at), direct.may_prune_from(at));
+                    for pc in 0..24 {
+                        assert_eq!(
+                            buffered.is_dead(pc, at),
+                            direct.is_dead(pc, at),
+                            "{rule:?}, {pc}, {at}"
+                        );
+                    }
+                }
+                from += round % 3;
+            }
+        }
+    }
+
+    #[test]
+    fn retained_staging_capacity_shares_the_workspace_limit() {
+        for budget in [
+            0,
+            1,
+            MIN_MARK_BYTES - 1,
+            MIN_MARK_BYTES,
+            STAGED_BYTES + MIN_MARK_BYTES - 1,
+            STAGED_BYTES + MIN_MARK_BYTES,
+            STAGED_BYTES + MIN_MARK_BYTES + 512,
+            4_000,
+            20_000,
+        ] {
+            let mut memo = Memo::new(Rule::Sound, budget);
+            for round in 0..20 {
+                memo.begin(round);
+                for pc in 0..40 {
+                    memo.visited(pc, round + pc as usize / 4 + 1, round);
+                    assert!(memo.staged.len() <= STAGED);
+                    assert_eq!(memo.limit + memo.staged_bytes, budget);
+                    assert!(memo.dead.bytes + memo.pending.bytes + memo.staged_bytes <= budget);
+                    assert!(memo.peak() <= budget);
+                }
+                if round % 3 == 0 {
+                    memo.extended();
+                }
+                memo.commit();
+                assert!(memo.peak() <= budget);
+            }
+            if budget < STAGED_BYTES + MIN_MARK_BYTES {
+                assert_eq!(
+                    memo.staged.capacity(),
+                    0,
+                    "tight budgets use direct recording"
+                );
+            }
+        }
     }
 }
