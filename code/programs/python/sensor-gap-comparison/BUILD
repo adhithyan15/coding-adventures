@@ -1,0 +1,4 @@
+# build-tool: deps=python/neural-framework,python/sensor-gap-baseline,python/sensor-gap-task,python/test-bootstrap
+# needs-toolchain: python
+PYTHONPATH="src:../../../packages/python/neural-framework/src:../../../packages/python/matrix/src:../../../packages/python/sensor-gap-baseline/src:../../../packages/python/sensor-gap-task/src:../../../packages/python/csv-parser/src:../../../packages/python/rank-statistics/src:../../../packages/python/test-bootstrap/src" python3 -m pytest tests/ -v --cov=sensor_gap_comparison --cov-branch --cov-fail-under=95 --cov-report=term-missing
+PYTHONPATH="src:../../../packages/python/neural-framework/src:../../../packages/python/matrix/src:../../../packages/python/sensor-gap-baseline/src:../../../packages/python/sensor-gap-task/src:../../../packages/python/csv-parser/src:../../../packages/python/rank-statistics/src:../../../packages/python/test-bootstrap/src" python3 -m ruff check src/ tests/

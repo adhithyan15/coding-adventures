@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
+
+from neural_framework import DenseNetwork
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,14 +122,18 @@ class PanelReport:
     not_measured: tuple[str, ...]
 
 
-def create_native_candidate(candidate_plan: CandidatePlan, seed: int) -> Any:
+def create_native_candidate(candidate_plan: CandidatePlan, seed: int) -> DenseNetwork:
     """Create one supported candidate using neural-framework DenseNetwork."""
-    raise NotImplementedError("native candidate factory is not implemented")
+    from sensor_gap_comparison.core import create_native_candidate as create
+
+    return create(candidate_plan, seed)
 
 
 def score_errors(score_input: ScoreInput) -> ScoreSummary:
     """Score finite absolute errors using MAE and nearest-rank p95."""
-    raise NotImplementedError("score_errors is not implemented")
+    from sensor_gap_comparison.core import score_errors as score
+
+    return score(score_input)
 
 
 def train_candidate(
@@ -139,7 +145,15 @@ def train_candidate(
     candidate_factory: object,
 ) -> CandidateAttempt:
     """Run one fixed candidate seed schedule without retaining a trace."""
-    raise NotImplementedError("train_candidate is not implemented")
+    from sensor_gap_comparison.core import train_candidate as train
+
+    return train(
+        candidate_plan,
+        seed,
+        scaled_rows,
+        residual_targets,
+        candidate_factory=candidate_factory,
+    )
 
 
 def run_panel(
@@ -151,7 +165,15 @@ def run_panel(
     scorer: object,
 ) -> PanelReport:
     """Validate and run one bounded panel through explicit collaborators."""
-    raise NotImplementedError("run_panel is not implemented")
+    from sensor_gap_comparison.core import run_panel as run
+
+    return run(
+        manifest,
+        task_loader=task_loader,
+        projector=projector,
+        candidate_factory=candidate_factory,
+        scorer=scorer,
+    )
 
 
 __all__ = [
