@@ -355,3 +355,29 @@ def test_owned_csv_header_mutation_fuzz_is_rejected() -> None:
         changed_header = header[:index] + replacement + header[index + 1 :]
         with pytest.raises(ValueError):
             _parse_uci374_indoor_rows(changed_header + "\n" + data, row_limit=2)
+
+
+def test_owned_csv_helper_validates_cells_after_retained_prefix() -> None:
+    from sensor_gap_task.core import _parse_uci374_indoor_rows
+
+    source_lines = _small_source_csv().splitlines()
+    retained = _parse_uci374_indoor_rows("\n".join(source_lines), row_limit=2)
+    assert len(retained) == 2
+
+    valid_suffix_prefix = _parse_uci374_indoor_rows(
+        "\n".join(source_lines), row_limit=1
+    )
+    assert len(valid_suffix_prefix) == 1
+    assert valid_suffix_prefix[0].step == 0
+
+    numeric_suffix = source_lines.copy()
+    numeric_suffix[2] = numeric_suffix[2].replace(",20.0,45.0", ",nan,45.0", 1)
+    with pytest.raises(ValueError, match="finite decimal"):
+        _parse_uci374_indoor_rows("\n".join(numeric_suffix), row_limit=1)
+
+    timestamp_suffix = source_lines.copy()
+    timestamp_suffix[2] = timestamp_suffix[2].replace(
+        "2016-01-11 17:10:00", "2016-01-11 17:20:00", 1
+    )
+    with pytest.raises(ValueError, match="600-second grid"):
+        _parse_uci374_indoor_rows("\n".join(timestamp_suffix), row_limit=1)
