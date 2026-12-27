@@ -1410,3 +1410,12 @@ charges are unchanged. The reported memo peak includes the retained buffer;
 under tight memory a different subset of optional marks may fit, and any extra
 execution remains metered. No raw corpus pattern belongs in benchmark reports
 committed to the repository.
+
+### Single-atom bounded context evaluation
+
+When a look window's entire code is one `Char` or `Class` followed by `Match`,
+it may test the adjacent scalar directly rather than run the generic window
+interpreter. The window's direction, negation and each-line boundary rules are
+unchanged. Charge the atom before reading/testing input, and `Match` only when
+the atom accepts, exactly as the interpreter does. Other windows retain the
+interpreter. Existing workspace admission remains conservative.
