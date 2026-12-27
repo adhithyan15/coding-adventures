@@ -85,3 +85,5 @@ never silently select only agreeing capture cases. Small ordinary tests cover
 optional groups, repetition inside captures, empty matches and UTF-8 byte
 offsets. SafeX's refusal of captures inside repetitions stays unchanged;
 unsupported patterns are outside the shared contract, not engine disagreements.
+An optional `reverse` argument reverses the three timed engines' order for
+paired runs; record the order in every row.
