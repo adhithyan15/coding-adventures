@@ -240,7 +240,9 @@ corpus indices but compares the complete numbered capture output before
 timing. It reports the SafeX regex API beside PikeVM with a reused cache and
 a newly allocated cache per call. Both return owned match/group vectors;
 PikeVM reuses scratch capture slots within a call. The optional `reverse`
-argument reverses engine timing order for paired runs. This diagnostic changes
+argument reverses engine timing order for paired runs. The same run includes
+the existing PikeVM span-only output as a control for group collection cost.
+This diagnostic changes
 neither the span-only H1 baseline nor the production matching APIs. It does
 not establish what a future SafeX cache API would gain. See SAFEX24 for the
 output contract, corpus provenance and measurement limitations.

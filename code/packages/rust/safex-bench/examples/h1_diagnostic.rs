@@ -173,7 +173,7 @@ fn profile(
 ) {
     use safex_bench::{
         clock::measure,
-        engines::{agree, bench_options, engines, Pike},
+        engines::{agree, bench_options, engines, Engine, Pike},
         inputs::{hit_text, Rng},
     };
     use std::hint::black_box;
@@ -267,16 +267,18 @@ fn profile(
                 output,
                 "fresh-cache full capture agreement at corpus index {index}"
             );
-            let mut times = [0.0; 3];
+            let mut times = [0.0; 4];
             let order = if reverse_captures {
-                [2, 1, 0]
+                [3, 2, 1, 0]
             } else {
-                [0, 1, 2]
+                [0, 1, 2, 3]
             };
             for engine in order {
                 times[engine] = measure(&mut clock, sampling, &mut || {
                     if engine == 0 {
                         black_box(re.find_all(black_box(&hit)).map_err(|e| e.to_string())?);
+                    } else if engine == 3 {
+                        black_box(pike.find_all(black_box(&hit))?);
                     } else {
                         black_box(pike.find_all_captures(black_box(&hit), engine == 2));
                     }
@@ -291,8 +293,10 @@ fn profile(
                 "groups":re.translation().slots.len(),"output":"full-captures",
                 "order":order,"safex_ns":times[0],"pike_reused_ns":times[1],
                 "pike_fresh_ns":times[2],
+                "pike_spans_ns":times[3],
                 "safe_over_pike_reused":times[0]/times[1],
-                "pike_fresh_over_reused":times[2]/times[1]})
+                "pike_fresh_over_reused":times[2]/times[1],
+                "pike_captures_over_spans":times[1]/times[3]})
             );
             std::io::stdout().flush().unwrap();
             continue;
