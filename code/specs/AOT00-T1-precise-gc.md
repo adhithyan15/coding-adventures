@@ -283,6 +283,12 @@ conservative regions without choosing an ABI. A new target supplies an ABI
 adapter and stack maps compatible with it. Collection algorithms require no
 target changes.
 
+An unmapped frame can have live words on either side of its frame pointer.
+Conservatively cover both spans between that pointer and its neighboring
+frame pointers. The upper span still needs coverage when the next caller has
+a stack map. Conservative coverage can overlap precise slots, which pins
+their objects during moving collection.
+
 Exercise the walker with a different synthetic frame layout and an injected
 decoder failure. The fault case must check that the collector preserves a live
 object in the unread portion of the stack. A control that drops that portion must
