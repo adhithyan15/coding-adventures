@@ -22,11 +22,13 @@ import tempfile
 import time
 import tracemalloc
 import unittest
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
 import test_public_cli as cli_tests
 
+from scalar_affine_vm_experiment import cli as app_cli
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 from scalar_affine_vm_experiment.producer_qualification import (
     CONTROLLER_PATH,
@@ -39,6 +41,51 @@ from scalar_affine_vm_experiment.release_descriptor import CAPS
 
 ROOT = Path(__file__).resolve().parents[5]
 APP = Path(__file__).resolve().parents[1]
+CONTEXT_SOURCE_PATHS = (
+    "code/datasets/scalar-threshold-v1/generate.py",
+    "code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py",
+    "code/packages/python/neural-network/src/neural_network/__init__.py",
+    "code/packages/python/multi-directed-graph/src/multi_directed_graph/__init__.py",
+    "code/packages/python/multi-directed-graph/src/multi_directed_graph/multi_directed_graph.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__init__.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__main__.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/cli.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/lifecycle.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/producer_qualification.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_descriptor.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read_http.py",
+    "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_state.py",
+)
+TEST_SOURCE_ROWS = (
+    (TESTS[0], TEST_PATH),
+    ("nn59-instrumented-cli", INSTRUMENT_PATH),
+    ("nn59-local-output-controller", CONTROLLER_PATH),
+)
+INPUT_SOURCE_ROWS = (
+    ("dataset.jsonl", "code/datasets/scalar-threshold-v1/rows.jsonl"),
+    ("graph.json", "code/programs/python/scalar-affine-vm-experiment/graph.json"),
+    ("run-config.json", "code/programs/python/scalar-affine-vm-experiment/run-config.json"),
+)
+
+
+class SourceBindingError(ValueError):
+    """The selected worktree bytes did not match the current committed tree."""
+
+
+class UnsupportedControllerBinding(SourceBindingError):
+    """The host could not provide the narrow local source-binding operations."""
+
+
+@dataclass(frozen=True)
+class _BoundSource:
+    role: str
+    name: str
+    path: str
+    blob_id: str
+    mode: str
+    raw: bytes
+    sha256: str
 
 
 def sha(raw):
@@ -327,6 +374,222 @@ def _assert_selected_executable_identity(runtime):
         raise ValueError("selected executable identity changed during installed capture")
 
 
+def _source_roles():
+    return (
+        *[("context", "", path, 262144) for path in CONTEXT_SOURCE_PATHS],
+        *[("test", test_id, path, 262144) for test_id, path in TEST_SOURCE_ROWS],
+        *[("input", name, path, 4096) for name, path in INPUT_SOURCE_ROWS],
+    )
+
+
+def _root_identity(root):
+    if not root.is_absolute():
+        raise SourceBindingError("source binding root must be absolute")
+    try:
+        descriptor = app_cli._open_directory(root)
+    except (OSError, ValueError) as error:
+        raise SourceBindingError("source binding root is not a pinned directory") from error
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise SourceBindingError("source binding root is not a directory")
+        return metadata.st_dev, metadata.st_ino
+    finally:
+        os.close(descriptor)
+
+
+class _GitSourceObserver:
+    """Fixed local Git queries; no shell, remote, or mutable generic command API."""
+
+    def __init__(self, root, deadline):
+        self.root = root
+        self.deadline = deadline
+        selected_git = shutil.which("git")
+        if selected_git is None:
+            raise UnsupportedControllerBinding("source binding Git is unavailable")
+        self.git = str(Path(selected_git).absolute())
+        try:
+            binary = Path(self.git).stat()
+        except OSError as error:
+            raise UnsupportedControllerBinding("source binding Git executable is unavailable") from error
+        if not stat.S_ISREG(binary.st_mode) or not binary.st_mode & 0o111:
+            raise UnsupportedControllerBinding("source binding Git executable is not regular and executable")
+        self.root_id = _root_identity(root)
+        self.environment = {
+            "PATH": str(Path(self.git).parent),
+            "HOME": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_NO_LAZY_FETCH": "1",
+            "GIT_ALLOW_PROTOCOL": "",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_NO_REPLACE_OBJECTS": "1",
+            "GIT_GRAFT_FILE": os.devnull,
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_TEST_COMMIT_GRAPH": "0",
+        }
+
+    def _run(self, args, output_limit=65536):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise SourceBindingError("source binding Git deadline exceeded")
+        prefix = [
+            self.git,
+            "--no-pager",
+            "--no-replace-objects",
+            "--literal-pathspecs",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.commitGraph=false",
+            "-c",
+            "core.alternateRefsCommand=",
+            "-c",
+            "credential.helper=",
+            "-C",
+            str(self.root),
+            f"--work-tree={self.root}",
+        ]
+        try:
+            result = subprocess.run(
+                [*prefix, *args],
+                check=False,
+                capture_output=True,
+                timeout=min(1.5, remaining),
+                env=self.environment,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise UnsupportedControllerBinding("source binding Git operation was unavailable or timed out") from error
+        if len(result.stdout) > output_limit or len(result.stderr) > 8192:
+            raise SourceBindingError("source binding Git output exceeded its cap")
+        if result.returncode != 0:
+            raise SourceBindingError("source binding Git observation failed")
+        if _root_identity(self.root) != self.root_id:
+            raise SourceBindingError("source binding repository directory changed")
+        return result.stdout
+
+    def current_commit_tree(self):
+        try:
+            head = self._run(["rev-parse", "--verify", "HEAD"], 256).strip().decode("ascii", "strict")
+        except UnicodeDecodeError as error:
+            raise SourceBindingError("source binding Git returned a malformed commit ID") from error
+        if len(head) not in {40, 64} or any(character not in "0123456789abcdef" for character in head):
+            raise SourceBindingError("source binding Git returned a noncanonical commit ID")
+        try:
+            tree = self._run(["rev-parse", "--verify", f"{head}^{{tree}}"], 256).strip().decode("ascii", "strict")
+        except UnicodeDecodeError as error:
+            raise SourceBindingError("source binding Git returned a malformed tree ID") from error
+        if len(tree) != len(head) or any(character not in "0123456789abcdef" for character in tree):
+            raise SourceBindingError("source binding Git returned a noncanonical tree ID")
+        return head, tree
+
+    def selected_tree_entries(self, tree, paths):
+        output = self._run(["ls-tree", "-z", "--full-tree", tree, "--", *paths], output_limit=16384)
+        entries = {}
+        for row in output.split(b"\0"):
+            if not row:
+                continue
+            try:
+                metadata, raw_path = row.split(b"\t", 1)
+                mode, kind, blob_id = metadata.decode("ascii").split(" ")
+                path = raw_path.decode("ascii")
+            except (ValueError, UnicodeDecodeError) as error:
+                raise SourceBindingError("source binding Git returned a malformed tree row") from error
+            if path in entries or kind != "blob" or mode not in {"100644", "100755"}:
+                raise SourceBindingError("source binding tree has a duplicate or unsupported selected entry")
+            if len(blob_id) != len(tree) or any(character not in "0123456789abcdef" for character in blob_id):
+                raise SourceBindingError("source binding Git returned a noncanonical blob ID")
+            entries[path] = (blob_id, mode)
+        return entries
+
+
+def _read_bound_file(root, relative_path, limit):
+    path = root / relative_path
+    try:
+        parent = app_cli._open_directory(path.parent)
+    except (OSError, ValueError) as error:
+        raise SourceBindingError("source binding selected parent is not pinned") from error
+    try:
+        before = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode) or before.st_size < 0 or before.st_size > limit:
+            raise SourceBindingError("source binding selected file type or size is invalid")
+        raw = app_cli._read_bounded(path, limit)
+        after = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+    except (OSError, ValueError) as error:
+        if isinstance(error, SourceBindingError):
+            raise
+        raise SourceBindingError("source binding selected file read failed") from error
+    finally:
+        os.close(parent)
+    before_identity = (before.st_dev, before.st_ino, before.st_mode, before.st_size)
+    after_identity = (after.st_dev, after.st_ino, after.st_mode, after.st_size)
+    if not stat.S_ISREG(after.st_mode) or before_identity != after_identity or len(raw) != before.st_size:
+        raise SourceBindingError("source binding selected file identity changed during read")
+    mode = "100755" if before.st_mode & 0o111 else "100644"
+    return raw, mode
+
+
+def _git_blob_id(raw, object_id_length):
+    algorithm = "sha1" if object_id_length == 40 else "sha256"
+    digest = hashlib.new(algorithm)
+    digest.update(b"blob " + str(len(raw)).encode("ascii") + b"\0")
+    digest.update(raw)
+    return digest.hexdigest()
+
+
+def _bind_current_sources(root, revision, git_observer=None):
+    if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
+        raise UnsupportedControllerBinding("source binding requires pinned no-follow directory reads")
+    if type(revision) is not str or len(revision) not in {40, 64} or any(c not in "0123456789abcdef" for c in revision):
+        raise SourceBindingError("source binding requires one full lowercase commit ID")
+    root_identity = _root_identity(root)
+    deadline = time.monotonic() + 8.0
+    observer = git_observer if git_observer is not None else _GitSourceObserver(root, deadline)
+    initial = observer.current_commit_tree()
+    if (
+        type(initial) is not tuple
+        or len(initial) != 2
+        or type(initial[0]) is not str
+        or type(initial[1]) is not str
+        or len(initial[0]) not in {40, 64}
+        or len(initial[1]) != len(initial[0])
+        or any(character not in "0123456789abcdef" for part in initial for character in part)
+    ):
+        raise SourceBindingError("source binding Git observer returned an invalid commit/tree pair")
+    if initial[0] != revision:
+        raise SourceBindingError("source binding revision does not match current HEAD")
+    roles = _source_roles()
+    paths = tuple(row[2] for row in roles)
+    if len(paths) != 20 or len(set(paths)) != 20:
+        raise SourceBindingError("source binding fixed selection is invalid")
+    tree_entries = observer.selected_tree_entries(initial[1], paths)
+    if type(tree_entries) is not dict or any(
+        type(path) is not str
+        or type(entry) is not tuple
+        or len(entry) != 2
+        or type(entry[0]) is not str
+        or type(entry[1]) is not str
+        for path, entry in tree_entries.items()
+    ):
+        raise SourceBindingError("source binding Git observer returned invalid selected rows")
+    if set(tree_entries) != set(paths) or len(tree_entries) != len(paths):
+        raise SourceBindingError("source binding selected tree rows differ from the fixed role/path set")
+    total = 0
+    bound = []
+    for role, name, path, limit in roles:
+        raw, actual_mode = _read_bound_file(root, path, limit)
+        total += len(raw)
+        if total > 1048576:
+            raise SourceBindingError("source binding selected bytes exceed the aggregate cap")
+        blob_id, committed_mode = tree_entries[path]
+        if actual_mode != committed_mode or _git_blob_id(raw, len(blob_id)) != blob_id:
+            raise SourceBindingError("source binding selected bytes or mode differ from current tree")
+        bound.append(_BoundSource(role, name, path, blob_id, actual_mode, raw, sha(raw)))
+    if _root_identity(root) != root_identity or observer.current_commit_tree() != initial:
+        raise SourceBindingError("source binding commit, tree, or repository changed during reads")
+    return initial[0], initial[1], tuple(bound), observer, root_identity
+
+
 def actual_controller(
         profile=None,
         artifact_reference=None,
@@ -335,53 +598,81 @@ def actual_controller(
         context_provider_factory=None,
         context_identity_observer=None,
         source_root=None,
-        context_source_files=None,
         case_factory=None,
+        git_observer=None,
 ):
     if profile is not None:
         return installed_controller(profile, artifact_reference)
-    selected_root = ROOT if source_root is None else Path(source_root).resolve()
-    selected_app = APP if source_root is None else selected_root / APP.relative_to(ROOT)
+    selected_root = ROOT if source_root is None else Path(source_root)
     revision = source_revision if source_revision is not None else os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if revision is None:
         raise AssertionError("controller must supply exact local source revision")
-    original_context = cli_tests._context
+    bound_head, bound_tree, bound, observer, bound_root_id = _bind_current_sources(
+        selected_root,
+        revision,
+        git_observer,
+    )
+    bound_by_path = {record.path: record for record in bound}
+    context_source_rows = [
+        {"path": path, "sha256": bound_by_path[path].sha256}
+        for path in sorted(CONTEXT_SOURCE_PATHS)
+    ]
+    source_rows = [
+        {"path": record.path, "sha256": record.sha256}
+        for record in bound
+        if record.role in {"context", "test"}
+    ]
+    source_rows.sort(key=lambda row: row["path"])
+    origins = [
+        {
+            "test_id": test_id,
+            "path": path,
+            "sha256": bound_by_path[path].sha256,
+        }
+        for test_id, path in TEST_SOURCE_ROWS
+    ]
+    input_rows = [
+        {"name": record.name, "bytes": len(record.raw), "sha256": record.sha256}
+        for record in bound
+        if record.role == "input"
+    ]
+    input_rows.sort(key=lambda row: row["name"])
+    package_rows = cli_tests._package_inventory()
+
+    def real_context(run_id):
+        document = {
+            "format": "NN59-context-v1",
+            "run_id": run_id,
+            "source_revision": revision,
+            "source_files": context_source_rows,
+            "runtime": f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+            "packages": package_rows,
+            "platform": f"{sys.platform}-{cli_tests.platform.machine()}",
+        }
+        raw = compact_bytes(document).decode("utf-8")
+        if len(raw.encode("utf-8")) > 4096:
+            raise SourceBindingError("source binding context exceeded its byte cap")
+        return raw
+
+    full_context = json.loads(real_context("full-run"))
     make_case = case_factory or (lambda: cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1]))
     case = make_case()
-    case.setUp()
+    try:
+        case.setUp()
+    except BaseException:
+        case.doCleanups()
+        raise
     cleanup = case.doCleanups
     case.doCleanups = lambda: None
     case.setUp = lambda: None
     case.tearDown = lambda: None
-    contexts = {}
-
-    def real_context(run_id):
-        doc = json.loads(original_context(run_id))
-        doc["source_revision"] = revision
-        if context_source_files is not None:
-            doc["source_files"] = (
-                context_source_files()
-                if callable(context_source_files)
-                else list(context_source_files)
-            )
-        raw = compact_bytes(doc).decode()
-        contexts[run_id] = raw
-        return raw
 
     if context_identity_observer is not None:
         case.context_identity_observer = context_identity_observer
     provider = real_context if context_provider_factory is None else context_provider_factory(real_context)
     case.bind_context_provider(provider, revision)
 
-    full_context = json.loads(real_context("full-run"))
-    sources = list(full_context["source_files"])
-    sources.extend({"path": p, "sha256": sha((selected_root / p).read_bytes())} for p in (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH))
-    sources.sort(key=lambda row: row["path"])
-    origins = [
-        {"test_id": TESTS[0], "path": TEST_PATH, "sha256": sha((selected_root / TEST_PATH).read_bytes())},
-        {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sha((selected_root / INSTRUMENT_PATH).read_bytes())},
-        {"test_id": "nn59-local-output-controller", "path": CONTROLLER_PATH, "sha256": sha((selected_root / CONTROLLER_PATH).read_bytes())},
-    ]
+    sources = source_rows
     commands = [
         ["train", "--run-root", str(case.run_root), "--context-json", real_context("full-run")],
         ["train", "--run-root", str(case.run_root), "--context-json", real_context("checkpoint-137"), "--checkpoint-at", "137"],
@@ -413,16 +704,7 @@ def actual_controller(
             "sha256": sha(Path(sys.executable).read_bytes()),
         },
         "context": full_context,
-        "inputs": [
-            {"name": n, "bytes": len(p.read_bytes()), "sha256": sha(p.read_bytes())}
-            for n, p in sorted(
-                [
-                    ("dataset.jsonl", selected_root / "code/datasets/scalar-threshold-v1/rows.jsonl"),
-                    ("graph.json", selected_app / "graph.json"),
-                    ("run-config.json", selected_app / "run-config.json"),
-                ]
-            )
-        ],
+        "inputs": input_rows,
         "test_origins": origins,
         "commands": [{"command_id": name, "argv": argv, "cwd_id": "nn59-root"} for name, argv in zip(names, commands, strict=True)],
     }
@@ -487,6 +769,12 @@ def actual_controller(
             cleanup()
 
     capture.close = cleanup
+    try:
+        if _root_identity(selected_root) != bound_root_id or observer.current_commit_tree() != (bound_head, bound_tree):
+            raise SourceBindingError("source binding commit, tree, or repository changed before plan exposure")
+    except BaseException:
+        cleanup()
+        raise
     return plan, capture, captured
 
 
@@ -1549,12 +1837,6 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
         revision = self._run_git(root, environment, "rev-parse", "--verify", "HEAD")
         return root, environment, revision
 
-    def _context_source_rows(self, root):
-        return [
-            {"path": path, "sha256": sha((root / path).read_bytes())}
-            for path in self.context_paths
-        ]
-
     def _controller(self, root, revision, case_parent, made_cases):
         def make_case():
             case = self._OwnedCase(case_parent / "owned-case")
@@ -1565,7 +1847,6 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
         return actual_controller(
             source_revision=revision,
             source_root=root,
-            context_source_files=lambda: self._context_source_rows(root),
             case_factory=make_case,
         )
 
