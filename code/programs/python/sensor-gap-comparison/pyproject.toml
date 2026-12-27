@@ -13,7 +13,7 @@ dependencies = [
     "coding-adventures-neural-framework==0.1.0",
     "coding-adventures-sensor-gap-baseline==0.1.0",
     "coding-adventures-sensor-gap-task==0.1.0",
-    "coding-adventures-test-bootstrap==0.1.0",
+    "coding-adventures-test-bootstrap==0.5.0",
 ]
 
 [project.optional-dependencies]
