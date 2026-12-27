@@ -377,19 +377,32 @@ class _OwnedCaptureEvidence:
     NAME_DEPTH = 16
     ROLE_NAMES = frozenset({"plan", "invocation_ledger", "returned_record", "physical_file"})
 
-    def __init__(self, retainer, *, clock=time.monotonic, max_bytes=MAX_BYTES, max_entries=MAX_ENTRIES):
+    def __init__(
+        self,
+        retainer,
+        *,
+        clock=time.monotonic,
+        max_bytes=MAX_BYTES,
+        max_entries=MAX_ENTRIES,
+        checkpoint=None,
+    ):
         if not callable(retainer):
             raise TypeError("owned capture retainer must be callable")
         if type(max_bytes) is not int or max_bytes <= 0 or type(max_entries) is not int or max_entries <= 0:
             raise ValueError("owned capture limits must be positive exact integers")
         if not callable(clock):
             raise TypeError("owned capture clock must be callable")
+        if checkpoint is not None and not callable(checkpoint):
+            raise TypeError("owned capture checkpoint must be callable when present")
         self.root = Path(tempfile.mkdtemp(prefix="nn59-owned-capture-"))
         self._parent_fd = -1
         self._root_fd = -1
         self._root_name = self.root.name
         self._clock = clock
         self._retainer = retainer
+        self._checkpoint_callback = checkpoint
+        self._finish_active = False
+        self._checkpoint_failed = False
         self._max_bytes = max_bytes
         self._max_entries = max_entries
         self._plan_raw = None
@@ -451,6 +464,64 @@ class _OwnedCaptureEvidence:
         elapsed = now - self._started
         if elapsed < 0 or elapsed > self.MAX_SECONDS:
             raise CaptureRetentionError("retention exceeded cumulative 10 second budget at " + stage)
+
+    def _checkpoint(self, phase):
+        """Call one private phase-only hook while a finish is in progress."""
+        if self._checkpoint_callback is None or not self._finish_active or self._checkpoint_failed:
+            return
+        try:
+            self._check_budget("before checkpoint " + phase)
+        except BaseException:
+            self._checkpoint_failed = True
+            raise
+        callback_error = None
+        callback_traceback = None
+        callback_result = None
+        try:
+            callback_result = self._checkpoint_callback(phase)
+        except BaseException as error:
+            callback_error = error
+            callback_traceback = error.__traceback__
+        budget_error = None
+        try:
+            self._check_budget("after checkpoint " + phase)
+        except BaseException as error:
+            budget_error = error
+        if callback_error is not None:
+            self._checkpoint_failed = True
+            if budget_error is not None:
+                self.note_secondary(budget_error)
+            raise callback_error.with_traceback(callback_traceback)
+        if budget_error is not None:
+            self._checkpoint_failed = True
+            if callback_result is not None:
+                self.note_secondary(CaptureRetentionError("finish checkpoint must return exact None"))
+            raise budget_error
+        if callback_result is not None:
+            self._checkpoint_failed = True
+            raise CaptureRetentionError("finish checkpoint must return exact None")
+
+    def _close_one(self, descriptor):
+        checkpoint_error = None
+        checkpoint_traceback = None
+        try:
+            self._checkpoint("before-descriptor-close")
+        except BaseException as error:
+            checkpoint_error = error
+            checkpoint_traceback = error.__traceback__
+        close_error = None
+        close_traceback = None
+        try:
+            os.close(descriptor)
+        except BaseException as error:
+            close_error = error
+            close_traceback = error.__traceback__
+        if checkpoint_error is not None:
+            if close_error is not None:
+                self.note_secondary(close_error)
+            raise checkpoint_error.with_traceback(checkpoint_traceback)
+        if close_error is not None:
+            raise close_error.with_traceback(close_traceback)
 
     @staticmethod
     def _identity(info):
@@ -522,6 +593,7 @@ class _OwnedCaptureEvidence:
             dir_fd=directory_fd,
         )
         try:
+            self._checkpoint("file-opened")
             before = os.fstat(descriptor)
             if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or self._identity(before) != self._identity(expected):
                 raise CaptureRetentionError("evidence file identity or type changed")
@@ -541,12 +613,13 @@ class _OwnedCaptureEvidence:
                 if total > remaining:
                     raise CaptureRetentionError("evidence file exceeded byte budget while reading")
                 chunks.append(block)
+            self._checkpoint("file-read")
             after = os.fstat(descriptor)
             if self._identity(before) != self._identity(after) or total != before.st_size:
                 raise CaptureRetentionError("evidence file changed during bounded read")
             return b"".join(chunks)
         finally:
-            os.close(descriptor)
+            self._close_one(descriptor)
 
     def _directory_names(self, directory_fd, stage, remaining):
         names = []
@@ -576,14 +649,16 @@ class _OwnedCaptureEvidence:
             if stat.S_ISDIR(before.st_mode):
                 child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
                 try:
+                    self._checkpoint("scan-directory-opened")
                     child_before = os.fstat(child)
                     if self._identity(child_before) != self._identity(before):
                         raise CaptureRetentionError("evidence directory changed while opening")
                     self._scan_directory(child, relative, items)
+                    self._checkpoint("scan-directory-finished")
                     if self._identity(child_before) != self._identity(os.fstat(child)):
                         raise CaptureRetentionError("evidence directory changed while scanning")
                 finally:
-                    os.close(child)
+                    self._close_one(child)
             elif stat.S_ISREG(before.st_mode) and before.st_nlink == 1:
                 raw = self._read_regular(directory_fd, name, relative, before)
                 self._reserve_item("physical/" + relative, "physical_file", raw, items)
@@ -608,11 +683,12 @@ class _OwnedCaptureEvidence:
                 if stat.S_ISDIR(info.st_mode):
                     child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
                     try:
+                        self._checkpoint("verify-directory-opened")
                         if self._identity(os.fstat(child)) != self._identity(info):
                             raise CaptureRetentionError("owned directory changed before cleanup")
                         visit(child, relative)
                     finally:
-                        os.close(child)
+                        self._close_one(child)
                 elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise CaptureRetentionError("owned evidence tree contains a link or nonregular file")
 
@@ -625,17 +701,19 @@ class _OwnedCaptureEvidence:
         for name in names:
             self._check_budget("owned cleanup")
             relative = name if not prefix else prefix + "/" + name
+            self._checkpoint("before-cleanup-entry")
             info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             if self._manifest.get(relative) != self._identity(info):
                 raise CaptureRetentionError("owned entry changed during cleanup")
             if stat.S_ISDIR(info.st_mode):
                 child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
                 try:
+                    self._checkpoint("cleanup-directory-opened")
                     if self._identity(os.fstat(child)) != self._identity(info):
                         raise CaptureRetentionError("owned directory changed during cleanup open")
                     self._remove_tree(child, relative)
                 finally:
-                    os.close(child)
+                    self._close_one(child)
                 os.rmdir(name, dir_fd=directory_fd)
             elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
                 descriptor = os.open(
@@ -644,10 +722,11 @@ class _OwnedCaptureEvidence:
                     dir_fd=directory_fd,
                 )
                 try:
+                    self._checkpoint("cleanup-file-opened")
                     if self._identity(os.fstat(descriptor)) != self._identity(info):
                         raise CaptureRetentionError("owned file changed during cleanup")
                 finally:
-                    os.close(descriptor)
+                    self._close_one(descriptor)
                 os.unlink(name, dir_fd=directory_fd)
             else:
                 raise CaptureRetentionError("owned cleanup refused a link or nonregular file")
@@ -655,18 +734,22 @@ class _OwnedCaptureEvidence:
 
     def _close_descriptors(self):
         first_error = None
+        first_traceback = None
         for field in ("_root_fd", "_parent_fd"):
             descriptor = getattr(self, field)
             if descriptor >= 0:
                 try:
-                    os.close(descriptor)
-                except OSError as error:
+                    self._close_one(descriptor)
+                except BaseException as error:
                     if first_error is None:
                         first_error = error
+                        first_traceback = error.__traceback__
+                    else:
+                        self.note_secondary(error)
                 finally:
                     setattr(self, field, -1)
         if first_error is not None:
-            raise first_error
+            raise first_error.with_traceback(first_traceback)
 
     def _hold(self, error):
         self._state = "HELD"
@@ -674,7 +757,7 @@ class _OwnedCaptureEvidence:
         self.note_secondary(error)
         try:
             self._close_descriptors()
-        except OSError as close_error:
+        except BaseException as close_error:
             self.note_secondary(close_error)
 
     def note_secondary(self, error):
@@ -721,6 +804,7 @@ class _OwnedCaptureEvidence:
             return self._snapshot
         if self._state != "PREPARED":
             raise self._failure or CaptureRetentionError("owned evidence is already held")
+        self._finish_active = True
         try:
             self._started = self._clock()
             self._check_budget("start")
@@ -740,8 +824,9 @@ class _OwnedCaptureEvidence:
             self._verify_manifest()
             self._remove_tree(self._root_fd, "")
             self._verify_root()
-            os.close(self._root_fd)
+            root_descriptor = self._root_fd
             self._root_fd = -1
+            self._close_one(root_descriptor)
             os.rmdir(self._root_name, dir_fd=self._parent_fd)
             self._check_budget("after cleanup")
             self._state = "CLOSED"
@@ -750,6 +835,8 @@ class _OwnedCaptureEvidence:
         except BaseException as error:
             self._hold(error)
             raise
+        finally:
+            self._finish_active = False
 
     def close(self):
         if self._state == "CLOSED":
@@ -2656,6 +2743,20 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(invalid._state, "HELD")
         self.assertTrue(invalid.root.is_dir())
 
+        standalone_error = RuntimeError("checkpoint failure without overrun")
+
+        def standalone_checkpoint(phase):
+            if phase == "file-opened":
+                raise standalone_error
+            return None
+
+        standalone = self._owner(lambda _snapshot: True, checkpoint=standalone_checkpoint)
+        (standalone.root / "payload.bin").write_bytes(b"callback exception")
+        with self.assertRaises(RuntimeError) as raised_standalone:
+            standalone.finish()
+        self.assertIs(raised_standalone.exception, standalone_error)
+        self.assertTrue(standalone.root.is_dir())
+
         callback_error = RuntimeError("checkpoint callback failed")
         clock_state = {"value": 0.0}
 
@@ -2695,15 +2796,15 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertTrue(any("exact None" in item for item in late._secondary))
 
         close_calls = []
+        acknowledged = []
         close_error = RuntimeError("synthetic close-boundary failure")
 
         def close_checkpoint(phase):
-            if phase == "before-descriptor-close":
+            if phase == "before-descriptor-close" and acknowledged:
                 close_calls.append(phase)
                 raise close_error
             return None
 
-        acknowledged = []
         closing = self._owner(
             lambda snapshot: acknowledged.append(snapshot) or True,
             checkpoint=close_checkpoint,
@@ -2718,6 +2819,33 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(closing._root_fd, -1)
         self.assertEqual(closing._parent_fd, -1)
         self.assertFalse(closed_root.exists())
+
+        oracle_error = AssertionError("original oracle failure")
+        secondary_error = RuntimeError("checkpoint after oracle failure")
+
+        def secondary_checkpoint(phase):
+            if phase == "file-opened":
+                raise secondary_error
+            return None
+
+        primary_owner = self._owner(lambda _snapshot: True, checkpoint=secondary_checkpoint)
+        (primary_owner.root / "payload.bin").write_bytes(b"primary precedence")
+
+        class Capture:
+            pass
+
+        capture = Capture()
+        capture.evidence_owner = primary_owner
+
+        def failed_outer_check(_raw, *, capture):
+            self.assertIsInstance(capture, Capture)
+            raise oracle_error
+
+        with self.assertRaises(AssertionError) as raised_oracle:
+            _run_local_check_and_retain(b"plan", capture, outer_check=failed_outer_check)
+        self.assertIs(raised_oracle.exception, oracle_error)
+        self.assertEqual(primary_owner._state, "HELD")
+        self.assertTrue(primary_owner.root.is_dir())
 
 
 class SourceCapturePlatformSelectionTests(unittest.TestCase):
