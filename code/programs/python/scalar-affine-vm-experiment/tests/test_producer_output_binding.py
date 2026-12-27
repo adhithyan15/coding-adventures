@@ -15,8 +15,8 @@ import os
 import random
 import selectors
 import shlex
-import signal
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -25,14 +25,13 @@ import time
 import tracemalloc
 import unittest
 from dataclasses import FrozenInstanceError, dataclass
-from typing import ClassVar
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import ClassVar
 from unittest.mock import patch
 
 import test_public_cli as cli_tests
 
 from scalar_affine_vm_experiment import cli as app_cli
-
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 from scalar_affine_vm_experiment.producer_qualification import (
     CONTROLLER_PATH,
@@ -1333,7 +1332,6 @@ def actual_controller(
         "packages": package_rows,
         "platform": f"{sys.platform}-{cli_tests.platform.machine()}",
     }
-    original_context = cli_tests._context
     owner = _OwnedCaptureEvidence(evidence_retainer) if evidence_retainer is not None else None
     make_case = case_factory or (lambda: cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1]))
     case = make_case()
