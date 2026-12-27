@@ -23,7 +23,7 @@ zero step IDs and zero bitmaps. Wire length is exactly `W = 52 + C*(8+Q)`.
 
 `K` is a strict integer in 1..256. Both identities are exactly 16 bytes.
 `B` is a strict integer in u32 range. Capacity is the largest positive integer
-`C` for which `2*(52 + C*(8+ceil(K/8))) <= B`; this reserves one full wire
+`C <= 65535` for which `2*(52 + C*(8+ceil(K/8))) <= B`; this reserves one full wire
 image for retained ring state and one full wire image for a simultaneous
 export/serialization operation. Construction rejects budgets with no positive
 capacity, and validates the calculation before allocating. The ring owns one
