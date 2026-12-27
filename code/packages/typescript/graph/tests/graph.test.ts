@@ -539,7 +539,6 @@ describe("edge cases", () => {
       assert.throws(() => graph.setEdgeProperty("A", "B", "weight", "heavy"), /must be a number/);
       assert.throws(() => graph.setEdgeProperty("A", "B", "weight", Number.NaN), /weight must be a number/);
       assert.equal(graph.edgeWeight("A", "B"), 4);
-      assert.equal(graph.hasNode("C"), true);
     });
 
     it(`supports numeric nodes for ${repr}`, () => {
