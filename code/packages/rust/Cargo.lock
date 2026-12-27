@@ -1880,6 +1880,7 @@ name = "cdcl-sat"
 version = "0.3.2"
 dependencies = [
  "drat-check",
+ "lrat-check",
 ]
 
 [[package]]
@@ -2305,6 +2306,7 @@ name = "chief-of-staff-daemon-credential"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-policy",
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_zeroize",
  "libc",
  "windows-sys 0.52.0",
@@ -7284,6 +7286,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallery-corpus"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "game-anim-tick"
 version = "0.1.0"
 dependencies = [
@@ -8291,6 +8300,7 @@ dependencies = [
  "hnl-aig",
  "hnl-builder",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
@@ -8695,6 +8705,9 @@ dependencies = [
 name = "image-codec-gif"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "drat-check",
  "paint-instructions",
  "pixel-container",
 ]
@@ -8812,6 +8825,24 @@ dependencies = [
  "matrix-ir",
  "matrix-metal",
  "matrix-runtime",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gallery-corpus",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle-process"
+version = "0.1.0"
+dependencies = [
+ "gallery-corpus",
+ "image-oracle",
  "pixel-container",
 ]
 
@@ -8957,6 +8988,7 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-bricks-mem",
  "hnl-builder",
  "hw-proof",
@@ -9315,6 +9347,13 @@ version = "0.1.0"
 dependencies = [
  "irc-net-reactor",
  "jni-bridge",
+]
+
+[[package]]
+name = "isolated-run"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -10040,6 +10079,10 @@ dependencies = [
 
 [[package]]
 name = "loss-functions"
+version = "0.1.0"
+
+[[package]]
+name = "lrat-check"
 version = "0.1.0"
 
 [[package]]
@@ -10872,6 +10915,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-host-vectors"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "mosaic-app-conformance",
+ "mosaic-app-runtime",
+]
+
+[[package]]
 name = "mosaic-ios-project"
 version = "0.1.0"
 
@@ -10912,6 +10965,7 @@ dependencies = [
 name = "mosaic-package-manifest"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "regex",
  "regex-engine",
@@ -10940,6 +10994,14 @@ dependencies = [
  "mosaic-lexer",
  "parser",
  "state-machine",
+]
+
+[[package]]
+name = "mosaic-semantics"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "unicode-normalize",
 ]
 
 [[package]]
@@ -13052,6 +13114,23 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "safex-regex"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+ "safex-vm",
+]
+
+[[package]]
+name = "safex-vm"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+]
 
 [[package]]
 name = "scilab-to-semantic-ir"
@@ -16413,6 +16492,7 @@ dependencies = [
  "iir-refinement-pass",
  "interpreter-ir",
  "jit-core",
+ "jit-loader-macos",
  "libc",
  "tempfile",
  "twig-ir-compiler",
@@ -17256,7 +17336,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-execution"
-version = "0.9.102"
+version = "0.9.103"
 dependencies = [
  "gc-core",
  "virtual-machine",
@@ -17278,7 +17358,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-module-encoder"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
@@ -17328,7 +17408,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-validator"
-version = "0.2.95"
+version = "0.2.96"
 dependencies = [
  "virtual-machine",
  "wasm-execution",
@@ -17341,7 +17421,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-wast-parser"
-version = "0.1.109"
+version = "0.1.110"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",

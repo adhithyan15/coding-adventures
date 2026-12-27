@@ -41,14 +41,14 @@ use crate::ci_workflow::{
 };
 use crate::gitdiff::{get_changed_files, get_changed_files_within};
 use crate::gitexec::{
-    diff_commits, git_args, git_env, inside_dir, plain_target, run_git, DIFF_ARGS, GLOBAL_ARGS,
-    HARDENED_ENV,
+    diff_commits, ends_outside, git_args, git_env, inside_dir, plain_target, run_git, DIFF_ARGS,
+    GLOBAL_ARGS, HARDENED_ENV,
 };
 // The symlink layouts these check are built on Unix only.
 #[cfg(windows)]
 use crate::gitexec::resolve_git;
 #[cfg(unix)]
-use crate::gitexec::{resolve_git, shares_dir_with, walks_outside};
+use crate::gitexec::{repositories_above, resolve_git, shares_dir_with, walks_outside};
 
 const T: Duration = Duration::from_secs(30);
 // FETCH_REFUSED are git's reasons for refusing a lazy fetch: the first from
@@ -435,9 +435,147 @@ fn resolve_git_runs_the_resolved_file_outside_the_repository() {
     let sibling = s.0.join("repo-other/git");
     write_script(&sibling, "exit 0");
     assert_eq!(find(&repo, &[sibling.parent().unwrap()]), Some(sibling));
-    // A relative entry is never searched.
-    assert_eq!(find(&repo, &[Path::new("."), Path::new("opt")]), None);
-    assert_eq!(find(&repo, &[Path::new("."), opt]), Some(git));
+}
+
+/// `target` (absolute) spelled relative to the test process's working
+/// directory: enough ".." to reach "/", then down. A test must not change
+/// the working directory (other tests run in this process), and this needs
+/// no file written beside the sources.
+///
+/// ```text
+/// cwd /src/build-tool, target /tmp/x/opt -> ../../tmp/x/opt
+/// ```
+#[cfg(unix)]
+fn relative_to_cwd(target: &Path) -> PathBuf {
+    let cwd = std::env::current_dir().unwrap();
+    let mut relative: PathBuf = cwd.components().skip(1).map(|_| "..").collect();
+    relative.push(target.strip_prefix("/").unwrap());
+    relative
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_entry_that_reaches_a_git_is_never_searched() {
+    let (_scratch, repo, git) = layout();
+    let opt = git.parent().unwrap();
+    // A second git, outside the repository, that only a relative entry
+    // names.
+    let other = Scratch::new("relative");
+    write_script(&other.0.join("git"), "exit 0");
+    let relative = relative_to_cwd(&other.0);
+    assert!(relative.is_relative());
+    assert!(
+        relative.join("git").is_file(),
+        "control: the relative entry really reaches a git"
+    );
+    assert_eq!(find(&repo, &[&relative]), None);
+    // The first entry holding a git decides. Were the relative one searched,
+    // it would decide (and be refused), hiding the good one after it.
+    assert_eq!(find(&repo, &[&relative, opt]), Some(git.clone()));
+    // Control: the same directory, spelled absolutely, is searched.
+    assert_eq!(find(&repo, &[&other.0, opt]), Some(other.0.join("git")));
+}
+
+/// Layer 1 alone. A search directory whose name only differs from the
+/// repository's in case, and is a symlink elsewhere: the walk reads no name
+/// from a directory that looks like the repository, and the resolved file
+/// is outside, so only the check on the path as found refuses. Not on macOS,
+/// whose usual disk would not hold "repo" and "Repo" side by side.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn the_spelling_check_on_the_found_path_refuses_on_its_own() {
+    let (s, repo, git) = layout();
+    let opt = git.parent().unwrap();
+    symlink(opt, &s.0.join("Repo"));
+    assert_eq!(find(&repo, &[&s.0.join("Repo")]), None);
+    symlink(opt, &s.0.join("Other"));
+    assert_eq!(find(&repo, &[&s.0.join("Other")]), Some(git), "control");
+}
+
+/// Each question, for each path it is asked about, is enough to refuse.
+#[test]
+fn every_spelling_and_identity_check_refuses_on_its_own() {
+    let [found, program, home] = ["/a/found", "/b/program", "/c/home"].map(Path::new);
+    let never_spelled = |_: &Path| false;
+    let never_same = |_: &Path| Ok(false);
+    let ends = |spelled: &dyn Fn(&Path) -> bool, same: &dyn Fn(&Path) -> std::io::Result<bool>| {
+        ends_outside(found, program, home, spelled, same)
+    };
+    assert!(ends(&never_spelled, &never_same), "control");
+    for inside in [found, program, home] {
+        assert!(!ends(&|at: &Path| at == inside, &never_same), "{inside:?}");
+    }
+    for inside in [program, home] {
+        assert!(
+            !ends(&never_spelled, &|at: &Path| Ok(at == inside)),
+            "{inside:?}"
+        );
+        assert!(
+            !ends(&never_spelled, &|at: &Path| if at == inside {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                Ok(false)
+            }),
+            "an unanswerable {inside:?}"
+        );
+    }
+}
+
+/// A submodule: the root has a `.git` file and the checkout around it a
+/// `.git` directory. A git elsewhere in the outer checkout is as planted as
+/// one in the root (#22382).
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_a_git_elsewhere_in_the_outer_checkout() {
+    let (s, _, git) = layout();
+    let sub = s.mkdir("outer/sub");
+    s.mkdir("outer/.git");
+    fs::write(sub.join(".git"), "gitdir: ../.git/modules/sub\n").unwrap();
+    let tools = s.0.join("outer/tools");
+    write_script(&tools.join("git"), "exit 0");
+    assert_eq!(find(&sub, &[&tools]), None);
+    assert_eq!(find(&sub, &[git.parent().unwrap()]), Some(git), "control");
+}
+
+/// `--root` names a directory with no `.git` of its own.
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_the_whole_checkout_for_a_subdirectory_root() {
+    let (_scratch, repo, git) = layout();
+    let root = repo.join("code");
+    fs::create_dir_all(&root).unwrap();
+    let tools = repo.join("tools");
+    write_script(&tools.join("git"), "exit 0");
+    assert_eq!(find(&root, &[&tools]), None);
+    assert_eq!(find(&root, &[git.parent().unwrap()]), Some(git), "control");
+}
+
+/// The root is a symlink inside another checkout: a git in that checkout is
+/// refused although the resolved root is elsewhere.
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_the_checkout_around_the_root_as_given() {
+    let (s, repo, git) = layout();
+    s.mkdir("holder/.git");
+    symlink(&repo, &s.0.join("holder/link"));
+    let tools = s.0.join("holder/tools");
+    write_script(&tools.join("git"), "exit 0");
+    let root = s.0.join("holder/link");
+    assert_eq!(find(&root, &[&tools]), None);
+    assert_eq!(find(&root, &[git.parent().unwrap()]), Some(git), "control");
+}
+
+#[cfg(unix)]
+#[test]
+fn repositories_above_lists_every_work_tree() {
+    let scratch = Scratch::new("above");
+    let inner = scratch.mkdir("outer/inner");
+    let outer = scratch.0.join("outer");
+    assert_eq!(repositories_above(&inner), std::slice::from_ref(&inner));
+    scratch.mkdir("outer/.git");
+    assert_eq!(repositories_above(&inner), std::slice::from_ref(&outer));
+    fs::write(inner.join(".git"), "gitdir: elsewhere\n").unwrap();
+    assert_eq!(repositories_above(&inner), [inner, outer]);
 }
 
 #[cfg(unix)]

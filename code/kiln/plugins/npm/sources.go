@@ -411,8 +411,9 @@ func judgeConfigText(v *kp.Verdict, a kp.Action, read kp.Reader) {
 	}
 }
 
-// judgeTestFiles requires the test files on disk to be the declared ones, with
-// nothing in them that lets a run prove less than it shows.
+// judgeTestFiles requires every test file on disk to be run by some test action
+// of the package, and this action's own to be there, with nothing in any of
+// them that lets a run prove less than it shows.
 func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) {
 	banned := forbiddenInTests
 	m, err := readManifest(read, "package.json")
@@ -451,7 +452,7 @@ func judgeTestFiles(v *kp.Verdict, a kp.Action, read kp.Reader, list kp.Lister) 
 	sort.Strings(declared)
 	sort.Strings(onDisk)
 	for _, f := range onDisk {
-		if !contains(declared, f) {
+		if !contains(declared, f) && !contains(a.PackageTests, f) {
 			v.Fail("test-file-undeclared", f+" is not a declared test file")
 		}
 	}
