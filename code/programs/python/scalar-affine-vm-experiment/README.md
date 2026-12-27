@@ -102,6 +102,25 @@ existing context defaults, and non-owned negative-sidecar IDs do not use the
 local provider. This is test-controller behavior; it does not change the
 application CLI or qualify producer output.
 
+The local producer test controller retains one bounded data-only snapshot
+after its public Fraction and output-admission oracles finish. It verifies and
+acknowledges the owned fixture's plan, invocation ledger, returned records and
+physical files before explicitly removing that root. A failed capture or
+retainer leaves the root held without automatic cleanup or retry, and an
+already acknowledged copy remains available if later cleanup fails. The
+controller leaves an interrupted unfinished capture held without
+acknowledging partial data. The
+64 MiB, 1024-entry and 10-second budgets are measured acceptance limits, not
+hard real-time or operating-system confinement guarantees. This is test-only
+diagnostic retention; it adds no producer qualification, publication or
+source-attestation status.
+
+Its private deterministic checkpoint hook is absent by default and, when
+supplied by these tests, receives only fixed phase names during `finish()`.
+Tests use those checkpoints to exercise selected interleavings and error
+precedence inside the owned fixture. They do not establish an operating-system
+race proof or native preemption guarantee.
+
 Context identities are supplied labels and digests, not independent source
 attestation. The complete run creates ten bounded files in a new directory
 and publishes `run_receipt.json` last. Existing IDs are refused before VM
@@ -173,6 +192,14 @@ controller. If `NN59_LOCAL_SOURCE_REVISION` is already set, the runner requires
 it to match that Git value. The ID names the checked-out commit; it does not
 attest a dirty tree. Consumed source files are separately included by exact
 working-byte hash, and the result remains local development evidence:
+
+The local source-binding preflight additionally compares its fixed set of
+source roles and paths with the current Git commit and tree before exposing a
+plan. A selected file whose working bytes differ from its committed bytes is
+refused. The observer uses bounded Git queries and attempts to stop and reap
+its child and close both owned output pipes even when a query or selector
+cleanup fails. These checks provide local consistency evidence; they do not
+attest source provenance or guarantee hard process preemption.
 
 ```sh
 PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 tests/run_tests.py

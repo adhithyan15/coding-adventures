@@ -59,6 +59,89 @@ identical old evidence retains its exact scope and matching byte identities.
 
 ## Actual producer versus test context
 
+### Current-commit source binding (LOCAL #23762)
+
+Before `actual_controller` calls `case.setUp`, allocates a run root, or returns
+a plan, bind worktree bytes to one current full commit and tree. The exact
+selected role/path set is frozen from E base `0c1d540491143fca56c715c2450fed2bdaec5bb8`:
+context source paths `code/datasets/scalar-threshold-v1/generate.py`,
+`code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py`,
+`code/packages/python/neural-network/src/neural_network/__init__.py`,
+`code/packages/python/multi-directed-graph/src/multi_directed_graph/__init__.py`,
+`code/packages/python/multi-directed-graph/src/multi_directed_graph/multi_directed_graph.py`,
+and `code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__init__.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__main__.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/cli.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/lifecycle.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/producer_qualification.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_descriptor.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read.py`,
+`code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read_http.py`,
+and `code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_state.py`;
+test source paths `code/programs/python/scalar-affine-vm-experiment/tests/test_public_cli.py`,
+`code/programs/python/scalar-affine-vm-experiment/tests/instrumented_cli.py`,
+and `code/programs/python/scalar-affine-vm-experiment/tests/test_producer_output_binding.py`;
+input pairs `dataset.jsonl` → `code/datasets/scalar-threshold-v1/rows.jsonl`,
+`graph.json` → `code/programs/python/scalar-affine-vm-experiment/graph.json`,
+and `run-config.json` → `code/programs/python/scalar-affine-vm-experiment/run-config.json`.
+Do not derive this selected set from a recursive glob.
+For each path, match the tree's exact blob ID and mode to no-follow bytes and
+regular-file mode; pin device/inode across the bounded read. Reject missing,
+extra, duplicate, redirected, symlinked, replaced, mode-changed, or changed
+bytes. Include a negative control replacing one required path with an
+unselected same-count path.
+
+Observe commit/tree before reads and after all reads. Any initial mismatch
+refuses before `case.setUp` or run-root allocation. Caps are 262144 bytes per
+source, 4096 per input, and 1 MiB total. Build plan identities from validated
+bytes/tree records, never a later mutable reread. After setup, reobserve
+commit/tree immediately before plan exposure; drift then cleans the owned
+fixture/root and refuses without capture or plan. Preserve context/provider
+identity and default selection. A clean selection returns the ordinary plan
+with zero captures.
+
+Use a narrow injected Git reader: fixed argv, minimal environment, no shell,
+network, lazy fetch, repository hooks/pagers/fsmonitor/external diff, bounded
+output and I/O, deadline, and owned cleanup. Keep the existing bounded no-follow
+reader for files. Incomplete tree mapping or unsupported host operations refuse
+as `UnsupportedControllerBinding`; never fall back to unrestricted discovery.
+This checks current local consistency, not an atomic snapshot, installed-source
+attestation, or hostile-process sandbox.
+
+Retain a genuine pre-fix false admission: change one selected source/input
+while the revision names current commit, and show planning is reached. After
+repair, the same change refuses before setup/capture; a clean repo returns a
+plan with zero captures. With fixed seed, exercise all 20 paths plus missing,
+extra, duplicate, exact/one-over caps, symlink/mode/inode, and commit/tree drift.
+Use injected readers for deterministic races and unsupported-host controls, a
+real read-only Git control, and a test-owned repo. Do not patch globals, checkout
+root or environment. Denials must reach source binding, not fail earlier. Code
+acceptance requires applicable CWE-22/59/367/400 checks, at least 95% changed
+implementation line and branch coverage with zero exclusions, and independent
+CODE and SECURITY review before publication.
+
+A test may inject a narrow selector factory to make `selector.close()` fail.
+For this control, a test may also inject a process-spawn recorder that delegates
+unchanged to the real `Popen` call and retains the returned child handle; argv,
+environment, and executable stay fixed by the observer. The Git observer must
+still attempt to stop and reap its owned child and close both captured pipe
+streams; cleanup errors are secondary to the first query or selector-close
+error. This is a deterministic cleanup control, not a hard process-preemption
+guarantee.
+
+For deterministic LOCAL controls, the private Git observer may accept three
+narrow optional collaborators: `git_locator`, `process_cleanup`, and a monotonic
+clock. Their production defaults are `shutil.which`,
+`_clean_probe_process_group`, and `time.monotonic`. The locator is called only
+for `git`; its returned executable path must still resolve to a regular,
+executable file. It cannot change argv, the minimal Git environment, or grant
+network access. Cleanup receives only the observer-owned child handle and keeps
+the existing bounded stop/reap behavior; a failure must not prevent attempts to
+close either captured pipe or replace an earlier query/selector error. The
+clock supplies elapsed-time readings only and preserves the existing per-query
+and overall deadlines. These injected collaborators are trusted test seams,
+not broader host-service authority or evidence of native coverage.
+
 Existing public CLI tests deliberately use a zero source revision and synthetic
 qualification contexts. Keep those fixture identities visible; never relabel
 them as an actual producer or substitute their temporary output for a release.
@@ -568,3 +651,54 @@ This validates frozen local output observations only. It does not change the
 VM, trainer, capture machinery, source admission, Warrant or release
 qualification. Applicable CWE-20, CWE-400 and CWE-703 checks and gaps remain
 recorded; local promotion flags stay false and admitted `E` stays null.
+
+### Deterministic owned-capture fault controls (LOCAL #23761 amendment)
+
+For deterministic identity interleavings during finish, the test-owned capture
+owner may accept one optional private checkpoint callback. Constructor and root
+preparation remain outside the seam. It is absent by default and must not
+change ordinary capture bytes, public APIs, budgets, or lifecycle behavior.
+Existing root-replacement controls remain separate from this callback and do
+not require a checkpoint before root construction.
+The callback receives exactly one fixed phase identifier string and no path,
+descriptor, byte buffer, mutable owner, or filesystem service. The complete
+allowed identifier set is `scan-directory-opened`,
+`scan-directory-finished`, `verify-directory-opened`, `file-opened`,
+`file-read`, `cleanup-directory-opened`, `cleanup-file-opened`,
+`before-descriptor-close`, and `before-cleanup-entry`; identifiers may recur
+once per corresponding operation. It must return exact `None`; any other
+return is a lifecycle failure. A test closure may coordinate mutations only
+within its already owned fixture tree. The callback is trusted, synchronous,
+and unsandboxed; it cannot add authority to the immutable data-only retainer.
+
+Invoke each checkpoint only during finish at its named boundary: after opening
+a scanned directory and before checking its identity; after completing a
+directory scan and before its final identity comparison; after opening a
+directory for verification and before checking identity; after opening a
+selected file and before its descriptor identity check; after a bounded file
+read and before the post-read identity check; after opening a cleanup directory
+or file and before its identity check; immediately before one owned descriptor
+close; and immediately before each owned cleanup entry operation. Callback time
+counts toward the existing cumulative 10-second lifecycle budget. Check the
+monotonic budget before and after each callback, including when it raises.
+Never retry a callback or operation. Stop invoking checkpoints on the first
+callback failure. If a callback raises, that exception is primary among
+callback failures; a simultaneous measured overrun is secondary. If it
+returns, a measured overrun is primary over a non-`None` return, which is
+recorded as a bounded secondary diagnostic; a non-`None` return without an
+overrun is the primary callback failure. An original producer/oracle exception
+always remains primary over callback and lifecycle failures.
+
+Before exact retainer acknowledgment, a finish callback failure gives no
+snapshot to the retainer and preserves the root. After acknowledgment, the
+immutable acknowledged copy remains; a cleanup checkpoint failure reports the
+actual failure, makes no second cleanup attempt, and does not claim the
+physical root is intact, complete, or removed. At `before-descriptor-close`, a
+test may raise a named synthetic close-boundary error; the owner must still
+make one best-effort real close attempt for that descriptor and preserve the
+error without retry. This exercises error precedence and descriptor-lifetime
+handling, not an operating-system close failure. Keep actual race,
+power-failure, preemption, and hostile-process claims out of scope. Independent
+tests must compare exact returned snapshot bytes and ledger with test-owned
+expected data, retain existing exact/one-over budget controls, and show that
+callback-free behavior is unchanged.
