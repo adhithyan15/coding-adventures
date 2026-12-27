@@ -1,4 +1,4 @@
-# Windows build front
+## Windows build front
 
 Added a Windows-specific build recipe for Python 3.12. It creates its own venv,
 installs pytest, coverage and Ruff, then runs the same pytest suite with the
