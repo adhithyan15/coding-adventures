@@ -41,6 +41,26 @@ download in a clean directory, including every inventory digest and anchor.
 The repository's [Hugging Face release record for historical evidence](data/medical-shorthand/EVIDENCE_RELEASE.md)
 shows how to record the host revision and readback receipt.
 
+## Complete subfield releases
+
+A release covers one named field or subfield. Freeze a bibliography and its
+search cutoff before publication. Record the dates and document types in
+scope, the catalogs searched, and how editions, translations, plates and
+errata are identified. Report an intake status for every work and edition.
+A complete full-source release has verified, redistribution-cleared source
+files for every required entry in the frozen bibliography. The dataset card
+reports the total entries and files verified. Document any gaps while
+preparing a release and resolve them before claiming full-source coverage.
+
+The first candidate is published primary literature on the Analytical
+Engine through 1910. Include accounts that directly describe the design,
+programming, funding decisions or construction. Use the 1842 Menabrea
+paper and its 1843 English edition, the 1864 Babbage account, the British
+Association's 1878 report, and Henry Babbage's 1888 and 1910 papers as
+bibliographic leads. Check the collected 1889 edition and the institutional
+records before freezing the inventory. [Historical documents index](https://www.fourmilab.ch/babbage/contents.html)
+· [1889 edition catalog record](https://openlibrary.org/books/OL52456478M)
+
 ## Public-domain pilot
 
 Use the 1843 London printing of Menabrea and Lovelace's Analytical Engine paper
