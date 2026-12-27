@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 
 from image_codec_png import decode_png
-from procedural_digits_v1 import generate_records
+from procedural_digits_v1 import generate_records, regenerate_record
 
 
 def test_public_generator_is_balanced_ordered_opaque_and_reproducible() -> None:
@@ -45,3 +45,34 @@ def test_literal_stroke_anchors_are_present() -> None:
     first = decode_png(records[0].png_bytes)
     assert first.data[(3 * 24 + 4) * 4 : (3 * 24 + 4) * 4 + 3] == b"\x00\x00\x00"
     assert first.data[3:4] == b"\xff"
+
+
+def test_source_payload_literal_and_single_record_regeneration() -> None:
+    expected_source = bytes.fromhex(
+        "00 00 fe ff 03 09 07 05 0f 05 10 08 10 10 0f 13 "
+        "07 13 06 10 06 08 07 05"
+    )
+    expected_png_sha256 = "efbb5ef3daca0690656860bcc4bb20119b0f8e5991f817fa8a690932ede9056a"
+    record = regenerate_record("procedural-digits-v1/digit-0/variant-0")
+    assert record.source_payload == expected_source
+    assert record.sha256 == expected_png_sha256
+    assert record == generate_records()[0]
+    assert regenerate_record("procedural-digits-v1/digit-1/variant-7") == generate_records()[17]
+
+
+def test_single_record_regeneration_rejects_noncanonical_ids() -> None:
+    for item_id in (
+        "",
+        "../digit-0/variant-0",
+        "procedural-digits-v1/digit-00/variant-0",
+        "procedural-digits-v1/digit-0/variant-00",
+        "procedural-digits-v1/digit-10/variant-0",
+        "procedural-digits-v1/digit-0/variant-10",
+        "procedural-digits-v1/digit-0/variant-0/extra",
+    ):
+        try:
+            regenerate_record(item_id)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted noncanonical item ID: {item_id!r}")
