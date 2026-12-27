@@ -1264,3 +1264,7 @@ and compares them after successful cleanup before publication. Existing command
 and public wrappers continue to use legacy behavior. This is a consistency
 assertion only; it grants no execution proof, cache, host, SDK, site, or Warrant
 authority.
+
+The exec-head tests also cover abort before listener hand-over without namespaces:
+a pipe passed through the real hand-over must reach EOF before final cleanup.
+This complements the real-kernel sandbox tests; it does not replace them.
