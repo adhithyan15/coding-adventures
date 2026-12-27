@@ -410,3 +410,10 @@ in visit order. Only committed dead states can prune subsequent searches.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+The look-window dispatch experiment carries the next instruction locally,
+with older alternatives on the existing stack. This removes redundant stack
+traffic while retaining the original instruction and budget-charge order.
+Its reserved capacities and frozen workspace accounting are unchanged. The
+warehouse experiment is qualified separately from capture-storage variants;
+performance evidence must distinguish instruction counts from native timing.

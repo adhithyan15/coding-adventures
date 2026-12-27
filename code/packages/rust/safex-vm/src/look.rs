@@ -94,11 +94,14 @@ impl Scratch {
         let mut cursor = at;
         self.waiting.clear();
         self.stack.clear();
-        self.stack.push(pc + 1);
+        // Keep the next instruction off the stack. It is exactly the value
+        // the old LIFO walk would pop next; older alternatives stay below it.
+        // A linear path thus avoids a vector push followed by an immediate pop.
+        let mut immediate = Some(pc + 1);
         let found = loop {
             self.generation += 1;
             let mut found = false;
-            while let Some(pc) = self.stack.pop() {
+            while let Some(pc) = immediate.take().or_else(|| self.stack.pop()) {
                 if self.seen[pc] == self.generation {
                     continue;
                 }
@@ -108,13 +111,13 @@ impl Scratch {
                 match inst {
                     Inst::Char(_) | Inst::Class(_) => self.waiting.push(pc),
                     Inst::Match => found = true,
-                    Inst::Jmp(target) => self.stack.push(target),
+                    Inst::Jmp(target) => immediate = Some(target),
                     Inst::Split(first, second) => {
                         self.stack.push(second);
-                        self.stack.push(first);
+                        immediate = Some(first);
                     }
                     Inst::Assert(assertion) if holds(assertion, text, cursor) => {
-                        self.stack.push(pc + 1);
+                        immediate = Some(pc + 1);
                     }
                     // A test that fails ends the thread. The program validator
                     // allows nothing else in a window.
@@ -146,7 +149,12 @@ impl Scratch {
                     _ => false,
                 };
                 if accepts {
-                    self.stack.push(pc + 1);
+                    // The last accepted successor ran first in the original
+                    // walk. Save the previous one before replacing it, so
+                    // charge order (including an early error) stays the same.
+                    if let Some(previous) = immediate.replace(pc + 1) {
+                        self.stack.push(previous);
+                    }
                 }
             }
         };
