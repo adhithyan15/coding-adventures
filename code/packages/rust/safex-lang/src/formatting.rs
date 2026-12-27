@@ -153,7 +153,10 @@ pub fn step(s: &Step) -> String {
             }
         }
         StepKind::Position(a) => anchor(*a).to_owned(),
-        StepKind::UpTo { include, stops } => {
+        StepKind::UpTo {
+            include: include_stop,
+            stops,
+        } => {
             let stops = match stops {
                 Stops::One(s) => literal(s),
                 Stops::OneOf(l) => format!("one of {}", list(l)),
@@ -161,7 +164,7 @@ pub fn step(s: &Step) -> String {
             };
             format!(
                 "text up to {}{stops}",
-                if *include { "and including " } else { "" }
+                if *include_stop { "and including " } else { "" }
             )
         }
         StepKind::WholeWord { item, word } => {

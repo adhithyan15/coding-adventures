@@ -261,3 +261,7 @@ typed refusal on parameter input-budget exhaustion before building its report.
 See [standalone qualification](QUALIFICATION.md) for source/review evidence,
 completed checks and the owner-approved dependency exception scoped to this
 crate's test oracle.
+
+Both platform BUILD files begin with the package capability scan. The
+[qualification record](QUALIFICATION.md) distinguishes local scan coverage,
+separate dependency-interface review and final-head platform CI.
