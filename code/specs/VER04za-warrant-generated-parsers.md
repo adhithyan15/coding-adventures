@@ -49,15 +49,13 @@ text. And grammar-tools emits grammar *data*, never parser code.
 2. The lexer and parser in every language are **generated code**, emitted ahead of time by
    grammar-tools from those two files. The output is committed and bundled, and is not
    interpreted at run time. CI regenerates the output and fails on any byte difference.
-3. Rules a context-free grammar cannot state live in one **validation pass**, written once per
-   language against the typed AST. Its rule table is generated from a shared data file, so its
-   diagnostics agree across languages. These rules are:
-   - version and profile gating;
-   - literal ranges;
-   - `Bits` widths;
-   - duplicate names;
-   - table integrity;
-   - field and constructor limits.
+3. The parser checks the version and profile in the header before entering a
+   body rule. It limits digit length before conversion, checks literal and
+   `Bits` ranges when parsing them, and enforces field and constructor limits
+   while building those nodes. Rules that
+   need the full AST, such as duplicate-name and table-integrity checks, run
+   in a final **validation pass**. Generate shared rule data and preserve the
+   observable diagnostic precedence of each supported entry point.
 4. The hand-written parsers become **differential oracles** until §6 passes, and are then
    removed. No consumer switches to a generated parser before then. VER04 §5 stands as written;
    VER04 §11's P006b, VER04c's "Parser architecture and consumption contract" and VER04g's parser
@@ -75,8 +73,10 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
     (`parse_document`) refuses a `profile hardware` or `profile machine` document with W0809.
   - Only a separately named entry (`parse_hardware_document`, Rust only) accepts one. There is
     never an options flag.
-  - The TypeScript entries, and any consumer that does not implement a profile, keep refusing
-    profiles as VER04w §9.3 says.
+  - The TypeScript entries refuse all profile headers with the existing
+    `UnsupportedProfile` diagnostic. For input that passed source and layout
+    admission, a valid unsupported header takes precedence over a body
+    syntax error. A separate diagnostic change follows [VER04w §9.3](VER04w-warrant-bits.md#93-who-reads-warrant-source-and-what-each-does).
 - **Budgets.** `max_nodes`, `max_depth` and `max_parse_work`, with VER04c's ceilings and the
   defaults `parser.rs` applies (see Work below). Depth is bounded twice, as in VER04c:
   - **Call depth.** Every recursive call spends depth before it recurses, so parentheses and
@@ -95,11 +95,14 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
   - Constructs that look ahead without a fixed bound today (`is_widths_ahead`) are reworked to
     a bounded k without changing any verdict.
 - **No backtracking.** The generator checks that the grammar is LL(k) for a stated small k, and
-  refuses to emit otherwise. No packrat table, no unbounded lookahead. Parse work is linear in
-  the number of tokens.
-- **Closed errors.** Every failure has a stable code plus a closed kind, with an optional byte
-  span.
-  - The code is W0001, or the specific code VER04j, VER33, VER04w or VER04y fixes. Today those
+  refuses to emit otherwise. It also refuses reachable rule cycles that can
+  return to the same rule without consuming a token and repetitions whose
+  body can succeed without consuming a token. Together with bounded lookahead,
+  those checks keep parse work linear in the number of tokens.
+- **Closed errors.** Each lane uses its stable diagnostic code or kind and
+  source location. Preserve the code, kind and span wherever the entry point
+  exposes them.
+  - Rust uses W0001 or the specific code VER04j, VER33, VER04w or VER04y fixes. Today those
     are W0101, W0201, W0708, W0801..W0805, W0808..W0811 and W0814..W0816, with VER04w §9.2's
     fixed W0809 text.
   - No token text appears in any message, field or `Debug` output (CWE-209).
@@ -174,13 +177,17 @@ but the Rust parser refuses must be refused by the validation pass.
 
 ## 6. Acceptance
 
-- **Same verdicts.** On every `.warrant` file in the repository and every v2 corpus case, the
-  generated parsers agree with `parser.rs` (until its removal), **per entry point and lane**.
-  They give the same verdict, the same error code, kind and span on refusal, and the same AST
-  on acceptance.
-  - Rust compares both `parse_document` and `parse_hardware_document`.
-  - TypeScript compares its own entries, which refuse every profile. Algorithm, hardware and
-    machine documents are negative tests there.
+- **Same verdicts.** Compare every `.warrant` file in the repository and every
+  v2 corpus case per entry point and lane. Preserve observable diagnostics
+  on refusal and compare accepted ASTs after normalizing representation.
+  - Rust compares `parse_document` and `parse_hardware_document` with their
+    respective entry points in `parser.rs`.
+  - TypeScript compares each existing entry point with its own parser on
+    the existing surface and uses the Rust reference for equivalent admitted
+    pure-language syntax. Use the relevant contract spec and reviewed corpus
+    expectations for new syntax. Algorithm, hardware and machine documents
+    are refusal cases. Cover unsupported header precedence with a tokenizable
+    body that would otherwise cause a syntax error.
 - **TypeScript parses everything its lanes admit.** The TypeScript parser accepts every file
   that is not a negative fixture and not in a lane it refuses. Today that is the documents
   `parse_document` accepts **that carry no `profile` clause**. Algorithm-profile documents are
@@ -195,8 +202,9 @@ but the Rust parser refuses must be refused by the validation pass.
 
   Each table-path rule has its own refused case. In Rust they run on a 2 MiB
   thread stack in a debug build. In TypeScript they must never surface a `RangeError`.
-- **Every check can fail.** Mutants of the grammar, the generator and the validation pass each
-  fail a test: dropping one depth check, one rule or one refusal.
+- **Every check can fail.** Mutation tests catch a removed depth check, grammar
+  rule or refusal. A grammar with a zero-consumption cycle or a nullable
+  repetition is rejected at generation time.
 - **Byte-exact regeneration.** Regenerating every language's output reproduces the committed
   bytes.
 
