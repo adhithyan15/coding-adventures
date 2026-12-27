@@ -2690,14 +2690,14 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
 
         class SwapAfterStagingRemoval(_OwnedCaptureEvidence):
             def __init__(self):
-                super().__init__(lambda _snapshot: self.fail("rollback must not retain"))
                 self.verify_count = 0
+                super().__init__(lambda _snapshot: self.fail("rollback must not retain"))
                 self.moved_root = None
 
             def _verify_root(self):
                 super()._verify_root()
                 self.verify_count += 1
-                if self.verify_count == 2:
+                if self.verify_count == 3:
                     self.moved_root = self.root.with_name(self.root.name + "-pinned-original")
                     self.root.rename(self.moved_root)
                     self.root.mkdir()
@@ -4428,7 +4428,7 @@ raise SystemExit(9)
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-owned-wait-") as temporary:
             root = Path(temporary)
             slow_git = root / "slow-git"
-            slow_git.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+            slow_git.write_text("#!/bin/sh\nexec /usr/bin/sleep 5\n", encoding="utf-8")
             slow_git.chmod(0o755)
             timed_out_children = []
 
