@@ -269,8 +269,9 @@ Select the host ABI in the C ABI runtime. Its adapter supplies the precise entry
 trampoline, callee-saved register capture, and frame decoder. The decoder takes
 checked reads relative to a frame cursor and returns the caller's frame base and
 return PC. System V x86-64, Windows x64, and AArch64 each provide an adapter.
-They may share a decoder when their frame records agree. Stack bounds come from
-the OS side of the native runtime.
+They may share a decoder when their frame records agree. Linux, macOS and
+Windows supply independent stack-bounds crates. The C ABI links only the
+selected ABI crate and OS crate. The providers share portable contracts.
 
 The stack walker receives the decoder as an argument and checks that each
 returned frame advances within the stopped thread's readable stack. A failed
@@ -283,7 +284,15 @@ target changes.
 Exercise the walker with a different synthetic frame layout and an injected
 decoder failure. The fault case must check that the collector preserves a live
 object in the unread portion of the stack. A control that drops that portion must
-fail the same reachability assertion.
+fail the same reachability assertion. Also inject an unavailable OS stack
+query. The driver must defer collection before marking, moving, or sweeping,
+and a later valid capture must allow collection to resume. Keep the fault
+plans in a development-only testkit.
+
+The stack-bounds and frame-decoder interfaces are handwritten generation gaps
+under LANG107 PI06. The OS adapters declare their FFI capability profiles. A
+frame cursor and checked reads over a stopped stack require a typed generator
+contract before either handwritten interface can be replaced.
 
 ### 4.3 Call sites are implicit safepoints
 
