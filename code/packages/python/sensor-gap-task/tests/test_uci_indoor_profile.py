@@ -375,6 +375,13 @@ def test_owned_csv_helper_validates_cells_after_retained_prefix() -> None:
     with pytest.raises(ValueError, match="finite decimal"):
         _parse_uci374_indoor_rows("\n".join(numeric_suffix), row_limit=1)
 
+    out_of_range_suffix = source_lines.copy()
+    out_of_range_suffix[2] = out_of_range_suffix[2].replace(
+        ",20.0,45.0", ",60.1,45.0", 1
+    )
+    with pytest.raises(ValueError, match="degrees Celsius"):
+        _parse_uci374_indoor_rows("\n".join(out_of_range_suffix), row_limit=1)
+
     timestamp_suffix = source_lines.copy()
     timestamp_suffix[2] = timestamp_suffix[2].replace(
         "2016-01-11 17:10:00", "2016-01-11 17:20:00", 1
