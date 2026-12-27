@@ -1,10 +1,10 @@
 # DB22 — Shard the durable intent-journal changelog
 
-This specification covers only ownership of the existing package changelog and its byte-exact sharding migration. It does not change the qualified intent journal format, Go API, runtime, capability declaration, build recipe, Store integration, or engine behavior. The journal contract remains in DB22zzg9-go-lsm-run-intent-durable-journal.md.
+This specification covers only ownership of the existing package changelog and its byte-exact sharding migration. It does not change the qualified intent journal format, Go API, runtime, capability declaration, build recipe, Store integration, or engine behavior. The journal runtime contract remains in DB22zzg9-go-lsm-run-intent-durable-journal.md.
 
 ## Integration source
 
-The normal integration commit is c78408ae1556ab623f4a01de5ce4dc4f701353cb, with parents 145b414817f19e044eda68c86dc4f20fff611ab7 and 2ccd41c7e61b08c8105159eb203890c3d57c5c15. It preserves current public main exactly and adds the nine journal package files, this runtime spec, and six retained source lessons.
+The normal integration commit is c78408ae1556ab623f4a01de5ce4dc4f701353cb, with parents 145b414817f19e044eda68c86dc4f20fff611ab7 and 2ccd41c7e61b08c8105159eb203890c3d57c5c15. It preserves current public main exactly and adds the nine journal package files, runtime spec DB22zzg9, and six retained source lessons.
 
 At this integrated main, keep the storage-lsm-run-store history as six CHANGELOG.d files, 822 reconstructed bytes, SHA256 bd2f02531ffed68c04bdd1c36344804dc4ceff21491f20dd8bb97055430920dd. Keep the read-write history as sixteen CHANGELOG.d files (fifteen numbered entries plus _meta), 2,933 reconstructed bytes, SHA256 7d47c1698312b3528e2810dc0178cac826948fff066a5aaf07beb2ec8952c609. Its public 00140 entry extends the prior locked-create inventory text with the published Linux and portable Windows controls, and 00150 is an additional public entry. Preserve these current-main bytes and all other document owners when adding this plan.
 
@@ -48,7 +48,7 @@ Focused tests must prove: one plan and no duplicates; exact path, level, orderin
 
 ## Scope limits
 
-This migration changes only the document registry, the one owner floor, the two workflow guard entries, the existing aggregate-to-shard representation, and this documentation. It does not edit journal Go source or tests, go.mod/go.sum, required_capabilities.json, BUILD, BUILD_windows, README, runtime semantics, or the existing journal contract. It makes no claim that the journal is bound to Store identity or physical files, that it integrates with the engine, or that it can discover/delete crash orphans.
+This migration changes only the document registry, the one owner floor, the two workflow guard entries, the existing aggregate-to-shard representation, and this documentation. It does not edit journal Go source or tests, go.mod/go.sum, required_capabilities.json, BUILD, BUILD_windows, README, runtime semantics, or the existing journal contract. If Ruff format checking requires a runner edit, the sole allowed exception is formatting-only change to this package’s tools/check_mutations.py in a separate commit: prove parsed-AST equality against original source 145b, tracked mode 100755, and unchanged command list, then rerun the four affected automation-tool policy checks. No behavioral Python edit is in scope. It makes no claim that the journal is bound to Store identity or physical files, that it integrates with the engine, or that it can discover/delete crash orphans.
 
 ## Identity
 
