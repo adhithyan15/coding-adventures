@@ -152,6 +152,8 @@ pub struct CheckedPattern {
     ambiguity: AmbiguityAnalysis,
     /// What an unanchored search may pass over ([`crate::skip`]), if anything.
     start_skip: Option<StartSkip>,
+    /// Search needs only the initial start, without changing its public extent.
+    start_anchored: bool,
     skip: SkipMode,
     /// An injected byte scan, and whether it is trusted; `None` for the
     /// built-in one.
@@ -251,6 +253,7 @@ impl CheckedPattern {
         Ok(Self {
             ambiguity,
             start_skip: StartSkip::of(&program),
+            start_anchored: crate::skip::requires_text_start(&program),
             skip: SkipMode::Exact,
             scanner: None,
             class_sets: class::ascii_sets(&program),
@@ -278,6 +281,7 @@ impl CheckedPattern {
             allowed: self.allowed,
             ambiguity: self.ambiguity.clone(),
             start_skip: self.start_skip.clone(),
+            start_anchored: self.start_anchored,
             skip: self.skip,
             scanner: self.scanner,
             class_sets: self.class_sets.clone(),
@@ -534,7 +538,7 @@ impl CheckedPattern {
             }
         }
 
-        let unanchored = self.program.extent == Extent::Search;
+        let unanchored = self.program.extent == Extent::Search && !self.start_anchored;
         if let Some(skip) = self.start_skip.as_ref().filter(|_| unanchored) {
             vm.skip_starts(skip, self.skip);
             if let Some((scanner, trusted)) = self.scanner {

@@ -379,3 +379,15 @@ the unit tests and the fuzz targets without the `trace` feature.
   an SMT formulation on small patterns, with a weakened formulation that must
   disagree.
 - `cargo kani -p safex-vm`: bounded proof harnesses (`src/*proofs.rs`).
+
+A search whose every successful path requires the start of the text is executed
+only at offset zero. It remains a search for API purposes: `find_all`, `split`
+and `replace` retain their behavior. Mixed alternatives and line-start tests
+still search later positions. The anchored-search regression checks metered
+work on a short miss and a 1 MiB miss; the full M8 H1 target needs a separate
+benchmark run and is not implied by this optimization.
+
+Run `cargo run --release -p safex-vm --example anchored_search` for a small,
+repeatable work-count demonstration. It compares 1 byte, 1 KiB and 1 MiB misses
+and prints the charged steps and decoded characters, while retaining the Search
+operation permissions. It measures this optimization, not the H1 corpus target.
