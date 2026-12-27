@@ -240,3 +240,6 @@ Class-item admission counts each written literal, range or shorthand once,
 including Rust's initial literal hyphens and closing-bracket literal. Class
 negation and the final closing delimiter consume no item allowance. Every
 written item is admitted before its range is appended or shorthand expanded.
+
+See [standalone qualification](QUALIFICATION.md) for the reviewed source,
+completed checks and platform/oracle scope of this extraction.
