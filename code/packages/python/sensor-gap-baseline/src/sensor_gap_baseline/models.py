@@ -3,6 +3,25 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypeAlias
+
+ProjectedRow: TypeAlias = tuple[float, float, float, float, float, float, float, float] | None
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectedGap:
+    """One split-tagged, row-aligned projection for a masked gap."""
+
+    split: str
+    rows: tuple[ProjectedRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureScaler:
+    """Fixed per-column training means and positive scales."""
+
+    means: tuple[float, float, float, float, float, float, float, float]
+    scales: tuple[float, float, float, float, float, float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
