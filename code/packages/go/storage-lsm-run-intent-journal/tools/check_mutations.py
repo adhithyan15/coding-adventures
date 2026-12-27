@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Kill bounded journal admission, identity, padding, and poison mutants."""
+
 from __future__ import annotations
 
 import json
@@ -12,7 +13,15 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1]
 GO = os.environ.get("GO", "go")
 ENV = os.environ.copy()
-ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=1 -mod=readonly", "GOMAXPROCS": "2"})
+ENV.update(
+    {
+        "GOWORK": "off",
+        "GOTOOLCHAIN": "local",
+        "GOPROXY": "off",
+        "GOFLAGS": "-p=1 -mod=readonly",
+        "GOMAXPROCS": "2",
+    }
+)
 
 MUTATIONS = [
     {
@@ -122,13 +131,25 @@ for mutation in MUTATIONS:
     old = mutation["old"]
     if original.count(old) != 1:
         raise SystemExit(f"{mutation['name']}: source anchor count changed")
-    with tempfile.TemporaryDirectory(prefix="lsm-run-intent-journal-mutant-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="lsm-run-intent-journal-mutant-"
+    ) as temporary:
         root = Path(temporary)
         mutated, overlay = root / "journal.go", root / "overlay.json"
         mutated.write_text(original.replace(old, mutation["new"], 1), encoding="utf-8")
-        overlay.write_text(json.dumps({"Replace": {str(source): str(mutated)}}), encoding="utf-8")
+        overlay.write_text(
+            json.dumps({"Replace": {str(source): str(mutated)}}), encoding="utf-8"
+        )
         result = subprocess.run(
-            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{mutation['test']}$", "."],
+            [
+                GO,
+                "test",
+                f"-overlay={overlay}",
+                "-count=1",
+                "-run",
+                f"^{mutation['test']}$",
+                ".",
+            ],
             cwd=PACKAGE,
             env=ENV,
             text=True,
@@ -136,7 +157,13 @@ for mutation in MUTATIONS:
             stderr=subprocess.STDOUT,
             check=False,
         )
-        if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
+        if (
+            result.returncode == 0
+            or mutation["witness"] not in result.stdout
+            or "build failed" in result.stdout
+        ):
             print(result.stdout, file=sys.stderr)
-            raise SystemExit(f"{mutation['name']}: behavioral witness did not kill mutant")
+            raise SystemExit(
+                f"{mutation['name']}: behavioral witness did not kill mutant"
+            )
     print(f"PASS {mutation['name']}")
