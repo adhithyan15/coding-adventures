@@ -23,34 +23,72 @@ interpolated fields are excluded pending separate rights and leakage review.
 
 The bounded manifest is versioned and fixes the target `T4` in degrees
 Celsius; `RH_4` in percent is a colocated hidden channel. One step is ten
-minutes. The only permitted model inputs are explicitly listed indoor
-temperature and relative-humidity channels among `T1`–`T9` and `RH_1`–`RH_9`,
-excluding `T4` and `RH_4` during a gap, plus the last observed `T4` preceding
-that gap and elapsed steps since that observation. The manifest must name the
-selected channel subset and units. Do not use timestamps, weather, appliance
-power, future endpoints, values inside a masked interval, or simulator-only
-factors as model features. Gap duration is evaluation metadata; it is not a
-future-known input.
+minutes. Its ordered observed-neighbor feature list is exactly
+`T1,T2,T3,T5,T7,T8,T9,RH_1,RH_2,RH_3,RH_5,RH_7,RH_8,RH_9`; `T6` and `RH_6`
+are excluded because UCI identifies them as outdoor north-side channels. Each
+temperature channel is in degrees Celsius and each humidity channel is in
+percent. Each row also carries a preceding observed `T4` value and elapsed
+steps since that observation. For gap start `s` and predicted step `t`, these
+are `T4[s-1]` and `t-s+1`, respectively. The last observed target is
+intentionally observable; no value at or after `s` is. An observed neighbor
+at the current step may be used, but no future row or endpoint may be used.
+Do not use timestamps, weather, appliance power, values inside a masked
+interval, or simulator-only factors as model features. Gap duration is
+evaluation metadata; it is not a future-known input.
 
-Partition each chronological series into 60% train, 20% validation and 20%
-test groups before masking. Purge context rows so no lookback window crosses a
-group boundary. Gap starts and context must remain inside one group. Generate
+The exact caller-fixture CSV header is
+`series_id,step,T1,T2,T3,T4,T5,T6,T7,T8,T9,RH_1,RH_2,RH_3,RH_4,RH_5,RH_6,RH_7,RH_8,RH_9`.
+`series_id` is a bounded nonempty ASCII identifier, `step` is a zero-based
+integer, temperature cells are finite decimal Celsius values in [-50, 60],
+and humidity cells are finite decimal percentages in [0, 100]. Empty channel
+cells mean unavailable; identity cells cannot be empty. The manifest pins
+this ordered header, units, feature order, gap set `[3,12,36]`, split mode,
+purge rule, and version. No extra columns or implicit column reordering are
+accepted when visible to the task boundary.
+
+For one real or caller-supplied chronological series of `N` rows, assign
+groups before masking: train ends at `floor(3N/5)`, validation ends at
+`floor(4N/5)`, and test ends at `N`. Version 1 fixes `purge_steps=36`: valid
+gap starts must be at least 36 rows after a group's first row, and the full
+target interval must end before that group's end. Context and the whole gap
+must stay in one group. For synthetic
+data, assign whole series by deterministic sorted series identity in a 3/1/1
+train/validation/test layout. Never split a synthetic series across groups.
+Seed sets and complete building-parameter vectors (all generator parameters
+except seed) must each be disjoint across groups; a new label cannot disguise
+a repeated parameter vector. Purge context at group edges here too. Generate
 gaps of 3, 12 and 36 steps (30 minutes, 2 hours and 6 hours) independently
 within each group. Every masked interval hides both `T4` and `RH_4`; no
-endpoint after the interval may enter the input. Record group, gap length,
-mask, and target values separately so target-removal checks can compare the
-masked and unmasked views.
+endpoint after the interval may enter any input. Record group, gap length,
+fixed mask, and targets separately. With one fixed start and mask, the
+3/12/36 examples share identical feature vectors for their common initial
+three steps.
 
 ## Synthetic fixture
 
-The deterministic generator models coupled rooms with bounded integer or
-fixed-point recurrence. It includes room-to-room lag, cyclic outdoor forcing,
-independent heat pulses, per-room offsets, bounded noise and missingness.
-Parameters and seed are explicit and finite; deterministic output must be
-byte-for-byte repeatable. Fixtures include ordinary neighbor availability,
-absent-neighbor controls, and outages more likely at high temperatures.
-Entire seeds and building-parameter combinations are held out across splits;
-rows from a held-out combination cannot leak to training through context.
+The deterministic generator models nine coupled rooms with integer
+fixed-point recurrence in milli-degrees Celsius and milli-percent RH. Each
+series has an explicit seed, nine-value temperature and humidity offset
+vectors, heat-pulse event list, noise amplitude, and missingness controls.
+Let `base[r] = 20000 + temp_offset[r]` and
+`out(t) = 6000 - floor(12000 * abs((t mod 144) - 72) / 72)`. Initial room
+state at step zero is `base[r] + pulse(r,0) + noise_temp(r,0)`. Thereafter,
+room `r` uses its previous state and the next room `q=(r+1) mod 9`:
+`temp[r,t] = base[r] + trunc0(3*(temp[r,t-1]-base[r])/4) +
+trunc0((temp[q,t-1]-base[q])/8) + trunc0(out(t)/8) + pulse(r,t) +
+noise_temp(r,t)`. `trunc0` rounds toward zero. Pulses apply over the
+half-open step interval `[start,start+duration)`. RH is
+`clamp(50000 + rh_offset[r] - trunc0((temp[r,t]-base[r])/2) +
+noise_rh(r,t), 0, 100000)` milli-percent. SplitMix64 samples temperature then
+humidity noise for each room in ascending room order at each step, using
+`bounded(2*amplitude+1)-amplitude`; zero amplitude still follows the same
+sampling order. Output is byte-for-byte repeatable.
+Fixtures include ordinary neighbor availability, explicit dropout events for
+absent-neighbor controls, and an optional T4 outage threshold that marks T4
+and RH4 unavailable when latent T4 reaches the threshold. Freeze the resulting
+missingness flags before hidden-value perturbation. Missingness flags, latent
+factors, seeds and parameter vectors are separate from model inputs. Whole
+seeds and complete parameter vectors are held out across groups.
 
 This deliberately small simulator tests task mechanics and known failure
 controls. Its equations and generated observations are assumptions for
@@ -62,10 +100,18 @@ real-only, synthetic-only, and mixed training.
 ## Bounded input and parser behavior
 
 All public operations are pure in-memory transformations: no filesystem,
-network, clock, global RNG, or implicit host service. The package must state
-and enforce finite maxima for rows, bytes, events, series length, and numeric
-parameters before allocation or iteration. CSV text is supplied by the
-caller and parsed with the repository `csv-parser`; this task validates its
+network, clock, global RNG, or implicit host service. Version 1 pins limits:
+at most 10,000 parsed rows, 2,097,152 UTF-8 CSV bytes, 5 synthetic series,
+2,000 rows per series, 100,000 pulse/dropout event records, and 200,000
+generated channel cells. Seed is an unsigned 64-bit integer. Each temperature
+offset is in [-5,000, 5,000] milli-degrees; each humidity offset is in
+[-10,000, 10,000] milli-percent; noise amplitude is in [0, 1,000]
+milli-degrees; pulse magnitude is in [-10,000, 10,000] milli-degrees; pulse
+duration is in [1, 36] steps; and optional outage threshold is in
+[-50,000, 60,000] milli-degrees. Reject violations before materializing rows
+or event expansions. Parameter vectors must have exactly nine values for
+each offset kind and event lists must fit the event cap. CSV text is supplied by
+the caller and parsed with the repository `csv-parser`; this task validates its
 own exact header, allowed columns, finite numeric values, units, and row
 bounds. The shared parser fills short rows with empty strings and discards
 extra fields. The task can reject short rows because their filled values are
@@ -73,14 +119,27 @@ visible, but cannot detect discarded extra fields from parsed output alone.
 Document this limitation and do not claim exact row-width enforcement or
 strict CSV conformance that the dependency does not provide.
 
-The `sensor_gap_task` package exposes a small immutable API: `task_manifest()`
-returns the versioned feature and split contract; `generate_fixture(config)`
-returns deterministic rows and source identity; `split_chronologically(rows,
-manifest)` returns purged group assignments; `mask_gap(rows, start, steps,
-manifest)` returns separate model-input and evaluation-target views; and
-`parse_fixture_csv(text, manifest)` validates caller-supplied parsed rows.
-Configuration and result records are immutable typed values. No API accepts an
-implicit seed or chooses hidden configuration internally.
+The `sensor_gap_task` package exposes immutable typed records and functions.
+`GeneratorConfig(seed, series_count, rows_per_series,
+temperature_offsets_millicelsius, humidity_offsets_millipercent, pulses,
+noise_millicelsius, dropout_events, t4_outage_threshold_millicelsius)` carries
+explicit generator inputs; offset fields are nine-int tuples, pulses and
+dropouts are immutable event tuples, and the threshold is `int | None`.
+`SensorRow(series_id, step, temperatures_c, humidities_percent)` carries nine
+optional finite numeric values for each channel family. `Fixture(rows,
+source_id, generator_version, seed, parameters, missingness)` keeps provenance
+and hidden state separate. `TaskManifest(version, header, units,
+feature_names, gap_steps, split_mode, purge_steps, limits)` carries the frozen
+contract. `SplitAssignment(series_id, group, first_step, stop_step,
+valid_gap_start_min, valid_gap_start_max)` describes half-open groups and
+eligible starts. `ModelFeatures(neighbors, preceding_t4_c, elapsed_steps)`
+contains 14 ordered neighbor values plus the two observable context fields.
+`MaskedExample(features, targets, masked_channels, split, gap_steps)` keeps
+targets separate. The functions are `task_manifest()`,
+`generate_fixture(config)`, `split_chronologically(rows, manifest)`,
+`mask_gap(rows, start, steps, manifest)`, and
+`parse_fixture_csv(text, manifest)`. No API accepts an implicit seed or
+chooses hidden configuration internally.
 
 ## Verification contract
 
@@ -98,6 +157,17 @@ expected bytes or digest, and schema identity. Independent oracles must check:
 - absent-neighbor and temperature-dependent-outage controls are represented;
 - malformed schema, non-finite/out-of-range parameters, and all resource
   limits fail through documented errors.
+
+Independent expected-value oracles must cover the generator's zero-noise
+case, a manually calculated one-step coupled-room lag, independent pulse
+locality, whole-series/parameter/seed split assignments, and exact 3/12/36
+mask and shared-prefix expectations. Target-removal invariance applies only
+to masked `T4` and `RH_4`; changing pre-gap `T4` is expected to change
+features. Positive controls must show that changing an available current-step
+neighbor or preceding `T4` changes features, while changing masked target
+values and future endpoints does not. Compare model inputs separately from
+labels; labels must track their own target changes. Keep the mask fixed before
+perturbing temperature-dependent outage targets.
 
 Tests use the repository deterministic `test-bootstrap` facilities, including
 SplitMix64 and its property runner. They must not patch imported modules or
