@@ -29,6 +29,6 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@coding-adventures/disjoint-set": "^0.1.0"
+    "@coding-adventures/disjoint-set": "0.1.0"
   }
 }
