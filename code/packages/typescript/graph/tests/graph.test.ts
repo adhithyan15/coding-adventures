@@ -43,6 +43,61 @@ function makePath(repr: GraphRepr): Graph<string> {
   return graph;
 }
 
+type OracleEdge = readonly [number, number, number];
+
+function isSpanningTree(vertices: readonly number[], edges: readonly OracleEdge[]): boolean {
+  if (edges.length !== vertices.length - 1) return false;
+  const parent = new Map(vertices.map((vertex) => [vertex, vertex]));
+  const find = (vertex: number): number => {
+    let root = vertex;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    while (parent.get(vertex) !== vertex) {
+      const next = parent.get(vertex)!;
+      parent.set(vertex, root);
+      vertex = next;
+    }
+    return root;
+  };
+
+  for (const [left, right] of edges) {
+    const leftRoot = find(left);
+    const rightRoot = find(right);
+    if (leftRoot === rightRoot) return false;
+    parent.set(leftRoot, rightRoot);
+  }
+  return vertices.every((vertex) => find(vertex) === find(vertices[0]));
+}
+
+function minimumTreeWeightOracle(
+  vertices: readonly number[],
+  edges: readonly OracleEdge[]
+): number {
+  let minimum = Number.POSITIVE_INFINITY;
+  for (let mask = 0; mask < 1 << edges.length; mask++) {
+    let count = 0;
+    for (let bits = mask; bits !== 0; bits &= bits - 1) count++;
+    if (count !== vertices.length - 1) continue;
+    const candidate = edges.filter((_, index) => (mask & (1 << index)) !== 0);
+    if (isSpanningTree(vertices, candidate)) {
+      const total = candidate.reduce((sum, [, , weight]) => sum + weight, 0);
+      minimum = Math.min(minimum, total);
+    }
+  }
+  return minimum;
+}
+
+function isMinimumTree(
+  vertices: readonly number[],
+  edges: readonly OracleEdge[],
+  candidate: readonly OracleEdge[]
+): boolean {
+  return (
+    isSpanningTree(vertices, candidate) &&
+    candidate.reduce((sum, [, , weight]) => sum + weight, 0) ===
+      minimumTreeWeightOracle(vertices, edges)
+  );
+}
+
 describe("construction", () => {
   it("defaults to adjacency list", () => {
     assert.equal(new Graph<string>().repr, GraphRepr.ADJACENCY_LIST);
@@ -354,6 +409,54 @@ describe("minimum spanning tree", () => {
           ? [[Number.NaN, undefined, 1], ["x", undefined, 1]]
           : [[Number.NaN, undefined, 1], [undefined, "x", 1]];
       assert.deepEqual(Array.from(minimumSpanningTree(graph)), expected);
+    });
+
+    it(`matches a seeded independent forest oracle for ${repr}`, () => {
+      const vertices = [0, 1, 2, 3] as const;
+      let state = 0x51a7;
+      for (let sample = 0; sample < 96; sample++) {
+        const graph = new Graph<number>(repr);
+        for (const vertex of vertices) graph.addNode(vertex);
+        const edges: OracleEdge[] = [];
+        for (let left = 0; left < vertices.length; left++) {
+          for (let right = left + 1; right < vertices.length; right++) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            const edge: OracleEdge = [vertices[left], vertices[right], state % 17];
+            edges.push(edge);
+            graph.addEdge(...edge);
+          }
+        }
+
+        const selected = Array.from(minimumSpanningTree(graph));
+        assert.equal(isSpanningTree(vertices, selected), true);
+        assert.equal(
+          selected.reduce((sum, [, , weight]) => sum + weight, 0),
+          minimumTreeWeightOracle(vertices, edges),
+          `seeded sample ${sample}`
+        );
+      }
+    });
+
+    it(`oracle rejects a valid but heavier tree for ${repr}`, () => {
+      const vertices = [0, 1, 2, 3] as const;
+      const edges: OracleEdge[] = [
+        [0, 1, 1],
+        [1, 2, 2],
+        [2, 3, 3],
+        [0, 2, 9],
+        [1, 3, 12],
+        [0, 3, 20],
+      ];
+      const graph = new Graph<number>(repr);
+      for (const vertex of vertices) graph.addNode(vertex);
+      for (const edge of edges) graph.addEdge(...edge);
+      const heavierTree: OracleEdge[] = [edges[0], edges[3], edges[5]];
+
+      assert.equal(isSpanningTree(vertices, heavierTree), true);
+      assert.equal(minimumTreeWeightOracle(vertices, edges), 6);
+      assert.equal(isMinimumTree(vertices, edges, heavierTree), false);
+      const selected = Array.from(minimumSpanningTree(graph));
+      assert.equal(isMinimumTree(vertices, edges, selected), true);
     });
   }
 });
