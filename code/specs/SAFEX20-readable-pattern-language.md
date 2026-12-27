@@ -1205,3 +1205,22 @@ failure before building a report. Unknown bounded parameters remain ordinary
 file diagnostics. Parameter names in messages use the bounded quoted form;
 values are never copied into diagnostics. The admitted map bounds parameter
 diagnostic count, and declared-name lookup uses a borrowed ordered index.
+
+## Standalone capability qualification
+
+Both language BUILD files run the capability analyzer before package tests.
+Diagnostic code declarations, documentation, ALL order and stable string forms
+must be explicit and inspectable rather than emitted through attribute/path
+metavariable splices. Preserve every existing diagnostic identifier and span.
+
+Keep the public `print` module path through an explicit re-export of the pure
+formatter implementation. This gives the name resolver an explicit module
+binding without declaring stdout authority. Formatting output and public paths
+stay compatible. Use a descriptive local name for the UpTo inclusion boolean
+inside formatting macros so it is not mistaken for a forwarded include macro.
+No scanner exemption, stdout grant or dependency scope widening is introduced.
+
+The package scan is local: separately record the dependency-analysis warning
+and the reviewed injected interfaces. Repeat formatting/diagnostic round trips,
+capability analysis, complete BUILD and lint checks on the changed source before
+reviewing and batching this correction into the open language PR.
