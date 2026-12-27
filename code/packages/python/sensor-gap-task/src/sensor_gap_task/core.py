@@ -1,4 +1,4 @@
-"""Pure task contract, synthetic generator, split rules, masking and CSV boundary.
+"""Pure task contract, fixture tools and the pinned UCI indoor CSV boundary.
 
 The functions accept bounded in-memory values only. Dataset-derived channels
 and simulator internals stay outside `ModelFeatures`; labels are a separate
