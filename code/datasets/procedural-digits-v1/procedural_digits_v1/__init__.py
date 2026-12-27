@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import pairwise
 
 from coding_adventures_test_bootstrap.prng import SplitMix64, fnv1a64
 from image_codec_png import encode_png
@@ -99,7 +100,7 @@ def _render(label: int, variant: int) -> tuple[bytes, bytes]:
         container.data[offset : offset + 4] = bytes(_BACKGROUND)
     strokes = _STROKES[label]
     for stroke in strokes:
-        for start, end in zip(stroke, stroke[1:]):
+        for start, end in pairwise(stroke):
             for x, y in _line_points(start, end):
                 _paint(container, x + shift_x, y + shift_y, width)
     source = bytearray((label, variant, shift_x & 0xFF, shift_y & 0xFF, width))
