@@ -3699,6 +3699,24 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             self.assertEqual(made_cases[0].cleanup_count, 1)
             self.assertFalse(made_cases[0].root.exists())
 
+    def test_controller_refuses_changed_plan_bytes_before_capture(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-plan-change-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+            case = self._OwnedCase(Path(temporary) / "plan-change-case")
+            plan, capture, captured = actual_controller(
+                source_revision=revision,
+                source_root=root,
+                case_factory=lambda: case,
+            )
+            with self.assertRaisesRegex(AssertionError, "controller command plan changed"):
+                capture(b"changed plan bytes")
+            self.assertEqual(captured, [])
+            self.assertEqual(case.invoke_count, 0)
+            capture.close()
+            self.assertEqual(case.cleanup_count, 1)
+            self.assertFalse(case.root.exists())
+            self.assertEqual(plan["source_revision"], revision)
+
     def test_selected_reads_keep_one_parent_scope_and_git_output_is_bounded(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-read-scope-") as temporary:
             root = Path(temporary) / "repository"
