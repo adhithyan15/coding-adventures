@@ -120,6 +120,12 @@ acceptance requires applicable CWE-22/59/367/400 checks, at least 95% changed
 implementation line and branch coverage with zero exclusions, and independent
 CODE and SECURITY review before publication.
 
+A test may inject a narrow selector factory to make `selector.close()` fail.
+The Git observer must still attempt to stop and reap its owned child and close
+both captured pipe streams; cleanup errors are secondary to the first query or
+selector-close error. This is a deterministic cleanup control, not a hard
+process-preemption guarantee.
+
 Existing public CLI tests deliberately use a zero source revision and synthetic
 qualification contexts. Keep those fixture identities visible; never relabel
 them as an actual producer or substitute their temporary output for a release.
