@@ -1,6 +1,29 @@
 //! A fast check that the harness measures what it says. Nothing here reads a
 //! corpus or a clock: the patterns are written here and time is a counter.
 
+#[test]
+fn comparable_capture_output_and_cache_lifetimes() {
+    // Repeat inside a capture: captures *inside* repetition are deliberately
+    // refused by SafeX, so they are outside this shared output contract.
+    for (pattern, text) in [
+        ("(a)(b)?", "a ab aa"),
+        ("(a+)", "aaa a"),
+        ("(é)(z)?", "é éz"),
+        ("(a*)", "ba"),
+        ("a", "baa"),
+        ("(a)", "bbb"),
+    ] {
+        let re = safex_regex::compile(pattern, &safex_bench::engines::bench_options()).unwrap();
+        let expected = re.find_all(text).unwrap();
+        let mut pike = Pike::new(pattern).unwrap();
+        // Call twice so both empty/new and previously used caches are covered.
+        for _ in 0..2 {
+            assert_eq!(pike.find_all_captures(text, false), expected, "{pattern}");
+            assert_eq!(pike.find_all_captures(text, true), expected, "{pattern}");
+        }
+    }
+}
+
 use safex_bench::chunks::{names_g_or_verb, Cuts, CHUNK_BYTES};
 use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{

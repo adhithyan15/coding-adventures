@@ -25,16 +25,24 @@ fn main() {
     let mode = args.get(1).map(String::as_str).unwrap_or("workloads");
     if !matches!(
         mode,
-        "profile" | "focused" | "focused-discard" | "workloads" | "corpus" | "full-corpus"
+        "profile"
+            | "capture-profile"
+            | "focused"
+            | "focused-discard"
+            | "workloads"
+            | "corpus"
+            | "full-corpus"
     ) {
-        eprintln!("usage: h1_diagnostic [accounting | workloads | corpus FILE | full-corpus FILE | profile FILE | focused FILE | focused-discard FILE]");
+        eprintln!("usage: h1_diagnostic [accounting | workloads | corpus FILE | full-corpus FILE | profile FILE | capture-profile FILE | focused FILE | focused-discard FILE]");
         std::process::exit(2);
     }
-    if mode == "profile" || mode.starts_with("focused") {
+    if mode == "profile" || mode == "capture-profile" || mode.starts_with("focused") {
         profile(
             args.get(2).expect("candidate path"),
             mode.starts_with("focused"),
             mode == "focused-discard",
+            mode == "capture-profile",
+            args.get(3).map(String::as_str) == Some("reverse"),
         );
         return;
     }
@@ -156,7 +164,13 @@ fn accounting() {
 
 // Keep the existing deterministic H1 order and VM-work classifier. The six
 // focused indices are disclosed slow cases, not a representative sample.
-fn profile(path: &str, focused: bool, discard_captures: bool) {
+fn profile(
+    path: &str,
+    focused: bool,
+    discard_captures: bool,
+    compare_captures: bool,
+    reverse_captures: bool,
+) {
     use safex_bench::{
         clock::measure,
         engines::{agree, bench_options, engines, Pike},
@@ -240,6 +254,49 @@ fn profile(path: &str, focused: bool, discard_captures: bool) {
             "capture-mode span agreement before timing"
         );
         assert_eq!(spans.len(), matches);
+        if compare_captures {
+            let mut pike = Pike::new(pattern).unwrap();
+            let output = re.find_all(&hit).unwrap();
+            assert_eq!(
+                pike.find_all_captures(&hit, false),
+                output,
+                "full capture agreement at corpus index {index}"
+            );
+            assert_eq!(
+                pike.find_all_captures(&hit, true),
+                output,
+                "fresh-cache full capture agreement at corpus index {index}"
+            );
+            let mut times = [0.0; 3];
+            let order = if reverse_captures {
+                [2, 1, 0]
+            } else {
+                [0, 1, 2]
+            };
+            for engine in order {
+                times[engine] = measure(&mut clock, sampling, &mut || {
+                    if engine == 0 {
+                        black_box(re.find_all(black_box(&hit)).map_err(|e| e.to_string())?);
+                    } else {
+                        black_box(pike.find_all_captures(black_box(&hit), engine == 2));
+                    }
+                    Ok(())
+                })
+                .unwrap()
+                .median;
+            }
+            println!(
+                "{}",
+                serde_json::json!({"index":index,"matches":matches,
+                "groups":re.translation().slots.len(),"output":"full-captures",
+                "order":order,"safex_ns":times[0],"pike_reused_ns":times[1],
+                "pike_fresh_ns":times[2],
+                "safe_over_pike_reused":times[0]/times[1],
+                "pike_fresh_over_reused":times[2]/times[1]})
+            );
+            std::io::stdout().flush().unwrap();
+            continue;
+        }
         let core = measure(&mut clock, sampling, &mut || {
             black_box(
                 re.checked()

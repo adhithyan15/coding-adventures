@@ -182,6 +182,42 @@ pub enum Prefiltering {
 }
 
 impl Pike {
+    /// Full owned output for a diagnostic comparable with SafeX's regex API.
+    /// H1's span-only Engine interface deliberately stays unchanged.
+    /// `fresh_cache` includes cache allocation/destruction in the call; false
+    /// reuses the same cache as the existing H1 measurements.
+    pub fn find_all_captures(
+        &mut self,
+        text: &str,
+        fresh_cache: bool,
+    ) -> Vec<safex_regex::RegexMatch> {
+        use regex_automata::util::iter::Searcher;
+        let mut fresh;
+        let cache = if fresh_cache {
+            fresh = self.vm.create_cache();
+            &mut fresh
+        } else {
+            &mut self.cache
+        };
+        // Reuse scratch captures within the call. captures_iter would clone
+        // its internal slots for every match before we copied the groups.
+        let mut caps = self.vm.create_captures();
+        let mut searcher = Searcher::new(Input::new(text));
+        let mut found = Vec::new();
+        while let Some(m) = searcher.advance(|input| {
+            self.vm.search(cache, input, &mut caps);
+            Ok(caps.get_match())
+        }) {
+            found.push(safex_regex::RegexMatch {
+                span: m.start()..m.end(),
+                groups: (1..caps.group_len())
+                    .map(|i| caps.get_group(i).map(|s| s.start..s.end))
+                    .collect(),
+            });
+        }
+        found
+    }
+
     /// Builds the engine and nothing else, since this is what H1 times as
     /// compile time: parse, prefilter, NFA, PikeVM and its cache.
     pub fn new(pattern: &str) -> Result<Self, String> {

@@ -232,3 +232,15 @@ New schema 3 reports omit `bar` and `within_bar`: profiling has no fixed ratio
 target. All raw timings, ratios, classifications, pools and confidence intervals
 remain visible. Historical schema 1/2 data and reports retain their original
 verdicts and are not rewritten.
+
+### Full-capture and cache-lifetime diagnostic
+
+`h1_diagnostic capture-profile FILE [reverse]` keeps the same 49 judged
+corpus indices but compares the complete numbered capture output before
+timing. It reports the SafeX regex API beside PikeVM with a reused cache and
+a newly allocated cache per call. Both return owned match/group vectors;
+PikeVM reuses scratch capture slots within a call. The optional `reverse`
+argument reverses engine timing order for paired runs. This diagnostic changes
+neither the span-only H1 baseline nor the production matching APIs. It does
+not establish what a future SafeX cache API would gain. See SAFEX24 for the
+output contract, corpus provenance and measurement limitations.
