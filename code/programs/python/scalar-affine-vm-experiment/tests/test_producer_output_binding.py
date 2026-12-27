@@ -350,8 +350,8 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
 
     if context_identity_observer is not None:
         case.context_identity_observer = context_identity_observer
-    if context_provider_factory is not None:
-        case.context_provider = context_provider_factory(real_context)
+    provider = real_context if context_provider_factory is None else context_provider_factory(real_context)
+    case.bind_context_provider(provider, revision)
 
     full_context = json.loads(real_context("full-run"))
     sources = list(full_context["source_files"])
@@ -430,7 +430,6 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
     def capture(raw):
         if raw != compact_bytes(plan):
             raise AssertionError("controller command plan changed")
-        cli_tests._context = real_context
         try:
             result = unittest.TestResult()
             case.run(result)
@@ -465,7 +464,6 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
             captured.append(output)
             return output
         finally:
-            cli_tests._context = original_context
             cleanup()
 
     capture.close = cleanup
