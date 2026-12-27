@@ -571,45 +571,51 @@ recorded; local promotion flags stay false and admitted `E` stays null.
 
 ### Deterministic owned-capture fault controls (LOCAL #23761 amendment)
 
-For deterministic identity interleavings, the test-owned capture owner may
-accept one optional private checkpoint callback. It is absent by default and
-must not change ordinary capture bytes, public APIs, budgets, or lifecycle
-behavior. The callback receives exactly one fixed phase identifier string and
-no path, descriptor, byte buffer, mutable owner, or filesystem service. Allowed
-identifiers are `root-opened`, `file-opened`, `file-read`,
+For deterministic identity interleavings during finish, the test-owned capture
+owner may accept one optional private checkpoint callback. Constructor and root
+preparation remain outside the seam. It is absent by default and must not
+change ordinary capture bytes, public APIs, budgets, or lifecycle behavior.
+Existing root-replacement controls remain separate from this callback and do
+not require a checkpoint before root construction.
+The callback receives exactly one fixed phase identifier string and no path,
+descriptor, byte buffer, mutable owner, or filesystem service. The complete
+allowed identifier set is `scan-directory-opened`,
+`scan-directory-finished`, `verify-directory-opened`, `file-opened`,
+`file-read`, `cleanup-directory-opened`, `cleanup-file-opened`,
 `before-descriptor-close`, and `before-cleanup-entry`; identifiers may recur
-once per corresponding operation. It must return exact `None`; any other return
-is a lifecycle failure. The test closure may coordinate changes only inside
-its own fixture root. It is trusted, synchronous, and unsandboxed; it cannot
-add authority to the immutable data-only retainer.
+once per corresponding operation. It must return exact `None`; any other
+return is a lifecycle failure. A test closure may coordinate mutations only
+within its already owned fixture tree. The callback is trusted, synchronous,
+and unsandboxed; it cannot add authority to the immutable data-only retainer.
 
-Invoke each checkpoint at its named boundary: after opening the root and before
-its identity check; after opening a selected file and before its descriptor
-identity check; after a bounded file read and before the post-read identity
-check; immediately before one owned descriptor close; and immediately before
-each owned cleanup entry operation. Callback time counts toward the existing
-cumulative 10-second lifecycle budget. Check the monotonic budget before and
-after callback return, including when the callback raises. Never retry a
-callback or operation. If it raises, that exception is primary among callback
-failures; a simultaneous measured overrun is recorded as secondary. If it
-returns after the deadline or returns a non-`None` value, the lifecycle failure
-is the primary error unless an original producer/oracle error already exists.
-Before exact retainer
-acknowledgment, such a failure gives no snapshot to the retainer and preserves
-the root. After acknowledgment, the immutable acknowledged copy remains; a
-cleanup checkpoint failure reports the actual failure, makes no second cleanup
-attempt, and does not claim the physical root is intact, complete, or removed.
-The first original producer/oracle exception remains primary; otherwise the
-first lifecycle failure is primary.
+Invoke each checkpoint only during finish at its named boundary: after opening
+a scanned directory and before checking its identity; after completing a
+directory scan and before its final identity comparison; after opening a
+directory for verification and before checking identity; after opening a
+selected file and before its descriptor identity check; after a bounded file
+read and before the post-read identity check; after opening a cleanup directory
+or file and before its identity check; immediately before one owned descriptor
+close; and immediately before each owned cleanup entry operation. Callback time
+counts toward the existing cumulative 10-second lifecycle budget. Check the
+monotonic budget before and after each callback, including when it raises.
+Never retry a callback or operation. Stop invoking checkpoints on the first
+callback failure. If a callback raises, that exception is primary among
+callback failures; a simultaneous measured overrun is secondary. If it
+returns, a measured overrun is primary over a non-`None` return, which is
+recorded as a bounded secondary diagnostic; a non-`None` return without an
+overrun is the primary callback failure. An original producer/oracle exception
+always remains primary over callback and lifecycle failures.
 
-Use this seam only for deterministic tests that interleave test-owned root or
-entry changes at the named boundaries, including replacement before file-open
-validation and replacement after read before revalidation. At
-`before-descriptor-close`, a test may raise a named synthetic close-boundary
-error; the owner must still make one best-effort real close attempt for that
-descriptor and preserve the error without retry. This exercises error
-precedence and descriptor-lifetime handling, not an operating-system close
-failure. Keep actual race, power-failure, preemption, and hostile-process claims
-out of scope. Independent tests must compare the exact returned snapshot bytes
-and ledger with test-owned expected data, retain the existing exact/one-over
-budget controls, and show that callback-free behavior is unchanged.
+Before exact retainer acknowledgment, a finish callback failure gives no
+snapshot to the retainer and preserves the root. After acknowledgment, the
+immutable acknowledged copy remains; a cleanup checkpoint failure reports the
+actual failure, makes no second cleanup attempt, and does not claim the
+physical root is intact, complete, or removed. At `before-descriptor-close`, a
+test may raise a named synthetic close-boundary error; the owner must still
+make one best-effort real close attempt for that descriptor and preserve the
+error without retry. This exercises error precedence and descriptor-lifetime
+handling, not an operating-system close failure. Keep actual race,
+power-failure, preemption, and hostile-process claims out of scope. Independent
+tests must compare exact returned snapshot bytes and ledger with test-owned
+expected data, retain existing exact/one-over budget controls, and show that
+callback-free behavior is unchanged.
