@@ -206,8 +206,10 @@ def regenerate_record(item_id: str) -> DigitRecord:
     IDs are parsed as data identifiers only. Noncanonical or out-of-range IDs
     raise ``ValueError``; this function never interprets an ID as a path.
     """
-    if not isinstance(item_id, str):
-        raise TypeError("item_id must be a string")
+    if type(item_id) is not str:
+        raise TypeError("item_id must be a built-in string")
+    if len(item_id) != 38:
+        raise ValueError("invalid-item-id-length")
     parts = item_id.split("/")
     if len(parts) != 3 or parts[0] != "procedural-digits-v1":
         raise ValueError("invalid-item-id")
