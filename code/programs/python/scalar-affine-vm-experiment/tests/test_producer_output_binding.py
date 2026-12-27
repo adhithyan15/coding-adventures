@@ -2262,6 +2262,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             "nested\\windows",
             "bad\x00name",
             "é" * 513,
+            "x" * 256,
+            "\udcff",
             "/absolute",
             "/".join(["part"] * 17),
         )
@@ -2352,7 +2354,7 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(len(late_calls), 1)
 
     def test_tree_change_after_ack_holds_snapshot_and_skips_cleanup_retry(self):
-        for mode in ("addition", "replacement"):
+        for mode in ("addition", "deletion", "replacement"):
             with self.subTest(mode=mode):
                 calls = []
                 holder = {}
@@ -2362,6 +2364,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     root = holder["owner"].root
                     if mode == "addition":
                         (root / "late-file").write_bytes(b"late")
+                    elif mode == "deletion":
+                        (root / "payload.bin").unlink()
                     else:
                         original = root.with_name(root.name + "-original")
                         root.rename(original)
@@ -2374,6 +2378,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 holder["owner"] = owner
                 (owner.root / "payload.bin").write_bytes(b"owned")
                 expected_error = "identity changed" if mode == "replacement" else "changed after collection"
+                if mode == "deletion":
+                    expected_error = "entries changed"
                 with self.assertRaisesRegex(CaptureRetentionError, expected_error):
                     owner.finish()
                 self.assertEqual(len(calls), 1)
@@ -2381,6 +2387,9 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 if mode == "addition":
                     self.assertTrue(owner.root.is_dir())
                     self.assertEqual((owner.root / "late-file").read_bytes(), b"late")
+                elif mode == "deletion":
+                    self.assertTrue(owner.root.is_dir())
+                    self.assertFalse((owner.root / "payload.bin").exists())
                 else:
                     self.assertEqual((owner.root / "foreign.txt").read_bytes(), b"foreign")
                     self.assertEqual((holder["original"] / "payload.bin").read_bytes(), b"owned")
@@ -2408,6 +2417,131 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertTrue(owner.root.is_dir())
         self.assertEqual(owner._root_fd, -1)
         self.assertEqual(owner._parent_fd, -1)
+
+    def test_owner_argument_state_and_clock_guards_reject_bad_inputs(self):
+        constructor_cases = (
+            (lambda: _OwnedCaptureEvidence(None), TypeError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, max_bytes=True), ValueError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, max_entries=0), ValueError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, clock=None), TypeError),
+        )
+        for construct, error_type in constructor_cases:
+            with self.subTest(constructor=error_type.__name__):
+                with self.assertRaises(error_type):
+                    construct()
+
+        owner = self._owner(lambda _snapshot: True)
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_plan("not bytes")
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_plan(b"second plan")
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_ledger(({"command_id": "full"},))
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_ledger([])
+        owner._hold(CaptureRetentionError("unit control complete"))
+
+        uninitialized = _OwnedCaptureEvidence(lambda _snapshot: True)
+        uninitialized.set_plan(b"plan")
+        with self.assertRaises(CaptureRetentionError):
+            uninitialized.set_ledger(({"command_id": "full"},))
+        uninitialized._hold(CaptureRetentionError("unit control complete"))
+
+        malformed_returned = (
+            "not a tuple",
+            (b"one field",),
+            (b"observation", [], b"checkpoint", {}, b"inference"),
+            (b"observation", {}, b"checkpoint", [], b"inference"),
+            ("observation is not bytes", {}, b"checkpoint", {}, b"inference"),
+            (b"observation", {"vm-state.json": "not bytes"}, b"checkpoint", {}, b"inference"),
+        )
+        for returned in malformed_returned:
+            with self.subTest(returned_type=type(returned).__name__):
+                invalid = self._owner(lambda _snapshot: True)
+                with self.assertRaises(CaptureRetentionError):
+                    invalid.set_returned(returned)
+                invalid._hold(CaptureRetentionError("unit control complete"))
+
+        for clock_value in (True, float("nan"), "not time", -0.01, 10.001):
+            with self.subTest(clock_value=repr(clock_value)):
+                invalid_clock = self._owner(
+                    lambda _snapshot: True,
+                    clock=lambda clock_value=clock_value: clock_value,
+                )
+                invalid_clock._started = 0.0
+                with self.assertRaises(CaptureRetentionError):
+                    invalid_clock._check_budget("clock negative control")
+                invalid_clock._hold(CaptureRetentionError("unit control complete"))
+
+        unavailable = self._owner(lambda _snapshot: True)
+        unavailable._close_descriptors()
+        with self.assertRaisesRegex(CaptureRetentionError, "descriptors are unavailable"):
+            unavailable._verify_root()
+        unavailable._hold(CaptureRetentionError("unit control complete"))
+
+        invalid_reservations = self._owner(lambda _snapshot: True)
+        for role, raw in (("unknown", b"x"), ("plan", bytearray(b"x"))):
+            with self.subTest(reservation_role=role, reservation_type=type(raw).__name__):
+                with self.assertRaises(CaptureRetentionError):
+                    invalid_reservations._reserve_item("capture/extra", role, raw, [])
+        existing = EvidenceItemV1("capture/duplicate", "plan", b"x", 1, sha(b"x"))
+        with self.assertRaisesRegex(CaptureRetentionError, "duplicate"):
+            invalid_reservations._reserve_item("capture/duplicate", "plan", b"x", [existing])
+        with self.assertRaisesRegex(CaptureRetentionError, "no visited entry"):
+            invalid_reservations._reserve_item("physical/orphan", "physical_file", b"x", [])
+        invalid_reservations._max_entries = 1
+        with self.assertRaisesRegex(CaptureRetentionError, "entry and metadata"):
+            invalid_reservations._reserve_item("capture/limited", "plan", b"x", [existing])
+        invalid_reservations._max_entries = _OwnedCaptureEvidence.MAX_ENTRIES
+        invalid_reservations._max_bytes = 1
+        invalid_reservations._accounted_bytes = 1
+        with self.assertRaisesRegex(CaptureRetentionError, "byte and metadata"):
+            invalid_reservations._reserve_item("capture/large", "plan", b"x", [])
+        invalid_reservations._hold(CaptureRetentionError("unit control complete"))
+
+        unknown_record = self._owner(lambda _snapshot: True)
+        unknown_record._returned_items = (("returned/unknown.json", b"x"),)
+        with self.assertRaisesRegex(CaptureRetentionError, "no physical binding"):
+            unknown_record.finish()
+        self.assertEqual(unknown_record._state, "HELD")
+
+        already_closed_fd = self._owner(lambda _snapshot: True)
+        os.close(already_closed_fd._root_fd)
+        with self.assertRaises(OSError):
+            already_closed_fd._close_descriptors()
+        self.assertEqual(already_closed_fd._root_fd, -1)
+        self.assertEqual(already_closed_fd._parent_fd, -1)
+
+        not_ready = self._owner(lambda _snapshot: True)
+        with self.assertRaisesRegex(CaptureRetentionError, "cannot close before acknowledgment"):
+            not_ready.close()
+        not_ready._hold(CaptureRetentionError("unit control complete"))
+
+    def test_bounded_reader_rejects_fifo_identity_and_capacity_controls(self):
+        owner = self._owner(lambda _snapshot: True)
+        regular = owner.root / "payload.bin"
+        regular.write_bytes(b"old bytes")
+        expected = regular.stat()
+        regular.write_bytes(b"replacement with another size")
+        with self.assertRaisesRegex(CaptureRetentionError, "identity or type changed"):
+            owner._read_regular(owner._root_fd, "payload.bin", "payload.bin", expected)
+        owner._hold(CaptureRetentionError("unit control complete"))
+
+        oversized = self._owner(lambda _snapshot: True, max_bytes=1)
+        (oversized.root / "large.bin").write_bytes(b"too large")
+        expected = (oversized.root / "large.bin").stat()
+        with self.assertRaisesRegex(CaptureRetentionError, "remaining byte budget"):
+            oversized._read_regular(oversized._root_fd, "large.bin", "large.bin", expected)
+        oversized._hold(CaptureRetentionError("unit control complete"))
+
+        if hasattr(os, "mkfifo") and hasattr(os, "O_NOFOLLOW"):
+            fifo_owner = self._owner(lambda _snapshot: True)
+            fifo = fifo_owner.root / "stream"
+            os.mkfifo(fifo)
+            expected = fifo.lstat()
+            with self.assertRaisesRegex(CaptureRetentionError, "identity or type changed"):
+                fifo_owner._read_regular(fifo_owner._root_fd, "stream", "stream", expected)
+            fifo_owner._hold(CaptureRetentionError("unit control complete"))
 
 
 class SourceCapturePlatformSelectionTests(unittest.TestCase):
