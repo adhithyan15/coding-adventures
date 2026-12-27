@@ -108,6 +108,8 @@ acknowledges the owned fixture's plan, invocation ledger, returned records and
 physical files before explicitly removing that root. A failed capture or
 retainer leaves the root held without automatic cleanup or retry, and an
 already acknowledged copy remains available if later cleanup fails. The
+controller leaves an interrupted unfinished capture held without
+acknowledging partial data. The
 64 MiB, 1024-entry and 10-second budgets are measured acceptance limits, not
 hard real-time or operating-system confinement guarantees. This is test-only
 diagnostic retention; it adds no producer qualification, publication or
