@@ -45,8 +45,11 @@ separately, not used to claim compliance.
 exactly `Q` bytes (or an integer in `0..2^K-1`) for the full probe set; bools
 are not accepted as integers. IDs strictly increase within a run and cannot
 wrap. Appending overwrites the oldest slot at capacity; head always identifies
-the next slot to write, and head is zero in an empty ring. A run or probe-set
-identity change requires an explicit `reset` with the same fixed-width IDs.
+the next slot to write, and head is zero in an empty ring. `reset(run_id,
+probe_set_id)` requires exactly 16-byte IDs, validates both before mutation,
+keeps the same `K`, `B`, and capacity, clears every slot and the step cursor by
+reusing the existing buffer, and returns `None`. Identities are opaque labels;
+the ring does not authenticate them or prove their meaning.
 Decode checks the exact wire length, budget/capacity formula, version, reserved
 fields, identities, head/count bounds, chronological step order, occupied and
 unoccupied slots, and canonical bitmap padding before accepting data.
