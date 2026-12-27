@@ -129,6 +129,19 @@ streams; cleanup errors are secondary to the first query or selector-close
 error. This is a deterministic cleanup control, not a hard process-preemption
 guarantee.
 
+For deterministic LOCAL controls, the private Git observer may accept three
+narrow optional collaborators: `git_locator`, `process_cleanup`, and a monotonic
+clock. Their production defaults are `shutil.which`,
+`_clean_probe_process_group`, and `time.monotonic`. The locator is called only
+for `git`; its returned executable path must still resolve to a regular,
+executable file. It cannot change argv, the minimal Git environment, or grant
+network access. Cleanup receives only the observer-owned child handle and keeps
+the existing bounded stop/reap behavior; a failure must not prevent attempts to
+close either captured pipe or replace an earlier query/selector error. The
+clock supplies elapsed-time readings only and preserves the existing per-query
+and overall deadlines. These injected collaborators are trusted test seams,
+not broader host-service authority or evidence of native coverage.
+
 Existing public CLI tests deliberately use a zero source revision and synthetic
 qualification contexts. Keep those fixture identities visible; never relabel
 them as an actual producer or substitute their temporary output for a release.
