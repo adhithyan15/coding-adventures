@@ -228,11 +228,26 @@ class FeatureProjectionContract(unittest.TestCase):
         )
         scaler = baseline.fit_scaler((training,))
         transformed = baseline.transform(training, scaler)
-        self.assertEqual(
-            tuple(row[1] for row in transformed.rows if row is not None),
+        for actual, expected in zip(
+            (row[1] for row in transformed.rows if row is not None),
             (-math.sqrt(1.5), 0.0, math.sqrt(1.5)),
+            strict=True,
+        ):
+            self.assertAlmostEqual(actual, expected, delta=1e-12)
+        self.assertAlmostEqual(transformed.rows[0][6], 0.0, delta=1e-12)
+        self.assertAlmostEqual(transformed.rows[0][7], 0.0, delta=1e-12)
+
+    def test_varying_mad_can_normalize_below_zero(self) -> None:
+        training = baseline.ProjectedGap(
+            "train",
+            (
+                (20.0, 4.0, 1.0, 1.0, 6.0, 2.0, -1.0, 1.0),
+                (20.0, 4.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0),
+                (20.0, 4.0, 1.0, 1.0, 6.0, 2.0, -1.0, 3.0),
+            ),
         )
-        self.assertLess(transformed.rows[0][6], 0.0)
+        transformed = baseline.transform(training, baseline.fit_scaler((training,)))
+        self.assertAlmostEqual(transformed.rows[0][7], -math.sqrt(1.5), delta=1e-12)
 
     def test_public_records_reject_mutability_shape_types_and_raw_units(self) -> None:
         valid_row = (20.0, 3.0, 1.0, 1.0, 6.0, 2.0, -1.0, 2.0)
@@ -272,7 +287,8 @@ class FeatureProjectionContract(unittest.TestCase):
             ((0.0,) * 7, (1.0,) * 8),
             ([0.0] * 8, (1.0,) * 8),
             ((0.0,) * 7 + (math.nan,), (1.0,) * 8),
-            ((0.0,) * 7 + (221.0,), (1.0,) * 8),
+            ((0.0,) * 7 + (True,), (1.0,) * 8),
+            ((0.0,) * 7 + (math.inf,), (1.0,) * 8),
             ((0.0,) * 8, (1.0,) * 7 + (math.inf,)),
             ((0.0,) * 8, (1.0,) * 7 + (0.0,)),
             ((0.0,) * 8, (1.0,) * 7 + (-1.0,)),
@@ -282,6 +298,12 @@ class FeatureProjectionContract(unittest.TestCase):
                 (TypeError, ValueError)
             ):
                 baseline.FeatureScaler(means, scales)
+        identity = baseline.FeatureScaler((0.0,) * 8, (1.0,) * 8)
+        custom_center = baseline.FeatureScaler(
+            (0.0,) * 7 + (221.0,), (1.0,) * 8
+        )
+        self.assertEqual(identity.means, (0.0,) * 8)
+        self.assertEqual(custom_center.means[-1], 221.0)
 
     def test_fit_revalidates_forged_records_and_rejects_all_abstentions(self) -> None:
         valid_row = (20.0, 4.0, 1.0, 0.0, 0.0, 2.0, -1.0, 2.0)
