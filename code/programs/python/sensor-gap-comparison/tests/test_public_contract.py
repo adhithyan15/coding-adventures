@@ -466,6 +466,80 @@ def test_public_train_candidate_rejects_bad_factory_trace_and_checkpoint():
     assert failed.completed_updates == 0
 
 
+def test_public_train_candidate_checks_inner_tuple_shape_before_cells():
+    class CountedRow(tuple):
+        visits = 0
+
+        def __iter__(self):
+            type(self).visits += 1
+            return super().__iter__()
+
+    rows = (CountedRow((0.0,) * 7),) + ((0.0,) * 8,) * 152
+
+    class NoCreate:
+        calls = 0
+
+        def create(self, plan, seed):
+            type(self).calls += 1
+            raise RuntimeError("should remain uncalled for a malformed row")
+
+    with pytest.raises(ValueError):
+        train_candidate(
+            _manifest().candidates[0],
+            7,
+            rows,
+            (0.0,) * 153,
+            candidate_factory=NoCreate(),
+        )
+    assert CountedRow.visits == 0
+    assert NoCreate.calls == 0
+
+
+def test_public_checkpoint_rejects_extra_keys_before_key_traversal():
+    class CountedKey(str):
+        visits = 0
+
+        def __hash__(self):
+            return 7
+
+        def __eq__(self, other):
+            type(self).visits += 1
+            return super().__eq__(other)
+
+    class InvalidCheckpointModel:
+        def train_step(self, inputs, targets, learning_rate):
+            return type("Trace", (), {"loss": 0.0})()
+
+        def predict(self, inputs):
+            return [[0.0] for _ in inputs]
+
+        def to_checkpoint(self):
+            document = {
+                "format": "coding-adventures-dense",
+                "version": 1,
+                "step": 0,
+                "layers": [],
+            }
+            for i in range(32):
+                document[CountedKey(f"extra-{i}")] = 0
+            CountedKey.visits = 0
+            return document
+
+    class InvalidCheckpointFactory:
+        def create(self, plan, seed):
+            return InvalidCheckpointModel()
+
+    attempt = train_candidate(
+        _manifest().candidates[0],
+        7,
+        ((0.0,) * 8,) * 153,
+        (0.0,) * 153,
+        candidate_factory=InvalidCheckpointFactory(),
+    )
+    assert attempt.status == "failed"
+    assert CountedKey.visits == 0
+
+
 def test_public_train_candidate_has_exact_updates_cost_and_only_checkpoint_slots():
     rows = tuple((index / 200.0,) + (0.0,) * 7 for index in range(153))
     residuals = tuple((index - 76) / 100.0 for index in range(153))
@@ -798,6 +872,52 @@ def test_run_panel_marks_all_failed_candidates_ineligible_without_test_scoring()
         max(i for i, call in enumerate(scorer.calls) if call.split == "validation")
         < len(scorer.calls) - 1
     )
+
+
+@pytest.mark.parametrize(
+    "score_factory",
+    ("wrong-count", "nan", "negative", "boolean"),
+)
+def test_run_panel_rejects_invalid_scorer_summary_before_report_selection(
+    score_factory,
+):
+    class InvalidScoreFactory:
+        def create(self, plan, seed):
+            raise RuntimeError("avoid training for scorer boundary test")
+
+    class WrongCountScorer:
+        def score(self, request):
+            return ScoreSummary(len(request.absolute_errors) - 1, 1.0, 1.0)
+
+    class NonfiniteScorer:
+        def score(self, request):
+            return ScoreSummary(len(request.absolute_errors), math.nan, math.inf)
+
+    class NegativeScorer:
+        def score(self, request):
+            return ScoreSummary(len(request.absolute_errors), -1.0, 0.5)
+
+    class BooleanScorer:
+        def score(self, request):
+            return ScoreSummary(len(request.absolute_errors), True, 0.5)
+
+    scorer = {
+        "wrong-count": WrongCountScorer,
+        "nan": NonfiniteScorer,
+        "negative": NegativeScorer,
+        "boolean": BooleanScorer,
+    }[score_factory]()
+    with pytest.raises((TypeError, ValueError)):
+        _run(factory=InvalidScoreFactory(), scorer=scorer)
+
+
+def test_run_panel_preserves_all_five_fixture_source_ids():
+    class NoTrainingFactory:
+        def create(self, plan, seed):
+            raise RuntimeError("avoid training for source identity count test")
+
+    report = _run(factory=NoTrainingFactory())
+    assert report.source_ids == tuple(fixture.source_id for fixture in _fixtures())
 
 
 def test_run_panel_rejects_projected_abstention_in_fixed_validation_panel():
