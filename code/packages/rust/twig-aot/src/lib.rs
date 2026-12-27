@@ -646,7 +646,8 @@ pub fn compile_module_macos_arm64_object_with_mode(
 ///
 /// Uses the standard untyped prep pipeline (pre-lower + type propagation with
 /// dynamic params read as `i64` + default-any-to-i64; the params themselves stay
-/// `any`, so they remain GC roots — see [`specialisation_view`]). The returned
+/// `any` in compiler GC metadata — see [`specialisation_view`]). This byte-only
+/// image performs no GC registration or runtime setup. The returned
 /// image contains only user functions, with checked internal branches resolved.
 /// External branch and global address relocations cause a typed refusal;
 /// callers needing the runtime/globals must use object output and a linker.
@@ -685,7 +686,8 @@ pub fn compile_module_to_arm64_bytes(
 /// while the backend still sees them as `any`. Params the caller typed keep that
 /// type. So arithmetic and comparisons are emitted with signed `i64` semantics —
 /// correct for negative numbers — and every param that may hold a heap word
-/// stays a root.
+/// retains its root classification in compiler metadata. This byte-only image
+/// does not register that metadata and is not a GC-managed runtime.
 ///
 /// ## Why propagation is still needed
 ///
