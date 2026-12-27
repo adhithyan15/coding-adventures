@@ -3732,13 +3732,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/python/scalar-affine-vm-experiment/tests/test_producer_output_binding.py::PY1",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/python/scalar-affine-vm-experiment/tests/test_producer_output_binding.py::PY2",
       "count": 8,
       "category": "tracked-follow-up",
