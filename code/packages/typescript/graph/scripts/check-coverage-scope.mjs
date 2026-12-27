@@ -5,6 +5,8 @@ import { dirname, relative, resolve, sep } from "node:path";
 const packageRoot = process.cwd();
 const sourceRoot = resolve(packageRoot, "src");
 const emittedRoot = resolve(packageRoot, "dist-test/src");
+const MIN_LINE_COVERAGE = 95;
+const MIN_BRANCH_COVERAGE = 95;
 const sourceFiles = listFiles(sourceRoot, ".ts");
 const emittedFiles = listFiles(emittedRoot, ".js");
 
@@ -69,8 +71,6 @@ function coverageRows(report) {
 try {
   const expectedFiles = assertSourceMapPairs();
   const include = process.env.GRAPH_COVERAGE_INCLUDE ?? "dist-test/src/**";
-  const minLines = process.env.GRAPH_COVERAGE_LINES ?? "95";
-  const minBranches = process.env.GRAPH_COVERAGE_BRANCHES ?? "95";
   const tests = readdirSync(resolve(packageRoot, "dist-test/tests"))
     .filter((file) => file.endsWith(".test.js"))
     .sort()
@@ -81,8 +81,8 @@ try {
     "--experimental-test-coverage",
     `--test-coverage-include=${include}`,
     "--test-coverage-exclude=dist-test/tests/**",
-    `--test-coverage-lines=${minLines}`,
-    `--test-coverage-branches=${minBranches}`,
+    `--test-coverage-lines=${MIN_LINE_COVERAGE}`,
+    `--test-coverage-branches=${MIN_BRANCH_COVERAGE}`,
     "--test",
     ...tests,
   ], { cwd: packageRoot, encoding: "utf8" });
@@ -105,9 +105,9 @@ try {
     process.stdout.write(output);
     process.exit(result.status ?? 1);
   }
-  if (report.lines < Number(minLines) || report.branches < Number(minBranches)) {
+  if (report.lines < MIN_LINE_COVERAGE || report.branches < MIN_BRANCH_COVERAGE) {
     process.stdout.write(output);
-    fail(`coverage ${report.lines}% lines / ${report.branches}% branches is below ${minLines}% / ${minBranches}%`);
+    fail(`coverage ${report.lines}% lines / ${report.branches}% branches is below ${MIN_LINE_COVERAGE}% / ${MIN_BRANCH_COVERAGE}%`);
   }
   process.stdout.write(output);
   process.stdout.write(`# graph coverage scope verified: ${expectedFiles.join(", ")} (source-mapped to src; no linked dependency rows)\n`);
