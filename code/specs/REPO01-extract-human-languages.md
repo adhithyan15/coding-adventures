@@ -129,7 +129,7 @@ and the blog post `code/sites/blog/data/2026-12-08-rce-in-our-own-books-workflow
 | 1a. `doc-shard` package here | Phase 0 merged | 1c, 2 |
 | 1b. Validation campaign, then publication | 1a merged | 2 (for as long as it takes) |
 | 1c. Shared test fonts | Phase 0 merged | 1a, 2 |
-| 1d. VER31 / VER31a amendment and `release_gate.py` support for inlining | Phase 0 merged | 1a, 1b, 1c, 2 |
+| 1d. Shared TypeScript verification and release readiness | Phase 0 merged | 1a, 1b, 1c, 2 |
 | 2. Read-only copy | the owner has created the repository | 1a, 1b, 1c |
 | 3. Cutover | 1d is merged, **every** package in 1b is published, and Phase 2's evidence holds | |
 | 4. Delete here | Phase 3 done | |
@@ -401,6 +401,53 @@ not change. Only the path lines change.
 
 Evidence: the three Rust crates' tests pass with the curriculum's `_fonts/`
 directory absent from the checkout.
+
+### 1d. Verification readiness plan
+
+Keep this as a plan until the shared workflow is ready to use. Use
+`directed-graph` to establish the release path for a leaf implementation and
+`cli-builder` to exercise a composition with real dependencies. This checks
+both cases before applying the workflow to the `doc-shard` CLI composition.
+The original `doc-shard` extraction, the independent capability verifier, and
+the book mirror can advance alongside the Warrant tooling.
+
+At the baseline `2ccd41c7e6`, the graph, state-machine and CLI Builder Warrants
+and test programs exist on `main`. The staged graph test kit provides a
+hand-written prototype and regression cases. The existing Publish workflow
+expects a parent report for TypeScript lanes and returns F13 `not-run` until
+the independent qualifier is wired. Use those starting points for the work
+below. Track open work and owners in GitHub Issues and link evidence from
+the implementing PRs.
+
+| Work | Prerequisites | Evidence that it is ready |
+|---|---|---|
+| Align the release specs | Review the staged VER04za, VER31d, VER31e and VER31f proposals against VER37, VER31 and VER35d | Land the decisions for the generated TypeScript front end, package roles, TypeScript report intake and coverage, first-party inlining, independent qualification, and publisher ownership. Identify the exact artifacts each pilot will release. |
+| Generate the TypeScript Warrant front end | Adopt the grammar and admission rules for ports, factories, refinements, examples and claims | Ahead-of-time generation from `warrant.tokens` and `warrant.grammar` is reproducible. The TypeScript parser accepts the pilot contracts and agrees with the reference on supported corpus cases, diagnostic codes and budgets. Invalid syntax and a deliberately drifted generated file fail their checks. |
+| Build the Warrant emitter and test kit | The generated front end parses and validates the contract surface | The emitter produces `*-contracts` and `*-test-kit` with a passing drift check. An explicit scaffold command creates a factory-shaped `*-implementation` package once. The kit runs examples and unit vectors, claim properties, fuzz cases and conformance. Connect injected-port faults and applicable SAT checks to the evidence, and demonstrate a deliberate defect is caught. |
+| Qualify the first `directed-graph` implementation | Generated contracts and test kit, plus disposition of the open graph contract rows in VER31d §2 | The adjacency implementation exports its factory and passes the generated suite. Its BUILD reproduces per-file coverage, benchmarks, `assurance_report.json` and `ASSURANCE.md` at the candidate revision. Independent review covers the shipped source, build inputs and evidence. The implementation builds and tests in isolation with declared inputs. |
+| Enforce the dependency boundaries in Kiln | A pilot implementation, a consumer, and a composer | The language pack reports declared edges and imported packages. The policy rejects a consumer importing an implementation. A contract change reaches its consumers, while an implementation-only change reaches its implementation, tests and composers. Exercise package-level selection first and the per-action behavior through Kiln as the corresponding VER37 slices land. |
+| Wire independent TypeScript qualification | A real pilot candidate and the VER35d handoff | The trusted judge independently binds the declaration, source and exports, generated interfaces, shipped closure, static and runtime observations, Warrant evidence, and policy and artifact identities. The reference candidate qualifies, and missing, stale or mismatched evidence is refused. This work is tracked by [#21161](https://github.com/adhithyan15/coding-adventures/issues/21161). |
+| Complete the npm artifact and publisher path | The adopted TypeScript gate, inlining rules, and qualified pilot | The judge checks reproducible evidence against the exact artifact, including the inlined closure when present. A malformed closure, an escaping import, or an artifact mismatch refuses release. The supported publishing route verifies the signed tag and attestation, exercises owner approval and isolated publisher authority, and installs the judged bytes in a clean consumer. The owner controls the first registry upload and trusted-publisher registration. |
+| Repeat on the CLI chain | The pilot path and consumer dependency checks | Migrate `state-machine` to the graph contracts, then `cli-builder` to the graph and state-machine contracts and a composer. Run the release and clean-install checks on that composition. Then run the Phase 1b checklist on `doc-shard`, including packed CLI invocation, checkout and plan selection, platform coverage, and the CI use-before-release period. Qualify `paint-vm-svg` and its closure and `test-bootstrap` for REPO01 cutover through the same gate. |
+
+Use [VER37 §11](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#11-small-slices-in-order)
+and [VER31d §6](https://github.com/adhithyan15/coding-adventures/blob/90ab854aad1aceb5d50e53f10d3086fc1eaab09a/code/specs/VER31d-typescript-contract-package-releases.md#6-order-of-work)
+to slice the implementation work. The inlining and release-routing designs
+are staged in [VER31f](https://github.com/adhithyan15/coding-adventures/blob/22255ac5a15e0dda568b5aa9b6461e67e3215d9c/code/specs/VER31f-inlined-first-party-dependencies.md)
+and [VER31e](https://github.com/adhithyan15/coding-adventures/blob/90ab854aad1aceb5d50e53f10d3086fc1eaab09a/code/specs/VER31e-per-package-release-repositories.md).
+
+#### When to update `CLAUDE.md`
+
+Update the standing instructions once the agreed tools and gate are on `main`
+and the leaf and composition pilots have reproducible end-to-end evidence.
+An engineer following the release checklist should be able to reproduce the
+package evidence and judge result from a clean checkout, see the expected
+refusals on deliberately invalid inputs, and verify the exact artifact in an
+independent consumer. Record the source commit, build and judge run links,
+artifact digest, published version and registry integrity when applicable,
+and any owner-only release steps. Ask the owner to review the concise
+instructions against those runs before adding them to `CLAUDE.md`. Keep
+individual package and migration milestones in their specs and issues.
 
 ## Publishing with first-party dependencies inlined
 
