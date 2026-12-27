@@ -76,3 +76,18 @@ def test_upright_shard_and_regeneration_are_deterministic_and_bounded() -> None:
     assert all(len(row.png_bytes) <= 4096 for row in records)
     assert all(regenerate_shard_record(row.item_id) == row for row in records)
     assert tuple(iter_style_shard("geometry-family-00", "upright")) == records
+
+
+def test_shard_identifier_lengths_are_rejected_before_parsing() -> None:
+    from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
+
+    for action in (
+        lambda: tuple(iter_style_shard("geometry-family-00", "uprighx")),
+        lambda: regenerate_shard_record("x" * 66),
+    ):
+        try:
+            action()
+        except ValueError as error:
+            assert str(error) in {"invalid-style-id-length", "invalid-shard-item-id-length"}
+        else:
+            raise AssertionError("accepted an overlength shard identifier")
