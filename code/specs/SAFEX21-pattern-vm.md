@@ -1392,3 +1392,14 @@ of being pushed onto and immediately popped from its pending-branch stack.
 Pending alternatives retain their priority order. Every visited instruction
 still runs the same deduplication, memo, budget and trace checks; branch
 reservation and workspace admission remain conservative.
+
+### Regex adapter result allocation
+
+Regex group numbering is preserved even when captures are discarded. Each
+reported group therefore occupies an optional range slot, including `None`
+placeholders. Before converting any match, the adapter checks the result-byte
+limit with checked arithmetic for the simultaneous retained core results and
+converted match headers and group slots. Conversion reserves output and group
+vectors fallibly and exactly; overflow or insufficient room is a typed
+`ResultBytes` error. This conservative peak check can refuse a conversion whose
+final result alone would fit. A failed conversion never becomes a non-match.
