@@ -232,6 +232,16 @@ describe("property bags", () => {
       });
     });
 
+    it(`resets edge weight when removing the weight property for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("A", "B", 9, { label: "road" });
+
+      graph.removeEdgeProperty("B", "A", "weight");
+
+      assert.equal(graph.edgeWeight("A", "B"), 1);
+      assert.deepEqual(graph.edgeProperties("A", "B"), { label: "road", weight: 1 });
+    });
+
     it(`removes node and edge properties with their structure for ${repr}`, () => {
       const graph = new Graph<string>(repr);
       graph.addNode("A", { kind: "input" });
@@ -280,11 +290,24 @@ describe("traversals", () => {
       assert.deepEqual(new Set(bfs(graph, "A")), new Set(["A", "B"]));
       assert.deepEqual(new Set(dfs(graph, "A")), new Set(["A", "B"]));
     });
+
+    it(`rejects a missing traversal start for ${repr}`, () => {
+      const graph = makePath(repr);
+      assert.throws(() => bfs(graph, "missing"), /Node not found: missing/);
+      assert.throws(() => dfs(graph, "missing"), /Node not found: missing/);
+    });
   }
 });
 
 describe("connectivity", () => {
   for (const repr of representations) {
+    it(`defines empty graph connectivity and components for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      assert.equal(isConnected(graph), true);
+      assert.deepEqual(connectedComponents(graph), []);
+      assert.equal(hasCycle(graph), false);
+    });
+
     it(`detects connected graphs for ${repr}`, () => {
       assert.equal(isConnected(makeGraph(repr)), true);
     });
@@ -325,6 +348,13 @@ describe("cycle detection", () => {
 
 describe("shortest path", () => {
   for (const repr of representations) {
+    it(`returns empty for a missing endpoint and itself for equal endpoints for ${repr}`, () => {
+      const graph = makePath(repr);
+      assert.deepEqual(shortestPath(graph, "missing", "A"), []);
+      assert.deepEqual(shortestPath(graph, "A", "missing"), []);
+      assert.deepEqual(shortestPath(graph, "B", "B"), ["B"]);
+    });
+
     it(`finds unweighted shortest path for ${repr}`, () => {
       assert.deepEqual(shortestPath(makePath(repr), "A", "C"), ["A", "B", "C"]);
     });
@@ -343,6 +373,10 @@ describe("shortest path", () => {
       graph.addNode("A");
       graph.addNode("B");
       assert.deepEqual(shortestPath(graph, "A", "B"), []);
+
+      graph.addEdge("A", "B", 2);
+      graph.addNode("C");
+      assert.deepEqual(shortestPath(graph, "A", "C"), []);
     });
 
     it(`handles the city example for ${repr}`, () => {
@@ -352,11 +386,31 @@ describe("shortest path", () => {
         "Berlin",
       ]);
     });
+
+    it(`skips stale Dijkstra entries before reaching a later target for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("S", "A", 10);
+      graph.addEdge("S", "B", 1);
+      graph.addEdge("B", "A", 1);
+      graph.addEdge("B", "T", 50);
+      graph.addEdge("A", "T", 100);
+
+      assert.deepEqual(shortestPath(graph, "S", "T"), ["S", "B", "T"]);
+    });
   }
 });
 
 describe("minimum spanning tree", () => {
   for (const repr of representations) {
+    it(`returns no edges for an empty or isolated-only graph for ${repr}`, () => {
+      const empty = new Graph<string>(repr);
+      assert.deepEqual(minimumSpanningTree(empty), new Set());
+
+      const isolated = new Graph<string>(repr);
+      isolated.addNode("only");
+      assert.deepEqual(minimumSpanningTree(isolated), new Set());
+    });
+
     it(`returns V-1 edges for ${repr}`, () => {
       const graph = makeGraph(repr);
       assert.equal(minimumSpanningTree(graph).size, graph.size - 1);
@@ -463,6 +517,31 @@ describe("minimum spanning tree", () => {
 
 describe("edge cases", () => {
   for (const repr of representations) {
+    it(`reports missing edge and node queries for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("A", "B", 4);
+      graph.addNode("C");
+
+      assert.throws(() => graph.removeEdge("A", "missing"), /Edge not found/);
+      assert.throws(() => graph.removeEdge("A", "C"), /Edge not found/);
+      assert.throws(() => graph.edgeWeight("A", "missing"), /Edge not found/);
+      assert.throws(() => graph.edgeWeight("A", "C"), /Edge not found/);
+      assert.throws(() => graph.neighbors("missing"), /Node not found/);
+      assert.throws(() => graph.neighborsWeighted("missing"), /Node not found/);
+      assert.match(graph.toString(), /Graph\(nodes=3, edges=1/);
+    });
+
+    it(`rejects invalid weights while preserving a valid edge for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("A", "B", 4);
+
+      assert.throws(() => graph.addEdge("A", "C", Number.NaN), /weight must be a number/);
+      assert.throws(() => graph.setEdgeProperty("A", "B", "weight", "heavy"), /must be a number/);
+      assert.throws(() => graph.setEdgeProperty("A", "B", "weight", Number.NaN), /weight must be a number/);
+      assert.equal(graph.edgeWeight("A", "B"), 4);
+      assert.equal(graph.hasNode("C"), true);
+    });
+
     it(`supports numeric nodes for ${repr}`, () => {
       const graph = new Graph<number>(repr);
       graph.addEdge(1, 2);
@@ -490,5 +569,19 @@ describe("edge cases", () => {
     assert.equal(graph.size, 1000);
     assert.equal(isConnected(graph), true);
     assert.equal(hasCycle(graph), false);
+  });
+
+  it("sorts cyclic object labels through their stable string fallback", () => {
+    const first: { label: string; self?: unknown } = { label: "first" };
+    const second: { label: string; self?: unknown } = { label: "second" };
+    first.self = first;
+    second.self = second;
+    first.toString = () => first.label;
+    second.toString = () => second.label;
+    const graph = new Graph<object | string>(GraphRepr.ADJACENCY_LIST);
+    graph.addEdge("root", first);
+    graph.addEdge("root", second);
+
+    assert.deepEqual(bfs(graph, "root"), ["root", first, second]);
   });
 });
