@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
 from hashlib import sha256
@@ -16,16 +18,18 @@ from instrumented_cli import make_recording_vm_operations
 
 from scalar_affine_vm_experiment.lifecycle import (
     DEFAULT_VM_OPERATIONS,
+    TRAIN_ROWS,
     RunInputs,
     TrainingRun,
     VmOperations,
+    _scores,
     compact_bytes,
     expected_dataset_bytes,
     infer,
 )
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = APP_ROOT.parents[5]
+REPO_ROOT = APP_ROOT.parents[6]
 SOURCE_PATHS = tuple(
     sorted(
         (
@@ -64,7 +68,7 @@ def _inputs(run_id: str) -> RunInputs:
     )
 
 
-def _instrumented_help_result() -> tuple[subprocess.CompletedProcess[str], dict[str, object]]:
+def _instrumented_identity_result(argv: list[str]) -> tuple[subprocess.CompletedProcess[str], dict[str, object]]:
     child = r'''
 import json
 import runpy
@@ -90,13 +94,11 @@ print("NN59_VM_IDENTITY=" + json.dumps({"cli_exit": cli_exit, "changed": changed
 raise SystemExit(0)
 '''
     result = subprocess.run(
-        [sys.executable, "-B", "-c", child, "--help"],
+        [sys.executable, "-B", "-c", child, *argv],
         cwd=APP_ROOT,
         env={
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "PYTHONPATH": os.environ.get("PYTHONPATH", "src"),
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONHASHSEED": "0",
+            **_cli_environment(),
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -111,6 +113,57 @@ raise SystemExit(0)
     if marker is None:
         return result, {}
     return result, json.loads(marker)
+
+
+def _cli_environment(log_paths: dict[str, Path] | None = None) -> dict[str, str]:
+    environment = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "PYTHONPATH": os.pathsep.join(
+            (
+                str(APP_ROOT / "src"),
+                str(REPO_ROOT / "code/packages/python/neural-graph-vm/src"),
+                str(REPO_ROOT / "code/packages/python/neural-network/src"),
+                str(REPO_ROOT / "code/packages/python/multi-directed-graph/src"),
+                str(REPO_ROOT / "code/packages/python/test-bootstrap/src"),
+            )
+        ),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONHASHSEED": "0",
+        "LC_ALL": "C.UTF-8",
+    }
+    if log_paths is not None:
+        for key, path in log_paths.items():
+            environment[key] = str(path)
+    return environment
+
+
+def _run_cli(argv: list[str], *, instrumented: bool, log_paths: dict[str, Path] | None = None) -> subprocess.CompletedProcess[str]:
+    command = (
+        [sys.executable, "-B", str(APP_ROOT / "tests" / "instrumented_cli.py"), *argv]
+        if instrumented
+        else [sys.executable, "-B", "-m", "scalar_affine_vm_experiment", *argv]
+    )
+    return subprocess.run(
+        command,
+        cwd=REPO_ROOT,
+        env=_cli_environment(log_paths),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _snapshot_output(path: Path) -> dict[str, bytes]:
+    return {item.name: item.read_bytes() for item in sorted(path.iterdir()) if item.is_file()}
+
+
+def _remove_test_output(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
 
 
 class InvocationObserverTests(unittest.TestCase):
@@ -136,11 +189,59 @@ class InvocationObserverTests(unittest.TestCase):
         self.assertIn("usage:", result.stdout.lower())
 
     def test_instrumented_help_preserves_all_vm_function_identities(self) -> None:
-        result, outcome = _instrumented_help_result()
+        result, outcome = _instrumented_identity_result(["--help"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage:", result.stdout.lower())
         self.assertEqual(outcome["cli_exit"], 0)
         self.assertEqual(outcome["changed"], [])
+
+    def test_normal_and_failing_instrumented_cli_preserve_all_vm_function_identities(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nn59-identity-") as directory:
+            run_root = Path(directory) / "runs"
+            run_root.mkdir()
+            context = _inputs("identity-normal").context_raw.decode("utf-8")
+            normal, normal_outcome = _instrumented_identity_result(
+                ["train", "--run-root", str(run_root), "--context-json", context, "--checkpoint-at", "1"]
+            )
+            self.assertEqual(normal.returncode, 0, normal.stderr)
+            self.assertEqual(normal_outcome["cli_exit"], 0)
+            self.assertEqual(normal_outcome["changed"], [])
+
+            failure, failure_outcome = _instrumented_identity_result(
+                ["train", "--run-root", str(run_root), "--context-json", "not-json"]
+            )
+            self.assertNotEqual(failure_outcome["cli_exit"], 0)
+            self.assertEqual(failure.returncode, 0, failure.stderr)
+            self.assertEqual(failure_outcome["changed"], [])
+
+    def test_two_recorders_remain_isolated_when_calls_are_interleaved(self) -> None:
+        operations_a, calls_a, forwards_a, compiles_a = make_recording_vm_operations(mutate_first_target=True)
+        operations_b, calls_b, forwards_b, compiles_b = make_recording_vm_operations(mutate_forward_weight=True)
+        run_a = TrainingRun(_inputs("interleave-a"), vm_operations=operations_a)
+        run_b = TrainingRun(_inputs("interleave-b"), vm_operations=operations_b)
+
+        run_a.run(stop_at=1)
+        run_b.run(stop_at=1)
+        self.assertEqual((len(calls_a), len(calls_b)), (1, 1))
+        self.assertEqual((calls_a[0]["target"], calls_b[0]["target"]), (0.0, -1.0))
+        _scores(run_a.module, run_a.state, list(TRAIN_ROWS[:1]), vm_operations=operations_a)
+        _scores(run_b.module, run_b.state, list(TRAIN_ROWS[:1]), vm_operations=operations_b)
+        self.assertEqual((len(forwards_a), len(forwards_b)), (1, 1))
+        self.assertEqual(forwards_a[0]["edges"][0]["weight"], run_a.state.parameters["weight"])
+        self.assertEqual(forwards_b[0]["edges"][0]["weight"], run_b.state.parameters["weight"] + 0.5)
+
+        run_a.run(stop_at=2)
+        run_b.run(stop_at=2)
+        _scores(run_b.module, run_b.state, list(TRAIN_ROWS[:1]), vm_operations=operations_b)
+        _scores(run_a.module, run_a.state, list(TRAIN_ROWS[:1]), vm_operations=operations_a)
+        self.assertEqual((len(calls_a), len(calls_b)), (2, 2))
+        self.assertEqual((calls_a[1]["target"], calls_b[1]["target"]), (-1.0, -1.0))
+        self.assertEqual((len(forwards_a), len(forwards_b)), (2, 2))
+        self.assertEqual((len(compiles_a), len(compiles_b)), (2, 2))
+        self.assertIsNot(operations_a, operations_b)
+        self.assertIsNot(calls_a, calls_b)
+        self.assertEqual(forwards_a[1]["edges"][0]["weight"], run_a.state.parameters["weight"])
+        self.assertEqual(forwards_b[1]["edges"][0]["weight"], run_b.state.parameters["weight"] + 0.5)
 
     def test_recorders_are_frozen_and_isolate_all_option_combinations(self) -> None:
         observations: dict[
@@ -206,6 +307,87 @@ class InvocationObserverTests(unittest.TestCase):
         actual = infer(bundle, inference_input, inventory_sha, vm_operations=inference_operations)
         self.assertEqual(actual, expected)
         self.assertEqual(len(inference_compilations), 1)
+
+    def test_default_and_instrumented_cli_processes_match_and_emit_exact_logs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nn59-cli-parity-") as directory:
+            root = Path(directory)
+            run_root = root / "runs"
+            run_root.mkdir()
+
+            def paired_run(argv: list[str], output_path: Path, label: str) -> tuple[dict[str, bytes], dict[str, list[dict[str, object]]]]:
+                logs = {
+                    "steps": root / f"{label}-steps.json",
+                    "compiles": root / f"{label}-compiles.json",
+                    "forwards": root / f"{label}-forwards.json",
+                    "origins": root / f"{label}-origins.json",
+                }
+                for log_path in logs.values():
+                    self.assertFalse(log_path.exists())
+                default = _run_cli(argv, instrumented=False)
+                self.assertEqual(default.returncode, 0, default.stderr)
+                default_files = _snapshot_output(output_path)
+                self.assertTrue(default_files)
+                self.assertTrue(all(not path.exists() for path in logs.values()))
+
+                _remove_test_output(output_path)
+                instrumented = _run_cli(
+                    argv,
+                    instrumented=True,
+                    log_paths={
+                        "NN59_TEST_STEP_LOG": logs["steps"],
+                        "NN59_TEST_COMPILE_LOG": logs["compiles"],
+                        "NN59_TEST_FORWARD_LOG": logs["forwards"],
+                        "NN59_TEST_ORIGIN_LOG": logs["origins"],
+                    },
+                )
+                recorded_files = _snapshot_output(output_path)
+                self.assertEqual((instrumented.returncode, instrumented.stdout, instrumented.stderr),
+                                 (default.returncode, default.stdout, default.stderr))
+                self.assertEqual(recorded_files, default_files)
+                records = {name: json.loads(path.read_text(encoding="utf-8")) for name, path in logs.items()}
+                self.assertTrue(all(type(value) is list for value in records.values()))
+                return recorded_files, records
+
+            train_id = "cli-prefix"
+            train_context = _inputs(train_id).context_raw.decode("utf-8")
+            train_argv = ["train", "--run-root", str(run_root), "--context-json", train_context, "--checkpoint-at", "3"]
+            _, train_logs = paired_run(train_argv, run_root / train_id, "train")
+            self.assertEqual((len(train_logs["steps"]), len(train_logs["compiles"]), len(train_logs["forwards"])), (3, 0, 0))
+
+            resume_id = "cli-resume"
+            resume_context = _inputs(resume_id).context_raw.decode("utf-8")
+            resume_argv = ["resume", "--run-root", str(run_root), "--source-run-id", train_id, "--context-json", resume_context]
+            _, resume_logs = paired_run(resume_argv, run_root / resume_id, "resume")
+            self.assertEqual((len(resume_logs["steps"]), len(resume_logs["compiles"]), len(resume_logs["forwards"])), (397, 4, 10))
+
+            bundle_root = run_root / resume_id
+            infer_parent = root / "inference-parent"
+            infer_parent.mkdir()
+            infer_root = infer_parent / "result"
+            inventory_sha = sha256((bundle_root / "inventory.json").read_bytes()).hexdigest()
+            infer_argv = [
+                "infer", "--bundle-root", str(bundle_root), "--input-file", str(bundle_root / "inference-input.json"),
+                "--output-root", str(infer_root), "--expected-inventory-sha256", inventory_sha,
+            ]
+            _, infer_logs = paired_run(infer_argv, infer_root, "infer")
+            self.assertEqual((len(infer_logs["steps"]), len(infer_logs["compiles"]), len(infer_logs["forwards"])), (0, 1, 2))
+
+            expected_keys = {
+                "steps": {
+                    "sequence_id", "sample_index", "x", "target", "prediction", "loss",
+                    "before_next_sample_index", "before_parameters", "after_next_sample_index", "after_parameters",
+                },
+                "compiles": {"magic", "version", "model_id", "training_version", "edges", "opcodes"},
+                "forwards": {"model_id", "training_version", "inputs", "outputs", "edges", "opcodes"},
+                "origins": {"module", "file", "sha256"},
+            }
+            for label, records in (("train", train_logs), ("resume", resume_logs), ("infer", infer_logs)):
+                for log_name, rows in records.items():
+                    if log_name == "origins":
+                        self.assertTrue(rows, f"{label} origin log must contain module rows")
+                        self.assertTrue(all(set(row) == expected_keys["origins"] for row in rows))
+                    else:
+                        self.assertTrue(all(set(row) == expected_keys[log_name] for row in rows))
 
 
 if __name__ == "__main__":
