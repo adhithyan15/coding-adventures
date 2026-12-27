@@ -258,5 +258,5 @@ The Python package build has a dedicated Windows front. It creates a Python
 runs the same 95% branch-coverage test suite and Ruff checks as the Linux
 BUILD. The Windows recipe sets a semicolon-separated relative PYTHONPATH for
 this package, csv-parser, and test-bootstrap using cmd.exe syntax and the
-venv's Scripts\\python.exe. Windows execution is verified by the hosted
-Windows build; local metadata checks alone do not establish platform execution.
+venv's Scripts\\python.exe. Windows execution must be verified by a successful exact-head hosted Windows build;
+the repaired recipes are currently unexecuted/pending.
