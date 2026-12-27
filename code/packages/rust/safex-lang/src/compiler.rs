@@ -14,7 +14,7 @@
 
 use crate::ast::*;
 use crate::check::{self, DEFAULT_MAX_SAME_TEXT_LENGTH};
-use crate::diag::{escape, quoted, Code, Diagnostic, Diagnostics, Severity};
+use crate::diag::{quoted, Code, Diagnostic, Diagnostics, Severity};
 use crate::front::SourceLimits;
 use crate::link::{strip_hidden, Library};
 use crate::loader::{ModuleLimits, Modules};
@@ -35,6 +35,10 @@ pub struct Options {
     pub vm: Limits,
     /// SAFEX20 §7.3.
     pub max_same_text_length: u32,
+    /// Host-supplied parameter entries, checked before iteration.
+    pub max_parameters: usize,
+    /// UTF-8 bytes in one supplied key, checked before lookup or formatting.
+    pub max_parameter_name_bytes: usize,
     /// The longest parameter value, in bytes.
     pub max_parameter_bytes: usize,
     /// SAFEX20 §9: cumulative branches made by expansion.
@@ -78,6 +82,8 @@ impl Default for Options {
             source: SourceLimits::default(),
             vm: Limits::default(),
             max_same_text_length: DEFAULT_MAX_SAME_TEXT_LENGTH,
+            max_parameters: 256,
+            max_parameter_name_bytes: 64 * 1024,
             max_parameter_bytes: 4096,
             max_choice_expansion: 1024,
             warnings: true,
@@ -1085,6 +1091,10 @@ pub(crate) fn analyse(
     parameters: &Parameters,
     options: &Options,
 ) -> (Result<CompiledPattern, Diagnostics>, Option<Unchecked>) {
+    let issues = parameter_issues(declared, parameters, options);
+    if !issues.is_empty() {
+        return (Err(Diagnostics(issues)), None);
+    }
     let found = check::check(pattern, declared, options.max_same_text_length);
     let (mut warnings, errors): (Vec<_>, Vec<_>) = found
         .into_iter()
@@ -1132,12 +1142,118 @@ pub(crate) fn analyse(
     (Ok(compiled), None)
 }
 
+/// The map is caller-owned. Its length and every key's byte length are
+/// constant-time observations: refuse before walking an unadmitted collection,
+/// comparing a long key, or materializing diagnostics for its entries.
+pub(crate) fn admit_parameters(
+    parameters: &Parameters,
+    options: &Options,
+) -> Result<(), Diagnostics> {
+    if parameters.len() > options.max_parameters {
+        return Err(Diagnostic::new(
+            Code::ParameterCount,
+            Span::default(),
+            format!(
+                "{} parameter values were supplied; the limit is {}",
+                parameters.len(),
+                options.max_parameters
+            ),
+        )
+        .into());
+    }
+    for name in parameters.keys() {
+        if name.len() > options.max_parameter_name_bytes {
+            return Err(Diagnostic::new(
+                Code::ParameterNameTooLong,
+                Span::default(),
+                format!(
+                    "parameter name {} is {} bytes; the limit is {}",
+                    quoted(name),
+                    name.len(),
+                    options.max_parameter_name_bytes
+                ),
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Values are admitted after parsing so a known parameter retains its source
+/// span, but before any value is linked, cloned, lowered or explained. A name
+/// in a message is always a bounded quotation, even when it is undeclared.
+pub(crate) fn admit_parameter_values(
+    declared: &[Name],
+    parameters: &Parameters,
+    options: &Options,
+) -> Result<(), Diagnostics> {
+    if let Some((name, value)) = parameters
+        .iter()
+        .find(|(_, value)| value.len() > options.max_parameter_bytes)
+    {
+        let span = declared
+            .iter()
+            .find(|p| &p.text == name)
+            .map_or(Span::default(), |p| p.span);
+        return Err(Diagnostic::new(
+            Code::ParameterTooLong,
+            span,
+            format!(
+                "the value for {} is {} bytes; the limit is {}",
+                quoted(name),
+                value.len(),
+                options.max_parameter_bytes
+            ),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// At most one unknown-name diagnostic per admitted entry. Borrow declaration
+/// names rather than copying them, and avoid an entry-by-declaration scan.
+fn parameter_issues(
+    declared: &[Name],
+    parameters: &Parameters,
+    options: &Options,
+) -> Vec<Diagnostic> {
+    if let Err(issues) = admit_parameters(parameters, options)
+        .and_then(|()| admit_parameter_values(declared, parameters, options))
+    {
+        return issues.0;
+    }
+    if parameters.is_empty() {
+        return Vec::new();
+    }
+    let names: std::collections::BTreeSet<_> = declared.iter().map(|p| p.text.as_str()).collect();
+    parameters
+        .keys()
+        .filter(|name| !names.contains(name.as_str()))
+        .map(|name| {
+            Diagnostic::new(
+                Code::ParameterUnknown,
+                Span::default(),
+                format!(
+                    "a value was given for {}, which is not a parameter",
+                    quoted(name)
+                ),
+            )
+        })
+        .collect()
+}
+
 /// Rules about the file as a whole: unique names, and parameter values.
 pub(crate) fn file_rules(
     file: &File,
     parameters: &Parameters,
     options: &Options,
 ) -> Vec<Diagnostic> {
+    let mut supplied = parameter_issues(&file.parameters, parameters, options);
+    // Input-budget refusals precede semantic diagnostics. Unknown names are
+    // already bounded and retain their place after duplicate-name reports.
+    if supplied.iter().any(|d| d.code != Code::ParameterUnknown) {
+        return supplied;
+    }
     let mut found = Vec::new();
     for (what, names) in [
         (
@@ -1157,31 +1273,7 @@ pub(crate) fn file_rules(
             }
         }
     }
-    for (name, value) in parameters {
-        let declared = file.parameters.iter().find(|p| &p.text == name);
-        if declared.is_none() {
-            found.push(Diagnostic::new(
-                Code::ParameterUnknown,
-                Span::default(),
-                format!(
-                    "a value was given for {}, which is not a parameter",
-                    quoted(name)
-                ),
-            ));
-        }
-        if value.len() > options.max_parameter_bytes {
-            found.push(Diagnostic::new(
-                Code::ParameterTooLong,
-                declared.map_or(Span::default(), |d| d.span),
-                format!(
-                    "the value for {} is {} bytes; the limit is {}",
-                    escape(name),
-                    value.len(),
-                    options.max_parameter_bytes
-                ),
-            ));
-        }
-    }
+    found.append(&mut supplied);
     found
 }
 
@@ -1252,6 +1344,7 @@ pub fn compile_with(
     options: &Options,
     modules: &Modules<'_>,
 ) -> Result<CompiledPattern, Diagnostics> {
+    admit_parameters(parameters, options)?;
     let library = Library::load(source, modules, options)?;
     let found = file_rules(library.root(), parameters, options);
     if !found.is_empty() {
@@ -1274,7 +1367,12 @@ pub fn check_snippet(
     options: &Options,
     modules: &Modules<'_>,
 ) -> Result<CompiledPattern, Diagnostics> {
+    admit_parameters(parameters, options)?;
     let library = Library::load(source, modules, options)?;
+    let issues = file_rules(library.root(), parameters, options);
+    if !issues.is_empty() {
+        return Err(Diagnostics(issues));
+    }
     let Some(decl) = library
         .root()
         .snippets
@@ -1319,7 +1417,12 @@ pub fn lower_ir(
     options: &Options,
     modules: &Modules<'_>,
 ) -> Result<safex_vm::ir::Pattern, Diagnostics> {
+    admit_parameters(parameters, options)?;
     let library = Library::load(source, modules, options)?;
+    let issues = file_rules(library.root(), parameters, options);
+    if !issues.is_empty() {
+        return Err(Diagnostics(issues));
+    }
     let linked = library.link(choose(library.root(), name)?)?;
     let found = check::check(
         &linked.pattern,

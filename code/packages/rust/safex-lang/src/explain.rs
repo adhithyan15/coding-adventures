@@ -8,8 +8,8 @@
 use crate::ast::*;
 use crate::check::max_chars;
 use crate::compiler::{
-    analyse, compared, file_rules, has_list, rounds_to_probe, Options, Parameters, Unchecked,
-    MAX_COMPARED, MAX_ROUND_PROBES,
+    admit_parameter_values, admit_parameters, analyse, compared, file_rules, has_list,
+    rounds_to_probe, Options, Parameters, Unchecked, MAX_COMPARED, MAX_ROUND_PROBES,
 };
 use crate::diag::{Code, Diagnostic, Diagnostics};
 use crate::link::{hidden, Library};
@@ -348,7 +348,8 @@ impl Report<'_> {
 ///
 /// # Errors
 ///
-/// Only when the source does not parse. A pattern that is refused is still
+/// When source parsing or host parameter admission fails. A bounded pattern
+/// that is refused is still
 /// explained, with its diagnostics.
 pub fn explain(
     source: &str,
@@ -369,8 +370,10 @@ pub fn explain_with(
     options: &Options,
     modules: &Modules<'_>,
 ) -> Result<String, Diagnostics> {
+    admit_parameters(parameters, options)?;
     let library = Library::load(source, modules, options)?;
     let file = library.root();
+    admit_parameter_values(&file.parameters, parameters, options)?;
     let file_issues = file_rules(file, parameters, options);
     let limits = options.explain;
     // An analysed pattern runs the check twice, and once more for each

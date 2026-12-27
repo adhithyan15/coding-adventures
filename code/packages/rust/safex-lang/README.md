@@ -247,3 +247,13 @@ grammar files: `SAFEX_REGENERATE=1 cargo test -p safex-lang --test grammar`.
 Replacement-template source is subject to the compiled `max_input_bytes` limit
 before it is parsed, including on a call that would find no matches. The root
 source also counts toward `max_total_source_bytes` and is admitted before parsing.
+
+Host parameter input has separate bounds: `Options::max_parameters` defaults to
+256 entries, `max_parameter_name_bytes` to 64 KiB per key, and the existing
+`max_parameter_bytes` to 4 KiB per value. Count and key lengths are admitted
+before module/source work; value lengths are checked before linking, cloning,
+lowering or explaining them. Parameter names in diagnostics are quoted with a
+bounded prefix. Unknown-name lookup uses borrowed declarations, and its
+retained diagnostic count is bounded by the admitted map. All compile, IR,
+snippet and explain entry points share these checks. Explanation returns a
+typed refusal on parameter input-budget exhaustion before building its report.

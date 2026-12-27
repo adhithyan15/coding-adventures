@@ -148,6 +148,12 @@ fn cases() -> Vec<Case> {
             .with(|o| o.max_parameter_bytes = 2)
             .value("sep", "abc"),
         case(Code::ParameterUnknown, p("digits"), "pattern").value("other", "x"),
+        case(Code::ParameterCount, parameterised.into(), "parameter")
+            .with(|o| o.max_parameters = 0)
+            .value("sep", "x"),
+        case(Code::ParameterNameTooLong, p("digits"), "pattern")
+            .with(|o| o.max_parameter_name_bytes = 1)
+            .value("long", "x"),
         case(Code::NotYetSupported, p("a run of the same character, at least 3 long"), "a run"),
         case(Code::SourceTooLarge, p("digits"), "pattern")
             .with(|o| o.source.max_source_bytes = 2),

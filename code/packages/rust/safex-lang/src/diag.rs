@@ -163,6 +163,10 @@ codes! {
     ParameterTooLong => "SFX-PARAM-002",
     /// A value for a parameter the source does not declare.
     ParameterUnknown => "SFX-PARAM-003",
+    /// More externally supplied values than `max_parameters`.
+    ParameterCount => "SFX-PARAM-004",
+    /// A supplied key longer than `max_parameter_name_bytes`.
+    ParameterNameTooLong => "SFX-PARAM-005",
     /// A construct the VM build in this tree cannot run yet.
     NotYetSupported => "SFX-NYI-001",
     /// An operation the pattern's scope does not allow.
