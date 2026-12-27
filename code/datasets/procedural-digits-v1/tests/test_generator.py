@@ -43,5 +43,5 @@ def test_public_generator_is_balanced_ordered_opaque_and_reproducible() -> None:
 def test_literal_stroke_anchors_are_present() -> None:
     records = generate_records()
     first = decode_png(records[0].png_bytes)
-    assert first.data[(12 * 24 + 12) * 4 : (12 * 24 + 12) * 4 + 3] == b"\x00\x00\x00"
+    assert first.data[(3 * 24 + 4) * 4 : (3 * 24 + 4) * 4 + 3] == b"\x00\x00\x00"
     assert first.data[3:4] == b"\xff"

@@ -27,9 +27,10 @@ the repository's PixelContainer and PNG encoder.
 Digits are drawn from authored integer-coordinate polylines on the 24 by 24
 canvas. No font rendering or traced glyph is permitted. Each shape has a
 versioned stroke description. Variants use independently derived SplitMix64
-streams keyed by the fixed corpus seed and `(digit, variant)`; nuisance
-choices (small translation and stroke width) are selected without consulting
-other samples. Every output is opaque, with a constant light background and a
+streams keyed by the fixed corpus seed and `(digit, variant)`; the ten
+variants receive a fixed, label-independent grid of small translations so each
+variant changes position. Stroke width is selected from its independent keyed
+stream. Nuisance choices are not consulted from other samples. Every output is opaque, with a constant light background and a
 constant dark foreground. Shape definitions and variation ranges are part of
 the source and therefore part of the reproducibility contract.
 

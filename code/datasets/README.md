@@ -23,6 +23,7 @@ programs) so:
 |-----------|--------------|---------|
 | [`test-images/`](test-images/) | 5 synthetic 256×256 RGB PPM images for image-processing demos. | CC0 |
 | [`scalar-threshold-v1/`](scalar-threshold-v1/) | Eight deterministic synthetic threshold rows for the scalar-affine VM lifecycle example. | CC0-1.0 |
+| [`procedural-digits-v1/`](procedural-digits-v1/) | 100 deterministic 24×24 generated PNGs, ten integer-stroke variants per digit, TRAIN/smoke only. | CC0-1.0 |
 
 ## Contributing a new dataset
 
