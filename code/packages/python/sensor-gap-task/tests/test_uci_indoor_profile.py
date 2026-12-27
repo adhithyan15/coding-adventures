@@ -1,7 +1,13 @@
 """Independent public contract checks; the caller supplies canonical bytes."""
 
+import csv
 import hashlib
+import io
 import struct
+from datetime import datetime, timedelta
+
+import pytest
+from coding_adventures_test_bootstrap import for_all, gen_int
 
 from sensor_gap_task import (
     IndoorProfile,
@@ -11,9 +17,12 @@ from sensor_gap_task import (
     task_manifest,
 )
 
-
-EXPECTED_MEMBER_SHA256 = "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25e"
-EXPECTED_ARCHIVE_SHA256 = "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a"
+EXPECTED_MEMBER_SHA256 = (
+    "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d"
+)
+EXPECTED_ARCHIVE_SHA256 = (
+    "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a"
+)
 
 
 def check_canonical_profile(csv_bytes: bytes) -> None:
@@ -35,6 +44,51 @@ def check_canonical_profile(csv_bytes: bytes) -> None:
     assert (profile.source_row_start, profile.source_row_stop) == (0, 8640)
     assert len(profile.rows) == 8640
     assert tuple(row.step for row in profile.rows) == tuple(range(8640))
+
+    # The caller bytes also pass an independent stdlib CSV/calendar oracle.
+    source_rows = csv.reader(io.StringIO(csv_bytes.decode("utf-8")))
+    assert tuple(next(source_rows)) == (
+        "date",
+        "Appliances",
+        "lights",
+        "T1",
+        "RH_1",
+        "T2",
+        "RH_2",
+        "T3",
+        "RH_3",
+        "T4",
+        "RH_4",
+        "T5",
+        "RH_5",
+        "T6",
+        "RH_6",
+        "T7",
+        "RH_7",
+        "T8",
+        "RH_8",
+        "T9",
+        "RH_9",
+        "T_out",
+        "Press_mm_hg",
+        "RH_out",
+        "Windspeed",
+        "Visibility",
+        "Tdewpoint",
+        "rv1",
+        "rv2",
+    )
+    first_time = datetime.strptime("2016-01-11 17:00:00", "%Y-%m-%d %H:%M:%S")
+    timestamp_digest = hashlib.sha256()
+    for step in range(8640):
+        record = next(source_rows)
+        timestamp = record[0]
+        expected = first_time + timedelta(seconds=step * 600)
+        assert timestamp == expected.strftime("%Y-%m-%d %H:%M:%S")
+        timestamp_digest.update(timestamp.encode("ascii"))
+    assert timestamp_digest.hexdigest() == (
+        "036a91db782e64fe13fc4f38d18d20abb4689df03a0ce6551d9c9ebdbb80f066"
+    )
 
     # Literal source-row oracle: canonical decimals map to the room-index API.
     first = profile.rows[0]
@@ -104,7 +158,7 @@ def check_rejects_bad_member_identity(
         load_uci374_indoor_v1(oversized_bytes)
 
 
-def check_existing_task_positive_controls() -> None:
+def test_existing_task_positive_controls() -> None:
     """The prior synthetic API keeps its established parsing and split rules."""
     manifest = task_manifest()
     header = ",".join(manifest.header)
@@ -132,16 +186,52 @@ def _small_source_csv(
 ) -> str:
     """Build two bounded parser rows without source files or global changes."""
     header = [
-        "date", "Appliances", "lights", "T1", "RH_1", "T2", "RH_2",
-        "T3", "RH_3", "T4", "RH_4", "T5", "RH_5", "T6", "RH_6",
-        "T7", "RH_7", "T8", "RH_8", "T9", "RH_9", "T_out",
-        "Press_mm_hg", "RH_out", "Windspeed", "Visibility", "Tdewpoint",
-        "rv1", "rv2",
+        "date",
+        "Appliances",
+        "lights",
+        "T1",
+        "RH_1",
+        "T2",
+        "RH_2",
+        "T3",
+        "RH_3",
+        "T4",
+        "RH_4",
+        "T5",
+        "RH_5",
+        "T6",
+        "RH_6",
+        "T7",
+        "RH_7",
+        "T8",
+        "RH_8",
+        "T9",
+        "RH_9",
+        "T_out",
+        "Press_mm_hg",
+        "RH_out",
+        "Windspeed",
+        "Visibility",
+        "Tdewpoint",
+        "rv1",
+        "rv2",
     ]
+
     def make_row(timestamp: str) -> list[str]:
-        row = [timestamp, "60", "30"] + ["20.0", "45.0"] * 9 + [
-            "6.6", "733.5", "92.0", "7.0", "63.0", "5.3", "13.2", "13.2",
-        ]
+        row = (
+            [timestamp, "60", "30"]
+            + ["20.0", "45.0"] * 9
+            + [
+                "6.6",
+                "733.5",
+                "92.0",
+                "7.0",
+                "63.0",
+                "5.3",
+                "13.2",
+                "13.2",
+            ]
+        )
         assert len(row) == len(header) == 29
         return row
 
@@ -155,7 +245,7 @@ def _small_source_csv(
     return "\n".join((",".join(header), *(",".join(row) for row in rows)))
 
 
-def check_owned_csv_helper_controls() -> None:
+def test_owned_csv_helper_controls() -> None:
     """Bounded controls cover source timestamp, width, finite and channel rules."""
     import pytest
 
@@ -171,12 +261,97 @@ def check_owned_csv_helper_controls() -> None:
     assert rows[0].humidities_percent[8] == 45.0
     for malformed in (
         _small_source_csv(first_timestamp="2016-01-11 17:0x:00"),
+        _small_source_csv(first_timestamp="2016-02-30 17:00:00"),
+        _small_source_csv(first_timestamp="2016-01-11 17:10:00"),
         _small_source_csv(second_timestamp="2016-01-11 17:20:00"),
         _small_source_csv(changed_cell="nan"),
+        _small_source_csv(changed_cell="1e999"),
         _small_source_csv(changed_cell="nan", changed_column=1),
         _small_source_csv().replace("T1,RH_1", "RH_1,T1", 1),
+        _small_source_csv().replace(",20.0,45.0", ',20".0,45.0', 1),
         _small_source_csv(wrong_width=1),
         _small_source_csv(wrong_width=-1),
+        _small_source_csv().replace(",20.0,45.0", ',"20.0,45.0', 1),
     ):
         with pytest.raises(ValueError):
             _parse_uci374_indoor_rows(malformed, row_limit=2)
+
+
+def test_owned_csv_helper_accepts_quoted_crlf_rows() -> None:
+    from sensor_gap_task.core import _parse_uci374_indoor_rows
+
+    text = _small_source_csv()
+    quoted = "\r\n".join(
+        ",".join(f'"{cell}"' for cell in row.split(",")) for row in text.splitlines()
+    )
+    rows = _parse_uci374_indoor_rows(quoted, row_limit=2)
+    assert tuple(row.step for row in rows) == (0, 1)
+    assert rows[0].temperatures_c[0] == 20.0
+
+
+def test_loader_rejects_wrong_type_size_length_and_digest() -> None:
+    with pytest.raises(TypeError):
+        load_uci374_indoor_v1(bytearray())  # type: ignore[arg-type]
+
+    class HostileBytes(bytes):
+        def __len__(self) -> int:
+            raise AssertionError("subclass methods must not be trusted")
+
+    with pytest.raises(TypeError):
+        load_uci374_indoor_v1(HostileBytes(b"x"))
+    with pytest.raises(ValueError, match="16 MiB"):
+        load_uci374_indoor_v1(bytes(16 * 1024 * 1024 + 1))
+    with pytest.raises(ValueError, match="length"):
+        load_uci374_indoor_v1(b"x")
+    with pytest.raises(ValueError, match="digest"):
+        load_uci374_indoor_v1(bytes(11_979_363))
+
+
+def test_owned_csv_helper_caps_text_and_row_limit() -> None:
+    from sensor_gap_task.core import _parse_uci374_indoor_rows
+
+    text = _small_source_csv()
+    for row_limit in (0, 8_641, True):
+        with pytest.raises((TypeError, ValueError)):
+            _parse_uci374_indoor_rows(text, row_limit=row_limit)
+    with pytest.raises(TypeError):
+        _parse_uci374_indoor_rows(None, row_limit=2)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="characters"):
+        _parse_uci374_indoor_rows("x" * (16 * 1024 * 1024 + 1), row_limit=2)
+    with pytest.raises(ValueError, match="UTF-8"):
+        _parse_uci374_indoor_rows("\ud800", row_limit=2)
+    with pytest.raises(ValueError, match="record count"):
+        _parse_uci374_indoor_rows("", row_limit=2)
+
+
+def test_owned_csv_numeric_mapping_property() -> None:
+    from sensor_gap_task.core import _parse_uci374_indoor_rows
+
+    def maps_first_indoor_temperature(tenths: int) -> bool:
+        value = f"{tenths / 10:.1f}"
+        rows = _parse_uci374_indoor_rows(
+            _small_source_csv(changed_cell=value), row_limit=2
+        )
+        return rows[0].temperatures_c[0] == float(value)
+
+    result = for_all(
+        maps_first_indoor_temperature, gen_int(-500, 600), count=40, seed=374
+    )
+    assert result.passed
+    assert result.cases_run == 40
+
+
+def test_owned_csv_header_mutation_fuzz_is_rejected() -> None:
+    from coding_adventures_test_bootstrap.prng import SplitMix64
+
+    from sensor_gap_task.core import _parse_uci374_indoor_rows
+
+    source = _small_source_csv()
+    header, data = source.split("\n", 1)
+    prng = SplitMix64(374_23777)
+    for _ in range(32):
+        index = prng.bounded(len(header))
+        replacement = "x" if header[index] != "x" else "y"
+        changed_header = header[:index] + replacement + header[index + 1 :]
+        with pytest.raises(ValueError):
+            _parse_uci374_indoor_rows(changed_header + "\n" + data, row_limit=2)
