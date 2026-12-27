@@ -2,10 +2,9 @@
 
 ## Status
 
-Plan only. Nothing in this document is implemented. Each phase below lands as
-its own pull request (or, for Phase 2, its own repository), and each says what
-it must show before the next one starts. A phase that has not shown its
-evidence has not passed.
+The three import stages are recorded in Phase 2. Use the evidence required by
+each phase to determine whether it is complete. Phase 1b governs publication
+of the shared packages, and Phase 3 governs adoption of those releases.
 
 ## Why
 
@@ -178,10 +177,12 @@ touches no curriculum path still runs the guard.
 
 ### 1b. Validate exhaustively, then publish through the release gate
 
-Candidates, in dependency order: `test-bootstrap` (development dependency
-only), `pixel-container`, `paint-instructions`, `paint-vm`, `paint-vm-svg`,
-`doc-shard`. None of them is on npm today, and none has a
-`security-review.json`.
+The candidate `doc-shard` package uses Node built-ins at runtime.
+Its BUILD installs and builds the local `test-bootstrap` checkout for its tests.
+That build dependency can be satisfied from source during validation and does
+not require `test-bootstrap` to be published first. The paint chain is a
+separate runtime closure. The destination also consumes `test-bootstrap` as
+a development dependency at cutover.
 
 Nothing in this step is published until the package has met **all** of the
 following. Each item is evidence committed in the package, not a statement in
@@ -231,12 +232,12 @@ just not released on their own unless someone needs them directly.
 and turns headings into file names, so it is an untrusted-input surface that
 writes files:
 
-- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (42 today),
-  sharding then rendering reproduces the document byte for byte, and
+- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` at the candidate
+  commit, sharding then rendering reproduces the document byte for byte, and
   `--unshard` then `--shard` is the identity.
 - *Differential.* While the old in-package copy still exists in the
-  curriculum package, both copies produce identical output on all 42
-  documents and on the generated inputs below.
+  curriculum package, both copies produce identical output on every registered
+  document and on the generated inputs below.
 - *Property tests* over generated documents: headings at every level, fenced
   and indented code containing `#`, front matter, CRLF and mixed line
   endings, BOM, trailing whitespace and missing final newline, combining
@@ -280,16 +281,52 @@ produce the book figures, so their output must be deterministic:
 inside another package. It is still published only through the same gate,
 because the new repository's tests would run it.
 
-When a package has met all of this, release it under VER31: signed tag
-`typescript/<dir>/v0.x.y`, gate, attestation, owner approval. Per section
-9.3, the owner publishes the first version of each package by hand from the
-gated, attested artifact, and registers the trusted publisher. Later versions
-go through OIDC.
+#### Release checklist
 
-Evidence: for each package, the gate's `ASSURANCE.md` shows every floor check
-passing; `npm view @coding-adventures/<name>` shows the version with
-provenance; and a scratch project outside this repository installs it and
-runs it.
+Apply this checklist to each Phase 1b candidate. The package's committed
+evidence and the trusted gate's `gate.json` are the records of its results.
+
+1. **Identify what ships.** Record the source commit, package name and version,
+   the build and test dependencies, and the runtime closure. Verify both the
+   checkout manifest and the packed manifest and contents against F8 and F8b.
+   For `paint-vm-svg`, use the inlining requirements below once the gate
+   supports them. For `doc-shard`, verify that the development-only sibling
+   and its code are absent from the shipped runtime closure.
+2. **Generate and review the evidence.** Run the package BUILD and the Phase 1b
+   checks above at the candidate revision. Record platform and coverage
+   results, the negative controls, and the CI runs that establish the
+   use-before-release period where required. For `doc-shard`, that period starts
+   when the extracted package runs the source repository's shard checks in CI
+   and restarts after a behavior fix. Report the coverage thresholds actually
+   achieved against the Phase 1b targets. Commit reproducible evidence,
+   including the benchmark manifest, and obtain a `security-review.json`
+   covering the bytes required by F4 after the evidence and package files are
+   final. For TypeScript, the current workflow expects exactly one parent
+   assurance report to declare the package as a live lane under VER31 §6.2.
+3. **Exercise the packed package in a separate checkout.** Install the
+   candidate tarball into a scratch consumer and run the public entry points
+   used by `human-language-data`, `script-ductus`, and their build scripts.
+   For `doc-shard`, run the library and the installed `doc-shard-cli` against
+   the consumer's document plans and verify the scoped file binding uses the
+   consumer checkout. Include a known-bad shard and confirm the check fails.
+   The staged 0.1.0 tarball's bin target lacks a Node shebang. Running its
+   target directly with Node reaches `defaultRepoRoot()`, which refuses
+   `node_modules` installations. Verify both the bin and the consumer's root
+   and plan selection before calling the npm candidate ready for the destination.
+4. **Run the existing VER31 gate.** Use the [Publish workflow](../../.github/workflows/publish.yml)
+   dry run with the package path and version on the candidate ref. Read the
+   judge result and record any failed or `not-run` checks with their cause.
+   A dry run produces diagnostic evidence. Publication requires a publishable
+   decision on the tagged artifact, including independent F13 qualification
+   under [VER35d](VER35d-required-capability-floor.md).
+5. **Publish the judged artifact and verify adoption.** Follow [VER31 §9](VER31-tiered-release-standard.md#9-authorization-and-supply-chain)
+   for the owner-signed `typescript/<dir>/v0.x.y` tag, artifact attestation and
+   owner approval. For the first npm version, the owner verifies and uploads
+   the exact judged tarball and registers the trusted publisher. Later releases
+   use OIDC. Verify the published version and integrity against the judged
+   artifact, then install the exact registry version in a clean consumer.
+   At Phase 3, pin it with lockfile integrity and verify the destination's
+   full build and books before cutover.
 
 `tsconfig.base.json` is not a package. The new repository gets a copy at
 cutover (open question 4).
