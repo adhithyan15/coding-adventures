@@ -1,0 +1,185 @@
+"""A compact, fixed-storage ring for probe outcomes.
+
+The byte budget covers one canonical retained wire image and one equally sized
+export/decode reservation. Python object overhead is runtime dependent and is
+measured separately; this module never retains an append history.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Iterator
+
+_HEADER = struct.Struct("<4sBBHIHHHH16s16s")
+_MAGIC = b"NPRG"
+_VERSION = 1
+_MAX_CAPACITY = 65535
+_MAX_PROBES = 256
+_MAX_U32 = (1 << 32) - 1
+_MAX_U64 = (1 << 64) - 1
+
+
+def _strict_int(value: object, name: str, low: int, high: int) -> int:
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"{name} must be an integer in {low}..{high}")
+    return value
+
+
+def _identity(value: object, name: str) -> bytes:
+    if type(value) is not bytes or len(value) != 16:
+        raise ValueError(f"{name} must be exactly 16 bytes")
+    return value
+
+
+def _capacity(budget: int, probes: int) -> int:
+    slot_width = 8 + (probes + 7) // 8
+    return min(_MAX_CAPACITY, (budget // 2 - _HEADER.size) // slot_width)
+
+
+class ProbeRing:
+    """Ring of fixed-width step IDs and one packed full-probe bitmap per step."""
+
+    def __init__(self, budget_bytes: int, probe_count: int, run_id: bytes, probe_set_id: bytes) -> None:
+        budget = _strict_int(budget_bytes, "budget_bytes", 0, _MAX_U32)
+        probes = _strict_int(probe_count, "probe_count", 1, _MAX_PROBES)
+        run = _identity(run_id, "run_id")
+        probe_set = _identity(probe_set_id, "probe_set_id")
+        capacity = _capacity(budget, probes)
+        if capacity < 1:
+            raise ValueError("budget_bytes cannot hold one entry and export reservation")
+        self._budget = budget
+        self._probes = probes
+        self._capacity = capacity
+        self._bitmap_width = (probes + 7) // 8
+        self._slot_width = 8 + self._bitmap_width
+        self._wire_size = _HEADER.size + capacity * self._slot_width
+        self._buffer = bytearray(self._wire_size)
+        self._run_id = run
+        self._probe_set_id = probe_set
+        self._head = 0
+        self._count = 0
+        self._last_step: int | None = None
+        self._write_header()
+
+    @property
+    def capacity(self) -> int:
+        return self._capacity
+
+    @property
+    def retained_bytes(self) -> int:
+        return self._wire_size
+
+    @property
+    def export_reservation_bytes(self) -> int:
+        return self._wire_size
+
+    @property
+    def budget_bytes(self) -> int:
+        return self._budget
+
+    def _write_header(self) -> None:
+        _HEADER.pack_into(
+            self._buffer, 0, _MAGIC, _VERSION, 0, 0, self._budget,
+            self._probes, self._capacity, self._head, self._count,
+            self._run_id, self._probe_set_id,
+        )
+
+    def _slot_offset(self, index: int) -> int:
+        return _HEADER.size + index * self._slot_width
+
+    def append(self, step_id: int, success_bitmap: bytes | int) -> None:
+        step = _strict_int(step_id, "step_id", 0, _MAX_U64)
+        if self._last_step is not None and step <= self._last_step:
+            raise ValueError("step_id must strictly increase within a run")
+        if type(success_bitmap) is int:
+            if not 0 <= success_bitmap < (1 << self._probes):
+                raise ValueError("success bitmap has bits outside probe_count")
+            bitmap = success_bitmap.to_bytes(self._bitmap_width, "little")
+        elif type(success_bitmap) is bytes and len(success_bitmap) == self._bitmap_width:
+            bitmap = success_bitmap
+            if self._probes % 8 and bitmap[-1] >> (self._probes % 8):
+                raise ValueError("success bitmap has nonzero unused bits")
+        else:
+            raise ValueError("success_bitmap must be an in-range integer or exact-width bytes")
+        offset = self._slot_offset(self._head)
+        struct.pack_into("<Q", self._buffer, offset, step)
+        self._buffer[offset + 8 : offset + self._slot_width] = bitmap
+        self._head = (self._head + 1) % self._capacity
+        self._count = min(self._count + 1, self._capacity)
+        self._last_step = step
+        self._write_header()
+
+    def reset(self, run_id: bytes, probe_set_id: bytes) -> None:
+        run = _identity(run_id, "run_id")
+        probe_set = _identity(probe_set_id, "probe_set_id")
+        self._buffer[_HEADER.size :] = bytes(self._wire_size - _HEADER.size)
+        self._run_id = run
+        self._probe_set_id = probe_set
+        self._head = 0
+        self._count = 0
+        self._last_step = None
+        self._write_header()
+
+    def iter_entries(self) -> Iterator[tuple[int, bytes]]:
+        start = (self._head - self._count) % self._capacity
+        for offset in range(self._count):
+            index = (start + offset) % self._capacity
+            position = self._slot_offset(index)
+            step = struct.unpack_from("<Q", self._buffer, position)[0]
+            bitmap = bytes(self._buffer[position + 8 : position + self._slot_width])
+            yield step, bitmap
+
+    def encode_into(self, buffer: object) -> int:
+        view = memoryview(buffer)
+        if view.readonly or not view.c_contiguous or view.nbytes != self._wire_size:
+            raise ValueError(f"buffer must be writable, contiguous, and exactly {self._wire_size} bytes")
+        target = view.cast("B")
+        target[:] = self._buffer
+        return self._wire_size
+
+
+def decode(data: bytes | bytearray | memoryview) -> ProbeRing:
+    """Validate and load one exact canonical v1 wire image."""
+    try:
+        view = memoryview(data)
+    except TypeError as error:
+        raise ValueError("data must be a bytes-like object") from error
+    if not view.c_contiguous or view.nbytes < _HEADER.size:
+        raise ValueError("wire image is truncated or noncontiguous")
+    raw = view.cast("B")
+    fields = _HEADER.unpack_from(raw)
+    magic, version, flags, reserved, budget, probes, capacity, head, count, run, probe_set = fields
+    if magic != _MAGIC or version != _VERSION or flags != 0 or reserved != 0:
+        raise ValueError("invalid magic, version, or reserved header field")
+    if not 1 <= probes <= _MAX_PROBES or not 1 <= capacity <= _MAX_CAPACITY:
+        raise ValueError("probe_count or capacity is out of range")
+    expected_capacity = _capacity(budget, probes)
+    if capacity != expected_capacity:
+        raise ValueError("capacity does not match byte budget")
+    width = 8 + (probes + 7) // 8
+    wire_size = _HEADER.size + capacity * width
+    if raw.nbytes != wire_size:
+        raise ValueError("wire image length does not match its header")
+    if head >= capacity or count > capacity or (count < capacity and head != count):
+        raise ValueError("head or count is invalid")
+    ring = ProbeRing(budget, probes, run, probe_set)
+    ring._buffer[:] = raw
+    ring._head = head
+    ring._count = count
+    start = (head - count) % capacity
+    previous: int | None = None
+    for offset in range(capacity):
+        index = (start + offset) % capacity
+        position = ring._slot_offset(index)
+        step = struct.unpack_from("<Q", ring._buffer, position)[0]
+        bitmap = ring._buffer[position + 8 : position + width]
+        if offset < count:
+            if previous is not None and step <= previous:
+                raise ValueError("occupied step IDs are not strictly increasing")
+            if probes % 8 and bitmap[-1] >> (probes % 8):
+                raise ValueError("occupied bitmap has nonzero unused bits")
+            previous = step
+        elif step != 0 or any(bitmap):
+            raise ValueError("unoccupied slot is not zero padded")
+    ring._last_step = previous
+    return ring
