@@ -52,11 +52,13 @@ groups before masking: train ends at `floor(3N/5)`, validation ends at
 gap starts must be at least 36 rows after a group's first row, and the full
 target interval must end before that group's end. Context and the whole gap
 must stay in one group. For synthetic
-data, assign whole series by deterministic sorted series identity in a 3/1/1
+data, generate one series per caller-supplied configuration and assign whole
+series by deterministic sorted series identity in a 3/1/1
 train/validation/test layout. Never split a synthetic series across groups.
-Seed sets and complete building-parameter vectors (all generator parameters
-except seed) must each be disjoint across groups; a new label cannot disguise
-a repeated parameter vector. Purge context at group edges here too. Generate
+Seeds and complete canonical building-parameter vectors must each be unique
+across all five inputs, so held-out groups cannot share a seed or parameter
+vector. A new label or row count cannot disguise a repeated parameter vector.
+Purge context at group edges here too. Generate
 gaps of 3, 12 and 36 steps (30 minutes, 2 hours and 6 hours) independently
 within each group. Every masked interval hides both `T4` and `RH_4`; no
 endpoint after the interval may enter any input. Record group, gap length,
@@ -68,8 +70,9 @@ three steps.
 
 The deterministic generator models nine coupled rooms with integer
 fixed-point recurrence in milli-degrees Celsius and milli-percent RH. Each
-series has an explicit seed, nine-value temperature and humidity offset
-vectors, heat-pulse event list, noise amplitude, and missingness controls.
+one-series configuration has an explicit series id, seed, nine-value
+temperature and humidity offset vectors, heat-pulse event list, noise
+amplitude, and missingness controls.
 Let `base[r] = 20000 + temp_offset[r]` and
 `out(t) = 6000 - floor(12000 * abs((t mod 144) - 72) / 72)`. Initial room
 state at step zero is `base[r] + pulse(r,0) + noise_temp(r,0)`. Thereafter,
@@ -83,6 +86,11 @@ noise_rh(r,t), 0, 100000)` milli-percent. SplitMix64 samples temperature then
 humidity noise for each room in ascending room order at each step, using
 `bounded(2*amplitude+1)-amplitude`; zero amplitude still follows the same
 sampling order. Output is byte-for-byte repeatable.
+Canonical building identity is the complete ordered physical/sensor parameter
+vector: nine temperature offsets, nine humidity offsets, noise amplitude and
+the fixed recurrence version. It excludes seed, series id, row count, pulse
+events and outage/dropout schedules. A shared recurrence version identifies
+the fixture equation only; it does not claim distinct real-building physics.
 Fixtures include ordinary neighbor availability, explicit dropout events for
 absent-neighbor controls, and an optional T4 outage threshold that marks T4
 and RH4 unavailable when latent T4 reaches the threshold. Freeze the resulting
@@ -120,26 +128,33 @@ Document this limitation and do not claim exact row-width enforcement or
 strict CSV conformance that the dependency does not provide.
 
 The `sensor_gap_task` package exposes immutable typed records and functions.
-`GeneratorConfig(seed, series_count, rows_per_series,
+`GeneratorConfig(series_id, seed, rows_per_series,
 temperature_offsets_millicelsius, humidity_offsets_millipercent, pulses,
 noise_millicelsius, dropout_events, t4_outage_threshold_millicelsius)` carries
-explicit generator inputs; offset fields are nine-int tuples, pulses and
-dropouts are immutable event tuples, and the threshold is `int | None`.
+explicit inputs for exactly one series; offset fields are nine-int tuples,
+pulses and dropouts are immutable event tuples, and the threshold is `int | None`.
 `SensorRow(series_id, step, temperatures_c, humidities_percent)` carries nine
 optional finite numeric values for each channel family. `Fixture(rows,
-source_id, generator_version, seed, parameters, missingness)` keeps provenance
-and hidden state separate. `TaskManifest(version, header, units,
-feature_names, gap_steps, split_mode, purge_steps, limits)` carries the frozen
-contract. `SplitAssignment(series_id, group, first_step, stop_step,
-valid_gap_start_min, valid_gap_start_max)` describes half-open groups and
-eligible starts. `ModelFeatures(neighbors, preceding_t4_c, elapsed_steps)`
+source_id, generator_version, series_id, seed, building_parameters, parameters,
+missingness)` keeps identity and hidden state separate. `TaskManifest(version,
+header, units, feature_names, gap_steps, split_mode, purge_steps, limits)`
+carries the frozen contract. `SplitAssignment(series_id, group, first_step,
+stop_step, valid_gap_start_min, valid_gap_start_max)` describes half-open
+groups and eligible starts. `ModelFeatures(neighbors, preceding_t4_c,
+elapsed_steps)`
 contains 14 ordered neighbor values plus the two observable context fields.
 `MaskedExample(features, targets, masked_channels, split, gap_steps)` keeps
 targets separate. The functions are `task_manifest()`,
 `generate_fixture(config)`, `split_chronologically(rows, manifest)`,
+`split_synthetic_fixtures(fixtures, manifest)`,
 `mask_gap(rows, start, steps, manifest)`, and
 `parse_fixture_csv(text, manifest)`. No API accepts an implicit seed or
-chooses hidden configuration internally.
+chooses hidden configuration internally. `split_chronologically` partitions
+one caller-provided series by row index. `split_synthetic_fixtures` accepts
+exactly five `Fixture` records, validates distinct seeds and canonical
+building vectors, sorts series ids, and returns three train, one validation
+and one test assignment. No generator API silently creates held-out
+configurations.
 
 ## Verification contract
 
