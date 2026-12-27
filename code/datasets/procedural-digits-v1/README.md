@@ -12,12 +12,13 @@ randomness, clock, or file access. To inspect records from Python, make the
 repository package sources available on `PYTHONPATH` and run:
 
 ```python
-from procedural_digits_v1 import generate_records
+from procedural_digits_v1 import generate_records, regenerate_record
 
 records = generate_records()
 assert len(records) == 100
 first = records[0]
 print(first.item_id, first.label, first.sha256, len(first.png_bytes))
+assert regenerate_record(first.item_id) == first
 ```
 
 `source_payload` is the compact canonical source description; `png_bytes` is

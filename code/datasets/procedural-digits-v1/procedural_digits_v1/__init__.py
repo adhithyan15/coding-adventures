@@ -16,7 +16,7 @@ from coding_adventures_test_bootstrap.prng import SplitMix64, fnv1a64
 from image_codec_png import encode_png
 from pixel_container import PixelContainer
 
-__all__ = ["DigitRecord", "generate_records"]
+__all__ = ["DigitRecord", "generate_records", "regenerate_record"]
 
 _WIDTH = 24
 _HEIGHT = 24
@@ -29,14 +29,88 @@ _FOREGROUND = (0, 0, 0, 255)
 _STROKES: tuple[tuple[tuple[tuple[int, int], ...], ...], ...] = (
     (((7, 5), (15, 5), (16, 8), (16, 16), (15, 19), (7, 19), (6, 16), (6, 8), (7, 5)),),
     (((9, 9), (12, 5), (14, 5), (14, 19)), ((9, 19), (17, 19))),
-    (((6, 8), (8, 5), (15, 5), (17, 8), (16, 10), (7, 14), (6, 17), (8, 19), (16, 19)),),
-    (((6, 6), (15, 5), (17, 8), (15, 11), (10, 12)), ((10, 12), (15, 12), (17, 15), (16, 18), (13, 19), (6, 18))),
+    (
+        (
+            (6, 8),
+            (8, 5),
+            (15, 5),
+            (17, 8),
+            (16, 10),
+            (7, 14),
+            (6, 17),
+            (8, 19),
+            (16, 19),
+        ),
+    ),
+    (
+        ((6, 6), (15, 5), (17, 8), (15, 11), (10, 12)),
+        ((10, 12), (15, 12), (17, 15), (16, 18), (13, 19), (6, 18)),
+    ),
     (((14, 19), (14, 5), (6, 14), (18, 14)),),
-    (((17, 5), (7, 5), (6, 11), (13, 10), (16, 12), (17, 16), (15, 19), (8, 19), (6, 17)),),
-    (((16, 6), (13, 5), (8, 7), (6, 12), (6, 16), (9, 19), (15, 18), (17, 15), (16, 12), (12, 11), (7, 13)),),
+    (
+        (
+            (17, 5),
+            (7, 5),
+            (6, 11),
+            (13, 10),
+            (16, 12),
+            (17, 16),
+            (15, 19),
+            (8, 19),
+            (6, 17),
+        ),
+    ),
+    (
+        (
+            (16, 6),
+            (13, 5),
+            (8, 7),
+            (6, 12),
+            (6, 16),
+            (9, 19),
+            (15, 18),
+            (17, 15),
+            (16, 12),
+            (12, 11),
+            (7, 13),
+        ),
+    ),
     (((6, 5), (18, 5), (11, 19)),),
-    (((11, 12), (7, 11), (6, 8), (8, 5), (15, 5), (17, 8), (16, 11), (11, 12), (7, 13), (6, 16), (8, 19), (15, 19), (17, 16), (16, 13), (11, 12)),),
-    (((16, 12), (12, 13), (8, 12), (6, 9), (7, 6), (10, 5), (15, 6), (17, 10), (17, 15), (14, 19), (9, 19), (7, 17)),),
+    (
+        (
+            (11, 12),
+            (7, 11),
+            (6, 8),
+            (8, 5),
+            (15, 5),
+            (17, 8),
+            (16, 11),
+            (11, 12),
+            (7, 13),
+            (6, 16),
+            (8, 19),
+            (15, 19),
+            (17, 16),
+            (16, 13),
+            (11, 12),
+        ),
+    ),
+    (
+        (
+            (16, 12),
+            (12, 13),
+            (8, 12),
+            (6, 9),
+            (7, 6),
+            (10, 5),
+            (15, 6),
+            (17, 10),
+            (17, 15),
+            (14, 19),
+            (9, 19),
+            (7, 17),
+        ),
+    ),
 )
 
 
@@ -58,7 +132,9 @@ def _seed_for(label: int, variant: int) -> int:
     return _SEED ^ fnv1a64(key)
 
 
-def _line_points(start: tuple[int, int], end: tuple[int, int]) -> tuple[tuple[int, int], ...]:
+def _line_points(
+    start: tuple[int, int], end: tuple[int, int]
+) -> tuple[tuple[int, int], ...]:
     """Bresenham's integer walk includes both endpoints and needs no float math."""
     x, y = start
     x_end, y_end = end
@@ -111,20 +187,47 @@ def _render(label: int, variant: int) -> tuple[bytes, bytes]:
     return bytes(source), encode_png(container)
 
 
+def _record(label: int, variant: int) -> DigitRecord:
+    """Build one immutable record through the same path used by both APIs."""
+    source, png = _render(label, variant)
+    return DigitRecord(
+        item_id=f"procedural-digits-v1/digit-{label}/variant-{variant}",
+        label=label,
+        variant=variant,
+        png_bytes=png,
+        sha256=sha256(png).hexdigest(),
+        source_payload=source,
+    )
+
+
+def regenerate_record(item_id: str) -> DigitRecord:
+    """Regenerate exactly one record from its canonical stable ID.
+
+    IDs are parsed as data identifiers only. Noncanonical or out-of-range IDs
+    raise ``ValueError``; this function never interprets an ID as a path.
+    """
+    if not isinstance(item_id, str):
+        raise TypeError("item_id must be a string")
+    parts = item_id.split("/")
+    if len(parts) != 3 or parts[0] != "procedural-digits-v1":
+        raise ValueError("invalid-item-id")
+    digit_part, variant_part = parts[1], parts[2]
+    if not digit_part.startswith("digit-") or not variant_part.startswith("variant-"):
+        raise ValueError("invalid-item-id")
+    digit_text = digit_part.removeprefix("digit-")
+    variant_text = variant_part.removeprefix("variant-")
+    if not digit_text.isdecimal() or not variant_text.isdecimal():
+        raise ValueError("invalid-item-id")
+    label, variant = int(digit_text), int(variant_text)
+    if digit_text != str(label) or variant_text != str(variant):
+        raise ValueError("invalid-item-id")
+    if not 0 <= label < 10 or not 0 <= variant < 10:
+        raise ValueError("invalid-item-id")
+    return _record(label, variant)
+
+
 def generate_records() -> tuple[DigitRecord, ...]:
     """Generate all 100 stable TRAIN/smoke records in label-major order."""
-    records: list[DigitRecord] = []
-    for label in range(10):
-        for variant in range(10):
-            source, png = _render(label, variant)
-            records.append(
-                DigitRecord(
-                    item_id=f"procedural-digits-v1/digit-{label}/variant-{variant}",
-                    label=label,
-                    variant=variant,
-                    png_bytes=png,
-                    sha256=sha256(png).hexdigest(),
-                    source_payload=source,
-                )
-            )
-    return tuple(records)
+    return tuple(
+        _record(label, variant) for label in range(10) for variant in range(10)
+    )

@@ -22,7 +22,9 @@ def test_public_generator_is_balanced_ordered_opaque_and_reproducible() -> None:
         for digit in range(10)
         for variant in range(10)
     ]
-    assert [record.png_bytes for record in records] == [record.png_bytes for record in again]
+    assert [record.png_bytes for record in records] == [
+        record.png_bytes for record in again
+    ]
     assert [record.sha256 for record in records] == [record.sha256 for record in again]
 
     decoded = [decode_png(record.png_bytes) for record in records]
@@ -49,15 +51,19 @@ def test_literal_stroke_anchors_are_present() -> None:
 
 def test_source_payload_literal_and_single_record_regeneration() -> None:
     expected_source = bytes.fromhex(
-        "00 00 fe ff 03 09 07 05 0f 05 10 08 10 10 0f 13 "
-        "07 13 06 10 06 08 07 05"
+        "00 00 fe ff 03 09 07 05 0f 05 10 08 10 10 0f 13 07 13 06 10 06 08 07 05"
     )
-    expected_png_sha256 = "efbb5ef3daca0690656860bcc4bb20119b0f8e5991f817fa8a690932ede9056a"
+    expected_png_sha256 = (
+        "efbb5ef3daca0690656860bcc4bb20119b0f8e5991f817fa8a690932ede9056a"
+    )
     record = regenerate_record("procedural-digits-v1/digit-0/variant-0")
     assert record.source_payload == expected_source
     assert record.sha256 == expected_png_sha256
     assert record == generate_records()[0]
-    assert regenerate_record("procedural-digits-v1/digit-1/variant-7") == generate_records()[17]
+    assert (
+        regenerate_record("procedural-digits-v1/digit-1/variant-7")
+        == generate_records()[17]
+    )
 
 
 def test_single_record_regeneration_rejects_noncanonical_ids() -> None:
