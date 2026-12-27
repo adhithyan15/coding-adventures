@@ -82,4 +82,6 @@ both. These are cache-lifetime diagnostics, not proof that a SafeX cache API
 would recover the measured difference. Cache construction, initialization and
 capture storage remain engine-specific. Preserve every row and mismatch;
 never silently select only agreeing capture cases. Small ordinary tests cover
-optional groups, repeated groups, empty matches and UTF-8 byte offsets.
+optional groups, repetition inside captures, empty matches and UTF-8 byte
+offsets. SafeX's refusal of captures inside repetitions stays unchanged;
+unsupported patterns are outside the shared contract, not engine disagreements.
