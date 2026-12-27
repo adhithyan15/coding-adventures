@@ -43,8 +43,9 @@ integer, temperature cells are finite decimal Celsius values in [-50, 60],
 and humidity cells are finite decimal percentages in [0, 100]. Empty channel
 cells mean unavailable; identity cells cannot be empty. The manifest pins
 this ordered header, units, feature order, gap set `[3,12,36]`, split mode,
-purge rule, and version. No extra columns or implicit column reordering are
-accepted when visible to the task boundary.
+purge rule, and version. An extra header column or reordered header is
+rejected. Rows cannot be proven to have exact width after `csv-parser` has
+filled missing cells or discarded extra values.
 
 For one real or caller-supplied chronological series of `N` rows, assign
 groups before masking: train ends at `floor(3N/5)`, validation ends at
@@ -120,12 +121,12 @@ duration is in [1, 36] steps; and optional outage threshold is in
 or event expansions. Parameter vectors must have exactly nine values for
 each offset kind and event lists must fit the event cap. CSV text is supplied by
 the caller and parsed with the repository `csv-parser`; this task validates its
-own exact header, allowed columns, finite numeric values, units, and row
-bounds. The shared parser fills short rows with empty strings and discards
-extra fields. The task can reject short rows because their filled values are
-visible, but cannot detect discarded extra fields from parsed output alone.
-Document this limitation and do not claim exact row-width enforcement or
-strict CSV conformance that the dependency does not provide.
+own exact header, finite numeric values, units, required identity cells, and
+row/byte bounds. The shared parser fills short rows with empty strings and
+discards extra fields. Because empty channel cells are valid unavailable
+values, those behaviors make exact row-width differences indistinguishable
+after parsing. Do not claim exact row-width enforcement or strict CSV
+conformance that the dependency does not provide.
 
 The `sensor_gap_task` package exposes immutable typed records and functions.
 `GeneratorConfig(series_id, seed, rows_per_series,
@@ -133,21 +134,25 @@ temperature_offsets_millicelsius, humidity_offsets_millipercent, pulses,
 noise_millicelsius, dropout_events, t4_outage_threshold_millicelsius)` carries
 explicit inputs for exactly one series; offset fields are nine-int tuples,
 pulses and dropouts are immutable event tuples, and the threshold is `int | None`.
+`HeatPulse(room, start_step, duration_steps, magnitude_millicelsius)` and
+`DropoutEvent(channel, start_step, duration_steps)` are the event records.
 `SensorRow(series_id, step, temperatures_c, humidities_percent)` carries nine
 optional finite numeric values for each channel family. `Fixture(rows,
-source_id, generator_version, series_id, seed, building_parameters, parameters,
-missingness)` keeps identity and hidden state separate. `TaskManifest(version,
+truth_rows, source_id, generator_version, series_id, seed, building_parameters,
+parameters, missingness)` keeps observed rows, latent truths and identity
+separate. `TaskManifest(version,
 header, units, feature_names, gap_steps, split_mode, purge_steps, limits)`
 carries the frozen contract. `SplitAssignment(series_id, group, first_step,
 stop_step, valid_gap_start_min, valid_gap_start_max)` describes half-open
 groups and eligible starts. `ModelFeatures(neighbors, preceding_t4_c,
 elapsed_steps)`
 contains 14 ordered neighbor values plus the two observable context fields.
-`MaskedExample(features, targets, masked_channels, split, gap_steps)` keeps
-targets separate. The functions are `task_manifest()`,
+`MaskedExample(features, targets, label_available, masked_channels, split,
+gap_steps)` keeps T4 labels separate from features; RH_4 is hidden but is not a
+prediction label. The functions are `task_manifest()`,
 `generate_fixture(config)`, `split_chronologically(rows, manifest)`,
 `split_synthetic_fixtures(fixtures, manifest)`,
-`mask_gap(rows, start, steps, manifest)`, and
+`mask_gap(rows, start, steps, manifest, truth_rows=None)`, and
 `parse_fixture_csv(text, manifest)`. No API accepts an implicit seed or
 chooses hidden configuration internally. `split_chronologically` partitions
 one caller-provided series by row index. `split_synthetic_fixtures` accepts
@@ -155,6 +160,17 @@ exactly five `Fixture` records, validates distinct seeds and canonical
 building vectors, sorts series ids, and returns three train, one validation
 and one test assignment. No generator API silently creates held-out
 configurations.
+
+`Fixture.rows` contains the observed view, where missing sensor cells
+are `None`; `Fixture.truth_rows` contains the generator's complete latent
+values and remains separate from every feature view. `mask_gap` accepts
+optional `truth_rows` only for newly generated synthetic fixtures. Without
+that explicit argument, evaluation labels come only from supplied observed
+rows. A missing real target stays `None` with `label_available=False` and is
+unscorable; no value is imputed or fabricated as ground truth. Feature records
+are built from observed rows only. `MaskedExample.targets` contains the T4
+labels, `label_available` carries one boolean per step, and RH_4 is masked as
+a feature but is not a prediction label.
 
 ## Verification contract
 
