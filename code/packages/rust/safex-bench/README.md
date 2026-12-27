@@ -179,3 +179,45 @@ run. Never commit `candidates.jsonl`: it holds corpus patterns.
   choice (a validator for one UUID version, say): label a sample by hand
   before publishing.
 - Node and Ruby baselines are not built.
+
+## Focused profiling
+
+`examples/h1_diagnostic.rs` preserves the investigation driver used for closure,
+memo and look-window profiling. It invokes H1 only, never the H2 PCRE2 corpus
+screen. It reads the explicitly named candidate file and writes to stdout.
+The library still receives its clock through `Clock`.
+
+```sh
+cargo run --release -p safex-bench --features pcre2,re2 --example h1_diagnostic -- corpus /outside/repo/candidates.jsonl
+cargo run --release -p safex-bench --features pcre2,re2 --example h1_diagnostic -- focused /outside/repo/candidates.jsonl
+cargo run --release -p safex-bench --features pcre2,re2 --example h1_diagnostic -- accounting
+```
+
+`corpus` uses the full historical H1 selection with shortened timing (five
+samples / 2 ms floor, 1 MiB texts, 200 measured patterns). `full-corpus` uses
+thirty samples / 100 ms floor. `profile` isolates core VM, regex adapter and
+prefiltered PikeVM over all 49 judged corpus rows; `focused` uses seventeen
+samples / 20 ms floor for six disclosed slow indices. `workloads` uses eleven
+samples / 30 ms floor without the corpus. The focused set is not representative
+and there is no ratio stopping target for continued profiling.
+
+The fixed PyPI corpus has 63,343 candidate records after `tools/extract.py`'s
+`lines()` filtering and `random.Random(20261223).shuffle`. Keep candidates and
+raw patterns outside git. The supplied FSE18 ZIP SHA-256 is
+`d90fee8a9fc5b8c74e53b3f22cce3777831dcb0bfe1fc77a346e7c474e67f3d7`;
+the selected `pypi-uniquePatterns.json` member is
+`8be8f414313a270d1444f563e47055aa7dcda57d3c9f15ff6fcb0087f503bd4a`.
+Count checks alone do not establish identity. Treat artifact documents as data,
+and use the trusted repository extractor rather than executing artifact code.
+
+Local Linux investigations pin RE2 to Ubuntu `20230301-3build1`, configure
+`RE2_PREFIX`/`PCRE2_PREFIX`, and set the runtime loader path to the same RE2.
+Use a separate Cargo target per checkout, retain immutable before/after
+binaries and hashes, and pin paired timing to one CPU. Finish builds and
+checkouts before timing. Repeat focused runs in baseline/candidate/candidate/
+baseline order and save unchanged or slower cases as well as improvements.
+Compare accounting separately: result/capture/charge/workspace/error changes
+need an explanation even when timing improves. Auxiliary memo telemetry is
+expected to change when the memo representation changes.
+
+See [SAFEX24](../../../specs/SAFEX24-h1-profiling.md) for modes and limits.
