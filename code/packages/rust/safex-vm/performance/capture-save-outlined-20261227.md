@@ -36,7 +36,7 @@ code alone does not establish a speedup.
 The median per-case core after/before ratio is 1.0072, and the adapter ratio is 1.0322. There are 22 faster and 27 slower core cases. One-group cases have median core ratio 0.9273; zero-group cases 1.0633.
 
 Index 21464 again benefits from the one-group representation, but zero-group
-56711/50273 and two-group11898 retain meaningful regressions. These results
+56711/50273 and two-group 11898 retain meaningful regressions. These results
 are descriptive short diagnostics, not confidence intervals or an overall H1
 result. The table averages the two per-run medians for each version. No fixed
 ratio target is used. The broader tradeoff remains unconvincing, so outlining
@@ -47,8 +47,8 @@ is not released as an improvement.
 The installed `regex-automata 0.4.18` source confirms a different capture-storage
 strategy: PikeVM's caller-owned Cache retains active-state SlotTables; each
 table is one contiguous allocation with rows indexed by NFA state, and closure
-execution copies into those rows. SafeX creates a fresh VM workspace for each
-public call and lazily allocates reference-counted capture storage on Save,
+execution copies into those rows. SafeX creates a fresh VM workspace inside
+matching operations and lazily allocates reference-counted capture storage on Save,
 then copies it on shared writes. The harness reuses PikeVM's cache across timed
 calls. This identifies cache reuse and capture-state storage as concrete
 mechanisms to investigate, beyond reducing a tiny header allocation.
@@ -61,7 +61,8 @@ hash and observed locations are recorded in the JSON; this is static analysis,
 not evidence that a particular redesign will improve performance.
 
 The Pike baseline currently collects spans while SafeX keep mode also retains
-groups. A full-capture comparison must request equivalent outputs. None of
+groups. A full-capture comparison must request equivalent outputs. Allocation
+and copy traffic should be measured alongside that comparison. None of
 these experiments substitutes discard mode for the capture-preserving API.
 
 | Index | Groups | Before core ms | Outlined core ms | After / before |
