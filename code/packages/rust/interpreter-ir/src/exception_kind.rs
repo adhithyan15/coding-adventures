@@ -64,7 +64,7 @@
 //! # The closed trap-kind table (LANG83)
 //!
 //! The `trap kind` operation (LANG83) may only name a kind from a **closed**
-//! table: exactly the seven built-in `Trap.*` leaves above. Each kind has a
+//! table: the built-in `Trap.*` leaves listed above. Each kind has a
 //! **stable integer id** ([`trap_kind_id`]) — what a native backend passes to
 //! its runtime (`mov edi, id; call __twig_trap`) and what a runtime maps back
 //! to a name for the stderr report. Ids are append-only and never renumbered:

@@ -406,7 +406,7 @@ int64_t __twig_f64_exp10(int64_t bits) {
 }
 
 /* The closed LANG83 trap-kind table, indexed by stable id
- * (`interpreter_ir::exception_kind::trap_kind_id`): built-in kinds are 1..=7
+ * (`interpreter_ir::exception_kind::trap_kind_id`): built-in kinds start at 1
  * in `ALL_TRAP_KINDS` order. Append-only; a Rust test
  * (`twig-aot` `runtime_trap_kind_table_matches_exception_kind`) pins this
  * array to the Rust table so the two cannot drift. The table is closed and

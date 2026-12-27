@@ -1494,7 +1494,3 @@ fn end_to_end_gc_raw_discriminant_word_not_relocated() {
          cell (via its live word-1 child) moves — provenance filtering leaves non-block words alone",
     );
 }
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[path = "common/byte_buffers.rs"]
-mod byte_buffers;
