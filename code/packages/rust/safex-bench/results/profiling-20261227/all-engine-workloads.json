@@ -1,0 +1,506 @@
+{
+  "source": "memo-corpus-buffered.json",
+  "scope": "10 fixed workloads only; all operations, descriptive ratios, short sampling",
+  "rows": [
+    {
+      "workload": "literal",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.039,
+      "regex-meta": 1.37,
+      "regex-automata-hybrid": 0.01,
+      "re2": 3.17,
+      "regex-pikevm": 1.03
+    },
+    {
+      "workload": "literal",
+      "operation": "find_all",
+      "judged": false,
+      "safex_ms": 3.73,
+      "regex-meta": 29.2,
+      "regex-automata-hybrid": 1.6,
+      "re2": 5.22,
+      "regex-pikevm": 2.75
+    },
+    {
+      "workload": "literal",
+      "operation": "find_dense",
+      "judged": false,
+      "safex_ms": 40.335,
+      "regex-meta": 93.76,
+      "regex-automata-hybrid": 18.1,
+      "re2": 41.82,
+      "regex-pikevm": 121.82
+    },
+    {
+      "workload": "literal",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.043,
+      "regex-meta": 1.74,
+      "regex-automata-hybrid": 0.02,
+      "re2": 2.84,
+      "regex-pikevm": 1.47
+    },
+    {
+      "workload": "literal",
+      "operation": "is_match_dense",
+      "judged": false,
+      "safex_ms": 44.532,
+      "regex-meta": 112.93,
+      "regex-automata-hybrid": 19.03,
+      "re2": 36.27,
+      "regex-pikevm": 115.93
+    },
+    {
+      "workload": "keywords",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.108,
+      "regex-meta": 1.28,
+      "regex-automata-hybrid": 0.05,
+      "re2": 0.06,
+      "regex-pikevm": 1.17
+    },
+    {
+      "workload": "keywords",
+      "operation": "find_all",
+      "judged": false,
+      "safex_ms": 4.91,
+      "regex-meta": 6.6,
+      "regex-automata-hybrid": 1.91,
+      "re2": 1.51,
+      "regex-pikevm": 1.2
+    },
+    {
+      "workload": "keywords",
+      "operation": "find_dense",
+      "judged": false,
+      "safex_ms": 56.9,
+      "regex-meta": 56.79,
+      "regex-automata-hybrid": 30.34,
+      "re2": 31.98,
+      "regex-pikevm": 58.99
+    },
+    {
+      "workload": "keywords",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.114,
+      "regex-meta": 1.16,
+      "regex-automata-hybrid": 0.05,
+      "re2": 0.05,
+      "regex-pikevm": 1.26
+    },
+    {
+      "workload": "keywords",
+      "operation": "is_match_dense",
+      "judged": false,
+      "safex_ms": 52.958,
+      "regex-meta": 52.21,
+      "regex-automata-hybrid": 27.32,
+      "re2": 27.45,
+      "regex-pikevm": 57.44
+    },
+    {
+      "workload": "date",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.11,
+      "regex-meta": 8.45,
+      "regex-automata-hybrid": 0.06,
+      "re2": 0.07,
+      "regex-pikevm": 0.0
+    },
+    {
+      "workload": "date",
+      "operation": "find_all",
+      "judged": true,
+      "safex_ms": 25.876,
+      "regex-meta": 19.79,
+      "regex-automata-hybrid": 10.24,
+      "re2": 8.09,
+      "regex-pikevm": 0.69
+    },
+    {
+      "workload": "date",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 60.309,
+      "regex-meta": 28.8,
+      "regex-automata-hybrid": 31.44,
+      "re2": 31.33,
+      "regex-pikevm": 1.35
+    },
+    {
+      "workload": "date",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.104,
+      "regex-meta": 8.66,
+      "regex-automata-hybrid": 0.05,
+      "re2": 0.06,
+      "regex-pikevm": 0.0
+    },
+    {
+      "workload": "date",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 59.197,
+      "regex-meta": 25.52,
+      "regex-automata-hybrid": 31.43,
+      "re2": 33.07,
+      "regex-pikevm": 1.48
+    },
+    {
+      "workload": "ipv4",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.115,
+      "regex-meta": 0.05,
+      "regex-automata-hybrid": 0.06,
+      "re2": 0.07,
+      "regex-pikevm": 0.0
+    },
+    {
+      "workload": "ipv4",
+      "operation": "find_all",
+      "judged": true,
+      "safex_ms": 85.787,
+      "regex-meta": 25.78,
+      "regex-automata-hybrid": 33.44,
+      "re2": 27.64,
+      "regex-pikevm": 0.99
+    },
+    {
+      "workload": "ipv4",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 224.911,
+      "regex-meta": 101.48,
+      "regex-automata-hybrid": 118.9,
+      "re2": 136.79,
+      "regex-pikevm": 1.56
+    },
+    {
+      "workload": "ipv4",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.118,
+      "regex-meta": 0.05,
+      "regex-automata-hybrid": 0.06,
+      "re2": 0.07,
+      "regex-pikevm": 0.0
+    },
+    {
+      "workload": "ipv4",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 220.433,
+      "regex-meta": 104.74,
+      "regex-automata-hybrid": 112.52,
+      "re2": 119.13,
+      "regex-pikevm": 1.55
+    },
+    {
+      "workload": "email-like",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 55.672,
+      "regex-meta": 4056.36,
+      "regex-automata-hybrid": 29.08,
+      "re2": 33.85,
+      "regex-pikevm": 1.4
+    },
+    {
+      "workload": "email-like",
+      "operation": "find_all",
+      "judged": true,
+      "safex_ms": 62.348,
+      "regex-meta": 44.38,
+      "regex-automata-hybrid": 21.63,
+      "re2": 17.87,
+      "regex-pikevm": 1.4
+    },
+    {
+      "workload": "email-like",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 71.184,
+      "regex-meta": 13.06,
+      "regex-automata-hybrid": 32.93,
+      "re2": 40.28,
+      "regex-pikevm": 1.41
+    },
+    {
+      "workload": "email-like",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 55.967,
+      "regex-meta": 4436.58,
+      "regex-automata-hybrid": 28.45,
+      "re2": 30.35,
+      "regex-pikevm": 1.61
+    },
+    {
+      "workload": "email-like",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 68.86,
+      "regex-meta": 14.19,
+      "regex-automata-hybrid": 34.75,
+      "re2": 33.66,
+      "regex-pikevm": 1.51
+    },
+    {
+      "workload": "hex-colour",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.038,
+      "regex-meta": 3.42,
+      "regex-automata-hybrid": 0.02,
+      "re2": 2.61,
+      "regex-pikevm": 3.2
+    },
+    {
+      "workload": "hex-colour",
+      "operation": "find_all",
+      "judged": false,
+      "safex_ms": 4.074,
+      "regex-meta": 4.54,
+      "regex-automata-hybrid": 1.69,
+      "re2": 2.53,
+      "regex-pikevm": 0.83
+    },
+    {
+      "workload": "hex-colour",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 37.998,
+      "regex-meta": 20.07,
+      "regex-automata-hybrid": 18.93,
+      "re2": 15.43,
+      "regex-pikevm": 1.0
+    },
+    {
+      "workload": "hex-colour",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.033,
+      "regex-meta": 2.86,
+      "regex-automata-hybrid": 0.02,
+      "re2": 2.59,
+      "regex-pikevm": 2.76
+    },
+    {
+      "workload": "hex-colour",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 37.605,
+      "regex-meta": 20.37,
+      "regex-automata-hybrid": 16.08,
+      "re2": 18.86,
+      "regex-pikevm": 1.09
+    },
+    {
+      "workload": "log-captures",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.048,
+      "regex-meta": 0.53,
+      "regex-automata-hybrid": 0.02,
+      "re2": 0.03,
+      "regex-pikevm": 0.54
+    },
+    {
+      "workload": "log-captures",
+      "operation": "find_all",
+      "judged": false,
+      "safex_ms": 19.461,
+      "regex-meta": 9.09,
+      "regex-automata-hybrid": 7.9,
+      "re2": 6.14,
+      "regex-pikevm": 2.3
+    },
+    {
+      "workload": "log-captures",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 91.333,
+      "regex-meta": 21.17,
+      "regex-automata-hybrid": 47.28,
+      "re2": 55.41,
+      "regex-pikevm": 1.68
+    },
+    {
+      "workload": "log-captures",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.065,
+      "regex-meta": 0.77,
+      "regex-automata-hybrid": 0.02,
+      "re2": 0.04,
+      "regex-pikevm": 0.73
+    },
+    {
+      "workload": "log-captures",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 65.208,
+      "regex-meta": 13.14,
+      "regex-automata-hybrid": 33.05,
+      "re2": 37.38,
+      "regex-pikevm": 1.72
+    },
+    {
+      "workload": "suffix",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 55.767,
+      "regex-meta": 21.21,
+      "regex-automata-hybrid": 27.06,
+      "re2": 26.83,
+      "regex-pikevm": 1.28
+    },
+    {
+      "workload": "suffix",
+      "operation": "find_all",
+      "judged": true,
+      "safex_ms": 39.011,
+      "regex-meta": 15.4,
+      "regex-automata-hybrid": 15.88,
+      "re2": 14.31,
+      "regex-pikevm": 1.13
+    },
+    {
+      "workload": "suffix",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 71.141,
+      "regex-meta": 31.01,
+      "regex-automata-hybrid": 34.81,
+      "re2": 35.25,
+      "regex-pikevm": 1.49
+    },
+    {
+      "workload": "suffix",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 54.269,
+      "regex-meta": 24.36,
+      "regex-automata-hybrid": 26.02,
+      "re2": 26.79,
+      "regex-pikevm": 1.44
+    },
+    {
+      "workload": "suffix",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 66.085,
+      "regex-meta": 30.49,
+      "regex-automata-hybrid": 26.65,
+      "re2": 31.35,
+      "regex-pikevm": 1.79
+    },
+    {
+      "workload": "quoted",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.037,
+      "regex-meta": 2.69,
+      "regex-automata-hybrid": 0.02,
+      "re2": 2.87,
+      "regex-pikevm": 2.97
+    },
+    {
+      "workload": "quoted",
+      "operation": "find_all",
+      "judged": false,
+      "safex_ms": 12.162,
+      "regex-meta": 8.91,
+      "regex-automata-hybrid": 4.17,
+      "re2": 5.9,
+      "regex-pikevm": 1.24
+    },
+    {
+      "workload": "quoted",
+      "operation": "find_dense",
+      "judged": true,
+      "safex_ms": 77.338,
+      "regex-meta": 37.86,
+      "regex-automata-hybrid": 38.23,
+      "re2": 44.75,
+      "regex-pikevm": 1.37
+    },
+    {
+      "workload": "quoted",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.038,
+      "regex-meta": 2.76,
+      "regex-automata-hybrid": 0.02,
+      "re2": 2.81,
+      "regex-pikevm": 3.17
+    },
+    {
+      "workload": "quoted",
+      "operation": "is_match_dense",
+      "judged": true,
+      "safex_ms": 82.969,
+      "regex-meta": 35.92,
+      "regex-automata-hybrid": 41.15,
+      "re2": 50.35,
+      "regex-pikevm": 1.78
+    },
+    {
+      "workload": "digits",
+      "operation": "find",
+      "judged": false,
+      "safex_ms": 0.114,
+      "regex-meta": 3.91,
+      "regex-automata-hybrid": 0.06,
+      "re2": 0.06,
+      "regex-pikevm": 5.18
+    },
+    {
+      "workload": "digits",
+      "operation": "find_all",
+      "judged": false,
+      "safex_ms": 30.466,
+      "regex-meta": 1.89,
+      "regex-automata-hybrid": 4.04,
+      "re2": 1.75,
+      "regex-pikevm": 1.32
+    },
+    {
+      "workload": "digits",
+      "operation": "find_dense",
+      "judged": false,
+      "safex_ms": 0.107,
+      "regex-meta": 4.89,
+      "regex-automata-hybrid": 0.05,
+      "re2": 0.03,
+      "regex-pikevm": 5.05
+    },
+    {
+      "workload": "digits",
+      "operation": "is_match",
+      "judged": false,
+      "safex_ms": 0.111,
+      "regex-meta": 4.91,
+      "regex-automata-hybrid": 0.05,
+      "re2": 0.05,
+      "regex-pikevm": 3.52
+    },
+    {
+      "workload": "digits",
+      "operation": "is_match_dense",
+      "judged": false,
+      "safex_ms": 0.099,
+      "regex-meta": 3.86,
+      "regex-automata-hybrid": 0.05,
+      "re2": 0.05,
+      "regex-pikevm": 4.5
+    }
+  ]
+}

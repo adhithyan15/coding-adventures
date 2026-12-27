@@ -15,11 +15,13 @@
     "memo_candidate": "6d04b2bd7fe04cda0a9b61b2eb2f320cefaf06d0",
     "look_baseline": "d0b7b90a798121cd25808941386cdb92b0e64357",
     "look_candidate": "19774f12ef37d7edf07cf5d1e9fa2f147b232ed1",
-    "regex_conversion_overlay": "c2d2dfedfafba3591b3dec94721a5694cb6e13ee"
+    "regex_conversion_overlay": "c2d2dfedfafba3591b3dec94721a5694cb6e13ee",
+    "look_outlined_candidate": "e73120949fafd976dc4f47fb605332e215445b17"
   },
   "driver_snapshots": {
     "driver-look.rs.txt": "b1d734c91241f8c9c2612c71c1c866cc836fd7345e1d43126411c8688c543ae1",
-    "driver-original.rs.txt": "2ac0a445224ab0dc918a91f701cc0f10ebf765892850f1b1da5439918bb8bdc0"
+    "driver-original.rs.txt": "2ac0a445224ab0dc918a91f701cc0f10ebf765892850f1b1da5439918bb8bdc0",
+    "driver-capture.rs.txt": "5669deab4fbc930c1f57d1791741f99436b6cdb44bae601a3e71af006a66f10d"
   },
   "measurement_metadata": [
     "safex-vm/performance/closure-dispatch-20261227.json",
@@ -31,6 +33,10 @@
     "Original snapshot was compiled as a standalone safex-h1-diagnostic Cargo package pointing to lab crates; registry versions matched the repository lockfile.",
     "Driver-look expands only accounting patterns/limits; timing selection is unchanged.",
     "Use the package example for repeat investigations; immutable binary hashes in each result identify the exact original builds.",
-    "Each timing pair compares one production overlay. Do not concatenate unrelated pairs into an end-to-end performance claim."
-  ]
+    "Each timing pair compares one production overlay. Do not concatenate unrelated pairs into an end-to-end performance claim.",
+    "Capture profiling uses one immutable outlined-look binary, changing only the explicit requested capture output mode.",
+    "Capture discard is not a speedup claim for the capture-preserving API.",
+    "All-engine workload summary reuses existing memo-candidate timings for all operations of ten fixed workloads; it adds no sampling."
+  ],
+  "capture_profile_binary_sha256": "23790c21de2d43ed7b9860c6335b1e4a11a7eda977f32e195e550c44c81e5d40"
 }
