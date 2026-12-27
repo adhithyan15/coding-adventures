@@ -523,6 +523,8 @@ class _GitSourceObserver:
             if isinstance(primary, (OSError, subprocess.TimeoutExpired)):
                 raise UnsupportedControllerBinding("source binding Git operation was unavailable or timed out") from primary
             raise primary
+        if time.monotonic() > command_deadline:
+            raise SourceBindingError("source binding Git command deadline exceeded")
         if time.monotonic() > self.deadline:
             raise SourceBindingError("source binding Git deadline exceeded")
         if returncode != 0:
