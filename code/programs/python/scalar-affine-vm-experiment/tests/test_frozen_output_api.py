@@ -46,8 +46,10 @@ class FrozenOutputTraceCountTests(unittest.TestCase):
             calls.append(received)
             return capture_result
 
-        result = run_local_producer_output_check(plan_raw, capture=capture)
-        self.assertEqual(calls, [plan_raw])
+        try:
+            result = run_local_producer_output_check(plan_raw, capture=capture)
+        finally:
+            self.assertEqual(calls, [plan_raw])
         return json.loads(result)
 
     def test_untouched_a70_control_passes_once(self):
@@ -62,8 +64,42 @@ class FrozenOutputTraceCountTests(unittest.TestCase):
         observation = json.loads(self.actual[0])
         observation["commands"][0]["forwards"].pop()
         changed = (compact_bytes(observation), *self.actual[1:])
-        with self.assertRaisesRegex(ContractError, "full.*forwards|forwards.*full"):
+        with self.assertRaisesRegex(ContractError, "full forwards trace cardinality"):
             self.invoke_once(changed)
+
+    def test_each_command_trace_field_has_exact_typed_cardinality(self):
+        expected = (
+            ("full", 400, 4, 10),
+            ("checkpoint", 0, 0, 0),
+            ("prefix", 137, 0, 0),
+            ("resume", 263, 4, 10),
+            ("infer", 0, 1, 2),
+        )
+        fields = ("steps", "compilations", "forwards")
+        cases = []
+        for command_index, (command_id, steps, compilations, forwards) in enumerate(expected):
+            counts = {"steps": steps, "compilations": compilations, "forwards": forwards}
+            for field in fields:
+                count = counts[field]
+                if count > 0:
+                    cases.append((command_id, field, "one_missing", command_index))
+                cases.append((command_id, field, "one_extra", command_index))
+                cases.append((command_id, field, "wrong_container", command_index))
+
+        for command_id, field, mutation, command_index in cases:
+            with self.subTest(command=command_id, field=field, mutation=mutation):
+                observation = json.loads(self.actual[0])
+                row = observation["commands"][command_index]
+                if mutation == "one_missing":
+                    row[field].pop()
+                elif mutation == "one_extra":
+                    row[field].append({})
+                else:
+                    current = row[field]
+                    row[field] = {"unexpected": current[-1] if current else None}
+                changed = (compact_bytes(observation), *self.actual[1:])
+                with self.assertRaisesRegex(ContractError, command_id + " " + field + " trace"):
+                    self.invoke_once(changed)
 
 
 if __name__ == "__main__":
