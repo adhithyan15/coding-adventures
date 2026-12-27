@@ -246,3 +246,13 @@ The panel has no real-data, empirical-quality, novelty, HF, host-telemetry,
 4096-trace-memory, or source-authentication claim. Host CLI, cold/warm latency,
 RSS, real-data evaluation, release consumers, Warrant/CWE qualification, and
 unrun platform/proof gates remain open outside this core.
+
+## Build portability
+
+The program's BUILD front must keep its existing Linux recipe and provide a
+Windows `BUILD_windows` recipe that installs the same development tools and
+runs the same pytest coverage threshold and Ruff checks. The Windows recipe
+uses `cmd.exe` syntax, the venv's `Scripts\\python.exe`, and relative source
+paths; it does not assume a prepared environment or a repository-specific
+absolute interpreter path. This is build-front parity only and does not change
+runtime behavior, checkpoints, or the panel contract.
