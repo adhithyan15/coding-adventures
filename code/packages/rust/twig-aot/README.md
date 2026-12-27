@@ -40,9 +40,7 @@ echo $?    # → main()'s return value modulo 256
 The final `ld` invocation is what makes the binary actually launch on
 modern macOS — see CHANGELOG for the trust-model background.
 
-## The runtime archive
-
-### In-process ARM64 byte interfaces
+## In-process ARM64 byte interfaces
 
 `compile_module_to_arm64_bytes` and `compile_typed_module_to_arm64_bytes`
 return only self-contained user-function code. Internal calls are resolved;
@@ -52,6 +50,8 @@ omit object-only GC entry/registration functions. Programs needing runtime
 helpers or globals must use object emission and a system linker instead.
 This contract does not certify arbitrary bytes, function signatures or all
 Apple Silicon host behavior. See [LANG46a](../../../specs/LANG46a-arm64-in-process-relocation-refusal.md).
+
+## The runtime archive
 
 AOT-compiled programs call into a small static runtime that `build.rs`
 compiles (via the `cc` crate) and embeds in the `twig-aot` binary, then
