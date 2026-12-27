@@ -1,0 +1,28 @@
+[package]
+name = "safex-bench"
+version = "0.1.0"
+edition = "2021"
+description = "SafeX evaluation harness (M8): speed (H1), safety (H2) and fewer bugs (H4). A local program, not a published library."
+license = "MIT"
+publish = false
+
+# Both features link a system library, so both are off by default: the BUILD
+# smoke test needs neither. `bench.sh` turns them on.
+[features]
+pcre2 = []
+re2 = []
+
+[dependencies]
+safex-vm = { path = "../safex-vm" }
+safex-regex = { path = "../safex-regex" }
+safex-std = { path = "../safex-std" }
+safex-lang = { path = "../safex-lang" }
+regex = "1"
+regex-automata = "0.4"
+# For the literal extraction behind a prefilter, which `regex-automata` does
+# not expose.
+regex-syntax = "0.8"
+serde_json = "1.0"
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

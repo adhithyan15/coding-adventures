@@ -1,0 +1,1 @@
+cargo test --locked -p safex-bench --config profile.test.package.safex-bench.opt-level=2 --config profile.test.package.safex-vm.opt-level=2 --config profile.test.package.safex-lang.opt-level=2 --config profile.test.package.safex-regex.opt-level=2 --config profile.test.package.safex-std.opt-level=2 -- --nocapture
