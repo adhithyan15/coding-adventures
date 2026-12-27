@@ -699,13 +699,27 @@ impl<'a> Search<'a> {
             }
             // Two different slot sets are enough, among arrivals under the
             // same obligations.
-            let alike = entry
-                .1
-                .iter()
-                .filter(|s| s.obliged == saved.obliged)
-                .count();
-            self.budget.charge(entry.1.len().saturating_sub(2) as u64)?;
-            if alike >= 2 || entry.1.contains(&saved) {
+            let mut alike = 0;
+            let mut duplicate = false;
+            for prior in &entry.1 {
+                // Equality can inspect the shorter vector's entire prefix.
+                // Pay before that work, including a length/identity check.
+                self.budget.charge(
+                    1_u64.saturating_add(prior.obliged.len().min(saved.obliged.len()) as u64),
+                )?;
+                if prior.obliged != saved.obliged {
+                    continue;
+                }
+                alike += 1;
+                self.budget.charge(
+                    1_u64.saturating_add(prior.slots.len().min(saved.slots.len()) as u64),
+                )?;
+                duplicate = prior.slots == saved.slots;
+                if duplicate || alike >= 2 {
+                    break;
+                }
+            }
+            if alike >= 2 || duplicate {
                 continue;
             }
             if !saved.obliged.is_empty() {
