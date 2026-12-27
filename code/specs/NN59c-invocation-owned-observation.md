@@ -327,3 +327,18 @@ attacker, guarantee crash durability, or establish native OS confinement.
 Those limitations remain open; no Warrant, source-proof, type-proof, SAT,
 installed-runtime, hardware, producer, or release gate is satisfied by this
 local evidence-retention behavior.
+
+### Source binding before plan exposure
+
+The F capture owner is composed with the G current-commit source binding
+observer. The observer binds the fixed twenty selected source paths and their
+committed blob IDs and modes before a capture plan can be exposed. A final
+commit, tree, and repository-root identity observation immediately precedes
+plan exposure. If that observation fails while the F owner is still unexposed
+and has no plan, invocation ledger, or returned records, rollback may remove
+only the verified empty `runs` directory and owned root through the owner's
+already-open directory descriptors. It closes both descriptors and preserves
+the source-binding error as the primary failure. It does not call the retainer,
+run capture, or use the acknowledged-evidence cleanup path. Once a plan is
+exposed or any evidence exists, the normal held-evidence rules apply and no
+rollback deletion is allowed.
