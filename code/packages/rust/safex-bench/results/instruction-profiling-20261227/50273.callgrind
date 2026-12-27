@@ -1,0 +1,527 @@
+# callgrind format
+version: 1
+creator: callgrind-3.24.0
+pid: 38794
+cmd:  /workspace/safex-work/h1-single-case-profiler-final one-case /workspace/safex-work/h1-candidates.jsonl 50273 8192
+part: 1
+
+
+desc: I1 cache: 
+desc: D1 cache: 
+desc: LL cache: 
+
+desc: Timerange: Basic block 0 - 61201078
+desc: Trigger: Program termination
+
+positions: line
+events: Ir
+summary: 15442117
+
+
+ob=(2) /usr/lib/x86_64-linux-gnu/libc.so.6
+fl=(2) ???
+fn=(5208) 0x00000000000a02e0
+0 272
+cfn=(5234) 0x000000000009ed80
+calls=4434 0 
+0 436
+0 304
+
+fn=(4078) (below main)
+cfn=(4124) 0x0000000000029c30
+calls=1 0 
+0 15442117
+
+fn=(4504) 0x0000000000162880
+0 714
+
+fn=(4226) 0x00000000000a0fe0
+0 1891
+cfn=(5302) 0x000000000009eaf0
+calls=4375 0 
+0 148
+0 180
+cfn=(5302)
+calls=1 0 
+0 32
+0 32
+cfn=(4332) 0x000000000009e390
+calls=1 0 
+0 4
+0 8
+cfn=(4332)
+calls=63257 0 
+0 8
+0 36
+
+fn=(4874) free
+0 476
+cfn=(5208)
+calls=70653 0 
+0 496
+0 4
+
+fn=(4476) 0x00000000000a20c0
+0 289
+cfn=(4226)
+calls=27703 0 
+0 1138
+0 85
+cfn=(4504)
+calls=27590 0 
+0 597
+0 5
+0 180
+cfn=(5208)
+calls=1222 0 
+0 516
+0 4
+
+fn=(5234)
+0 260
+cfn=(5302)
+calls=189 0 
+0 120
+0 56
+
+fn=(4124)
+cob=(7) /workspace/safex-work/h1-single-case-profiler-final
+cfi=(7) ???
+cfn=(4138) main
+calls=1 0 
+0 15442117
+
+fn=(4474) realloc
+0 396
+cfn=(4476)
+calls=42615 0 
+0 2814
+0 72
+
+fn=(4926) 0x0000000000163280
+0 70
+
+fn=(5302)
+0 300
+
+fn=(4178) malloc
+0 117
+
+ob=(1) /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+fl=(1) ???
+fn=(0) 0x000000000001d2c0
+cob=(7)
+cfi=(7)
+cfn=(4076) (below main)
+calls=1 0 
+0 15442117
+
+ob=(2)
+fl=(2)
+fn=(4178)
+0 220
+cfn=(4226)
+calls=43879 0 
+0 1201
+0 28
+
+fn=(4332)
+0 12
+
+ob=(7)
+fl=(7)
+fn=(5908) <safex_vm::checked::CheckedPattern>::find_all_admitted
+0 41
+cfn=(5910) <safex_vm::checked::CheckedPattern>::scan
+calls=2 0 
+0 15433282
+0 30
+
+fn=(5920) <safex_vm::look::Scratch>::new
+0 33
+cfn=(5038) <alloc::raw_vec::RawVecInner>::finish_grow
+calls=2 0 
+0 99
+0 42
+cfn=(5038)
+calls=2 0 
+0 99
+0 14
+cob=(2)
+cfi=(2)
+cfn=(4926)
+calls=2 0 
+0 35
+0 738
+cfn=(5038)
+calls=2 0 
+0 99
+0 8
+
+fn=(4076)
+cob=(2)
+cfi=(2)
+cfn=(4078)
+calls=1 0 
+0 15442117
+
+fn=(5022) __rustc::__rdl_dealloc
+0 8
+cob=(2)
+cfi=(2)
+cfn=(4874)
+calls=425941 0 
+0 976
+
+fn=(5156) __rustc::__rust_realloc
+0 24
+cfn=(5158) __rustc::__rdl_realloc
+calls=71640 0 
+0 3414
+
+fn=(5932) <safex_vm::vm::Vm>::wait
+0 450900
+
+fn=(5936) <alloc::vec::drain::Drain<safex_vm::vm::Thread> as core::ops::drop::Drop>::drop
+0 229926
+
+fn=(4998) std::sys::backtrace::__rust_begin_short_backtrace::<fn(), ()>
+cfn=(5000) h1_diagnostic::main
+calls=1 0 
+0 15442117
+
+fn=(5904) <safex_regex::RegexPattern>::find_all
+0 15
+cfn=(5906) <safex_vm::checked::CheckedPattern>::find_all
+calls=2 0 
+0 15433379
+0 2207
+cfn=(5020) __rustc::__rust_dealloc
+calls=2 0 
+0 166
+0 23
+cfn=(5038)
+calls=2 0 
+0 515
+0 5790
+
+fn=(5918) <alloc::raw_vec::RawVecInner>::try_reserve_exact
+0 28
+cfn=(5038)
+calls=2 0 
+0 388
+0 11
+
+fn=(5922) core::ptr::drop_glue::<core::option::Option<safex_vm::memo::Memo>>
+0 22
+cfn=(5926) <alloc::collections::vec_deque::VecDeque<std::collections::hash::map::HashMap<u32, u64, core::hash::BuildHasherDefault<std::hash::random::DefaultHasher>>> as core::ops::drop::Drop>::drop
+calls=2 0 
+0 19
+0 5
+cfn=(5926)
+calls=2 0 
+0 19
+0 12
+
+fn=(4138)
+cfn=(4140) std::rt::lang_start_internal
+calls=1 0 
+0 15442117
+
+fn=(5000)
+cfn=(6236) h1_diagnostic::profiled_search
+calls=1 0 
+0 15442117
+
+fn=(5912) <safex_vm::vm::Vm>::new
+0 859
+cfn=(5916) safex_vm::vm::reserve::<safex_vm::vm::Thread>
+calls=2 0 
+0 398
+0 17
+cfn=(5918)
+calls=2 0 
+0 427
+0 39
+cfn=(5920)
+calls=2 0 
+0 1167
+0 41
+cob=(2)
+cfi=(2)
+cfn=(4504)
+calls=2 0 
+0 29
+0 48
+cfn=(5038)
+calls=2 0 
+0 99
+0 9
+cfn=(5038)
+calls=2 0 
+0 323
+0 11
+cob=(2)
+cfi=(2)
+cfn=(4926)
+calls=2 0 
+0 35
+0 10
+
+fn=(5926)
+0 14231
+
+fn=(5928) <safex_vm::vm::Vm>::skip_ahead
+0 117059
+
+fn=(5038)
+0 25
+cfn=(4982) __rustc::__rust_no_alloc_shim_is_unstable_v2
+calls=9 0 
+0 4
+0 3
+cfn=(4984) __rustc::__rust_alloc
+calls=9 0 
+0 470
+0 357
+cfn=(5156)
+calls=51 0 
+0 3438
+0 36
+cfn=(4982)
+calls=76 0 
+0 32
+0 24
+cfn=(4984)
+calls=76 0 
+0 1213
+0 170
+
+fn=(5916)
+0 25
+cfn=(5038)
+calls=2 0 
+0 367
+0 6
+
+fn=(5924) <safex_vm::vm::Vm>::search
+0 7854
+cfn=(5926)
+calls=374 0 
+0 3553
+0 7800
+cfn=(5926)
+calls=368 0 
+0 3496
+0 21
+cfn=(5926)
+calls=6 0 
+0 57
+0 5236
+cfn=(5928)
+calls=374 0 
+0 3553
+0 89149
+cfn=(5932)
+calls=748 0 
+0 16830
+0 44662
+cfn=(5930) <safex_vm::look::Scratch>::test::<safex_vm::error::MatchError, <safex_vm::vm::Vm>::add::{closure#2}>
+calls=1122 0 
+0 161907
+0 1911638
+cfn=(5932)
+calls=7884 0 
+0 177390
+0 163473
+cfn=(5934) <alloc::raw_vec::RawVecInner>::try_reserve
+calls=4774 0 
+0 31031
+0 17670
+cfn=(5926)
+calls=372 0 
+0 3534
+0 24312
+cfn=(5930)
+calls=2490 0 
+0 372753
+0 113351
+cfn=(5936)
+calls=7674 0 
+0 103599
+0 9082
+cfn=(5936)
+calls=9082 0 
+0 126327
+0 221820
+cfn=(5928)
+calls=11948 0 
+0 113506
+0 2335712
+cfn=(5932)
+calls=11408 0 
+0 256680
+0 1311129
+cfn=(5930)
+calls=48036 0 
+0 7077594
+0 664809
+cfn=(5938) <safex_vm::memo::Memo>::flush_staged
+calls=374 0 
+0 3179
+0 3366
+cfn=(5926)
+calls=374 0 
+0 3553
+0 6545
+
+fn=(5940) <safex_vm::checked::CheckedPattern>::each_match::{closure#0}
+0 4464
+cfn=(5942) <safex_vm::checked::CheckedPattern>::find_all_admitted::{closure#0}
+calls=372 0 
+0 14539
+0 1488
+
+fn=(5944) core::ptr::drop_glue::<safex_vm::vm::Vm>
+0 53
+cfn=(5020)
+calls=2 0 
+0 190
+0 10
+cfn=(5020)
+calls=2 0 
+0 190
+0 7
+cfn=(5020)
+calls=2 0 
+0 70
+0 10
+cfn=(5020)
+calls=2 0 
+0 190
+0 7
+cfn=(5922)
+calls=2 0 
+0 66
+0 13
+cfn=(5020)
+calls=2 0 
+0 70
+0 7
+cfn=(5020)
+calls=2 0 
+0 70
+0 14
+cfn=(5020)
+calls=2 0 
+0 70
+
+fn=(4140)
+cfn=(4996) std::rt::lang_start::<()>::{closure#0}
+calls=1 0 
+0 15442117
+
+fn=(5020)
+0 32
+cfn=(5022)
+calls=425941 0 
+0 984
+
+fn=(5158)
+0 132
+cob=(2)
+cfi=(2)
+cfn=(4474)
+calls=71640 0 
+0 3282
+
+fn=(5942)
+0 10693
+cfn=(5038)
+calls=14 0 
+0 3783
+0 63
+
+fn=(6236)
+0 12
+cfn=(5904)
+calls=1 0 
+0 15442095
+0 10
+
+fn=(4984)
+0 36
+cfn=(4986) __rustc::__rdl_alloc
+calls=425917 0 
+0 1647
+
+fn=(4986)
+0 81
+cob=(2)
+cfi=(2)
+cfn=(4178)
+calls=425917 0 
+0 1566
+
+fn=(5906)
+0 15
+cfn=(5908)
+calls=2 0 
+0 15433353
+0 11
+
+fn=(5938)
+0 3179
+
+fn=(5910)
+0 19
+cfn=(5912)
+calls=2 0 
+0 3512
+0 9
+cob=(2)
+cfi=(2)
+cfn=(4504)
+calls=2 0 
+0 88
+0 364
+cfn=(5922)
+calls=2 0 
+0 11
+0 27
+cfn=(5924)
+calls=2 0 
+0 17847
+0 40
+cfn=(5940)
+calls=2 0 
+0 210
+0 12
+cfn=(5944)
+calls=2 0 
+0 1037
+0 2057
+cfn=(5924)
+calls=372 0 
+0 15378324
+0 7409
+cfn=(5940)
+calls=370 0 
+0 20281
+0 2035
+
+fn=(4982)
+0 36
+
+fn=(4996)
+cfn=(4998)
+calls=1 0 
+0 15442117
+
+fn=(5930)
+0 7612254
+
+fn=(5934)
+0 31031
+
+totals: 15442117

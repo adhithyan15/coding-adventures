@@ -1,0 +1,43 @@
+--------------------------------------------------------------------------------
+Profile data file '/workspace/safex-work/callgrind-0f119-21464-8192.out' (creator: callgrind-3.24.0)
+--------------------------------------------------------------------------------
+I1 cache: 
+D1 cache: 
+LL cache: 
+Timerange: Basic block 0 - 60766138
+Trigger: Program termination
+Profiled target:  /workspace/safex-work/h1-single-case-profiler-final one-case /workspace/safex-work/h1-candidates.jsonl 21464 8192 (PID 38789, part 1)
+Events recorded:  Ir
+Events shown:     Ir
+Event sort order: Ir
+Thresholds:       99
+Include dirs:     
+User annotated:   
+Auto-annotation:  off
+
+--------------------------------------------------------------------------------
+Ir                  
+--------------------------------------------------------------------------------
+12,370,858 (100.0%)  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+Ir                  file:function
+--------------------------------------------------------------------------------
+5,858,472 (47.36%)  ???:<safex_vm::vm::Vm>::search [/workspace/safex-work/h1-single-case-profiler-final]
+1,845,870 (14.92%)  ???:free [/usr/lib/x86_64-linux-gnu/libc.so.6]
+1,164,318 ( 9.41%)  ???:malloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+  650,047 ( 5.25%)  ???:<core::option::Option<alloc::rc::Rc<alloc::vec::Vec<usize>>>>::get_or_insert_with::<<safex_vm::vm::Vm>::add::{closure#4}> [/workspace/safex-work/h1-single-case-profiler-final]
+  642,780 ( 5.20%)  ???:<safex_vm::vm::Vm>::wait [/workspace/safex-work/h1-single-case-profiler-final]
+  476,824 ( 3.85%)  ???:<alloc::rc::Rc<alloc::vec::Vec<usize>>>::clone_from_ref_in [/workspace/safex-work/h1-single-case-profiler-final]
+  326,531 ( 2.64%)  ???:<alloc::rc::Rc<alloc::vec::Vec<usize>>>::drop_slow [/workspace/safex-work/h1-single-case-profiler-final]
+  255,582 ( 2.07%)  ???:__rustc::__rdl_alloc [/workspace/safex-work/h1-single-case-profiler-final]
+  213,894 ( 1.73%)  ???:<alloc::vec::drain::Drain<safex_vm::vm::Thread> as core::ops::drop::Drop>::drop [/workspace/safex-work/h1-single-case-profiler-final]
+  213,316 ( 1.72%)  ???:alloc::rc::rc_inner_layout_for_value_layout [/workspace/safex-work/h1-single-case-profiler-final]
+  113,592 ( 0.92%)  ???:__rustc::__rust_alloc [/workspace/safex-work/h1-single-case-profiler-final]
+  113,592 ( 0.92%)  ???:__rustc::__rust_dealloc [/workspace/safex-work/h1-single-case-profiler-final]
+  113,592 ( 0.92%)  ???:__rustc::__rust_no_alloc_shim_is_unstable_v2 [/workspace/safex-work/h1-single-case-profiler-final]
+   95,087 ( 0.77%)  ???:0x0000000000163280 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   81,562 ( 0.66%)  ???:<alloc::raw_vec::RawVecInner>::try_reserve [/workspace/safex-work/h1-single-case-profiler-final]
+   81,437 ( 0.66%)  ???:<safex_vm::vm::Vm>::skip_ahead [/workspace/safex-work/h1-single-case-profiler-final]
+   62,857 ( 0.51%)  ???:0x0000000000162880 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+

@@ -1,0 +1,31 @@
+--------------------------------------------------------------------------------
+Profile data file '/workspace/safex-work/callgrind-0f119-50273-8192.out' (creator: callgrind-3.24.0)
+--------------------------------------------------------------------------------
+I1 cache: 
+D1 cache: 
+LL cache: 
+Timerange: Basic block 0 - 61201078
+Trigger: Program termination
+Profiled target:  /workspace/safex-work/h1-single-case-profiler-final one-case /workspace/safex-work/h1-candidates.jsonl 50273 8192 (PID 38794, part 1)
+Events recorded:  Ir
+Events shown:     Ir
+Event sort order: Ir
+Thresholds:       99
+Include dirs:     
+User annotated:   
+Auto-annotation:  off
+
+--------------------------------------------------------------------------------
+Ir                  
+--------------------------------------------------------------------------------
+15,442,117 (100.0%)  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+Ir                  file:function
+--------------------------------------------------------------------------------
+7,612,254 (49.30%)  ???:<safex_vm::look::Scratch>::test::<safex_vm::error::MatchError, <safex_vm::vm::Vm>::add::{closure#2}> [/workspace/safex-work/h1-single-case-profiler-final]
+6,937,629 (44.93%)  ???:<safex_vm::vm::Vm>::search [/workspace/safex-work/h1-single-case-profiler-final]
+  450,900 ( 2.92%)  ???:<safex_vm::vm::Vm>::wait [/workspace/safex-work/h1-single-case-profiler-final]
+  229,926 ( 1.49%)  ???:<alloc::vec::drain::Drain<safex_vm::vm::Thread> as core::ops::drop::Drop>::drop [/workspace/safex-work/h1-single-case-profiler-final]
+  117,059 ( 0.76%)  ???:<safex_vm::vm::Vm>::skip_ahead [/workspace/safex-work/h1-single-case-profiler-final]
+
