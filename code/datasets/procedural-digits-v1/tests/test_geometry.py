@@ -1,0 +1,42 @@
+"""Public readback and independent uniqueness checks for authored geometry."""
+
+from procedural_digits_v1.geometry import family_centerlines, geometry_fingerprint
+from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
+
+
+def _independent_signature(strokes: object) -> tuple[object, ...]:
+    """Canonical test-side tuple oracle, independent of production hashing."""
+    return tuple(tuple(tuple(point) for point in stroke) for stroke in strokes)  # type: ignore[union-attr]
+
+
+def test_three_train_families_read_back_ten_complete_digit_designs() -> None:
+    assert AUTHORED_GEOMETRY_FAMILY_IDS == (
+        "geometry-family-00",
+        "geometry-family-01",
+        "geometry-family-02",
+    )
+    for family_id in AUTHORED_GEOMETRY_FAMILY_IDS:
+        assert len({family_centerlines(family_id, digit) for digit in range(10)}) == 10
+        assert len(geometry_fingerprint(family_id)) == 64
+
+
+def test_authored_families_are_distinct_under_independent_geometry_oracle() -> None:
+    signatures = {
+        (family_id, digit): _independent_signature(family_centerlines(family_id, digit))
+        for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+        for digit in range(10)
+    }
+    assert len(set(signatures.values())) == 30
+    assert signatures[("geometry-family-00", 0)][0][0] == (7, 5)
+    assert signatures[("geometry-family-01", 0)][0][0] == (4, 10)
+    assert signatures[("geometry-family-02", 0)][0][0] == (12, 3)
+
+
+def test_geometry_lookup_rejects_unknown_family_and_label() -> None:
+    for family_id, digit in (("geometry-family-03", 0), ("geometry-family-00", 10)):
+        try:
+            family_centerlines(family_id, digit)
+        except ValueError as error:
+            assert str(error) == "unknown-geometry-coordinate"
+        else:
+            raise AssertionError("accepted an unregistered geometry coordinate")
