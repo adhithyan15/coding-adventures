@@ -56,3 +56,15 @@ that declaration is limited to this synthetic slice and is not a completed
 corpus rights audit. The requested larger corpus, additional source families,
 release packaging, and any split beyond this TRAIN-only smoke group remain
 separate work.
+
+## Family allocation checkpoint
+
+The next corpus increment defines a versioned registry of 20 geometry-family
+slots and five style slots per family. Whole families are assigned before
+record generation: registry positions 0–13 are TRAIN, 14–16 are DEVELOPMENT,
+and 17–19 are TEST. With ten labels and ten variants per family/style pair,
+the eventual allocation arithmetic is 7,000 / 1,500 / 1,500. Every derivative
+inherits its geometry family's split. The registry is allocation metadata; it
+does not by itself qualify template geometry, generated outputs, duplicate
+rates, or a published corpus. Existing 100-record smoke API and bytes remain
+unchanged and remain TRAIN/smoke only.
