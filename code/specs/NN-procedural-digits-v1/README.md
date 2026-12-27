@@ -80,3 +80,9 @@ called authored until its full ten-label table and independent geometry
 uniqueness checks are present. Distinct family topology is required; simple
 translation, reflection, scaling, or other affine copies do not create a new
 family.
+
+Family lookup APIs require the canonical family ID length (18 characters)
+before scanning the registry or hashing geometry. A wrong-length built-in
+string raises `ValueError("invalid-family-id-length")`; non-string values
+raise `TypeError`. Length validation must not change valid family lookup or
+boolean label rejection.
