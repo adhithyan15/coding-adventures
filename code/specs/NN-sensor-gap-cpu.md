@@ -66,6 +66,31 @@ narrow callable protocols:
   For `n` errors, p95 is the sorted element at one-based rank
   `ceil(0.95*n)`, with no interpolation.
 
+The fixed public records are `SeriesPlan(config)`, `GapPlan(start_step,
+gap_steps, anchor_step)`, `CandidatePlan(backend, name, widths, activations,
+parameter_count, seeds)`, and immutable `PanelManifest(version,
+source_identity, generator_version, preprocessing_identity, series, gaps,
+candidates, learning_rate, updates, batch_size, max_matrix_macs)`. A series
+plan wraps the exact one-series `sensor_gap_task.GeneratorConfig`; role
+assignment is produced by the task's whole-series splitter, not supplied by a
+caller label. `CandidateAttempt` records candidate name, seed, status,
+completed and attempted updates, matrix-MAC lower/upper bounds, and the three
+checkpoint slots when available. `PanelReport` contains all attempt rows,
+simple validation scores, eligible pooled network validation scores, the
+locked family names, and test scores only for locked families. It also
+contains the train-fitted scaler and ordered source IDs. These records are
+immutable tuples/finite numeric data; they contain no training trace. The
+native public `create_native_candidate(candidate_plan, seed)` factory supports
+only the three listed plans and uses `DenseNetwork.seeded`. The public
+`score_errors(absolute_errors)` provides the fixed MAE/nearest-rank rule and
+can be injected as the scorer; `run_panel` still requires a scorer argument.
+
+The task splitter may inspect every fixture, including held-out labels, to
+validate canonical generator consistency and whole-series identity. After
+that validation, held-out labels remain separate: none enter projection,
+scaler fitting, model fitting, or family selection. Test labels are scored
+only after the validation lock is complete.
+
 Immutable report records keep manifest and fixture identities, fitted scaler,
 simple-rule results, every candidate attempt, failure status and partial-cost
 bounds, validation family selection, selected-family test metrics, and
