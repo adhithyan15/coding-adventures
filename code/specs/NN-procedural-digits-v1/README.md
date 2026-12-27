@@ -97,3 +97,9 @@ and selected parameters. Regeneration is one-record bounded, and shard
 iteration is lazy. Only pre-authored TRAIN families may render: reserved or
 non-TRAIN families fail closed. This is a small generator increment, not a
 full corpus qualification or release.
+
+The bounded shard APIs accept only the built-in string `upright` style ID
+(seven characters) and validate that length before comparison. Shard record IDs
+have canonical length 65; regeneration validates exact built-in string type and
+length before splitting or numeric conversion. Invalid lengths raise
+`ValueError("invalid-shard-item-id-length")`.
