@@ -57,9 +57,10 @@ attribution and license metadata, transformation notes, the 8,640 ordered
 `SensorRow` records, and exactly three `SplitAssignment` records. Its public
 metadata identifies dataset 374, the canonical member name, exact member byte
 length and digest, archive digest as provenance, citation/DOIs, CC BY 4.0 URI,
-source row range `[0, 8640)`, ten-minute nominal interval and unknown timezone.
-The profile is an ingestion record, not a claim that downstream model weights
-are cleared for release.
+source row range `[0, 8640)`, ten-minute nominal interval and `UNKNOWN` timezone.
+The `first_timestamp` and `last_timestamp` fields preserve exactly those two
+19-byte ASCII strings. The profile is an ingestion record, not a claim that
+downstream model weights are cleared for release.
 
 Map canonical columns `T1` through `T9` and `RH_1` through `RH_9` to the
 existing `SensorRow` channel tuples, preserving parsed binary64 precision.
@@ -89,9 +90,12 @@ step, then nine temperature and nine humidity cells; room-six slots use byte
 Its preregistered SHA-256 is
 `b7110edc8acdd52053a3a30a2fffed0824b4cd3033494036c4d3f63a4a931c89`.
 Positive controls show the existing synthetic task API and small fixture CSV
-parser retain their behavior. Negative controls alter an
-unused suffix byte and truncate the member, and establish identity rejection
-before parse; an oversized input is rejected before hashing. Source identity
+parser retain their behavior. A private bounded CSV-text helper is exercised
+with small owned rows for timestamp grammar and ordering, non-finite values in
+used and unused columns, exact row width, header order and room-six channel
+mapping; it introduces no public file or text loading path. Negative controls
+alter an unused suffix byte and truncate the member, and establish identity
+rejection before parse; an oversized input is rejected before hashing. Source identity
 checks do not claim archive verification, source authenticity beyond the
 pinned digest, rights clearance for derived weather, downstream model quality,
 field readiness, or release authorization.
