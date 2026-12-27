@@ -1,0 +1,173 @@
+# NN — bounded native CPU sensor-gap comparison
+
+## Purpose and boundary
+
+This child of #23778 runs a fixed, small synthetic comparison using the
+existing `neural_framework.DenseNetwork` implementation. It is an in-memory
+execution and correctness fixture. It does not establish real-building
+quality, field readiness, novelty, or a release result. The reusable package
+has no filesystem, network, clock, process, random-source, or global-state
+access and declares zero host capabilities.
+
+The public `sensor_gap_comparison.run_panel` core requires four explicit
+collaborators: a task loader, a projector, a native candidate factory, and a
+scorer. It has no default service container or implicit collaborator. A
+separate pure assembly module binds the repository task, baseline projector,
+native `DenseNetwork` factory, and scorer for the fixed panel. A future host
+adapter remains outside this package.
+
+## Fixed panel manifest
+
+`PanelManifest` is immutable, schema version 1, and pins the synthetic
+generator version, preprocessing version, ordered fixture identities,
+candidate definitions, row order, gap list, learning schedule, and cost cap.
+The task loader returns exactly five validated `Fixture` records in manifest
+order. For `i` in 0…4, series `p0i` uses seed `101+i`, 192 rows, temperature
+offsets `(100*i,)*9` millicelsius, humidity offsets `(-200*i,)*9`
+millipercent, no heat pulses, and a T4 plus RH_4 dropout at steps 82 and 83.
+Noise is zero for p00 and 30 millicelsius for the other series; the
+temperature-dependent outage threshold is `None`. The report records every
+returned `Fixture.source_id`; this caller data identity is a claim and is not
+Git or external provenance attestation.
+
+The existing task splitter assigns sorted series p00–p02 to train, p03 to
+validation, and p04 to test. All five seed values and full building vectors
+are distinct. Each series contributes the same three full gaps: `(36,3)`,
+`(84,12)`, and `(144,36)`. Their anchors are steps 35, 81, and 143. The
+second gap must use anchor 81 because T4 and RH_4 are unavailable at 82–83.
+Each source assignment has its 36-step purge, and every anchor, context, and
+gap stays within one whole-series assignment. The panel has 153 train labels,
+51 validation labels, and 51 test labels.
+
+`PanelManifest` pins the eight existing projected feature names and order,
+training-only population scaling, and residual target `T4 - preceding_T4`.
+The projector receives an input copy with all targets replaced by `None` and
+all `label_available` flags false. It receives no fixture truth, latent
+factors, outage schedule, hidden target, future endpoint, or simulator
+parameters. The real labels remain in a separate scoring path. Fit one scaler
+from the nine train gaps only (153 non-abstaining rows); transform validation
+and test with that frozen scaler.
+
+## Public API and collaborator boundaries
+
+`run_panel(manifest, *, task_loader, projector, candidate_factory, scorer)`
+validates the manifest and collaborator outputs before work. Collaborators are
+narrow callable protocols:
+
+- `task_loader(manifest)` returns the ordered tuple of five task fixtures.
+- `projector.project_gap(example, series_id, gap_start_step, assignment,
+  anchor)` returns the existing raw `ProjectedGap`; `projector.fit_scaler`
+  receives train-only gaps and `projector.transform` applies the returned
+  scaler.
+- `candidate_factory.create(candidate_spec, seed)` returns the native
+  trainable interface backed by `DenseNetwork`; no alternate runtime is
+  accepted by the native assembly.
+- `scorer.score(absolute_errors)` returns finite MAE and nearest-rank p95.
+  For `n` errors, p95 is the sorted element at one-based rank
+  `ceil(0.95*n)`, with no interpolation.
+
+Immutable report records keep manifest and fixture identities, fitted scaler,
+simple-rule results, every candidate attempt, failure status and partial-cost
+bounds, validation family selection, selected-family test metrics, and
+checkpoint parity results. Validation selection is fixed before test scoring.
+Malformed/unknown manifest identities, bool-as-number fields, wrong fixture
+order, unsupported backend/architecture, and insufficient or excessive budget
+are rejected before candidate creation or training. A runtime failure is kept
+as a failed attempt; it is not silently dropped or retried with a different
+seed.
+
+## Rules and native training
+
+Keep both simple rules: carry-forward and observed-neighbor-change. Score their
+validation predictions on the same validation keys used by networks. For
+comparison with a network family, repeat each simple prediction across the
+three model seed keys; this leaves simple-rule MAE unchanged. For each network
+family, all seeds 7, 17, and 27 must succeed and emit the exact same ordered
+paired keys. If one seed fails, retain its failure and cost bounds and mark
+that family ineligible. Do not remove an inconvenient seed or row.
+
+The three and only three native candidates are:
+
+| Candidate | Widths | Activations | Parameters | Seeds |
+| --- | --- | --- | ---: | --- |
+| linear | `[8,1]` | `linear` | 9 | 7, 17, 27 |
+| tanh4 | `[8,4,1]` | `tanh,linear` | 41 | 7, 17, 27 |
+| tanh8 | `[8,8,1]` | `tanh,linear` | 81 | 7, 17, 27 |
+
+Use `DenseNetwork.seeded(widths, activations, seed)`, learning rate 0.01,
+256 updates, and batch size 32. For update `k` in 0…255 and batch position
+`j` in 0…31, use train row `(32*k+j) mod 153`. The row order is fixed by
+series id, gap start, then within-gap offset. A training step applies residual
+targets; output reconstruction adds the raw preceding T4 back to the predicted
+residual. Do not call `DenseNetwork.fit`, because this schedule is cyclic
+minibatch training and `fit` returns a loss history. Discard every
+`train_step` GradientTrace immediately; retain no gradients, losses,
+activations, or weight histories.
+
+Reject unsupported backend, architecture, update count, batch count, or budget
+before creating a candidate. Each successful run records its exact training
+matrix multiply-accumulate count, excluding bias/pointwise arithmetic,
+evaluation and checkpoint replay. `DenseNetwork.train_step` includes the
+pre-update gradient pass and its candidate-finiteness gradient pass. The
+successful-run per-seed counts are 262,144 / 1,245,184 / 2,490,368 for the
+9 / 41 / 81 parameter candidates. The shared per-run cap is 2,490,368 MACs.
+Keep attempted and successful update counts. If a run fails during an update,
+record a lower bound for completed updates and upper bound including the
+currently attempted update; do not call that partial work an exact successful
+cost. The successful full matrix across all nine candidate seeds totals
+11,993,088 MACs. Equal update and example budgets do not imply equal compute.
+
+Select the strongest simple family and the eligible network family by pooled
+validation MAE on identical keys. Network family MAE pools its three seed
+predictions and all validation keys. Break exact ties by fewer parameters,
+then candidate name. Freeze this choice before scoring test. Score both simple
+rules and all attempts for validation; test metrics are required only for the
+selected simple family and selected network family, if one is eligible. Keep
+every candidate failure row in the result.
+
+## Checkpoints and payload accounting
+
+For each candidate run, retain data-only checkpoints at training steps 0, 128,
+and 256, and no other training state. Each checkpoint passes through an
+in-memory `json.dumps`/`json.loads` round-trip and
+`DenseNetwork.from_checkpoint`; replayed predictions must match the original
+for the fixed probe rows within absolute tolerance 1e-12 and relative
+tolerance zero. Drift is a recorded candidate failure, not a silently
+replaced checkpoint. The compact parameter payload sizes count only float64
+weights and biases: 72, 328, and 648 bytes for the three candidates. The
+eight-feature scaler has 16 float64 values, or 128 bytes. JSON, object,
+checkpoint, and runtime overheads are reported separately; these payload
+figures are not an RSS or compact-trace claim.
+
+## Independent verification oracles
+
+The first p00 gap has raw feature
+`(18.744,1,0.157,-0.079,0.157,0.157,-0.079,0)`, labels
+`(18.901,19.059,19.219)`, and residuals `(0.157,0.315,0.475)`.
+Independent expected MAE is `0.31566666666666665` for carry-forward and zero
+for the neighbor rule, with tolerance 1e-12. For each series the 51 elapsed
+steps total 774 and their squares total 17,230, so the training elapsed-step
+mean is `774/51` and population variance is
+`17230/51 - (774/51)**2`.
+
+A zero-input, 32-row, eight-input linear candidate with zero weights, target
+0.5 and learning rate 0.01 has old prediction 0, MSE 0.25, bias gradient -1,
+zero weight gradients, and prediction 0.01 after one native update. This
+checks wiring to the existing trainer rather than a second implementation of
+training math. For nineteen zero errors and one error of 20, MAE is 1 and
+nearest-rank p95 is zero.
+
+Negative controls cover train-only scaling and label-scrubbed projection;
+masked/future perturbations with unchanged feature prefixes; shuffled training
+residual association with the same residual multiset; unsupported
+backend/budget refusal before factory work; all-seed/same-key eligibility;
+validation tie-break and a reversed test scorer that cannot change the locked
+family; repeated-run determinism; and checkpoint JSON drift. The shuffled
+training control checks changed associations and unchanged multiset, not a
+claim that this one fixed panel must have worse MAE. Fake collaborators are
+fresh test-owned objects, never monkey-patched imported or global state.
+
+The panel has no real-data, empirical-quality, novelty, HF, host-telemetry,
+4096-trace-memory, or source-authentication claim. Host CLI, cold/warm latency,
+RSS, real-data evaluation, release consumers, Warrant/CWE qualification, and
+unrun platform/proof gates remain open outside this core.
