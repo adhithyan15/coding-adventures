@@ -11,38 +11,58 @@ or a growing event history.
 
 ## Wire format and accounting
 
-The format is versioned and canonical. A fixed-width header carries the format
-version, total budget, run identity, probe-set identity, capacity, head, and
-valid count. Outcomes occupy a packed bitmap. Step identifiers occupy fixed
-width slots. Unused bitmap bits and padding are zero. Every owned byte of the
-retained representation, including header, identities, bitmap, step slots, and
-reserved serialization space, is charged against the hard total budget `B`.
-Construction validates widths and computes capacity before allocating; it
-rejects budgets too small for the header and one entry. Serialized length is
-at most `B`, and the ring's retained byte payload is exactly `B` after
-construction. Python object/interpreter overhead is reported separately and
-must not be described as fitting within `B`. Export uses a caller-provided
-buffer of at most `B`; callers own and account for that buffer separately.
+The format is version 1, little-endian, and canonical. The 52-byte header is
+laid out in this order: magic `NPRG` (4 bytes), version (u8, value 1), flags
+(u8, zero), reserved (u16, zero), total byte budget `B` (u32), probe count `K`
+(u16), capacity `C` (u16), head (u16), valid count (u16), run identity (16
+bytes), and probe-set identity (16 bytes). Each of the `C` physical slots then
+contains a step ID (u64) followed by `Q = ceil(K/8)` bytes of packed success
+bits, with probe 0 in the least significant bit. A success bit of one means
+success. Unused high bits in each probe bitmap are zero. Unoccupied slots have
+zero step IDs and zero bitmaps. Wire length is exactly `W = 52 + C*(8+Q)`.
 
-Appending overwrites the oldest entry at capacity. Step IDs are unsigned,
-fixed-width, strictly increasing within a run, and cannot wrap. A run or probe
-set identity change requires an explicit reset; an entry with a mismatched
-identity is rejected. Decode validates the version, exact length, budget and
-capacity consistency, count/head bounds, identities, step ordering, and
-canonical unused bits before accepting data. Truncated, overlong, malformed,
-unsupported-version, and overflow inputs fail without partial state changes.
+`K` is a strict integer in 1..256. Both identities are exactly 16 bytes.
+`B` is a strict integer in u32 range. Capacity is the largest positive integer
+`C` for which `2*(52 + C*(8+ceil(K/8))) <= B`; this reserves one full wire
+image for retained ring state and one full wire image for a simultaneous
+export/serialization operation. Construction rejects budgets with no positive
+capacity, and validates the calculation before allocating. The ring owns one
+fixed `bytearray` of exactly `W` bytes; its live retained byte payload is `W`,
+and its one-operation export reservation is `W`, so their sum is at most `B`.
+`encode_into(buffer)` requires a writable contiguous caller buffer of at least
+`W` bytes and writes exactly `W`; the buffer is caller-owned but its required
+`W` bytes are already reserved in the logical byte budget. The library does
+not retain it. `iter_entries()` yields entries oldest-to-newest without
+building a history list; at most one entry projection is live at a time.
+There is no snapshot method that allocates an uncharged full-history copy.
+Python object/interpreter overhead is outside the byte payload budget and must
+be reported separately as measured peak `C(K,B)` overhead; it must never be
+called a total-Python-memory bound. Caller copies beyond the single `W`-byte
+export allowance are outside the accounted ring and must be reported
+separately, not used to claim compliance.
+
+`append(step_id, success_bitmap)` takes a strict u64 integer step ID and
+exactly `Q` bytes (or an integer in `0..2^K-1`) for the full probe set; bools
+are not accepted as integers. IDs strictly increase within a run and cannot
+wrap. Appending overwrites the oldest slot at capacity; head always identifies
+the next slot to write, and head is zero in an empty ring. A run or probe-set
+identity change requires an explicit `reset` with the same fixed-width IDs.
+Decode checks the exact wire length, budget/capacity formula, version, reserved
+fields, identities, head/count bounds, chronological step order, occupied and
+unoccupied slots, and canonical bitmap padding before accepting data.
+Truncated, overlong, malformed, unsupported-version, and overflow inputs fail
+without partial state changes. All public integer arguments reject bool.
 
 ## Public API
 
-The `coding-adventures-neural-probe-trace` distribution exposes
-`ProbeRing`, an immutable snapshot/value type, and `decode` from
-`neural_probe_trace`. `ProbeRing(budget_bytes, run_id, probe_set_id, *,
-step_width=8)` creates the bounded ring. `append(step_id, success)` records one
-outcome. `snapshot()` returns entries oldest-to-newest. `encode_into(buffer)`
-writes the canonical representation into a writable caller buffer and returns
-the number of bytes written. `decode(data)` returns a validated ring. Public
-types document byte ownership, identity constraints, capacity, and memory
-accounting.
+The `coding-adventures-neural-probe-trace` distribution exposes `ProbeRing`
+and `decode` from `neural_probe_trace`. `ProbeRing(budget_bytes, probe_count,
+run_id, probe_set_id)` creates the bounded ring. `append(step_id,
+success_bitmap)` records one full probe-set result. `iter_entries()` yields
+`(step_id, success_bitmap_bytes)` pairs oldest-to-newest. `encode_into(buffer)`
+writes the canonical representation and returns the number of bytes written.
+`decode(data)` returns a validated ring. Public types document byte ownership,
+identity constraints, capacity, and memory accounting.
 
 ## Boundaries and verification
 
@@ -56,8 +76,9 @@ Tests compare an independent reference encoder/decoder, exercise seeded
 round-trip properties and malformed-input controls, and cover empty/full,
 multiple wraps, restart and identity handling, versioning, truncation, and
 integer boundaries. Long-stream checks at 1,000, 100,000, and 1,000,000
-appends verify fixed retained payload and bounded peak allocation while step
-count grows. Coverage target is at least 95% lines and arcs, with no exclusions.
+appends verify the one `W`-byte retained buffer and bounded measured Python
+peak overhead while step count grows. Coverage target is at least 95% lines
+and arcs, with no exclusions.
 This package is not a VM observer; that belongs to a separate feature. It does
 not change the NN59 bundle.
 
